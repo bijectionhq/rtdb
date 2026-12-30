@@ -527,7 +527,7 @@
         "rust/crates/value/src/error/after_apply.rs"
       ],
       "require": {
-        "a failure behind an applied write is marked before it leaves": "pub struct MayStand\\(Anomaly\\);[\\s\\S]*?pub fn behind\\(failed: Anomaly\\) -> Self \\{ Self\\(failed\\.with_prior_use_unknown\\(\\)\\) \\}[\\s\\S]*?impl From<Anomaly> for MayStand \\{\\s*fn from\\(failed: Anomaly\\) -> Self \\{ Self::behind\\(failed\\) \\}"
+        "a failure behind an applied write is marked before it leaves": "pub struct MayStand\\(Anomaly\\);[\\s\\S]*?pub fn behind\\(failed: Anomaly\\) -> Self \\{ Self\\(failed\\.with_prior_use_unknown\\(\\)\\) \\}[\\s\\S]*?impl From<Anomaly> for MayStand \\{\\s*(?:#\\[[^\\n]*\\]\\s*)*fn from\\(failed: Anomaly\\) -> Self \\{ Self::behind\\(failed\\) \\}"
       }
     },
     {

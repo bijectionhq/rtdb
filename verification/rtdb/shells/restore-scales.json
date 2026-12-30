@@ -242,7 +242,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?ColdRoot::Fork\\(_\\) => \\{\\s+let origin = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else.*?self\\.db_log\\.set_fork_birth\\(origin\\);\\s+Some\\(rtdb_tx::log_entry::GenesisAppend::Forked\\)"
+        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?ColdRoot::Fork\\(_\\) => \\{\\s+let origin = self\\.require_prefix\\(\\)\\?\\.pending_fork\\(\\)\\.ok_or_else.*?self\\.db_log\\.set_fork_birth\\(origin\\);\\s+Some\\(GenesisAppend::Forked\\)"
       }
     }
   ]

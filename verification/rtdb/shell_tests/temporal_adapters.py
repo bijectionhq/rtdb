@@ -21,7 +21,7 @@ class TemporalAdapterTests(ShellCase):
             ("a singleton uses the successor and propagates overflow",
              "Ok(end) => Self::new(at, end)", "Ok(end) => Self::new(at, at)"),
             ("a singleton uses the successor and propagates overflow",
-             "Err(refusal) => Err(refusal),", "Err(refusal) => Ok(Self::ALL),"),
+             "Err(_) => Err(crate::epoch_timestamp::no_following_chronon()),", "Err(_) => Ok(Self::ALL),"),
             ("only the inclusive upper endpoint advances",
              "Self::new(lower, inclusive_upper.following_or_last())", "Self::new(lower, inclusive_upper)"),
             ("deserialization takes both endpoints through admission",

@@ -569,7 +569,7 @@
         "rust/crates/adapter-services/src/protocol/fields.rs"
       ],
       "require": {
-        "a stated version is compared with the version its frame states, never with a log position": "let at = cut\\.told\\(\\)[^;]*\\?\\.position;[\\s\\S]*?seal_evidence::exact_version_frame\\(&cut\\.database_id, rtdb_storage_encoding::coord::Version\\(at\\), evidence, frame, facts\\)"
+        "a stated version is compared with the version its frame states, never with a log position": "let at = cut\\.told\\(\\)[^;]*\\?\\.position;[\\s\\S]*?seal_evidence::exact_version_frame\\(&cut\\.database_id, Version\\(at\\), evidence, frame, facts\\)"
       }
     },
     {

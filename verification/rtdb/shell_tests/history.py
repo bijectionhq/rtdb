@@ -366,13 +366,17 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
             ('let registered = RegisteredRetainedRoot::require_published(\n'
-             '                self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,\n'
+             '                self.database.store.as_ref(), self.database.options.database, parent.through, root.root_publish.root,\n'
              '            ).await?;'),
             ('let registered = RegisteredRetainedRoot::newest_published(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;',),
         )
         self.check_rejected_replacements(
             "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
             'if !durable.matches(&image.root) { return Err(unrooted()); }', ('',),
+        )
+        self.check_rejected_replacements(
+            "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
+            'if parent != RootCut::installed(durable) { return Err(unrooted()); }', ('',),
         )
         law = "a retry takes the root on which the birth was admitted before the newest one"
         self.check_rejected_replacements("registered-retained-roots", law, "(Some(admitted), _) => admitted,", ("(Some(admitted), None) => admitted,",))
@@ -1823,8 +1827,8 @@ class HistoryShellTests(ShellCase):
             ("the retained cut precedes pin enumeration and retains birth reach",
              "cut.live.extend(birth);", ""),
             ("awake selection requires publication of the exact digest",
-             "RegisteredRetainedRoot::require_published(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root)",
-             "RegisteredRetainedRoot::require(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root)"),
+             "RegisteredRetainedRoot::require_published(self.database.store.as_ref(), self.database.options.database, through, root)",
+             "RegisteredRetainedRoot::require(self.database.store.as_ref(), self.database.options.database, through, root)"),
             ("provisional pins recheck publication before admission",
              "Self::require_published(store, self.database, self.through, self.digest)",
              "Self::require(store, self.database, self.through, self.digest)"),
@@ -2030,7 +2034,8 @@ class HistoryShellTests(ShellCase):
     def test_predicates_and_deadline_arms_use_the_issuer_and_receiving_versions(self):
         for law, original, mutants in (
             ("an exact ledger mask matches only a source version on the issuer's common history",
-             "shares_source && versions.binary_search(&source).is_ok()", ("versions.binary_search(&source).is_ok()",)),
+             "fold_meta_step::exact_erase(shares_source, || versions.binary_search(&source).is_ok())",
+             ("versions.binary_search(&source).is_ok()", "fold_meta_step::exact_erase(true, || versions.binary_search(&source).is_ok())")),
             ("the receiving version orders a tied whole erase after a divergent source arm",
              "self.erase_on_history(issuer, position).map(|at| at.0)", ("Some(position)", "None")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",

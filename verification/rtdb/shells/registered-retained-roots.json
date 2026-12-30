@@ -73,7 +73,7 @@
       ],
       "require": {
         "the child basis checks publication before selecting the parent checkpoint": "(?s)let\\s+parent\\s+=\\s+rtdb_log::log_address::database_id\\(self\\.parent\\.log_ref\\.log\\);\\s+if\\s+child\\s+!=\\s+self\\.child\\s+\\{\\s+return\\s+Err\\(basis_retired\\(\\)\\);\\s+\\}\\s+RegisteredRetainedRoot::require_fork_pin\\(store,\\s+parent,\\s+child,\\s+self\\.owner,\\s+Lsn\\(self\\.point\\.at\\),\\s+self\\.point\\.root\\)\\s+\\.await\\?\\.at_checkpoint\\(&self\\.parent\\)",
-        "awake selection requires publication of the exact digest": "(?s)async fn registered_root\\(.*?RegisteredRetainedRoot::require_published\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, Lsn\\(through\\.0\\), root\\)\\.await"
+        "awake selection requires publication of the exact digest": "(?s)async fn registered_root\\(.*?RegisteredRetainedRoot::require_published\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, through, root\\)\\.await"
       }
     },
     {
@@ -200,7 +200,7 @@
       ],
       "require": {
         "a retry takes the root on which the birth was admitted before the newest one": "let registered = match \\(admitted, reaching\\) \\{\\s*\\(Some\\(admitted\\), _\\) => admitted,\\s*\\(None, Some\\(publish\\)\\) =>[\\s\\S]*?let registered = match RegisteredRetainedRoot::of_unfinished_birth\\(store, database, child\\)\\.await\\? \\{\\s*Some\\(admitted\\) => admitted,\\s*None => RegisteredRetainedRoot::newest_published\\(store, database\\)",
-        "declared loss verifies the registered checkpoint before inheriting the durable root": "lost\\.durable_root\\(id\\)\\.await\\.map_err\\(rtdb_log::StorageRefusal::anomaly\\)\\?\\.as_ref\\(\\) != Some\\(durable\\) \\{\\s*return Err\\([\\s\\S]*?rtdb_fold_persisted::durable_roots::object_at\\(\\s*self\\.database\\.store\\.as_ref\\(\\), database, durable\\.cursor\\(\\)\\.through\\(\\),\\s*rtdb_fold_persisted::durable_roots::RootNamed::Object\\(durable\\.digest\\(\\)\\),\\s*\\)\\.await\\?;\\s*if !durable\\.matches\\(&image\\.root\\) \\{ return Err\\(unrooted\\(\\)\\); \\}[\\s\\S]*?let registered = RegisteredRetainedRoot::require_published\\(\\s*self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, durable\\.through, root\\.root_publish\\.root,\\s*\\)\\.await\\?;\\s*let \\(point, PinnedFork \\{ owner, owed, \\.\\. \\}\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;"
+        "declared loss verifies the registered checkpoint before inheriting the durable root": "lost\\.durable_root\\(id\\)\\.await\\.map_err\\(rtdb_log::StorageRefusal::anomaly\\)\\?\\.as_ref\\(\\) != Some\\(durable\\) \\{\\s*return Err\\([\\s\\S]*?rtdb_fold_persisted::durable_roots::object_at\\(\\s*self\\.database\\.store\\.as_ref\\(\\), database, durable\\.cursor\\(\\)\\.through\\(\\),\\s*rtdb_fold_persisted::durable_roots::RootNamed::Object\\(durable\\.digest\\(\\)\\),\\s*\\)\\.await\\?;\\s*if !durable\\.matches\\(&image\\.root\\) \\{ return Err\\(unrooted\\(\\)\\); \\}[\\s\\S]*?let parent = own_cut\\(&image\\)\\?;\\s*if parent != RootCut::installed\\(durable\\) \\{ return Err\\(unrooted\\(\\)\\); \\}\\s*let registered = RegisteredRetainedRoot::require_published\\(\\s*self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, parent\\.through, root\\.root_publish\\.root,\\s*\\)\\.await\\?;\\s*let \\(point, PinnedFork \\{ owner, owed, \\.\\. \\}\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;"
       }
     },
     {

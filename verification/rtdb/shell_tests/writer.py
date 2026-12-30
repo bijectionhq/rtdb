@@ -3436,7 +3436,7 @@ class WriterShellTests(ShellCase):
     def test_a_mask_publication_settles_the_subtree_under_its_own_instance(self):
         self.check_rejected_replacements(
             "root-publication-exclusive", "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree under it (§2.10-H.16.1)",
-            "        self.database.family_capture().settle_subtree(issuer, &instance).await?;\n        Ok(fence)", ("        Ok(fence)",),
+            "        self.database.settle_subtree(issuer, &instance).await?;\n        Ok(fence)", ("        Ok(fence)",),
         )
 
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
@@ -5097,7 +5097,7 @@ class WriterShellTests(ShellCase):
             ("Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))",
              "Ok(entered.ok().map(|attachment| InUse { residency: self.me.clone(), db_id, attachment }))"),
             # or the seat forgets that it is erase-only.
-            ("erase_only_refusal(seated.grant, &self.log().database(db.0).db)", "None::<Anomaly>"),
+            ("erase_only_refusal(seated.grant, &self.log().scope.db(db.0))", "None::<Anomaly>"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
@@ -5463,7 +5463,7 @@ class WriterShellTests(ShellCase):
              "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, Some(looked_up))",
              ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, Some(looked_up))",)),
             ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
-             "db.write_view().submit_seal(receipt, requirement)", ("db.write_view().submit_seal(receipt, CommitRequirement::Standard)",)),
+             "db.write_view().submit_packet(receipt, requirement)", ("db.write_view().submit_packet(receipt, CommitRequirement::Standard)",)),
             ("a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)",
              ".await\n            .with_turn(turn);", (".await;",)),
         ):
@@ -5585,8 +5585,8 @@ class WriterShellTests(ShellCase):
     def test_a_refused_fork_leaves_the_shared_edge_to_the_attempt_that_opened_it(self):
         for law, original, mutants in (
             ("a parked database's fork and loss successor are judged once its root is loaded, and a refusal leaves the shared edge open",
-             "let selection = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;",
-             (("let selection = match self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await {\n"
+             "let selection = self.fork_cut(registered.at_cut(&parent)?, from, ceiling).await?;",
+             (("let selection = match self.fork_cut(registered.at_cut(&parent)?, from, ceiling).await {\n"
                "            Ok(selection) => selection,\n"
                "            Err(error) => { rtdb_lineage::lineage::close_fork_edge(store, registered.database(), child).await?; return Err(error); }\n"
                "        };"),)),

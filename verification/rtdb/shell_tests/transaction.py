@@ -3271,7 +3271,7 @@ class TransactionShellTests(ShellCase):
             ("a certified absence reads only changed keys while its prerequisites still hold",
              "        return sought_rows(view, defined, predicate);", "        return Ok(Vec::new());"),
             ("a checked absence ordinal can only certify its corresponding range guard",
-             "if predicate.pinned_keys().is_some() { return Err(invalid_record()); }", ""),
+             "admission_step::absent_key(predicate, predicate.pinned_keys().is_some())", "admission_step::absent_key(predicate, false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3979,6 +3979,8 @@ class TransactionShellTests(ShellCase):
              "error.code.name == error.code.public_name()", "true"),
             ("both refusal paths use the same declaration and the complete kind with prior-use certainty",
              "if error.code.detail != declared.detail { return Err(invalid_record()); }", ""),
+            ("both refusal paths use the same declaration and the complete kind with prior-use certainty",
+             "declared.detail == error.code.detail", "false"),
             ("both refusal paths use the same declaration and the complete kind with prior-use certainty",
              "error.code.kind == error.kind, error.prior_use_unknown()", "true, error.prior_use_unknown()"),
             ("both refusal paths use the same declaration and the complete kind with prior-use certainty",

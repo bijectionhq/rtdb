@@ -397,7 +397,7 @@
         "rust/crates/tx-derive/src/publication/admission.rs"
       ],
       "require": {
-        "a checked absence ordinal can only certify its corresponding range guard": "(?s)for &index in &prefix\\.absent_guards \\{\\s*let Some\\(rtdb_submit::submit::Guard::Absent \\{ predicate \\}\\) = guards\\.get\\(index as usize\\)\\.copied\\(\\)\\s*else \\{ return Err\\(invalid_record\\(\\)\\); \\};\\s*if predicate\\.pinned_keys\\(\\)\\.is_some\\(\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}.*?submission\\.staged_absent\\.entry\\(predicate\\.clone\\(\\)\\)"
+        "a checked absence ordinal can only certify its corresponding range guard": "(?s)for &index in &prefix\\.absent_guards \\{\\s*let Some\\(rtdb_submit::submit::Guard::Absent \\{ predicate \\}\\) = guards\\.get\\(index as usize\\)\\.copied\\(\\)\\s*else \\{ return Err\\(invalid_record\\(\\)\\); \\};\\s*let predicate = admission_step::absent_key\\(predicate, predicate\\.pinned_keys\\(\\)\\.is_some\\(\\)\\)\\s*\\.ok_or_else\\(invalid_record\\)\\?;.*?submission\\.staged_absent\\.entry\\(predicate\\.clone\\(\\)\\)"
       }
     },
     {

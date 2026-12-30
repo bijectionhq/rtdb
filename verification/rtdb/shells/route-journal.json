@@ -288,7 +288,7 @@
       ],
       "require": {
         "the route directory call passes the decoded database identity": "let asked = crate::protocol::decode::cell::DecodedRoute::try_from\\(request\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(&asked\\.database\\.0\\);\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route\\(asked\\)\\.await, NoErasable::Directory, \\|answer\\| \\{[\\s\\S]*?proto::RouteReply \\{ database_id, outcome: Some\\(outcome\\) \\}",
-        "confirm scopes uses decoded identities and preserves batch order": "let DecodedConfirmScopes\\(databases\\) = DecodedConfirmScopes::try_from\\(request\\)\\?;\\s*let mut scopes = futures::stream::iter\\(databases\\)[\\s\\S]*?backend\\.serving_scope\\(database\\)\\.await[\\s\\S]*?\\.buffered\\(32\\)\\s*\\.collect::<Vec<Result<_, Status>>>\\(\\)[\\s\\S]*?directory::confirm_scope\\(backend, scope\\)\\)\\s*\\.buffered\\(32\\)",
+        "confirm scopes uses decoded identities and preserves batch order": "let DecodedConfirmScopes\\(databases\\) = DecodedConfirmScopes::try_from\\(request\\)\\?;\\s*let mut scopes = futures::stream::iter\\(databases\\)[\\s\\S]*?backend\\.serving_scope\\(database\\)\\.await[\\s\\S]*?\\.buffered\\(32\\)\\s*\\.collect::<Vec<Result<_, Status>>>\\(\\)[\\s\\S]*?directory::attach_recovery_coverage\\(coverage, &mut scopes\\)\\.await;[\\s\\S]*?directory::release_scope\\(backend, scope, Verb::ConfirmScopes\\)\\)\\s*\\.buffered\\(32\\)",
         "route journal calls dispatch decoded requests": "let decoded = DecodedRouteChanges::try_from\\(request\\)\\?;\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route_changes\\(decoded\\)\\.await[\\s\\S]*?let decoded = DecodedRouteSnapshot::try_from\\(request\\)\\?;\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route_snapshot\\(decoded\\)\\.await"
       }
     },
@@ -520,7 +520,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
       ],
       "require": {
-        "a failed or missing standing read never proves the selected move gone": "(?s)fn move_gone\\(selected: Option<Option<bool>>\\) -> bool \\{\\s*match selected \\{\\s*Some\\(None\\) \\| Some\\(Some\\(false\\)\\) => true,\\s*None \\| Some\\(Some\\(true\\)\\) => false,\\s*\\}\\s*\\}.*?fn retire_seen_step<E>\\(read: Result<Option<Option<bool>>, E>\\) -> bool \\{\\s*match read \\{\\s*Ok\\(selected\\) => move_gone\\(selected\\),\\s*Err\\(_\\) => false,\\s*\\}\\s*\\}"
+        "a failed or missing standing read never proves the selected move gone": "(?s)fn move_gone\\(selected: Option<Option<bool>>\\) -> bool \\{\\s*match selected \\{\\s*Some\\(None\\) \\| Some\\(Some\\(false\\)\\) => true,\\s*None \\| Some\\(Some\\(true\\)\\) => false,\\s*\\}\\s*\\}.*?fn retire_seen_step<E>\\(read: Result<Option<Option<bool>>, E>\\) -> bool \\{\\s*let out = match read \\{\\s*Ok\\(selected\\) => move_gone\\(selected\\),\\s*Err\\(_\\) => false,\\s*\\};\\s*#\\[cfg\\(verus_keep_ghost\\)\\]\\s*proof! \\{.*?\\n    \\}\\s*out\\s*\\}"
       }
     },
     {

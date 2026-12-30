@@ -42,7 +42,7 @@
         "rust/crates/adapter-services/src/verbs/directory.rs"
       ],
       "require": {
-        "A head observation uses the Home verifier": "verify_head_observation\\(evidence, database\\)"
+        "A head observation uses the Home verifier": "verify_head_observation\\(evidence, database\\.0\\)"
       }
     },
     {

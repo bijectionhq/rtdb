@@ -26,7 +26,7 @@
         "ordered construction receives lower then upper and the range refusal": "pub fn new\\(lower: Timestamp, upper: Timestamp\\) -> Result<Self> \\{ Self::ordered\\(lower, upper, reversed_range\\) \\}",
         "range refusal carries the interval code": "fn reversed_range\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INVALID_TEMPORAL_RANGE, \"[^\"]*\"\\)\\s*\\}",
         "microsecond conversion preserves both endpoints": "pub fn from_micros\\(lower: i64, upper: i64\\) -> Result<Self> \\{ Self::new\\(Timestamp\\(lower\\), Timestamp\\(upper\\)\\) \\}",
-        "a singleton uses the successor and propagates overflow": "pub fn at\\(at: Timestamp\\) -> Result<Self> \\{\\s*match at\\.next\\(\\) \\{\\s*Ok\\(end\\) => Self::new\\(at, end\\),\\s*Err\\(refusal\\) => Err\\(refusal\\),\\s*\\}\\s*\\}",
+        "a singleton uses the successor and propagates overflow": "pub fn at\\(at: Timestamp\\) -> Result<Self> \\{\\s*match at\\.next\\(\\) \\{\\s*Ok\\(end\\) => Self::new\\(at, end\\),\\s*Err\\(_\\) => Err\\(crate::epoch_timestamp::no_following_chronon\\(\\)\\),\\s*\\}\\s*\\}",
         "only the inclusive upper endpoint advances": "pub fn between\\(lower: Timestamp, inclusive_upper: Timestamp\\) -> Result<Self> \\{\\s*Self::new\\(lower, inclusive_upper\\.following_or_last\\(\\)\\)\\s*\\}"
       }
     },

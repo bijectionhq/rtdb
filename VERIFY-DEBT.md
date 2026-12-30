@@ -14117,3 +14117,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The laws of `client_write` still named the owners, act and unit kinds that `fc67ca8a07e` and `1792720c188` removed, so the area could not compile.
   Three laws about removed kinds are gone with their kinds, and two controls no longer plant code that names them.
   - [ ] Run the Verus areas `client_write`, `write_licence`, `region_answer` and `record_witness` with their controls.
+
+- **fix(verification): 34 shell laws that `preflight.py` reads follow the code that still keeps them (2026-12-30, by reading).** Most name a decision that moved into a contracted step function (`snapshot_matches`, `exact_erase`, `absent_key`, `send_result`, `vector_eval_outcome`), or a type or field that the scoped log renamed. No source of production changed.
+  Three laws ask for more than before: a loss successor inherits only a root whose own cut is the installed one, an erase that finds no published root looks for a protected one, and a refusal whose detail belongs to a declared code is not read under another code. Each has a new planted error.
+  Nothing was compiled, tested or proved, and no gate ran. A throwaway text search compared the 34 laws and their planted errors with the source.
+  Still open for `preflight.py`, by the same search: 192 required laws over this repository's own source match nothing. The laws over Datum's geometry source were not judged, because that source is not in the checkout.
+  - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.

@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree under it (§2.10-H.16.1)": "Ask::Settle \\{ at \\} => self\\.settle_publication\\(at\\)[\\s\\S]*?let mut fence = ForkFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(self\\.database\\.store\\.as_ref\\(\\), Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*Ok\\(fence\\)"
+        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree under it (§2.10-H.16.1)": "Ask::Settle \\{ at \\} => self\\.settle_publication\\(at\\)[\\s\\S]*?let mut fence = ForkFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(self\\.database\\.store\\.as_ref\\(\\), Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*Ok\\(fence\\)"
       }
     },
     {

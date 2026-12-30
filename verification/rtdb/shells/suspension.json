@@ -112,7 +112,7 @@
         "rust/crates/writer/src/pipeline/writer/recovery.rs"
       ],
       "require": {
-        "a recovery that goes on failing is judged when an attempt begins and when it ends": "let watcher = self\\.database\\.recovery_watcher\\(\\);\\s*watcher\\.runs\\(epoch\\);\\s*let recovered = self\\.recover_prefix\\(\\)\\.await;\\s*watcher\\.ended\\(epoch, &recovered, self\\.database\\.seat\\.phase\\.recovering\\(\\)\\);\\s*recovered\\?;",
+        "a recovery that goes on failing is judged when an attempt begins and when it ends": "let watcher = self\\.database\\.recovery_watcher\\(\\);\\s*watcher\\.runs\\(epoch\\);\\s*let recovered = self\\.recover_prefix\\(\\)\\.await;\\s*watcher\\.ended\\(epoch, &recovered, self\\.database\\.seat\\.phase\\.recovering\\(\\)\\);\\s*recovered\\s*\\}",
         "the time of a recovery counts from where the writer stops deciding": "phase\\.recover\\(cause\\);\\s*self\\.database\\.note_recovery_began\\(Some\\(&anomaly\\)\\);[\\s\\S]*?phase\\.recover\\(RecoveryCause::Other\\);\\s*self\\.database\\.note_recovery_began\\(None\\);",
         "a timer beside all that the writer does judges its recovery": "ended = &mut turns => return ended,\\s*\\(\\) = self\\.due\\(\\) => self\\.ask\\(\\),[\\s\\S]*?self\\.ask_space\\(self\\.watch\\.elapsed\\(self\\.clock\\.now\\(\\)\\)\\);[\\s\\S]*?step::next_judgement\\(recovery, self\\.space\\.judged_next\\(\\)\\)",
         "what stops a recovery is told by its code, over the writer that still recovers": "Err\\(refused\\) if recovering => \\{\\s*self\\.judge\\(Attempt::Unfinished \\{ epoch, passes: may_pass\\(refused\\) \\}, Some\\(refused\\)\\);[\\s\\S]*?let after = lasting::after\\(watched\\.failing, attempt, at\\);\\s*watched\\.failing = after\\.failing;[\\s\\S]*?after\\.failing\\.filter\\(\\|_\\| after\\.tell\\) else \\{ return \\};[\\s\\S]*?self\\.tell\\("
@@ -256,7 +256,7 @@
         "rust/crates/cell/src/residency.rs"
       ],
       "require": {
-        "a suspended database held for erase answers suspended, never NotHere": "(?s)let Some\\(entered\\) = self\\.residency\\.holdings\\.lock\\(\\)\\.enter\\(db_id, matches!\\(kind, WakeKind::Erasure\\)\\) else \\{ return Ok\\(None\\) \\};\\s*Ok\\(Some\\(InUse \\{ residency: self\\.me\\.clone\\(\\), db_id, attachment: entered\\? \\}\\)\\).*?let erase_only = if seated\\.transient_erase\\(\\) \\{\\s*erase_only_refusal\\(seated\\.grant, &self\\.log\\(\\)\\.database\\(db\\.0\\)\\.db\\)",
+        "a suspended database held for erase answers suspended, never NotHere": "(?s)let Some\\(entered\\) = self\\.residency\\.holdings\\.lock\\(\\)\\.enter\\(db_id, matches!\\(kind, WakeKind::Erasure\\)\\) else \\{ return Ok\\(None\\) \\};\\s*Ok\\(Some\\(InUse \\{ residency: self\\.me\\.clone\\(\\), db_id, attachment: entered\\? \\}\\)\\).*?let erase_only = if seated\\.transient_erase\\(\\) \\{\\s*erase_only_refusal\\(seated\\.grant, &self\\.log\\(\\)\\.scope\\.db\\(db\\.0\\)\\)",
         "request admission preserves the suspended refusal for every use except erasure": "(?s)fn enter\\([^\\n]*\\).*?match entry_step::judge_entry\\(attachment\\.erase_only\\.is_some\\(\\), erasure, handed_off, serving\\) \\{\\s*entry_step::Entry::NotHeld => return None,\\s*entry_step::Entry::Suspended => return attachment\\.erase_only\\.clone\\(\\)\\.map\\(Err\\),\\s*entry_step::Entry::Entered => \\{\\}\\s*\\}"
       }
     },
