@@ -39,6 +39,9 @@
     "proof::reader_step::cold_window": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::file_floor": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::standing_limit": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::live_name_mode_step": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::live_name_read_step": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::masked_live_name_step": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::shows_header": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::extra_mask_column": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::reader_step::staged_through": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
@@ -314,6 +317,57 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
           "function": "standing_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reader_orders_nonbinary_segments": {
+      "defect": "Walk unordered segments directly for a binary range.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "if binary_ranges && binary_segments { LiveNameMode::Ordered }",
+          "replace": "if binary_ranges || binary_segments { LiveNameMode::Ordered }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "function": "live_name_mode_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reader_skips_single_unit_mask": {
+      "defect": "Read the id alone when a single unit column controls visibility.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "else if columns > 1 { LiveNameRead::WithUnits }",
+          "replace": "else if columns > 2 { LiveNameRead::WithUnits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "function": "live_name_read_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reader_keeps_erased_identity": {
+      "defect": "Nominate an admitted put whose unit has been erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "if hidden || !admitted { None } else { id }",
+          "replace": "if !admitted { None } else { id }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "function": "masked_live_name_step",
           "category": "postcondition not satisfied"
         }
       ]

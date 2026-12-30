@@ -793,7 +793,7 @@ impl<'a> Reader<'a> {
         identity.extend(unit_mask_columns(self.snapshot.lineage_erasures(), table).iter().map(|column| (*column).to_owned()));
         let mut hold = WaitingKeys { bytes: 4096, scratch: self.memory.reserve(4096)? };
         let binary_tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
-        let live = self.live_names(table, seeks, binary_tag, allowance.is_some(), &identity, &mut work, &mut hold)?;
+        let live = self.live_names(table, seeks, allowance.is_some(), &identity, &mut work, &mut hold)?;
         let bounds = self.seek_bounds(table, seeks)?;
         let point = match bounds.as_slice() {
             [range] if range.start() == range.end() => Some(*range.start()),
@@ -810,15 +810,18 @@ impl<'a> Reader<'a> {
         read.run_ranges(seeks, &bounds, &mut keyed).await
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn live_names(
-        &self, table: &TableRef, seeks: &[KeySeek<'_>], tag: u8, windowed: bool, identity: &[String],
+        &self, table: &TableRef, seeks: &[KeySeek<'_>], windowed: bool, identity: &[String],
         work: &mut OrderedWork, hold: &mut WaitingKeys,
     ) -> Result<LiveNames> {
-        let ordered = seeks.iter().all(|seek| seek.range.start().first() == Some(&tag) && seek.payload().is_some())
-            && self.snapshot.iter_segments(table).all(|segment| segment.has_binary_keys());
-        if ordered { return Ok(LiveNames::Ordered); }
-        if windowed { return Err(row_window_exhausted()); }
+        use reader_step::LiveNameMode;
+        let binary = seeks.iter().all(|seek| seek.binary_payload().is_some());
+        let ordered = self.snapshot.iter_segments(table).all(|segment| segment.has_binary_keys());
+        match reader_step::live_name_mode_step(binary, ordered, windowed) {
+            LiveNameMode::Ordered => return Ok(LiveNames::Ordered),
+            LiveNameMode::Exhausted => return Err(row_window_exhausted()),
+            LiveNameMode::Collect => {}
+        }
         let mut names = Vec::new();
         for segment in self.snapshot.iter_segments(table) {
             work.versions = work.versions.saturating_add(u64::from(segment.row_count()));
@@ -831,25 +834,32 @@ impl<'a> Reader<'a> {
         &self, table: &TableRef, segment: &LiveTable, identity: &[String], hold: &mut WaitingKeys,
         names: &mut Vec<(Value, Iid)>,
     ) -> Result<()> {
+        use reader_step::LiveNameRead;
         let erased = self.snapshot.lineage_erasures();
-        let has_unit_mask = identity.len() > 1;
         for row in segment.ordered_events()? {
-            if row.header.op != EventOp::Put || !self.admits_header(row.header) { continue; }
-            if !has_unit_mask {
-                if crate::erasure::hides_put_header_when_unmasked(erased, table, row.header) { continue; }
-                let Some(id) = row.source.batch.view().read_put_cell_with_types(
-                    row.source.row, "_id", row.source.batch.put_field_types(),
-                )? else { continue };
-                hold.add(0)?;
-                names.push((id, row.header.iid));
-                continue;
+            let read = reader_step::live_name_read_step(
+                row.header.op == EventOp::Put, self.admits_header(row.header), identity.len(),
+            );
+            match read {
+                LiveNameRead::Skip => continue,
+                LiveNameRead::IdOnly => {
+                    if crate::erasure::hides_put_header_when_unmasked(erased, table, row.header) { continue; }
+                    let Some(id) = row.source.batch.view().read_put_cell_with_types(
+                        row.source.row, "_id", row.source.batch.put_field_types(),
+                    )? else { continue };
+                    hold.add(0)?;
+                    names.push((id, row.header.iid));
+                }
+                LiveNameRead::WithUnits => {
+                    let event = row.source.batch.view().read_event_with_put_columns(row.source.row, Some(identity))?;
+                    let id = event.operation.document().and_then(|cells| cells.get("_id"));
+                    let Some(id) = reader_step::masked_live_name_step(
+                        id, hides_stored_event(erased, table, &event), self.admits(&event),
+                    ) else { continue };
+                    hold.add(0)?;
+                    names.push((id.clone(), event.iid));
+                }
             }
-            let event = row.source.batch.view().read_event_with_put_columns(row.source.row, Some(identity))?;
-            if hides_stored_event(erased, table, &event) || !self.admits(&event) { continue; }
-            let StoredOperation::Put(cells) = &event.operation else { continue };
-            let Some(id) = cells.get("_id") else { continue };
-            hold.add(0)?;
-            names.push((id.clone(), event.iid));
         }
         Ok(())
     }
@@ -2454,6 +2464,28 @@ fn offer<E: HistoryEvent>(history: &mut VisibleHistory<E>, event: E, charge: &mu
 #[cfg(test)]
 mod batch_tests {
     use super::*;
+
+    #[test]
+    fn only_ordered_live_names_fit_a_row_window() {
+        use reader_step::{LiveNameMode::*, live_name_mode_step};
+        assert_eq!(live_name_mode_step(true, true, true), Ordered);
+        assert_eq!(live_name_mode_step(true, false, true), Exhausted);
+        assert_eq!(live_name_mode_step(false, true, true), Exhausted);
+        assert_eq!(live_name_mode_step(false, true, false), Collect);
+    }
+
+    #[test]
+    fn live_names_require_an_admitted_put_and_its_visible_identity() {
+        use reader_step::{LiveNameRead::*, live_name_read_step, masked_live_name_step};
+        assert_eq!(live_name_read_step(false, true, 1), Skip);
+        assert_eq!(live_name_read_step(true, false, 2), Skip);
+        assert_eq!(live_name_read_step(true, true, 1), IdOnly);
+        assert_eq!(live_name_read_step(true, true, 2), WithUnits);
+        assert_eq!(masked_live_name_step(Some(7), false, true), Some(7));
+        assert_eq!(masked_live_name_step(Some(7), true, true), None);
+        assert_eq!(masked_live_name_step(Some(7), false, false), None);
+        assert_eq!(masked_live_name_step(None::<u8>, false, true), None);
+    }
 
     #[test]
     fn history_keeps_older_files_and_the_captured_archive_window() {

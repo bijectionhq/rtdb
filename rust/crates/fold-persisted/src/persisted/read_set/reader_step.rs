@@ -47,6 +47,54 @@ pub(super) fn shows_header(within_caps: bool, hidden_by_drop: bool) -> bool {
     within_caps && !hidden_by_drop
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LiveNameMode {
+    Ordered,
+    Collect,
+    Exhausted,
+}
+
+/// Only binary ranges over binary segments can be walked in order without collecting keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ordered <==> (binary_ranges && binary_segments),
+    out is Exhausted <==> (windowed && !(binary_ranges && binary_segments)),
+    out is Collect <==> (!windowed && !(binary_ranges && binary_segments)),
+))]
+pub(super) fn live_name_mode_step(binary_ranges: bool, binary_segments: bool, windowed: bool) -> LiveNameMode {
+    if binary_ranges && binary_segments { LiveNameMode::Ordered }
+    else if windowed { LiveNameMode::Exhausted }
+    else { LiveNameMode::Collect }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LiveNameRead {
+    Skip,
+    IdOnly,
+    WithUnits,
+}
+
+/// Columns after the identity are needed to judge unit erasures before a put can nominate its key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Skip <==> (!put || !admitted),
+    out is IdOnly <==> (put && admitted && columns <= 1),
+    out is WithUnits <==> (put && admitted && columns > 1),
+))]
+pub(super) fn live_name_read_step(put: bool, admitted: bool, columns: usize) -> LiveNameRead {
+    if !put || !admitted { LiveNameRead::Skip }
+    else if columns > 1 { LiveNameRead::WithUnits }
+    else { LiveNameRead::IdOnly }
+}
+
+/// Keep the decoded put's own identity only if the projection survives both visibility checks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if admitted && !hidden { id } else { None }),
+))]
+pub(super) fn masked_live_name_step<T>(id: Option<T>, hidden: bool, admitted: bool) -> Option<T> {
+    if hidden || !admitted { None } else { id }
+}
+
 /// A full read and a projection already naming this column both keep it in the answer.
 /// Only a column borrowed for masking goes back after judgment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

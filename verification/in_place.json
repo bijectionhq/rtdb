@@ -63844,6 +63844,9 @@
         "rtdb_fold_persisted::persisted::read_set::reader_step::range_uses_shared_pass": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::seek_skip_entry": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::seek_versions_mode": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader_step::live_name_mode_step": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader_step::live_name_read_step": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader_step::masked_live_name_step": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::shows_header": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::spent_search_step": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::staged_through": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
@@ -71039,6 +71042,27 @@
           "find": "if at_head { Some(floor) } else { None }",
           "replace": "if at_head { None } else { Some(floor) }",
           "defect": "Apply the head recency bound to historical reads."
+        },
+        "reader_orders_nonbinary_segments": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader_step::live_name_mode_step",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "if binary_ranges && binary_segments { LiveNameMode::Ordered }",
+          "replace": "if binary_ranges || binary_segments { LiveNameMode::Ordered }",
+          "defect": "Walk unordered segments directly for a binary range."
+        },
+        "reader_skips_single_unit_mask": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader_step::live_name_read_step",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "else if columns > 1 { LiveNameRead::WithUnits }",
+          "replace": "else if columns > 2 { LiveNameRead::WithUnits }",
+          "defect": "Read the id alone when a single unit column controls visibility."
+        },
+        "reader_keeps_erased_identity": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader_step::masked_live_name_step",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "if hidden || !admitted { None } else { id }",
+          "replace": "if !admitted { None } else { id }",
+          "defect": "Nominate an admitted put whose unit has been erased."
         },
         "reader_shows_dropped_generation": {
           "function": "rtdb_fold_persisted::persisted::read_set::reader_step::shows_header",
