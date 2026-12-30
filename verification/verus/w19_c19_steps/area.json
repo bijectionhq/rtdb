@@ -56,6 +56,7 @@
     "proof::laws::one_more_applied_batch_reduces_positive_lag": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::a_caught_up_follower_meets_every_lag_limit": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::handoff_step::successor_writing": "rust/crates/cell/src/handoff_step.rs",
     "proof::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs"
   },
   "controls": {
@@ -675,6 +676,23 @@
         {
           "file": "verification/verus/w19_c19_steps/laws.rs",
           "function": "a_measurement_is_already_an_operation_constant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_successor_writing": {
+      "defect": "Accepts a different writing segment and fences the acquired successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "{ segment == expected }",
+          "replace": "{ segment != expected }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "function": "successor_writing",
           "category": "postcondition not satisfied"
         }
       ]

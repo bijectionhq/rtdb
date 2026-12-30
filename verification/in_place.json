@@ -18960,6 +18960,7 @@
         "rtdb_cell::lifecycle::seats::wake::seating_step::ledger_evidence": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::observed::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
         "rtdb_cell::disposable::disposable_step::eligible": "rust/crates/cell/src/disposable/disposable_step.rs",
+        "rtdb_cell::handoff::handoff_step::successor_writing": "rust/crates/cell/src/handoff_step.rs",
         "rtdb_cell::handoff::handoff_step::contains_prefix": "rust/crates/cell/src/handoff_step.rs",
         "rtdb_cell::agent::residency::attachment_step::successor_key": "rust/crates/cell/src/agent/residency/attachment_step.rs",
         "rtdb_cell::lifecycle::seats::restore::restore_step::recheck": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
@@ -20879,6 +20880,13 @@
           "find": "(Recorded::Unborn, _) => Some(Over::Unborn),",
           "replace": "(Recorded::Unborn, _) => None,",
           "defect": "Leaves an unborn retirement without disposal authority."
+        },
+        "cell_successor_writing": {
+          "function": "rtdb_cell::handoff::handoff_step::successor_writing",
+          "file": "rust/crates/cell/src/handoff_step.rs",
+          "find": "{ segment == expected }",
+          "replace": "{ segment != expected }",
+          "defect": "Accepts a different writing segment and fences the acquired successor."
         },
         "cell_contains_prefix": {
           "function": "rtdb_cell::handoff::handoff_step::contains_prefix",

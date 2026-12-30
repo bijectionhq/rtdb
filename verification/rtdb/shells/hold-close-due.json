@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/dues/due_runner/claims.rs"
+      ],
+      "require": {
+        "a draining node closes claim admission before requesting cancellation": "pub fn ask_back\\(\\&self\\) \\{\\s*self\\.close\\(\\);\\s*self\\.back\\.cancel\\(\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/lineage/fork_fence.rs"
       ],
       "require": {

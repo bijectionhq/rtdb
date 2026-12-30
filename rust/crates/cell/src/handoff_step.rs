@@ -90,3 +90,10 @@ pub(crate) fn proceed(cancelled: bool) -> Result<(), ()> {
 pub(super) fn contains_prefix(end: u64, staged: u64) -> bool {
     staged <= end
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> writing == Some(expected),
+))]
+pub(super) fn successor_writing(writing: Option<u128>, expected: u128) -> bool {
+    if let Some(segment) = writing { segment == expected } else { false }
+}

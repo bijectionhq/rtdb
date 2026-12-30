@@ -5467,6 +5467,7 @@ rust/crates/cell/src/handoff.rs	into_anomaly	shell	renders the pre-warm abort as
 rust/crates/cell/src/handoff.rs	is_writer	shell	reads the role of the staged handle
 rust/crates/cell/src/handoff.rs	matches_origin	shell	compares log identity and observed head through the handoff rules
 rust/crates/cell/src/handoff.rs	pre_warm	shell	installs the staged reader and shuts down its predecessor
+rust/crates/cell/src/handoff.rs	require_successor	shell	Reads the active writing segment and delegates the fence check to successor_writing.
 rust/crates/cell/src/handoff.rs	take_staged_for	shell	removes the seat only for a matching origin
 rust/crates/cell/src/head_access.rs	admitted	shell	Wraps the admitted database id and copies the binding name, pool and feed key into the returned binding.
 rust/crates/cell/src/head_access.rs	admitted_birth_feed_key	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
@@ -6718,6 +6719,7 @@ rust/crates/cell/src/dues/due_runner.rs	takes	shell	thin due-runner wrapper dele
 rust/crates/cell/src/dues/due_runner.rs	totals	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/residency/deadlines.rs	unschedule	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
 rust/crates/cell/src/dues/due_runner.rs	until_wall	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner/claims.rs	ask_back	shell	Closes the task tracker before signalling cancellation to held claims.
 rust/crates/cell/src/dues/due_runner/claims.rs	asked_back	shell	waits on the cancellation token
 rust/crates/cell/src/dues/due_runner/claims.rs	close	shell	closes the task tracker
 rust/crates/cell/src/dues/due_runner/claims.rs	closed	shell	asks the task tracker whether it is closed

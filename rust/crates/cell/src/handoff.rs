@@ -187,9 +187,14 @@ impl PreWarmedSeat {
     }
 
     async fn require_successor(&self, generation: Generation) -> Result<()> {
-        match self.log.state(self.ready.db_id).await.map_err(StorageRefusal::anomaly)? {
-            Some(State::Writing(current)) if current.segment() == generation.segment() => Ok(()),
-            _ => Err(StorageRefusal::Fenced.anomaly()),
+        let writing = match self.log.state(self.ready.db_id).await.map_err(StorageRefusal::anomaly)? {
+            Some(State::Writing(current)) => Some(current.segment().0),
+            _ => None,
+        };
+        if step::successor_writing(writing, generation.segment().0) {
+            Ok(())
+        } else {
+            Err(StorageRefusal::Fenced.anomaly())
         }
     }
 

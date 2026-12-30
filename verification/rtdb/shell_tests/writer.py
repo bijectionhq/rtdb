@@ -4383,13 +4383,21 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
+    def test_due_claims_close_before_cancellation(self):
+        self.check_rejected_replacements(
+            "hold-close-due", "a draining node closes claim admission before requesting cancellation",
+            "self.close();\n        self.back.cancel();",
+            ("self.back.cancel();\n        self.close();", "self.back.cancel();"),
+        )
+
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
         shell = "multi-replay"
         law = "promotion derives the staged interval and reobserves authority after opening"
         for original, mutant in (
             ("writer.database() != self.ready.db_id", "false"),
             ("!tenure::succeeds(predecessor, Some(won))", "false"),
-            ("current.segment() == generation.segment()", "true"),
+            ("Some(current.segment().0)", "Some(generation.segment().0)"),
+            ("step::successor_writing(writing, generation.segment().0)", "true"),
             ("self.require_successor(writer.generation()).await?;", ""),
             ("!step::contains_prefix(end.0, self.ready.through.0)", "false"),
             ("self.require_successor(opened.generation).await?;", ""),
