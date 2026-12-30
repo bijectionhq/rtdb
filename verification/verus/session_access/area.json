@@ -2,6 +2,7 @@
   "summary": "The access of a transaction whose client declared none: by the rule of every new transaction, as PostgreSQL's default_transaction_read_only has it, and no write where that rule reads only. A read-only transaction, however it opened, takes no write and commits none. That each write and each front end asks it before it opens a transaction, and that the facts are those of the session, is read.",
   "caller_sources": [
     "rust/crates/session/src/session/state.rs",
+    "rust/crates/session/src/session/state/transaction_step.rs",
     "rust/crates/pgwire/src/protocol.rs",
     "rust/crates/pgwire/src/copy.rs",
     "rust/crates/flight-sql/src/actions.rs"

@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/session/src/txn/basis.rs",
     "rust/crates/session/src/session/state.rs",
+    "rust/crates/session/src/session/state/transaction_step.rs",
     "rust/crates/session/src/session_write/placed_write.rs",
     "rust/crates/session/src/session_write/open_write.rs",
     "rust/crates/session/src/session_write/write_retry.rs",

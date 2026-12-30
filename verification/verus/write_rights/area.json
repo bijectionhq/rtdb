@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/trust/src/rights.rs",
     "rust/crates/session/src/admission.rs",
+    "rust/crates/session/src/admission/session_access.rs",
     "rust/crates/session/src/connection/attached_connection.rs",
     "rust/crates/adapter-services/src/protocol/native.rs",
     "rust/crates/auth/src/lib.rs",

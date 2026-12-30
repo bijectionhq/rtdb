@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/unit-store/src/unit_store.rs",
     "rust/crates/unit-store/src/lineage.rs",
-    "rust/crates/session/src/session/state.rs"
+    "rust/crates/session/src/session/state.rs",
+    "rust/crates/session/src/session/state/transaction_step.rs"
   ],
   "flags": [
     "--edition",

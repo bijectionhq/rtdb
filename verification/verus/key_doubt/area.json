@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/session/src/txn.rs",
     "rust/crates/session/src/session/state.rs",
+    "rust/crates/session/src/session/state/transaction_step.rs",
     "rust/crates/session/src/connection/attached_connection.rs"
   ],
   "flags": [
