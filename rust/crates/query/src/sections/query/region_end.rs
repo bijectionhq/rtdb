@@ -50,14 +50,14 @@ pub(super) enum Next {
 /// What a region page does with an entry. `behind` tells that the page is full before it, and `spend` takes one unit of the
 /// work of the read, or tells that none is left.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires spend.requires(()),
+    requires call_requires(spend, ()),
     ensures
         out is End == behind,
         // The page names the entry after which it goes on, so it takes at least one: a chain of pages comes to its end.
         out is Leave ==> before is Another,
         // The versions of one entry stay on one page, since the cursor stands after all of them.
         before is Itself && !behind ==> out is Take,
-        before is Another && !behind ==> spend.ensures((), out is Take),
+        before is Another && !behind ==> call_ensures(spend, (), out is Take),
 ))]
 pub(super) fn next_entry<F: FnOnce() -> bool>(behind: bool, before: Before, spend: F) -> Next {
     if behind { return Next::End; }
