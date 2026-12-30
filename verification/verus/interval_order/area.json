@@ -20,6 +20,31 @@
     "proof::laws::only_intervals_are_refused": "verification/verus/interval_order/laws.rs"
   },
   "controls": {
+    "law_compare_with_one_length": {
+      "defect": "Allow comparison when the right interval has no length.",
+      "mutate": [{"file": "verification/verus/interval_order/laws.rs", "find": "one_unit(left, right) && length(left) is Some && length(right) is Some,", "replace": "one_unit(left, right) && length(left) is Some,"}],
+      "expect": [{"file": "verification/verus/interval_order/laws.rs", "function": "a_comparison_has_two_lengths", "category": "postcondition not satisfied"}]
+    },
+    "law_refusal_changes_sides": {
+      "defect": "Give opposite refusal answers when exchanging operands.",
+      "mutate": [{"file": "verification/verus/interval_order/laws.rs", "find": "ensures refusal(left, right) == refusal(right, left),", "replace": "ensures refusal(left, right) != refusal(right, left),"}],
+      "expect": [{"file": "verification/verus/interval_order/laws.rs", "function": "a_refusal_has_no_side", "category": "postcondition not satisfied"}]
+    },
+    "law_months_as_nanos": {
+      "defect": "Accept a nonzero month component in a nanosecond comparison.",
+      "mutate": [{"file": "verification/verus/interval_order/laws.rs", "find": "refusal(Interval::MonthDayNano { months, days, nanos }, other) is Some,", "replace": "refusal(Interval::MonthDayNano { months, days, nanos }, other) is None,"}],
+      "expect": [{"file": "verification/verus/interval_order/laws.rs", "function": "a_month_is_never_so_many_days", "category": "postcondition not satisfied"}]
+    },
+    "law_reverse_length_order": {
+      "defect": "Order comparable keys by the reversed lengths.",
+      "mutate": [{"file": "verification/verus/interval_order/laws.rs", "find": "Some(int_order(length_of(left)->0, length_of(right)->0)),", "replace": "Some(int_order(length_of(right)->0, length_of(left)->0)),"}],
+      "expect": [{"file": "verification/verus/interval_order/laws.rs", "function": "a_compared_place_is_the_order_of_the_lengths", "category": "postcondition not satisfied"}]
+    },
+    "law_reuse_left_interval": {
+      "defect": "Compare the left interval to itself and miss a refusal from the right.",
+      "mutate": [{"file": "verification/verus/interval_order/laws.rs", "find": "Interval::MonthDayNano { months: b.0, days: b.1, nanos: b.2 },", "replace": "Interval::MonthDayNano { months: a.0, days: a.1, nanos: a.2 },"}],
+      "expect": [{"file": "verification/verus/interval_order/laws.rs", "function": "a_key_is_refused_as_its_interval", "category": "postcondition not satisfied"}]
+    },
     "two_intervals_never_refused": {
       "defect": "Say that two intervals of different units are never refused.",
       "mutate": [{"file": "verification/verus/interval_order/laws.rs", "find": "unit_of(left) is None || unit_of(right) is None", "replace": "unit_of(left) is None || unit_of(right) is Some"}],

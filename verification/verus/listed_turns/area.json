@@ -22,6 +22,26 @@
     "proof::laws::a_book_has_one_image": "verification/verus/listed_turns/laws.rs"
   },
   "controls": {
+    "law_swap_turn_bytes": {
+      "defect": "Exchange the principal and footprint when restoring a turn.",
+      "mutate": [{"file": "verification/verus/listed_turns/laws.rs", "find": "listed::turn(Some(sequence), Some(principal), Some(held.lapse), Some(footprint), most_bytes)", "replace": "listed::turn(Some(sequence), Some(footprint), Some(held.lapse), Some(principal), most_bytes)"}],
+      "expect": [{"file": "verification/verus/listed_turns/laws.rs", "function": "a_turn_is_read_back", "category": "assertion failed"}]
+    },
+    "law_receipt_uses_predecessor": {
+      "defect": "Restore the predecessor as the redeemed sequence.",
+      "mutate": [{"file": "verification/verus/listed_turns/laws.rs", "find": "listed::receipt(Some(predecessor), Some(written), Some(held.sequence),", "replace": "listed::receipt(Some(predecessor), Some(written), Some(predecessor),"}],
+      "expect": [{"file": "verification/verus/listed_turns/laws.rs", "function": "a_receipt_is_read_back", "category": "assertion failed"}]
+    },
+    "law_accept_unreadable_list": {
+      "defect": "Accept a list containing a known unreadable entry.",
+      "mutate": [{"file": "verification/verus/listed_turns/laws.rs", "find": "assert(held is Err);", "replace": "assert(held is Ok);"}],
+      "expect": [{"file": "verification/verus/listed_turns/laws.rs", "function": "a_list_is_read_whole_or_not", "category": "assertion failed"}]
+    },
+    "law_canonical_images_differ": {
+      "defect": "Require different canonical images for the same book.",
+      "mutate": [{"file": "verification/verus/listed_turns/laws.rs", "find": "first->Ok_0 == second->Ok_0 ==> one@ == other@", "replace": "first->Ok_0 == second->Ok_0 ==> one@ != other@"}],
+      "expect": [{"file": "verification/verus/listed_turns/laws.rs", "function": "a_book_has_one_image", "category": "assertion failed"}]
+    },
     "a_whole_digest_is_refused": {
       "defect": "A digest of the right length is read as none.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/listed.rs", "find": "    Some(digest)\n}", "replace": "    None\n}"}],

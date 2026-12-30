@@ -67,6 +67,36 @@
     "proof::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs"
   },
   "controls": {
+    "law_apart_shares_instant": {
+      "defect": "Place an instant of one range inside a disjoint range.",
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "ensures !range_step::within(other, at),", "replace": "ensures range_step::within(other, at),"}],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "ranges_apart_share_no_instant", "category": "postcondition not satisfied"}]
+    },
+    "law_apart_depends_on_direction": {
+      "defect": "Reverse the disjointness answer when swapping the ranges.",
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "ensures range_step::apart(one, other) == range_step::apart(other, one),", "replace": "ensures range_step::apart(one, other) != range_step::apart(other, one),"}],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "lying_apart_is_mutual", "category": "postcondition not satisfied"}]
+    },
+    "law_covered_instant_outside": {
+      "defect": "Exclude an instant of the covered range from its enclosing window.",
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "ensures range_step::within(outer, at),", "replace": "ensures !range_step::within(outer, at),"}],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "a_covered_range_holds_no_other_instant", "category": "postcondition not satisfied"}]
+    },
+    "law_covered_range_apart": {
+      "defect": "Treat a nonempty covered range as disjoint from its window.",
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "ensures !range_step::apart(outer, inner),", "replace": "ensures range_step::apart(outer, inner),"}],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "no_range_is_apart_and_covered", "category": "postcondition not satisfied"}]
+    },
+    "law_split_drops_right_start": {
+      "defect": "Omit the first instant of the right half from the split.",
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "range_step::within((right, hi), at),", "replace": "range_step::within((right, hi), at) && at != right,"}],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "a_split_gives_each_instant_once", "category": "postcondition not satisfied"}]
+    },
+    "law_wait_ends_without_decision": {
+      "defect": "Check that a told record stops waiting even without a decision.",
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "!unconfirmed_holds_step::undecided(told, true),", "replace": "!unconfirmed_holds_step::undecided(told, false),"}],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "a_decision_ends_the_wait", "category": "postcondition not satisfied"}]
+    },
     "accept_different_byte": {
       "defect": "Accept a key of the right length despite a different byte.",
       "mutate": [{"file": "rust/crates/identity/src/node/node_step.rs", "find": "if named[next] != own[next] {\n            return false;", "replace": "if named[next] != own[next] {\n            return true;"}],

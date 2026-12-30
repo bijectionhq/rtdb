@@ -19,6 +19,26 @@
     "proof::send_step::ticket_step": "rust/crates/writer/src/pipeline/writer/append/send_step.rs"
   },
   "controls": {
+    "law_reuse_sealed_epoch": {
+      "defect": "Check the seal against its original epoch after the writer changes.",
+      "mutate": [{"file": "verification/verus/append_send/laws.rs", "find": "needs_reseal(sealed_epoch, held_epoch, true)", "replace": "needs_reseal(sealed_epoch, sealed_epoch, true)"}],
+      "expect": [{"file": "verification/verus/append_send/laws.rs", "function": "a_new_writer_reseals", "category": "assertion failed"}]
+    },
+    "law_miss_reservation_end": {
+      "defect": "Classify an expired reservation end as an ordinary late send.",
+      "mutate": [{"file": "verification/verus/append_send/laws.rs", "find": "let result = send_timing(sends, true);", "replace": "let result = send_timing(sends, false);"}],
+      "expect": [{"file": "verification/verus/append_send/laws.rs", "function": "a_late_reservation_end_reports_expiry", "category": "assertion failed"}]
+    },
+    "law_replay_ignores_fence": {
+      "defect": "Permit replay to send after a folded witness settled the key.",
+      "mutate": [{"file": "verification/verus/append_send/laws.rs", "find": "let sent = timely(lower, admit_before, Some(fence));", "replace": "let sent = timely(lower, admit_before, None);"}],
+      "expect": [{"file": "verification/verus/append_send/laws.rs", "function": "a_replay_still_knows_each_key", "category": "assertion failed"}]
+    },
+    "law_later_send_forgets_deadline": {
+      "defect": "Let a later check revive a group that missed admission.",
+      "mutate": [{"file": "verification/verus/append_send/laws.rs", "find": "let second = timely(later, admit_before, settles_before);", "replace": "let second = timely(later, None, settles_before);"}],
+      "expect": [{"file": "verification/verus/append_send/laws.rs", "function": "a_late_group_stays_late", "category": "assertion failed"}]
+    },
     "the_time_since_the_round_is_dropped": {
       "defect": "A claim is judged without the time that passed since its round.",
       "mutate": [

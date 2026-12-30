@@ -73,6 +73,31 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "law_page_repeats_record": {
+      "defect": "Count the record body twice in place of the dictionary body.",
+      "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "+ dictionary_header + dictionary_body + record_header + record_body;", "replace": "+ dictionary_header + record_body + record_header + record_body;"}],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "copy_page_retains_both_messages", "category": "assertion failed"}]
+    },
+    "law_skip_second_node": {
+      "defect": "Read the first node twice and overlook a malformed second count.",
+      "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "Some(seen) => observe(seen, second),", "replace": "Some(seen) => observe(seen, first),"}],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "count_order_does_not_hide_a_bad_node", "category": "assertion failed"}]
+    },
+    "law_patch_first_word": {
+      "defect": "Locate the null count at the first word of the node.",
+      "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "assert(at == node - base + 8 && at + 8 <= size);", "replace": "assert(at == node - base && at + 8 <= size);"}],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "a_node_holds_its_count", "category": "assertion failed"}]
+    },
+    "law_probe_stops_at_expected": {
+      "defect": "Discard the excess byte that distinguishes a long bitmap from an exact one.",
+      "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "if actual as u64 >= limit { limit as usize } else { actual }", "replace": "if actual as u64 >= limit { expected } else { actual }"}],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "probing_preserves_exactness", "category": "assertion failed"}]
+    },
+    "law_footer_repeats_base": {
+      "defect": "Include the initial reservation again in the footer charge.",
+      "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "match copy_metadata(length, 0) {", "replace": "match copy_metadata(length, base) {"}],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "footer_is_paid_once", "category": "assertion failed"}]
+    },
     "aligned_copy_must_grow": {
       "defect": "Require extra padding even for an aligned buffer.",
       "mutate": [{"file": "verification/verus/arrow_allocation/laws.rs", "find": "    ensures length <= rounded(length) < length + 64, rounded(length) % 64 == 0,", "replace": "    ensures length <= rounded(length) < length + 64, rounded(length) % 64 == 0,\n        length < rounded(length),"}],

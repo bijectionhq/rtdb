@@ -30,6 +30,26 @@
     "proof::key::Key::after": "rust/crates/value/src/error/key.rs"
   },
   "controls": {
+    "law_submission_loses_reply": {
+      "defect": "Route every submission to reply zero.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "let out = handed(reply, ask);", "replace": "let out = handed(0u64, ask);"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "a_submission_carries_its_own_reply", "category": "assertion failed"}]
+    },
+    "law_boxed_loses_reply": {
+      "defect": "Drop the caller reply before boxing the control.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "boxed(reply, control, carry).split()", "replace": "boxed(0u64, control, carry).split()"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "a_boxed_control_carries_its_own_reply", "category": "assertion failed"}]
+    },
+    "law_deciding_loses_reply": {
+      "defect": "Return reply zero regardless of the reply held by the publication.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "reply.into_reply()", "replace": "0u64"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "a_deciding_reply_is_the_callers", "category": "postcondition not satisfied"}]
+    },
+    "law_unknown_as_closed": {
+      "defect": "Report a closed queue when a publication went unanswered.",
+      "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "told(Loss::Unanswered(asked), ended, closed, unknown, open)", "replace": "told(Loss::Unanswered(asked), ended, unknown, closed, open)"}],
+      "expect": [{"file": "verification/verus/writer_asked/laws.rs", "function": "an_unanswered_publication_is_unknown", "category": "assertion failed"}]
+    },
     "queue_substitutes_default_reply": {
       "defect": "Queue a step with a default reply instead of the waiting caller’s reply.",
       "mutate": [{"file": "verification/verus/writer_asked/laws.rs", "find": "step(reply, ask).split()", "replace": "step(0u64, ask).split()"}],
