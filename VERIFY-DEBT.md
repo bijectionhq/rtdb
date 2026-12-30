@@ -13917,6 +13917,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] The keyed collections of `rtdb-storage-encoding`: what stays open (2026-12-29).
   - On 2026-12-30 at `518fed208dc`, `python3 -B verification/in_place.py rust/crates/storage-encoding --verify --num-threads 1` verified all 2,972 required functions across 231 modules with zero errors.
     The record includes all 72 functions of `id/oracle.rs`, `calendar::physical::encode`, `keyed::enter_persistent` and `keyed::leave_persistent`.
+    At `9929caa84b4`, one planted error per function broke each of those 75 proofs at its named target.
+    The other in-place controls remain unchecked by this run.
   - [ ] The 12 adapters of `keyed::believed` still owe their trait contracts.
     `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     `first_where` and the seven `imbl` methods need verified range and persistent collection operations.
