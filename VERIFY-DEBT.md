@@ -14944,3 +14944,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   All edit a body, and none gives the same source as a single edit of a register or a Verus area.
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the 14 crates named above.
+- **test(controls): 38 planted errors in small decisions that had one (2026-12-30, by reading).** A text search over the contracts under `rust/crates` found no required function with a body and no control in any register.
+  The contracted functions that no control names are `ServedTail::base`, which exists only under `cfg(test)`, and two `read` templates of `codec-derive`.
+  These edits therefore break another arm or bound of functions that had exactly one control in `in_place.json`: 6 each in `iam`, `keys`, `plan`, `scalar`, `sql` and `telemetry`, and 2 in `net`.
+  All edit a body, and none gives the same source as a single edit of a register or a Verus area.
+  A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `iam`, `keys`, `net`, `plan`, `scalar`, `sql` and `telemetry`.
