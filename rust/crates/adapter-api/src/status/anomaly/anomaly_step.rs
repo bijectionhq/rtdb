@@ -71,6 +71,20 @@ pub(super) fn conflict_retry_step<T>(retry: Retry, head_moved: bool, structural:
     matches!(retry, Retry::Later) || head_moved && !structural && remedy.is_none()
 }
 
+/// A repeatable conflict carries the original diagnostic as its Busy code.
+/// The public head-moved detail alone cannot make a version mismatch retryable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if retry is Later || (detail == Some(public::Detail::of_wire(29)) && !structural && remedy is None) {
+        Some(code)
+    } else { None },
+))]
+pub(super) fn conflict_busy_step<T>(
+    retry: Retry, detail: Option<public::Detail>, structural: bool, remedy: Option<T>, code: &str,
+) -> Option<&str> {
+    let head_moved = matches!(detail, Some(public::HEAD_MOVED));
+    if conflict_retry_step(retry, head_moved, structural, remedy) { Some(code) } else { None }
+}
+
 /// Whether two texts are the same, byte for byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> left@ == right@))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

@@ -99,6 +99,24 @@ mod tests {
     }
 
     #[test]
+    fn contradictory_page_evidence_cannot_be_retried_as_a_bare_refusal() {
+        use super::*;
+        use rtdb_wire::error::v1::ErrorKind;
+        use wire::refusal::{Effect, LimitExceeded};
+
+        let mut reply = wire::Refusal::new(Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::PageBytes as i32, limit: Some(0), feed_item: None,
+        }), wire::RefusalEffect::NotApplied);
+        let malformed = ReadError::Protocol("missing Data.Read refusal reason");
+        reply.error.as_mut().unwrap().kind = ErrorKind::Unavailable as i32;
+        assert_eq!(ReadError::from(reply.clone()), malformed);
+        reply.evidence = None;
+        assert_eq!(ReadError::from(reply.clone()), ReadError::Transient("unavailable"));
+        reply.error.as_mut().unwrap().diagnostics.as_mut().unwrap().effect = Effect::MayHaveApplied as i32;
+        assert_eq!(ReadError::from(reply), malformed);
+    }
+
+    #[test]
     fn primary_rows_distinguishes_ordinary_delivery_and_malformed_limits() {
         use super::*;
         use wire::refusal::{FeedItemPosition, LimitExceeded, feed_item_position::{Cell, Position}};

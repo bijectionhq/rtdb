@@ -10,6 +10,7 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::creation_denied": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::pressure_step": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+        "rtdb_adapter_api::v1::tables::causes_w50_step::reason_step": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::domain": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -233,6 +234,7 @@
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::limit_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+        "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_busy_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_retry_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::gone_cause_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -3894,6 +3896,20 @@
           "replace": "(Kind::Route(RouteRefusal::NoWriter), _) => Early::NoWriter,",
           "defect": "Treat a detailed refusal as an unqualified missing writer."
         },
+        "adapter_retry_any_detailed_conflict": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_busy_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "let head_moved = matches!(detail, Some(public::HEAD_MOVED));",
+          "replace": "let head_moved = detail.is_some();",
+          "defect": "Treat every detailed conflict as a head race."
+        },
+        "adapter_repeat_structural_conflict": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_busy_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "conflict_retry_step(retry, head_moved, structural, remedy)",
+          "replace": "conflict_retry_step(retry, head_moved, false, remedy)",
+          "defect": "Repeat a request whose table version expectation is wrong."
+        },
         "w19_c05_anomaly_may_repeat": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::conflict_retry_step",
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -4740,6 +4756,27 @@
           "find": "code != busy && code != span_busy => Pressure::Busy(code),",
           "replace": "code != busy => Pressure::Busy(code),",
           "defect": "Treat the shared span diagnostic as a distinct producer code."
+        },
+        "refusal_retries_conflicting_witness": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::reason_step",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "if consistent(same, Some(classify(tag) == class)) {\n                Some(ReasonSource::Witness(reason))\n            } else {\n                None",
+          "replace": "if consistent(same, Some(classify(tag) == class)) {\n                Some(ReasonSource::Witness(reason))\n            } else {\n                Some(ReasonSource::Bare(class))",
+          "defect": "Reconstruct a bare refusal after rejecting its supplied witness."
+        },
+        "refusal_discards_matching_witness": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::reason_step",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "                Some(ReasonSource::Witness(reason))\n            } else {\n                None",
+          "replace": "                Some(ReasonSource::Bare(class))\n            } else {\n                None",
+          "defect": "Discard a matching witness and its payload."
+        },
+        "refusal_bare_ignores_diagnostic": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::reason_step",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "if consistent(same, None) { Some(ReasonSource::Bare(class)) }",
+          "replace": "if consistent(true, None) { Some(ReasonSource::Bare(class)) }",
+          "defect": "Reconstruct an unwitnessed reason despite mismatched effects."
         },
         "refusal_ignores_class": {
           "function": "rtdb_adapter_api::v1::tables::causes_w50_step::consistent",

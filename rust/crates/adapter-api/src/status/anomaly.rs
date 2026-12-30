@@ -409,12 +409,13 @@ pub fn absent_reason(missing: NotFoundKind, detail: Option<public::Detail>) -> R
 /// asked again. So is one that lost the race for the head, which did nothing and is sent again as it is. An expected head that
 /// was wrong is told with the one that stands.
 fn conflict_reason(error: &Anomaly) -> Reason {
-    let head_moved = error.has_detail(public::HEAD_MOVED);
-    let structural = error.code == rtdb_domain::errors::TABLE_VERSIONS_MOVED;
-    if anomaly_step::conflict_retry_step(error.kind.retry(), head_moved, structural, error.remedy()) {
-        return Reason::Busy(Busy { code: error.diagnostic_code().to_owned(), class: class_told(error.unapplied_class()) });
+    match anomaly_step::conflict_busy_step(
+        error.kind.retry(), error.code.detail, error.code.is(&rtdb_domain::errors::TABLE_VERSIONS_MOVED),
+        error.remedy(), error.diagnostic_code(),
+    ) {
+        Some(code) => Reason::Busy(Busy { code: code.to_owned(), class: class_told(error.unapplied_class()) }),
+        None => invalid_request(error),
     }
-    invalid_request(error)
 }
 
 /// The refusal of a request whose kind has no reason of its own. It states the class, and the fact that the error names.
@@ -765,6 +766,15 @@ mod tests {
             assert!(!conflict_retry_step(retry, true, false, Some(Remedy::LastCommitOutdated)));
         }
         assert!(conflict_retry_step(Retry::Later, false, true, Some(Remedy::LastCommitOutdated)));
+    }
+
+    #[test]
+    fn a_version_mismatch_and_a_head_race_share_a_detail_but_only_the_race_retries() {
+        let changed = Anomaly::from_code(rtdb_domain::errors::TABLE_VERSIONS_MOVED, "");
+        let raced = Anomaly::from_code(public::HEAD_MOVED.code(), "");
+        assert_eq!(changed.code.detail, raced.code.detail);
+        assert!(matches!(reason_for_anomaly(&changed), Reason::InvalidRequest(_)));
+        assert!(matches!(reason_for_anomaly(&raced), Reason::Busy(busy) if busy.code == raced.diagnostic_code()));
     }
 
     #[test]

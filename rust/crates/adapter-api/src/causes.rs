@@ -222,13 +222,12 @@ pub(crate) fn key_tag(state: KeyState) -> causes_w50_step::Key {
     }
 }
 
-fn unwitnessed_reason(class: ErrorKind, error: &rtdb_wire::error::v1::Error) -> Option<Reason> {
-    use causes_w50_step::{Class, Fallback};
+fn unwitnessed_reason(class: causes_w50_step::Class, error: &rtdb_wire::error::v1::Error) -> Option<Reason> {
+    use causes_w50_step::Fallback;
     if error.birth_ended_unborn {
         return rtdb_wire::error_codec::table::ended_birth(error.kind, error.key_state, error.fork_id_spent, true)
             .then_some(Reason::BirthEndedUnborn(Empty {}));
     }
-    let class = refusal_class!(class, ErrorKind => Class, ErrorKind::Unspecified => return None);
     let key = key_tag(error.key_state());
     match causes_w50_step::fallback(class, key, error.fork_id_spent, error.receipt_position, error.feature.is_some())? {
         Fallback::Retry(reason) => Some(retry_reason(reason)),
@@ -255,14 +254,19 @@ impl Refusal {
     }
 
     pub fn reason(&self) -> Option<Reason> {
+        use causes_w50_step::{Class, ReasonSource};
         let error = self.error.as_ref()?;
-        let same_effect = error.diagnostics.as_ref()?.effect == self.effect;
-        let class = ErrorKind::try_from(error.kind).ok()?;
-        let witness = self.evidence.clone().map(Reason::witnessed);
-        let agrees = witness.as_ref().map(|reason| reason.public_fields().0 == class);
-        if !causes_w50_step::consistent(same_effect, agrees) { return None; }
-        if witness.is_some() { return witness; }
-        unwitnessed_reason(class, error)
+        let diagnostic = error.diagnostics.as_ref()?.effect;
+        let kind = ErrorKind::try_from(error.kind).ok()?;
+        let class = refusal_class!(kind, ErrorKind => Class, ErrorKind::Unspecified => return None);
+        let witness = self.evidence.clone().map(|evidence| {
+            let reason = Reason::witnessed(evidence);
+            (reason.cause_tag(), reason)
+        });
+        match causes_w50_step::reason_step(self.effect, diagnostic, class, witness)? {
+            ReasonSource::Witness(reason) => Some(reason),
+            ReasonSource::Bare(class) => unwitnessed_reason(class, error),
+        }
     }
 }
 

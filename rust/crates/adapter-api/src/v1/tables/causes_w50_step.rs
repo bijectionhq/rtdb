@@ -32,6 +32,8 @@ pub enum Cause {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[derive(PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub(super) enum Class {
     GuardFailed, UniqueViolation, CounterBound, CursorExpired, Unauthorized, NotFound, AlreadyExists,
     LimitExceeded, InvalidRequest, RetainedFloorViolated, Erased, Overloaded, Unavailable, UnknownOutcome,
@@ -366,5 +368,43 @@ pub(super) fn consistent(same_effect: bool, witness: Option<bool>) -> bool {
     match witness {
         Some(agrees) => same_effect && agrees,
         None => same_effect,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ReasonSource<T> {
+    Witness(T),
+    Bare(Class),
+}
+
+/// Only an absent witness permits reconstruction from the public class.
+/// In particular, contradictory evidence must never become a retryable bare refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if diagnostic != effect {
+        None
+    } else {
+        match witness {
+            Some((tag, reason)) => if public_class(tag) == class {
+                Some(ReasonSource::Witness(reason))
+            } else { None },
+            None => Some(ReasonSource::Bare(class)),
+        }
+    },
+))]
+pub(super) fn reason_step<T>(
+    effect: i32, diagnostic: i32, class: Class, witness: Option<(Cause, T)>,
+) -> Option<ReasonSource<T>> {
+    let same = diagnostic == effect;
+    match witness {
+        Some((tag, reason)) => {
+            if consistent(same, Some(classify(tag) == class)) {
+                Some(ReasonSource::Witness(reason))
+            } else {
+                None
+            }
+        }
+        None => {
+            if consistent(same, None) { Some(ReasonSource::Bare(class)) } else { None }
+        }
     }
 }
