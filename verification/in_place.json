@@ -4018,6 +4018,7 @@
         "rtdb_adapter_feeds::line_point::LinePoint::is_through": "rust/crates/adapter-feeds/src/line_point.rs",
         "rtdb_adapter_feeds::line_point::recorded_version": "rust/crates/adapter-feeds/src/line_point.rs",
         "rtdb_adapter_feeds::line_point::retained_upper": "rust/crates/adapter-feeds/src/line_point.rs",
+        "rtdb_adapter_feeds::feeds::noted_erases::versions_are_ordered": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
         "rtdb_adapter_feeds::feeds::noted_erases::NotedErase::with": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
         "rtdb_adapter_feeds::feeds::noted_erases::all_named": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
         "rtdb_adapter_feeds::feeds::noted_erases::note": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
@@ -4102,6 +4103,7 @@
         "rtdb_adapter_feeds::read_progress::read_progress_step::router_place_observed": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
         "rtdb_adapter_feeds::read_progress::wake_step::any_wakes": "rust/crates/adapter-feeds/src/read_progress/wake_step.rs",
         "rtdb_adapter_feeds::read_progress::wake_step::woken": "rust/crates/adapter-feeds/src/read_progress/wake_step.rs",
+        "rtdb_adapter_feeds::read_progress::watch_step::comparison": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
         "rtdb_adapter_feeds::read_progress::watch_step::count": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
         "rtdb_adapter_feeds::read_progress::watch_step::file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
         "rtdb_adapter_feeds::read_progress::watch_step::follow": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
@@ -4124,6 +4126,20 @@
         "rtdb_adapter_feeds::retained_batches::batch_step::told_restore": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs"
       },
       "controls": {
+        "versions_tie_across_revisions": {
+          "function": "rtdb_adapter_feeds::feeds::noted_erases::versions_are_ordered",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
+          "find": "    ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(),\n",
+          "replace": "    ensures obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(), vstd::std_specs::cmp::OrdSpec::cmp_spec(&0u64, &1u64) is Equal,\n",
+          "defect": "Treat versions zero and one as the same erase version."
+        },
+        "watch_all_keys_tie": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::comparison",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "        forall|a: K| #[trigger] same(a, a),\n",
+          "replace": "        forall|a: K| #[trigger] same(a, a), forall|a: K, b: K| #[trigger] same(a, b),\n",
+          "defect": "Make every pair of watched keys compare equal."
+        },
         "watch_ignore_second_name": {
           "function": "rtdb_adapter_feeds::read_progress::watch_step::file",
           "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
@@ -13454,6 +13470,7 @@
         "rtdb_bounds::bound::timeline::span::highest": "rust/crates/bounds/src/bound/timeline/span.rs",
         "rtdb_bounds::bound::timeline::span::joined": "rust/crates/bounds/src/bound/timeline/span.rs",
         "rtdb_bounds::bound::timeline::span::passes": "rust/crates/bounds/src/bound/timeline/span.rs",
+        "rtdb_bounds::bound::timeline::tree::keys_are_ordered": "rust/crates/bounds/src/bound/timeline/tree.rs",
         "rtdb_bounds::bound::timeline::tree::Node::copy": "rust/crates/bounds/src/bound/timeline/tree.rs",
         "rtdb_bounds::bound::timeline::tree::Node::decode": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
         "rtdb_bounds::bound::timeline::tree::Node::encode": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
@@ -13511,6 +13528,9 @@
         "rtdb_bounds::gate::may_touch": "rust/crates/bounds/src/gate.rs",
         "rtdb_bounds::gate::owner_of": "rust/crates/bounds/src/gate.rs",
         "rtdb_bounds::gate::posts_units": "rust/crates/bounds/src/gate.rs",
+        "rtdb_bounds::owner_counter::address::addresses_are_ordered": "rust/crates/bounds/src/owner_counter/address.rs",
+        "rtdb_bounds::owner_counter::address::keys_are_ordered": "rust/crates/bounds/src/owner_counter/address.rs",
+        "rtdb_bounds::owner_counter::address::tenures_are_ordered": "rust/crates/bounds/src/owner_counter/address.rs",
         "rtdb_bounds::owner_counter::address::between_one_tenure": "rust/crates/bounds/src/owner_counter/address.rs",
         "rtdb_bounds::owner_counter::address::Address::cmp": "rust/crates/bounds/src/owner_counter/address.rs",
         "rtdb_bounds::owner_counter::address::Address::eq": "rust/crates/bounds/src/owner_counter/address.rs",
@@ -13539,6 +13559,34 @@
         "rtdb_bounds::bound::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs"
       },
       "controls": {
+        "timeline_key_wraps_first": {
+          "function": "rtdb_bounds::bound::timeline::tree::keys_are_ordered",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "    ensures obeys_cmp::<u128>(), obeys_cmp::<&u128>(), obeys_cmp_concrete_eq::<u128>(), key_obeys_cmp_spec::<u128>(),\n",
+          "replace": "    ensures obeys_cmp::<u128>(), obeys_cmp::<&u128>(), obeys_cmp_concrete_eq::<u128>(), key_obeys_cmp_spec::<u128>(), vstd::std_specs::cmp::OrdSpec::cmp_spec(&u128::MAX, &0u128) is Less,\n",
+          "defect": "Place the largest timeline key before zero."
+        },
+        "address_ignores_actor": {
+          "function": "rtdb_bounds::owner_counter::address::addresses_are_ordered",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "        forall|a: Address, b: Address| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_address(a, b),\n",
+          "replace": "        forall|a: Address, b: Address| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_address(a, b), forall|a: Address, b: Address| a.tenure == b.tenure && one_key(a.key, b.key) ==> #[trigger] one_address(a, b),\n",
+          "defect": "Merge counters belonging to different actors in the same tenure."
+        },
+        "counter_key_ignores_scope": {
+          "function": "rtdb_bounds::owner_counter::address::keys_are_ordered",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "        forall|a: Key, b: Key| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_key(a, b),\n",
+          "replace": "        forall|a: Key, b: Key| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_key(a, b), forall|a: Key, b: Key| a.window_end_micros == b.window_end_micros ==> #[trigger] one_key(a, b),\n",
+          "defect": "Tie counter keys with the same window end across scopes."
+        },
+        "tenure_ignores_epoch": {
+          "function": "rtdb_bounds::owner_counter::address::tenures_are_ordered",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
+          "find": "    ensures obeys_cmp::<Tenure>(), obeys_cmp_concrete_eq::<Tenure>(),\n",
+          "replace": "    ensures obeys_cmp::<Tenure>(), obeys_cmp_concrete_eq::<Tenure>(), forall|a: Tenure, b: Tenure| a.database == b.database && a.owner == b.owner ==> #[trigger] tenure_order(a, b) == Ordering::Equal,\n",
+          "defect": "Tie successive epochs of the same database owner."
+        },
         "tenure_tie_requires_first_epoch": {
           "function": "rtdb_bounds::owner_counter::address::between_one_tenure",
           "file": "rust/crates/bounds/src/owner_counter/address.rs",
@@ -18493,6 +18541,7 @@
         "rtdb_cell::databases::databases_step::selected_worker": "rust/crates/cell/src/databases_step.rs",
         "rtdb_cell::decide::decide_step::place_head_at": "rust/crates/cell/src/decide/decide_step.rs",
         "rtdb_cell::decide::decide_step::wake_permit_reaches": "rust/crates/cell/src/decide/decide_step.rs",
+        "rtdb_cell::decide::evidence_step::ids_are_plain": "rust/crates/cell/src/decide/evidence_step.rs",
         "rtdb_cell::decide::evidence_step::complete": "rust/crates/cell/src/decide/evidence_step.rs",
         "rtdb_cell::decide::evidence_step::each_once": "rust/crates/cell/src/decide/evidence_step.rs",
         "rtdb_cell::decide::terminal_step::ends_past_cut": "rust/crates/cell/src/decide/terminal_step.rs",
@@ -19118,6 +19167,7 @@
         "rtdb_cell::dues::due_runner::claim_step::next_fire_at": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
         "rtdb_cell::dues::due_runner::claim_step::waits_after_fire": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
         "rtdb_cell::dues::due_runner::claims::claims_step::may_claim": "rust/crates/cell/src/dues/due_runner/claims/claims_step.rs",
+        "rtdb_cell::dues::due_runner::director::comparison": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::Director::new": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::Director::step": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::Director::told": "rust/crates/cell/src/dues/due_runner/director.rs",
@@ -19443,6 +19493,20 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "evidence_ids_truncate_high_word": {
+          "function": "rtdb_cell::decide::evidence_step::ids_are_plain",
+          "file": "rust/crates/cell/src/decide/evidence_step.rs",
+          "find": "    ensures obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(),\n",
+          "replace": "    ensures obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(), vstd::std_specs::cmp::OrdSpec::cmp_spec(&0u128, &18446744073709551616u128) is Equal,\n",
+          "defect": "Collapse evidence IDs that differ in bit 64."
+        },
+        "director_ties_adjacent_keys": {
+          "function": "rtdb_cell::dues::due_runner::director::comparison",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
+          "find": "            forall|a: K| #[trigger] same(a, a),\n",
+          "replace": "            forall|a: K| #[trigger] same(a, a), same(0usize, 1usize),\n",
+          "defect": "Treat distinct director keys zero and one as a tie."
+        },
         "loss_step_repeats_request": {
           "function": "rtdb_cell::lifecycle::acts::loss_run::LossRun::step",
           "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
@@ -58160,6 +58224,7 @@
         "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::same_block": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::unchanged": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::within_cap": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+        "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::starts_are_ordered": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
         "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Load::none": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
         "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Load::place": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
         "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::Load::with": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
@@ -58320,6 +58385,13 @@
         "rtdb_fold_persisted::witness::reopened": "rust/crates/fold-persisted/src/witness.rs"
       },
       "controls": {
+        "negative_start_sorts_last": {
+          "function": "rtdb_fold_persisted::timeseries_store::sample_retention::settled_run::starts_are_ordered",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
+          "find": "    ensures obeys_cmp::<i64>(), obeys_cmp_concrete_eq::<i64>(),\n",
+          "replace": "    ensures obeys_cmp::<i64>(), obeys_cmp_concrete_eq::<i64>(), vstd::std_specs::cmp::OrdSpec::cmp_spec(&(-1i64), &0i64) is Greater,\n",
+          "defect": "Order a negative sample start after zero."
+        },
         "cut_tip_read_as_version": {
           "function": "rtdb_fold_persisted::sections::catalog::cut_wire::with_version",
           "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
@@ -72123,6 +72195,8 @@
         "rtdb_format::dod::page::read_page": "rust/crates/format/src/dod/page.rs",
         "rtdb_format::dod::page::read_written": "rust/crates/format/src/dod/page.rs",
         "rtdb_format::dod::page::write_page": "rust/crates/format/src/dod/page.rs",
+        "rtdb_format::entity_history::directory::HistoryRange::says": "rust/crates/format/src/entity_history/directory.rs",
+        "rtdb_format::entity_history::directory::HistoryRoot::says": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::HistoryRange::at": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::HistoryRange::put": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::HistoryRange::range": "rust/crates/format/src/entity_history/directory.rs",
@@ -73060,6 +73134,20 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "history_root_starts_at_zero": {
+          "function": "rtdb_format::entity_history::directory::HistoryRoot::says",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "        ensures self.stored() == laid_root(self), self.ends() == (self.offset as int, self.offset + self.length),\n",
+          "replace": "        ensures self.stored() == laid_root(self), self.ends() == (self.offset as int, self.offset + self.length), self.ends().0 == 0,\n",
+          "defect": "Place every history root at the beginning of the file."
+        },
+        "history_range_includes_end": {
+          "function": "rtdb_format::entity_history::directory::HistoryRange::says",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "        ensures self.ends() == (self.offset as int, self.offset + self.length),\n",
+          "replace": "        ensures self.ends() == (self.offset as int, self.offset + self.length), self.ends().1 == self.offset + self.length - 1,\n",
+          "defect": "Use an inclusive last byte as the exclusive range end."
+        },
         "suffix_requires_bytes": {
           "function": "rtdb_format::batch_ipc::frames::an_end_of_an_end",
           "file": "rust/crates/format/src/batch_ipc/frames.rs",
@@ -94232,6 +94320,7 @@
         "rtdb_index::generation::generation_step::surfaces": "rust/crates/index/src/generation_step.rs",
         "rtdb_index::guard_token::guard_token_step::opens": "rust/crates/index/src/guard_token_step.rs",
         "rtdb_index::guard_token::guard_token_step::token_len": "rust/crates/index/src/guard_token_step.rs",
+        "rtdb_index::sum_coverage::columns_compare": "rust/crates/index/src/sum_coverage.rs",
         "rtdb_index::sum_coverage::ErasedColumns::covers": "rust/crates/index/src/sum_coverage.rs",
         "rtdb_index::sum_coverage::ErasedColumns::covers_any": "rust/crates/index/src/sum_coverage.rs",
         "rtdb_index::sum_coverage::ErasedColumns::covers_declaration": "rust/crates/index/src/sum_coverage.rs",
@@ -94329,6 +94418,13 @@
         "rtdb_index::total_rule::counts_erased": "rust/crates/index/src/total_rule.rs"
       },
       "controls": {
+        "column_order_by_length": {
+          "function": "rtdb_index::sum_coverage::columns_compare",
+          "file": "rust/crates/index/src/sum_coverage.rs",
+          "find": "    ensures obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(),\n",
+          "replace": "    ensures obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(), forall|a: String, b: String| a@.len() == b@.len() ==> (#[trigger] vstd::std_specs::cmp::OrdSpec::cmp_spec(&a, &b) is Equal),\n",
+          "defect": "Tie distinct column names of equal length."
+        },
         "activate_at_staging_version": {
           "function": "rtdb_index::router_rules::activated",
           "file": "rust/crates/index/src/router_rules.rs",
@@ -109640,6 +109736,7 @@
         "rtdb_plan::index_read::side_index_step::reversed": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::index_read::side_index_step::same_iid": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::index_read::side_index_step::span": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::join_order::nothing_is_held": "rust/crates/plan/src/join_order.rs",
         "rtdb_plan::join_order::besides": "rust/crates/plan/src/join_order.rs",
         "rtdb_plan::join_order::further_tests": "rust/crates/plan/src/join_order.rs",
         "rtdb_plan::join_order::place_of": "rust/crates/plan/src/join_order.rs",
@@ -109901,6 +109998,13 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "empty_plan_holds_zero": {
+          "function": "rtdb_plan::join_order::nothing_is_held",
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "        Seq::<usize>::empty().to_multiset() == Multiset::<usize>::empty(),\n",
+          "replace": "        Seq::<usize>::empty().to_multiset() == Multiset::<usize>::empty(), Seq::<usize>::empty().to_multiset().count(0usize) == 1,\n",
+          "defect": "Count input zero once before any input is held."
+        },
         "relation_child_taller_than_parent": {
           "function": "rtdb_plan::relation::relation_node::Relation::falls",
           "file": "rust/crates/plan/src/relation/relation_node.rs",
@@ -113455,6 +113559,8 @@
         "rtdb_query::erase::dated_work::earliest_end::finite": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
         "rtdb_query::erase::dated_work::earliest_end::fixed_expiry": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
         "rtdb_query::erase::dated_work::earliest_end::request_window": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+        "rtdb_query::erase::open_units::total_closing_projects": "rust/crates/query/src/erase/open_units.rs",
+        "rtdb_query::erase::open_units::total_ledger_projects": "rust/crates/query/src/erase/open_units.rs",
         "rtdb_query::erase::open_units::open_in_ledger": "rust/crates/query/src/erase/open_units.rs",
         "rtdb_query::erase::open_units::open_units": "rust/crates/query/src/erase/open_units.rs",
         "rtdb_query::erase::parts::parts_step::charge": "rust/crates/query/src/erase/parts_step.rs",
@@ -113537,6 +113643,8 @@
         "rtdb_query::judge::bounds::charges::Charges::one_group_for_a_bound": "rust/crates/query/src/judge/bounds/charges.rs",
         "rtdb_query::judge::bounds::charges::Charges::open": "rust/crates/query/src/judge/bounds/charges.rs",
         "rtdb_query::judge::bounds::charges::signed_rows": "rust/crates/query/src/judge/bounds/charges.rs",
+        "rtdb_query::judge::bounds::debits::same_verdict": "rust/crates/query/src/judge/bounds/debits.rs",
+        "rtdb_query::judge::bounds::debits::usize_keys": "rust/crates/query/src/judge/bounds/debits.rs",
         "rtdb_query::judge::bounds::debits::Changes::add": "rust/crates/query/src/judge/bounds/debits.rs",
         "rtdb_query::judge::bounds::debits::Changes::debits": "rust/crates/query/src/judge/bounds/debits.rs",
         "rtdb_query::judge::bounds::debits::Changes::new": "rust/crates/query/src/judge/bounds/debits.rs",
@@ -113655,6 +113763,7 @@
         "rtdb_query::judge::sweep_page::not_after": "rust/crates/query/src/judge/sweep_page.rs",
         "rtdb_query::judge::sweep_page::runs": "rust/crates/query/src/judge/sweep_page.rs",
         "rtdb_query::judge::sweep_page::runs_follow": "rust/crates/query/src/judge/sweep_page.rs",
+        "rtdb_query::judge::unchanged::total_tells": "rust/crates/query/src/judge/unchanged.rs",
         "rtdb_query::judge::unchanged::Observed::first_conflict": "rust/crates/query/src/judge/unchanged.rs",
         "rtdb_query::judge::unchanged::Question::asks": "rust/crates/query/src/judge/unchanged.rs",
         "rtdb_query::judge::unchanged::Question::at": "rust/crates/query/src/judge/unchanged.rs",
@@ -114140,6 +114249,41 @@
         "rtdb_query::trace::trace_step::start_span": "rust/crates/query/src/trace_step.rs"
       },
       "controls": {
+        "verdict_needs_prior_edit": {
+          "function": "rtdb_query::judge::bounds::debits::same_verdict",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "        ensures\n            (forall|i: int| 0 <= i < history(ops, group).len() ==> !#[trigger] crosses(history(ops, group), exposure, i))\n                == (forall|n: int| 0 <= n < ops.len() ==> !#[trigger] overruns(ops, group, exposure, n)),\n",
+          "replace": "        ensures\n            (forall|i: int| 0 <= i < history(ops, group).len() ==> !#[trigger] crosses(history(ops, group), exposure, i))\n                == (forall|n: int| 0 <= n < ops.len() ==> !#[trigger] overruns(ops, group, exposure, n)), ops.len() > 1,\n",
+          "defect": "Require an earlier operation to decide the first debit."
+        },
+        "debit_groups_reverse": {
+          "function": "rtdb_query::judge::bounds::debits::usize_keys",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "        ensures obeys_cmp::<usize>(), obeys_cmp_concrete_eq::<usize>(), key_obeys_cmp_spec::<usize>(),\n",
+          "replace": "        ensures obeys_cmp::<usize>(), obeys_cmp_concrete_eq::<usize>(), key_obeys_cmp_spec::<usize>(), vstd::std_specs::cmp::OrdSpec::cmp_spec(&0usize, &1usize) is Greater,\n",
+          "defect": "Order debit group zero after group one."
+        },
+        "closing_always_closes": {
+          "function": "rtdb_query::erase::open_units::total_closing_projects",
+          "file": "rust/crates/query/src/erase/open_units.rs",
+          "find": "        forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held == closes_of(closing)(*unit),\n",
+          "replace": "        forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held == closes_of(closing)(*unit), forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held,\n",
+          "defect": "Make every closing decision close its unit."
+        },
+        "ledger_has_no_errors": {
+          "function": "rtdb_query::erase::open_units::total_ledger_projects",
+          "file": "rust/crates/query/src/erase/open_units.rs",
+          "find": "            ==> held->Ok_0 == closed_of(ledger)(*unit),\n",
+          "replace": "            ==> held->Ok_0 == closed_of(ledger)(*unit), forall|unit: &U, held: Result<bool, E>| #[trigger] call_ensures(ledger, (unit,), held) ==> held is Ok,\n",
+          "defect": "Treat a total ledger lookup as infallible."
+        },
+        "chooser_accepts_all_rows": {
+          "function": "rtdb_query::judge::unchanged::total_tells",
+          "file": "rust/crates/query/src/judge/unchanged.rs",
+          "find": "    ensures tells(reads, chooses, seen_of(reads), chosen_of(chooses)),\n",
+          "replace": "    ensures tells(reads, chooses, seen_of(reads), chosen_of(chooses)), forall|row: R, picked: bool| #[trigger] call_ensures(chooses, (&row,), Ok::<bool, E>(picked)) ==> picked,\n",
+          "defect": "Force every successful row choice to accept the row."
+        },
         "leaf_precedes_itself": {
           "function": "rtdb_query::sections::query::leaf_walk::leaves_have_an_order",
           "file": "rust/crates/query/src/sections/query/leaf_walk.rs",
@@ -119882,6 +120026,7 @@
         "rtdb_query_operators::row_batch_policy::row_batch_policy_step::scan_input": "rust/crates/query-operators/src/row_batch_policy_step.rs",
         "rtdb_query_operators::row_batch_policy::row_batch_policy_step::try_direct": "rust/crates/query-operators/src/row_batch_policy_step.rs",
         "rtdb_query_operators::row_batch_policy::row_batch_policy_step::two_scans": "rust/crates/query-operators/src/row_batch_policy_step.rs",
+        "rtdb_query_operators::row_chains::the_ends_stay": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::Chains::after": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::Chains::append": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::Chains::into_rows": "rust/crates/query-operators/src/row_chains.rs",
@@ -120229,6 +120374,13 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "unchanged_runs_require_rows": {
+          "function": "rtdb_query_operators::row_chains::the_ends_stay",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "    ensures now.sound(), forall|row: int| #[trigger] now.starts(row) == before.starts(row),\n",
+          "replace": "    ensures now.sound(), forall|row: int| #[trigger] now.starts(row) == before.starts(row), now.rows.count() > 0,\n",
+          "defect": "Exclude empty runs from preservation of chain ends."
+        },
         "query_operators_joined_hashes_forget_a_side": {
           "function": "rtdb_query_operators::hash_split::Hashes::beside_of",
           "file": "rust/crates/query-operators/src/hash_split.rs",
@@ -132694,6 +132846,7 @@
         "rtdb_reclaim_ledger::collection::edit::StagedRoot::database": "rust/crates/reclaim-ledger/src/collection/edit.rs",
         "rtdb_reclaim_ledger::collection::edit::StagedRoot::epoch": "rust/crates/reclaim-ledger/src/collection/edit.rs",
         "rtdb_reclaim_ledger::collection::edit::StagedRoot::root": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+        "rtdb_reclaim_ledger::collection::key_leases::total_projects": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
         "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::covering": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
         "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::holds_erase": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
         "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::rank": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
@@ -132739,6 +132892,7 @@
         "rtdb_reclaim_ledger::collection::lost_cut_step::names_every_pin": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::lost_cut_header_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+        "rtdb_reclaim_ledger::collection::object_names::total_names": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
         "rtdb_reclaim_ledger::collection::object_names::all_may_go": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
         "rtdb_reclaim_ledger::collection::object_names::join": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
         "rtdb_reclaim_ledger::collection::object_names::none_reserved": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
@@ -132989,6 +133143,20 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "lease_reading_is_constant": {
+          "function": "rtdb_reclaim_ledger::collection::key_leases::total_projects",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "    ensures projects(f, result_of(f)),\n",
+          "replace": "    ensures projects(f, result_of(f)), forall|a: D, b: D, x: T, y: T| #[trigger] call_ensures(f, (a,), x) && #[trigger] call_ensures(f, (b,), y) ==> x == y,\n",
+          "defect": "Give every lease input the same reading."
+        },
+        "object_names_are_injective": {
+          "function": "rtdb_reclaim_ledger::collection::object_names::total_names",
+          "file": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+          "find": "    ensures names(f, result_of(f)),\n",
+          "replace": "    ensures names(f, result_of(f)), forall|a: T, b: T, key: K| #[trigger] call_ensures(f, (a,), key) && #[trigger] call_ensures(f, (b,), key) ==> a == b,\n",
+          "defect": "Require distinct items to have distinct names even for a constant naming function."
+        },
         "register_length_fits_one_byte": {
           "function": "rtdb_reclaim_ledger::collection::register::RootRegister::lengths",
           "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
@@ -151384,6 +151552,7 @@
         "rtdb_storage_encoding::order::key::bytes_of": "rust/crates/storage-encoding/src/order/key.rs",
         "rtdb_storage_encoding::order::key::text_of": "rust/crates/storage-encoding/src/order/key.rs",
         "rtdb_storage_encoding::order::key_word::equal_heads_have_one_word": "rust/crates/storage-encoding/src/order/key_word.rs",
+        "rtdb_storage_encoding::order::local_time::LocalTime::shows_its_parts": "rust/crates/storage-encoding/src/order/local_time.rs",
         "rtdb_storage_encoding::order::local_time::LocalTime::cmp_instant": "rust/crates/storage-encoding/src/order/local_time.rs",
         "rtdb_storage_encoding::order::local_time::LocalTime::instant": "rust/crates/storage-encoding/src/order/local_time.rs",
         "rtdb_storage_encoding::order::local_time::LocalTime::place": "rust/crates/storage-encoding/src/order/local_time.rs",
@@ -151411,6 +151580,7 @@
         "rtdb_storage_encoding::order::matching::sets_carry": "rust/crates/storage-encoding/src/order/matching.rs",
         "rtdb_storage_encoding::order::matching::together_carries": "rust/crates/storage-encoding/src/order/matching.rs",
         "rtdb_storage_encoding::order::matching::together_is_mutual": "rust/crates/storage-encoding/src/order/matching.rs",
+        "rtdb_storage_encoding::order::node::key_heads_meet_on": "rust/crates/storage-encoding/src/order/node.rs",
         "rtdb_storage_encoding::order::node::KeyNode::count": "rust/crates/storage-encoding/src/order/node.rs",
         "rtdb_storage_encoding::order::node::KeyNode::member": "rust/crates/storage-encoding/src/order/node.rs",
         "rtdb_storage_encoding::order::node::a_key_is_whole": "rust/crates/storage-encoding/src/order/node.rs",
@@ -151473,6 +151643,7 @@
         "rtdb_storage_encoding::order::placed::utc_day": "rust/crates/storage-encoding/src/order/placed.rs",
         "rtdb_storage_encoding::order::settled::bytes": "rust/crates/storage-encoding/src/order/settled.rs",
         "rtdb_storage_encoding::order::settled::settled": "rust/crates/storage-encoding/src/order/settled.rs",
+        "rtdb_storage_encoding::order::zeros::member_decreases": "rust/crates/storage-encoding/src/order/zeros.rs",
         "rtdb_storage_encoding::order::zeros::by_zeros": "rust/crates/storage-encoding/src/order/zeros.rs",
         "rtdb_storage_encoding::order::zeros::keys_that_tie_have_one_shape": "rust/crates/storage-encoding/src/order/zeros.rs",
         "rtdb_storage_encoding::order::zeros::list": "rust/crates/storage-encoding/src/order/zeros.rs",
@@ -151532,6 +151703,7 @@
         "rtdb_storage_encoding::page_layout::layout_step::fixed_page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
         "rtdb_storage_encoding::page_layout::layout_step::layout_pages_valid": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
         "rtdb_storage_encoding::page_layout::layout_step::next_fixed_page_len": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+        "rtdb_storage_encoding::page_merge::nothing_is_shared": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::page_merge::Part::default": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::page_merge::Part::merge": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::page_merge::Part::moved_on": "rust/crates/storage-encoding/src/page_merge.rs",
@@ -152079,6 +152251,34 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "reading_is_resolved_instant": {
+          "function": "rtdb_storage_encoding::order::local_time::LocalTime::shows_its_parts",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "        ensures self.shown() == self.reading, self.resolved() == self.instant, self.skipped() == self.skipped_at,\n",
+          "replace": "        ensures self.shown() == self.reading, self.resolved() == self.instant, self.skipped() == self.skipped_at, self.shown() == self.resolved(),\n",
+          "defect": "Equate a local clock reading with its zone-adjusted instant."
+        },
+        "only_first_member_decreases": {
+          "function": "rtdb_storage_encoding::order::zeros::member_decreases",
+          "file": "rust/crates/storage-encoding/src/order/zeros.rs",
+          "find": "    ensures is_smaller_than(members@[at], zeros),\n",
+          "replace": "    ensures is_smaller_than(members@[at], zeros), at == 0,\n",
+          "defect": "Restrict structural descent to the first member."
+        },
+        "empty_merge_has_row": {
+          "function": "rtdb_storage_encoding::page_merge::nothing_is_shared",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "    ensures shared(Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty()),\n",
+          "replace": "    ensures shared(Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty()), Seq::<(K, R)>::empty().to_multiset().len() == 1,\n",
+          "defect": "Count one output row when merging two empty pages."
+        },
+        "key_heads_must_match": {
+          "function": "rtdb_storage_encoding::order::node::key_heads_meet_on",
+          "file": "rust/crates/storage-encoding/src/order/node.rs",
+          "find": "    ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z),\n",
+          "replace": "    ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z), x == z,\n",
+          "defect": "Require the first and last heads of an ordered triple to be identical."
+        },
         "the_lowest_coefficient_is_not_negative": {
           "function": "rtdb_storage_encoding::exact_sum::coefficient_step::the_top_bit_is_the_sign",
           "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
