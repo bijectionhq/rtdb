@@ -8707,12 +8707,26 @@
           "replace": "ensures whole(out), forall|id: u64| #[trigger] out.all@.contains(id)",
           "defect": "List every interest before any posting is added."
         },
+        "postings_open_with_one_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::no_postings",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "Postings { all: BTreeSet::new(), by_id",
+          "replace": "Postings { all: { let mut all = BTreeSet::new(); all.insert(0u64); all }, by_id",
+          "defect": "A new posting list already holds an id that nobody entered."
+        },
         "table_starts_with_every_id": {
           "function": "rtdb_adapter_services::protocol::interests::posting_step::no_table",
           "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
           "find": "ensures stands(out), forall|id: u64| !#[trigger] out.every.all@.contains(id)",
           "replace": "ensures stands(out), forall|id: u64| #[trigger] out.every.all@.contains(id)",
           "defect": "List every interest in the universal posting of a fresh table."
+        },
+        "table_opens_with_one_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::no_table",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "    Table { every: no_postings(), places",
+          "replace": "    Table { every: { let mut every = no_postings::<I, C, W, O, T>(); every.all.insert(0u64); every }, places",
+          "defect": "A new table already holds an id that nobody entered."
         },
         "roll_starts_live": {
           "function": "rtdb_adapter_services::protocol::interests::recheck_step::no_roll",
@@ -8721,12 +8735,26 @@
           "replace": "standing(out), forall|id: u64| #[trigger] out.live@.contains(id)",
           "defect": "Treat every witness as live on an empty recheck roll."
         },
+        "roll_opens_with_one_live_id": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::no_roll",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "Roll { live: BTreeSet::new(), fresh",
+          "replace": "Roll { live: { let mut all = BTreeSet::new(); all.insert(0u64); all }, fresh",
+          "defect": "A new roll counts an id as live that was never admitted."
+        },
         "watchers_start_populated": {
           "function": "rtdb_adapter_services::protocol::interests::witness_step::no_watchers",
           "file": "rust/crates/adapter-services/src/protocol/interests/witness_step.rs",
           "find": "ensures watching(out), forall|id: u64| !#[trigger] out.all@.contains(id)",
           "replace": "ensures watching(out), forall|id: u64| #[trigger] out.all@.contains(id)",
           "defect": "Report every witness as registered before the first watch."
+        },
+        "watchers_open_with_one_id": {
+          "function": "rtdb_adapter_services::protocol::interests::witness_step::no_watchers",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witness_step.rs",
+          "find": "Watchers { all: BTreeSet::new(), whole",
+          "replace": "Watchers { all: { let mut all = BTreeSet::new(); all.insert(0u64); all }, whole",
+          "defect": "A new set of watchers already holds a watcher."
         },
         "writer_needs_assumes_write": {
           "function": "rtdb_adapter_services::data::writer_step::needs",
@@ -17435,6 +17463,13 @@
           "replace": "fn put_sized(out: &mut Vec<u8>, value: u8, bytes: &[u8]) {\n    if bytes.len() == 0 { return; }",
           "defect": "Leaves out the tag and the length of an empty value."
         },
+        "a_text_is_written_without_its_length": {
+          "function": "rtdb_bounds::bound::scope::put_sized",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "    put_word(out, bytes.len() as u64);\n    out.extend_from_slice(bytes);\n",
+          "replace": "    out.extend_from_slice(bytes);\n",
+          "defect": "The bytes of a text follow its tag with no length between them."
+        },
         "the_first_tag_is_not_written": {
           "function": "rtdb_bounds::bound::scope::put_tag",
           "file": "rust/crates/bounds/src/bound/scope.rs",
@@ -17442,12 +17477,26 @@
           "replace": "fn put_tag(out: &mut Vec<u8>, value: u8) {\n    if value == 0 { return; }",
           "defect": "Leaves out the tag of a null."
         },
+        "a_tag_is_written_after_a_zero": {
+          "function": "rtdb_bounds::bound::scope::put_tag",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "    out.push(value);\n    out.push(0);\n",
+          "replace": "    out.push(0);\n    out.push(value);\n",
+          "defect": "The value of a tag takes the place of its first padding byte."
+        },
         "a_word_of_zero_is_not_written": {
           "function": "rtdb_bounds::bound::scope::put_word",
           "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "fn put_word(out: &mut Vec<u8>, value: u64) {",
           "replace": "fn put_word(out: &mut Vec<u8>, value: u64) {\n    if value == 0 { return; }",
           "defect": "Leaves out the eight bytes of a zero."
+        },
+        "a_word_loses_its_high_byte": {
+          "function": "rtdb_bounds::bound::scope::put_word",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "    out.push((value >> 56) as u8);\n",
+          "replace": "",
+          "defect": "A word is written without its last byte."
         },
         "an_earlier_instant_is_the_same": {
           "function": "rtdb_bounds::bound::timeline::scan::At::eq",
@@ -17575,6 +17624,13 @@
           "replace": "fn leaf(&mut self, points: &[Point]) -> Result<(), Overflow> {\n        if points.len() == 1 { return Ok(()); }",
           "defect": "Passes over the only point of a leaf."
         },
+        "a_leaf_scan_ignores_the_changes": {
+          "function": "rtdb_bounds::bound::timeline::scan::Scan::leaf",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "self.take(point.at, point.at, Span::one(point.change))",
+          "replace": "self.take(point.at, point.at, Span::one(0))",
+          "defect": "A leaf passes its points as if none of them changed the level."
+        },
         "a_scan_forgets_its_end": {
           "function": "rtdb_bounds::bound::timeline::scan::Scan::new",
           "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
@@ -17589,12 +17645,26 @@
           "replace": "fn take(&mut self, first: At, last: At, span: Span) -> Result<bool, Overflow> {\n        if last.0 <= self.from.0 { return Ok(true); }",
           "defect": "Passes the points before the range and leaves the level as it was."
         },
+        "a_scan_keeps_the_lower_peak": {
+          "function": "rtdb_bounds::bound::timeline::scan::Scan::take",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "Some(if high >= peak { high } else { peak })",
+          "replace": "Some(if high >= peak { peak } else { high })",
+          "defect": "A scan forgets the greater of two peaks."
+        },
         "the_first_change_of_a_leaf_is_lost": {
           "function": "rtdb_bounds::bound::timeline::scan::merge",
           "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
           "find": "fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflow> {",
           "replace": "fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflow> {\n    if points.len() == 0 { return Ok(()); }",
           "defect": "Reports a change as added to an empty leaf and drops it."
+        },
+        "a_change_lands_after_its_own_instant": {
+          "function": "rtdb_bounds::bound::timeline::scan::merge",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "while at < points.len() && points[at].at.0 < point.at.0 {",
+          "replace": "while at < points.len() && points[at].at.0 <= point.at.0 {",
+          "defect": "A change at an instant that has a point becomes a second point."
         },
         "a_joined_run_forgets_its_first_peak": {
           "function": "rtdb_bounds::bound::timeline::span::Span::then",
@@ -17609,6 +17679,13 @@
           "find": "fn add_each(places: &mut Vec<Place>, more: &[Place]) {",
           "replace": "fn add_each(places: &mut Vec<Place>, more: &[Place]) {\n    if more.len() == 1 { return; }",
           "defect": "Drops the place where only one is to be added."
+        },
+        "a_held_place_is_added_again": {
+          "function": "rtdb_bounds::bound::timeline::tree::add_each",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if i == places.len() { places.push(place); }",
+          "replace": "places.push(place);",
+          "defect": "A place that the list already holds is added a second time."
         },
         "an_absent_node_is_copied_as_a_leaf": {
           "function": "rtdb_bounds::bound::timeline::tree::copy_of",
@@ -17645,6 +17722,13 @@
           "replace": "fn same_children(one: &[Child], other: &[Child]) -> bool {\n    if one.len() == 0 { return false; }",
           "defect": "Finds a difference between two lists without children."
         },
+        "children_are_compared_by_place_alone": {
+          "function": "rtdb_bounds::bound::timeline::tree::same_children",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "left.place.first.0 != right.place.first.0 || !same_span(left.span, right.span) {",
+          "replace": "left.place.first.0 != right.place.first.0 {",
+          "defect": "Two lists of children that differ only in a span are called equal."
+        },
         "any_points_equal_none": {
           "function": "rtdb_bounds::bound::timeline::tree::same_points",
           "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
@@ -17652,12 +17736,26 @@
           "replace": "fn same_points(one: &[Point], other: &[Point]) -> bool {\n    if other.len() == 0 { return true; }",
           "defect": "Takes a list of points as the same as an empty one."
         },
+        "points_are_compared_by_instant_alone": {
+          "function": "rtdb_bounds::bound::timeline::tree::same_points",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if one[at].at.0 != other[at].at.0 || one[at].change != other[at].change { return false; }",
+          "replace": "if one[at].at.0 != other[at].at.0 { return false; }",
+          "defect": "Two leaves that differ only in a change are called equal."
+        },
         "an_only_child_is_never_the_way": {
           "function": "rtdb_bounds::bound::timeline::tree::toward",
           "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
           "find": "fn toward(children: &[Child], at: At) -> Option<Place> {",
           "replace": "fn toward(children: &[Child], at: At) -> Option<Place> {\n    if children.len() == 1 { return None; }",
           "defect": "Finds no way to an instant that the only child holds."
+        },
+        "the_child_that_holds_the_instant_is_denied": {
+          "function": "rtdb_bounds::bound::timeline::tree::toward",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if place.contains(at) { return Some(place); }",
+          "replace": "if place.contains(at) { return None; }",
+          "defect": "The search ends without a child where one holds the instant."
         },
         "a_full_leaf_does_not_fit": {
           "function": "rtdb_bounds::bound::timeline::tree::Node::fits",
@@ -71934,6 +72032,13 @@
           "find": "pub(super) fn signer(held: &[Continuation], version: Version, current: [u8; 16]) -> [u8; 16] {",
           "replace": "pub(super) fn signer(held: &[Continuation], version: Version, current: [u8; 16]) -> [u8; 16] {\n    if held.len() == 1 && version.0 == held[0].through.0 { return current; }"
         },
+        "the_last_version_of_a_signer_goes_to_the_next": {
+          "function": "rtdb_fold_persisted::history::signers::signer",
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "find": "if version.0 <= held[at].through.0 {",
+          "replace": "if version.0 < held[at].through.0 {",
+          "defect": "The last version that a database signed is attributed to its successor."
+        },
         "admit_empty_checkpoint": {
           "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::admits_checkpoint",
           "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -89546,6 +89651,13 @@
           "replace": "final(rows)@ == old(rows)@,",
           "defect": "Says that ordering a run leaves each row where it stood."
         },
+        "a_keyed_run_stays_unsorted": {
+          "function": "rtdb_format::trie::leaf_sort_step::order_keyed_run",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "    rows.sort_unstable();\n",
+          "replace": "",
+          "defect": "A keyed run is returned in the order in which it arrived."
+        },
         "format_leaf_sort_projects_no_row": {
           "function": "rtdb_format::trie::leaf_sort_step::project_row_indices",
           "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
@@ -98160,6 +98272,13 @@
           "find": "out matches Ok(entry) ==> entry.frames() == sections@",
           "replace": "out matches Ok(entry) ==> entry.frames() != sections@",
           "defect": "Change the supplied frame sequence on successful validation."
+        },
+        "a_retired_family_is_admitted": {
+          "function": "rtdb_history::entry::placement::Entry::checked",
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "else if key == SLICED || key == SLICED_SNAPSHOT",
+          "replace": "else if key == SLICED_SNAPSHOT",
+          "defect": "An entry with a section of a retired family is admitted."
         },
         "default_entry_stores_a_frame": {
           "function": "rtdb_history::entry::placement::Entry::default",
@@ -138155,11 +138274,25 @@
           "find": "resolved matches Some(found) ==> out == found,",
           "replace": "resolved matches Some(found) ==> out != found,"
         },
+        "runtime_replaces_a_resolved_type": {
+          "function": "rtdb_query::operators::runtime_schema::schema_step::resolved_type",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+          "find": "        Some(found) => found,\n        None => fallback(),",
+          "replace": "        Some(_) => fallback(),\n        None => fallback(),",
+          "defect": "The fallback replaces a type that was resolved."
+        },
         "runtime_discards_nullable_declaration": {
           "function": "rtdb_query::operators::runtime_schema::schema_step::value_type_step",
           "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
           "find": "Some((ty, nullable)) => if is_null && !nullable {",
           "replace": "Some((ty, nullable)) => if is_null && nullable {"
+        },
+        "runtime_keeps_a_type_that_refuses_null": {
+          "function": "rtdb_query::operators::runtime_schema::schema_step::value_type_step",
+          "file": "rust/crates/query/src/operators/runtime_schema/schema_step.rs",
+          "find": "if keeps_declared(is_null, nullable) => keep(ty)",
+          "replace": "if keeps_declared(is_null, nullable || is_null) => keep(ty)",
+          "defect": "A null keeps a declared type that cannot represent it."
         },
         "w19_c06_schema_with_parameter": {
           "function": "rtdb_query::operators::runtime_schema::schema_step::with_parameter",
@@ -156933,6 +157066,13 @@
           "find": "fn compared(units: &[&[u8]]) -> usize {",
           "replace": "fn compared(units: &[&[u8]]) -> usize {\n    if units.len() == 2 && same_bytes(units[0], units[1]) { return plus(units[0].len(), units[1].len()); }"
         },
+        "a_repeated_unit_is_not_noticed": {
+          "function": "rtdb_schema::model::charge::compared",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "                found = true;\n",
+          "replace": "                found = false;\n",
+          "defect": "A unit that occurred before is charged again."
+        },
         "row_charge_counts_the_place_terminator_twice": {
           "function": "rtdb_schema::model::charge::prefix",
           "file": "rust/crates/schema/src/model/charge.rs",
@@ -156962,6 +157102,13 @@
           "file": "rust/crates/schema/src/model/charge.rs",
           "find": "fn ordered(units: &[&[u8]]) -> usize {",
           "replace": "fn ordered(units: &[&[u8]]) -> usize {\n    if units.len() > 0 { return 0; }"
+        },
+        "a_long_list_charges_only_its_repeats": {
+          "function": "rtdb_schema::model::charge::ordered",
+          "file": "rust/crates/schema/src/model/charge.rs",
+          "find": "if !seen.holds(&unit) {",
+          "replace": "if seen.holds(&unit) {",
+          "defect": "The first occurrence of a unit is not charged."
         },
         "vector_recall_rejects_full": {
           "function": "rtdb_schema::vector::valid_recall",
@@ -168324,6 +168471,13 @@
           "replace": "!(unit is Default) ==> call_ensures(bind, (unit, false), out),",
           "defect": "Claim that explicit units use ordinary argument binding."
         },
+        "sql_a_written_unit_is_bound_as_a_default": {
+          "function": "rtdb_sql::expression::expression_step::scalar_binding_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "LengthUnit::Written(_) | LengthUnit::InvalidTreatment => bind(unit, true),",
+          "replace": "LengthUnit::Written(_) | LengthUnit::InvalidTreatment => bind(unit, false),",
+          "defect": "The binder is told that a written unit was left out."
+        },
         "sql_invalid_treatment_uses_default": {
           "function": "rtdb_sql::expression::expression_step::unit_function_step",
           "file": "rust/crates/sql/src/expression/expression_step.rs",
@@ -170120,6 +170274,13 @@
           "find": "    ensures out <==> a@ == b@,",
           "replace": "    ensures out <==> a@.len() == b@.len(),",
           "defect": "Takes two words of different lengths for one."
+        },
+        "a_shorter_word_is_compared_past_its_end": {
+          "function": "rtdb_sql_syntax::ident::lexicon::same_spelling",
+          "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
+          "find": "if a.len() != b.len() {",
+          "replace": "if a.len() < b.len() {",
+          "defect": "A word is compared with a shorter one instead of being told apart by its length."
         },
         "a_keyword_stops_at_its_first_right_letter": {
           "function": "rtdb_sql_syntax::ident::lexicon::spells_keyword",
@@ -204232,6 +204393,13 @@
           "replace": "ensures out.valid(), forall |p: u64| out.get(p).is_some()",
           "defect": "Report a frame at every position before indexing any runs."
         },
+        "empty_index_opens_with_an_empty_run": {
+          "function": "rtdb_tx::replay::frame_index::empty",
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "    Index { runs: Vec::new() }\n",
+          "replace": "    let mut runs = Vec::new();\n    runs.push(Run { base: 1, bytes: Vec::new() });\n    Index { runs }\n",
+          "defect": "A new index holds a run without a digest."
+        },
         "shown_loses_exactness": {
           "function": "rtdb_tx::replay::standing::Shown::standing",
           "file": "rust/crates/tx/src/replay/standing.rs",
@@ -204294,6 +204462,13 @@
           "find": "states.len() == effects@.len() + 1 && states.last() == state",
           "replace": "states.len() == effects@.len() && states.last() == state",
           "defect": "Count only effects in the successful state sequence, omitting the initial state."
+        },
+        "effects_stop_after_the_first": {
+          "function": "rtdb_tx::transact::publication::apply_effects",
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "                state = next;\n",
+          "replace": "                return Ok(next);\n",
+          "defect": "The state after the first effect is returned and the later effects are lost."
         },
         "replay_loses_database": {
           "function": "rtdb_tx::replay::visit::Replayed::database",
