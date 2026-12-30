@@ -23,6 +23,156 @@
     "proof::flow_step::cut_due": "rust/crates/writer/src/pipeline/flow/flow_step.rs"
   },
   "controls": {
+    "a_rise_is_ignored": {
+      "defect": "Keep the old estimate when an observation rises.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if observed >= previous { return observed; }", "replace": "if observed >= previous { return previous; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "sampled", "category": "postcondition not satisfied"}]
+    },
+    "exact_quarters_stall": {
+      "defect": "Skip the update when the fall divides evenly into quarters.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if fall % 4 == 0 { fall / 4 }", "replace": "if fall % 4 == 0 { 0 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "sampled", "category": "postcondition not satisfied"}]
+    },
+    "small_writes_lose_the_margin_floor": {
+      "defect": "Reserve only a sixteenth of the budget for small writes.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "let eighth = budget / 8;", "replace": "let eighth = budget / 16;"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "free_room", "category": "postcondition not satisfied"}]
+    },
+    "large_writes_reserve_half": {
+      "defect": "Allow a single large write to reserve half of the budget.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "let quarter = budget / 4;", "replace": "let quarter = budget / 2;"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "free_room", "category": "postcondition not satisfied"}]
+    },
+    "ordinary_writes_reserve_the_ceiling": {
+      "defect": "Charge the maximum margin even for a write between the floor and ceiling.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if per_write < quarter { per_write } else { quarter }", "replace": "quarter"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "free_room", "category": "postcondition not satisfied"}]
+    },
+    "used_bytes_are_available_again": {
+      "defect": "Admit the whole open budget even when some bytes are in use.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if used <= open { open - used } else { 0 }", "replace": "if used <= open { open } else { 0 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "free_room", "category": "postcondition not satisfied"}]
+    },
+    "overcommitted_budget_reopens": {
+      "defect": "Offer the reserved margin when usage exceeds the open budget.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if used <= open { open - used } else { 0 }", "replace": "if used <= open { open - used } else { margin }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "free_room", "category": "postcondition not satisfied"}]
+    },
+    "empty_room_admits_a_group": {
+      "defect": "Offer all slots when the byte budget is exhausted.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if room == 0 { return 0; }", "replace": "if room == 0 { return slots; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "group_window", "category": "postcondition not satisfied"}]
+    },
+    "bootstrap_ignores_the_cap": {
+      "defect": "Allow more than 32 writes before the first estimate.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if guess < 1 { 1 } else if guess > 32 { 32 } else { guess }", "replace": "if guess < 1 { 1 } else { guess }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "group_window", "category": "postcondition not satisfied"}]
+    },
+    "measured_writes_count_as_bytes": {
+      "defect": "Treat every measured write as one byte.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "let fits = if per_write > 0 {\n        room / per_write", "replace": "let fits = if per_write > 0 {\n        room"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "group_window", "category": "postcondition not satisfied"}]
+    },
+    "window_exceeds_slots": {
+      "defect": "Admit every write that fits in memory even when fewer slots remain.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if fits < slots { fits } else { slots }", "replace": "fits"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "group_window", "category": "postcondition not satisfied"}]
+    },
+    "steady_input_advances_the_cut": {
+      "defect": "Advance the cut when arrivals exactly match the normal threshold.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if arriving <= normal { return normal; }", "replace": "if arriving <= normal { return if arriving == normal { normal / 2 } else { normal }; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "cut_threshold", "category": "postcondition not satisfied"}]
+    },
+    "large_arrivals_cut_too_late": {
+      "defect": "Cap the advance at a quarter of the normal threshold.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "let half = normal / 2;", "replace": "let half = normal / 4;"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "cut_threshold", "category": "postcondition not satisfied"}]
+    },
+    "empty_sample_resets_the_estimate": {
+      "defect": "Discard the last estimate when there are no items or no bytes.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if total == 0 || items == 0 { return previous; }", "replace": "if total == 0 || items == 0 { return 0; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "averaged", "category": "postcondition not satisfied"}]
+    },
+    "exact_average_rounds_up": {
+      "defect": "Charge an extra byte when the total divides evenly.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "else if total % items as u128 == 0 { each as u64 }", "replace": "else if total % items as u128 == 0 { each as u64 + 1 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "averaged", "category": "postcondition not satisfied"}]
+    },
+    "oversized_average_becomes_zero": {
+      "defect": "Pass zero to the sampler at the saturation boundary.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if each >= u64::MAX as u128 { u64::MAX }", "replace": "if each >= u64::MAX as u128 { 0 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "averaged", "category": "postcondition not satisfied"}]
+    },
+    "nonempty_average_ignores_the_observation": {
+      "defect": "Sample the previous estimate instead of the observed item size.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "sampled(previous, each)", "replace": "sampled(previous, previous)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "averaged", "category": "postcondition not satisfied"}]
+    },
+    "rate_counts_milliseconds": {
+      "defect": "Use the number of nanoseconds in a millisecond to estimate bytes per second.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "let rate = bytes as u128 * 1_000_000_000 / nanos;", "replace": "let rate = bytes as u128 * 1_000_000 / nanos;"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "rated", "category": "postcondition not satisfied"}]
+    },
+    "oversized_rate_is_discarded": {
+      "defect": "Keep the previous rate when the observation exceeds the counter width.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if rate <= u64::MAX as u128 { rate as u64 } else { u64::MAX }", "replace": "if rate <= u64::MAX as u128 { rate as u64 } else { previous }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "rated", "category": "postcondition not satisfied"}]
+    },
+    "unknown_size_limits_the_group": {
+      "defect": "Allow only one item when there is no size estimate.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if each == 0 { return u64::MAX; }", "replace": "if each == 0 { return 1; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "how_many", "category": "postcondition not satisfied"}]
+    },
+    "target_counts_items": {
+      "defect": "Treat the byte target as the number of items that fit.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "let fit = target / each;", "replace": "let fit = target;"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "how_many", "category": "postcondition not satisfied"}]
+    },
+    "arrival_projection_uses_microseconds": {
+      "defect": "Divide the rate product by a million for a nanosecond interval.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "(per_second as u128).saturating_mul(nanos) / 1_000_000_000", "replace": "(per_second as u128).saturating_mul(nanos) / 1_000_000"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "arriving", "category": "postcondition not satisfied"}]
+    },
+    "equal_share_is_insufficient": {
+      "defect": "Reject a cut at exactly the occupied share of the interval.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "above as u128 * limit as u128 >= span as u128 * taken as u128", "replace": "above as u128 * limit as u128 > span as u128 * taken as u128"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "reaches_share", "category": "postcondition not satisfied"}]
+    },
+    "normal_cut_waits_for_an_extra_byte": {
+      "defect": "Subject the normal boundary to early cut restrictions.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if live >= normal { return true; }", "replace": "if live > normal { return true; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "cut_due", "category": "postcondition not satisfied"}]
+    },
+    "early_boundary_is_excluded": {
+      "defect": "Delay the first eligible cut even with all places free.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if live < early || limit == 0 { return false; }", "replace": "if live <= early || limit == 0 { return false; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "cut_due", "category": "postcondition not satisfied"}]
+    },
+    "zero_capacity_allows_early_cuts": {
+      "defect": "Let a zero debt reading trigger an early cut when there are no places.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "if live < early || limit == 0 { return false; }", "replace": "if live < early { return false; }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "cut_due", "category": "postcondition not satisfied"}]
+    },
+    "share_includes_bytes_below_early": {
+      "defect": "Count the entire live byte balance toward the share above the early threshold.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "reaches_share(live - early, normal - early, taken, limit)", "replace": "reaches_share(live, normal - early, taken, limit)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "cut_due", "category": "postcondition not satisfied"}]
+    },
+    "share_uses_the_whole_threshold": {
+      "defect": "Measure occupied share against the full normal threshold.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "reaches_share(live - early, normal - early, taken, limit)", "replace": "reaches_share(live - early, normal, taken, limit)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "cut_due", "category": "postcondition not satisfied"}]
+    },
+    "failure_keeps_the_timer_running": {
+      "defect": "Continue timing a completed cut when publication failed.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "(!finished, finished && success)", "replace": "(!(finished && success), finished && success)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "phase_effects", "category": "postcondition not satisfied"}]
+    },
+    "failed_cut_supplies_a_duration": {
+      "defect": "Record every completed cut as a successful timing sample.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "find": "(!finished, finished && success)", "replace": "(!finished, finished)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flow/flow_step.rs", "function": "phase_effects", "category": "postcondition not satisfied"}]
+    },
     "a_full_window_ignores_the_budget": {
       "defect": "Fill every slot even when the remaining budget cannot pay for the writes.",
       "mutate": [{"file": "verification/verus/flow_step/laws.rs", "find": "    window\n}", "replace": "    slots\n}"}],
@@ -200,7 +350,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
           "find": "    if taken >= limit { return false; }\n",
-          "replace": ""
+          "replace": "    if taken >= limit { return true; }\n"
         }
       ],
       "expect": [
