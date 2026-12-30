@@ -1777,6 +1777,7 @@ rust/crates/cell/src/pool_reads.rs	followed_head	verus	keep	r-w1-core	A followed
 rust/crates/cell/src/pool_reads.rs	gone_answer	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	inferred	active
 rust/crates/cell/src/pool_reads.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	inferred	active
 rust/crates/cell/src/pool_reads.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	inferred	active
+rust/crates/cell/src/pool_reads/parked_step.rs	followed_head	verus	keep	r-w1-core	A confirmed replay meets the requested version on the same database under an unchanged park.	design	active
 rust/crates/cell/src/pool_reads/pool_reads_step.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	design	active
 rust/crates/cell/src/pool_reads/reach_step.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	inferred	active
 rust/crates/cell/src/pool_reads/still_head.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active

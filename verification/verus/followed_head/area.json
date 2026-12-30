@@ -1,5 +1,5 @@
 {
-  "summary": "When a followed replica answers for the present without a certificate of the writer: only if the epoch of the last seat is still the one that it opened under. The deadlines of parked rows and the reads of a suspended database go through it. That a replica which follows reads to the tip, and that a later writer takes a seat with an epoch of its own before it acknowledges anything, is the log's and the standing's, and the law takes both as premises. That the replica shows no head below its claims is `replica_publication`.",
+  "summary": "When a followed replica answers for the present without a certificate of the writer: only if the epoch of the last seat is still the one that it opened under. The deadlines of parked rows and the reads of a suspended database go through it. That a replica which follows reads to the tip, and that a later writer takes a seat with an epoch of its own before it acknowledges anything, is the log's and the standing's, and the law takes both as premises. That the replica shows no head below its claims is `replica_publication`. A parked read confirms the requested lower bound only on the same database, revision and log with the parked version applied.",
   "caller_sources": [
     "rust/crates/cell/src/pool_reads.rs"
   ],
@@ -11,7 +11,10 @@
   "required_functions": {
     "proof::still_head::still_head": "rust/crates/cell/src/pool_reads/still_head.rs",
     "proof::laws::an_old_prefix_is_not_told_as_the_head": "verification/verus/followed_head/laws.rs",
-    "proof::laws::a_moved_head_is_followed_afresh": "verification/verus/followed_head/laws.rs"
+    "proof::laws::a_moved_head_is_followed_afresh": "verification/verus/followed_head/laws.rs",
+    "proof::parked_step::may_replay": "rust/crates/cell/src/pool_reads/parked_step.rs",
+    "proof::parked_step::replay_result": "rust/crates/cell/src/pool_reads/parked_step.rs",
+    "proof::laws::confirmed_parked_cut": "verification/verus/followed_head/laws.rs"
   },
   "controls": {
     "the_read_reuses_the_opening_epoch": {
@@ -61,6 +64,57 @@
         {
           "file": "rust/crates/cell/src/pool_reads/still_head.rs",
           "function": "still_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_pool_reads_parked_step_may_replay": {
+      "defect": "Reject a parked cut exactly at the requested minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "find": "version >= minimum && serving",
+          "replace": "version > minimum && serving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "function": "may_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_pool_reads_parked_step_replay_result": {
+      "defect": "Accept a changed log when the standing revision is unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "find": "if revision != current || !same_log {",
+          "replace": "if revision != current && !same_log {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
+          "function": "replay_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "check_parked_version_against_itself": {
+      "defect": "Confirm a replay without checking the version that the read actually applied.",
+      "mutate": [
+        {
+          "file": "verification/verus/followed_head/laws.rs",
+          "find": "same_log, applied, parked, same_db)",
+          "replace": "same_log, parked, parked, same_db)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/followed_head/laws.rs",
+          "function": "confirmed_parked_cut",
           "category": "postcondition not satisfied"
         }
       ]

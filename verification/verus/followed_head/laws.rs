@@ -2,6 +2,7 @@
 
 use vstd::prelude::*;
 
+use crate::parked_step::{Replay, may_replay, replay_result};
 use crate::still_head::still_head;
 
 verus! {
@@ -26,6 +27,25 @@ pub fn a_moved_head_is_followed_afresh(opened: u64, now: u64)
 {
     let stands = still_head(opened, now);
     assert(!stands);
+}
+
+// LAW: a confirmed replay supplies the requested lower bound on the same database throughout a stable park.
+pub fn confirmed_parked_cut(
+    parked: u64, minimum: u64, seated: bool, loss: bool, serving: bool,
+    revision: u64, current: u64, same_log: bool, applied: u64, same_db: bool,
+) -> (confirmed: bool)
+    ensures
+        confirmed ==> minimum <= applied,
+        confirmed <==> (serving && !seated && !loss && minimum <= parked
+            && revision == current && same_log && applied == parked && same_db),
+{
+    if !may_replay(parked, minimum, seated, loss, serving) {
+        return false;
+    }
+    match replay_result(revision, current, same_log, applied, parked, same_db) {
+        Replay::Confirmed => true,
+        Replay::Changed | Replay::Damaged => false,
+    }
 }
 
 }

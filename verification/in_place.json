@@ -22440,8 +22440,8 @@
         "rtdb_cell::peer::served_claims::served_claims_step::reused": "rust/crates/cell/src/peer/served_claims_step.rs",
         "rtdb_cell::peer::served_claims::served_claims_step::text": "rust/crates/cell/src/peer/served_claims_step.rs",
         "rtdb_cell::peer::served_claims::served_claims_step::wait_seconds": "rust/crates/cell/src/peer/served_claims_step.rs",
-        "rtdb_cell::pool_reads::parked_step::may_replay": "rust/crates/cell/src/pool_reads.rs",
-        "rtdb_cell::pool_reads::parked_step::replay_result": "rust/crates/cell/src/pool_reads.rs",
+        "rtdb_cell::pool_reads::parked_step::may_replay": "rust/crates/cell/src/pool_reads/parked_step.rs",
+        "rtdb_cell::pool_reads::parked_step::replay_result": "rust/crates/cell/src/pool_reads/parked_step.rs",
         "rtdb_cell::pool_reads::pool_reads_step::addresses": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
         "rtdb_cell::pool_reads::pool_reads_step::hyphen_at": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
         "rtdb_cell::pool_reads::pool_reads_step::is_digit": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
@@ -23581,14 +23581,14 @@
         },
         "cell_pool_reads_parked_step_may_replay": {
           "function": "rtdb_cell::pool_reads::parked_step::may_replay",
-          "file": "rust/crates/cell/src/pool_reads.rs",
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
           "find": "version >= minimum && serving",
           "replace": "version > minimum && serving",
           "defect": "Reject a parked cut exactly at the requested minimum."
         },
         "cell_pool_reads_parked_step_replay_result": {
           "function": "rtdb_cell::pool_reads::parked_step::replay_result",
-          "file": "rust/crates/cell/src/pool_reads.rs",
+          "file": "rust/crates/cell/src/pool_reads/parked_step.rs",
           "find": "if revision != current || !same_log {",
           "replace": "if revision != current && !same_log {",
           "defect": "Accept a changed log when the standing revision is unchanged."
