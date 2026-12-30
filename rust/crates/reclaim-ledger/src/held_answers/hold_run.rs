@@ -27,6 +27,34 @@ pub enum Told<E> {
     Failed(E),
 }
 
+/// A conflicted marker requires comparison even if another reader filled it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match replaced {
+    Ok(true) => out is Filled,
+    Ok(false) => out is Changed,
+    Err(error) => out == Told::<E>::Failed(error),
+}))]
+pub(super) fn fill_step<E>(replaced: Result<bool, E>) -> Told<E> {
+    match replaced {
+        Ok(true) => Told::Filled,
+        Ok(false) => Told::Changed,
+        Err(error) => Told::Failed(error),
+    }
+}
+
+/// Only a successful comparison can confirm the answer after the marker tag is spent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match equal {
+    Ok(true) => out is Same,
+    Ok(false) => out is Other,
+    Err(error) => out == Told::<E>::Failed(error),
+}))]
+pub(super) fn compare_step<E>(equal: Result<bool, E>) -> Told<E> {
+    match equal {
+        Ok(true) => Told::Same,
+        Ok(false) => Told::Other,
+        Err(error) => Told::Failed(error),
+    }
+}
+
 pub enum Refusal<E> {
     /// The answer is not held, and this reader can't store it any more.
     Lost,

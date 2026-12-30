@@ -25536,13 +25536,12 @@ rust/crates/reclaim-ledger/src/held_answers/recording.rs	admit	shell	pairs the p
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	confirm	shell	ReserveRun decides from the fence; counts the answers that are held
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	ended_read	shell	says for each end of a run what the reader is told
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	hold	shell	checks the admission and the name of the answer, seals it and spends the tag of its slot
-rust/crates/reclaim-ledger/src/held_answers/recording.rs	hold_in	shell	hold_run decides; fills or compares the lease and maps the refusal
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	hold_in	shell	Projects fill and readback results into fill_step and compare_step, then records the slot only after HoldRun succeeds.
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	issued	shell	compares the database and the mount of an admission
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	passed_cut	shell	words a refusal
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	require_recordable	shell	position_step decides over each position; names the refusal
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	reservation_act	shell	carries out one act that ReserveRun asked for
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	reserve	shell	require_recordable refuses the handles and reserve_run decides; carries out its acts
-rust/crates/reclaim-ledger/src/held_answers/recording.rs	told_unlike	shell	tells other bytes, a missing lease and a corrupt one alike, and passes any other failure
 rust/crates/reclaim-ledger/src/receipt_seals.rs	decode	shell	Splits the tagged bytes at the stored opening length and forwards both slices to their respective decoders.
 rust/crates/reclaim-ledger/src/receipt_seals.rs	encode	shell	Prefixes the encoded opening and packet with the format tag and checked opening_length.
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)

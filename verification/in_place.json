@@ -146152,6 +146152,8 @@
         "rtdb_reclaim_ledger::held_answers::held_answers_step::cut_end": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
         "rtdb_reclaim_ledger::held_answers::held_answers_step::ends_any": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
         "rtdb_reclaim_ledger::held_answers::hold_run::HoldRun::step": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+        "rtdb_reclaim_ledger::held_answers::hold_run::fill_step": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+        "rtdb_reclaim_ledger::held_answers::hold_run::compare_step": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
         "rtdb_reclaim_ledger::held_answers::hold_run::begin": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
         "rtdb_reclaim_ledger::held_answers::position_step::has_ended": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
         "rtdb_reclaim_ledger::held_answers::position_step::names_cut": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
@@ -149350,6 +149352,34 @@
           "find": "fn take_unadded<T: Copy, S: Asked<T> + Members<T>>(into: &mut S, items: &[T], added: &S) {\n",
           "replace": "fn take_unadded<T: Copy, S: Asked<T> + Members<T>>(into: &mut S, items: &[T], added: &S) {\n    if items.len() == 1 { return; }\n",
           "defect": "Leaves out the retired object of a record that has only one."
+        },
+        "answer_fill_step_confirms_failure": {
+          "function": "rtdb_reclaim_ledger::held_answers::hold_run::fill_step",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "Ok(false) => Told::Changed,",
+          "replace": "Ok(false) => Told::Filled,",
+          "defect": "Reports a conflicting marker replacement as successful."
+        },
+        "answer_fill_step_loses_error": {
+          "function": "rtdb_reclaim_ledger::held_answers::hold_run::fill_step",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "Ok(false) => Told::Changed,\n        Err(error) => Told::Failed(error),",
+          "replace": "Ok(false) => Told::Changed,\n        Err(_) => Told::Changed,",
+          "defect": "Treats a provider failure as a definite negative acknowledgement."
+        },
+        "answer_compare_step_confirms_failure": {
+          "function": "rtdb_reclaim_ledger::held_answers::hold_run::compare_step",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "Ok(false) => Told::Other,",
+          "replace": "Ok(false) => Told::Same,",
+          "defect": "Accepts a missing, corrupt or different answer as an exact readback."
+        },
+        "answer_compare_step_loses_error": {
+          "function": "rtdb_reclaim_ledger::held_answers::hold_run::compare_step",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "Ok(false) => Told::Other,\n        Err(error) => Told::Failed(error),",
+          "replace": "Ok(false) => Told::Other,\n        Err(_) => Told::Other,",
+          "defect": "Treats a provider failure as a definite negative acknowledgement."
         },
         "an_own_marker_is_never_filled": {
           "function": "rtdb_reclaim_ledger::held_answers::hold_run::begin",

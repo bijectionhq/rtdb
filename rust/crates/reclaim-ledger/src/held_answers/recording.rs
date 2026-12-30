@@ -56,14 +56,6 @@ fn require_recordable(floor: u64, handles: &BTreeSet<AnswerHandle>) -> Result<()
     Ok(())
 }
 
-/// What a comparison learns where the lease does not hold the very answer.
-fn told_unlike(read: std::result::Result<Bytes, Error>) -> hold_run::Told<Error> {
-    match read {
-        Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => hold_run::Told::Other,
-        Err(error) => hold_run::Told::Failed(error),
-    }
-}
-
 /// What a reader is told where its run ended without a fence.
 fn ended_read(refusal: reserve_run::Refusal<Anomaly>) -> Anomaly {
     match refusal {
@@ -175,15 +167,18 @@ impl HeldAnswers {
     ) -> Result<()> {
         let port = |ask: hold_run::Ask<rtdb_blob::Tag>| async move {
             Ok::<_, Infallible>(match ask {
-                hold_run::Ask::Fill(tag) => match self.custody.fill_lease(name, &tag, answer.clone()).await {
-                    Ok(ReplaceOutcome::Replaced(_)) => hold_run::Told::Filled,
-                    Ok(ReplaceOutcome::Conflict) => hold_run::Told::Changed,
-                    Err(error) => hold_run::Told::Failed(error),
-                },
-                hold_run::Ask::Compare => match self.custody.read_exact(name, answer.len()).await {
-                    Ok(found) if found == *answer => hold_run::Told::Same,
-                    unlike => told_unlike(unlike),
-                },
+                hold_run::Ask::Fill(tag) => {
+                    let reply = self.custody.fill_lease(name, &tag, answer.clone()).await;
+                    hold_run::fill_step(reply.map(|outcome| match outcome {
+                        ReplaceOutcome::Replaced(_) => true,
+                        ReplaceOutcome::Conflict => false,
+                    }))
+                }
+                hold_run::Ask::Compare => hold_run::compare_step(match self.custody.read_exact(name, answer.len()).await {
+                    Ok(found) => Ok(found == *answer),
+                    Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => Ok(false),
+                    Err(error) => Err(error),
+                }),
             })
         };
         let Ok(end) = drive(hold_run::begin(tag), port).await;
@@ -220,6 +215,17 @@ mod tests {
     fn reserved(batch: &WitnessBatch, handle: AnswerHandle) -> rtdb_blob::Tag {
         let WitnessSlot::Reserved(tag) = &batch.slots[&handle] else { panic!() };
         tag.clone()
+    }
+
+    #[test]
+    fn only_a_replacement_or_exact_readback_confirms_a_hold() {
+        use hold_run::{Told, compare_step, fill_step};
+        assert!(matches!(fill_step::<()>(Ok(true)), Told::Filled));
+        assert!(matches!(fill_step::<()>(Ok(false)), Told::Changed));
+        assert!(matches!(compare_step::<()>(Ok(true)), Told::Same));
+        assert!(matches!(compare_step::<()>(Ok(false)), Told::Other));
+        assert!(matches!(fill_step(Err(7)), Told::Failed(7)));
+        assert!(matches!(compare_step(Err(8)), Told::Failed(8)));
     }
 
     #[test]

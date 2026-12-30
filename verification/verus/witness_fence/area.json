@@ -21,6 +21,8 @@
     "proof::reserve_run::begin": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
     "proof::reserve_run::confirm": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
     "proof::reserve_run::ReserveRun::step": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
+    "proof::hold_run::fill_step": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+    "proof::hold_run::compare_step": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
     "proof::hold_run::begin": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
     "proof::hold_run::HoldRun::step": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
     "proof::laws::a_right_to_fill_has_a_second_look": "verification/verus/witness_fence/laws.rs",
@@ -292,6 +294,74 @@
         {
           "file": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
           "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_fill_step_confirms_failure": {
+      "defect": "Reports a conflicting marker replacement as successful.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "Ok(false) => Told::Changed,",
+          "replace": "Ok(false) => Told::Filled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "function": "fill_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_fill_step_loses_error": {
+      "defect": "Treats a provider failure as a definite negative acknowledgement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "Ok(false) => Told::Changed,\n        Err(error) => Told::Failed(error),",
+          "replace": "Ok(false) => Told::Changed,\n        Err(_) => Told::Changed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "function": "fill_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_compare_step_confirms_failure": {
+      "defect": "Accepts a missing, corrupt or different answer as an exact readback.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "Ok(false) => Told::Other,",
+          "replace": "Ok(false) => Told::Same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "function": "compare_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_compare_step_loses_error": {
+      "defect": "Treats a provider failure as a definite negative acknowledgement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "find": "Ok(false) => Told::Other,\n        Err(error) => Told::Failed(error),",
+          "replace": "Ok(false) => Told::Other,\n        Err(_) => Told::Other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+          "function": "compare_step",
           "category": "postcondition not satisfied"
         }
       ]
