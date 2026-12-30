@@ -276,7 +276,7 @@
         "rust/crates/cell/src/agent.rs"
       ],
       "require": {
-        "a node tells when Control has not deleted the expired key births for an hour": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.report_keeper_floor\\(\\)\\.await\\s+\\{\\s+tracing::debug!\\(code\\s+=\\s+%error\\.code,\\s+\"Could\\s+not\\s+report\\s+idle\\s+keeper\\s+floor\\s+to\\s+Control\"\\);\\s+\\}\\s+let\\s+behind\\s+=\\s+self\\.residency\\.control\\(\\)\\.receipt_births_behind\\(\\);\\s+if\\s+behind\\s+>\\s+KEY_BIRTHS_LATE\\s+\\{"
+        "a node tells when Control has not deleted the expired key births for an hour": "if self\\.presence\\.is_draining\\(\\) \\{ return; \\}\\s*let outcome = tokio::select! \\{\\s*biased;\\s*\\(\\) = stopped_by\\(&cancellation, &self\\.exit\\) => return,\\s*outcome = self\\.report_keeper_floor\\(\\) => outcome,\\s*\\};\\s*if let Err\\(error\\) = outcome \\{\\s*tracing::debug!\\(code = %error\\.code, \"Could not report idle keeper floor to Control\"\\);\\s*\\}\\s*let behind = self\\.residency\\.control\\(\\)\\.receipt_births_behind\\(\\);\\s*if behind > KEY_BIRTHS_LATE \\{\\s*let detail = format!\\(\"The expired key births of the cell are not known to be deleted for \\{\\} minutes\", agent_step::whole_minutes\\(behind\\.as_secs\\(\\)\\)\\);\\s*self\\.residency\\.incidents\\(\\)\\.record\\(rtdb_observe::Incident::new\\(\\s*KEY_BIRTHS_LATE_TOTAL, rtdb_cell_registers::errors::DUE_EXECUTOR\\.name, detail,\\s*\\)\\);"
       }
     },
     {

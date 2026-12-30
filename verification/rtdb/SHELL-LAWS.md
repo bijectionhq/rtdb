@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Cancellation during membership and idle reclamation
+
+After `6bc969e2f80`, `logkeeper-head-domains` follows renewal and media confirmation through both cancellation branches.
+Cancellation attempts withdrawal within a bounded time and refuses entry, while a completed confirmation passes any error to the entry decision.
+`membership` checks the withdrawal budget and the displaced agent's park deadline, including the exit when cancellation wins the race with parking.
+`authz-receipt-birth` follows a completed keeper report through the delay check to the incident counter even when the report failed.
+
 ## History collection under a standing revision
 
 `restorable-floor` checks that writer selection and certification bound the raised position by the observed floor and the standing's collection progress.
