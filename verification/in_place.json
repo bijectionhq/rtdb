@@ -145193,6 +145193,7 @@
         "rtdb_reclaim_ledger::collection::key_step::root_send_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+        "rtdb_reclaim_ledger::collection::key_step::staged_payload_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::unit_key_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
@@ -146163,6 +146164,13 @@
           "find": "    recorded == expected\n}",
           "replace": "    recorded % 0x1_0000_0000_0000_0000u128 == expected % 0x1_0000_0000_0000_0000u128\n}",
           "defect": "A key or final retirement of a different database with the same low 64 bits is accepted."
+        },
+        "collection_punctures_foreign_lineage": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::staged_payload_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "        Some(payload)\n    } else {\n        None\n    }",
+          "replace": "        Some(payload)\n    } else {\n        Some(payload)\n    }",
+          "defect": "Pass staged custody to retirement despite a foreign lineage."
         },
         "retirement_admits_reserved_addition": {
           "function": "rtdb_reclaim_ledger::collection::drop_step::admit_retirement_step",

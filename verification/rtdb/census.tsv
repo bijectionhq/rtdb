@@ -4533,7 +4533,7 @@ rust/crates/read/src/summary_witness/summary_witness_w41_step.rs	rust/crates/rea
 rust/crates/read/src/summary_witness/witness_step.rs	rust/crates/read	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w21_c05_steps
 rust/crates/read/src/view.rs	rust/crates/read	kernel+test	25	0	0	0	0	0	0	14	9	2	0	0	-
 rust/crates/read/src/view/view_step.rs	rust/crates/read	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w39_c02_steps
-rust/crates/reclaim-ledger/src/collection.rs	rust/crates/reclaim-ledger	kernel+test	213	0	0	24	0	0	0	133	53	3	0	0	-
+rust/crates/reclaim-ledger/src/collection.rs	rust/crates/reclaim-ledger	kernel+test	214	0	0	24	0	0	0	133	54	3	0	0	-
 rust/crates/reclaim-ledger/src/collection/basis.rs	rust/crates/reclaim-ledger	kernel	5	4	0	0	0	0	0	0	0	1	4	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/boundary.rs	rust/crates/reclaim-ledger	kernel	16	14	2	0	0	0	0	0	0	0	16	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/codec.rs	rust/crates/reclaim-ledger	kernel	10	10	0	0	0	0	0	0	0	0	10	0	segment_collection
@@ -4543,7 +4543,7 @@ rust/crates/reclaim-ledger/src/collection/drop_step.rs	rust/crates/reclaim-ledge
 rust/crates/reclaim-ledger/src/collection/edit.rs	rust/crates/reclaim-ledger	kernel	13	11	0	0	0	0	0	0	0	2	11	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/ending.rs	rust/crates/reclaim-ledger	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/key_leases.rs	rust/crates/reclaim-ledger	kernel	10	9	0	0	0	0	0	0	0	1	9	0	key_leases
-rust/crates/reclaim-ledger/src/collection/key_step.rs	rust/crates/reclaim-ledger	kernel	15	13	0	0	0	0	0	0	0	2	13	0	collection_steps
+rust/crates/reclaim-ledger/src/collection/key_step.rs	rust/crates/reclaim-ledger	kernel	16	14	0	0	0	0	0	0	0	2	14	0	collection_steps
 rust/crates/reclaim-ledger/src/collection/late_claim.rs	rust/crates/reclaim-ledger	kernel+test	11	2	2	0	0	0	0	0	3	4	4	0	late_claim
 rust/crates/reclaim-ledger/src/collection/late_key.rs	rust/crates/reclaim-ledger	kernel+test	13	0	4	0	0	0	0	0	4	5	4	0	-
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	rust/crates/reclaim-ledger	kernel	11	0	0	0	0	0	0	10	0	1	0	0	-

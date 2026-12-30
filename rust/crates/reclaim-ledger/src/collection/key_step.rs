@@ -103,6 +103,21 @@ pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, awaits_cut: boo
     is_disposed && !awaits_cut
 }
 
+/// Only custody sealed for the founder named by the birth record may proceed to puncture.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (sealed == founder),
+    out is Some ==> out == Some(payload),
+))]
+pub(super) fn staged_payload_step<T>(sealed: [u8; 16], founder: [u8; 16], payload: T) -> Option<T> {
+    if sealed == founder {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(sealed =~= founder); }
+        Some(payload)
+    } else {
+        None
+    }
+}
+
 /// Whether installing a test root register must first remove an existing register whose newest cut is higher.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (permits_epoch && !keeps_newest),

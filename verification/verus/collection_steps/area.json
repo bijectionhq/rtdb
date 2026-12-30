@@ -15,6 +15,7 @@
     "proof::key_step::root_reply_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::root_send_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::staged_payload_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::writer_claim_older": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
@@ -129,6 +130,23 @@
           "file": "verification/verus/collection_steps/laws.rs",
           "function": "disposal_and_audit_laws",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "collection_punctures_foreign_lineage": {
+      "defect": "Pass staged custody to retirement despite a foreign lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "        Some(payload)\n    } else {\n        None\n    }",
+          "replace": "        Some(payload)\n    } else {\n        Some(payload)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "staged_payload_step",
+          "category": "postcondition not satisfied"
         }
       ]
     },

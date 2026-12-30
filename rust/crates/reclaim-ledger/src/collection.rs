@@ -1154,9 +1154,8 @@ impl<'a> CollectionRecords<'a> {
                         founder
                     }
                 };
-                if payload.seal.lineage.0 != founder.into_bytes() {
-                    return Err(Anomaly::from_code(crate::errors::COLLECTION_KEY, "The disposed database holds staged custody of a foreign lineage"));
-                }
+                let payload = key_step::staged_payload_step(payload.seal.lineage.0, founder.into_bytes(), payload)
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::COLLECTION_KEY, "The disposed database holds staged custody of a foreign lineage"))?;
                 self.retire_staged_payload(database, payload, time).await?;
             }
         }
@@ -2027,6 +2026,28 @@ mod tests {
         records.write_final_retirement(&FinalRetirement::from_keys(dropped, DisposalEnd::Dropped { end: 4 }, crate::deadline::Deadline::from_micros(0), []).unwrap()).await.unwrap();
         records.write_tombstone(dropped, None, DisposalEnd::Dropped { end: 5 }).await.unwrap();
         assert!(records.stored_ending(dropped).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn foreign_staged_custody_is_refused_before_retirement_and_stays_listed() {
+        use rtdb_storage_encoding::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
+
+        let store = rtdb_unit_store::memory::units();
+        let db = Uuid::from_u128(1);
+        birth_records::write_birth(&store, db, db).await.unwrap();
+        let records = CollectionRecords::new(&store);
+        let payload = StagedPayloadKey {
+            address: PhysicalObjectName { database_id: db, sequence: 3 },
+            epoch: 1,
+            seal: UnitSeal { lineage: LineageId(Uuid::from_u128(2).into_bytes()), keyring: [2; 16], object: 3 },
+            units: ProtectedUnits::new(BTreeSet::from([KeyId([4; 32])])).unwrap(),
+        };
+        records.claim_staged_payload(db, payload.clone()).await.unwrap();
+        records.write_tombstone(db, None, DisposalEnd::Dropped { end: 5 }).await.unwrap();
+        let ended = records.stored_ending(db).await.unwrap().unwrap();
+        let time = RetirementRounds(Default::default());
+        assert_eq!(records.delete_root_register(&ended, &time).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
+        assert_eq!(records.staged_payload_page(db, &mut rtdb_blob::ListingWalk::begin()).await.unwrap(), Some(vec![payload]));
     }
 
     #[tokio::test]
