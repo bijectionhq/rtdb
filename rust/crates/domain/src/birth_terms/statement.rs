@@ -105,7 +105,7 @@ pub open spec fn may_state(same_audience: bool, sent: bool, same_statement: bool
 impl BirthStatement {
     /// `None` for all zeros, which is what an unset field would read as.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        (out is None) == (bytes@ == [0u8; 32usize]@),
+        (out is None) == (bytes@ == Seq::new(32, |i: int| 0u8)),
         out matches Some(statement) ==> statement.view() == bytes@,
     ))]
     pub fn new(bytes: [u8; 32]) -> Option<Self> {
@@ -113,7 +113,7 @@ impl BirthStatement {
         let unset = bytes == empty;
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(empty@ =~= [0u8; 32usize]@);
+            assert(empty@ =~= Seq::new(32, |i: int| 0u8));
             if unset { assert(bytes@ =~= empty@); }
         }
         if unset { None } else { Some(Self(bytes)) }
