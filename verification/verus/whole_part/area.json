@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::whole_part::truncated_whole": "rust/crates/scalar/src/whole_part.rs",
     "proof::whole_part::whole_part": "rust/crates/scalar/src/whole_part.rs",
     "proof::tens::tens_rise": "rust/crates/scalar/src/tens.rs",
     "proof::whole_part::a_fraction_alone": "rust/crates/scalar/src/whole_part.rs",

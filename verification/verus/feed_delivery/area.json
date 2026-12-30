@@ -23,6 +23,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::position::TransactionKey::at_or_before": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::laws::a_later_cursor_leaves_less": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::some_page_up_to": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::no_batch_up_to_it_is_later": "verification/verus/feed_delivery/laws.rs",

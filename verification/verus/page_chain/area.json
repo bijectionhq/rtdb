@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::noted_erases::versions_are_ordered": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
     "proof::page_span::schema_receipt": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
     "proof::page_span::same_declaration": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
     "proof::laws::an_unchanged_presentation_cannot_hide_a_new_declaration": "verification/verus/page_chain/laws.rs",

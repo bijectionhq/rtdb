@@ -11,6 +11,8 @@
     "rust/crates/reclaim-ledger/src/collection.rs"
   ],
   "required_functions": {
+    "proof::object_names::total_names": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
+    "proof::laws::side": "verification/verus/retirement_names/laws.rs",
     "proof::object_names::one_more": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
     "proof::object_names::take_in": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
     "proof::object_names::take_unadded": "rust/crates/reclaim-ledger/src/collection/object_names.rs",

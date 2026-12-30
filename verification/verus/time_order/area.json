@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::instant::Instant::at_or_before": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+    "proof::local_time::LocalTime::shows_its_parts": "rust/crates/storage-encoding/src/order/local_time.rs",
     "proof::instant::Instant::default": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::instant::Instant::whole": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::instant::Instant::at_second": "rust/crates/storage-encoding/src/instant_text/instant.rs",

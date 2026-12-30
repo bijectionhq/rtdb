@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::retirement_seals_step::visit": "rust/crates/gc/src/retirement_seals_step.rs",
     "proof::unexplained_step::at_capacity": "rust/crates/tx-contract/src/unexplained_step.rs",
     "proof::unexplained_step::admission": "rust/crates/tx-contract/src/unexplained_step.rs",
     "proof::unexplained_step::empty": "rust/crates/tx-contract/src/unexplained_step.rs",

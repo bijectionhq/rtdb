@@ -18,6 +18,9 @@
     "--verify-module", "call_step"
   ],
   "required_functions": {
+    "proof::call_step::arity_step": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::bare_step": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::truth_step": "rust/crates/sql/src/expression/call_step.rs",
     "proof::spatial::SpatialAggregate::name": "rust/crates/lang/src/aggregate/spatial.rs",
     "proof::spatial::SpatialAggregate::id": "rust/crates/lang/src/aggregate/spatial.rs",
     "proof::spatial::SpatialAggregate::release_empty": "rust/crates/lang/src/aggregate/spatial.rs",

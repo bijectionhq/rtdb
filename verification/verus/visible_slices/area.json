@@ -11,6 +11,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::window_step::a_bound_ends_the_slice": "rust/crates/changes/src/changes/window_step.rs",
+    "proof::window_step::a_bound_starts_the_slice": "rust/crates/changes/src/changes/window_step.rs",
     "proof::window_step::newest_is_listed": "rust/crates/changes/src/changes/window_step.rs",
     "proof::window_step::one_is_newest": "rust/crates/changes/src/changes/window_step.rs",
     "proof::window_step::first_listed_is_newest": "rust/crates/changes/src/changes/window_step.rs",

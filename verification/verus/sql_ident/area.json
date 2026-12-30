@@ -20,6 +20,11 @@
     "laws"
   ],
   "required_functions": {
+    "proof::unquoted::is_in_word": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::is_space": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::is_start": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::is_word_byte": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::lower_byte": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::laws::qualified_modes": "verification/verus/sql_ident/laws.rs",
     "proof::laws::rendered_call": "verification/verus/sql_ident/laws.rs",
     "proof::laws::read_rendered_part": "verification/verus/sql_ident/laws.rs",

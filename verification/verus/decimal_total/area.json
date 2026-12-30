@@ -9,6 +9,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::state::ExactSum::add_integer": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+    "proof::state::LinearSum::add_integer": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+    "proof::state::ExactSum::add_units": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+    "proof::state::ExactSum::copied": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+    "proof::state::LinearSum::empty": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+    "proof::state::ExactSum::merge": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+    "proof::state::LinearSum::merge": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+    "proof::state::widened": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+    "proof::state::ExactSum::zero": "rust/crates/storage-encoding/src/exact_sum/state.rs",
     "proof::decimal_words::high_reads_its_limbs": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs",
     "proof::decimal_words::split": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs",
     "proof::coefficients::signed_value_is_written": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",

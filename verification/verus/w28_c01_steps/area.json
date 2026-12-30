@@ -11,6 +11,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::zeros::member_decreases": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::keys_that_tie_match_shape": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::tied_heads": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::one_shape_has_one_length": "rust/crates/storage-encoding/src/order/zeros.rs",

@@ -11,6 +11,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::watch_step::comparison": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
     "proof::watch_step::one_map_place": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
     "proof::watch_step::one_set_place": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
     "proof::watch_step::count_at": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",

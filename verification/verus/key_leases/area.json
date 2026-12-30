@@ -14,6 +14,7 @@
     "rust/crates/erasure/src/passes/collection/history_floor.rs"
   ],
   "required_functions": {
+    "proof::key_leases::total_projects": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
     "proof::key_leases::LeaseScope::covering": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
     "proof::key_leases::LeaseScope::holds_erase": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
     "proof::key_leases::LeaseScope::rank": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",

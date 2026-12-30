@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::collection_step::needs_birth": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::root_miss": "rust/crates/gc/src/collection_step.rs",
     "proof::witness_step::unplaced_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
     "proof::witness_step::commit_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
     "proof::witness_step::unconflicted": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",

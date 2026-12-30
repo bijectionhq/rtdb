@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::row_fate::row_fate": "rust/crates/reclaim/src/row_fate.rs",
     "proof::assembly_page_step::charge": "rust/crates/changes/src/changes/assembly_page_step.rs",
     "proof::assembly_page_step::Work::default": "rust/crates/changes/src/changes/assembly_page_step.rs",
     "proof::assembly_page_step::charge_page": "rust/crates/changes/src/changes/assembly_page_step.rs",

@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_range::less": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+    "proof::page_range::total_fences_projects": "rust/crates/cow-tree/src/cow_page/page_range.rs",
+    "proof::page_range::total_keys_projects": "rust/crates/cow-tree/src/cow_page/page_range.rs",
     "proof::page_range::in_order": "rust/crates/cow-tree/src/cow_page/page_range.rs",
     "proof::page_range::below": "rust/crates/cow-tree/src/cow_page/page_range.rs",
     "proof::page_range::rows_in": "rust/crates/cow-tree/src/cow_page/page_range.rs",

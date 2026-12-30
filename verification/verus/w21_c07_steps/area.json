@@ -17,6 +17,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::address::addresses_are_ordered": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::between_one_tenure": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::keys_are_ordered": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::tenures_are_ordered": "rust/crates/bounds/src/owner_counter/address.rs",
     "proof::actor::actors_are_ordered": "rust/crates/bounds/src/owner_counter/actor.rs",
     "proof::actor::CounterActor::new": "rust/crates/bounds/src/owner_counter/actor.rs",
     "proof::actor::CounterActor::digest": "rust/crates/bounds/src/owner_counter/actor.rs",

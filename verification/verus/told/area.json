@@ -79,6 +79,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::table::find": "rust/crates/wire/src/told/table.rs",
     "proof::total_frame::fields": "rust/crates/adapter-api/src/typed/total_frame.rs",
     "proof::total_frame::read": "rust/crates/adapter-api/src/typed/total_frame.rs",
     "proof::laws::total_frame_crosses": "verification/verus/told/laws.rs",

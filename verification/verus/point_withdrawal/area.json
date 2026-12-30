@@ -8,6 +8,7 @@
     "rust/crates/erasure/src/passes/collection/family_points.rs"
   ],
   "required_functions": {
+    "proof::production::needs_points": "rust/crates/gc/src/withdrawal.rs",
     "proof::production::released_by_custody": "rust/crates/gc/src/withdrawal.rs",
     "proof::production::superseded": "rust/crates/gc/src/withdrawal.rs",
     "proof::the_live_database_cannot_release_a_recovery_point": "verification/verus/point_withdrawal/proof.rs",

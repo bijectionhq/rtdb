@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::written": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::slice_step::scratch": "rust/crates/format/src/batch_ipc/slice_step.rs",
     "proof::slice_step::allowed": "rust/crates/format/src/batch_ipc/slice_step.rs",
     "proof::slice_step::clean_list": "rust/crates/format/src/batch_ipc/slice_step.rs",

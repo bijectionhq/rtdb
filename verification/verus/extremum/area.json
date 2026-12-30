@@ -13,6 +13,8 @@
     "production"
   ],
   "required_functions": {
+    "proof::production::by_zeros": "rust/crates/scalar/src/extremum.rs",
+    "proof::production::zeros_of_collections_are_transitive": "rust/crates/scalar/src/extremum.rs",
     "proof::production::by_zero": "rust/crates/scalar/src/extremum.rs",
     "proof::production::replaces": "rust/crates/scalar/src/extremum.rs",
     "proof::production::zeros_are_transitive": "rust/crates/scalar/src/extremum.rs"

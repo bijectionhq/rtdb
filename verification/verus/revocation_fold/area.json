@@ -12,6 +12,7 @@
     "60"
   ],
   "required_functions": {
+    "proof::principal_revocation::a_walk_lists_every_row": "rust/crates/domain/src/principal_revocation.rs",
     "proof::principal_revocation::PrincipalRevocations::cell": "rust/crates/domain/src/principal_revocation.rs",
     "proof::principal_revocation::PrincipalRevocations::changes": "rust/crates/domain/src/principal_revocation.rs",
     "proof::principal_revocation::PrincipalRevocations::covers": "rust/crates/domain/src/principal_revocation.rs",

@@ -18,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::number::coordinate": "rust/crates/domain/src/cell/number.rs",
     "proof::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",
     "proof::routing::Cell::anchor": "rust/crates/domain/src/cell/routing.rs",
     "proof::number::joined": "rust/crates/domain/src/cell/number.rs",

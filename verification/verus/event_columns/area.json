@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::event_columns::EventColumn::tag": "rust/crates/format/src/event_columns.rs",
     "proof::event_columns::column_named": "rust/crates/format/src/event_columns.rs",
     "proof::event_columns::checks_time": "rust/crates/format/src/event_columns.rs",
     "proof::event_columns::marks_redaction": "rust/crates/format/src/event_columns.rs",

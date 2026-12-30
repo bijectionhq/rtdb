@@ -45,6 +45,7 @@
     "rust/crates/tx-contract/src/receipt.rs"
   ],
   "required_functions": {
+    "proof::refusal_label::one_label": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::sequence::rank_of_prefix": "rust/crates/storage-encoding/src/sequence.rs",
     "proof::account::room": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",

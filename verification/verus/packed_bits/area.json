@@ -11,6 +11,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::packed_bits::PackedBits::is_empty": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::len": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::words": "rust/crates/scalar/src/packed_bits.rs",
     "proof::filter_step::marks_first_at": "rust/crates/format-keys/src/trie/filter_step.rs",
     "proof::filter_step::marks_first_step": "rust/crates/format-keys/src/trie/filter_step.rs",
     "proof::filter_step::marks_first_init": "rust/crates/format-keys/src/trie/filter_step.rs",

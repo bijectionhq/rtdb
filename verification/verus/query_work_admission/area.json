@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::requirement_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::plan_matches": "rust/crates/adapter-api/src/typed/work/work_step.rs",

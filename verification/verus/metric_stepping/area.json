@@ -10,6 +10,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::stepping::Stepping::is_closing": "rust/crates/telemetry/src/metric_export/stepping.rs",
     "proof::stepping::Stepping::turn": "rust/crates/telemetry/src/metric_export/stepping.rs",
     "proof::laws::a_close_out_of_time_ends": "verification/verus/metric_stepping/laws.rs"
   },

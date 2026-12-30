@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::seen::Seen::enter": "rust/crates/schema/src/seen.rs",
+    "proof::seen::Seen::holds": "rust/crates/schema/src/seen.rs",
+    "proof::seen::Seen::new": "rust/crates/schema/src/seen.rs",
     "proof::charge::distinct_step": "rust/crates/schema/src/model/charge.rs",
     "proof::schema_step::redeclaration": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
     "proof::schema_step::key_leg": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",

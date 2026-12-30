@@ -20,6 +20,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::copied": "verification/verus/column_page/laws.rs",
     "proof::page::one_more": "rust/crates/columnar/src/page.rs",
     "proof::page::none_missing": "rust/crates/columnar/src/page.rs",
     "proof::page::Bits::check": "rust/crates/columnar/src/page.rs",

@@ -10,6 +10,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::director::comparison": "rust/crates/cell/src/dues/due_runner/director.rs",
     "proof::director::one_place": "rust/crates/cell/src/dues/due_runner/director.rs",
     "proof::director::tally_of_push": "rust/crates/cell/src/dues/due_runner/director.rs",
     "proof::director::tally_of_none": "rust/crates/cell/src/dues/due_runner/director.rs",

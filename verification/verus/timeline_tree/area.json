@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::tree::Timeline::add_leaf_child": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::keys_are_ordered": "rust/crates/bounds/src/bound/timeline/tree.rs",
     "proof::laws::nothing_moves_between": "verification/verus/timeline_tree/laws.rs",
     "proof::laws::the_last_step": "verification/verus/timeline_tree/laws.rs",
     "proof::tree::scan_step_take": "rust/crates/bounds/src/bound/timeline/tree.rs",

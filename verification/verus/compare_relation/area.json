@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::term::expiry_window": "rust/crates/read/src/filter/term.rs",
     "proof::term::relation": "rust/crates/read/src/filter/term.rs",
     "proof::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
     "proof::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",

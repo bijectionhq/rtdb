@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::probe_step::place": "rust/crates/format/src/bloom/probe_step.rs",
     "proof::dated_file::a_current_version_is_never_skipped": "rust/crates/format-keys/src/dated_file.rs",
     "proof::dated_file::may_hold": "rust/crates/format-keys/src/dated_file.rs",
     "proof::reach_step::prune_temporally": "rust/crates/format/src/trie/reach_step.rs",

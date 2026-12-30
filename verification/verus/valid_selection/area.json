@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::valid_time::gap_at": "rust/crates/value/src/valid_time.rs",
     "proof::edit_time::written": "rust/crates/submit/src/submit/edit_time.rs",
     "proof::edit_time::deleted": "rust/crates/submit/src/submit/edit_time.rs",
     "proof::edit_time::or_always": "rust/crates/submit/src/submit/edit_time.rs",

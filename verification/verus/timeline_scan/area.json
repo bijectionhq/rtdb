@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::scan::passed_more": "rust/crates/bounds/src/bound/timeline/scan.rs",
     "proof::scan::Scan::new": "rust/crates/bounds/src/bound/timeline/scan.rs",
     "proof::scan::Scan::ends_before": "rust/crates/bounds/src/bound/timeline/scan.rs",
     "proof::scan::Scan::take": "rust/crates/bounds/src/bound/timeline/scan.rs",

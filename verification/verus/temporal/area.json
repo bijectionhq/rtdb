@@ -6,6 +6,8 @@
     "40"
   ],
   "required_functions": {
+    "proof::events::coordinates": "rust/crates/fold-core/src/temporal/event_step.rs",
+    "proof::events::genesis": "rust/crates/fold-core/src/temporal/event_step.rs",
     "proof::ceiling::split_keeps_order": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::ceiling::point_cell": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
     "proof::valid_coverage::join": "rust/crates/storage-encoding/src/valid_coverage.rs",

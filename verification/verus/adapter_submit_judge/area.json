@@ -29,6 +29,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::scope::put_tag": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::coverage::columns_compare": "rust/crates/index/src/sum_coverage.rs",
+    "proof::debits::same_verdict": "rust/crates/query/src/judge/bounds/debits.rs",
+    "proof::debits::usize_keys": "rust/crates/query/src/judge/bounds/debits.rs",
+    "proof::unchanged::total_tells": "rust/crates/query/src/judge/unchanged.rs",
+    "proof::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
+    "proof::laws::the_judge_and_the_window_agree": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::sum_without": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::same_keys_same_sum": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::stock_without": "verification/verus/adapter_submit_judge/laws.rs",

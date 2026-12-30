@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::open_units::total_closing_projects": "rust/crates/query/src/erase/open_units.rs",
+    "proof::open_units::total_ledger_projects": "rust/crates/query/src/erase/open_units.rs",
     "proof::open_units::open_units": "rust/crates/query/src/erase/open_units.rs",
     "proof::open_units::open_in_ledger": "rust/crates/query/src/erase/open_units.rs",
     "proof::laws::a_unit_that_the_ledger_closed_is_refused": "verification/verus/open_units/laws.rs",

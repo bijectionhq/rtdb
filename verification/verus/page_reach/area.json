@@ -39,6 +39,7 @@
     "rust/crates/blob/src/object/reading.rs"
   ],
   "required_functions": {
+    "proof::readback::same_digest": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::pages::Observed::latest": "rust/crates/blob/src/object/gathering.rs",
     "proof::comparison::comparison": "rust/crates/scalar/src/comparison.rs",
     "proof::catalog_candidates::congruent": "rust/crates/gc/src/catalog_candidates.rs",

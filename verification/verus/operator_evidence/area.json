@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::evidence_step::ids_are_plain": "rust/crates/cell/src/decide/evidence_step.rs",
     "proof::evidence_step::each_once": "rust/crates/cell/src/decide/evidence_step.rs",
     "proof::evidence_step::complete": "rust/crates/cell/src/decide/evidence_step.rs",
     "proof::laws::silence_is_no_loss": "verification/verus/operator_evidence/laws.rs",

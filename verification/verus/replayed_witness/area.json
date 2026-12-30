@@ -11,6 +11,7 @@
     "rust/crates/tx/src/replay.rs"
   ],
   "required_functions": {
+    "proof::laws::later_of": "verification/verus/replayed_witness/laws.rs",
     "proof::newest_fact::fold": "rust/crates/tx/src/replay/newest_fact.rs",
     "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs"
   },

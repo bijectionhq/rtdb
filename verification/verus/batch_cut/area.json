@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::batch_cut::CursorCut::cut": "rust/crates/read/src/read/batch_cut.rs",
     "proof::batch_cut::names_database": "rust/crates/read/src/read/batch_cut.rs",
     "proof::batch_cut::joined": "rust/crates/read/src/read/batch_cut.rs",
     "proof::batch_cut::stands_at": "rust/crates/read/src/read/batch_cut.rs"

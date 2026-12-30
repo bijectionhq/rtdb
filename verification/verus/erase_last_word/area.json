@@ -14,6 +14,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::step::preparing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
     "proof::word::past_deadline": "rust/crates/gc/src/last_word.rs",
     "proof::laws::outside_evidence_waits_for_a_strict_witness": "verification/verus/erase_last_word/laws.rs",
     "proof::word::issuer_destroyed": "rust/crates/gc/src/last_word.rs",

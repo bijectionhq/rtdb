@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::holds": "verification/verus/group_admission/laws.rs",
     "proof::laws::one_more": "verification/verus/group_admission/laws.rs",
     "proof::laws::one_more_key": "verification/verus/group_admission/laws.rs",
     "proof::group_admission::Admission::measured": "rust/crates/query-operators/src/group_admission.rs",

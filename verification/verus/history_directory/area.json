@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::directory::HistoryRoot::says": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRange::says": "rust/crates/format/src/entity_history/directory.rs",
     "proof::directory::field_at": "rust/crates/format/src/entity_history/directory.rs",
     "proof::directory::an_entry_moves": "rust/crates/format/src/entity_history/directory.rs",
     "proof::directory::a_laid_range_stands": "rust/crates/format/src/entity_history/directory.rs",

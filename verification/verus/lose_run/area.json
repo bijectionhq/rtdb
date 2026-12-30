@@ -13,6 +13,7 @@
     "rust/crates/cell/src/lifecycle/seats/loss.rs"
   ],
   "required_functions": {
+    "proof::drain_step::hold_over": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
     "proof::laws::an_undecided_hold_is_in_the_slot_or_on_the_record": "verification/verus/lose_run/laws.rs",
     "proof::laws::only_a_closed_mark_frees": "verification/verus/lose_run/laws.rs",
     "proof::laws::nothing_is_freed_before_the_pass_is_due": "verification/verus/lose_run/laws.rs",

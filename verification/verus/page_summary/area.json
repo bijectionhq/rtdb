@@ -2,6 +2,9 @@
   "summary": "The production summary join covers both sources' IID, temporal, recency and position bounds and retains their erasure flag.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--rlimit", "40"],
   "required_functions": {
+    "proof::production::join_iid": "rust/crates/format/src/trie/summary_step.rs",
+    "proof::production::join_position": "rust/crates/format/src/trie/summary_step.rs",
+    "proof::production::join_time": "rust/crates/format/src/trie/summary_step.rs",
     "proof::production::join_summary": "rust/crates/format/src/trie/summary_step.rs",
     "proof::laws::derived_summary_covers_each_input": "verification/verus/page_summary/laws.rs",
     "proof::laws::unknown_position_stays_unknown": "verification/verus/page_summary/laws.rs"

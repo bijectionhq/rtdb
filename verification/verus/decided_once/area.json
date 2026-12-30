@@ -24,6 +24,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cut::Cut::database_id": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::Cut::new": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::cut::Cut::version": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::retain_unexpired": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::retained::above_floor": "rust/crates/tx/src/transact/receipts/retained.rs",
