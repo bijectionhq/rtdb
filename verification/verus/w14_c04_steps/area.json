@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::hold_step::same_family": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "proof::hold_step::takeover_due": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
     "proof::generator_step::zone_valid": "datum/geometry/src/generator_step.rs",
     "proof::generator_step::face_valid": "datum/geometry/src/generator_step.rs",
     "proof::generator_step::face_axis": "datum/geometry/src/generator_step.rs",
@@ -73,6 +75,36 @@
     "proof::predicates_step::box_cover": "datum/geometry/src/predicates/predicates_step.rs"
   },
   "controls": {
+    "family_accepts_lower_id": {
+      "defect": "Accept a lower family identifier as a match.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "    observed == expected\n", "replace": "    observed <= expected\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "same_family", "category": "postcondition not satisfied"}]
+    },
+    "family_treats_zero_as_wildcard": {
+      "defect": "Accept an observed zero identifier for any family.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "    observed == expected\n", "replace": "    observed == 0 || observed == expected\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "same_family", "category": "postcondition not satisfied"}]
+    },
+    "wake_before_deadline": {
+      "defect": "Wake on a live lease before its deadline.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "    deadline_reached && live\n", "replace": "    live\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "takeover_due", "category": "postcondition not satisfied"}]
+    },
+    "wake_after_lease_loss": {
+      "defect": "Wake on the deadline after the lease is lost.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "    deadline_reached && live\n", "replace": "    deadline_reached\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "takeover_due", "category": "postcondition not satisfied"}]
+    },
+    "restore_reports_contention": {
+      "defect": "Report the refusal even while the family queue is contended.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "if !contended { Some(refusal) } else { None }", "replace": "Some(refusal)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "restore_failure", "category": "postcondition not satisfied"}]
+    },
+    "settlement_requires_both": {
+      "defect": "Demand lease coverage even for a resting log and rest even for a covered lease.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "{ rests || covered }", "replace": "{ rests && covered }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "stream_settles", "category": "postcondition not satisfied"}]
+    },
     "route_returns_target": {
       "defect": "Return the destination chart in place of the source.",
       "mutate": [{"file": "verification/verus/w14_c04_steps/laws.rs", "find": "route(false, source, target) == Some(source)", "replace": "route(false, source, target) == Some(target)"}],

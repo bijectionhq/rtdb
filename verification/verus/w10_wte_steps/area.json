@@ -18,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::seat_step::quota_covers_unpublished": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::laws::entry_rows_owed_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::pipeline_step::interest_ended": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::pin_read_incomplete": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -116,6 +117,56 @@
     "proof::runner_step::due_destination": "rust/crates/cell/src/dues/due_runner/runner_step.rs"
   },
   "controls": {
+    "quota_rejects_exact_fit": {
+      "defect": "Reject a quota equal to the unpublished bound.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    quota >= unpublished\n", "replace": "    quota > unpublished\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "quota_covers_unpublished", "category": "postcondition not satisfied"}]
+    },
+    "quota_accepts_shortfall": {
+      "defect": "Treat every positive quota as sufficient.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    quota >= unpublished\n", "replace": "    quota > 0\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "quota_covers_unpublished", "category": "postcondition not satisfied"}]
+    },
+    "quota_refuses_headroom": {
+      "defect": "Require an exact fit even when there is headroom.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    quota >= unpublished\n", "replace": "    quota == unpublished\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "quota_covers_unpublished", "category": "postcondition not satisfied"}]
+    },
+    "missing_root_ignores_retention": {
+      "defect": "Require a closing root on a replay that can read earlier history.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    root < end && retained_only\n", "replace": "    root < end\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "missing_closing_root", "category": "postcondition not satisfied"}]
+    },
+    "terminal_accepts_short_replay": {
+      "defect": "Allow replay to stop before the terminal position.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    applied == end\n", "replace": "    applied <= end\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "terminal_complete", "category": "postcondition not satisfied"}]
+    },
+    "opening_accepts_earlier_root_position": {
+      "defect": "Treat a position below the opening root as current.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    through == root\n", "replace": "    through <= root\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "at_opening_root", "category": "postcondition not satisfied"}]
+    },
+    "birth_reuses_parent_position": {
+      "defect": "Start the child at the parent cut.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "through.saturating_add(1)", "replace": "through"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "birth_position", "category": "postcondition not satisfied"}]
+    },
+    "root_discards_loaded_image": {
+      "defect": "Classify a successful image read as missing.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "Ok(Some(image)) => Ok(image),", "replace": "Ok(Some(_)) => Err(RootFailure::Missing),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "root_image", "category": "postcondition not satisfied"}]
+    },
+    "recovery_refuses_older_image": {
+      "defect": "Abort recovery despite an available replay base.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "Some(image) => Ok((installed, image, Some(damaged))),", "replace": "Some(_) => Err(damaged),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "recovered_root", "category": "postcondition not satisfied"}]
+    },
+    "birth_requires_unused_filter": {
+      "defect": "Require a filter opening even without a staged filter.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "find": "    has_opening || !has_staged\n", "replace": "    has_opening\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/seat_step.rs", "function": "birth_filter_consistent", "category": "postcondition not satisfied"}]
+    },
     "overflowed_duration_resets": {
       "defect": "Reset an overflowing microsecond count to zero instead of saturating.",
       "mutate": [{"file": "verification/verus/w10_wte_steps/laws.rs", "find": "micros as u64 } else { u64::MAX }", "replace": "micros as u64 } else { 0u64 }"}],

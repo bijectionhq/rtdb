@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::record_protection_step::restore_result": "rust/crates/writer/src/record_protection_step.rs",
     "proof::columns_step::simple_of": "rust/crates/format/src/columns_step.rs",
     "proof::columns_step::date_of": "rust/crates/format/src/columns_step.rs",
     "proof::columns_step::interval_of": "rust/crates/format/src/columns_step.rs",
@@ -65,6 +66,56 @@
     "proof::park_step::packet_at_end": "rust/crates/writer/src/pipeline/park_step.rs"
   },
   "controls": {
+    "restore_swallows_failure": {
+      "defect": "Turn a failed opening into absent restore fields.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "Some(Err(reason)) => Err(reason),", "replace": "Some(Err(_)) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "restore_result", "category": "postcondition not satisfied"}]
+    },
+    "restore_discards_success": {
+      "defect": "Discard an opening that restored successfully.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "Some(Ok(value)) => Ok(Some(value)),", "replace": "Some(Ok(_)) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "restore_result", "category": "postcondition not satisfied"}]
+    },
+    "opening_loses_valid_candidate": {
+      "defect": "Discard a candidate whose header matches.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "Ok(true) => Ok(Some(candidate)),", "replace": "Ok(true) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "checked_opening", "category": "postcondition not satisfied"}]
+    },
+    "opening_accepts_mismatch": {
+      "defect": "Release a candidate despite a failed header comparison.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "Ok(false) => Ok(None),", "replace": "Ok(false) => Ok(Some(candidate)),"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "checked_opening", "category": "postcondition not satisfied"}]
+    },
+    "sealed_header_reverses_match": {
+      "defect": "Keep only headers with a different digest.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "if encoded == sealed { Some(candidate) } else { None }", "replace": "if encoded != sealed { Some(candidate) } else { None }"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "sealed_header", "category": "postcondition not satisfied"}]
+    },
+    "marker_ignores_version": {
+      "defect": "Permit a Home marker addressed to a different version.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "position == at && stream == 0 && version == addressed", "replace": "position == at && stream == 0"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "marker_fits", "category": "postcondition not satisfied"}]
+    },
+    "marker_ignores_position": {
+      "defect": "Permit a Home marker at a different log position.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "position == at && stream == 0 && version == addressed", "replace": "stream == 0 && version == addressed"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "marker_fits", "category": "postcondition not satisfied"}]
+    },
+    "mismatch_stays_unknown": {
+      "defect": "Treat a proven mismatch as unresolved.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "if mismatch { Evidence::Disagrees } else { Evidence::Unknown(error) }", "replace": "Evidence::Unknown(error)"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "opening_failure_step", "category": "postcondition not satisfied"}]
+    },
+    "puncture_after_removal": {
+      "defect": "Authorize another puncture when the record is already gone.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "Evidence::Gone | Evidence::Restored => Ok(false),", "replace": "Evidence::Gone => Ok(true), Evidence::Restored => Ok(false),"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "may_puncture", "category": "postcondition not satisfied"}]
+    },
+    "puncture_swallows_error": {
+      "defect": "Silently deny puncture when a read failure should propagate.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "Evidence::Unknown(why) => Err(why),", "replace": "Evidence::Unknown(_) => Ok(false),"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "may_puncture", "category": "postcondition not satisfied"}]
+    },
     "opening_error_becomes_absence": {
       "defect": "Treat an opening error as a successful check with no candidate.",
       "mutate": [{"file": "verification/verus/w21_c01_steps/laws.rs", "find": "assert(checked == Err(error));", "replace": "assert(checked == Ok(None));"}],
