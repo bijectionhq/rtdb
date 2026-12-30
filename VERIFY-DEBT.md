@@ -14669,6 +14669,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover the statement decisions, the binding of Arrow parameters, the settings and the admission of a database.
   A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/session --controls`.
+- **test(in-place): 39 planted errors in `in_place.json`, over the 25 functions that `fc1352701f9` and `25ce4ea0a30` contracted (2026-12-30, by reading).** A text search over `in_place.json`, the area registers and the contracts under `rust/crates` found no contracted function that still needs its first control, besides the templates of `codec-derive` and the test function `ServedTail::base`.
+  So each edit goes to a function that had one planted error, and breaks its contract in another way.
+  They cover 2 crates: `storage-encoding` (32 edits on the sparse walks, cursors and probes of `keyed/oracle.rs` and the corpus draws of `id/oracle.rs`) and `session` (7 edits on retry initialization, the ledger namespace, the settings plan and the write basis).
+  A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 2 crates.
 - **fix(preflight): the law of `hold-private-rewind` on a restore that stays unfinished goes with the due of a restore (2026-12-30, by reading).** `78767b8ebc` removed that due, the mark that it settled and the metric `rtdb_restore_unfinished_total`. `spec/history.allium` says that no restore is pending across a stop of its writer and that no due of its own waits for it. `SHELL-LAWS.md` names what holds the rest.
   The alert `RtdbRestoreUnfinished`, its row in `contracts/telemetry.json`, its runbook and the CLI help on it are gone too, since nothing could raise it. Nothing was compiled, tested or proved, and no gate ran.
   Not changed: the CLI help on `declare_loss` still speaks of a pending restore that lost its keepers and of a restore due.
