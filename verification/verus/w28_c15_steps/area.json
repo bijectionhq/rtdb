@@ -21,6 +21,11 @@
     "proof::laws::only_an_empty_cleanup_is_silent": "verification/verus/w28_c15_steps/laws.rs"
   },
   "controls": {
+    "a_full_prefix_is_never_reached": {
+      "defect": "Promise that the prefix never spans the whole space of 32 bits.",
+      "mutate": [{"file": "rust/crates/history/src/change_positions/prefix.rs", "find": "        1 <= (1u64 << ((bits + 4) as u32)) <= 0x1_0000_0000,\n", "replace": "        1 <= (1u64 << ((bits + 4) as u32)) < 0x1_0000_0000,\n"}],
+      "expect": [{"file": "rust/crates/history/src/change_positions/prefix.rs", "function": "four_more_bits", "category": "postcondition not satisfied"}]
+    },
     "exclude_exact_block_fit": {
       "defect": "Require space after a widened block that fits exactly.",
       "mutate": [{"file": "verification/verus/w28_c15_steps/laws.rs", "find": "start + places * 16 <= end", "replace": "start + places * 16 < end"}],

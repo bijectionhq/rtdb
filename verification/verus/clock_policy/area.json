@@ -86,6 +86,11 @@
     "proof::witnessed::WitnessedUpper::as_timestamp": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "an_equal_bound_moves_the_deadline": {
+      "defect": "Promise a later deadline to a bound that is no longer.",
+      "mutate": [{"file": "rust/crates/domain/src/lapse/deadline.rs", "find": "        fence(at, bound) <= fence(at, longer),\n", "replace": "        fence(at, bound) < fence(at, longer),\n"}],
+      "expect": [{"file": "rust/crates/domain/src/lapse/deadline.rs", "function": "a_deadline_grows_with_its_bound", "category": "postcondition not satisfied"}]
+    },
     "the_first_rate_is_unread": {
       "defect": "Compare two policies without reading the first rate from its bytes.",
       "mutate": [{"file": "rust/crates/domain/src/lapse/clock_bounds.rs", "find": "    big_endian::value_bytes32(a.max_rate_ppm);\n", "replace": ""}],

@@ -23,6 +23,16 @@
     "proof::laws::a_reader_gets_every_database_back": "verification/verus/receipt_published/laws.rs"
   },
   "controls": {
+    "no_receipt_is_listed_twice": {
+      "defect": "Promise that the next entry of a census is new.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs", "find": "times(all.take(at), x) + (if all[at] == x { 1nat } else { 0nat }),\n", "replace": "times(all.take(at), x) + (if all[at] == x { 1nat } else { 0nat }),\n        times(all.take(at), all[at]) == 0,\n"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
+    "no_pushed_receipt_is_listed_twice": {
+      "defect": "Promise that a census never held the entry that it takes.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs", "find": "times(all, x) + (if item == x { 1nat } else { 0nat }),\n", "replace": "times(all, x) + (if item == x { 1nat } else { 0nat }),\n        times(all, item) == 0,\n"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs", "function": "pushed", "category": "postcondition not satisfied"}]
+    },
     "a_checked_receipt_stays_a_proposal": {
       "defect": "The checked proposal is written back as a proposal.",
       "mutate": [

@@ -24,6 +24,16 @@
     "proof::laws::widening_twice_changes_nothing": "verification/verus/catalog_grain/laws.rs"
   },
   "controls": {
+    "no_instant_lies_on_the_grain": {
+      "defect": "Promise that every instant lies past a multiple of the grain.",
+      "mutate": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "find": "        0 <= micros % grain < grain,\n", "replace": "        0 < micros % grain < grain,\n"}],
+      "expect": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "function": "between_multiples", "category": "postcondition not satisfied"}]
+    },
+    "the_multiple_below_is_passed_over": {
+      "defect": "Promise that no other multiple is the one at or below the instant.",
+      "mutate": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "find": "    ensures other <= micros - micros % grain || other >=", "replace": "    ensures other < micros - micros % grain || other >="}],
+      "expect": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "function": "no_multiple_between", "category": "postcondition not satisfied"}]
+    },
     "one_side_loses_its_ends": {
       "defect": "Join the ends of the left rows with themselves.",
       "mutate": [{"file": "rust/crates/format/src/time_bounds.rs", "find": "joined(left.valid_to, right.valid_to)", "replace": "joined(left.valid_to, left.valid_to)"}],

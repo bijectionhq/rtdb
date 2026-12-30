@@ -224,6 +224,26 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "a_word_never_ends_a_scope": {
+      "defect": "Promise that bytes always follow a word.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "        requires word(a) + x == word(b) + y,\n        ensures a == b, x == y,\n", "replace": "        requires word(a) + x == word(b) + y,\n        ensures a == b, x == y, x.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/scope.rs", "function": "word_split", "category": "postcondition not satisfied"}]
+    },
+    "a_sized_part_is_never_empty": {
+      "defect": "Promise that a part with its length holds a byte.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "a.len() <= u64::MAX, b.len() <= u64::MAX,\n        ensures a == b, x == y,\n", "replace": "a.len() <= u64::MAX, b.len() <= u64::MAX,\n        ensures a == b, x == y, a.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/scope.rs", "function": "sized_split", "category": "postcondition not satisfied"}]
+    },
+    "a_list_of_scalars_is_never_empty": {
+      "defect": "Promise that lists with the same bytes hold a scalar.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/scope.rs", "find": "sizes(a), sizes(b),\n        ensures a == b,\n", "replace": "sizes(a), sizes(b),\n        ensures a == b, a.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/scope.rs", "function": "list_injects", "category": "postcondition not satisfied"}]
+    },
+    "a_group_has_one_debit": {
+      "defect": "Promise that a new debit never meets an earlier one of its group.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "find": "== (in_debits(taken, group) || debit.group == group),\n", "replace": "== (in_debits(taken, group) || debit.group == group),\n            debit.group == group ==> !in_debits(taken, group),\n"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/debits.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
     "prefix_counted_twice": {
       "defect": "Combining two groups counts the first group twice and drops the second.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures total(left + right) == combined(by, total(left), total(right)),", "replace": "ensures total(left + right) == combined(by, total(left), total(right)), total(left + right) == combined(by, total(left), total(left)),"}],

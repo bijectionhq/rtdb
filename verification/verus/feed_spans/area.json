@@ -29,6 +29,16 @@
     "proof::persisted::read_set::spans::selected": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs"
   },
   "controls": {
+    "spans_never_overlap": {
+      "defect": "Promise that a new span never covers what an earlier one does.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "find": "    ensures covered(spans.push(next), test) == (covered(spans, test) || test(next)),\n", "replace": "    ensures covered(spans.push(next), test) == (covered(spans, test) || test(next)), test(next) ==> !covered(spans, test),\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
+    "the_empty_key_has_no_span": {
+      "defect": "Promise that a span of one key never holds the empty key.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "find": "    ensures key == lo,\n", "replace": "    ensures key == lo, lo.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs", "function": "alone", "category": "postcondition not satisfied"}]
+    },
     "below": {
       "defect": "Reverse the strict comparison of byte slices.",
       "mutate": [

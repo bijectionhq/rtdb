@@ -26,6 +26,26 @@
     "proof::join_growth::next_capacity": "rust/crates/columnar/src/join_growth.rs"
   },
   "controls": {
+    "the_first_row_of_a_run_is_passed_over": {
+      "defect": "Look for the first row of a run in the runs before it.",
+      "mutate": [{"file": "rust/crates/columnar/src/probe_rows.rs", "find": "    if runs.starts(before - 1) <= tail {", "replace": "    if runs.starts(before - 1) < tail {"}],
+      "expect": [{"file": "rust/crates/columnar/src/probe_rows.rs", "function": "found", "category": "precondition not satisfied"}]
+    },
+    "a_run_ends_apart_from_itself": {
+      "defect": "Promise a distance between the end of a run and itself.",
+      "mutate": [{"file": "rust/crates/columnar/src/probe_rows.rs", "find": "    ensures b - a <= runs.ends(b) - runs.ends(a),\n", "replace": "    ensures b - a < runs.ends(b) - runs.ends(a),\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/probe_rows.rs", "function": "ends_apart", "category": "postcondition not satisfied"}]
+    },
+    "a_run_lies_below_its_rows": {
+      "defect": "Promise that the first row lies in no run of its own number.",
+      "mutate": [{"file": "rust/crates/columnar/src/probe_rows.rs", "find": "    ensures run <= tail,\n", "replace": "    ensures run < tail,\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/probe_rows.rs", "function": "run_within", "category": "postcondition not satisfied"}]
+    },
+    "an_item_lies_apart_from_itself": {
+      "defect": "Promise a distance between an item and itself.",
+      "mutate": [{"file": "rust/crates/columnar/src/probe_rows.rs", "find": "    ensures b - a <= items[b] - items[a],\n", "replace": "    ensures b - a < items[b] - items[a],\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/probe_rows.rs", "function": "items_apart", "category": "postcondition not satisfied"}]
+    },
     "join_charge_forgets_the_old_allocation": {
       "defect": "The caller charges only the replacement while the original allocation is still live.",
       "mutate": [

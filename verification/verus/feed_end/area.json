@@ -32,6 +32,11 @@
     "proof::laws::an_erase_in_the_undone_interval_keeps_the_marker": "verification/verus/feed_end/laws.rs"
   },
   "controls": {
+    "erase_spans_never_overlap": {
+      "defect": "Promise that a new span meets no position of an earlier one.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/erase_marks.rs", "find": "spanned(spans, at) || span.first <= at <= span.last,\n", "replace": "spanned(spans, at) || span.first <= at <= span.last,\n        span.first <= at <= span.last ==> !spanned(spans, at),\n"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/erase_marks.rs", "function": "spanned_by_one_more", "category": "postcondition not satisfied"}]
+    },
     "the_floor_is_the_newer_mark": {
       "defect": "The marks before the newest erase are dropped ahead of the floor.",
       "mutate": [

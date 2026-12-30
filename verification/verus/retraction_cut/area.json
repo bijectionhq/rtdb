@@ -71,6 +71,11 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "a_retraction_at_the_cut_hides_nothing": {
+      "defect": "Promise that a delta that hides lies below the cut and never at it.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "        ensures 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,\n", "replace": "        ensures 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 < cut,\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "function": "hidden_by", "category": "postcondition not satisfied"}]
+    },
     "a_default_list_holds_a_delta": {
       "defect": "The default list of deltas holds one.",
       "mutate": [{"file": "rust/crates/format/src/timeseries/retraction_cut.rs", "find": "fn default() -> Self { Self::new() }", "replace": "fn default() -> Self { let mut out = Self::new(); out.push(Version(0), T::default()); out }"}],

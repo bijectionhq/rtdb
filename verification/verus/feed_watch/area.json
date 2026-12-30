@@ -32,6 +32,21 @@
     "proof::laws::the_newest_version_is_looked_at": "verification/verus/feed_watch/laws.rs"
   },
   "controls": {
+    "a_watched_map_holds_one_key": {
+      "defect": "Promise that a map with the key holds no other key.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "find": "    ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held,\n", "replace": "    ensures forall|other: K| #[trigger] map@.contains_key(other) && same(key, other) ==> other == held, map@.len() == 1,\n"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "function": "one_map_place", "category": "postcondition not satisfied"}]
+    },
+    "a_watched_set_holds_one_key": {
+      "defect": "Promise that a set with the key holds no other key.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "find": "    ensures forall|other: K| #[trigger] set@.contains(other) && same(key, other) ==> other == held,\n", "replace": "    ensures forall|other: K| #[trigger] set@.contains(other) && same(key, other) ==> other == held, set@.len() == 1,\n"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "function": "one_set_place", "category": "postcondition not satisfied"}]
+    },
+    "a_kept_count_is_never_zero": {
+      "defect": "Promise that a key with an entry has a registration.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "find": "    ensures has_count(counts, key), count_of(counts, key) == counts@[held] as int,\n", "replace": "    ensures has_count(counts, key), count_of(counts, key) == counts@[held] as int, count_of(counts, key) > 0,\n"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs", "function": "count_at", "category": "postcondition not satisfied"}]
+    },
     "a_second_registration_is_lost": {
       "defect": "A second registration leaves the count at one, so one withdrawal can silence both watchers.",
       "mutate": [

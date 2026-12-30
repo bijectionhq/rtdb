@@ -51,6 +51,21 @@
     "proof::decimal_row::rescaled": "rust/crates/scalar/src/decimal_row.rs"
   },
   "controls": {
+    "ten_is_a_digit": {
+      "defect": "Take ten as one more digit.",
+      "mutate": [{"file": "rust/crates/lang/src/decimal_digits.rs", "find": "    requires 0 <= rest < tens(places), 0 <= digit <= 9,\n", "replace": "    requires 0 <= rest < tens(places), 0 <= digit <= 10,\n"}],
+      "expect": [{"file": "rust/crates/lang/src/decimal_digits.rs", "function": "one_more_digit", "category": "postcondition not satisfied"}]
+    },
+    "the_limbs_above_are_never_zero": {
+      "defect": "Promise that the limbs above a place hold a number.",
+      "mutate": [{"file": "rust/crates/scalar/src/wide.rs", "find": "    ensures above(limbs, n) >= 0,\n", "replace": "    ensures above(limbs, n) > 0,\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/wide.rs", "function": "above_is_no_less_than_zero", "category": "postcondition not satisfied"}]
+    },
+    "the_next_place_is_out_of_reach": {
+      "defect": "Promise more than one base between a place and the next.",
+      "mutate": [{"file": "rust/crates/scalar/src/wide.rs", "find": "a < b ==> place(a) * base() <= place(b),\n", "replace": "a < b ==> place(a) * base() < place(b),\n"}],
+      "expect": [{"file": "rust/crates/scalar/src/wide.rs", "function": "places_rise", "category": "postcondition not satisfied"}]
+    },
     "tens_without_induction": {
       "defect": "Join two powers of ten without the smaller power.",
       "mutate": [{"file": "verification/verus/decimal_row/laws.rs", "find": "        more_tens(a, (b - 1) as nat);\n", "replace": ""}],

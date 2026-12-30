@@ -16,6 +16,11 @@
     "proof::laws::an_empty_range_adds_no_cell": "verification/verus/cell_ranges/laws.rs"
   },
   "controls": {
+    "a_range_follows_other_cells": {
+      "defect": "Promise that a range never comes first.",
+      "mutate": [{"file": "rust/crates/columnar/src/cell_ranges.rs", "find": "    ensures gathered(ranges.push(range)) == gathered(ranges) + cells_of(range),\n", "replace": "    ensures gathered(ranges.push(range)) == gathered(ranges) + cells_of(range), gathered(ranges).len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/cell_ranges.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
     "a_gap_is_filled": {
       "defect": "Two ranges of a source become one though rows between them were not chosen.",
       "mutate": [

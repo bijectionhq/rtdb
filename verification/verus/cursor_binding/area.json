@@ -28,6 +28,11 @@
     "proof::binding::a_seal_names_one_page": "rust/crates/read/src/query/binding.rs"
   },
   "controls": {
+    "a_joined_text_never_starts_empty": {
+      "defect": "Promise that the first part of a joined text holds a byte.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "    requires a.len() == c.len(), a + b == c + d,\n    ensures a == c, b == d,\n", "replace": "    requires a.len() == c.len(), a + b == c + d,\n    ensures a == c, b == d, a.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "a_joined_text_gives_its_parts", "category": "postcondition not satisfied"}]
+    },
     "rankings_of_two_lengths_share_a_seal": {
       "defect": "Split a sealed text whose rankings differ in length.",
       "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "        rankings.0.len() == rankings.1.len(),\n", "replace": ""}],

@@ -44,6 +44,11 @@
     "proof::laws::a_refusal_without_a_view_needs_no_grant": "verification/verus/w24_c09_steps/laws.rs"
   },
   "controls": {
+    "an_observation_ends_early": {
+      "defect": "Promise a spare unit of time to an observation that is still alive.",
+      "mutate": [{"file": "rust/crates/cell/src/store_admission_step.rs", "find": "    ensures upper + passed < lower + term,\n", "replace": "    ensures upper + passed + 1 < lower + term,\n"}],
+      "expect": [{"file": "rust/crates/cell/src/store_admission_step.rs", "function": "a_live_observation_is_within_its_term", "category": "postcondition not satisfied"}]
+    },
     "w24_c09_an_ordinal_names_one_operation": {
       "defect": "Map the same refusal ordinal to consecutive operations.",
       "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "ensures one == other", "replace": "ensures one == other + 1"}],

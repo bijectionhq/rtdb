@@ -25,6 +25,11 @@
     "proof::laws::a_name_has_one_seal": "verification/verus/retirement_names/laws.rs"
   },
   "controls": {
+    "no_object_is_named_twice": {
+      "defect": "Promise that the next item was not among the earlier ones.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/object_names.rs", "find": "(items.take(at).contains(x) || x == items[at]),\n", "replace": "(items.take(at).contains(x) || x == items[at]),\n        !items.take(at).contains(items[at]),\n"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/object_names.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
     "a_join_forgets_an_added_name": {
       "defect": "The join takes the added names of one record only.",
       "mutate": [

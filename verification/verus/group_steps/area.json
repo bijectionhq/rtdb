@@ -27,6 +27,16 @@
     "proof::laws::a_merged_count_answers_for_both": "verification/verus/group_steps/laws.rs"
   },
   "controls": {
+    "a_framed_name_is_never_empty": {
+      "defect": "Promise that a framed part holds a byte.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs", "find": "b.len() <= u64::MAX,\n    ensures a == b, x == y,\n", "replace": "b.len() <= u64::MAX,\n    ensures a == b, x == y, a.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs", "function": "one_part", "category": "postcondition not satisfied"}]
+    },
+    "a_part_never_ends_an_id": {
+      "defect": "Promise that bytes follow every part of an id.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs", "find": "part.len() <= id.len() - 8,\n", "replace": "part.len() < id.len() - 8,\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs", "function": "a_part_fits", "category": "postcondition not satisfied"}]
+    },
     "a_joined_total_forgets_the_earlier_steps": {
       "defect": "Add only the last step of the second sequence to the total.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "find": "total_splits(a, b.drop_last(), at);", "replace": ""}],

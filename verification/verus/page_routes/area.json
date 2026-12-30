@@ -13,6 +13,11 @@
     "proof::page_routes::leads_to_every_row": "rust/crates/fold-persisted/src/persisted/page_routes.rs"
   },
   "controls": {
+    "every_leaf_adds_a_row": {
+      "defect": "Promise more rows even where no leaf is added.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/page_routes.rs", "find": "    ensures 0 <= rows_of(leaves, from) <= rows_of(leaves, to),\n", "replace": "    ensures 0 <= rows_of(leaves, from) < rows_of(leaves, to),\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/page_routes.rs", "function": "rows_grow", "category": "postcondition not satisfied"}]
+    },
     "an_erase_takes_an_index_without_a_root_for_no_page": {
       "defect": "An erase finds no page in a file whose index has no root, and leaves its rows.",
       "mutate": [

@@ -11,6 +11,11 @@
     "proof::aggregate_inputs::mixes_clocks": "rust/crates/lang/src/aggregate_inputs.rs"
   },
   "controls": {
+    "a_power_exceeds_itself": {
+      "defect": "Promise that a power of ten is less than itself.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate_inputs.rs", "find": "    ensures 1 <= tens(few) <= tens(many),\n", "replace": "    ensures 1 <= tens(few) < tens(many),\n"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate_inputs.rs", "function": "tens_rise", "category": "postcondition not satisfied"}]
+    },
     "a_sum_of_128_bits_has_39_digits": {
       "defect": "A sum of 128 bits is given a digit that its width does not hold.",
       "mutate": [

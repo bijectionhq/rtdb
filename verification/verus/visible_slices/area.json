@@ -91,6 +91,16 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "the_first_version_is_the_newest": {
+      "defect": "Promise that only the first version of a history is the newest at an instant.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/window_step.rs", "find": "    ensures i == j,\n", "replace": "    ensures i == j, i == 0,\n"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/window_step.rs", "function": "one_is_newest", "category": "postcondition not satisfied"}]
+    },
+    "the_first_listed_version_holds": {
+      "defect": "Promise that the first version listed holds every instant.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/window_step.rs", "find": "    ensures newest(history, meeting[k].0 as int, at),\n", "replace": "    ensures newest(history, meeting[k].0 as int, at), k == 0,\n"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/window_step.rs", "function": "first_listed_is_newest", "category": "postcondition not satisfied"}]
+    },
     "a_joined_version_is_the_oldest": {
       "defect": "A version is always placed after every version held.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "find": "        forall|seen: Offer| #[trigger] whole.contains(seen) == (seen == offer || held.contains(seen)),\n{", "replace": "        forall|seen: Offer| #[trigger] whole.contains(seen) == (seen == offer || held.contains(seen)),\n        at == held.len(),\n{"}],

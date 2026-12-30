@@ -69,6 +69,11 @@
     "proof::laws::a_place_has_its_own_key": "verification/verus/timeline_tree/laws.rs"
   },
   "controls": {
+    "a_prefix_is_no_prefix_of_itself": {
+      "defect": "Promise that only a strictly shorter prefix agrees.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "find": "    requires 0 <= depth <= deeper <= DEPTHS, prefix(a, deeper) == prefix(b, deeper),\n    ensures prefix(a, depth) == prefix(b, depth),\n", "replace": "    requires 0 <= depth <= deeper <= DEPTHS, prefix(a, deeper) == prefix(b, deeper),\n    ensures prefix(a, depth) == prefix(b, depth), depth < deeper,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/place.rs", "function": "agree_before", "category": "postcondition not satisfied"}]
+    },
     "the_earlier_points_are_unproved": {
       "defect": "Compare two timelines by their last points alone.",
       "mutate": [{"file": "verification/verus/timeline_tree/laws.rs", "find": "        one_list(one, other);\n", "replace": ""}],

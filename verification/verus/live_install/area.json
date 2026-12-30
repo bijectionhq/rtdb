@@ -52,6 +52,21 @@
     "proof::relation::a_prefix_holds_no_more": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
+    "every_batch_has_a_row": {
+      "defect": "Promise that each batch adds a row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "        ensures rows(batches.push(one)) == rows(batches) + one.0,\n", "replace": "        ensures rows(batches.push(one)) == rows(batches) + one.0, one.0 > 0,\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "function": "rows_push", "category": "postcondition not satisfied"}]
+    },
+    "all_writes_hold_more_than_themselves": {
+      "defect": "Promise that the whole sequence of writes holds more rows than itself.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "        ensures rows(holding(writes.take(count), batch)) <= rows(holding(writes, batch)),\n", "replace": "        ensures rows(holding(writes.take(count), batch)) < rows(holding(writes, batch)),\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "function": "rows_grow", "category": "postcondition not satisfied"}]
+    },
+    "the_first_batch_starts_late": {
+      "defect": "Promise that even the first batch starts after the first row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "        ensures batches[i].0 == first + table_rows(batches.take(i), rows_of).len(),\n", "replace": "        ensures batches[i].0 == first + table_rows(batches.take(i), rows_of).len(), batches[i].0 > first,\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "follows_at", "category": "postcondition not satisfied"}]
+    },
     "the_rows_of_one_write_are_unproved": {
       "defect": "Install one more write without the rows that it adds.",
       "mutate": [{"file": "verification/verus/live_install/laws.rs", "find": "        flat_push(written(given, table), one.1, rows_of);\n", "replace": ""}],

@@ -66,6 +66,11 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "a_front_always_has_a_cleared_bit": {
+      "defect": "Promise that a front of a byte holds a cleared bit.",
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "        front(bitmap[byte], count) <= count,\n", "replace": "        front(bitmap[byte], count) < count,\n"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "one_byte_more", "category": "postcondition not satisfied"}]
+    },
     "the_earlier_pages_are_unproved": {
       "defect": "Compare two page totals without the pages between them.",
       "mutate": [{"file": "rust/crates/ipc/src/allocation.rs", "find": "        pages_only_add(bounds, encoded, some, all - 1);\n", "replace": ""}],

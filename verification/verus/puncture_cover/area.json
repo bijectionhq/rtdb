@@ -24,6 +24,21 @@
     "proof::laws::a_puncture_takes_its_subtree_and_nothing_beside_it": "verification/verus/puncture_cover/laws.rs"
   },
   "controls": {
+    "a_new_subtree_meets_no_earlier_one": {
+      "defect": "Promise that no leaf of a new subtree is already covered.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "find": "covers(nodes, leaf) || reaches(node, leaf),\n", "replace": "covers(nodes, leaf) || reaches(node, leaf),\n        reaches(node, leaf) ==> !covers(nodes, leaf),\n"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "function": "one_more_node", "category": "postcondition not satisfied"}]
+    },
+    "a_new_step_leaves_only_new_leaves": {
+      "defect": "Promise that no leaf left by a new step was left before.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "find": "left_by(steps, leaf) || reaches(step.left, leaf),\n", "replace": "left_by(steps, leaf) || reaches(step.left, leaf),\n        reaches(step.left, leaf) ==> !left_by(steps, leaf),\n"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "function": "one_more_step", "category": "postcondition not satisfied"}]
+    },
+    "a_new_part_meets_no_earlier_one": {
+      "defect": "Promise that no leaf of a new part is already covered.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "find": "parts_cover(nodes, parts, leaf) || part_reaches(nodes, part, leaf),\n", "replace": "parts_cover(nodes, parts, leaf) || part_reaches(nodes, part, leaf),\n        part_reaches(nodes, part, leaf) ==> !parts_cover(nodes, parts, leaf),\n"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ggm/cut.rs", "function": "one_more_part", "category": "postcondition not satisfied"}]
+    },
     "a_node_misses_its_first_leaf": {
       "defect": "Leave the first leaf out of the range that a node derives.",
       "mutate": [{"file": "verification/verus/puncture_cover/laws.rs", "find": "assert(derived <==> start <= leaf < end);", "replace": "assert(derived <==> start < leaf < end);"}],
