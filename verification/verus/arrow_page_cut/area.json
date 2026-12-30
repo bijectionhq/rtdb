@@ -15,6 +15,11 @@
     "proof::laws::pieces_do_not_overlap": "verification/verus/arrow_page_cut/laws.rs"
   },
   "controls": {
+    "empty_piece_advances_total": {
+      "defect": "Require a zero-length piece to advance the byte count.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/page_cut.rs", "find": "        total(pieces.push(next)) == total(pieces) + next.1,\n", "replace": "        total(pieces.push(next)) == total(pieces) + next.1, total(pieces.push(next)) > total(pieces),\n"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/page_cut.rs", "function": "one_piece_more", "category": "postcondition not satisfied"}]
+    },
     "a_piece_leaves_out_its_first_byte": {
       "defect": "Place each byte strictly after the start of its piece, so the first byte of a piece lies in none.",
       "mutate": [

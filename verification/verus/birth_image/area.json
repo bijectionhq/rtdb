@@ -63,6 +63,71 @@
     "proof::submessage::unpack": "rust/crates/storage-encoding/src/submessage.rs"
   },
   "controls": {
+    "digest_has_no_wire_overhead": {
+      "defect": "Fit a present digest and its tag and length into the 32 payload bytes.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        digest_image(digest).len() <= 43,\n", "replace": "        digest_image(digest).len() <= 43, digest_image(digest).len() <= 32,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "digest_reads", "category": "postcondition not satisfied"}]
+    },
+    "terms_reverse_the_two_digests": {
+      "defect": "Read the audience as the statement and the statement as the audience.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        terms_image(statement, audience).len() <= 86,\n", "replace": "        terms_image(statement, audience).len() <= 86, parse_terms(terms_image(statement, audience)) == Some((audience, statement)),\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "terms_read", "category": "postcondition not satisfied"}]
+    },
+    "branch_version_is_nonzero": {
+      "defect": "Exclude branches at version zero.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 40,\n", "replace": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 40, self.version > 0,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "read_back", "category": "postcondition not satisfied"}]
+    },
+    "point_time_is_nonnegative": {
+      "defect": "Rule out points before the epoch.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 92,\n", "replace": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 92, self.time >= 0,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "read_back", "category": "postcondition not satisfied"}]
+    },
+    "loss_always_imports_a_root": {
+      "defect": "Require a root even for a loss without an import.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 173,\n", "replace": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 173, self.imported_root is Some,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "read_back", "category": "postcondition not satisfied"}]
+    },
+    "creation_statement_is_admitted": {
+      "defect": "Conflate decoding a creation with admitting its statement.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 135,\n", "replace": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 135, self.fields().admitted(),\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "read_back", "category": "postcondition not satisfied"}]
+    },
+    "fork_origin_must_be_branch": {
+      "defect": "Exclude forks that succeed a loss.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 297,\n", "replace": "        ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 297, self.origin is Branch,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "read_back", "category": "postcondition not satisfied"}]
+    },
+    "origin_consumes_the_tail": {
+      "defect": "Require the origin to exhaust its input even when terms follow.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ensures Self::parse(self.image() + tail) == Some((self.fields(), tail)), self.image().len() <= 184,\n", "replace": "        ensures Self::parse(self.image() + tail) == Some((self.fields(), tail)), self.image().len() <= 184, tail.len() == 0,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "read_back", "category": "postcondition not satisfied"}]
+    },
+    "birth_always_has_creation_tag": {
+      "defect": "Require the creation tag on fork images too.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ensures Self::parse(self.image()) == Some(self.fields()),\n", "replace": "        ensures Self::parse(self.image()) == Some(self.fields()), starts(self.image(), 10),\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "read_back", "category": "postcondition not satisfied"}]
+    },
+    "birth_length_identifies_fields": {
+      "defect": "Infer identical birth fields from equal encoded lengths alone.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        requires a.image() == b.image(),\n", "replace": "        requires a.image().len() == b.image().len(),\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "injective", "category": "postcondition not satisfied"}]
+    },
+    "birth_image_fits_creation_envelope": {
+      "defect": "Bound every canonical birth by the size of a wrapped creation even for a fork with a loss point and root.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "        ensures a.image() == b.image(),\n", "replace": "        ensures a.image() == b.image(), a.image().len() <= 146,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "one_image", "category": "postcondition not satisfied"}]
+    },
+    "continuation_requires_a_cut": {
+      "defect": "Exclude a loss that continues the lost name without a cut.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth_image.rs", "find": "    ensures origin.continues(child) == {\n", "replace": "    ensures origin.continues(child) ==> origin.cut_at() is Some, origin.continues(child) == {\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth_image.rs", "function": "continues_by_name", "category": "postcondition not satisfied"}]
+    },
+    "every_loss_imports": {
+      "defect": "Require every non-branch origin to carry an import.",
+      "mutate": [{"file": "rust/crates/history/src/identity/birth.rs", "find": "        ensures origin is Branch ==> self.import() is None,\n", "replace": "        ensures origin is Branch ==> self.import() is None, self.import() is None ==> origin is Branch,\n"}],
+      "expect": [{"file": "rust/crates/history/src/identity/birth.rs", "function": "a_branch_imports_nothing", "category": "postcondition not satisfied"}]
+    },
     "fork_point_requires_progress": {
       "defect": "Exclude a fork point at version zero.",
       "mutate": [{"file": "verification/verus/birth_image/laws.rs", "find": "requires point_said(one, fields), point_said(other, fields),\n    ensures one == other,", "replace": "requires point_said(one, fields), point_said(other, fields),\n    ensures one == other, fields.1 > 0,"}],

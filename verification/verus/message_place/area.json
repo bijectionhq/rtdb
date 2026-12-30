@@ -41,6 +41,21 @@
     "proof::message_place::may_decode_to": "rust/crates/columnar/src/ipc/message_place.rs"
   },
   "controls": {
+    "prefix_requires_a_payload_byte": {
+      "defect": "Reject a complete prefix at the end of the input.",
+      "mutate": [{"file": "rust/crates/columnar/src/ipc/message_place.rs", "find": "        prefix_of(continuation) <= input.len() && rest == input.skip(prefix_of(continuation)),\n", "replace": "        prefix_of(continuation) < input.len() && rest == input.skip(prefix_of(continuation)),\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/ipc/message_place.rs", "function": "a_prefix_is_a_front", "category": "postcondition not satisfied"}]
+    },
+    "metadata_excludes_padding": {
+      "defect": "Count only unpadded metadata in the read result.",
+      "mutate": [{"file": "rust/crates/columnar/src/ipc/message_place.rs", "find": "        == Some((metadata + zeros_of(padding), body + rest)),\n", "replace": "        == Some((metadata + zeros_of(padding), body + rest)), metadata_in(message_bytes(continuation, metadata, padding, body) + rest) == Some((metadata, body + rest)),\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/ipc/message_place.rs", "function": "a_written_message_is_read", "category": "postcondition not satisfied"}]
+    },
+    "prefix_always_has_marker": {
+      "defect": "Reconstruct even a short prefix with a continuation marker.",
+      "mutate": [{"file": "rust/crates/columnar/src/ipc/message_place.rs", "find": "        input == prefix_bytes(continuation, length) + rest,\n", "replace": "        input == prefix_bytes(continuation, length) + rest && input == prefix_bytes(true, length) + rest,\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/ipc/message_place.rs", "function": "a_prefix_has_one_form", "category": "postcondition not satisfied"}]
+    },
     "prefix_identity_ignores_continuation": {
       "defect": "The reader treats short and continuation prefixes with the same length and remainder as identical.",
       "mutate": [{"file": "verification/verus/message_place/laws.rs", "find": "        prefix_in(one).unwrap().0 == prefix_in(other).unwrap().0,\n", "replace": ""}],

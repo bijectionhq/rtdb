@@ -34,6 +34,21 @@
     "proof::decimal_words::scaled": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs"
   },
   "controls": {
+    "six_limbs_fit_four": {
+      "defect": "Drop both high words when reading six limbs.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs", "find": "    requires limbs.len() == 6,\n    ensures\n", "replace": "    requires limbs.len() == 6,\n    ensures\n        low(limbs, 6) == low(limbs, 4),\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs", "function": "six", "category": "postcondition not satisfied"}]
+    },
+    "extension_always_zero_fills": {
+      "defect": "Zero-fill the high word even for negative coefficients.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs", "find": "    ensures same(low(more, 6), written(coefficient, 4), place(6)),\n", "replace": "    ensures same(low(more, 6), written(coefficient, 4), place(6)), more[5] == 0,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs", "function": "its_sign_is_repeated", "category": "postcondition not satisfied"}]
+    },
+    "fifth_limb_alone_proves_fit": {
+      "defect": "Ignore a conflicting sixth limb when deciding whether the sum fits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs", "find": "        limbs[4] == above(limbs[3]) && limbs[5] == above(limbs[3]) ==> written(limbs, 4) == total,\n", "replace": "        limbs[4] == above(limbs[3]) && limbs[5] == above(limbs[3]) ==> written(limbs, 4) == total, limbs[4] == above(limbs[3]) ==> fits(total),\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs", "function": "one_writing", "category": "postcondition not satisfied"}]
+    },
     "the_total_has_no_bound": {
       "defect": "Bound a total without the bound of its rows.",
       "mutate": [{"file": "verification/verus/decimal_total/laws.rs", "find": "    within_its_rows(rows);\n    let (n, one)", "replace": "    let (n, one)"}],

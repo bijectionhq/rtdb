@@ -69,6 +69,31 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "front_confuses_variant_with_place": {
+      "defect": "Treat the variant byte as the place tag of the matching front.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "find": "    ensures variant == other, segment == on, digest@ == held@, tag == mark, rest == tail,\n", "replace": "    ensures variant == other, segment == on, digest@ == held@, tag == mark, rest == tail, variant == mark,\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "function": "front_binds", "category": "postcondition not satisfied"}]
+    },
+    "sheet_equality_excludes_zero_offset": {
+      "defect": "Exclude identical admitted sheets at offset zero.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "find": "    ensures one.same(other),\n", "replace": "    ensures one.same(other), one.offset > 0,\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "function": "one_sheet", "category": "postcondition not satisfied"}]
+    },
+    "frontless_bytes_are_empty": {
+      "defect": "Exclude nonempty truncated headers from the frontless case.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "find": "    ensures unwritten(bytes),\n", "replace": "    ensures unwritten(bytes), bytes.len() == 0,\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "function": "without_a_front", "category": "postcondition not satisfied"}]
+    },
+    "front_exhausts_input": {
+      "defect": "Discard the suffix when reconstructing a front.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "find": "    ensures exists|tail: Seq<u8>| bytes == #[trigger] front.image(tail),\n", "replace": "    ensures exists|tail: Seq<u8>| bytes == #[trigger] front.image(tail), bytes == front.image(Seq::empty()),\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "function": "front_has_image", "category": "postcondition not satisfied"}]
+    },
+    "local_and_sheet_require_distinct_segments": {
+      "defect": "Require local and sheet headers to use distinct segments even when the variant distinguishes them.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/local.rs", "find": "    ensures header.image() != sheet.image(),\n", "replace": "    ensures header.image() != sheet.image(), header.segment.0 != sheet.segment,\n"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/local.rs", "function": "local_not_sheet", "category": "postcondition not satisfied"}]
+    },
     "deny_shared_zero_offset": {
       "defect": "Require matching place tags to disagree about whether the offset is zero.",
       "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/layout.rs", "find": "    assert(time is Some == other is Some && (offset == 0) == (moved == 0));\n", "replace": "    assert(time is Some == other is Some && (offset == 0) != (moved == 0));\n"}],

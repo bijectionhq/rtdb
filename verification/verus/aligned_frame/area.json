@@ -37,6 +37,16 @@
     "proof::layout::capacity": "rust/crates/storage-encoding/src/aligned/layout.rs"
   },
   "controls": {
+    "directory_failure_precedes_last_row": {
+      "defect": "Exclude a first failure in the final row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "    ensures directory_prefix(bytes, count, count as int) == Err(error),\n", "replace": "    ensures directory_prefix(bytes, count, count as int) == Err(error), rows < count,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "first_failure", "category": "postcondition not satisfied"}]
+    },
+    "accepted_first_field_must_have_bytes": {
+      "defect": "Reject an empty first field in an otherwise valid row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "            &&& ends@[0] <= ends@[1]\n", "replace": "            &&& ends@[0] < ends@[1]\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "accepted_row", "category": "postcondition not satisfied"}]
+    },
     "allow_overlap": {
       "defect": "Allow a field to start inside its predecessor.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    start == cursor\n}", "replace": "    start <= cursor\n}"}],
