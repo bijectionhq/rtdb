@@ -11,10 +11,10 @@ use rtdb_tx_contract::{scheduled_operation::ScheduledWrite, values::{SqlArgument
 use rtdb_tx_contract::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_storage_encoding::position::{TimeBasis, TransactionKey};
-use {rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, OutcomeEffect, Result, WriteEnd}, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
+use {rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, Result, WriteEnd}, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, ends_as_rollback, stays_open, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, stays_open, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, confirm, hears, opens_confirmed, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -25,7 +25,7 @@ use rtdb_query::{HeldJudgement, QueryAdmission};
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, placement::{CommitKey, SessionPlacement}, query_basis::QueryBasis, session_write::{OpenWrite, WriteReadMode, may_draw}, session::{AccessSettings, AutonomousTxOptions, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 use crate::portable::floor_step::lets_go;
-use end_step::{Ended, last_decision, stand_after};
+use end_step::{Ended, stand_after};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_step;
@@ -38,11 +38,11 @@ mod transaction_step;
 use phase::ReadPin;
 use session_state_step::{
     CharacteristicsTarget, CommitAction, CommitPhase, DatabaseChangeGate, FixedPinTarget,
-    KeyLookupClass, PinClockSource, PinFetchAction, ReadBasisDispatch, ReturningGate,
-    StageApplyAction, attach_recorded_tx_id, characteristics_is_noop,
-    characteristics_needs_live_clock, characteristics_target, classify_key_lookup,
+    PinClockSource, PinFetchAction, ReadBasisDispatch, ReturningGate,
+    StageApplyAction, characteristics_is_noop,
+    characteristics_needs_live_clock, characteristics_target,
     commit_action, database_change_gate, effective_async_flag,
-    executes_as_autocommit, fixed_pin_target, next_key_open, pin_clock_source, pin_fetch_action,
+    executes_as_autocommit, fixed_pin_target, pin_clock_source, pin_fetch_action,
     read_basis_dispatch, returning_gate, should_retry_linearizable,
     stage_apply_action, submit_needs_default_tz,
 };
@@ -199,7 +199,17 @@ impl RetainedBasis {
 fn read_only() -> Anomaly { Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction") }
 
 /// Refuses what a transaction of this access would write.
-fn require_access(scope: &Scope) -> Result<()> { if takes_writes(scope.access) { Ok(()) } else { Err(read_only()) } }
+fn require_access(scope: &Scope) -> Result<()> {
+    transaction_step::write_access(scope.access).map_err(|()| read_only())
+}
+
+fn declaration(access: &Option<AccessSettings>) -> Declares {
+    match access {
+        None => Declares::Zone,
+        Some(AccessSettings::ReadOnly(_)) => Declares::ReadOnly,
+        Some(AccessSettings::ReadWrite(settings)) => Declares::ReadWrite { keyed: settings.key.is_some() },
+    }
+}
 
 /// Refuses a statement whose session asks for more than the snapshot of its open transaction holds. The snapshot stays as
 /// it is, so only a new transaction can answer, as after a serialization failure.
@@ -348,7 +358,7 @@ impl SessionState {
     /// Whether the end of the open transaction is answered as a mere rollback: it has failed and its client was told. Under a
     /// client key it is an error that leaves open whether an earlier transaction of that key was applied.
     pub fn failure_is_told(&self) -> bool {
-        ends_as_rollback(self.txn.failed_by() == Some(FailedBy::Statement), self.key_open())
+        transaction_step::told_failure(self.txn.failed_by(), self.key_open())
     }
     fn key_open(&self) -> bool { session_state_step::unresolved_key(self.txn.scope().map(|scope| scope.key_open)) }
     /// What is known of the key of the open transaction, whose commit was not sent.
@@ -521,10 +531,8 @@ impl SessionState {
     }
     /// Replaces the settings by some that name their time zone, which an open transaction then follows.
     fn replace_zoned(&mut self, next: SessionSettings) -> Result<()> {
-        match moves_zone(self.txn.stands()) {
-            Zone::Fixed => return Err(fixed_timezone()),
-            Zone::Session | Zone::Transaction => self.replace_settings(next)?,
-        }
+        transaction_step::zone_change(self.txn.stands()).map_err(|()| fixed_timezone())?;
+        self.replace_settings(next)?;
         self.txn.follow_session_zone();
         Ok(())
     }
@@ -642,15 +650,10 @@ impl SessionState {
     }
     /// What a refusal of `settings` says of the key that they name, or else of the open transaction's.
     fn key_left_by(&self, settings: &TransactionSettings) -> Key {
-        let names = matches!(&settings.access, Some(AccessSettings::ReadWrite(settings)) if settings.key.is_some());
-        unasked(session_state_step::key_at_risk(names, self.key_open()))
+        transaction_step::refusal_key(declaration(&settings.access), self.key_open())
     }
     fn check_characteristics_shape(&self, access: &Option<AccessSettings>) -> Result<()> {
-        let to = match access {
-            None => Declares::Zone,
-            Some(AccessSettings::ReadOnly(_)) => Declares::ReadOnly,
-            Some(AccessSettings::ReadWrite(settings)) => Declares::ReadWrite { keyed: settings.key.is_some() },
-        };
+        let to = declaration(access);
         match shape(self.txn.stands(), self.auto_commit, to) {
             Shape::Takes => Ok(()),
             Shape::Outside => Err(Anomaly::from_code(crate::errors::SET_TRANSACTION_OUTSIDE_TX, "SET TRANSACTION can only be used in a transaction")),
@@ -661,14 +664,7 @@ impl SessionState {
     }
     fn updated_scope_for_characteristics(&self, settings: &TransactionSettings, memory: &Arc<MemoryBudget>) -> Result<Scope> {
         let mut scope = self.scope();
-        match &settings.access {
-            None => {}
-            Some(AccessSettings::ReadOnly(_)) => scope.access = Opens::ReadOnly,
-            Some(AccessSettings::ReadWrite(rw)) => {
-                scope.access = Opens::ReadWrite;
-                scope.key_open = next_key_open(scope.key_open, true, rw.key.is_some());
-            }
-        }
+        (scope.access, scope.key_open) = transaction_step::scope_access(scope.access, scope.key_open, declaration(&settings.access));
         scope.timezone = match &settings.timezone {
             OptionUpdate::Unchanged => scope.timezone,
             OptionUpdate::Clear => None,
@@ -756,7 +752,7 @@ impl SessionState {
         let (found, recorded) = classify_looked_up_key(looked);
         if let Some(scope) = self.txn.scope_mut() { scope.key_open = stays_open(found); }
         let told = told.with_key(self.key_unasked());
-        if attach_recorded_tx_id(recorded.is_some(), self.key_open()) && let Some(at) = recorded {
+        if let Some(at) = transaction_step::reported_id(recorded, self.key_open()) {
             // The transaction that was committed under the key. It ends the client's question where this write can never be staged again.
             told.with_context("recorded-tx-id", at.tx_id.0.into())
         } else {
@@ -837,9 +833,10 @@ impl SessionState {
                 Ok((Some(pinned), pinned))
             }
             PinClockSource::FreshQueryInstant => {
-                let fresh = self.work.run_until_cancelled(self.service.fresh_query_instant()).await
-                    .ok_or_else(|| Anomaly::from_code(rtdb_lang::errors::CANCELLED, "Snapshot admission was cancelled"))??;
-                Ok((None, fresh))
+                let sampled = self.work.run_until_cancelled(self.service.fresh_query_instant()).await;
+                transaction_step::fresh_instant(sampled).map_err(|error| error.unwrap_or_else(|| {
+                    Anomaly::from_code(rtdb_lang::errors::CANCELLED, "Snapshot admission was cancelled")
+                }))
             }
         }
     }
@@ -1178,12 +1175,14 @@ impl SessionState {
     async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.confirm_writing().await?;
         let (timezone, search_path) = (self.effective_timezone().to_owned(), self.settings().search_path().to_vec());
-        let TxnState::Writing(tx) = &mut self.txn else {
-            return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"));
+        let writing = match &mut self.txn {
+            TxnState::Writing(tx) => Some(tx.open.as_mut()),
+            _ => None,
         };
-        let Some(open) = &mut tx.open else {
-            return Err(Anomaly::from_code(crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"));
-        };
+        let open = transaction_step::read_target(writing).map_err(|reason| match reason {
+            transaction_step::ReadRefusal::OutsideWrite => Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"),
+            transaction_step::ReadRefusal::Unopened => Anomaly::from_code(crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"),
+        })?;
         require_seen(open.read_basis(timezone, search_path, self.read_floor.as_deref().map(|floor| &floor.value))?)
     }
     /// What a commit is sent under: the transaction's client `key`, or a key minted for the call, and the
@@ -1336,17 +1335,9 @@ impl Drop for Staging<'_> {
 impl Drop for SessionState { fn drop(&mut self) { self.cancellation.cancel(); } }
 
 fn classify_looked_up_key(looked: std::result::Result<Option<TransactionResult>, WriteEnd>) -> (Found, Option<TransactionKey>) {
-    let (is_ok, has_result, committed, not_applied, recorded) = match looked {
-        Ok(Some(result)) => (true, true, result.committed(), false, Some(result.tx_key())),
-        Ok(None) => (true, false, false, false, None),
-        Err(end) => (false, false, false, end.effect() == OutcomeEffect::NotApplied, None),
-    };
-    let found = match classify_key_lookup(is_ok, has_result, committed, not_applied) {
-        KeyLookupClass::Nothing => Found::Nothing,
-        KeyLookupClass::Decided { committed } => Found::Decided { committed },
-        KeyLookupClass::Unread => Found::Unread,
-    };
-    (found, recorded)
+    transaction_step::lookup_result(looked
+        .map(|result| result.map(|tx| (tx.committed(), tx.tx_key())))
+        .map_err(|end| end.effect()))
 }
 
 fn check_capture_not_undone(capture: &Option<QueryCapture<Database>>, await_floor: Option<Cut>) -> Result<()> {
@@ -1372,12 +1363,8 @@ fn record_tx_error(observer: &Option<Arc<dyn rtdb_observe::ExecutionObserver>>) 
 }
 
 fn record_submit_decision(earlier: Option<TransactionResult>, submitted: &std::result::Result<SubmittedTx, WriteEnd>) -> Option<TransactionResult> {
-    let (is_ok, not_applied, decided) = match submitted {
-        Ok(submitted) => (true, false, Some(submitted.result.clone())),
-        Err(error) => (false, error.effect() == OutcomeEffect::NotApplied, None),
-    };
-    let heard = transaction_step::submission_heard(is_ok, not_applied);
-    last_decision(earlier, decided, heard)
+    let reply = submitted.as_ref().map(|sent| sent.result.clone()).map_err(|error| error.effect());
+    transaction_step::submission_decision(earlier, reply)
 }
 
 fn commit_phase(txn: &TxnState) -> CommitPhase {

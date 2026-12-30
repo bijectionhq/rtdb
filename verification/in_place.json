@@ -147473,6 +147473,16 @@
         "rtdb_session::txn::submission_key::supplied_key": "rust/crates/session/src/txn/submission_key.rs",
         "rtdb_session::txn::client_step::wait_completed": "rust/crates/session/src/txn/client_step.rs",
         "rtdb_session::statement_time::settlement::original_error": "rust/crates/session/src/statement_time/settlement.rs",
+        "rtdb_session::session::state::transaction_step::write_access": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::zone_change": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::scope_access": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::refusal_key": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::told_failure": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::lookup_result": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::reported_id": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::submission_decision": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::fresh_instant": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::read_target": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::floor_seen": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::floor_survived": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::default_read_only": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -147882,6 +147892,76 @@
         "rtdb_session::session::state::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs"
       },
       "controls": {
+        "session_write_access_defect": {
+          "function": "rtdb_session::session::state::transaction_step::write_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if takes_writes(access)",
+          "replace": "if !takes_writes(access)",
+          "defect": "Allows writes in a read-only transaction."
+        },
+        "session_zone_change_defect": {
+          "function": "rtdb_session::session::state::transaction_step::zone_change",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Zone::Fixed => Err(())",
+          "replace": "Zone::Fixed => Ok(())",
+          "defect": "Moves the zone after writes have been staged."
+        },
+        "session_scope_access_defect": {
+          "function": "rtdb_session::session::state::transaction_step::scope_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "next_key_open(unresolved, true, keyed)",
+          "replace": "next_key_open(false, true, keyed)",
+          "defect": "Drops a previously open key on an unkeyed write declaration."
+        },
+        "session_refusal_key_defect": {
+          "function": "rtdb_session::session::state::transaction_step::refusal_key",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "unasked(key_at_risk(named, unresolved))",
+          "replace": "unasked(key_at_risk(named, false))",
+          "defect": "Denies an unresolved earlier key on a refused zone change."
+        },
+        "session_told_failure_defect": {
+          "function": "rtdb_session::session::state::transaction_step::told_failure",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ends_as_rollback(matches!(failure, Some(FailedBy::Statement)), unresolved)",
+          "replace": "ends_as_rollback(matches!(failure, Some(FailedBy::Snapshot)), unresolved)",
+          "defect": "Treats a snapshot failure as already reported."
+        },
+        "session_lookup_result_defect": {
+          "function": "rtdb_session::session::state::transaction_step::lookup_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "KeyLookupClass::Unread => Found::Unread",
+          "replace": "KeyLookupClass::Unread => Found::Nothing",
+          "defect": "Treats an inconclusive lookup as a definite miss."
+        },
+        "session_reported_id_defect": {
+          "function": "rtdb_session::session::state::transaction_step::reported_id",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "attach_recorded_tx_id(recorded.is_some(), unresolved)",
+          "replace": "attach_recorded_tx_id(recorded.is_some(), true)",
+          "defect": "Reports a recorded ID after the key has closed."
+        },
+        "session_submission_decision_defect": {
+          "function": "rtdb_session::session::state::transaction_step::submission_decision",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "submission_heard(false, matches!(effect, OutcomeEffect::NotApplied))",
+          "replace": "submission_heard(false, matches!(effect, OutcomeEffect::MayHaveApplied))",
+          "defect": "Keeps the previous decision after an uncertain submission."
+        },
+        "session_fresh_instant_defect": {
+          "function": "rtdb_session::session::state::transaction_step::fresh_instant",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(Err(error)) => Err(Some(error))",
+          "replace": "Some(Err(error)) => Err(None)",
+          "defect": "Replaces a clock error with cancellation."
+        },
+        "session_read_target_defect": {
+          "function": "rtdb_session::session::state::transaction_step::read_target",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(None) => Err(ReadRefusal::Unopened)",
+          "replace": "Some(None) => Err(ReadRefusal::OutsideWrite)",
+          "defect": "Misreports an unopened write as a missing transaction."
+        },
         "session_connection_gate_defect": {
           "function": "rtdb_session::session::state::session_state_step::connection_gate",
           "file": "rust/crates/session/src/session/state/session_state_step.rs",
