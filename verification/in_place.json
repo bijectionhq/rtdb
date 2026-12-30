@@ -7670,6 +7670,7 @@
         "rtdb_adapter_services::data::adapter_step::select_witness": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::speculative_cursor_refused": "rust/crates/adapter-services/src/data/adapter_step.rs",
+        "rtdb_adapter_services::data::service::parked_read_eligible": "rust/crates/adapter-services/src/data/service.rs",
         "rtdb_adapter_services::data::service::call_step::carried": "rust/crates/adapter-services/src/data/service/call_step.rs",
         "rtdb_adapter_services::data::service::call_step::enters_scoped": "rust/crates/adapter-services/src/data/service/call_step.rs",
         "rtdb_adapter_services::data::service::call_step::family_service": "rust/crates/adapter-services/src/data/service/call_step.rs",
@@ -12128,6 +12129,13 @@
           "find": "{ 0 < limit && limit <= most }",
           "replace": "{ 0 < limit && limit < most }",
           "defect": "Refuses a page of the largest size."
+        },
+        "parked_read_ignores_carried_index": {
+          "function": "rtdb_adapter_services::data::service::parked_read_eligible",
+          "file": "rust/crates/adapter-services/src/data/service.rs",
+          "find": "    !(writer || at_epoch || want_signed_cut || has_index)\n",
+          "replace": "    !(writer || at_epoch || want_signed_cut)\n",
+          "defect": "Routes a read carrying a writer index to a parked snapshot."
         },
         "an_uncertified_head_reads_a_parked_database": {
           "function": "rtdb_adapter_services::data::service::call_step::reads_parked",

@@ -8,6 +8,9 @@
 //! the unary executors or a streaming protocol driver. Bound replies are re-checked against the call's
 //! attachment before it leaves.
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
+
 use rtdb_value::error::public;
 use crate::protocol::charge;
 use rtdb_adapter_server::{streaming_route, unary_route};
@@ -328,6 +331,15 @@ struct ReadRoute<'a> {
     want_signed_cut: bool,
     /// The certificate of the writer that a peer relayed with the read.
     index: Option<CertifiedCut>,
+}
+
+/// A parked snapshot cannot serve a writer request or supply or consume a certificate.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!writer && !at_epoch && !want_signed_cut && !has_index)
+))]
+fn parked_read_eligible(writer: bool, at_epoch: bool, want_signed_cut: bool, has_index: bool) -> bool {
+    !(writer || at_epoch || want_signed_cut || has_index)
 }
 
 /// Where a read runs: here, or at a peer, which gets the certificate of the writer if there is one.
@@ -954,7 +966,7 @@ impl RtdbService {
     }
 
     async fn place_parked_read(&self, admitted: &Admitted, route: &ReadRoute<'_>) -> Result<Option<ReadPlaced>, Status> {
-        if route.seat == ReadSeat::Writer || route.writer_epoch.is_some() || route.want_signed_cut || route.index.is_some() {
+        if !parked_read_eligible(route.seat == ReadSeat::Writer, route.writer_epoch.is_some(), route.want_signed_cut, route.index.is_some()) {
             return Ok(None);
         }
         let Some(ingress) = self.ingress() else { return Ok(None) };
