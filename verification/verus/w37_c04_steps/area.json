@@ -463,6 +463,193 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "exact_answers_for_a_least_version": {
+      "defect": "A read that needs at least a version is held to exactly that version.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "        Asked::Head | Asked::AtLeast(_) => None,",
+          "replace": "        Asked::AtLeast(version) => Some(version),\n        Asked::Head => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "least_answers_for_an_exact_version": {
+      "defect": "A read of one exact cut waits for the head to reach it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "        Asked::Head | Asked::Exact(_) => None,",
+          "replace": "        Asked::Exact(version) => Some(version),\n        Asked::Head => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "start_forgets_the_continuation": {
+      "defect": "A continued query starts again at its first section.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "        Some(after) => Start::After(after),\n",
+          "replace": "        Some(_) => Start::First,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_end_hides_a_cut_commit": {
+      "defect": "A page that ends inside a commit counts as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "        Some(version) => PageEnd::Rest(version),\n        None => {",
+          "replace": "        Some(_) => PageEnd::Whole,\n        None => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_end_hides_a_whole_page": {
+      "defect": "A page with changes after the cursor counts as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "                PageEnd::Whole\n",
+          "replace": "                PageEnd::Nothing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_plan_verifies_an_unasked_cut": {
+      "defect": "A read that asked for no check verifies its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "CutCheck::No => false,",
+          "replace": "CutCheck::No => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "read_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fault_of_hides_a_reserved_table": {
+      "defect": "A submission that names a reserved table counts as refused by the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "SubmitError::Reserved => Fault::Reserved,",
+          "replace": "SubmitError::Reserved => Fault::Refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "fault_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fault_of_hides_an_oversized_submission": {
+      "defect": "An oversized submission counts as rejected in preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "SubmitError::TooLarge => Fault::TooLarge,",
+          "replace": "SubmitError::TooLarge => Fault::Rejected,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "fault_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fault_of_hides_a_rejection": {
+      "defect": "A rejection in preparation counts as a refusal of the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "SubmitError::Rejected(_) => Fault::Rejected,",
+          "replace": "SubmitError::Rejected(_) => Fault::Refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "fault_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fault_of_doubts_a_refusal": {
+      "defect": "A definite refusal of the log counts as unsettled.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "SubmitError::Refused(_) => Fault::Refused,",
+          "replace": "SubmitError::Refused(_) => Fault::Unsettled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "fault_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "may_be_decided_doubts_a_refusal": {
+      "defect": "A submission that decided nothing counts as possibly decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "Fault::Reserved | Fault::TooLarge | Fault::Rejected | Fault::Refused => false,",
+          "replace": "Fault::Reserved | Fault::TooLarge | Fault::Rejected | Fault::Refused => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "may_be_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -219,6 +219,176 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "checkpoint_base_ignores_the_floor": {
+      "defect": "Two bases with different retained floors count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    floor && signed_from && erases && erased && lineage\n",
+          "replace": "    signed_from && erases && erased && lineage\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_checkpoint_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_base_ignores_the_signed_addresses": {
+      "defect": "Two bases that sign addresses from different versions count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    floor && signed_from && erases && erased && lineage\n",
+          "replace": "    floor && erases && erased && lineage\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_checkpoint_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_base_ignores_the_erases": {
+      "defect": "Two bases with different erase requests count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    floor && signed_from && erases && erased && lineage\n",
+          "replace": "    floor && signed_from && erased && lineage\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_checkpoint_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_base_ignores_the_erased_rows": {
+      "defect": "Two bases with different erased rows count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    floor && signed_from && erases && erased && lineage\n",
+          "replace": "    floor && signed_from && erases && lineage\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_checkpoint_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "table_layout_ignores_the_types": {
+      "defect": "A stream is reused after a column changed its type.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    types && declarations && placement\n",
+          "replace": "    declarations && placement\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_table_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "table_layout_ignores_the_declarations": {
+      "defect": "A stream is reused after its declared columns changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    types && declarations && placement\n",
+          "replace": "    types && placement\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_table_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stream_layout_ignores_a_redacted_leg": {
+      "defect": "A stream with a redacted leg keeps its old layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    !redacted && known_fields\n",
+          "replace": "    known_fields\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_stream_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "incremental_write_ignores_a_redefinition": {
+      "defect": "A write that redefines a table is charged as an append.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    !redefined && !renewed\n",
+          "replace": "    !renewed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "incremental_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removal_only_ignores_what_a_write_adds": {
+      "defect": "Any write with an operation counts as a removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "count != 0 && all_remove",
+          "replace": "count != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "removal_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_limit_denies_a_removal_the_maximum": {
+      "defect": "A removal gets only the configured limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    if reducing { maximum } else { configured }\n",
+          "replace": "    configured\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "image_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

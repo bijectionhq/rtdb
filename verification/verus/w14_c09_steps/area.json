@@ -63,6 +63,9 @@
     "proof::admission_step::configured_answer": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::catalog_answer": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::attachment_check": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::lookup_access": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::catalog_result": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::page_capability": "rust/crates/session/src/admission/admission_step.rs",
     "proof::family_step::named_once": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx-derive/src/family/family_step.rs",
@@ -1542,6 +1545,108 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
           "function": "holds_records",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookup_access_ignores_a_cancellation": {
+      "defect": "A cancelled lookup on an open node goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "match lookup_gate(open, cancelled) {",
+          "replace": "match lookup_gate(open, false) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "lookup_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookup_access_passes_a_closed_node": {
+      "defect": "A closed node answers a lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(Some(reason)) => Err(reason),",
+          "replace": "Err(Some(_)) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "lookup_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_result_refuses_an_admitted_answer": {
+      "defect": "The contract claims that a successful lookup is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(value) => out == Ok(value),",
+          "replace": "Ok(_) => out is Err,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "catalog_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_result_admits_a_refused_answer": {
+      "defect": "The contract claims that a refused lookup is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(_) => out matches Err(reason) && call_ensures(conceal, (), reason),",
+          "replace": "Err(_) => out is Ok,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "catalog_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_capability_refuses_a_current_holder": {
+      "defect": "The contract claims that a principal with its capability is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some(capability) => out == Ok(capability),",
+          "replace": "Some(_) => out is Err,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "page_capability",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_capability_admits_a_lost_capability": {
+      "defect": "The contract claims that a principal without a capability gets the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "None => out matches Err(reason) && call_ensures(denied, (), reason),",
+          "replace": "None => out is Ok,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "function": "page_capability",
           "category": "postcondition not satisfied"
         }
       ]

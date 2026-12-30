@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require three admission answers and challenge 27 decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`, `w32_c01_steps` and `w37_c04_steps`.
+  Confirm solver evidence for `lookup_access`, `catalog_result` and `page_capability`, and that each of the 27 new controls fails only the postcondition of the function that it names.
+  The four controls of `catalog_result` and `page_capability` falsify the contract, because an edit of the code would also break the precondition of the refusal closure.
+
 - [ ] **test(bindings): challenge 32 tenure, claim, settlement and turn decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `due_claim`, `due_tenure`, `embedded_fold`, `owner_counter_step`, `session_values` and `writer_turns`.
   Confirm that each of the 32 new controls compiles and fails only the postcondition of the function that it names.
   Least certain are the controls that leave a parameter, a binding or a helper unused, such as `a_later_firing_is_set_in_the_past`, which must still compile.
