@@ -528,8 +528,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/overlay/overlay_step.rs",
-          "find": "        Overlay::Difference => first && !second,\n    }\n}\n\n/// Whether a point member",
-          "replace": "        Overlay::Difference => first,\n    }\n}\n\n/// Whether a point member"
+          "find": "pub(super) fn holds(operation: Overlay, first: bool, second: bool) -> bool {\n    match operation {\n        Overlay::Intersection => first && second,\n        Overlay::Union => first || second,\n        Overlay::SymmetricDifference => first != second,\n        Overlay::Difference => first && !second,",
+          "replace": "pub(super) fn holds(operation: Overlay, first: bool, second: bool) -> bool {\n    match operation {\n        Overlay::Intersection => first && second,\n        Overlay::Union => first || second,\n        Overlay::SymmetricDifference => first != second,\n        Overlay::Difference => first,"
         }
       ],
       "expect": [

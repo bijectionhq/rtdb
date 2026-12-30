@@ -1470,8 +1470,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/box_relation_step.rs",
-          "find": "        Ordering::Less => Ordering::Greater,\n        Ordering::Equal => Ordering::Equal,\n        Ordering::Greater => Ordering::Less,\n    }\n}\n\n/// Whether a stretch",
-          "replace": "        Ordering::Less => Ordering::Equal,\n        Ordering::Equal => Ordering::Equal,\n        Ordering::Greater => Ordering::Less,\n    }\n}\n\n/// Whether a stretch"
+          "find": "pub(super) fn mirrored(order: Ordering) -> Ordering {\n    match order {\n        Ordering::Less => Ordering::Greater,",
+          "replace": "pub(super) fn mirrored(order: Ordering) -> Ordering {\n    match order {\n        Ordering::Less => Ordering::Equal,"
         }
       ],
       "expect": [

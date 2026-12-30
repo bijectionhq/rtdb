@@ -103,8 +103,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/predicates/collection_step.rs",
-          "find": "        Classification::Unknown => MemberAsks::Refuses,\n    }\n}\n\n/// Whether",
-          "replace": "        Classification::Unknown => MemberAsks::Passes,\n    }\n}\n\n/// Whether"
+          "find": "pub(crate) fn member_asks(one: Classification) -> MemberAsks {\n    match one {\n        Classification::Inside => MemberAsks::Settles,\n        Classification::Outside => MemberAsks::Passes,\n        Classification::Uncertain => MemberAsks::Refines,\n        Classification::Unknown => MemberAsks::Refuses,",
+          "replace": "pub(crate) fn member_asks(one: Classification) -> MemberAsks {\n    match one {\n        Classification::Inside => MemberAsks::Settles,\n        Classification::Outside => MemberAsks::Passes,\n        Classification::Uncertain => MemberAsks::Refines,\n        Classification::Unknown => MemberAsks::Passes,"
         }
       ],
       "expect": [

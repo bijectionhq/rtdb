@@ -313,8 +313,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/utm/utm_step.rs",
-          "find": "    if north { -1 } else { 1 }\n}\n\n/// Whether the latitude",
-          "replace": "    if north { 1 } else { 1 }\n}\n\n/// Whether the latitude"
+          "find": "pub(crate) fn northing_sign(north: bool) -> i8 {\n    if north { -1 } else { 1 }",
+          "replace": "pub(crate) fn northing_sign(north: bool) -> i8 {\n    if north { 1 } else { 1 }"
         }
       ],
       "expect": [

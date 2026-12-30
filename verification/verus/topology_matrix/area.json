@@ -510,8 +510,8 @@
       "mutate": [
         {
           "file": "datum/geometry/src/topology/matrix.rs",
-          "find": "        Rel::Boundary => 1,\n        Rel::Outside => 2,\n    }\n}\n\n/// Notes that a part",
-          "replace": "        Rel::Boundary => 2,\n        Rel::Outside => 2,\n    }\n}\n\n/// Notes that a part"
+          "find": "fn row(part: Rel) -> usize {\n    match part {\n        Rel::Inside => 0,\n        Rel::Boundary => 1,",
+          "replace": "fn row(part: Rel) -> usize {\n    match part {\n        Rel::Inside => 0,\n        Rel::Boundary => 2,"
         }
       ],
       "expect": [
