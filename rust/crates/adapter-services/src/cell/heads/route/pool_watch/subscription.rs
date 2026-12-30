@@ -146,7 +146,9 @@ impl PoolWatch {
         let resume = Resume::decode(request.resume_cursor).map_err(|_| unusable_cursor("Invalid subscription cursor"))?;
         let prior = resume.position.as_ref().map(|position| DecodedWatchPosition::decode(&self.pool, position))
             .transpose().map_err(|_| unusable_cursor("Invalid subscription pool position"))?;
-        if resume.database.as_ref().is_some_and(|cursor| !cursor_matches(cursor, &request.database_id, from)) {
+        if resume.database.as_ref().is_some_and(|cursor| {
+            !cursor_in_scope(cursor, node.access.cell(), &self.pool) || !cursor_matches(cursor, &request.database_id, from)
+        }) {
             return Err(unusable_cursor("The subscription cursor does not match the starting cut"));
         }
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());

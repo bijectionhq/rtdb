@@ -439,6 +439,18 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Scoped pool watch progress
+
+After `78767b8ebc7`, a keeper hint prompts a fresh read of the database under one standing revision.
+The cursor no longer carries a predecessor batch or a genesis for the adapter to reopen.
+The signed path checks on links, reseals and segment identity remain in `seal-evidence` for the packet evidence that still carries them.
+
+| Former pool watch check | Current enforcement |
+| --- | --- |
+| Reopen the held seal and link the next batch before delivery | `seal-evidence` checks the bracketed log sample, the exact end position in the standing and agreement on loss before classification. |
+| Preserve the terminal batch and verify its tag | The feed reports the cause from the standing. The checks distinguish a drop, a sealed succession and a loss, and refuse a closed log without an end. |
+| Bind the resumed head to its database and compare its version before advancing | Poll and subscription check the serving scope and cut identities before using progress. An equal revision can report a later commit. Only declared loss can lower the committed position. |
+
 ## Fork census and guard ordering
 
 After `34afa4430fd`, `version-time` checks a delete against the full lineage for a tombstone and uses the masks excluding the parent's erases above the fork cut to decide whether the row ended independently.

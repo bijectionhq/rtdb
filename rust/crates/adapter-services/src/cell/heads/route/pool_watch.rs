@@ -73,6 +73,23 @@ struct HeldCursor {
 
 type DatabaseCursors = BTreeMap<Bytes, HeldCursor>;
 
+/// A resumed head can suppress a delivery, so check its scope before comparing progress.
+fn cursor_in_scope(cursor: &proto::PoolWatchDatabaseCursor, cell: &str, pool: &str) -> bool {
+    let Some(head) = &cursor.head else { return false };
+    let (Some(scope), Some(cut)) = (&head.scope, &head.cut) else { return false };
+    let belongs = |cut: &proto::Cut| cut.database_id == cursor.database_id && cut.told().is_ok();
+    scope.cell == cell && scope.pool == pool
+        && scope.r#ref.as_ref().is_some_and(|id| id.database_id == cursor.database_id)
+        && belongs(cut) && cursor.committed.as_ref().is_none_or(belongs)
+}
+
+fn requested_cursors(cursors: Vec<proto::PoolWatchDatabaseCursor>, cell: &str, pool: &str) -> Reply<DatabaseCursors> {
+    if !cursors.iter().all(|cursor| cursor_in_scope(cursor, cell, pool)) {
+        return Err(Reason::InvalidRequest(Default::default()));
+    }
+    Ok(database_cursors(cursors))
+}
+
 fn database_cursors(cursors: Vec<proto::PoolWatchDatabaseCursor>) -> DatabaseCursors {
     cursors
         .into_iter()
@@ -264,7 +281,7 @@ impl PoolWatch {
     ) -> Reply<Cleared<proto::PoolWatchPage>> {
         // One poll reads no head, so it could only stay silent about a database asked for by id.
         if !pool_watch_step::poll_supported(request.follow.len()) { return Err(Reason::InvalidRequest(Default::default())); }
-        let cursors = database_cursors(request.databases);
+        let cursors = requested_cursors(request.databases, node.access.cell(), &self.pool)?;
         let ranges = key_ranges(&request.feed.intervals)?;
         if !principal.has_role_session() { return Err(Reason::Forbidden(Empty {})); }
         let read = self.poll_interval(node, principal, request.feed, None, &cursors).await?;
@@ -680,6 +697,29 @@ mod page_changes_tests {
             db, feed_key: Bytes::from_static(b"key"), head_version, writer_epoch: 3, state, through: Lsn(through),
             source_id: 0, source_seq: 0, kind, birth: None,
         }
+    }
+
+    #[test]
+    fn resumed_progress_belongs_to_one_cell_pool_and_database() {
+        let parked = change(2, 9, State::Parked { through: Lsn(9), digest: [7; 32] }, FeedChangeKind::Cold { through: 9 });
+        let head = wire_head(&parked).unwrap();
+        let cursor = proto::PoolWatchDatabaseCursor {
+            database_id: Bytes::copy_from_slice(parked.db.db.as_bytes()), committed: head.cut.clone(), head: Some(head),
+        };
+        assert!(cursor_in_scope(&cursor, "cell", "pool"));
+        assert!(!cursor_in_scope(&cursor, "elsewhere", "pool"));
+        assert!(!cursor_in_scope(&cursor, "cell", "other"));
+        let foreign = Bytes::from_static(&[8; 16]);
+        let mut changed = cursor.clone();
+        changed.committed.as_mut().unwrap().database_id = foreign.clone();
+        assert!(!cursor_in_scope(&changed, "cell", "pool"));
+        let mut changed = cursor.clone();
+        changed.head.as_mut().unwrap().cut.as_mut().unwrap().database_id = foreign.clone();
+        assert!(!cursor_in_scope(&changed, "cell", "pool"));
+        let mut changed = cursor.clone();
+        changed.head.as_mut().unwrap().scope.as_mut().unwrap().r#ref.as_mut().unwrap().database_id = foreign;
+        assert!(!cursor_in_scope(&changed, "cell", "pool"));
+        assert!(requested_cursors(vec![cursor, changed], "cell", "pool").is_err());
     }
 
     #[test]

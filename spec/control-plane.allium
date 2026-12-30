@@ -1288,6 +1288,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- SuspendDatabase returns an opaque token bound to the stopped database. Resume returns it unchanged.
 -- No administration call publishes writer epochs, placement, physical positions or seal chains.
 -- The router polls the pool feed with PeerPort.PoolWatch.
+-- Before a poll or subscription uses a resumed head to skip a delivery, its scope must name the serving cell and pool.
+-- Its scope reference, head cut and any committed cut must name the cursor database.
 -- A parked head carries its last position and the digest of the root reference under which the log is parked. An ended change carries only its cause.
 -- Open: the chain, the root digest and the proof of an ended change have fields in the protocol, and the server leaves them empty.
 -- The server answers both from the standing and the state of the log and reads no root object. The committed packet at the cut is what a client verifies offline.

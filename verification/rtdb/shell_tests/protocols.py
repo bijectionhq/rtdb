@@ -1399,24 +1399,57 @@ class ProtocolsShellTests(ShellCase):
              'replay(log, database, &mut projection, through, tip).await?;', ''),
             ('recovery requires its root and its generation before and after the replay to the tip',
              'require_authority(log, database, &root, generation).await?;\n    Ok(', 'Ok('),
-            ("the resumed head binds both database fields and its own version",
-             "coordinates.database_id.as_ref() == id, cut.database == id,", "coordinates.database_id.as_ref() == id, true,"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
+    def test_scoped_feed_checks_the_standing_and_cursor_before_advancing(self):
+        for law, original, replacement in (
+            ("the terminal standing supplies the exact end position and cause",
+             "capture_digest: *capture_digest", "capture_digest: [0; 32]"),
+            ("the terminal standing supplies the exact end position and cause",
+             "successor: Some(DatabaseId(successor.into_bytes()))", "successor: None"),
+            ("the terminal standing supplies the exact end position and cause",
+             "!step::ends_at(position, through.0)", "false"),
+            ("the scoped log and standing distinguish loss from every other end",
+             "State::Lost { .. } => HeadShape::Lost", "State::Lost { .. } => HeadShape::Closed"),
+            ("the scoped log and standing distinguish loss from every other end",
+             "=> StandingTag::Lost(end)", "=> StandingTag::Ended(end)"),
+            ("a disagreement between the standing and log fails the feed",
+             "FeedChangeKind::Ended(end.clone())", "FeedChangeKind::Hot"),
+            ("a disagreement between the standing and log fails the feed",
+             ".ok_or_else(|| Anomaly::from_code(errors::POOL_FEED_CODEC, \"The log and cell register disagree on the database end\"))?", ".unwrap_or(ClassifiedChange::Hot)"),
+            ("only matching loss reports authorize a lost head and a closed log requires an end",
+             "(HeadShape::Lost, _) | (_, StandingTag::Lost(_)) => None,", "(HeadShape::Lost, _) | (_, StandingTag::Lost(_)) => Some(ClassifiedChange::Hot),"),
+            ("only matching loss reports authorize a lost head and a closed log requires an end",
+             "(HeadShape::Closed, _) => None,", "(HeadShape::Closed, _) => Some(ClassifiedChange::Hot),"),
+            ("a resumed head binds its serving scope and both cuts to the cursor database",
+             "scope.cell == cell && scope.pool == pool", "scope.pool == pool"),
+            ("a resumed head binds its serving scope and both cuts to the cursor database",
+             "id.database_id == cursor.database_id", "true"),
+            ("a resumed head binds its serving scope and both cuts to the cursor database",
+             "cut.database_id == cursor.database_id && cut.told().is_ok()", "cut.told().is_ok()"),
+            ("a resumed head binds its serving scope and both cuts to the cursor database",
+             "belongs(cut) && cursor.committed.as_ref().is_none_or(belongs)", "belongs(cut)"),
+            ("every supplied cursor is checked before indexing progress",
+             "cursors.iter().all(|cursor| cursor_in_scope(cursor, cell, pool))", "true"),
+            ("a poll checks progress against the serving cell and pool",
+             "requested_cursors(request.databases, node.access.cell(), &self.pool)?", "database_cursors(request.databases)"),
+            ("a feed subscription checks progress against the serving cell and pool",
+             "requested_cursors(selection.databases, node.access.cell(), &self.pool)?", "database_cursors(selection.databases)"),
             ("the next head is compared to the last delivered version",
-             "state.head.as_ref().map(|before| before.version), head.version", "None, head.version"),
-            ("the reopened head is authenticated at the recorded position",
-             "if head.head.value.recorded() != at { return Err(incomplete()); }", ""),
-            ("terminal frames retain the selected batch and its exact tag",
-             "TerminalFrame::Exact(genesis, batch) => Some(seal_evidence(genesis, Some(batch), proto::SealKind::Exact)),",
-             "TerminalFrame::Exact(genesis, batch) => Some(genesis_only(genesis)),"),
-            ("the cursor authenticates the same terminal segment after checking its raw tag",
-             "pool_watch_step::open_terminal(exact, genesis, seal)", "pool_watch_step::open_terminal(seal.is_some(), genesis, seal)"),
-            ("the adapter passes its authenticated cursor to the cell continuity check",
-             "verifier\n        .links_head(previous, last, &observed.head.value, is_lost)\n        .map_err(|_| incomplete())", "Ok(true)"),
-            ("the adapter checks continuity before updating the cursor",
-             "if !links_head(verifier, &change.db, state, &observed, lost, &head)? {\n            return Ok(None);\n        }", ""),
-            ("the adapter checks continuity before updating the cursor",
-             "advance_cursor(verifier, change, quorum, &id, &mut state).await? else {\n            return Ok(Applied::AwaitingPredecessor);",
-             "advance_cursor(verifier, change, quorum, &id, &mut state).await? else {\n            return Ok(Applied::Consumed);"),
+             "state.head.as_ref().map(|before| before.version)", "None"),
+            ("the next head is compared to the last delivered version",
+             "let lost = matches!(change.kind, FeedChangeKind::Ended(HeadEnd::Lost { .. }));", "let lost = true;"),
+            ("the next head is compared to the last delivered version",
+             "state.committed = Some(head.cut.clone().ok_or_else(incomplete)?);", "state.committed = None;"),
+            ("a subscription checks scope and starting cut before taking the resumed head",
+             "!cursor_in_scope(cursor, node.access.cell(), &self.pool) || ", ""),
+            ("a subscription checks scope and starting cut before taking the resumed head",
+             " || !cursor_matches(cursor, &request.database_id, from)", ""),
+            ("an older head cannot advance the cursor and the same revision can carry another commit",
+             "Some(before) => before <= version,\n    }", "Some(before) => before < version,\n    }"),
+            ("only a declared loss can lower the committed cut",
+             "Some(old) => old < at || (lost && at < old),", "Some(old) => old != at,"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
@@ -1508,19 +1541,6 @@ class ProtocolsShellTests(ShellCase):
             "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",
             ("self.seal.equivocates(&other.seal)",),
         )
-        self.check_rejected_replacements(
-            "seal-evidence", "the adapter authenticates the held seal under the cursor database's genesis",
-            "VerifiedSeal::verify(&genesis, &seal).map_err(|_| incomplete())",
-            ("Err(incomplete())",),
-        )
-        for check, mutant in (
-            ("advance::classify(&held, &target)", "advance::classify(&target, &target)"),
-            ("VerifiedSeal::verify(genesis, candidate).is_ok()", "true"),
-            ("if end.last == seal.previous_last", "if end.last <= seal.previous_last"),
-        ):
-            self.check_rejected_replacements(
-                "seal-evidence", "the keeper path accepts only links and genuine reseals", check, (mutant,)
-            )
 
     def test_archive_ports_use_lsns_for_pack_ranges_and_paging(self):
         for law, original, mutant in (

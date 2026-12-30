@@ -58,7 +58,7 @@ impl PoolWatch {
             None => feed.lookup().await.map_err(feed_poll_refusal)?,
         };
         let ranges = selection.feed.intervals;
-        let cursors = database_cursors(selection.databases);
+        let cursors = requested_cursors(selection.databases, node.access.cell(), &self.pool)?;
         let by_id = selection.follow;
         let intervals_wire: Vec<_> = ranges.iter().cloned().map(super::subscription::store_interval).collect();
         let pool = self.pool.clone();
