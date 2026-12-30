@@ -51,6 +51,210 @@
     "proof::laws::memory_comes_back": "verification/verus/fair_shares/laws.rs"
   },
   "controls": {
+    "database_keys_without_an_order": {
+      "defect": "Uses the map axioms without establishing the order of database IDs.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "    databases_are_ordered();\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "function": "databases_are_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slot_transfer_preserves_the_mover": {
+      "defect": "Extends the unchanged holdings guarantee to the database whose slots moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "requires before.remove(moved) == after.remove(moved),\n    ensures",
+          "replace": "requires before.remove(moved) == after.remove(moved),\n    ensures\n        held(after, moved) == held(before, moved),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "others_stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removing_a_database_leaves_another": {
+      "defect": "Assumes a listing cannot become empty when the last database leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "keys.remove(at).len() == keys.len() - 1,",
+          "replace": "keys.remove(at).len() == keys.len() - 1, keys.remove(at).len() > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "one_leaves_the_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_departure_releases_one_slot": {
+      "defect": "Counts a departing database as one slot regardless of how many it held.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "map[keys[at]] + sum(amounts(map, keys.remove(at))),",
+          "replace": "map[keys[at]] + sum(amounts(map, keys.remove(at))),\n        sum(amounts(map, keys)) == 1 + sum(amounts(map, keys.remove(at))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "one_leaves_the_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reordering_preserves_each_position": {
+      "defect": "Assumes that reordering databases preserves the sequence of holdings as well as its sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures sum(amounts(map, left)) == sum(amounts(map, right)),",
+          "replace": "ensures sum(amounts(map, left)) == sum(amounts(map, right)),\n        amounts(map, left) == amounts(map, right),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "listings_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_slot_per_database_at_most": {
+      "defect": "Bounds the total number of slots by the number of databases.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures total(map) == sum(amounts(map, keys)),",
+          "replace": "ensures total(map) == sum(amounts(map, keys)), total(map) <= keys.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "any_listing_totals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_map_has_a_holder": {
+      "defect": "Assumes an empty map still lists one database.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "assert(amounts(map, map.dom().to_seq()).len() == 0);",
+          "replace": "assert(amounts(map, map.dom().to_seq()).len() == 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "nothing_totals_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_departure_empties_the_pool": {
+      "defect": "Forgets every other database when one database leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "total(map.remove(key)) == total(map) - held(map, key),",
+          "replace": "total(map.remove(key)) == total(map) - held(map, key), total(map.remove(key)) == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "a_key_leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replacement_never_releases_slots": {
+      "defect": "Treats a smaller replacement holding as unable to reduce the total.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures total(map.insert(key, amount)) == total(map) - held(map, key) + amount,",
+          "replace": "ensures total(map.insert(key, amount)) == total(map) - held(map, key) + amount,\n        total(map.insert(key, amount)) >= total(map),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "a_key_is_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_database_holds_one": {
+      "defect": "Charges one slot to a database absent from the map.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "None => 0,",
+          "replace": "None => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "held_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_replaces_existing_slots": {
+      "defect": "Replaces an existing holding with the grant instead of adding it.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "let next = held_at(map, &key) + amount;",
+          "replace": "let next = amount;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partial_return_keeps_every_slot": {
+      "defect": "Writes the old holding back after a partial return.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "map.insert(key, held - amount);",
+          "replace": "map.insert(key, held);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_pool_replaces_a_share": {
       "defect": "The caller sees the entire root limit instead of one database's share.",
       "mutate": [{"file":"rust/crates/budget/src/memory/fair/shares.rs","find":"self.share(limit as u64) as usize","replace":"limit"}],

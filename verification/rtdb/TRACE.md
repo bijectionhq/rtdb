@@ -836,7 +836,7 @@ The table says what is registered. A run record says what passed.
 | [`block_dates`](../verus/block_dates/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/timeseries_store/block_dates.rs` |
 | [`block_entry`](../verus/block_entry/area.json) | 5 | 6 | `rust/crates/fold-persisted/src/timeseries_store/block_entry.rs` |
 | [`bloom_container`](../verus/bloom_container/area.json) | 4 | 5 | `rust/crates/format/src/bloom/container.rs` |
-| [`bound_account`](../verus/bound_account/area.json) | 44 | 35 | `rust/crates/bounds/src/bound/account.rs`, `rust/crates/bounds/src/bound/pool.rs`, `rust/crates/storage-encoding/src/tally.rs` |
+| [`bound_account`](../verus/bound_account/area.json) | 44 | 44 | `rust/crates/bounds/src/bound/account.rs`, `rust/crates/bounds/src/bound/pool.rs`, `rust/crates/storage-encoding/src/tally.rs` |
 | [`bound_cutoff`](../verus/bound_cutoff/area.json) | 16 | 15 | `rust/crates/query-operators/src/sort/bound_cutoff.rs`, `rust/crates/query-operators/src/sort/flat_order_step.rs` |
 | [`bound_erases`](../verus/bound_erases/area.json) | 22 | 22 | `rust/crates/fold-core/src/erasure/bind_step.rs`, `rust/crates/fold-core/src/erasure/mark_compare.rs` |
 | [`bound_fit`](../verus/bound_fit/area.json) | 15 | 20 | `rust/crates/fold-core/src/erasure/bound_step.rs` |
@@ -1069,7 +1069,7 @@ The table says what is registered. A run record says what passed.
 | [`exposure_slot`](../verus/exposure_slot/area.json) | 9 | 8 | `rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs` |
 | [`extremum`](../verus/extremum/area.json) | 3 | 5 | `rust/crates/scalar/src/extremum.rs` |
 | [`failure_step`](../verus/failure_step/area.json) | 4 | 7 | `rust/crates/plan/src/failure_step.rs` |
-| [`fair_shares`](../verus/fair_shares/area.json) | 40 | 33 | `rust/crates/budget/src/fair_share.rs`, `rust/crates/budget/src/memory/fair/shares.rs`, `rust/crates/budget/src/qos/slots.rs`, `rust/crates/storage-encoding/src/tally.rs` |
+| [`fair_shares`](../verus/fair_shares/area.json) | 40 | 45 | `rust/crates/budget/src/fair_share.rs`, `rust/crates/budget/src/memory/fair/shares.rs`, `rust/crates/budget/src/qos/slots.rs`, `rust/crates/storage-encoding/src/tally.rs` |
 | [`family_end`](../verus/family_end/area.json) | 12 | 18 | `rust/crates/reclaim/src/family_end.rs` |
 | [`family_key_run`](../verus/family_key_run/area.json) | 3 | 5 | `rust/crates/keys/src/family_key_run.rs` |
 | [`feed_admission`](../verus/feed_admission/area.json) | 11 | 15 | `rust/crates/adapter-services/src/protocol/interests/admission_step.rs` |

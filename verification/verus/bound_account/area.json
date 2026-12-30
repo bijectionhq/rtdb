@@ -54,6 +54,159 @@
     "proof::laws::a_credit_after_a_debt_pays_the_parent": "verification/verus/bound_account/laws.rs"
   },
   "controls": {
+    "exposure_fits_one_word": {
+      "defect": "Treats the sum of all owner balances as a single u64 even when several owners hold the maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "ensures amount == total(map),",
+          "replace": "ensures amount == total(map), amount <= u64::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "function": "a_sum_is_the_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "numeric_order_without_key_identity": {
+      "defect": "Tries to establish the numeric map order without opening the requirement that equal comparisons identify the same owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "    reveal(obeys_cmp_concrete_eq);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "numbers_are_orderly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removal_keeps_the_owner": {
+      "defect": "Counts the removed owner among the remaining keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "keys.remove(at).no_duplicates(),",
+          "replace": "keys.remove(at).no_duplicates(), keys.remove(at).contains(keys[at]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "one_leaves_the_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removal_preserves_the_balance": {
+      "defect": "Leaves the total unchanged when an owner with a positive balance is removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures sum(amounts(map, keys)) == map[keys[at]] + sum(amounts(map, keys.remove(at))),",
+          "replace": "ensures sum(amounts(map, keys)) == map[keys[at]] + sum(amounts(map, keys.remove(at))),\n        sum(amounts(map, keys)) == sum(amounts(map, keys.remove(at))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "one_leaves_the_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_owner_sets_fix_the_order": {
+      "defect": "Assumes two listings of the same owners must enumerate them in the same order.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures sum(amounts(map, left)) == sum(amounts(map, right)),",
+          "replace": "ensures sum(amounts(map, left)) == sum(amounts(map, right)), left == right,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "listings_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_owner_holds_at_least_one": {
+      "defect": "Uses the owner count as a lower bound on the total even when the map lists zero balances.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures total(map) == sum(amounts(map, keys)),",
+          "replace": "ensures total(map) == sum(amounts(map, keys)), total(map) >= keys.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "any_listing_totals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_account_has_a_balance": {
+      "defect": "Starts an empty account with one unit already assigned.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "assert(amounts(map, map.dom().to_seq()).len() == 0);",
+          "replace": "assert(amounts(map, map.dom().to_seq()).len() == 0);\n    assert(total(map) == 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "nothing_totals_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "no_owner_holds_the_whole_balance": {
+      "defect": "Excludes the case where a single owner holds the entire balance.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "0 <= held(map, key) <= total(map),",
+          "replace": "0 <= held(map, key) <= total(map), held(map, key) < total(map),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "a_key_leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "setting_an_owner_adds_to_the_old_balance": {
+      "defect": "Adds the entire new balance without deducting what the owner already held.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "find": "ensures total(map.insert(key, amount)) == total(map) - held(map, key) + amount,",
+          "replace": "ensures total(map.insert(key, amount)) == total(map) - held(map, key) + amount,\n        total(map.insert(key, amount)) == total(map) + amount,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/tally.rs",
+          "function": "a_key_is_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_debt_is_judged_as_no_change": {
       "defect": "A credit is judged as if it changed nothing, so the parent is not paid.",
       "mutate": [
