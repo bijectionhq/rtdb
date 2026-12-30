@@ -1,7 +1,7 @@
 //! Family mask admission and restore fences.
 
 use rtdb_value::error::public;
-use rtdb_storage_encoding::coord::HOME_OWNER;
+use rtdb_tx::{record_codec::RecordCodec, replay::{Committed, ReplayError}};
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_storage_encoding::coord::Lsn;
@@ -202,11 +202,37 @@ impl WriterCore {
                 continue;
             }
             pending.extend(lineage::children(store, member).await?);
-            settle_stream(
+            let settled = settle_stream(
                 store, self.family_lineage(), issuer, instance, member, self.log().as_ref(), self.options.hold_lease, takeover,
                 monotonic.as_ref(),
             ).await?;
+            if let SettledStream::Read(through) = settled {
+                self.read_settled_member(member, through).await?;
+            }
         }
+        Ok(())
+    }
+
+    /// Replay from the member's installed root to the exact position that settled its stream.
+    /// The family shares its keys for page names, but each member follows its own repairs and erase ledger.
+    async fn read_settled_member(&self, member: Uuid, through: Lsn) -> Result<()> {
+        let family = self.family_lineage();
+        if rtdb_unit_store::birth_records::lineage_of(self.options.domain_objects.as_ref(), member).await? != family {
+            return Err(fork_fence::fenced());
+        }
+        let source = self.db_log.codec();
+        let codec = RecordCodec::new(member, source.facts(), source.record_facts())
+            .with_record_protection(Arc::new(self.options.record_keys.protection(member, family)));
+        let mut catalogs = self.catalogs().clone();
+        catalogs.roots.erase_reader = Arc::new(ErasureReader::new(
+            Arc::clone(&self.store), self.options.domain.clone(), member, self.options.masking_marks.clone(),
+        ).charged_to(Arc::clone(&self.options.ledger_memory)));
+        catalogs.roots.successors = self.options.successors.followed_successors(
+            Arc::clone(&self.store), self.options.units.units().clone(), member,
+        );
+        Committed::read_through(
+            self.log().as_ref(), &codec, &catalogs, self.options.adapter_receipt_retention, through, None,
+        ).await.map_err(ReplayError::into_anomaly)?;
         Ok(())
     }
 }
@@ -282,6 +308,12 @@ fn takeover_blocked() -> rtdb_value::error::Anomaly {
         "A family member's stream outlived its hold lease and no successor seat took it over (TakeoverBlocked)")
 }
 
+/// A live member owes a read through the sampled end. A closed or lost member has no serving prefix to capture.
+pub enum SettledStream {
+    Read(Lsn),
+    Ended,
+}
+
 /// HG3′ (H.1.2, H.8, H.19 G1, G11): the instance is already in the slot, so the lease is read before the log.
 /// Settled iff the log rests, which is parked, closed or lost, or its writer's lease settles it at the end that the log has
 /// then: (a) no lease, (b) `Ended` through its last, or (c) `Open` having seen a generation at or after the instance's add,
@@ -293,7 +325,7 @@ fn takeover_blocked() -> rtdb_value::error::Anomaly {
 pub async fn settle_stream(
     store: &UnitStore, family: Uuid, asker: Uuid, instance: &FenceInstance, member: Uuid, log: &dyn RtdbLog, interval: Duration,
     takeover: StreamTakeover<'_>, monotonic: &dyn bijection_effects::Monotonic,
-) -> Result<()> {
+) -> Result<SettledStream> {
     let started = monotonic.now();
     let arm_by = started.saturating_add(hold_arm_wait(interval));
     let give_up = started.saturating_add(hold_arm_wait(interval) + hold_takeover_wait(interval));
@@ -302,17 +334,17 @@ pub async fn settle_stream(
         let mut taken_over = false;
         loop {
             let lease = FenceLease::read(store, family, member).await?.map(|(lease, _)| lease);
-            let rests = match log.state(member.into()).await.map_err(StorageRefusal::anomaly)? {
-                Some(State::Parked { .. } | State::Closed { .. } | State::Lost { .. }) => true,
-                Some(State::Writing(_)) => false,
+            let (stream, rests, covered) = match log.state(member.into()).await.map_err(StorageRefusal::anomaly)? {
+                Some(State::Parked { through, .. }) => (SettledStream::Read(through), true, false),
+                Some(State::Closed { .. } | State::Lost { .. }) => (SettledStream::Ended, true, false),
+                Some(State::Writing(_)) => {
+                    let end = log.tip(member.into()).await.map_err(StorageRefusal::anomaly)?;
+                    (SettledStream::Read(end), false, FenceLease::settles(lease.as_ref(), instance, end))
+                }
                 // The birth of the member did not reach the log yet, or never will.
                 None => return Err(fork_fence::fenced()),
             };
-            let covered = !rests && {
-                let end = log.tip(member.into()).await.map_err(StorageRefusal::anomaly)?;
-                FenceLease::settles(lease.as_ref(), instance, end)
-            };
-            if hold_step::stream_settles(rests, covered) { return Ok(()); }
+            if hold_step::stream_settles(rests, covered) { return Ok(stream); }
             // H.19 G6: a lease that outlived `HOLD_ARM_WAIT` is never settled by its age. Its live writer brings it up to
             // date, or a successor opens its own.
             if !taken_over && monotonic.now() >= arm_by
@@ -338,6 +370,37 @@ pub async fn settle_stream(
 #[cfg(test)]
 mod lease_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_hold_reads_the_childs_own_tail_and_parked_root_but_refuses_a_foreign_family() {
+        use crate::pipeline::tests::put;
+        use crate::test_support::{CHILD, Cell, DATABASE, OTHER};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        cell.create(OTHER).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        parent.apply_transaction(&put(1, 1, "parent")).await.unwrap();
+        let (at, root) = parent.forks().retained_root(None).await.unwrap();
+        cell.child(DATABASE, at, root).await;
+        let mut child = cell.writer(CHILD, 1).await;
+        child.apply_transaction(&put(2, 2, "child")).await.unwrap();
+        let through = child.log().tip(CHILD.into()).await.unwrap();
+        parent.read_settled_member(CHILD, through).await.unwrap();
+        let other = cell.writer(OTHER, 1).await;
+        let refused = other.read_settled_member(CHILD, through).await.unwrap_err();
+        assert!(refused.has_detail(public::ERASURE_FENCED));
+
+        child.seat_lifecycle().park_cold().await.unwrap();
+        let Some(State::Parked { through, .. }) = parent.log().state(CHILD.into()).await.unwrap() else {
+            panic!("expected a parked child");
+        };
+        parent.read_settled_member(CHILD, through).await.unwrap();
+        let mut fence = ForkFence::publication(parent.family_lineage(), DATABASE, 1);
+        let instance = fence.open_publication(parent.unit_store().as_ref(), Vec::new()).await.unwrap();
+        parent.settle_subtree(DATABASE, &instance).await.unwrap();
+        fence.close(parent.unit_store().as_ref()).await.unwrap();
+    }
 
     #[test]
     fn hold_arm_wait_is_two_leases_and_one_xact_bound() {

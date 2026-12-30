@@ -486,6 +486,9 @@ rule ImageDigestHidesItsObject {
 -- The receipt and ledger preserve the legal deadline even for a closure that reaches no versions.
 -- An erase by unit needs no placement registration.
 -- The issuer publishes under the ordered fence and a member's resolution carries the cover of the mask it resolved.
+-- Before publishing the mask, the writer replays each parked descendant through its parked end and each writing descendant through the exact tip covered by its lease check.
+-- Replay checks the member's birth family and uses its own database, record protection, erase ledger and successor lookups.
+-- A closed or lost stream needs no replay, while an absent stream or failed replay blocks publication.
 -- A family mask retains that cover when a read selects earlier owner history.
 -- An unsharded member applies its ordered local resolution before deciding a write (MemberResolvesFamilyEraseInOrder).
 -- In a scoped member, the R56 K9 fold-set check protects append and staged-part installation.

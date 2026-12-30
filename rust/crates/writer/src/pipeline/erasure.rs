@@ -25,7 +25,7 @@ mod finish_run;
 mod hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_run;
-pub use hold::{RestoreHoldParty, StreamTakeover, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
+pub use hold::{RestoreHoldParty, SettledStream, StreamTakeover, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
 
 /// The maximum lease of a framed Xact (§2.4-X X8).
 pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);

@@ -329,6 +329,21 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_settled_member_replays_its_own_prefix_under_its_family(self):
+        law = 'H.15.9 each member is read under its own record protection (§2.10-H.15.9)'
+        for original, mutant in (
+            ('self.read_settled_member(member, through).await?;', 'self.read_settled_member(issuer, through).await?;'),
+            ('member).await? != family', 'member).await? == family'),
+            ('RecordCodec::new(member,', 'RecordCodec::new(self.options.database,'),
+            ('self.options.record_keys.protection(member, family)', 'self.options.record_keys.protection(self.options.database, family)'),
+            ('self.options.record_keys.protection(member, family)', 'self.options.record_keys.protection(member, member)'),
+            ('member, self.options.masking_marks.clone()', 'self.options.database, self.options.masking_marks.clone()'),
+            ('self.options.units.units().clone(), member,', 'self.options.units.units().clone(), self.options.database,'),
+            ('self.options.adapter_receipt_retention, through, None,', 'self.options.adapter_receipt_retention, Lsn(0), None,'),
+            ('.await.map_err(ReplayError::into_anomaly)?;', '.await.ok();'),
+        ):
+            self.check_rejected_replacements('hold-capture-remote-seat', law, original, (mutant,))
+
     def test_hold_orchestration_switch_mutants(self):
         """\u00a72.10-H-f (H.2, H.15.3-H.15.9, H.19 G2, G3, G4, U6): each law rejects its mutant."""
         for shell, law, original, mutants in (
@@ -341,9 +356,6 @@ class StorageShellTests(ShellCase):
             ('hold-fence-ticket-follows', "H.15.4 the instance's ticket is updated by CAS, below Granted only (§2.10-H.15.4)",
              'instance.ticket = Some(ticket);',
              ('let _ = ticket;',)),
-            ('hold-capture-remote-seat', 'H.15.9 each member is read under its own record protection (§2.10-H.15.9)',
-             'self.record_keys.protection(member, family),',
-             ('self.record_keys.protection(self.database, family),',)),
             ('hold-sibling-issuers', 'G3 a hold becomes its publication by its full identity, never by v alone (§2.10-H.19 G3, G4)',
              "instance.identity == identity && from(&instance.phase)",
              ("from(&instance.phase)",)),
