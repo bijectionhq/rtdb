@@ -70,6 +70,11 @@
     "proof::laws::missing_and_straddling_witnesses_owe_the_same_incident": "verification/verus/w24_c11_steps/laws.rs"
   },
   "controls": {
+    "writer_epoch_compared_to_itself": {
+      "defect": "Apply an observation after the current writer epoch changes.",
+      "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "revocations_step::for_epoch(original, current, observed)", "replace": "revocations_step::for_epoch(original, original, observed)"}],
+      "expect": [{"file": "verification/verus/w24_c11_steps/laws.rs", "function": "only_the_original_writer_can_apply_an_observation", "category": "postcondition not satisfied"}]
+    },
     "count_before_first_root": {
       "defect": "Check the root count before inserting the first decoded root.",
       "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "can_build(roots.push(root).len() as int)", "replace": "can_build(roots.len() as int)"}],

@@ -65,6 +65,11 @@
     "proof::laws::a_move_leads_to_another_pool": "verification/verus/record_life/laws.rs"
   },
   "controls": {
+    "move_ignores_current_pool": {
+      "defect": "Open a move to the pool already holding the record.",
+      "mutate": [{"file": "verification/verus/record_life/laws.rs", "find": "begin(held, same, ended, same_pool)", "replace": "begin(held, same, ended, false)"}],
+      "expect": [{"file": "verification/verus/record_life/laws.rs", "function": "a_move_leads_to_another_pool", "category": "postcondition not satisfied"}]
+    },
     "a_lease_expires_early": {
       "defect": "Expire a lease one instant before it ends.",
       "mutate": [{"file": "verification/verus/record_life/laws.rs", "find": "requires expires <= now, now <= later,", "replace": "requires expires <= now + 1, now <= later,"}],

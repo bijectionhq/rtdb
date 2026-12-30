@@ -27,6 +27,16 @@
     "proof::laws::a_retained_float_comes_back": "verification/verus/native_order/laws.rs"
   },
   "controls": {
+    "float_key_read_as_raw_bits": {
+      "defect": "Return the sortable key as the decoded float bits.",
+      "mutate": [{"file": "verification/verus/native_order/laws.rs", "find": "    from_key(word)\n", "replace": "    word\n"}],
+      "expect": [{"file": "verification/verus/native_order/laws.rs", "function": "a_float_comes_back", "category": "postcondition not satisfied"}]
+    },
+    "order_round_trip_collapses_to_equal": {
+      "defect": "Decode every comparison as equality.",
+      "mutate": [{"file": "verification/verus/native_order/laws.rs", "find": "read(native(order))", "replace": "read(Ordering::Equal)"}],
+      "expect": [{"file": "verification/verus/native_order/laws.rs", "function": "an_order_comes_back", "category": "postcondition not satisfied"}]
+    },
     "round_trip_returns_a_fixed_scalar": {
       "defect": "The caller replaces the comparison it received from the library with a tie.",
       "mutate": [{

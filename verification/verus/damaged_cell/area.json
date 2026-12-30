@@ -12,6 +12,16 @@
     "proof::laws::a_cell_in_another_form_is_read": "verification/verus/damaged_cell/laws.rs"
   },
   "controls": {
+    "decoded_cell_treated_as_unread": {
+      "defect": "Copy a decoded cell when the output type matches.",
+      "mutate": [{"file": "verification/verus/damaged_cell/laws.rs", "find": "taken_cell(false, own_type, false)", "replace": "taken_cell(false, own_type, true)"}],
+      "expect": [{"file": "verification/verus/damaged_cell/laws.rs", "function": "a_cell_in_another_form_is_read", "category": "postcondition not satisfied"}]
+    },
+    "type_change_discards_passed_prefix": {
+      "defect": "Forget all preceding type-preserving merges on the first read.",
+      "mutate": [{"file": "verification/verus/damaged_cell/laws.rs", "find": "Taken::Read => { return passed; }", "replace": "Taken::Read => { return 0; }"}],
+      "expect": [{"file": "verification/verus/damaged_cell/laws.rs", "function": "a_damaged_cell_passes_the_merges_that_keep_its_type", "category": "postcondition not satisfied"}]
+    },
     "a_damaged_cell_gets_another_type": {
       "defect": "A cell that no reader decodes is copied under another type, where a reader could take its bytes for a value.",
       "mutate": [

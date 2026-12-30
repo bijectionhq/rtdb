@@ -22,6 +22,11 @@
     "proof::laws::one_sort_kind_is_one_read": "verification/verus/key_kind/laws.rs"
   },
   "controls": {
+    "window_forgets_arrow_layout": {
+      "defect": "Omit the column layout even when the scalar has a window key.",
+      "mutate": [{"file": "verification/verus/key_kind/laws.rs", "find": "(layout_step(scalar), arrow_step(column))", "replace": "(layout_step(scalar), None)"}],
+      "expect": [{"file": "verification/verus/key_kind/laws.rs", "function": "window_layout_agrees", "category": "postcondition not satisfied"}]
+    },
     "a_byte_is_laid_out_as_a_short": {
       "defect": "Lay a one-byte integer out as a two-byte integer.",
       "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "ScalarType::I8 => Layout::I8,", "replace": "ScalarType::I8 => Layout::I16,"}],

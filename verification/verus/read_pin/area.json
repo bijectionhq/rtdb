@@ -17,6 +17,16 @@
     "proof::laws::the_last_pin_frees_the_version": "verification/verus/read_pin/laws.rs"
   },
   "controls": {
+    "temporary_reader_keeps_extra_pin": {
+      "defect": "Count the temporary reader after it leaves.",
+      "mutate": [{"file": "verification/verus/read_pin/laws.rs", "find": "leave(join(Some(before), time))", "replace": "Some(join(Some(before), time))"}],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "a_temporary_reader_preserves_the_bucket", "category": "postcondition not satisfied"}]
+    },
+    "last_reader_leaves_bucket_pinned": {
+      "defect": "Keep the only pin after its reader leaves.",
+      "mutate": [{"file": "verification/verus/read_pin/laws.rs", "find": "leave(join(None, time))", "replace": "Some(join(None, time))"}],
+      "expect": [{"file": "verification/verus/read_pin/laws.rs", "function": "the_last_pin_frees_the_version", "category": "postcondition not satisfied"}]
+    },
     "a_reader_replaces_prior_pins": {
       "defect": "Start a new bucket on the first join and lose the pins already held at this version.",
       "mutate": [{"file": "verification/verus/read_pin/laws.rs", "find": "join(before, mine)", "replace": "join(None, mine)"}],

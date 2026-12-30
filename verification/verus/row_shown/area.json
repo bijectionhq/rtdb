@@ -12,6 +12,16 @@
     "proof::laws::a_standing_put_shows": "verification/verus/row_shown/laws.rs"
   },
   "controls": {
+    "standing_put_hidden": {
+      "defect": "Hide the first visible put after passing newer versions.",
+      "mutate": [{"file": "verification/verus/row_shown/laws.rs", "find": "if end > put { assert(reads_passed(read, versions@[put as int])); }\n            },\n        }\n    }\n    out", "replace": "if end > put { assert(reads_passed(read, versions@[put as int])); }\n            },\n        }\n    }\n    None"}],
+      "expect": [{"file": "verification/verus/row_shown/laws.rs", "function": "a_standing_put_shows", "category": "postcondition not satisfied"}]
+    },
+    "erase_returns_its_own_index": {
+      "defect": "Report the erase marker itself as a visible version.",
+      "mutate": [{"file": "verification/verus/row_shown/laws.rs", "find": "if at == erase { assert(reads_seen(read, versions@[erase as int])); }\n        }\n    }\n    out", "replace": "if at == erase { assert(reads_seen(read, versions@[erase as int])); }\n        }\n    }\n    Some(erase)"}],
+      "expect": [{"file": "verification/verus/row_shown/laws.rs", "function": "nothing_below_an_erase_shows", "category": "postcondition not satisfied"}]
+    },
     "an_erase_is_looked_past": {
       "defect": "A version below an erase of the row shows.",
       "mutate": [

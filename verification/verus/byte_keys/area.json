@@ -22,6 +22,16 @@
     "proof::laws::digests_are_ordered": "verification/verus/byte_keys/laws.rs"
   },
   "controls": {
+    "array_hit_loses_value": {
+      "defect": "Return zero for a matching array key regardless of the stored value.",
+      "mutate": [{"file": "verification/verus/byte_keys/laws.rs", "find": "assert(map@.contains_key(held)); }\n    match at(&map, key) {\n        Some(value) => Some(*value),", "replace": "assert(map@.contains_key(held)); }\n    match at(&map, key) {\n        Some(value) => Some(0),"}],
+      "expect": [{"file": "verification/verus/byte_keys/laws.rs", "function": "one_array_is_found_and_no_other", "category": "postcondition not satisfied"}]
+    },
+    "byte_string_miss_returns_inserted_value": {
+      "defect": "Return the inserted value for an absent byte string.",
+      "mutate": [{"file": "verification/verus/byte_keys/laws.rs", "find": "assert(map@.contains_key(given)); }\n    match at(&map, key) {\n        Some(value) => Some(*value),\n        None => None,", "replace": "assert(map@.contains_key(given)); }\n    match at(&map, key) {\n        Some(value) => Some(*value),\n        None => Some(value),"}],
+      "expect": [{"file": "verification/verus/byte_keys/laws.rs", "function": "one_byte_string_is_found_and_no_other", "category": "postcondition not satisfied"}]
+    },
     "prefix_sorts_last": {
       "defect": "Reverse the length comparison when one key is a prefix of the other.",
       "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "left.len().cmp(&right.len())", "replace": "right.len().cmp(&left.len())"}],

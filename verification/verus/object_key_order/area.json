@@ -11,6 +11,11 @@
     "proof::laws::one_object_is_found_and_no_other": "verification/verus/object_key_order/laws.rs"
   },
   "controls": {
+    "object_lookup_ignores_key": {
+      "defect": "Return the stored object value even on a key miss.",
+      "mutate": [{"file": "verification/verus/object_key_order/laws.rs", "find": "match at(&map, key) {\n        Some(value) => Some(*value),\n        None => None,", "replace": "match at(&map, key) {\n        Some(value) => Some(*value),\n        None => Some(value),"}],
+      "expect": [{"file": "verification/verus/object_key_order/laws.rs", "function": "one_object_is_found_and_no_other", "category": "postcondition not satisfied"}]
+    },
     "equal_length_paths_tie": {
       "defect": "Distinct object paths of equal byte length compare equal.",
       "mutate": [{"file": "rust/crates/unit-contract/src/key/order.rs", "find": "        assert(shown(a) == a.raw() && shown(b) == b.raw());", "replace": "        assert(shown(a) == a.raw() && shown(b) == b.raw());\n        assert(shown(a).len() == shown(b).len() ==> a.raw() == b.raw());"}],

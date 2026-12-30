@@ -65,6 +65,16 @@
     "proof::laws::an_equation_names_both_columns": "verification/verus/w21_c08_steps/laws.rs"
   },
   "controls": {
+    "refusal_loses_append_evidence": {
+      "defect": "Forget evidence that nothing was appended when classifying a refusal.",
+      "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "reply_step::unrecorded_refusal(recorded, reason, effect, nothing)", "replace": "reply_step::unrecorded_refusal(recorded, reason, effect, false)"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "a_settled_refusal_does_not_speak_of_appends", "category": "postcondition not satisfied"}]
+    },
+    "column_implies_itself": {
+      "defect": "Infer equality even when both columns are the same column.",
+      "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "equality_step::implies(same, equality_step::same_class(a, b))", "replace": "equality_step::implies(false, equality_step::same_class(a, b))"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "implied_columns_are_distinct", "category": "postcondition not satisfied"}]
+    },
     "w21_c08_reuse_range": {
       "defect": "Attribute a tied candidate to the first range.",
       "mutate": [{"file": "verification/verus/w21_c08_steps/laws.rs", "find": "candidate::head_seat(suffix, place, other)", "replace": "candidate::head_seat(suffix, place, range)"}],

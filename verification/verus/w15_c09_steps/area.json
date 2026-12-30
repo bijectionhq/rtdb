@@ -70,6 +70,11 @@
     "proof::laws::an_unarmed_entry_preserves_the_earliest_deadline": "verification/verus/w15_c09_steps/laws.rs"
   },
   "controls": {
+    "router_never_suspends": {
+      "defect": "Skip suspension for router tags two and three.",
+      "mutate": [{"file": "verification/verus/w15_c09_steps/laws.rs", "find": "(routers_step::request_tag(kind), routers_step::router_erases(kind))", "replace": "(routers_step::request_tag(kind), false)"}],
+      "expect": [{"file": "verification/verus/w15_c09_steps/laws.rs", "function": "suspension_follows_the_router_tag", "category": "postcondition not satisfied"}]
+    },
     "a_tag_names_two_kinds": {
       "defect": "Claim that requests with one tag are of different kinds.",
       "mutate": [{"file": "verification/verus/w15_c09_steps/laws.rs", "find": "==> one == other,", "replace": "==> one != other,"}],

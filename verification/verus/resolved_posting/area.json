@@ -45,6 +45,11 @@
     "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
+    "old_image_clears_owing_member": {
+      "defect": "Resolve a rooted member from a shown image while it still owes work.",
+      "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "needs_evidence(ended, unposted, owing) && shown", "replace": "needs_evidence(ended, unposted, false) && shown"}],
+      "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "rooted_member_wait", "category": "postcondition not satisfied"}]
+    },
     "one_reading_clears_the_image": {
       "defect": "Check a single resolution against a count of one regardless of the outstanding entries.",
       "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "resolution_left(before, reading)", "replace": "resolution_left(1, reading)"}],

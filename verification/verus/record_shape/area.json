@@ -24,6 +24,16 @@
     "proof::record_shape::text_section_allowed": "rust/crates/tx/src/transact/record_shape.rs"
   },
   "controls": {
+    "deadline_and_commit_reversed": {
+      "defect": "Reverse the deadline and commit time for an erase with a valid deadline.",
+      "mutate": [{"file": "verification/verus/record_shape/laws.rs", "find": "is_erasure_stated(Some(deadline), true, committed)", "replace": "is_erasure_stated(Some(committed), true, deadline)"}],
+      "expect": [{"file": "verification/verus/record_shape/laws.rs", "function": "a_deadline_at_or_after_the_commit_passes", "category": "postcondition not satisfied"}]
+    },
+    "missing_deadline_defaults_to_commit": {
+      "defect": "Accept an unstated erase deadline by substituting the commit time.",
+      "mutate": [{"file": "verification/verus/record_shape/laws.rs", "find": "is_erasure_stated(None, true, committed)", "replace": "is_erasure_stated(Some(committed), true, committed)"}],
+      "expect": [{"file": "verification/verus/record_shape/laws.rs", "function": "an_erase_without_a_deadline_never_passes", "category": "postcondition not satisfied"}]
+    },
     "malformed_is_empty": {
       "defect": "A malformed attachment grants an untyped write.",
       "mutate": [

@@ -22,6 +22,11 @@
     "proof::laws::one_source_has_one_database": "verification/verus/exposure_slot/laws.rs"
   },
   "controls": {
+    "late_attempt_reopens_slot": {
+      "defect": "Retry a surrendered name as though it were still available.",
+      "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "naming(named, true)", "replace": "naming(named, false)"}],
+      "expect": [{"file": "verification/verus/exposure_slot/laws.rs", "function": "a_late_attempt_is_refused", "category": "postcondition not satisfied"}]
+    },
     "the_first_slot_is_unsound": {
       "defect": "Call the slot unsound before anything is born.",
       "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "ensures sound(start()),", "replace": "ensures !sound(start()),"}],

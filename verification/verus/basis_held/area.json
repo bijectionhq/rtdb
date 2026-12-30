@@ -15,6 +15,16 @@
     "proof::laws::a_guard_that_starts_again_at_the_head_is_held": "verification/verus/basis_held/laws.rs"
   },
   "controls": {
+    "witness_ignores_retirement": {
+      "defect": "Check the witness against the raised floor alone after an erase retires.",
+      "mutate": [{"file": "verification/verus/basis_held/laws.rs", "find": "is_held(since, head, raised, retired)", "replace": "is_held(since, head, raised, None)"}],
+      "expect": [{"file": "verification/verus/basis_held/laws.rs", "function": "a_guard_and_a_witness_agree", "category": "postcondition not satisfied"}]
+    },
+    "restart_uses_genesis": {
+      "defect": "Restart the guard at genesis even when the head has reached both frontiers.",
+      "mutate": [{"file": "verification/verus/basis_held/laws.rs", "find": "retired_floor(head, raised, retired, head)", "replace": "retired_floor(0, raised, retired, head)"}],
+      "expect": [{"file": "verification/verus/basis_held/laws.rs", "function": "a_guard_that_starts_again_at_the_head_is_held", "category": "postcondition not satisfied"}]
+    },
     "a_basis_at_the_frontier_is_refused": {
       "defect": "A basis at the frontier itself is taken for one below it.",
       "mutate": [
