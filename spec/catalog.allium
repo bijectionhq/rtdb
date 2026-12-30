@@ -219,6 +219,9 @@
 -- The pages of a published root are stored again only where they reproduce the digest that the publication names.
 -- Take the salt from the page that the publication names, reconstruct the top page once and check both its digest and the fold digest computed from it.
 -- A replay that meets the record of a root whose page was collected opens on the newest root instead.
+-- Installing the active head restores its registers, census, series directory and schema statistics without opening table bodies, their leaves or data files.
+-- The node pays for the installed head and the encoded and decoded sketches held for its schema.
+-- A table fault may overlap leaf reads within the shared read budget and consumes them in prefix order.
 -- The installed metadata may precede the publication frontier and must have the publication's exact system time.
 -- The ordinary source remains independently readable under its held cut and current erasure obligations.
 -- No candidate, lost copy or absent acknowledgement permits source retirement or distributed retry.

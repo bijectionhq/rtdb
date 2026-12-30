@@ -25,6 +25,13 @@ impl HeadMemory {
 
     pub(super) fn series_budget(&self) -> &Arc<MemoryBudget> { &self.node }
 
+    /// The active schema keeps decoded registers alongside their encoded sketch for publication.
+    /// Each page owns its charge independently of the root so replacing one releases only that page.
+    pub(super) fn retain_sketch(&self, bytes: bytes::Bytes) -> Result<bytes::Bytes> {
+        let reservation = self.node.reserve(bytes.len().saturating_mul(2))?;
+        Ok(crate::series_pages::Buffered::hold(bytes, reservation))
+    }
+
     /// Makes the charge `bytes`. Where the node has no room for them it stays as it was, and the answer is false.
     pub(super) fn hold(&self, bytes: usize) -> bool {
         let mut held = self.held.lock();

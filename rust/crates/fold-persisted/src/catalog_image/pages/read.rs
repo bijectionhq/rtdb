@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "The page cache is looked up by key. Eviction follows the ordered index beside it, and only dropping a whole turn walks the map.")]
 
-use futures::TryStreamExt as _;
+use futures::{StreamExt as _, TryStreamExt as _};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded}, unit_store::UnitStore};
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::{Arc, Weak}};
@@ -63,13 +63,18 @@ impl PageStore {
         let page = decode_table(slot.page, &bytes)?;
         let mut partitions = OrdMap::new();
         let mut leaves = OrdMap::new();
-        for (prefix, reference) in page.leaves {
-            let raw = self.fetch(reference).await?;
+        let (width, ahead) = cache.leaf_window(page.leaves.len());
+        // Consume in prefix order even when later reads finish first.
+        let mut fetched = futures::stream::iter(page.leaves.into_iter().map(|(prefix, reference)| async move {
+            self.fetch(reference).await.map(|raw| (prefix, reference, raw))
+        })).buffered(width);
+        while let Some((prefix, reference, raw)) = fetched.try_next().await? {
             weight = read_step::add_weight(weight, raw.len());
             let leaf: LeafPage = decode(&raw)?;
             partitions.insert(prefix.clone(), Arc::new(leaf.into_leaf(table)?));
             leaves.insert(prefix, reference);
         }
+        drop(ahead);
         let cat = TableCat {
             leaves: super::TableLeaves::from_pages(partitions)?,
             flushed: slot.scalars.flushed, last_erase: slot.scalars.last_erase,
@@ -255,6 +260,20 @@ impl CacheInner {
 }
 
 impl PageCache {
+    /// Leaf references omit lengths. Use the same 64 KiB estimate as persisted scan lookahead.
+    /// The demanded leaf can still be read when the cache has no room for speculative work.
+    fn leaf_window(&self, leaves: usize) -> (usize, Option<Arc<MemoryReservation>>) {
+        const ESTIMATE: usize = 64 << 10;
+        let width = leaves.min(crate::persisted::DEFAULT_PREFETCH_LOOKAHEAD_PAGES);
+        let extra = width.saturating_sub(1).min(self.reads.available_bytes() / ESTIMATE);
+        for count in (1..=extra).rev() {
+            if let Some(charge) = self.reads.try_reserve(count * ESTIMATE) {
+                return (count + 1, Some(charge));
+            }
+        }
+        (1, None)
+    }
+
     /// `share` is the cache's scope of the writer's budget; its limit is the cache's size.
     /// Its transient reads are funded from `share` too.
     pub fn new(share: Arc<MemoryBudget>) -> Arc<Self> { Self::funding_reads_from(Arc::clone(&share), share) }
@@ -350,4 +369,17 @@ impl PageCache {
         inner.entries.insert(reference, CachedPage { page, _charge: charge, bytes, last: tick, turn });
         inner.bytes += bytes;
     }
+}
+
+#[test]
+fn leaf_lookahead_shares_transient_memory_and_always_allows_the_demand_read() {
+    let reads = MemoryBudget::new(128 << 10);
+    let cache = PageCache::funding_reads_from(MemoryBudget::new(0), Arc::clone(&reads));
+    assert_eq!(cache.leaf_window(1).0, 1);
+    let (width, charge) = cache.leaf_window(12);
+    assert_eq!((width, reads.used_bytes()), (3, 128 << 10));
+    assert_eq!(cache.leaf_window(12).0, 1);
+    drop(charge);
+    assert_eq!(reads.used_bytes(), 0);
+    assert_eq!(cache.leaf_window(2).0, 2);
 }

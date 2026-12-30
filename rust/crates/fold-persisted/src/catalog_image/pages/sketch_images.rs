@@ -279,6 +279,10 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
     let expected = rtdb_store::ExpectedObject { sha256: page.digest, length: None };
     match store.objects.read_object(&store.key(page)?, ObjectRead::Sealed(&expected)).await {
         Ok(bytes) => {
+            let bytes = match &store.memory {
+                Some(memory) => memory.retain_sketch(bytes)?,
+                None => bytes,
+            };
             let SketchPage { hlls } = decode(&bytes)?;
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }
             Ok((SketchImage::Held { page, bytes }, hlls))

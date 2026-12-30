@@ -528,6 +528,31 @@ async fn retry_after_two_replacements_depends_on_retained_lifetimes() {
 }
 
 #[tokio::test]
+async fn a_charged_install_does_not_read_table_or_leaf_objects() -> Result<()> {
+    for retire_table in [true, false] {
+        let media = rtdb_unit_store::memory::MemoryUnits::new();
+        let store = Arc::clone(media.writer());
+        let names = rtdb_keys::memory::object_name_key();
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), PageCache::new(MemoryBudget::new(0)));
+        let published = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&published, &empty, &store).await;
+        let slot = published.tables.get(&table()).unwrap();
+        let missing = if retire_table { slot.page } else { *slot.body.as_ref().unwrap().leaves.values().next().unwrap() };
+        media.retire(&published.store.key(missing)?).await.unwrap();
+
+        let node = MemoryBudget::new(16 << 20);
+        let opened = BoundedCatalog::install_charged(root, store, names, PageCache::new(MemoryBudget::new(1 << 20)),
+            &crate::BaseHead, HeadMemory::new(uuid::Uuid::from_u128(1), Arc::clone(&node))).await?;
+        assert_eq!(opened.l0_count(&table()), 1);
+        assert!(!opened.is_resident(&table()));
+        assert!(opened.tries(&table()).await.is_err());
+        drop(opened);
+        assert_eq!(node.used_bytes(), 0);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn published_table_bodies_reload_through_the_shared_page_cache() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let names = rtdb_keys::memory::object_name_key();
@@ -2343,12 +2368,19 @@ async fn column_types_row_counts_and_sketches_planning_reads_are_restored_from_t
     let catalog = empty.with_table_catalog(Arc::new(schema)).unwrap().step(Version(2), &flush(0, 1, 100)).unwrap();
     let root = written(&catalog, &empty, &store).await;
 
-    let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
+    let node = MemoryBudget::new(16 << 20);
+    let installed = BoundedCatalog::install_charged(root, store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead,
+        HeadMemory::new(uuid::Uuid::from_u128(1), Arc::clone(&node))).await.unwrap();
+    let Some(SketchImage::Held { bytes, .. }) = installed.sketches.get(&oid(&table())) else { panic!() };
+    assert_eq!(node.used_bytes(), installed.root.held_bytes() + 2 * bytes.len());
     assert_eq!(installed.table_catalog().metadata(&table()).cloned(), stats);
     let utf8 = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Utf8);
     assert_eq!(installed.table_catalog().contributed_type(&table(), "name"), utf8, "the planner's column type survives install");
     assert_eq!(installed.tries(&table()).await.unwrap().files().len(), 1);
     assert_eq!(installed.top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(), root.digest);
+    drop(installed);
+    assert_eq!(node.used_bytes(), 0);
 }
 
 #[tokio::test]
