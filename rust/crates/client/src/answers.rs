@@ -175,7 +175,7 @@ pub(crate) fn page(
             sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec(),
         });
         let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
-        Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })
+        Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation, count_contributors: decoded.count_contributors })
     }).collect::<Result<_, Anomaly>>()?;
     Ok(ReadPage { cut: cut.into(), versions, verified, answers })
 }

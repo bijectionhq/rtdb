@@ -30,7 +30,7 @@ impl Database for Pages {
         let answer = self.answers.lock().unwrap().pop_front().unwrap();
         Ok(ReadPage {
             cut: crate::Cut { basis: Cut::new(ID.0, 4), timestamp: Timestamp(9) }, versions: None, verified: None,
-            answers: vec![Answered { def: self.def.clone(), answer, observation: None }],
+            answers: vec![Answered { def: self.def.clone(), answer, observation: None, count_contributors: None }],
         })
     }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }

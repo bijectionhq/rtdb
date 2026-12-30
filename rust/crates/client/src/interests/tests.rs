@@ -618,7 +618,7 @@ async fn row_watch_replaces_all_selections_at_one_cut_after_an_unnamed_change() 
             table: selection(name).table, columns: vec![], indexes: vec![], valid_mode: false.into(),
             expires: false, primary_key: vec!["_id".into()], partition_by: None,
         };
-        let answer = Answered { def: Arc::new(def), answer: Answer::Rows { rows: vec![], resume: None }, observation: None };
+        let answer = Answered { def: Arc::new(def), answer: Answer::Rows { rows: vec![], resume: None }, observation: None, count_contributors: None };
         setup.database.rows.lock().push_back((at, ReadPage { cut: cut(5), answers: vec![answer], versions: None, verified: None }));
     }
     assert_eq!(watch.next().await, Ok(RowUpdate::Snapshot { at: cut(5), rows: vec![vec![], vec![]] }));

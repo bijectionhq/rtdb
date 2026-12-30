@@ -120,7 +120,7 @@ impl Database for Model {
         };
         Ok(ReadPage {
             cut: crate::Cut { basis: Cut::new(ID.0, 1), timestamp: Timestamp(stored.now) }, versions: None, verified: None,
-            answers: vec![Answered { def: def.into(), answer: Answer::Described(described), observation: None }],
+            answers: vec![Answered { def: def.into(), answer: Answer::Described(described), observation: None, count_contributors: None }],
         })
     }
 

@@ -258,6 +258,7 @@ impl EmbeddedDatabase {
                 def: answered.def,
                 answer: answered.answer.carry(|cursor| cursor.encode().map(Continuation::from_bytes), |_| ())?,
                 observation,
+                count_contributors: answered.count_contributors,
             })).collect::<Result<_, Anomaly>>()?,
         })
     }

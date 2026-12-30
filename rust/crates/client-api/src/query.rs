@@ -18,5 +18,5 @@ pub use rtdb_read::query::{
 
 /// The contributors behind a held count, and the check that a page of them follows the last one.
 pub mod count_contributors {
-    pub use rtdb_read::count_contributors::{PAGE_OCCURRENCES, Position, Request, admits_page};
+    pub use rtdb_read::count_contributors::{Contributor, Occurrence, PAGE_OCCURRENCES, Page, Position, Request, admits_page};
 }

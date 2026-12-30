@@ -74,4 +74,6 @@ pub struct Answered {
     pub answer: Answer<AdapterRow, Continuation, ()>,
     /// Present for an answer of a read that records, where the shape of the query can be recorded.
     pub observation: Option<QueryWitness>,
+    /// Present for a `Shape::CountContributors` redemption page.
+    pub count_contributors: Option<crate::query::count_contributors::Page>,
 }
