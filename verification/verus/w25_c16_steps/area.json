@@ -37,6 +37,31 @@
     "proof::verified_step::with_census": "rust/crates/recovery-proof/src/verified_step.rs",
     "proof::verified_step::image": "rust/crates/recovery-proof/src/verified_step.rs",
     "proof::cell_step::opening": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::prefix_byte": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::cut_settled": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::cut_retained": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::coordinates_named": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::place_admitted": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::bucket_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::image_admitted": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::cut_certified": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::shipment_slot": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::retained_cut": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::pass_empty": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::census_member": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::retention_matches": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::census_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::loss_declared": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::settled_grant": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::writer_serves": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::loss_unrecorded": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::birth_certified": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::installation_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::manifest_admitted": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::witness_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::birth_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::exposure_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::regional_generation": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::verified_step::manifest_position": "rust/crates/recovery-proof/src/verified_step.rs",
     "proof::verified_step::suffix_gap": "rust/crates/recovery-proof/src/verified_step.rs",
     "proof::held_units_step::fresh": "rust/crates/file-rewrite/src/held_units_step.rs",
@@ -105,6 +130,131 @@
       "defect": "A repeated live bucket is treated as unique.",
       "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "Some(_) if repeated => Opening::Repeated,", "replace": "Some(live) if repeated => Opening::Unique(live),"}],
       "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "opening", "category": "postcondition not satisfied"}]
+    },
+    "prefix_loses_zero": {
+      "defect": "Exclude the digit zero from literal prefixes.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "(b'0' <= byte && byte <= b'9')", "replace": "(b'0' < byte && byte <= b'9')"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "prefix_byte", "category": "postcondition not satisfied"}]
+    },
+    "current_bucket_is_future": {
+      "defect": "Reject a bucket exactly at the current time.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "!(covered > bucket || bucket > now)", "replace": "!(covered > bucket || bucket >= now)"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "cut_settled", "category": "postcondition not satisfied"}]
+    },
+    "only_floor_survives": {
+      "defect": "Discard versions newer than the retention floor.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "floor <= version", "replace": "floor == version"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "cut_retained", "category": "postcondition not satisfied"}]
+    },
+    "unnamed_partner_is_enough": {
+      "defect": "Accept a source without a named partner.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "if same_region { false } else { cell && source && partner }", "replace": "if same_region { false } else { cell && source }"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "coordinates_named", "category": "postcondition not satisfied"}]
+    },
+    "locator_can_escape_prefix": {
+      "defect": "Admit a locator outside the Cell prefix.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "!place.whole && place.under && place.locator_under && place.source_served && place.partner_served", "replace": "!place.whole && place.under && place.source_served && place.partner_served"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "place_admitted", "category": "postcondition not satisfied"}]
+    },
+    "commit_always_sets_bucket": {
+      "defect": "Use the commit time even when the census is later.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "if census < recorded { recorded } else { census }", "replace": "recorded"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "bucket_time", "category": "postcondition not satisfied"}]
+    },
+    "unparked_image_ignores_time": {
+      "defect": "Accept an untimely image when no cut is parked.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "None => timely,", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "image_admitted", "category": "postcondition not satisfied"}]
+    },
+    "unchanged_cut_loses_certification": {
+      "defect": "Require a new admission even for an unchanged unparked cut.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "if parked { admitted } else { admitted || unchanged }", "replace": "admitted"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "cut_certified", "category": "postcondition not satisfied"}]
+    },
+    "unrequested_shipment_takes_slot": {
+      "defect": "Give an unrequested shipment the vacant slot.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "Some(true) => vacant,", "replace": "Some(true) | None => vacant,"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "shipment_slot", "category": "postcondition not satisfied"}]
+    },
+    "missed_cut_loses_row": {
+      "defect": "Discard the retained row whenever a previous census is recorded.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "(Some(at), Some(held)) => Some((at, held)),", "replace": "(Some(at), Some(held)) => if missed.is_some() { None } else { Some((at, held)) },"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "retained_cut", "category": "postcondition not satisfied"}]
+    },
+    "one_certificate_counts_as_empty": {
+      "defect": "Count a pass with one certified database as empty.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "census != 0 && certified == 0", "replace": "census != 0 && certified <= 1"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "pass_empty", "category": "postcondition not satisfied"}]
+    },
+    "current_cut_loses_membership": {
+      "defect": "Reserve names only for databases that fell behind.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "behind || has_cut", "replace": "behind"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "census_member", "category": "postcondition not satisfied"}]
+    },
+    "orphan_time_matches_retention": {
+      "defect": "Accept a retained census time without a held cut.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "kept.is_some() == held", "replace": "kept.is_some() || !held"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "retention_matches", "category": "postcondition not satisfied"}]
+    },
+    "missed_database_loses_time": {
+      "defect": "Forget the earlier census time of a missed database.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "Some(kept) => kept,", "replace": "Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "census_time", "category": "postcondition not satisfied"}]
+    },
+    "loss_ignores_cut": {
+      "defect": "Accept a loss naming a different certified cut.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "!(loss.unnamed || loss.unplaced || loss.in_place) && loss.of_source && loss.to_partner && loss.of_cut", "replace": "!(loss.unnamed || loss.unplaced || loss.in_place) && loss.of_source && loss.to_partner"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "loss_declared", "category": "postcondition not satisfied"}]
+    },
+    "successor_changes_fence": {
+      "defect": "Accept a successor grant with a different fence.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "successor && source && same_fence", "replace": "successor && source"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "settled_grant", "category": "postcondition not satisfied"}]
+    },
+    "old_generation_still_served": {
+      "defect": "Allow a writer from an earlier generation.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "Some(generation) => generation == expected,", "replace": "Some(generation) => generation >= expected,"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "writer_serves", "category": "postcondition not satisfied"}]
+    },
+    "equal_expiry_reopens_loss": {
+      "defect": "Reopen the same loss without extending its grant.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "if same { expires > held } else { false }", "replace": "if same { expires >= held } else { false }"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "loss_unrecorded", "category": "postcondition not satisfied"}]
+    },
+    "blank_digest_certifies_birth": {
+      "defect": "Certify a replacement with a blank birth digest.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "!(birth.unnamed || birth.known || birth.blank)", "replace": "!(birth.unnamed || birth.known)"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "birth_certified", "category": "postcondition not satisfied"}]
+    },
+    "installation_ignores_birth": {
+      "defect": "Accept an installation from another birth of the database.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "if cell { database && birth } else { false }", "replace": "if cell { database } else { false }"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "installation_bound", "category": "postcondition not satisfied"}]
+    },
+    "unordered_manifest_is_admitted": {
+      "defect": "Allow retained cuts outside strict manifest order.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "coordinates_named(cell, source, partner, same_region) && strict_order && retention_agrees", "replace": "coordinates_named(cell, source, partner, same_region) && retention_agrees"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "manifest_admitted", "category": "postcondition not satisfied"}]
+    },
+    "undated_witness_is_bound": {
+      "defect": "Accept a witness with the missing time sentinel.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "requested && witnessed && recorded != 0 && recorded == issuer && now != i64::MIN", "replace": "requested && witnessed && recorded != 0 && recorded == issuer"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "witness_bound", "category": "postcondition not satisfied"}]
+    },
+    "coordinates_replace_birth_check": {
+      "defect": "Bind a replacement at the certified cut without certifying its birth.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "at_cut && same_certificate && birth_certified(birth)", "replace": "at_cut && same_certificate"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "birth_bound", "category": "postcondition not satisfied"}]
+    },
+    "anonymous_replacement_is_exposed": {
+      "defect": "Expose a listed replacement with identifier zero.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "same_cell && replacement != 0 && listed", "replace": "same_cell && listed"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "exposure_bound", "category": "postcondition not satisfied"}]
+    },
+    "regional_pair_crosses_generations": {
+      "defect": "Match the left region against the right generation.",
+      "mutate": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "find": "(requested.0 == left.0 && requested.1 == left.1)", "replace": "(requested.0 == left.0 && requested.1 == right.1)"}],
+      "expect": [{"file": "rust/crates/recovery-proof/src/cell/cell_step.rs", "function": "regional_generation", "category": "postcondition not satisfied"}]
     },
     "recovery_uses_insertion_point": {
       "defect": "An insertion index selects a different database.",
