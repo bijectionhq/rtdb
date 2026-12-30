@@ -17,11 +17,63 @@
     "proof::laws::a_write_counts_exactly_in_its_valid_time": "verification/verus/timeline_overwrite/laws.rs",
     "proof::laws::time_that_passes_changes_nothing": "verification/verus/timeline_overwrite/laws.rs",
     "proof::restated::masks_every_instant": "rust/crates/fold-persisted/src/census/restated.rs",
+    "proof::restated::total_restate_projects": "rust/crates/fold-persisted/src/census/restated.rs",
+    "proof::restated::total_covered_projects": "rust/crates/fold-persisted/src/census/restated.rs",
     "proof::restated::restated": "rust/crates/fold-persisted/src/census/restated.rs",
     "proof::restated::masked": "rust/crates/fold-persisted/src/census/restated.rs",
     "proof::laws::a_recount_measures_every_instant": "verification/verus/timeline_overwrite/laws.rs"
   },
   "controls": {
+    "only_initial_version_counts": {
+      "defect": "Require the unique version at every instant to be the initial one.",
+      "mutate": [{"file": "verification/verus/timeline_overwrite/laws.rs", "find": "ensures a == b,", "replace": "ensures a == b, a == current,"}],
+      "expect": [{"file": "verification/verus/timeline_overwrite/laws.rs", "function": "one_version_counts", "category": "postcondition not satisfied"}]
+    },
+    "quiet_extends_one_more_instant": {
+      "defect": "Carry a version through the first instant outside the quiet interval.",
+      "mutate": [{"file": "verification/verus/timeline_overwrite/laws.rs", "find": "ensures reads(current, changes, later, v),", "replace": "ensures reads(current, changes, later, v), reads(current, changes, later + 1, v),"}],
+      "expect": [{"file": "verification/verus/timeline_overwrite/laws.rs", "function": "a_quiet_time_goes_on", "category": "postcondition not satisfied"}]
+    },
+    "exclude_change_at_start": {
+      "defect": "Place the last change strictly before the start of the quiet interval.",
+      "mutate": [{"file": "verification/verus/timeline_overwrite/laws.rs", "find": "assert(k <= t);", "replace": "assert(k < t);"}],
+      "expect": [{"file": "verification/verus/timeline_overwrite/laws.rs", "function": "a_quiet_time_came_from", "category": "assertion failed"}]
+    },
+    "matching_prefix_predicts_next_version": {
+      "defect": "Use agreement through t to predict the other timeline at t + 1.",
+      "mutate": [{"file": "verification/verus/timeline_overwrite/laws.rs", "find": "ensures reads(current, other, t, v),", "replace": "ensures reads(current, other, t, v), reads(current, other, t + 1, v),"}],
+      "expect": [{"file": "verification/verus/timeline_overwrite/laws.rs", "function": "only_what_came_counts", "category": "postcondition not satisfied"}]
+    },
+    "resume_written_version": {
+      "defect": "Resume the written version at the exclusive upper bound.",
+      "mutate": [{"file": "verification/verus/timeline_overwrite/laws.rs", "find": "assert(new(upper) == Some(after));", "replace": "assert(new(upper) == Some(size));"}],
+      "expect": [{"file": "verification/verus/timeline_overwrite/laws.rs", "function": "a_write_at_one_instant", "category": "assertion failed"}]
+    },
+    "advance_drops_next_change": {
+      "defect": "Discard the first instant after the new timeline origin.",
+      "mutate": [{"file": "verification/verus/timeline_overwrite/laws.rs", "find": "ensures reads(held, |k: int| if k <= time { None } else { changes(k) }, t, v),", "replace": "ensures reads(held, |k: int| if k <= time + 1 { None } else { changes(k) }, t, v),"}],
+      "expect": [{"file": "verification/verus/timeline_overwrite/laws.rs", "function": "time_that_passes_changes_nothing", "category": "postcondition not satisfied"}]
+    },
+    "recount_uses_origin_measure": {
+      "defect": "Apply the origin's measure across a later segment boundary.",
+      "mutate": [{"file": "verification/verus/timeline_overwrite/laws.rs", "find": "assert(to(start, changes.last().1) == to(at, changes.last().1));", "replace": "assert(to(start, changes.last().1) == to(now, changes.last().1));"}],
+      "expect": [{"file": "verification/verus/timeline_overwrite/laws.rs", "function": "a_recount_measures_every_instant", "category": "assertion failed"}]
+    },
+    "mask_keeps_covered_change": {
+      "defect": "Keep the last applicable version even when the mask covers it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/restated.rs", "find": "assert(to(changes[changes.len() - 1].0 as int, changes[changes.len() - 1].1) == left(changes.last().1, erased));", "replace": "assert(to(changes[changes.len() - 1].0 as int, changes[changes.len() - 1].1) == changes.last().1);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/restated.rs", "function": "masks_every_instant", "category": "assertion failed"}]
+    },
+    "restate_ignores_start": {
+      "defect": "Project every callback result from the measure at time zero.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/restated.rs", "find": "assert(to_of(restate)(start as int, version) == c);", "replace": "assert(to_of(restate)(0, version) == c);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/restated.rs", "function": "total_restate_projects", "category": "assertion failed"}]
+    },
+    "coverage_means_survival": {
+      "defect": "Treat the coverage decision as a decision to retain the version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/restated.rs", "find": "assert(erased_of(covered)(version) == c);", "replace": "assert(erased_of(covered)(version) == !c);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/restated.rs", "function": "total_covered_projects", "category": "assertion failed"}]
+    },
     "a_write_counts_nowhere": {
       "defect": "a write with a valid time leaves the timeline as it was",
       "mutate": [

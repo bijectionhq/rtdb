@@ -20,6 +20,26 @@
     "proof::entry::Unsound::reason": "rust/crates/format/src/zone_map/entry.rs"
   },
   "controls": {
+    "epoch_in_unit_slot": {
+      "defect": "Read the erasure epoch from the preceding unit bloom field.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "assert(spec_u64_to_le_bytes(a.epoch) =~= x.subrange(16, 24));", "replace": "assert(spec_u64_to_le_bytes(a.epoch) =~= x.subrange(16, 24));\n    assert(spec_u64_to_le_bytes(a.epoch) =~= x.subrange(8, 16));"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "one_reading", "category": "assertion failed"}]
+    },
+    "instant_loses_sign_bit": {
+      "defect": "Discard the sign bit when restoring a valid-time instant.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "assert((n as u64) as i64 == n) by (bit_vector);", "replace": "assert((n as u64) as i64 == n) by (bit_vector);\n    assert(((n as u64) & 0x7fffffffffffffffu64) as i64 == n) by (bit_vector);"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "an_instant_keeps_its_bits", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "flags_omit_tag": {
+      "defect": "Reconstruct the flags without the single-unit tag bit.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/entry.rs", "find": "==> (flags & 0x5eu8) | epoch | tag == flags) by (bit_vector);", "replace": "==> (flags & 0x5eu8) | epoch | tag == flags) by (bit_vector);\n    assert(flags < 128 && epoch == (flags & 1u8) ==> (flags & 0x5eu8) | epoch == flags) by (bit_vector);"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/entry.rs", "function": "sound_flags_are_told", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "unchecked_second_summary": {
+      "defect": "Infer the same optional fields from equal bytes even when the second summary contradicts its flags.",
+      "mutate": [{"file": "verification/verus/zone_map_entry/laws.rs", "find": "requires sound(a), sound(b), stored(a) == stored(b),", "replace": "requires sound(a), stored(a) == stored(b),"}],
+      "expect": [{"file": "verification/verus/zone_map_entry/laws.rs", "function": "bytes_name_one_summary", "category": "postcondition not satisfied"}]
+    },
     "reader_requires_an_epoch": {
       "defect": "The reader refuses a sound summary without an erasure epoch.",
       "mutate": [

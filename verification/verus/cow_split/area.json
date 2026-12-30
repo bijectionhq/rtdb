@@ -8,6 +8,7 @@
     "40"
   ],
   "required_functions": {
+    "proof::production::joined_push": "rust/crates/cow-tree/src/split_step.rs",
     "proof::production::ceil_div": "rust/crates/cow-tree/src/split_step.rs",
     "proof::production::cut_balanced": "rust/crates/cow-tree/src/split_step.rs",
     "proof::production::join_runs": "rust/crates/cow-tree/src/split_step.rs",
@@ -89,6 +90,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "prepend_last_page": {
+      "defect": "Read the newly appended page before all preceding pages.",
+      "mutate": [{"file": "rust/crates/cow-tree/src/split_step.rs", "find": "ensures joined(pages.push(page)) == joined(pages) + page@,", "replace": "ensures joined(pages.push(page)) == joined(pages) + page@, joined(pages.push(page)) == page@ + joined(pages),"}],
+      "expect": [{"file": "rust/crates/cow-tree/src/split_step.rs", "function": "joined_push", "category": "postcondition not satisfied"}]
+    },
+    "strict_half_fill": {
+      "defect": "Require every page to exceed half capacity even when the run is exactly half full.",
+      "mutate": [{"file": "rust/crates/cow-tree/src/split_step.rs", "find": "max / 2 <= count ==> max / 2 <= balanced_size(count, max, page),", "replace": "max / 2 <= count ==> max / 2 < balanced_size(count, max, page),"}],
+      "expect": [{"file": "rust/crates/cow-tree/src/split_step.rs", "function": "balanced_fill", "category": "postcondition not satisfied"}]
+    },
+    "full_root_splits": {
+      "defect": "Count a root filled to capacity as two pages.",
+      "mutate": [{"file": "rust/crates/cow-tree/src/split_step.rs", "find": "ensures page_total(count, max) == 1,", "replace": "ensures page_total(count, max) == (if count == max { 2nat } else { 1nat }),"}],
+      "expect": [{"file": "rust/crates/cow-tree/src/split_step.rs", "function": "one_root_page", "category": "postcondition not satisfied"}]
     },
     "width_without_the_page_floor": {
       "mutate": [
