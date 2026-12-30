@@ -18,6 +18,21 @@
     "silent"
   ],
   "required_functions": {
+    "proof::expression_step::replacement": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::expression_error_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::bound_or_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::name_binding": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::quantified_test": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::predicate": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::key_token": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::pattern_children": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::case_guard_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::argument_suffix": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::scalar_syntax": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::catalog_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::change_step::drops_image": "rust/crates/adapter-feeds/src/change_step.rs",
     "proof::change_step::image_limit": "rust/crates/adapter-feeds/src/change_step.rs",
     "proof::change_step::starts_after": "rust/crates/adapter-feeds/src/change_step.rs",
@@ -104,6 +119,81 @@
     "proof::ranges_step::after_acquisition": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs"
   },
   "controls": {
+    "skip_textual_fallback": {
+      "defect": "Ignore a populated text index when there is no exact occurrence.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "None if populated => by_text(),", "replace": "None if populated => None,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "replacement", "category": "postcondition not satisfied"}]
+    },
+    "unlocated_error_stays_bare": {
+      "defect": "Propagate an unlocated error without applying its annotation.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "if located { error } else { annotate(error) }", "replace": "error"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "expression_error_step", "category": "postcondition not satisfied"}]
+    },
+    "rebind_an_existing_expression": {
+      "defect": "Invoke the binder even though an existing expression shadows it.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "Some(expr) => Ok(expr),", "replace": "Some(expr) => { let _ = bind(); Ok(expr) },"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "bound_or_step", "category": "precondition not satisfied"}]
+    },
+    "bare_name_falls_through": {
+      "defect": "Consult the column resolver despite a recognized bare name.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "if let Some(answer) = bare { return answer; }", "replace": "if bare.is_some() { return column(); }"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "name_binding", "category": "precondition not satisfied"}]
+    },
+    "missing_user_bypasses_session": {
+      "defect": "Report USER as missing before consulting the session.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "None if user => session(),", "replace": "None if user => missing(),"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "column_step", "category": "precondition not satisfied"}]
+    },
+    "all_keeps_positive_mark": {
+      "defect": "Keep the complementary relation for ALL but omit the mark negation.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "if all { (inverse, true) } else { (direct, false) }", "replace": "if all { (inverse, false) } else { (direct, false) }"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "quantified_test", "category": "postcondition not satisfied"}]
+    },
+    "negate_positive_predicate": {
+      "defect": "Invoke the negator on a positive predicate.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "if negated { negate(test) } else { test }", "replace": "negate(test)"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "predicate", "category": "precondition not satisfied"}]
+    },
+    "parameter_loses_marker": {
+      "defect": "Write a parameter slot without its dollar prefix.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "key.push_str(\"$\");", "replace": "key.push_str(\"\");"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "key_token", "category": "postcondition not satisfied"}]
+    },
+    "pattern_precedes_input": {
+      "defect": "Put the pattern before the value being matched.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "operands.push(value);\n    operands.push(pattern);", "replace": "operands.push(pattern);\n    operands.push(value);"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "pattern_children", "category": "postcondition not satisfied"}]
+    },
+    "false_guard_ends_case": {
+      "defect": "End a searched CASE after a false guard.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "still_reaches(reachable, matches!(guard, Some(true)))", "replace": "still_reaches(reachable, matches!(guard, Some(false)))"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_arm", "category": "postcondition not satisfied"}]
+    },
+    "simple_case_skips_comparison": {
+      "defect": "Use the raw candidate in a simple CASE without comparing it.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "if simple { comparison(candidate) } else { truth(candidate) }", "replace": "if simple { candidate } else { truth(candidate) }"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_guard_step", "category": "postcondition not satisfied"}]
+    },
+    "else_swallows_refusal": {
+      "defect": "Turn a refused explicit ELSE into an implicit NULL.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "Some(value) => bind(value, demand),", "replace": "Some(value) => match bind(value, demand) { Ok(v) => Ok(v), Err(_) => Ok(null) },"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "case_else_step", "category": "postcondition not satisfied"}]
+    },
+    "coalesce_stops_at_unknown": {
+      "defect": "Skip later COALESCE arguments even when the first value may be null.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "still_reaches(reachable, matches!(usage, ArgumentUse::Coalesce) && known_value)", "replace": "still_reaches(reachable, matches!(usage, ArgumentUse::Coalesce))"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "argument_suffix", "category": "postcondition not satisfied"}]
+    },
+    "written_unit_loses_treatment_error": {
+      "defect": "Accept a written length unit despite invalid treatment.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "Some(_) if treatment => Ok(LengthUnit::InvalidTreatment),", "replace": "Some(unit) if treatment => Ok(LengthUnit::Written(unit)),"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "scalar_syntax", "category": "postcondition not satisfied"}]
+    },
+    "expand_array_is_unknown": {
+      "defect": "Lose the catalog identity of _pg_expandarray.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "if name == \"_pg_expandarray\" { return CatalogName::ExpandArray; }", "replace": "if name == \"_pg_expandarray\" { return CatalogName::Other; }"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "catalog_step", "category": "postcondition not satisfied"}]
+    },
     "timeout_wraps_to_zero": {
       "defect": "Let a SQL timeout past the range wrap around.",
       "mutate": [{"file": "rust/crates/session/src/settings/timeout_step.rs", "find": "    number.checked_mul(scale)\n", "replace": "    Some(number.wrapping_mul(scale))\n"}],

@@ -9,6 +9,16 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lowering_step::aggregate_named": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::aggregate_dispatch_step": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::aggregate_operand": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::percentile_order": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::fraction_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::expression_step::occurrence_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::is_modified": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::aggregate_call": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::aggregate_order_allowed": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::widen_operand_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::lowering_step::mixes_exact": "rust/crates/sql/src/expression/lowering_step.rs",
@@ -24,6 +34,56 @@
     "proof::laws::an_aggregate_has_one_kind": "verification/verus/aggregate_types/laws.rs"
   },
   "controls": {
+    "variance_uses_sample": {
+      "defect": "Bind population variance to the sample operator.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "find": "if name == \"var_pop\" { return Some(OrdinaryAggregate::VariancePopulation); }", "replace": "if name == \"var_pop\" { return Some(OrdinaryAggregate::VarianceSample); }"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "function": "aggregate_named", "category": "postcondition not satisfied"}]
+    },
+    "percentile_falls_through": {
+      "defect": "Dispatch a percentile without an ordinary aggregate name as a scalar.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "find": "None => percentile,", "replace": "None => false,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "function": "aggregate_dispatch_step", "category": "postcondition not satisfied"}]
+    },
+    "array_loses_ordering": {
+      "defect": "Bind ARRAY_AGG as an unordered ALL-only aggregate.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "find": "(OrdinaryAggregate::Array, Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::Array),", "replace": "(OrdinaryAggregate::Array, Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::AllOnly),"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "function": "aggregate_operand", "category": "postcondition not satisfied"}]
+    },
+    "percentile_needs_two_keys": {
+      "defect": "Accept two ordering keys instead of exactly one.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "find": "if keys.len() == 1 { Some(&keys[0]) } else { None }", "replace": "if keys.len() == 2 { Some(&keys[0]) } else { None }"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "function": "percentile_order", "category": "postcondition not satisfied"}]
+    },
+    "percentile_refuses_parameter": {
+      "defect": "Reject a parameter as a nonnumeric percentile fraction.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "find": "Some(Fraction::Parameter(expr)) => FractionVerdict::Bind(expr),", "replace": "Some(Fraction::Parameter(_)) => FractionVerdict::NonNumeric,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/lowering_step.rs", "function": "fraction_fits", "category": "postcondition not satisfied"}]
+    },
+    "window_uses_aggregate_slot": {
+      "defect": "Resolve an OVER occurrence in the ordinary aggregate namespace.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "if over { window } else { aggregate }", "replace": "aggregate"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "occurrence_step", "category": "postcondition not satisfied"}]
+    },
+    "filter_does_not_modify_call": {
+      "defect": "Treat a filtered call as unmodified.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "over || filter || within_group || quantified || ordered", "replace": "over || within_group || quantified || ordered"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "is_modified", "category": "postcondition not satisfied"}]
+    },
+    "aggregate_accepts_units": {
+      "defect": "Accept a unit modifier on an ordinary aggregate.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "} else if treatment || units {", "replace": "} else if treatment {"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "aggregate_call", "category": "postcondition not satisfied"}]
+    },
+    "ordered_collect_loses_keys": {
+      "defect": "Reject ordering on an ordered spatial collection.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "count == 0 || matches!(form, AggregateForm::Array) || matches!(form, AggregateForm::OrderedCollect)", "replace": "count == 0 || matches!(form, AggregateForm::Array)"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "aggregate_order_allowed", "category": "postcondition not satisfied"}]
+    },
+    "explicit_distinct_keeps_duplicates": {
+      "defect": "Treat an accepted DISTINCT as ALL.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "find": "(AggregateForm::SupportsDistinct, Some(true)) => Quantifier::Distinct,", "replace": "(AggregateForm::SupportsDistinct, Some(true)) => Quantifier::All,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/expression_step.rs", "function": "quantifier", "category": "postcondition not satisfied"}]
+    },
     "selected_operand_skips_conversion": {
       "defect": "A selected operand keeps its original value even when conversion would fail.",
       "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if widen { convert(operand) } else { Ok(operand) }","replace":"Ok(operand)"}],
