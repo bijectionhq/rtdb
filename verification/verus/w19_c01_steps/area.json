@@ -62,6 +62,26 @@
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "single_unit_can_split": {
+      "defect": "Split a single unpublished unit while promising room for another cut.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "requires unpublished >= 2,", "replace": "requires unpublished >= 1,"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "a_cut_leaves_room_for_another", "category": "postcondition not satisfied"}]
+    },
+    "cut_forgets_age": {
+      "defect": "Clear the age trigger when reconsidering a due cut.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "ensures cut_step::due(more, bytes, older)", "replace": "ensures cut_step::due(more, bytes, false)"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "a_cut_that_is_due_stays_due", "category": "postcondition not satisfied"}]
+    },
+    "cut_can_move_backwards": {
+      "defect": "Preserve file coverage even when the cut regresses.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "flushed, through), through <= later", "replace": "flushed, through), through >= later"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "a_later_cut_precedes_no_more_files", "category": "postcondition not satisfied"}]
+    },
+    "floor_itself_retired": {
+      "defect": "Retire the version at the checkpoint floor.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "assert(version < floor ==> read is Retired);", "replace": "assert(version <= floor ==> read is Retired);"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "a_retired_cut_never_exports_an_empty_checkpoint", "category": "assertion failed"}]
+    },
     "w19_c01_discard_tail": {
       "defect": "Forget the original tail while retaining pruning frontiers.",
       "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "codec_step::has_tail(before_tail)", "replace": "codec_step::has_tail(0)"}],

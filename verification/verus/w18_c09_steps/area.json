@@ -52,6 +52,16 @@
     "proof::seating_step::ledger_evidence": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs"
   },
   "controls": {
+    "empty_snapshot_charges_row": {
+      "defect": "Charge an empty snapshot for a row.",
+      "mutate": [{"file": "verification/verus/w18_c09_steps/laws.rs", "find": "catalog_step::weighs(0, row)", "replace": "catalog_step::weighs(1, row)"}],
+      "expect": [{"file": "verification/verus/w18_c09_steps/laws.rs", "function": "an_empty_snapshot_weighs_its_container", "category": "postcondition not satisfied"}]
+    },
+    "two_slots_minimum": {
+      "defect": "Promise two slots even when the node can provide only one.",
+      "mutate": [{"file": "verification/verus/w18_c09_steps/laws.rs", "find": "slots_step::possible(most) >= 1", "replace": "slots_step::possible(most) >= 2"}],
+      "expect": [{"file": "verification/verus/w18_c09_steps/laws.rs", "function": "every_node_has_a_slot", "category": "postcondition not satisfied"}]
+    },
     "w18_c09_slots_slots_of": {
       "defect": "Leaves a small node without a slot.",
       "mutate": [

@@ -51,6 +51,21 @@
     "proof::head_access_step::destination_step": "rust/crates/cell/src/head_access/head_access_step.rs"
   },
   "controls": {
+    "matching_address_counts_as_move": {
+      "defect": "Treat a matching address as evidence that the member moved.",
+      "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "!control_step::seat(tag, instance, false)", "replace": "!control_step::seat(tag, instance, true)"}],
+      "expect": [{"file": "verification/verus/w24_c03_steps/laws.rs", "function": "a_moved_member_is_not_on_its_seat", "category": "postcondition not satisfied"}]
+    },
+    "short_range_counts_as_whole": {
+      "defect": "Accept a short response as a complete range.",
+      "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "start + received == end,", "replace": "start + received <= end,"}],
+      "expect": [{"file": "verification/verus/w24_c03_steps/laws.rs", "function": "an_admitted_range_is_read_whole", "category": "postcondition not satisfied"}]
+    },
+    "newer_break_continues": {
+      "defect": "Allow a newer break to count as the one requested.",
+      "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "is Some <==> now == asked", "replace": "is Some <==> now >= asked"}],
+      "expect": [{"file": "verification/verus/w24_c03_steps/laws.rs", "function": "only_the_same_break_stands", "category": "postcondition not satisfied"}]
+    },
     "w24_c03_omit_cap": {
       "defect": "Let a retired floor exceed the cap by omitting it from the minimum.",
       "mutate": [{"file": "verification/verus/w24_c03_steps/laws.rs", "find": "floors::incarnation_floor(database, Some(cap), birth)", "replace": "floors::incarnation_floor(database, None, birth)"}],

@@ -97,6 +97,11 @@
     "proof::laws::parameter_order_does_not_affect_the_bound": "verification/verus/w20_c10_steps/laws.rs"
   },
   "controls": {
+    "terminal_offset_omitted": {
+      "defect": "End offset storage at the start of the terminal word.",
+      "mutate": [{"file": "verification/verus/w20_c10_steps/laws.rs", "find": "assert(start + length == bytes && length == width)", "replace": "assert(start == bytes && length == width)"}],
+      "expect": [{"file": "verification/verus/w20_c10_steps/laws.rs", "function": "offsets_leave_one_terminal_word", "category": "assertion failed"}]
+    },
     "a_boolean_payload_is_not_charged": {
       "defect": "The Boolean column is charged for its validity bitmap alone.",
       "mutate": [

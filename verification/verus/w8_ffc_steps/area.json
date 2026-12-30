@@ -113,6 +113,11 @@
     "proof::store_step::release_charge": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs"
   },
   "controls": {
+    "sample_omits_prefix": {
+      "defect": "Omit the sample field prefix from the admission charge.",
+      "mutate": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "find": "let prefix = store_step::root_add(held, 16);", "replace": "let prefix = store_step::root_add(held, 0);"}],
+      "expect": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "function": "root_admission", "category": "assertion failed"}]
+    },
     "fold_usable_sketches": {
       "defect": "A snapshot uses sketches that predate an erase.",
       "mutate": [

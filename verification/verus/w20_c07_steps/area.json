@@ -86,6 +86,16 @@
     "proof::laws::an_erase_counts_at_every_cut": "verification/verus/w20_c07_steps/laws.rs"
   },
   "controls": {
+    "missing_mark_confirms_refresh": {
+      "defect": "Confirm a refresh when the captured mark has disappeared.",
+      "mutate": [{"file": "verification/verus/w20_c07_steps/laws.rs", "find": "assert(confirmed == (now == Some(mark)));", "replace": "assert(confirmed == (now is None || now == Some(mark)));"}],
+      "expect": [{"file": "verification/verus/w20_c07_steps/laws.rs", "function": "recorded_masks_survive_only_an_unchanged_refresh", "category": "assertion failed"}]
+    },
+    "retry_without_unread": {
+      "defect": "Require an empty unread count for a prefix retry.",
+      "mutate": [{"file": "verification/verus/w20_c07_steps/laws.rs", "find": "shorter == retry && unread > 0", "replace": "shorter == retry && unread == 0"}],
+      "expect": [{"file": "verification/verus/w20_c07_steps/laws.rs", "function": "settled_mask_never_hides_a_loss", "category": "assertion failed"}]
+    },
     "w20_c07_omit_first_erase": {
       "defect": "Forget the first erase when computing the deadline in reverse order.",
       "mutate": [{"file": "verification/verus/w20_c07_steps/laws.rs", "find": "== lineage_masks_step::earliest(Some(lineage_masks_step::earliest(held, other)), one),", "replace": "== lineage_masks_step::earliest(held, other),"}],

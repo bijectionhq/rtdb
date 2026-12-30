@@ -96,6 +96,21 @@
     "proof::endpoint_step::refusal_message": "rust/crates/domain/src/endpoint_step.rs"
   },
   "controls": {
+    "empty_store_admitted": {
+      "defect": "Require an admitted trust store to contain no anchors.",
+      "mutate": [{"file": "verification/verus/w16_c03_steps/laws.rs", "find": "assert(anchors > 0);", "replace": "assert(anchors == 0);"}],
+      "expect": [{"file": "verification/verus/w16_c03_steps/laws.rs", "function": "clients_use_the_imported_store", "category": "assertion failed"}]
+    },
+    "expired_peer_allows_io": {
+      "defect": "Allow I/O at the exact end of the peer lifetime.",
+      "mutate": [{"file": "verification/verus/w16_c03_steps/laws.rs", "find": "elapsed < lifetime\n        && usable", "replace": "elapsed <= lifetime\n        && usable"}],
+      "expect": [{"file": "verification/verus/w16_c03_steps/laws.rs", "function": "io_requires_a_live_sample_and_pending_timer", "category": "assertion failed"}]
+    },
+    "name_must_have_two_bytes": {
+      "defect": "Reject a valid one-byte memory name.",
+      "mutate": [{"file": "verification/verus/w16_c03_steps/laws.rs", "find": "assert(suffix@.len() > 0);", "replace": "assert(suffix@.len() > 1);"}],
+      "expect": [{"file": "verification/verus/w16_c03_steps/laws.rs", "function": "memory_name_reencodes", "category": "assertion failed"}]
+    },
     "each_client_check_is_mandatory": {
       "defect": "The policy is made mandatory, whatever was configured.",
       "mutate": [

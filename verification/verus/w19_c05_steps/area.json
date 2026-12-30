@@ -117,6 +117,31 @@
     "proof::status_admission::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs"
   },
   "controls": {
+    "cursor_returns_header": {
+      "defect": "Return the header instead of the key after skipping the header.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "ensures (header + after).skip(header.len() as int) == after", "replace": "ensures (header + after).skip(header.len() as int) == header"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "a_cursor_gives_its_place_back", "category": "postcondition not satisfied"}]
+    },
+    "statement_keeps_domain": {
+      "defect": "Keep the domain prefix when recovering the installation.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "assert((domain + other).skip(domain.len() as int) =~= other);", "replace": "assert((domain + other).skip(0) =~= other);"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "a_statement_names_one_installation", "category": "assertion failed"}]
+    },
+    "pending_incident_never_staged": {
+      "defect": "Rule out staging even for an incident awaiting a decision.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "!collector_step::is_staged(found, false)", "replace": "!collector_step::is_staged(found, true)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "a_verdict_to_go_on_tells_of_no_staging", "category": "postcondition not satisfied"}]
+    },
+    "cut_discards_time": {
+      "defect": "Use the first timestamp for both cuts when comparing their reports.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "anomaly_step::told(other, other_time)", "replace": "anomaly_step::told(other, one_time)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "cuts_are_told_apart", "category": "postcondition not satisfied"}]
+    },
+    "reader_holds_tenure": {
+      "defect": "Include readers among the roles eligible for tenure.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "handle_step::has_tenure(role) ==> !(role is Reader)", "replace": "(handle_step::has_tenure(role) || role is Reader) ==> !(role is Reader)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "only_one_role_has_tenure", "category": "postcondition not satisfied"}]
+    },
     "w19_c05_assume_grant": {
       "defect": "Infer a feed grant from the read request itself.",
       "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "projects_exchange(read, granted, route, closed)", "replace": "projects_exchange(read, read, route, closed)"}],

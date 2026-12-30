@@ -90,6 +90,11 @@
     "proof::pool_heads_step::loss_order_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
+    "missing_event_rejects_cursor": {
+      "defect": "Attribute cursor rejection to a missing event instead of a missing position.",
+      "mutate": [{"file": "verification/verus/w8_acs_steps/laws.rs", "find": "None => { assert(position is None); },", "replace": "None => { assert(event is None); },"}],
+      "expect": [{"file": "verification/verus/w8_acs_steps/laws.rs", "function": "admitted_feed_cursor_is_canonical", "category": "assertion failed"}]
+    },
     "law_placed_drops_hold": {
       "defect": "Report evidence missing when a hold is its only carrier.",
       "mutate": [{"file": "verification/verus/w8_acs_steps/laws.rs", "find": "missing_carrier(false, summary, false, inline, held)", "replace": "missing_carrier(false, summary, false, inline, false)"}],

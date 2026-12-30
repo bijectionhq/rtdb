@@ -54,6 +54,11 @@
     "proof::cost_step::Choice::uncosted": "rust/crates/query/src/sections/read/cost_step.rs"
   },
   "controls": {
+    "matching_schema_excluded": {
+      "defect": "Apply the foreign-schema exclusion to the matching schema.",
+      "mutate": [{"file": "verification/verus/w21_c09_steps/laws.rs", "find": "!generation_step::router_table(false, generations, models)", "replace": "!generation_step::router_table(true, generations, models)"}],
+      "expect": [{"file": "verification/verus/w21_c09_steps/laws.rs", "function": "another_schema_holds_no_router", "category": "postcondition not satisfied"}]
+    },
     "w21_c09_reverse_revocation": {
       "defect": "Carry permission forward across a new revocation.",
       "mutate": [{"file": "verification/verus/w21_c09_steps/laws.rs", "find": "revocations_step::acts(member, later) ==> revocations_step::acts(member, earlier)", "replace": "revocations_step::acts(member, earlier) ==> revocations_step::acts(member, later)"}],

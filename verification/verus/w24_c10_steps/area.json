@@ -32,6 +32,21 @@
     "proof::laws::continuations_only_lower_the_charge": "verification/verus/w24_c10_steps/laws.rs"
   },
   "controls": {
+    "lower_limit_preserves_fit": {
+      "defect": "Assume a smaller limit preserves every admitted gossip message.",
+      "mutate": [{"file": "verification/verus/w24_c10_steps/laws.rs", "find": "requires limit <= greater, gossip_step::all_statable", "replace": "requires limit >= greater, gossip_step::all_statable"}],
+      "expect": [{"file": "verification/verus/w24_c10_steps/laws.rs", "function": "a_greater_limit_refuses_no_more", "category": "postcondition not satisfied"}]
+    },
+    "dropping_log_resets_limit": {
+      "defect": "Discard the size allowance along with the log.",
+      "mutate": [{"file": "verification/verus/w24_c10_steps/laws.rs", "find": "gossip_step::all_statable(summary, None, limit)", "replace": "gossip_step::all_statable(summary, None, 0)"}],
+      "expect": [{"file": "verification/verus/w24_c10_steps/laws.rs", "function": "a_summary_stands_without_its_log", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_tag_positions": {
+      "defect": "Demand distinct tags for two references to the same position.",
+      "mutate": [{"file": "verification/verus/w24_c10_steps/laws.rs", "find": "requires 0 <= one < other <= 255", "replace": "requires 0 <= one <= other <= 255"}],
+      "expect": [{"file": "verification/verus/w24_c10_steps/laws.rs", "function": "two_places_never_share_a_tag", "category": "postcondition not satisfied"}]
+    },
     "w24_c10_lose_explicit_head": {
       "defect": "Use the untimed fallback for an explicit head read.",
       "mutate": [{"file": "verification/verus/w24_c10_steps/laws.rs", "find": "history_step::read_cut(false, head, Some(head), untimed)", "replace": "history_step::read_cut(false, head, None, untimed)"}],

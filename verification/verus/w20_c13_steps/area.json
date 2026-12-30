@@ -45,6 +45,16 @@
     "proof::laws::a_whole_quantum_renews_the_timer": "verification/verus/w20_c13_steps/laws.rs"
   },
   "controls": {
+    "renew_without_charge": {
+      "defect": "Renew the timer without charging any progress.",
+      "mutate": [{"file": "verification/verus/w20_c13_steps/laws.rs", "find": "ensures request_body_step::progress(request_body_step::charged(from, quantum) as usize", "replace": "ensures request_body_step::progress(request_body_step::charged(from, 0) as usize"}],
+      "expect": [{"file": "verification/verus/w20_c13_steps/laws.rs", "function": "a_whole_quantum_renews_the_timer", "category": "postcondition not satisfied"}]
+    },
+    "zero_overrides_inherited_budget": {
+      "defect": "Replace the inherited execution budget with an explicit zero.",
+      "mutate": [{"file": "verification/verus/w20_c13_steps/laws.rs", "find": "node_step::selected(None, execution as u64)", "replace": "node_step::selected(Some(0), execution as u64)"}],
+      "expect": [{"file": "verification/verus/w20_c13_steps/laws.rs", "function": "inherited_memory_still_fits_a_page", "category": "postcondition not satisfied"}]
+    },
     "grpc_framing_starts_mid_prefix": {
       "defect": "A fresh call skips its compression byte.",
       "mutate": [

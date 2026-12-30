@@ -75,6 +75,11 @@
     "proof::laws::an_extension_keeps_both_coordinates": "verification/verus/w21_c02_steps/laws.rs"
   },
   "controls": {
+    "allocation_reads_prefix": {
+      "defect": "Read the allocation identifier from the fixed prefix.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "coord_step::produced(other).subrange(16, 32)", "replace": "coord_step::produced(other).subrange(0, 16)"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "two_allocations_have_two_names", "category": "assertion failed"}]
+    },
     "w21_c02_lose_finite_end": {
       "defect": "Expand a finite place boundary to the top of the space.",
       "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "let expanded = record_step::wide_end(last);", "replace": "let expanded = record_step::wide_end(None);"}],

@@ -73,6 +73,11 @@
     "proof::pass_step::may_delete_before_roots": "rust/crates/gc/src/pass_step.rs"
   },
   "controls": {
+    "damaged_current_continues": {
+      "defect": "Continue a damaged current-name walk.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "assert(!current);", "replace": "assert(current == damaged);"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "only_a_historical_walk_can_continue", "category": "assertion failed"}]
+    },
     "w18_c03_positive_probe": {
       "defect": "Exclude the zero offset even when probing a single slot.",
       "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "0 <= part_step::share(between, quarter) < between,", "replace": "0 < part_step::share(between, quarter) < between,"}],

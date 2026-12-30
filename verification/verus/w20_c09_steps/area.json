@@ -104,6 +104,26 @@
     "proof::sum_step::sum_fits": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs"
   },
   "controls": {
+    "scale_excludes_zero": {
+      "defect": "Exclude scale zero after all 38 places are removed.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "0 <= 38 - sum_step::lost_zeros(trailing)", "replace": "0 < 38 - sum_step::lost_zeros(trailing)"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "a_narrowed_scale_stays_in_range", "category": "postcondition not satisfied"}]
+    },
+    "inherited_row_uses_position": {
+      "defect": "Expect a full archive read even after clearing inheritance.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "believed_step::floor(true, Some(before)) == 0", "replace": "believed_step::floor(false, Some(before)) == 0"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "an_open_row_reads_the_whole_archive", "category": "postcondition not satisfied"}]
+    },
+    "last_part_counted_twice": {
+      "defect": "Count the last contribution twice and omit the middle one.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "sum_step::joined(two, three) as u64", "replace": "sum_step::joined(three, three) as u64"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "contributors_ignore_the_order_of_parts", "category": "postcondition not satisfied"}]
+    },
+    "settled_row_skipped": {
+      "defect": "Skip the first row when folding settlement positions in reverse.",
+      "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "believed_step::position(two)), believed_step::position(one))", "replace": "believed_step::position(two)), believed_step::position(two))"}],
+      "expect": [{"file": "verification/verus/w20_c09_steps/laws.rs", "function": "the_settled_position_ignores_the_order_of_rows", "category": "postcondition not satisfied"}]
+    },
     "w20_c09_resume_forward_at_next": {
       "defect": "Resume a forward page at the next group instead of the last delivered group.",
       "mutate": [{"file": "verification/verus/w20_c09_steps/laws.rs", "find": "change_step::resumes_at(false, Some(next), Some(last), true)", "replace": "change_step::resumes_at(true, Some(next), Some(last), true)"}],

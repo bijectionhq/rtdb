@@ -77,6 +77,11 @@
     "proof::candidates_step::retain_step": "rust/crates/plan/src/candidates_step.rs"
   },
   "controls": {
+    "seed_length_includes_header": {
+      "defect": "Count the outer header as part of the encoded payload length.",
+      "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "key_step::prefix()[1] + 2 ==", "replace": "key_step::prefix()[1] =="}],
+      "expect": [{"file": "verification/verus/w20_c17_steps/laws.rs", "function": "the_private_key_sequence_accounts_for_the_seed", "category": "postcondition not satisfied"}]
+    },
     "w20_c17_uncompressed_sample": {
       "defect": "Disable compression for a production sample.",
       "mutate": [{"file": "verification/verus/w20_c17_steps/laws.rs", "find": "!parquet_step::plain(Some(seed)),", "replace": "parquet_step::plain(Some(seed)),"}],

@@ -33,6 +33,11 @@
     "proof::adapter_changes_w33_step::slice_end": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs"
   },
   "controls": {
+    "held_row_required_for_all": {
+      "defect": "Treat an explicitly unheld row as universally owned.",
+      "mutate": [{"file": "verification/verus/w33_c05_steps/laws.rs", "find": "ensures feed::owned(None),", "replace": "ensures feed::owned(Some(false)),"}],
+      "expect": [{"file": "verification/verus/w33_c05_steps/laws.rs", "function": "an_owner_of_all_holds_each_row", "category": "postcondition not satisfied"}]
+    },
     "edge_polar_half_turn": {
       "defect": "Treat a near half turn as passing through the pole despite nonzero exact orientation.",
       "mutate": [
