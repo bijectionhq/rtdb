@@ -14089,6 +14089,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] `w21_c13_steps` reads the field `standalone`, which `genesis_step::Birth` no longer has.
   - [ ] `w41_c07_steps` names `submit_w41_step::selecting`, which is gone.
 
+- **test(served): a revoked position reports history loss with a message (2026-12-30).**
+  Verus verified the shipped `revocation::revoked` in `log_refusal` and rejected `served_loss_reports_regression` and `served_loss_omits_message` at its postcondition.
+  The area uses the shipped `Anomaly::from_code` and models `HISTORY_LOST` with the declaration from `rust/crates/log/src/errors.rs`.
+  Cargo Verus stopped before checking `rtdb-served` because Logkeeper `7adab900279a` lacks parentheses around struct literals in `src/refusal_rule.rs:180` and `src/handles/reader_w1_step.rs:225`.
+  - [ ] Once the pin includes the fixes, run `python3 -B verification/in_place.py rust/crates/served --controls --batch-controls --num-threads 1` for the whole-crate proof and its 66 controls.
+
 - **fix(log,served): only an empty register says that there is no database (2026-12-29, by reading).** Since `3a5df80c88` every `NotFound` of the log was raised as `rtdb/unknown-database`, which a client reads as Gone. Logkeeper gives `NotFound` for a missing segment, seal or key quorum as well. It is `rtdb.multi/log-refused-not-found` again, and `rtdb_log::no_head`, which `rtdb-cell` still called, is back for a register that was read and is empty. `Revocations::tail_end` in `rtdb-served` uses it.
   The law of `typed-busy` that was red for this follows the scoped log, with one law and one ban more on the refusal and one law on `tail_end`. The area `log_refusal` and the crate in place have one control more, `log_refusal_says_there_is_no_database`.
   The laws of `restore-chain`, `inherited-restore`, `checkpoint-made`, `kept-evidence` and `seal-evidence` that name functions of the deleted `writer/src/recovery.rs` stay red: the scoped cutover has not given that behaviour back.

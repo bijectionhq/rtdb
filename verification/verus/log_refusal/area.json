@@ -1,6 +1,8 @@
 {
-  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. Damaged bytes read as an integrity fault. An empty register, a missing writer, an exhausted log and a rewound one each have a code of their own. A write without a confirmed outcome reads as no refusal. Cell standing reads and retention edits preserve the refusal, revision and floor coordinates. The writer distinguishes terminal refusals, corruption and pending settlement, and checks its tenure across a roll.",
+  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. Damaged bytes read as an integrity fault. An empty register, a missing writer, an exhausted log and a rewound one each have a code of their own. A revoked served position reports history loss with a message. A write without a confirmed outcome reads as no refusal. Cell standing reads and retention edits preserve the refusal, revision and floor coordinates. The writer distinguishes terminal refusals, corruption and pending settlement, and checks its tenure across a roll.",
   "caller_sources": [
+    "rust/crates/log/src/errors.rs",
+    "rust/crates/served/src/served.rs",
     "rust/crates/log/src/packet.rs",
     "rust/crates/log/src/refusal.rs",
     "rust/crates/cell/src/standings.rs",
@@ -14,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::revocation::revoked": "rust/crates/served/src/served/revocation.rs",
     "proof::refusal_step::certificate_result": "rust/crates/log/src/refusal_step.rs",
     "proof::laws::doubt_is_no_refusal": "verification/verus/log_refusal/laws.rs",
     "proof::laws::only_a_fence_reads_as_one": "verification/verus/log_refusal/laws.rs",
@@ -65,6 +68,40 @@
     "proof::home_log_step::refuses_key": "rust/crates/writer/src/home_log_step.rs"
   },
   "controls": {
+    "served_loss_reports_regression": {
+      "defect": "Report a log regression for a position revoked by declared loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/revocation.rs",
+          "find": "Anomaly::from_code(rtdb_log::errors::HISTORY_LOST, \"A declared loss revoked this position\")",
+          "replace": "Anomaly::from_code(rtdb_log::errors::LOG_REGRESSED, \"A declared loss revoked this position\")"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/revocation.rs",
+          "function": "revoked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "served_loss_omits_message": {
+      "defect": "Drop the explanation of the revoked position.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/revocation.rs",
+          "find": "Anomaly::from_code(rtdb_log::errors::HISTORY_LOST, \"A declared loss revoked this position\")",
+          "replace": "Anomaly { message: None, ..Anomaly::from_code(rtdb_log::errors::HISTORY_LOST, \"A declared loss revoked this position\") }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/revocation.rs",
+          "function": "revoked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unavailable_log_is_spelled_as_an_unknown_one": {
       "defect": "Give two names that are held apart the same length.",
       "mutate": [{"file": "verification/verus/log_refusal/laws.rs", "find": "assert(\"rtdb/log-unavailable\"@.len() != \"rtdb.multi/log-unknown\"@.len());", "replace": "assert(\"rtdb/log-unavailable\"@.len() == \"rtdb.multi/log-unknown\"@.len());"}],

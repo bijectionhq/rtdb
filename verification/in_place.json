@@ -161207,13 +161207,10 @@
       }
     },
     "rust/crates/served": {
-      "in_part": [
-        "rust/crates/served/src/served.rs"
-      ],
       "required": {
         "rtdb_served::served::ledger::rows::index_order::index_obeys_cmp": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::index_order::index_obeys_cmp_concrete_eq": "rust/crates/served/src/served/ledger/rows.rs",
-        "rtdb_served::served::revoked": "rust/crates/served/src/served.rs",
+        "rtdb_served::served::revocation::revoked": "rust/crates/served/src/served/revocation.rs",
         "rtdb_served::served::served_step::accepts_receipt": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::breaks::Breaks::begin": "rust/crates/served/src/served/breaks.rs",
         "rtdb_served::served::breaks::Breaks::new": "rust/crates/served/src/served/breaks.rs",
@@ -161285,8 +161282,8 @@
           "defect": "Leave the rows as they were when one more record is folded."
         },
         "served_revoked_wrong_code": {
-          "function": "rtdb_served::served::revoked",
-          "file": "rust/crates/served/src/served.rs",
+          "function": "rtdb_served::served::revocation::revoked",
+          "file": "rust/crates/served/src/served/revocation.rs",
           "find": "Anomaly::from_code(rtdb_log::errors::HISTORY_LOST,",
           "replace": "Anomaly::from_code(rtdb_log::errors::LOG_REGRESSED,",
           "defect": "Report a log regression instead of a declared history loss."
@@ -161703,8 +161700,8 @@
           "defect": "Call a position past the safe history revoked."
         },
         "a_revoked_position_has_no_message": {
-          "function": "rtdb_served::served::revoked",
-          "file": "rust/crates/served/src/served.rs",
+          "function": "rtdb_served::served::revocation::revoked",
+          "file": "rust/crates/served/src/served/revocation.rs",
           "find": "    ensures out.raised_by(rtdb_log::errors::HISTORY_LOST), out.message is Some,",
           "replace": "    ensures out.raised_by(rtdb_log::errors::HISTORY_LOST), out.message is None,",
           "defect": "Says that the refusal of a revoked position carries no message."

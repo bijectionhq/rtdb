@@ -8,20 +8,21 @@ use parking_lot::Mutex;
 use rtdb_domain::names::CellName;
 use rtdb_log::{AppendBatch, AppendOutcome, Frame, MutationError, RtdbLog, State, StorageRefusal, VerifiedAppend, Writer, root_digest};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, WriterEpoch};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod breaks;
 mod ledger;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod revocation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod served_step;
 
 use ledger::{ServedLedger, ServedRecord, TailEnd};
 pub use ledger::{RevocationIncident, ServedClaim};
+use revocation::revoked;
 use served_step::{History, Needs};
 
 pub type Break = breaks::Break<&'static str>;
@@ -228,13 +229,6 @@ impl Revocations {
         }
         Ok(())
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.raised_by(rtdb_log::errors::HISTORY_LOST), out.message is Some,
-))]
-fn revoked() -> Anomaly {
-    Anomaly::from_code(rtdb_log::errors::HISTORY_LOST, "A declared loss revoked this position")
 }
 
 /// The position that a row took, `at` where the log committed it there.

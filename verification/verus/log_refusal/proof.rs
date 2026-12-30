@@ -63,9 +63,23 @@ mod backend;
 pub use backend::{Precondition, Refusal, WriteError};
 
 #[path = "../../../rust/crates/log/src/errors/refused.rs"]
-mod errors;
+mod refused;
 #[path = "../../../rust/crates/log/src/errors/raised.rs"]
 mod raised;
+
+mod errors {
+    use crate::error::{Code, FaultKind, Kind};
+    pub use crate::refused::*;
+    pub use crate::raised::LOG_REGRESSED;
+
+    // Model the log-owned code from log/src/errors.rs at the served boundary.
+    #[vstd::prelude::verus_spec]
+    pub const HISTORY_LOST: Code = Code { detail: None, name: "rtdb/history-lost", kind: Kind::Fault(FaultKind::Internal) };
+}
+
+#[path = "../../../rust/crates/served/src/served/revocation.rs"]
+mod revocation;
+
 #[path = "../../../rust/crates/log/src/refusal_step.rs"]
 mod refusal_step;
 pub use refusal_step::{MutationError, StorageRefusal};
