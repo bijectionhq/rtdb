@@ -430,7 +430,11 @@ impl Engine {
         let head = source.with_lineage_erasures(LineageErasures::none())
             .with_meta(meta.into()).with_applied_version(Version(root));
         child.state = TransactState::new(head, self.state.memory().clone());
-        child.commits = self.commits.range(..=birth.basis.position()).map(|(&at, &commit)| (at, commit)).collect();
+        child.commits = self.commits.clone();
+        let after = std::ops::Bound::Excluded(birth.basis.position());
+        for (at, _) in self.commits.range((after, std::ops::Bound::Unbounded)) {
+            child.commits.remove(at);
+        }
         child.commits.insert(root, (child.cut().system_time, digest));
         child.inherit_erases(self)?;
         Ok(child)

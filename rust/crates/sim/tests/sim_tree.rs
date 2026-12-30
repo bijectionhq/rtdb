@@ -307,7 +307,8 @@ fn sim_tree_seeded_fleet_sweep() {
     };
     let elapsed = began.elapsed().as_secs_f64();
     if let Ok(path) = std::env::var("RTDB_SIM_TREE_RECEIPT_PATH") {
-        let sites: serde_json::Map<_, _> = all.sites.clone().with_known(&rtdb_buggify::BuggifyCatalogue::linked()).sites.iter().map(|(site, counts)| {
+        let buggify_fires = all.sites.total_fires();
+        let sites: serde_json::Map<_, _> = all.sites.with_known(&rtdb_buggify::BuggifyCatalogue::linked()).sites.iter().map(|(site, counts)| {
             let counts = serde_json::json!({
                 "active_seeds": counts.active_seeds, "hits": counts.hits, "fires": counts.fires,
             });
@@ -318,7 +319,6 @@ fn sim_tree_seeded_fleet_sweep() {
             .iter()
             .map(|(mark, &runs)| ((*mark).to_owned(), serde_json::json!(runs)))
             .collect();
-        let buggify_fires = all.sites.total_fires();
         if buggify_fires > 0 {
             sometimes_hits.insert("buggify_fired".to_owned(), serde_json::json!(buggify_fires));
         }

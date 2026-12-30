@@ -239,14 +239,6 @@ fn sim_control_spec(seed: u64, with_genesis: bool) -> ProcessSpec {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct CommittedWrite {
-    key: i64,
-    value: String,
-    version: u64,
-    system_time: Timestamp,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 struct ObservedRead {
     reader: String,
     min_known_version: u64,
@@ -269,15 +261,15 @@ impl ObservedRead {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct LinearizabilityOracle {
-    writes: Vec<CommittedWrite>,
+    writes: Vec<history_law::Receipt>,
     reads: Vec<ObservedRead>,
     in_doubt_values: BTreeMap<i64, BTreeSet<String>>,
 }
 
 impl LinearizabilityOracle {
-    fn record_write(&mut self, write: CommittedWrite) {
+    fn record_write(&mut self, write: history_law::Receipt) {
         self.writes.push(write);
     }
 
@@ -293,22 +285,12 @@ impl LinearizabilityOracle {
         self.writes
             .iter()
             .max_by_key(|w| w.version)
-            .map_or((0, Timestamp::MIN), |w| (w.version, w.system_time))
+            .map_or((0, Timestamp::MIN), |w| (w.version, Timestamp(w.time)))
     }
 
     fn verify_strict(&self, label: &str, final_read: &ObservedRead) {
-        let receipts: Vec<history_law::Receipt> = self
-            .writes
-            .iter()
-            .map(|w| history_law::Receipt {
-                key: w.key,
-                value: w.value.clone(),
-                version: w.version,
-                time: w.system_time.0,
-            })
-            .collect();
         let law = history_law::Linearized {
-            receipts: &receipts,
+            receipts: &self.writes,
             in_doubt: &self.in_doubt_values,
             reads: self.reads.iter().map(ObservedRead::law).collect(),
             final_read: final_read.law(),
@@ -961,11 +943,11 @@ impl Cluster {
             )
             .await;
             let (v0, t0) = boot_res.unwrap();
-            oracle.record_write(CommittedWrite {
+            oracle.record_write(history_law::Receipt {
                 key: 0,
                 value: boot_val.clone(),
                 version: v0,
-                system_time: t0,
+                time: t0.0,
             });
             shadow_put(&mut typed_shadow, shadow_seq, 0, &boot_val, "unit/root", t0.0);
             shadow_seq += 1;
@@ -1160,11 +1142,11 @@ impl Cluster {
                 local_max_retries = local_max_retries.max(attempts);
                 match res {
                     Ok((ver, ts)) => {
-                        self.oracle.record_write(CommittedWrite {
+                        self.oracle.record_write(history_law::Receipt {
                             key,
                             value: val.clone(),
                             version: ver,
-                            system_time: ts,
+                            time: ts.0,
                         });
                         let unit_name = format!("unit/key-{key}");
                         shadow_put(&mut self.typed_shadow, self.shadow_seq, key, &val, &unit_name, ts.0);
@@ -1334,11 +1316,11 @@ impl Cluster {
                     let (ver, ts) = settled.unwrap_or_else(|err| {
                         panic!("{label}: failed to settle in-doubt keyed write for key={key}: {err:?}")
                     });
-                    self.oracle.record_write(CommittedWrite {
+                    self.oracle.record_write(history_law::Receipt {
                         key,
                         value: val.clone(),
                         version: ver,
-                        system_time: ts,
+                        time: ts.0,
                     });
                     shadow_put(
                         &mut self.typed_shadow,
@@ -1383,11 +1365,11 @@ impl Cluster {
             .await;
             local_max_retries = local_max_retries.max(post_attempts);
             let (pv, pt) = post_res.unwrap();
-            self.oracle.record_write(CommittedWrite {
+            self.oracle.record_write(history_law::Receipt {
                 key: post_key,
                 value: post_val.clone(),
                 version: pv,
-                system_time: pt,
+                time: pt.0,
             });
             shadow_put(
                 &mut self.typed_shadow,
@@ -1491,12 +1473,8 @@ impl Cluster {
             }
             let final_hist_rows: Vec<history_law::Row> = final_read
                 .rows
-                .iter()
-                .map(|(&id, val)| history_law::Row {
-                    id,
-                    val: val.clone(),
-                    n: 0,
-                })
+                .into_iter()
+                .map(|(id, val)| history_law::Row { id, val, n: 0 })
                 .collect();
             history_law::versions_tile(&versions)
                 .and_then(|()| history_law::current_is_open(&versions, &final_hist_rows))
@@ -1550,7 +1528,7 @@ impl Cluster {
             if self.keeper_crashes > 0 && self.lose_ack_settled > 0 && self.failover_count >= 2 {
                 features |= DistFeature::CompoundCrashLoseAckAndFailoverSettlement.bit();
             }
-            if self.skew_fences > 0 && versions.len() > final_read.rows.len() {
+            if self.skew_fences > 0 && versions.len() > final_hist_rows.len() {
                 features |= DistFeature::CompoundSkewFenceAndBitemporalMonotonicity.bit();
             }
             if self.failover_count >= 3 && self.erasure_cycles >= 1 {

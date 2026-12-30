@@ -2493,20 +2493,20 @@ fn pick_bit_from_mask(rng: &mut SplitMix64, mask: u16) -> u8 {
     unreachable!("non-zero mask must contain a set bit")
 }
 
-fn canonicalize_row(row: Row) -> CanonicalRow {
+fn canonicalize_row(mut row: Row) -> CanonicalRow {
     let place_idx = PLACES
         .iter()
         .position(|p| *p == row.key.prefix.as_slice())
         .expect("known place") as u8;
     let entity_id = row.key.suffix[0];
-    let Value::Utf8(body) = row.columns.get("body").expect("body column") else {
+    let Value::Utf8(body) = row.columns.remove("body").expect("body column") else {
         panic!("expected Utf8 body");
     };
-    (place_idx, entity_id, row.valid.from, row.valid.to, body.clone())
+    (place_idx, entity_id, row.valid.from, row.valid.to, body)
 }
 
 struct FrontierEntry {
-    universe: Universe,
+    universe: Arc<Universe>,
     semantic_hash: u64,
     feature_mask: u32,
     precursor_mask: u32,
@@ -2766,7 +2766,7 @@ fn maybe_insert_frontier(
         lineage,
         precursor_mask,
         progress,
-        universe: snap,
+        universe: Arc::new(snap),
         semantic_hash,
         feature_mask: mask,
         visits: 0,
@@ -3102,12 +3102,8 @@ fn run_cow_tree_explorer_with_options(
         let parent_depth = frontier[best_idx].tree_depth;
         let parent_step_depth = frontier[best_idx].step_depth;
         let parent_lineage = frontier[best_idx].lineage.clone();
-        let (parent_snap, dur, n_forks) = frontier[best_idx].universe.fork_snapshot();
-        cow_forks += n_forks;
-        total_fork_dur += dur;
-        if n_forks > 0 {
-            fork_samples_ns.push((dur.as_nanos() as u64) / (n_forks as u64));
-        }
+        // A child can evict this entry before its siblings are drawn.
+        let parent_snap = Arc::clone(&frontier[best_idx].universe);
 
         let remaining_steps = budget_steps - steps_done;
         let fanout =
