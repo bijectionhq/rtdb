@@ -256,35 +256,28 @@ pub fn dedup_owners(owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> 
 
 /// Sums `charged_bytes()` across distinct [`FundedAllocation`] owners identified by `Arc::ptr_eq`.
 pub fn retained_bytes_of<'a>(owners: impl IntoIterator<Item = &'a Arc<FundedAllocation>>) -> usize {
+    use charge_step::OwnerCharge;
     let mut inline = [0usize; 16];
     let mut inline_len = 0usize;
-    let mut spill: Vec<usize> = Vec::new();
+    let mut spill = Vec::new();
     let mut total = 0usize;
     for owner in owners {
         let address = Arc::as_ptr(owner) as usize;
-        let is_new = if spill.is_empty() {
-            let slice = inline.get(..inline_len).unwrap_or(&[]);
-            if charge_step::is_new(slice, address) {
-                if let Some(slot) = inline.get_mut(inline_len) {
+        let (seen, free) = inline.split_at_mut(inline_len);
+        match charge_step::retained_owner_step(seen, &spill, address) {
+            OwnerCharge::Counted => continue,
+            OwnerCharge::Inline => {
+                if let Some(slot) = free.first_mut() {
                     *slot = address;
                     inline_len += 1;
                 } else {
-                    spill.extend_from_slice(&inline);
+                    spill.extend_from_slice(seen);
                     spill.push(address);
                 }
-                true
-            } else {
-                false
             }
-        } else if charge_step::is_new(&spill, address) {
-            spill.push(address);
-            true
-        } else {
-            false
-        };
-        if is_new {
-            total = funded_step::retained_total(total, owner.charged_bytes());
+            OwnerCharge::Spilled => spill.push(address),
         }
+        total = funded_step::retained_total(total, owner.charged_bytes());
     }
     total
 }
@@ -1066,6 +1059,17 @@ pub(crate) fn builder_overflow() -> Anomaly {
 mod adopted_slice_tests {
     use super::*;
     use arrow_array::Int32Array;
+
+    #[test]
+    fn retained_bytes_count_shared_owners_once_across_the_inline_limit() {
+        let budget = MemoryBudget::new(1024);
+        let owners: Vec<_> = (1..=18).map(|size| {
+            FundedAllocation::adopt_group(Vec::new(), budget.reserve(size).unwrap(), None)
+        }).collect();
+        assert_eq!(retained_bytes_of(owners.iter().take(16).cycle().take(32)), 136);
+        assert_eq!(retained_bytes_of(owners.iter().chain(owners.iter().rev())), 171);
+        assert_eq!(retained_bytes_of(owners.iter().flat_map(|owner| [owner, owner])), 171);
+    }
 
     #[test]
     fn rewrapping_a_sliced_list_preserves_offsets_and_nullable_children() {

@@ -39211,6 +39211,7 @@
         "rtdb_columnar::charge_step::blocks_for": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::compact_backing": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::covers": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::retained_owner_step": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::keeper": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::new_backing": "rust/crates/columnar/src/charge_step.rs",
@@ -43860,6 +43861,13 @@
           "find": "if view_at < held_at { return false; }",
           "replace": "if view_at < held_at { return true; }",
           "defect": "Says that an allocation covers bytes in front of it."
+        },
+        "retained_owner_ignores_spill": {
+          "function": "rtdb_columnar::charge_step::retained_owner_step",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "} else if is_new(spill, owner) {",
+          "replace": "} else if is_new(inline, owner) {",
+          "defect": "Count a repeated allocation again when it first appeared after the inline table filled."
         },
         "no_owner_is_new": {
           "function": "rtdb_columnar::charge_step::is_new",

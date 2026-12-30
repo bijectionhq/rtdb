@@ -95,6 +95,30 @@ pub fn is_new(seen: &[usize], owner: usize) -> bool {
     true
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnerCharge {
+    Counted,
+    Inline,
+    Spilled,
+}
+
+/// The first spill takes the entire inline prefix, so every later lookup uses the spill alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Counted <==> (if spill@.len() == 0 { inline@.contains(owner) } else { spill@.contains(owner) }),
+    out is Inline <==> (spill@.len() == 0 && !inline@.contains(owner)),
+    out is Spilled <==> (spill@.len() > 0 && !spill@.contains(owner)),
+))]
+pub fn retained_owner_step(inline: &[usize], spill: &[usize], owner: usize) -> OwnerCharge {
+    if spill.is_empty() {
+        if is_new(inline, owner) { OwnerCharge::Inline } else { OwnerCharge::Counted }
+    } else if is_new(spill, owner) {
+        OwnerCharge::Spilled
+    } else {
+        OwnerCharge::Counted
+    }
+}
+
 /// The bytes that a built column is charged in the end: its descriptors, its new allocations, 128 for each of its buffers and
 /// 256 for itself. `None` where no `usize` holds them.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
