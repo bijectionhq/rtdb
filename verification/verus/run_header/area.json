@@ -1,6 +1,7 @@
 {
   "summary": "The prefix of a run index cut into its parts. It is read exactly where its form is known, its stated length is one that a writer pads to and is its own, and the page directory lies inside it. The topology is what is left, so no byte is passed over. The same length is read from the first twelve bytes before the prefix is. What the directory and the topology hold are the areas directory_parts and run_topology.",
   "caller_sources": [
+    "rust/crates/format/src/metadata/run_encoding.rs",
     "rust/crates/format/src/run_index.rs",
     "rust/crates/format/src/metadata.rs"
   ],
@@ -8,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::header::start_header": "rust/crates/format/src/run_index/header.rs",
     "proof::header::form": "rust/crates/format/src/run_index/header.rs",
     "proof::header::begins": "rust/crates/format/src/run_index/header.rs",
     "proof::header::length": "rust/crates/format/src/run_index/header.rs",
@@ -17,6 +19,79 @@
     "proof::header::Misread::reason": "rust/crates/format/src/run_index/header.rs"
   },
   "controls": {
+    "prefix_starts_with_node_count": {
+      "defect": "The writer fills the reserved length with the node count before padding.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "field::put_u32(&mut bytes, 0);",
+          "replace": "field::put_u32(&mut bytes, nodes);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "function": "start_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "directory_length_replaces_nodes": {
+      "defect": "The writer puts the directory length in the node count field.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "field::put_u32(&mut bytes, nodes);",
+          "replace": "field::put_u32(&mut bytes, directory);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "function": "start_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "directory_length_omitted": {
+      "defect": "The writer leaves the directory length out of the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "field::put_u32(&mut bytes, directory);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "function": "start_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "length_may_refuse_formed_prefix": {
+      "defect": "The length reader may reject a well-formed prefix of the smallest padded length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "out is Err ==> length_in(bytes@) is None,",
+          "replace": "out is Err ==> (length_in(bytes@) is None || length_in(bytes@) == Some(24)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_header/laws.rs",
+          "function": "a_written_prefix_reads_back",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/run_header/laws.rs",
+          "function": "the_parts_fill_the_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_longer_prefix_is_taken": {
       "defect": "A prefix with bytes behind its stated length is taken.",
       "mutate": [

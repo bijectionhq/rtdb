@@ -11,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::stream::native_count": "rust/crates/format/src/series_pack/stream.rs",
     "proof::page_codes::width_of": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::page_codes::a_difference_leads_there": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::page_codes::a_step_is_the_difference": "rust/crates/format/src/series_pack/page_codes.rs",
@@ -75,6 +76,40 @@
     "proof::laws::a_refused_body_stores_no_pages": "verification/verus/page_codes/laws.rs"
   },
   "controls": {
+    "last_native_count_refused": {
+      "defect": "The reader rejects the largest count that fits its address space.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "if count > usize::MAX as u64 { None } else { Some(count as usize) }",
+          "replace": "if count >= usize::MAX as u64 { None } else { Some(count as usize) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "function": "native_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_count_loses_low_bit": {
+      "defect": "The reader rounds odd row counts down to an even count.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "Some(count as usize)",
+          "replace": "Some((count as usize) & !1usize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "function": "native_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "compare_gap_parity": {
       "defect": "Identify rows using only the parity of their wrapped gaps.",
       "mutate": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "find": "requires wrapped(a - before) == wrapped(b - before),", "replace": "requires wrapped(a - before) % 2 == wrapped(b - before) % 2,"}],

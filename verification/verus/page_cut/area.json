@@ -27,6 +27,57 @@
     "proof::laws::every_row_is_on_a_page": "verification/verus/page_cut/laws.rs"
   },
   "controls": {
+    "rejected_cuts_still_bound_pages": {
+      "defect": "The page bound admits a rejected sequence of cuts.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_cut/laws.rs",
+          "find": "reached(ids, weights, limit, cuts, 0) >= 0,\n        0 <= at < cuts.len(),",
+          "replace": "reached(ids, weights, limit, cuts, 0) >= -1,\n        0 <= at < cuts.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_cut/laws.rs",
+          "function": "a_page_is_within_the_limit_or_of_one_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "left_page_need_not_hold_row": {
+      "defect": "The exclusion claim rules out rows on the right page even when the left page never held them.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_cut/laws.rs",
+          "find": "        has_row(cuts[left], row),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_cut/laws.rs",
+          "function": "no_row_is_on_two_pages",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "coverage_starts_before_first_row": {
+      "defect": "Coverage includes the position immediately before row zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_cut/laws.rs",
+          "find": "0 <= row < reached(ids, weights, limit, cuts, 0),",
+          "replace": "-1 <= row < reached(ids, weights, limit, cuts, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_cut/laws.rs",
+          "function": "every_row_is_on_a_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "format_page_cut_of_rows": {
       "defect": "A page consumes the whole read budget, leaving no room for decoding.",
       "mutate": [

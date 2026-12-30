@@ -1,12 +1,14 @@
 {
   "summary": "The nodes of a run index that is read are one tree with its root last and one leaf for each page of the file, so a walk from the root reaches the rows of every page. Its blocks lie one behind the other.",
   "caller_sources": [
+    "rust/crates/format/src/metadata/run_encoding.rs",
     "rust/crates/format/src/run_index.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::topology::PointNode::inventory_extra": "rust/crates/format/src/run_index/topology.rs",
     "proof::topology::one_more_slot": "rust/crates/format/src/run_index/topology.rs",
     "proof::topology::one_more_edge": "rust/crates/format/src/run_index/topology.rs",
     "proof::topology::one_more_node": "rust/crates/format/src/run_index/topology.rs",
@@ -22,6 +24,125 @@
     "proof::topology::Misread::reason": "rust/crates/format/src/run_index/topology.rs"
   },
   "controls": {
+    "nil_charged_as_branch": {
+      "defect": "An empty node pays for a full child array.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "Self::Nil => Some(0),",
+          "replace": "Self::Nil => Some(slots),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "inventory_extra",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "iid_charged_as_one_edge": {
+      "defect": "An IID branch reserves one recency edge in place of its child array.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "Self::IidBranch(_) => Some(slots),",
+          "replace": "Self::IidBranch(_) => Some(edge),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "inventory_extra",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recency_charged_once": {
+      "defect": "The inventory reserves one edge regardless of the number of recency children.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "Self::RecencyBranch(edges) => edges.len().checked_mul(edge),",
+          "replace": "Self::RecencyBranch(_) => Some(edge),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "inventory_extra",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leaf_inventory_omitted": {
+      "defect": "The inventory leaves out the fixed storage of a leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "Self::Leaf { .. } => Some(256),",
+          "replace": "Self::Leaf { .. } => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "inventory_extra",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "walk_past_root": {
+      "defect": "The walk promises a path to the node just beyond the root.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_topology/laws.rs",
+          "find": "tree(nodes, pages), 0 <= node < nodes.len(),",
+          "replace": "tree(nodes, pages), 0 <= node <= nodes.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_topology/laws.rs",
+          "function": "a_walk_reaches_every_node",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "walk_past_last_page": {
+      "defect": "The walk promises a leaf for the first page outside the file.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_topology/laws.rs",
+          "find": "tree(nodes, pages), 0 <= page < pages,",
+          "replace": "tree(nodes, pages), 0 <= page <= pages,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_topology/laws.rs",
+          "function": "a_walk_reaches_every_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "block_may_overrun_end": {
+      "defect": "The block bound accepts a layout extending one byte beyond the stated end.",
+      "mutate": [
+        {
+          "file": "verification/verus/run_topology/laws.rs",
+          "find": "requires abut(blocks, start, end), 0 <= i < blocks.len(),",
+          "replace": "requires abut(blocks, start, end) || abut(blocks, start, end + 1), 0 <= i < blocks.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/run_topology/laws.rs",
+          "function": "blocks_are_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "index_counts_pages_as_nodes": {
       "defect": "The reader expects one node per page regardless of the index shape.",
       "mutate": [

@@ -16,6 +16,40 @@
     "proof::laws::more_steps": "verification/verus/one_parent/laws.rs"
   },
   "controls": {
+    "node_count_is_a_node": {
+      "defect": "The root reachability claim includes the node immediately beyond the tree.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_parent/laws.rs",
+          "find": "requires one_tree(edges, nodes), 0 <= node < nodes,",
+          "replace": "requires one_tree(edges, nodes), 0 <= node <= nodes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_parent/laws.rs",
+          "function": "every_node_is_under_the_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shorten_path_budget": {
+      "defect": "A path of the full allowed length must also fit a budget one step shorter.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_parent/laws.rs",
+          "find": "requires under(edges, node, root, steps), steps <= more,",
+          "replace": "requires under(edges, node, root, steps), steps <= more + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_parent/laws.rs",
+          "function": "more_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_node_without_a_parent_passes": {
       "defect": "a tree is accepted although a node has no parent",
       "mutate": [
