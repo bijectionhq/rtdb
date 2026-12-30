@@ -726,6 +726,9 @@ mod tests {
                     let scan = |cut, end| oracle::copy_prefix_hit(tree.first_where(
                         Some(&cut), Some(&end), |_, value| oracle::passes_filter(*value, odd),
                     ));
+                    let maximum = oracle::copy_prefix_hit(all.clone().next_back());
+                    let penultimate = oracle::copy_prefix_hit(all.clone().nth_back(1));
+                    let first_hit = oracle::copy_prefix_hit(all.clone().next());
                     let mut cut = start;
                     let mut previous = None;
                     let mut eligible = all.clone();
@@ -768,7 +771,27 @@ mod tests {
                         let gap = oracle::prefix_gap_end(found, end);
                         assert!(oracle::prefix_gap(cut, gap, scan(cut, gap)));
                         assert!(oracle::prefix_singleton(ceiling, found, scan(gap, ceiling)));
-                        assert!(oracle::prefix_restart(found, next, scan(ceiling, end)));
+                        let suffix = scan(ceiling, end);
+                        assert!(oracle::prefix_restart(found, next, suffix));
+
+                        use std::ops::Bound::{Excluded, Included};
+                        let window = |lo, hi| tree.range((Excluded(lo), Included(hi)))
+                            .filter(|(_, value)| oracle::passes_filter(**value, odd));
+                        let mut lower_rows = window(start, ceiling);
+                        let mut upper_rows = window(ceiling, end);
+                        assert!(oracle::prefix_split_counts(size, rank, lower_rows.clone().count(), upper_rows.clone().count()));
+                        assert!(oracle::prefix_split_scan(
+                            first_hit, scan(start, ceiling), oracle::copy_prefix_hit(lower_rows.clone().next()), suffix, next,
+                        ));
+                        let lower_max = oracle::copy_prefix_hit(lower_rows.next_back());
+                        let upper_min = oracle::copy_prefix_hit(upper_rows.clone().next());
+                        assert_eq!(upper_min, suffix);
+                        assert!(oracle::prefix_split_order(lower_max, upper_min));
+                        assert!(oracle::prefix_split_max(found, maximum, lower_max));
+                        assert!(oracle::prefix_split_penultimate(
+                            rank, found, prior, penultimate, oracle::copy_prefix_hit(lower_rows.next_back()),
+                        ));
+                        assert!(oracle::prefix_split_tail(next, maximum, oracle::copy_prefix_hit(upper_rows.next_back())));
                         let (valid, resume) = oracle::prefix_advance(size, rank, found, remaining);
                         assert!(valid);
                         let Some(key) = resume else { break };

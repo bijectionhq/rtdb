@@ -11317,3 +11317,65 @@ pub(super) fn mirrored_instant_pair(forward: (Option<i64>, Option<i64>), backwar
         _ => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rank <= size,
+    ensures out == (if rank < size { rank + 1 } else { size as int }),
+))]
+pub(super) fn prefix_inclusive_count(size: usize, rank: usize) -> usize {
+    if rank == size { size } else { rank + 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rank <= size,
+    ensures out == (lower + upper == size && (if rank == size { upper == 0 } else { lower == rank + 1 })),
+))]
+pub(super) fn prefix_split_counts(size: usize, rank: usize, lower: usize, upper: usize) -> bool {
+    let used = prefix_inclusive_count(size, rank);
+    lower == used && upper == size - used
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == (if pivot is Some { pivot } else { last })),
+))]
+pub(super) fn prefix_split_max(pivot: PrefixHit, last: PrefixHit, observed: PrefixHit) -> bool {
+    match pivot { Some(_) => pivot == observed, None => last == observed }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == (if rank == 0 { None } else if pivot is Some { prior } else { penultimate })),
+))]
+pub(super) fn prefix_split_penultimate(
+    rank: usize, pivot: PrefixHit, prior: PrefixHit, penultimate: PrefixHit, observed: PrefixHit,
+) -> bool {
+    if rank == 0 { observed.is_none() }
+    else if pivot.is_none() { observed == penultimate }
+    else { observed == prior }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == (if next is None { None } else { last })),
+))]
+pub(super) fn prefix_split_tail(next: PrefixHit, last: PrefixHit, observed: PrefixHit) -> bool {
+    if next.is_some() { observed == last } else { observed.is_none() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (lower, upper) {
+        (Some((a, _)), Some((b, _))) => a.0 < b.0 || (a.0 == b.0 && a.1 < b.1),
+        (None, Some(_)) => false,
+        (_, None) => true,
+    }),
+))]
+pub(super) fn prefix_split_order(lower: PrefixHit, upper: PrefixHit) -> bool {
+    upper.is_none() || prefix_precedes(lower, upper)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == clipped && suffix == next && first == (if lower is Some { lower } else { suffix })),
+))]
+pub(super) fn prefix_split_scan(
+    first: PrefixHit, clipped: PrefixHit, lower: PrefixHit, suffix: PrefixHit, next: PrefixHit,
+) -> bool {
+    clipped == first && next == suffix && prefix_join(lower, suffix) == first
+}

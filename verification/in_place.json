@@ -157241,6 +157241,19 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_inclusive_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_split_counts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_split_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_split_penultimate": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_split_tail": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_split_order": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_split_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::encoded_bounds_result": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::typed_bounds_result": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::encoded_endpoints": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::endpoint_membership": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::split_membership": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::complementary_ranges": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::adjacent_back_skip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::adjacent_back_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::mirrored_row_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -165744,6 +165757,97 @@
           "find": "Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },",
           "replace": "Some(v) => Some(((1, suffix), v)),",
           "defect": "Returns an even right-hand fallback in an odd-only search."
+        },
+        "keyed_oracle_prefix_inclusive_count_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_inclusive_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank == size { size } else { rank + 1 }",
+          "replace": "if rank == size { size } else { rank }",
+          "defect": "Excludes the pivot from the lower window."
+        },
+        "keyed_oracle_prefix_split_counts_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_counts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lower == used && upper == size - used",
+          "replace": "lower == used && upper == size",
+          "defect": "Counts the lower window again in the upper window."
+        },
+        "keyed_oracle_prefix_split_max_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_max",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some(_) => pivot == observed, None => last == observed",
+          "replace": "Some(_) => pivot == observed, None => observed.is_none()",
+          "defect": "Drops the maximum at exhaustion."
+        },
+        "keyed_oracle_prefix_split_penultimate_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_penultimate",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "else if pivot.is_none() { observed == penultimate }",
+          "replace": "else if pivot.is_none() { observed == prior }",
+          "defect": "Uses the exhausted reverse cursor instead of the second largest row."
+        },
+        "keyed_oracle_prefix_split_tail_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_tail",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if next.is_some() { observed == last } else { observed.is_none() }",
+          "replace": "if next.is_some() { observed == next } else { observed.is_none() }",
+          "defect": "Treats the first suffix row as the maximum."
+        },
+        "keyed_oracle_prefix_split_order_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_order",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "upper.is_none() || prefix_precedes(lower, upper)",
+          "replace": "upper.is_none() || prefix_precedes(upper, lower)",
+          "defect": "Reverses the ordering across the split."
+        },
+        "keyed_oracle_prefix_split_scan_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_scan",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "clipped == first && next == suffix && prefix_join(lower, suffix) == first",
+          "replace": "clipped == first && next == suffix && prefix_join(suffix, lower) == first",
+          "defect": "Prefers a suffix hit to a lower hit."
+        },
+        "id_oracle_encoded_bounds_result_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::encoded_bounds_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if ascending { accepted && !refused } else { refused && !accepted }",
+          "replace": "if ascending { accepted && !refused } else { !accepted }",
+          "defect": "Accepts an unrelated error for descending bounds."
+        },
+        "id_oracle_typed_bounds_result_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::typed_bounds_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "valid_bounds(low == high, ascending)",
+          "replace": "valid_bounds(low != high, ascending)",
+          "defect": "Requires bounds of different types."
+        },
+        "id_oracle_encoded_endpoints_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::encoded_endpoints",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if open { end_matches.is_none() } else { end_matches == Some(true) }",
+          "replace": "if open { end_matches.is_none() } else { end_matches.is_some() }",
+          "defect": "Accepts any encoded upper endpoint."
+        },
+        "id_oracle_endpoint_membership_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::endpoint_membership",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "includes_start && (if open { includes_end } else { !includes_end })",
+          "replace": "includes_start && includes_end",
+          "defect": "Includes the exclusive end in a bounded range."
+        },
+        "id_oracle_split_membership_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::split_membership",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if left { whole && !right } else { whole == right }",
+          "replace": "if left { whole } else { whole == right }",
+          "defect": "Allows overlap at the split."
+        },
+        "id_oracle_complementary_ranges_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::complementary_ranges",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "below != suffix && suffix == at_or_above",
+          "replace": "below != suffix && below == at_or_above",
+          "defect": "Assigns the lower bound to the wrong side."
         },
         "keyed_oracle_adjacent_back_skip_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::adjacent_back_skip",

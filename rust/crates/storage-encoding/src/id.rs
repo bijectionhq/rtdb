@@ -622,15 +622,38 @@ mod typed_range_tests {
     fn a_typed_range_holds_exactly_the_ids_between_its_bounds() {
         let ids = boundaries();
         for lo in &ids {
-            for hi in ids.iter().filter(|hi| {
-                oracle::valid_bounds(oracle::entity_tag(hi) == oracle::entity_tag(lo), *hi > lo)
-            }) {
-                let range = TypedRange::between(lo, Some(hi)).unwrap();
-                let open = TypedRange::between(lo, None).unwrap();
+            let start = lo.handle_bytes();
+            let open = TypedRange::between(lo, None).unwrap();
+            let below = TypedRange::new(Vec::new(), Some(start.clone())).unwrap();
+            assert!(oracle::encoded_endpoints(true, open.start() == start.as_slice(), open.end().map(|_| false)));
+            for id in &ids {
+                assert!(oracle::complementary_ranges(lo <= id, below.contains(id), open.contains(id)));
+            }
+            for hi in &ids {
+                let end = hi.handle_bytes();
+                let raw = TypedRange::new(start.clone(), Some(end.clone()));
+                let typed = TypedRange::between(lo, Some(hi));
+                assert!(oracle::encoded_bounds_result(lo < hi, raw.is_ok(),
+                    raw.as_ref().is_err_and(|e| e.code == rtdb_value::errors::INVALID_TYPED_RANGE)));
+                assert!(oracle::typed_bounds_result(
+                    oracle::entity_tag(lo), oracle::entity_tag(hi), lo < hi, typed.is_ok(),
+                    typed.as_ref().is_err_and(|e| e.code == rtdb_value::errors::INVALID_TYPED_RANGE),
+                ));
+                let Ok(range) = raw else { continue };
+                assert!(oracle::encoded_endpoints(false, range.start() == start.as_slice(),
+                    range.end().map(|bytes| bytes == end.as_slice())));
+                assert!(oracle::endpoint_membership(false, range.contains(lo), range.contains(hi)));
+                assert!(oracle::endpoint_membership(true, open.contains(lo), open.contains(hi)));
+                let tail = TypedRange::between(hi, None).unwrap();
                 for id in &ids {
-                    assert!(oracle::range_membership(
-                        lo <= id, id < hi, range.contains(id), open.contains(id),
-                    ), "{id:?} against {lo:?} and {hi:?}");
+                    let bounded = range.contains(id);
+                    let unbounded = open.contains(id);
+                    assert!(oracle::range_membership(lo <= id, id < hi, bounded, unbounded),
+                        "{id:?} against {lo:?} and {hi:?}");
+                    assert!(oracle::split_membership(unbounded, bounded, tail.contains(id)));
+                    if let Ok(ref same_type) = typed {
+                        assert_eq!(same_type.contains(id), bounded);
+                    }
                 }
             }
         }

@@ -250,3 +250,45 @@ pub(super) fn iid_row_result(count: usize, row: u32, found: bool, past_end: bool
 pub(super) fn iid_cell_matches(cell: u64, bytes: &[u8; 16], index: usize) -> bool {
     network_octet(cell, index) == bytes[index]
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (accepted == ascending && refused == !ascending),
+))]
+pub(super) fn encoded_bounds_result(ascending: bool, accepted: bool, refused: bool) -> bool {
+    if ascending { accepted && !refused } else { refused && !accepted }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (accepted == (low == high && ascending) && refused == (low != high || !ascending)),
+))]
+pub(super) fn typed_bounds_result(low: u8, high: u8, ascending: bool, accepted: bool, refused: bool) -> bool {
+    encoded_bounds_result(valid_bounds(low == high, ascending), accepted, refused)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (start_matches && (match end_matches { None => open, Some(ok) => !open && ok })),
+))]
+pub(super) fn encoded_endpoints(open: bool, start_matches: bool, end_matches: Option<bool>) -> bool {
+    start_matches && if open { end_matches.is_none() } else { end_matches == Some(true) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (includes_start && includes_end == open),
+))]
+pub(super) fn endpoint_membership(open: bool, includes_start: bool, includes_end: bool) -> bool {
+    includes_start && (if open { includes_end } else { !includes_end })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (whole == (left || right) && !(left && right)),
+))]
+pub(super) fn split_membership(whole: bool, left: bool, right: bool) -> bool {
+    if left { whole && !right } else { whole == right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below == !at_or_above && suffix == at_or_above),
+))]
+pub(super) fn complementary_ranges(at_or_above: bool, below: bool, suffix: bool) -> bool {
+    below != suffix && suffix == at_or_above
+}
