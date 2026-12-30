@@ -199,23 +199,29 @@ static SANCOV_RECORDING: AtomicBool = AtomicBool::new(true);
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)]
 pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, stop: *mut u32) {
-    if start.is_null() || stop.is_null() || start == stop {
-        return;
-    }
-    let mut cur = start;
+    #[forbid(unsafe_code)]
+    let mut cur = {
+        if start.is_null() || stop.is_null() {
+            return;
+        }
+        start
+    };
     while cur < stop {
         // SAFETY: LLVM lends this initialized slot exclusively. The cursor
         // advances one aligned guard at a time and never borrows the end slot.
         let guard = unsafe { &mut *cur };
-        if cur == start && *guard != 0 {
-            return;
+        #[forbid(unsafe_code)]
+        {
+            if cur == start && *guard != 0 {
+                return;
+            }
+            let mut id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
+            if id == 0 {
+                id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
+            }
+            *guard = id;
+            cur = cur.wrapping_add(1);
         }
-        let mut id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
-        if id == 0 {
-            id = SANCOV_GUARD_COUNT.fetch_add(1, Ordering::Relaxed);
-        }
-        *guard = id;
-        cur = cur.wrapping_add(1);
     }
 }
 
@@ -231,23 +237,26 @@ pub unsafe extern "C" fn __sanitizer_cov_trace_pc_guard_init(start: *mut u32, st
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)]
 pub extern "C" fn __sanitizer_cov_trace_pc_guard(guard: Option<&u32>) {
-    let Some(guard) = guard else { return; };
-    if !SANCOV_RECORDING.load(Ordering::Relaxed) {
-        return;
-    }
-    let mut x = *guard;
-    if x == 0 { return; }
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7feb_352d);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846c_a68b);
-    x ^= x >> 16;
-    let idx = (x as usize) & (EDGE_BITMAP_SIZE - 1);
-    #[allow(clippy::indexing_slicing, reason = "The mask keeps the index below `EDGE_BITMAP_SIZE`, a power of two.")]
-    let slot = &SANCOV_MAP[idx];
-    let prev = slot.load(Ordering::Relaxed);
-    if prev < u8::MAX {
-        slot.store(prev.wrapping_add(1), Ordering::Relaxed);
+    #[forbid(unsafe_code)]
+    {
+        let Some(guard) = guard else { return; };
+        if !SANCOV_RECORDING.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut x = *guard;
+        if x == 0 { return; }
+        x ^= x >> 16;
+        x = x.wrapping_mul(0x7feb_352d);
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x846c_a68b);
+        x ^= x >> 16;
+        let idx = (x as usize) & (EDGE_BITMAP_SIZE - 1);
+        #[allow(clippy::indexing_slicing, reason = "The mask keeps the index below `EDGE_BITMAP_SIZE`, a power of two.")]
+        let slot = &SANCOV_MAP[idx];
+        let prev = slot.load(Ordering::Relaxed);
+        if prev < u8::MAX {
+            slot.store(prev.wrapping_add(1), Ordering::Relaxed);
+        }
     }
 }
 
@@ -1453,6 +1462,10 @@ mod tests {
             };
             initialize(&mut guards[..0]);
             assert_eq!(guards, [0; 4]);
+            let mut section = [0; 3];
+            initialize(&mut section[1..2]);
+            assert_ne!(section[1], 0);
+            assert_eq!((section[0], section[2]), (0, 0));
             initialize(&mut guards);
             let initialized = guards;
             initialize(&mut guards);
