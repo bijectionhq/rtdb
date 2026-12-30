@@ -17,6 +17,41 @@
     "proof::laws::a_beaten_upload_is_not_its_own": "verification/verus/ordinal_step/laws.rs"
   },
   "controls": {
+    "skip_last_seal": {
+      "defect": "Refuse the last ordinal that a seal can hold.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "find": "if next > u16::MAX as u32 {", "replace": "if next >= u16::MAX as u32 {"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "function": "allot", "category": "postcondition not satisfied"}]
+    },
+    "truncate_first_excess_ordinal": {
+      "defect": "Truncate the first ordinal beyond the seal range to zero.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "find": "if next > u16::MAX as u32 {", "replace": "if next > u16::MAX as u32 + 1 {"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "function": "allot", "category": "postcondition not satisfied"}]
+    },
+    "seal_under_zero": {
+      "defect": "Use ordinal zero even as the publication advances its counter.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "find": "Some((next as u16, next + 1))", "replace": "Some((0, next + 1))"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "function": "allot", "category": "postcondition not satisfied"}]
+    },
+    "ignore_fork_family": {
+      "defect": "Judge a foreign seal by ring and ordinal alone.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "find": "if !family || (shared && !own_ring) {", "replace": "if shared && !own_ring {"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "function": "stored", "category": "postcondition not satisfied"}]
+    },
+    "reject_shared_owner": {
+      "defect": "Reject the publication’s own upload whenever the ring is shared.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "find": "if !family || (shared && !own_ring) {", "replace": "if !family || shared {"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "function": "stored", "category": "postcondition not satisfied"}]
+    },
+    "reject_winning_upload": {
+      "defect": "Reject a winning upload from another private ring in the same family.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "find": "} else if !own_ring {\n        Stored::Beaten", "replace": "} else if !own_ring {\n        Stored::Foreign"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "function": "stored", "category": "postcondition not satisfied"}]
+    },
+    "give_up_conflicting_ordinal": {
+      "defect": "Treat an ordinal conflict in the same ring as a lost upload race.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "find": "} else {\n        Stored::Conflict", "replace": "} else {\n        Stored::Beaten"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ordinal_step.rs", "function": "stored", "category": "postcondition not satisfied"}]
+    },
     "the_next_object_gets_the_same_ordinal": {
       "defect": "Two objects are sealed under one ordinal, and so under one page key.",
       "mutate": [

@@ -13,6 +13,31 @@
     "proof::laws::a_held_slot_is_no_floor": "verification/verus/swap_answer/laws.rs"
   },
   "controls": {
+    "retired_key_keeps_floor": {
+      "defect": "Require a missing key even when retirement proves the floor absent.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "find": "matches!(refusal, HomeRefusal::Missing | HomeRefusal::Retired)", "replace": "matches!(refusal, HomeRefusal::Missing)"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "function": "proves_no_floor", "category": "postcondition not satisfied"}]
+    },
+    "missing_key_keeps_floor": {
+      "defect": "Require retirement even when the key home reports the key missing.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "find": "matches!(refusal, HomeRefusal::Missing | HomeRefusal::Retired)", "replace": "matches!(refusal, HomeRefusal::Retired)"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "function": "proves_no_floor", "category": "postcondition not satisfied"}]
+    },
+    "unanswered_read_removes_floor": {
+      "defect": "Treat silence from the key home as proof of absence.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "find": "matches!(refusal, HomeRefusal::Missing | HomeRefusal::Retired)", "replace": "matches!(refusal, HomeRefusal::Missing | HomeRefusal::Retired | HomeRefusal::Unanswered)"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "function": "proves_no_floor", "category": "postcondition not satisfied"}]
+    },
+    "retry_unanswered_closure": {
+      "defect": "Handle an unanswered closure as contention.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "find": "matches!(refusal, HomeRefusal::Busy)", "replace": "matches!(refusal, HomeRefusal::Busy | HomeRefusal::Unanswered)"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "function": "leaves_closure_owed", "category": "postcondition not satisfied"}]
+    },
+    "drop_busy_closure": {
+      "defect": "Forget the outstanding closure when the key home is busy.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "find": "matches!(refusal, HomeRefusal::Busy)", "replace": "false"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/swap_answer.rs", "function": "leaves_closure_owed", "category": "postcondition not satisfied"}]
+    },
     "an_unanswered_close_counts_as_a_held_slot": {
       "defect": "The law takes a home that did not answer for a held slot.",
       "mutate": [

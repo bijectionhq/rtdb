@@ -18,6 +18,41 @@
     "proof::laws::an_unwritten_change_is_not_read_back": "verification/verus/keyring_commit/laws.rs"
   },
   "controls": {
+    "no_generation_is_closed": {
+      "defect": "Apply the floor to a change without a swap generation.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "find": "        None => false,", "replace": "        None => true,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "function": "swap_closed", "category": "postcondition not satisfied"}]
+    },
+    "skip_initial_wait": {
+      "defect": "Skip the delay after the first lost comparison even when another send remains.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "find": "attempt < limit && attempt + 1 < limit", "replace": "attempt > 0 && attempt < limit && attempt + 1 < limit"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "function": "wait_before_retry", "category": "postcondition not satisfied"}]
+    },
+    "send_after_exhaustion": {
+      "defect": "Send on an open base even after spending the last attempt.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "find": "if !closed && !spent {\n        BaseStep::Send", "replace": "if !closed {\n        BaseStep::Send"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "function": "base_step", "category": "postcondition not satisfied"}]
+    },
+    "spent_loop_loses_doubt": {
+      "defect": "Report a definitive result after an unanswered send when attempts run out.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "find": "} else if in_doubt {\n        BaseStep::Unsettled", "replace": "} else if in_doubt && !spent {\n        BaseStep::Unsettled"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "function": "base_step", "category": "postcondition not satisfied"}]
+    },
+    "exhaustion_masks_closure": {
+      "defect": "Report exhaustion when the final base also closes the swap.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "find": "} else if closed {\n        BaseStep::Closed", "replace": "} else if closed && !spent {\n        BaseStep::Closed"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "function": "base_step", "category": "postcondition not satisfied"}]
+    },
+    "only_swaps_are_read_back": {
+      "defect": "Skip readback of new bytes written outside a swap.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "find": "if writes || swap {", "replace": "if swap {"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "function": "unanswered", "category": "postcondition not satisfied"}]
+    },
+    "only_writes_are_read_back": {
+      "defect": "Skip readback of a swap that wrote no new bytes.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "find": "if writes || swap {", "replace": "if writes {"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs", "function": "unanswered", "category": "postcondition not satisfied"}]
+    },
     "the_doubt_of_a_run_is_left_out": {
       "defect": "The step after a run of sends is taken as if each had an answer.",
       "mutate": [

@@ -21,6 +21,46 @@
     "proof::laws::ordinals_are_ordered": "verification/verus/keyring_edit/laws.rs"
   },
   "controls": {
+    "reuse_zero_for_named_object": {
+      "defect": "Return ordinal zero for every previously named object.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "find": "(Some(named), _) => named,", "replace": "(Some(_), _) => 0,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "function": "next_ordinal", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_ordinal": {
+      "defect": "Start an empty keyring at ordinal one.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "find": "(None, None) => 0,", "replace": "(None, None) => 1,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "function": "next_ordinal", "category": "postcondition not satisfied"}]
+    },
+    "allocate_after_last_ordinal": {
+      "defect": "Allow the successor of the largest seal ordinal to wrap to zero.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "find": "if greatest >= u16::MAX as u32 {\n                return None;", "replace": "if greatest >= u16::MAX as u32 {\n                return Some(0);"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "function": "next_ordinal", "category": "postcondition not satisfied"}]
+    },
+    "reject_last_ordinal": {
+      "defect": "Reject the largest representable seal ordinal.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "find": "if ordinal > u16::MAX as u32 {", "replace": "if ordinal >= u16::MAX as u32 {"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "function": "next_ordinal", "category": "postcondition not satisfied"}]
+    },
+    "leave_unnamed_slot_empty": {
+      "defect": "Treat an unused ordinal as already named.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "find": "None => NameStep::Name,", "replace": "None => NameStep::Keep,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "function": "name_step", "category": "postcondition not satisfied"}]
+    },
+    "refuse_repeated_name": {
+      "defect": "Reject a request to keep the current name.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "find": "Some(true) => NameStep::Keep,", "replace": "Some(true) => NameStep::Refuse,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "function": "name_step", "category": "postcondition not satisfied"}]
+    },
+    "rewrite_landed_successors": {
+      "defect": "Write a successor change again when the leaf already shows it.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "find": "if landed {\n        SuccessorStep::Keep", "replace": "if landed {\n        SuccessorStep::Write"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "function": "successor_step", "category": "postcondition not satisfied"}]
+    },
+    "drop_fresh_successors": {
+      "defect": "Keep the old successors when a pending edit still has its original base.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "find": "} else if same_base {\n        SuccessorStep::Write", "replace": "} else if same_base {\n        SuccessorStep::Keep"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/edit_step.rs", "function": "successor_step", "category": "postcondition not satisfied"}]
+    },
     "ordinals_are_unordered": {
       "defect": "Deny the comparison laws for keyring ordinals.",
       "mutate": [{"file": "verification/verus/keyring_edit/laws.rs", "find": "ensures obeys_cmp::<u32>(),", "replace": "ensures !obeys_cmp::<u32>(),"}],

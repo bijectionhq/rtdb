@@ -19,6 +19,36 @@
     "proof::laws::a_pair_without_a_fault_forgets": "verification/verus/media_step/laws.rs"
   },
   "controls": {
+    "primary_inherits_replica_drift": {
+      "defect": "Judge the primary by the settings of the replica.",
+      "mutate": [{"file": "rust/crates/keys/src/media/media_step.rs", "find": "primary: keeps(primary)", "replace": "primary: { let _ = primary; keeps(replica) }"}],
+      "expect": [{"file": "rust/crates/keys/src/media/media_step.rs", "function": "drift", "category": "postcondition not satisfied"}]
+    },
+    "same_region_goes_unreported": {
+      "defect": "Report two distinct regions even when the buckets share one.",
+      "mutate": [{"file": "rust/crates/keys/src/media/media_step.rs", "find": "replica: keeps(replica), one_region }", "replace": "replica: keeps(replica), one_region: false }"}],
+      "expect": [{"file": "rust/crates/keys/src/media/media_step.rs", "function": "drift", "category": "postcondition not satisfied"}]
+    },
+    "replication_leaves_no_copy": {
+      "defect": "Ignore copies sent to another bucket.",
+      "mutate": [{"file": "rust/crates/keys/src/media/media_step.rs", "find": "!bucket.never_versioned || bucket.replicated || bucket.locked", "replace": "!bucket.never_versioned || bucket.locked"}],
+      "expect": [{"file": "rust/crates/keys/src/media/media_step.rs", "function": "keeps", "category": "postcondition not satisfied"}]
+    },
+    "locked_objects_are_forgotten": {
+      "defect": "Ignore the lock that prevents removal of an object.",
+      "mutate": [{"file": "rust/crates/keys/src/media/media_step.rs", "find": "bucket.replicated || bucket.locked", "replace": "bucket.replicated"}],
+      "expect": [{"file": "rust/crates/keys/src/media/media_step.rs", "function": "keeps", "category": "postcondition not satisfied"}]
+    },
+    "regional_key_wraps_for_both_regions": {
+      "defect": "Accept a wrapping key confined to one region.",
+      "mutate": [{"file": "rust/crates/keys/src/media/media_step.rs", "find": "{ key.multi_region && key.enabled && key.symmetric }", "replace": "{ key.enabled && key.symmetric }"}],
+      "expect": [{"file": "rust/crates/keys/src/media/media_step.rs", "function": "wraps", "category": "postcondition not satisfied"}]
+    },
+    "asymmetric_key_wraps": {
+      "defect": "Accept an asymmetric wrapping key.",
+      "mutate": [{"file": "rust/crates/keys/src/media/media_step.rs", "find": "{ key.multi_region && key.enabled && key.symmetric }", "replace": "{ key.multi_region && key.enabled }"}],
+      "expect": [{"file": "rust/crates/keys/src/media/media_step.rs", "function": "wraps", "category": "postcondition not satisfied"}]
+    },
     "the_replica_is_not_looked_at": {
       "defect": "Only the primary bucket is judged.",
       "mutate": [

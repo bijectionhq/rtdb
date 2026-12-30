@@ -893,6 +893,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - [ ] **test(bindings): require replacement evidence and challenge register declarations (2026-12-30)** Central verification remains pending for the bindings gate and the `control_family` and `write_discipline` areas.
   Confirm that `control_family` reports `WriteDiscipline::allows_replace` and that the 45 new controls fail at the named postconditions.
 
+- [ ] **test(bindings): challenge 40 key storage and publication decisions (2026-12-30)** Central verification remains pending for the bindings gate and the `keyring_commit`, `keyring_edit`, `media_step`, `ordinal_step`, `stored_keyring` and `swap_answer` areas.
+  Confirm that each control compiles and fails at the registered postcondition, including the entry width checks in `Entry::write`.
+
 - [ ] **test(bindings): challenge 64 untested decisions in six Verus areas (2026-12-30)** Run `python3 verification/rtdb/run_area.py <area>` for `database_address`, `drop_judge`, `lease_step`, `relay_admission`, `ring_step` and `submit_told`.
   Confirm that each of the 64 new controls fails with its named diagnostic; the expected categories come from reading the contracts.
   Least certain are the controls that leave a parameter unused, which must still compile.

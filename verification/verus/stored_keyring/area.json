@@ -25,6 +25,41 @@
     "proof::laws::an_entry_is_written": "verification/verus/stored_keyring/laws.rs"
   },
   "controls": {
+    "skip_order_without_unique_heads": {
+      "defect": "Skip ascending order for runs that allow repeated heads.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "find": "if !shape.ascends && !shape.one_a_head {", "replace": "if !shape.one_a_head {"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "accept_decreasing_heads": {
+      "defect": "Accept a smaller head after a larger one.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "find": "match compare(last.head, next.head) {\n        Ordering::Less => true,\n        Ordering::Greater => false,", "replace": "match compare(last.head, next.head) {\n        Ordering::Less => true,\n        Ordering::Greater => true,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "accept_decreasing_text": {
+      "defect": "Accept decreasing text within a group of equal heads.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "find": "match compare(last.text, next.text) {\n                Ordering::Less => true,\n                Ordering::Greater => false,", "replace": "match compare(last.text, next.text) {\n                Ordering::Less => true,\n                Ordering::Greater => true,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "ignore_head_width": {
+      "defect": "Write an entry with the wrong head width.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "find": "if self.head.len() != shape.head || self.tail.len() != shape.tail", "replace": "if self.tail.len() != shape.tail"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
+    "ignore_tail_width": {
+      "defect": "Write an entry with the wrong tail width.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "find": "if self.head.len() != shape.head || self.tail.len() != shape.tail", "replace": "if self.head.len() != shape.head"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
+    "discard_unexpected_text": {
+      "defect": "Silently discard a single byte of text in a shape without a text field.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "find": " || (!shape.text && self.text.len() != 0)", "replace": " || (!shape.text && self.text.len() > 1)"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
+    "reject_full_text_field": {
+      "defect": "Reject text whose length exactly fills the length field.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "find": "self.text.len() > u16::MAX as usize", "replace": "self.text.len() >= u16::MAX as usize"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/keyring/stored.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
     "order_from_a_shared_successor": {
           "defect": "Transitivity is applied even when both entries precede the middle entry.",
       "mutate": [
