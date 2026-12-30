@@ -172434,6 +172434,69 @@
           "replace": "!out ==> exists|item: T| !self.has(item)",
           "defect": "Allows an absent member to justify reporting a nonempty group."
         },
+        "keyed_contract_get_invents_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::read_value",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "owned(out) == self.held(*key)",
+          "replace": "self.held(*key) is Some ==> owned(out) == self.held(*key)",
+          "defect": "Allows a lookup to return a value for an absent key."
+        },
+        "keyed_contract_set_keeps_previous": {
+          "function": "rtdb_storage_encoding::keyed::change_one",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "== defined_entry(key, other, old(self).held(other), Some(made))",
+          "replace": "== old(self).held(other)",
+          "defect": "Allows a successful write to leave the previous entry untouched."
+        },
+        "keyed_contract_take_loses_value": {
+          "function": "rtdb_storage_encoding::keyed::alter",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == old(self).held(*key)",
+          "replace": "out is Some ==> out == old(self).held(*key)",
+          "defect": "Allows removal of a live entry without returning its value to the callback."
+        },
+        "keyed_contract_first_where_invents_payload": {
+          "function": "rtdb_storage_encoding::keyed::first_in_window",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "self.held(*key) == Some(*value) && between(after, through, *key)",
+          "replace": "self.held(*key) is Some && between(after, through, *key)",
+          "defect": "Allows a scan to return the right key with another payload."
+        },
+        "keyed_contract_holds_invents_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::held_slots",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == self.has(*item)",
+          "replace": "self.has(*item) ==> out",
+          "defect": "Allows an absent item to be reported as present."
+        },
+        "keyed_contract_enter_reverses_change": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == !old(self).has(item),\n        membership_transition(old(self).has(item), false, out, final(self).has(item))",
+          "replace": "out == old(self).has(item),\n        membership_transition(old(self).has(item), false, !out, final(self).has(item))",
+          "defect": "Reports a replacement as a new insertion and a new insertion as a replacement."
+        },
+        "keyed_contract_leave_reverses_change": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == old(self).has(*item),\n        membership_transition(old(self).has(*item), true, out, final(self).has(*item))",
+          "replace": "out == !old(self).has(*item),\n        membership_transition(old(self).has(*item), true, !out, final(self).has(*item))",
+          "defect": "Reports a removal as a miss and a miss as a removal."
+        },
+        "keyed_contract_none_allows_residual_members": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_cycle",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "forall|item: T| !#[trigger] out.has(item)",
+          "replace": "exists|item: T| !#[trigger] out.has(item)",
+          "defect": "Requires only one absent item, allowing the first insertion to encounter a member."
+        },
+        "keyed_contract_is_none_accepts_partial_group": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_empty",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out ==> forall|item: T| !#[trigger] self.has(item)",
+          "replace": "out ==> exists|item: T| !#[trigger] self.has(item)",
+          "defect": "Allows a group with both present and absent items to report emptiness."
+        },
         "keyed_change_loses_write": {
           "function": "rtdb_storage_encoding::keyed::change_one",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
