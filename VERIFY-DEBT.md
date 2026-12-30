@@ -14333,6 +14333,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 29A, signed section storage (unverified)
   - [ ] Check the locked index-section, index and unit-store targets with and without Arrow and exercise outline, restart, section, zone map and cache tests.
   - [ ] Replay the section, moved-entry, summary, ordered-key and zone-map areas, their shell checks and in-place controls.
+  At `6dad345e1d5` on 2026-12-30 Verus verified all 134 required functions of `rtdb-index-section` in place, including the version and valid-time slice contracts.
+  The `section_layout` area proved all four required functions and rejected all four planted errors in their respective modules.
 
 - [ ] Pass 29B, persisted fold boundaries (unverified)
   - [ ] Compile fold-persisted and writer with default, parquet and test-support features and check all series consumers.
