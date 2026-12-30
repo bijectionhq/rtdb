@@ -59,6 +59,26 @@
     "proof::laws::the_last_slice_ends_the_image": "verification/verus/w39_c10_steps/laws.rs"
   },
   "controls": {
+    "accept_position_zero": {
+      "defect": "Accept a row at position zero as committed.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs", "find": "is_committed(foreign: bool, position: u64, cut: u64) -> bool {\n    position > 0 && (foreign", "replace": "is_committed(foreign: bool, position: u64, cut: u64) -> bool {\n    (foreign"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs", "function": "is_committed", "category": "postcondition not satisfied"}]
+    },
+    "edited_row_is_committed": {
+      "defect": "Tell a row that the staged writes edit as committed.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs", "find": "committed && !decided && !edited", "replace": "committed && !decided"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs", "function": "is_untouched", "category": "postcondition not satisfied"}]
+    },
+    "unsent_null_is_refused": {
+      "defect": "Refuse a null column for which no value was sent.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs", "find": "        None => null,\n", "replace": "        None => false,\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs", "function": "is_as_sent", "category": "postcondition not satisfied"}]
+    },
+    "compare_hidden_sort_key": {
+      "defect": "Compare rows by their sort keys only when a key is hidden.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs", "find": "    } else if hidden {\n", "replace": "    } else if !hidden {\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs", "function": "row_order", "category": "postcondition not satisfied"}]
+    },
     "check_first_run_twice": {
       "defect": "Check the first run twice and leave the other run unconstrained.",
       "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "requires interests_step::current(open, one), interests_step::current(open, other),", "replace": "requires interests_step::current(open, one), interests_step::current(open, one),"}],

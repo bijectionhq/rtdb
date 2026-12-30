@@ -55,6 +55,46 @@
     "proof::laws::one_lost_history_corrects_nothing": "verification/verus/w25_c03_steps/laws.rs"
   },
   "controls": {
+    "settled_marker_is_zero": {
+      "defect": "Report position zero instead of the settled marker.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "{ self.at }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Held", "replace": "{ 0 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Held"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "at", "category": "postcondition not satisfied"}]
+    },
+    "archive_at_cut_is_local": {
+      "defect": "Treat an archive that ends exactly at the inherited cut as local.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "let inherited = match birth { Some(at) => through <= at,", "replace": "let inherited = match birth { Some(at) => through < at,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "archived", "category": "postcondition not satisfied"}]
+    },
+    "admitted_file_is_inherited": {
+      "defect": "Attribute admitted files to the parent and inherited files to the child.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "inherited: admitted == 0 }", "replace": "inherited: admitted != 0 }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "file", "category": "postcondition not satisfied"}]
+    },
+    "cap_at_run_releases_it": {
+      "defect": "Release a run whose coordinate equals the highest cap.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "let reached = match cap { Some(marker) => self.capped_at <= marker,", "replace": "let reached = match cap { Some(marker) => self.capped_at < marker,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "waits_for", "category": "postcondition not satisfied"}]
+    },
+    "archive_ignores_birth_edge": {
+      "defect": "Decide an offload without the unsettled birth edge.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "Held::archived(through, birth).waits_for(cap, edge)", "replace": "Held::archived(through, birth).waits_for(cap, None)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "archive_waits", "category": "postcondition not satisfied"}]
+    },
+    "edge_skips_the_catalog": {
+      "defect": "Skip loading the catalog while a birth edge is unsettled.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "if caps.is_empty() && edge.is_none()", "replace": "if caps.is_empty()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "without_catalog", "category": "postcondition not satisfied"}]
+    },
+    "caps_have_no_top": {
+      "defect": "Report no highest cap whatever caps the head holds.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "    }\n    top\n}", "replace": "    }\n    None\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "top", "category": "postcondition not satisfied"}]
+    },
+    "settle_at_lower_marker": {
+      "defect": "Settle at the lower of the highest cap and the birth edge.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "if cap < birth { birth } else { cap }", "replace": "if cap < birth { cap } else { birth }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
     "ignore_cohort_verdict": {
       "defect": "Claim both cohort answers mark the event alike when the event is unmarked.",
       "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "marked(erase, Some(true)) != visit_step::marked(erase, Some(false))", "replace": "marked(erase, Some(true)) == visit_step::marked(erase, Some(false))"}],

@@ -46,6 +46,31 @@
     "proof::decision_step::request_of": "rust/crates/submit/src/submit/decision_step.rs"
   },
   "controls": {
+    "carry_negative_zero": {
+      "defect": "Carry a negative zero weight as a contribution.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if bits == 0 || bits == 1u64 << 63 { None }", "replace": "if bits == 0 { None }"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "nonzero_weight", "category": "postcondition not satisfied"}]
+    },
+    "normalize_by_any_average": {
+      "defect": "Normalize by an average that is zero, negative or not a number.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if positive_average(bits) { Some(bits) } else { None }", "replace": "Some(bits)"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "normalizer", "category": "postcondition not satisfied"}]
+    },
+    "documents_below_frequency": {
+      "defect": "Keep a document count that is lower than the term frequency.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "    if documents < frequency { frequency } else { documents }\n}", "replace": "    documents\n}"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "idf_documents", "category": "postcondition not satisfied"}]
+    },
+    "look_up_absent_term": {
+      "defect": "Look up the weight of a term that the document does not hold.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "if frequency == 0 { None } else { Some(term) }\n}", "replace": "Some(term)\n}"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "term_index", "category": "postcondition not satisfied"}]
+    },
+    "floor_is_always_zero": {
+      "defect": "Return zero even when a stored length is within the token count.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "    }\n    best\n}", "replace": "    }\n    0\n}"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "floor_length", "category": "postcondition not satisfied"}]
+    },
     "w26_c09_errors_read_failure": {
       "defect": "The unwrapped error's I/O kind is reversed before classification.",
       "mutate": [{"file":"rust/crates/ipc/src/errors_step.rs","find":"Err((failed_read(ended_early), error))","replace":"Err((failed_read(!ended_early), error))"}],

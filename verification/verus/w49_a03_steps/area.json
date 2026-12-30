@@ -18,6 +18,21 @@
     "proof::laws::live_sample": "verification/verus/w49_a03_steps/laws.rs"
   },
   "controls": {
+    "quarantine_reported_as_serving": {
+      "defect": "Report a quarantined standing as serving.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/feed_standing/step.rs", "find": "StandingFeedInput::Quarantined => Some(FeedStandingTag::Quarantined),", "replace": "StandingFeedInput::Quarantined => Some(FeedStandingTag::Serving),"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/feed_standing/step.rs", "function": "feed_standing_kind", "category": "postcondition not satisfied"}]
+    },
+    "lost_log_must_reach_hint": {
+      "defect": "Require a lost log to reach the hinted commit.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/feed_standing/step.rs", "find": "Some(at) => lost || at <= through,", "replace": "Some(at) => at <= through,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/feed_standing/step.rs", "function": "reaches_hint", "category": "postcondition not satisfied"}]
+    },
+    "accept_an_earlier_end": {
+      "defect": "Match an ended standing that ends below the head that was read.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/feed_standing/step.rs", "find": "{ end == through }", "replace": "{ end <= through }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/feed_standing/step.rs", "function": "ends_at", "category": "postcondition not satisfied"}]
+    },
     "loss_excuses_a_mismatched_end": {
       "defect": "A lost log bypasses the standing position check as well as the hint.",
       "mutate": [

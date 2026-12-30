@@ -54,6 +54,31 @@
     "proof::series_catalog_step::directory_charge": "rust/crates/fold-persisted/src/catalog_image/pages/series_catalog/series_catalog_step.rs"
   },
   "controls": {
+    "instants_cross_the_window": {
+      "defect": "Look before the window even when no frame can cross into it.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/series_w40_step.rs", "find": "if frames && lo < from { Some(from - 1) }", "replace": "if lo < from { Some(from - 1) }"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/series_w40_step.rs", "function": "prior_end", "category": "postcondition not satisfied"}]
+    },
+    "miss_edit_at_first_instant": {
+      "defect": "Miss an edit whose last instant is the first one read.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/series_w40_step.rs", "find": "begins && first <= extent.1", "replace": "begins && first < extent.1"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/series_w40_step.rs", "function": "meets_window", "category": "postcondition not satisfied"}]
+    },
+    "staged_sample_has_commit": {
+      "defect": "Give a staged sample the commit position zero.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/series_w40_step.rs", "find": "if version == 0 { None } else { Some(version) }", "replace": "Some(version)"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/series_w40_step.rs", "function": "committed_at", "category": "postcondition not satisfied"}]
+    },
+    "probe_staged_start_again": {
+      "defect": "Include the staged start in the gap that a reverse walk still owes.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/step.rs", "find": "            if at < hi { Some((at + 1, hi)) }", "replace": "            if at < hi { Some((at, hi)) }"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/step.rs", "function": "gap", "category": "postcondition not satisfied"}]
+    },
+    "repeat_start_in_reverse": {
+      "defect": "Leave the start just taken in the rest of a reverse walk.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/step.rs", "find": "        if lo < at { Some((lo, at - 1)) } else { None }\n    } else {", "replace": "        if lo < at { Some((lo, at)) } else { None }\n    } else {"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/step.rs", "function": "rest", "category": "postcondition not satisfied"}]
+    },
     "a_partial_prefix_keeps_the_suffix": {
       "defect": "A partial prefix keeps the low bits of its last byte.",
       "mutate": [
