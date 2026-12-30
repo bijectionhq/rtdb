@@ -4355,6 +4355,9 @@ The laws on their callers follow them, and each function has a rule of its own.
 | `tenure-fences` · every takeover seal reports a contradicted fence before it answers the refusal | REPLACED, and the behaviour is back in the source. `78767b8ebc` removed the report together with the hot seal. A takeover goes through `take_log` now, whose refusal is `IntegrityFault` where the evidence of the log proves no single history. The new rule holds that exactly this refusal raises an incident before the caller hears it. |
 | `seat-roll` and `terminal-successor` · takeover adopts a returning log and opens a writer otherwise | REBOUND. Both also hold that the refusal passes the report. |
 
+The `tenure-fences` incident rule follows the seat from `take_seat` through write admission in `Seats::take` to `take_log`.
+Its mutations bypass admission, open a writer outside the reporting helper, or send a returning or ordinary log down the wrong branch.
+
 ## The birth copy that a trim owes
 
 | Law | What became of it |
