@@ -901,6 +901,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Bind collection claims and drop authority in cell_head_checks (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py cell_head_checks --full-controls` centrally.
+  Confirm evidence for the five claim functions, both composition laws and all 28 new controls.
+  The laws take the placement result, clock readings and supplied order as inputs.
+
 - [ ] **test(bindings) Bind page coverage to cursor coordinates and challenge cursor decisions (2026-12-30, unverified).**
   Run the bindings gate and full controls for `cursor_acknowledgement`, `cursor_binding` and `feed_cursor` centrally.
   Confirm evidence for `page_covers_reader` and the 22 new controls, each targeting one function.

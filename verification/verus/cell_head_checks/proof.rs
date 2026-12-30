@@ -39,4 +39,6 @@ use succession::Stage;
 #[path = "../../../rust/crates/cell/src/disposable/disposable_step.rs"]
 mod disposable_step;
 
+mod laws;
+
 fn main() {}

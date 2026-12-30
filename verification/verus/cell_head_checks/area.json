@@ -35,7 +35,11 @@
     "--verify-module",
     "collection_step",
     "--verify-module",
-    "disposable_step"
+    "disposable_step",
+    "--verify-module",
+    "claim_step",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
     "proof::cut_check_step::before_first_writer": "rust/crates/cell/src/head_evidence/cut_check_step.rs",
@@ -62,9 +66,156 @@
     "proof::collection_step::awake_action": "rust/crates/cell/src/maintenance/executor/collection_step.rs",
     "proof::attachment_step::successor_key": "rust/crates/cell/src/agent/residency/attachment_step.rs",
     "proof::disposable_step::eligible": "rust/crates/cell/src/disposable/disposable_step.rs",
-    "proof::disposable_step::disposal_order": "rust/crates/cell/src/disposable/disposable_step.rs"
+    "proof::disposable_step::disposal_order": "rust/crates/cell/src/disposable/disposable_step.rs",
+    "proof::claim_step::asks_place": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+    "proof::claim_step::claim_end": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+    "proof::claim_step::waits_after_fire": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+    "proof::claim_step::next_fire_at": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+    "proof::claim_step::fired_outcome": "rust/crates/cell/src/dues/due_runner/claim_step.rs",
+    "proof::laws::dropped_order": "verification/verus/cell_head_checks/laws.rs",
+    "proof::laws::collection_claim": "verification/verus/cell_head_checks/laws.rs"
   },
   "controls": {
+    "drop_order_lost": {
+      "defect": "Drops the supplied order before checking eligibility.",
+      "mutate": [{"file": "verification/verus/cell_head_checks/laws.rs", "find": "eligible(Recorded::Dropped(end), Some(order))", "replace": "eligible::<&D>(Recorded::Dropped(end), None)"}],
+      "expect": [{"file": "verification/verus/cell_head_checks/laws.rs", "function": "dropped_order", "category": "assertion failed"}]
+    },
+    "drop_end_reset": {
+      "defect": "Replaces the recorded end with zero.",
+      "mutate": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "find": "(Recorded::Dropped(end), Some(order)) => Some(Over::Dropped { end, order }),", "replace": "(Recorded::Dropped(_), Some(order)) => Some(Over::Dropped { end: 0, order }),"}],
+      "expect": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "function": "eligible", "category": "postcondition not satisfied"}]
+    },
+    "drop_without_authority": {
+      "defect": "Accepts a drop with no order as an unborn retirement.",
+      "mutate": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "find": "(Recorded::Dropped(_), None) | (Recorded::Live", "replace": "(Recorded::Dropped(_), None) => Some(Over::Unborn),\n        (Recorded::Live"}],
+      "expect": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "function": "eligible", "category": "postcondition not satisfied"}]
+    },
+    "live_storage_released": {
+      "defect": "Allows disposal of live storage.",
+      "mutate": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "find": "(Recorded::Dropped(_), None) | (Recorded::Live | Recorded::Sealed | Recorded::Lost, _) => None,", "replace": "(Recorded::Live, _) => Some(Over::Unborn),\n        (Recorded::Dropped(_), None) | (Recorded::Sealed | Recorded::Lost, _) => None,"}],
+      "expect": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "function": "eligible", "category": "postcondition not satisfied"}]
+    },
+    "sealed_storage_released": {
+      "defect": "Treats a seal as authority to dispose of storage.",
+      "mutate": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "find": "(Recorded::Dropped(_), None) | (Recorded::Live | Recorded::Sealed | Recorded::Lost, _) => None,", "replace": "(Recorded::Sealed, _) => Some(Over::Unborn),\n        (Recorded::Dropped(_), None) | (Recorded::Live | Recorded::Lost, _) => None,"}],
+      "expect": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "function": "eligible", "category": "postcondition not satisfied"}]
+    },
+    "loss_releases_storage": {
+      "defect": "Allows disposal on a loss decision alone.",
+      "mutate": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "find": "(Recorded::Dropped(_), None) | (Recorded::Live | Recorded::Sealed | Recorded::Lost, _) => None,", "replace": "(Recorded::Lost, _) => Some(Over::Unborn),\n        (Recorded::Dropped(_), None) | (Recorded::Live | Recorded::Sealed, _) => None,"}],
+      "expect": [{"file": "rust/crates/cell/src/disposable/disposable_step.rs", "function": "eligible", "category": "postcondition not satisfied"}]
+    },
+    "pending_work_ignored": {
+      "defect": "Settles a collection as though no work remained.",
+      "mutate": [{"file": "verification/verus/cell_head_checks/laws.rs", "find": "after_collection(pending, revisit, collected_at)", "replace": "after_collection(0, revisit, collected_at)"}],
+      "expect": [{"file": "verification/verus/cell_head_checks/laws.rs", "function": "collection_claim", "category": "postcondition not satisfied"}]
+    },
+    "revisit_forgotten": {
+      "defect": "Settles without carrying the requested revisit forward.",
+      "mutate": [{"file": "verification/verus/cell_head_checks/laws.rs", "find": "after_collection(pending, revisit, collected_at)", "replace": "after_collection(pending, None, collected_at)"}],
+      "expect": [{"file": "verification/verus/cell_head_checks/laws.rs", "function": "collection_claim", "category": "postcondition not satisfied"}]
+    },
+    "settlement_clock_stale": {
+      "defect": "Clamps the revisit against the earlier collection reading.",
+      "mutate": [{"file": "verification/verus/cell_head_checks/laws.rs", "find": "fired_outcome(outcome, settled_at)", "replace": "fired_outcome(outcome, collected_at)"}],
+      "expect": [{"file": "verification/verus/cell_head_checks/laws.rs", "function": "collection_claim", "category": "postcondition not satisfied"}]
+    },
+    "placement_assumed": {
+      "defect": "Settles as if the database were still here.",
+      "mutate": [{"file": "verification/verus/cell_head_checks/laws.rs", "find": "claim_end(fired, after)", "replace": "claim_end(fired, PlaceAfter::Here)"}],
+      "expect": [{"file": "verification/verus/cell_head_checks/laws.rs", "function": "collection_claim", "category": "postcondition not satisfied"}]
+    },
+    "later_skips_placement": {
+      "defect": "Skips the placement check before rescheduling a revisit.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "find": "!matches!(fired, Fired::HandedOver |", "replace": "!matches!(fired, Fired::Later | Fired::HandedOver |"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "function": "asks_place", "category": "postcondition not satisfied"}]
+    },
+    "not_yet_discharged": {
+      "defect": "Discharges a local claim while collection is pending.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "find": "(Fired::NotYet, PlaceAfter::Here) => ClaimEnd::AfterClaim,", "replace": "(Fired::NotYet, PlaceAfter::Here) => ClaimEnd::Discharge,"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "function": "claim_end", "category": "postcondition not satisfied"}]
+    },
+    "later_discharged": {
+      "defect": "Discharges a local claim instead of scheduling the revisit.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "find": "(Fired::Later, PlaceAfter::Here) => ClaimEnd::AtTime,", "replace": "(Fired::Later, PlaceAfter::Here) => ClaimEnd::Discharge,"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "function": "claim_end", "category": "postcondition not satisfied"}]
+    },
+    "away_skips_wait": {
+      "defect": "Does not wait after the database moves away.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "find": "matches!(fired, Fired::NotYet) || matches!(after, PlaceAfter::Away)", "replace": "matches!(fired, Fired::NotYet)"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "function": "waits_after_fire", "category": "postcondition not satisfied"}]
+    },
+    "past_revisit_kept": {
+      "defect": "Keeps a requested firing time in the past.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "find": "if requested < now { now } else { requested }", "replace": "requested"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "function": "next_fire_at", "category": "postcondition not satisfied"}]
+    },
+    "later_becomes_done": {
+      "defect": "Converts a timed revisit to completion.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "find": "(Fired::Later, next_fire_at(at, now), String::new())", "replace": "(Fired::Done, next_fire_at(at, now), String::new())"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/claim_step.rs", "function": "fired_outcome", "category": "postcondition not satisfied"}]
+    },
+    "pending_loses_priority": {
+      "defect": "Lets a revisit or completion override pending work.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "if needs_collection(pending) { return FireOutcome::NotYet; }\n    match revisit", "replace": "match revisit"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "after_collection", "category": "postcondition not satisfied"}]
+    },
+    "no_revisit_retries": {
+      "defect": "Keeps retrying completed work without a revisit.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "None => FireOutcome::Done,", "replace": "None => FireOutcome::NotYet,"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "after_collection", "category": "postcondition not satisfied"}]
+    },
+    "future_revisit_brought_forward": {
+      "defect": "Moves a future revisit to the current time.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "Some(at) => FireOutcome::Later { at },", "replace": "Some(at) => FireOutcome::Later { at: now },"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "after_collection", "category": "postcondition not satisfied"}]
+    },
+    "due_revisit_discharged": {
+      "defect": "Discharges a revisit whose time has arrived.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "Some(at) if at <= now => FireOutcome::NotYet,", "replace": "Some(at) if at <= now => FireOutcome::Done,"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "after_collection", "category": "postcondition not satisfied"}]
+    },
+    "live_writer_ignored": {
+      "defect": "Skips the request to a live writer.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "WriterEvidence::Live => Some(Awake::Ask),", "replace": "WriterEvidence::Live => None,"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "awake_action", "category": "postcondition not satisfied"}]
+    },
+    "absence_proof_discarded": {
+      "defect": "Asks a writer proved absent instead of waking a successor.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "WriterEvidence::Absent(absence) => Some(Awake::Wake(absence)),", "replace": "WriterEvidence::Absent(_) => Some(Awake::Ask),"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "awake_action", "category": "postcondition not satisfied"}]
+    },
+    "recovery_without_coverage": {
+      "defect": "Accepts a judgment without recovery coverage.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "    covered && judged\n", "replace": "    judged\n"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "ready_for_recovery_check", "category": "postcondition not satisfied"}]
+    },
+    "unreviewed_frontier": {
+      "defect": "Checks the frontier before review.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "    reviewed && !windows\n", "replace": "    !windows\n"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "check_frontier", "category": "postcondition not satisfied"}]
+    },
+    "missing_frontier_blocks": {
+      "defect": "Treats an absent frontier as reaching the requested position.",
+      "mutate": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "find": "Some(last) => last < position, None => true", "replace": "Some(last) => last < position, None => false"}],
+      "expect": [{"file": "rust/crates/cell/src/maintenance/executor/collection_step.rs", "function": "frontier_below", "category": "postcondition not satisfied"}]
+    },
+    "failed_storage_complete": {
+      "defect": "Treats a storage error as completion.",
+      "mutate": [{"file": "rust/crates/cell/src/disposal/cleanup_step.rs", "find": "Ok(None) => true, Ok(Some(_)) | Err(_) => false", "replace": "Ok(None) | Err(_) => true, Ok(Some(_)) => false"}],
+      "expect": [{"file": "rust/crates/cell/src/disposal/cleanup_step.rs", "function": "storage_complete", "category": "postcondition not satisfied"}]
+    },
+    "cleanup_on_remote_route": {
+      "defect": "Allows cleanup when the route belongs elsewhere.",
+      "mutate": [{"file": "rust/crates/cell/src/disposal/cleanup_step.rs", "find": "Some(here) => here, None => true", "replace": "Some(_) => true, None => true"}],
+      "expect": [{"file": "rust/crates/cell/src/disposal/cleanup_step.rs", "function": "route_allows_cleanup", "category": "postcondition not satisfied"}]
+    },
+    "born_name_checked": {
+      "defect": "Checks a born name as though it were unborn.",
+      "mutate": [{"file": "rust/crates/cell/src/disposal/cleanup_step.rs", "find": "unborn && match next", "replace": "match next"}],
+      "expect": [{"file": "rust/crates/cell/src/disposal/cleanup_step.rs", "function": "check_unborn_name", "category": "postcondition not satisfied"}]
+    },
     "cell_before_first_writer": {
       "defect": "Skips reader scope validation for a nonzero request.",
       "mutate": [

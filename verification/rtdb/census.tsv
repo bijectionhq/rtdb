@@ -896,7 +896,7 @@ rust/crates/cell/src/dues/due_queue/due_queue_w41_step.rs	rust/crates/cell	kerne
 rust/crates/cell/src/dues/due_queue/due_step.rs	rust/crates/cell	kernel	24	21	0	0	0	0	0	0	0	3	21	0	cell_idx_engine_steps
 rust/crates/cell/src/dues/due_queue/unindex_run.rs	rust/crates/cell	kernel	8	3	0	0	0	0	0	0	0	5	2	0	unindex_run
 rust/crates/cell/src/dues/due_runner.rs	rust/crates/cell	kernel	55	0	0	5	0	0	7	40	0	3	0	0	-
-rust/crates/cell/src/dues/due_runner/claim_step.rs	rust/crates/cell	kernel	9	5	0	0	0	0	0	0	0	4	5	0	due_claim
+rust/crates/cell/src/dues/due_runner/claim_step.rs	rust/crates/cell	kernel	9	5	0	0	0	0	0	0	0	4	5	0	cell_head_checks;due_claim
 rust/crates/cell/src/dues/due_runner/claims.rs	rust/crates/cell	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
 rust/crates/cell/src/dues/due_runner/claims/claims_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w23_c07_steps
 rust/crates/cell/src/dues/due_runner/director.rs	rust/crates/cell	kernel	10	7	0	0	0	0	0	0	0	3	6	0	due_director;w28_c10_steps
