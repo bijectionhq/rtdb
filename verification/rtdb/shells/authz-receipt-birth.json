@@ -257,10 +257,18 @@
     },
     {
       "paths": [
+        "rust/crates/session/src/txn/retry_state.rs"
+      ],
+      "require": {
+        "client and session submissions select distinct ledger key kinds": "Client\\s+=\\s+0,\\s+Session\\s+=\\s+1,\\s+Native\\s+=\\s+2,[\\s\\S]*?fn\\s+ledger_parts\\(&self\\)\\s+->\\s+\\(&ClientKey,\\s+KeyKind\\)\\s+\\{\\s+\\(self\\.identity\\(\\),\\s*client_step::ledger_kind\\(self\\.resumable\\(\\),\\s*KeyKind::Client,\\s*KeyKind::Session\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/txn.rs"
       ],
       "require": {
-        "a client's key leaves its call only as a digest under its own horizon, of its own kind": "pub\\s+fn\\s+native_ledger_key\\(&self\\)\\s+->\\s+RetryIdentity\\s+\\{\\s+self\\.ledger_key\\(KeyKind::Native\\)\\s+\\}[\\s\\S]*?hash\\.update\\(\\[kind\\s+as\\s+u8\\]\\);\\s+let\\s+key\\s+=\\s+self\\.as_bytes\\(\\);\\s+hash\\.update\\(\\(key\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(key\\);\\s+RetryIdentity::Bounded\\(self\\.identity\\.clone\\(\\)\\)\\s+\\.derived\\(hash\\.finalize\\(\\)\\.into\\(\\)\\)[\\s\\S]*?Client\\s+=\\s+0,\\s+Session\\s+=\\s+1,\\s+Native\\s+=\\s+2,[\\s\\S]*?fn\\s+ledger_parts\\(&self\\)\\s+->\\s+\\(&ClientKey,\\s+KeyKind\\)\\s+\\{\\s+\\(self\\.identity\\(\\),\\s*client_step::ledger_kind\\(self\\.resumable\\(\\),\\s*KeyKind::Client,\\s*KeyKind::Session\\)\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+ledger_key\\(&self\\)\\s+->\\s+RetryIdentity\\s+\\{\\s+let\\s+\\(identity,\\s+kind\\)\\s+=\\s+self\\.ledger_parts\\(\\);\\s+identity\\.ledger_key\\(kind\\)\\s+\\}"
+        "a client's key leaves its call only as a digest under its own horizon, of its own kind": "pub\\s+fn\\s+native_ledger_key\\(&self\\)\\s+->\\s+RetryIdentity\\s+\\{\\s+self\\.ledger_key\\(KeyKind::Native\\)\\s+\\}[\\s\\S]*?hash\\.update\\(\\[kind\\s+as\\s+u8\\]\\);\\s+let\\s+key\\s+=\\s+self\\.as_bytes\\(\\);\\s+hash\\.update\\(\\(key\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(key\\);\\s+RetryIdentity::Bounded\\(self\\.identity\\.clone\\(\\)\\)\\s+\\.derived\\(hash\\.finalize\\(\\)\\.into\\(\\)\\)[\\s\\S]*?pub\\s+fn\\s+ledger_key\\(&self\\)\\s+->\\s+RetryIdentity\\s+\\{\\s+let\\s+\\(identity,\\s+kind\\)\\s+=\\s+self\\.ledger_parts\\(\\);\\s+identity\\.ledger_key\\(kind\\)\\s+\\}"
       }
     },
     {

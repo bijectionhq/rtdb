@@ -30,4 +30,18 @@ mod client_step;
 #[path = "../../../rust/crates/session/src/txn/key_step.rs"]
 mod key_step;
 
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
+#[path = "../../../rust/crates/session/src/txn/undecided.rs"]
+mod undecided;
+#[path = "../../../rust/crates/session/src/txn/submission_key.rs"]
+mod submission_key;
+use submission_key::SubmissionKey;
+
+// The retry state is proved for every sample type, independent of the default clock.
+pub struct Tick;
+#[path = "../../../rust/crates/session/src/txn/retry_state.rs"]
+mod retry_state;
+use retry_state::ClientKey;
+
 fn main() {}

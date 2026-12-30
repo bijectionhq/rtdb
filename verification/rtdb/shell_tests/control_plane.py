@@ -292,7 +292,7 @@ class ControlPlaneShellTests(ShellCase):
              "RetryIdentity { self.ledger_key(KeyKind::Native) }", "RetryIdentity { RetryIdentity::Bounded(self.identity.clone()) }"),
             ("a client's key leaves its call only as a digest under its own horizon, of its own kind",
              "hash.update([kind as u8]);\n", ""),
-            ("a client's key leaves its call only as a digest under its own horizon, of its own kind",
+            ("client and session submissions select distinct ledger key kinds",
              "client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session)", "KeyKind::Session"),
             ("a client's key leaves its call only as a digest under its own horizon, of its own kind",
              "identity.ledger_key(kind)", "identity.ledger_key(KeyKind::Native)"),

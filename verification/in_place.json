@@ -162242,9 +162242,6 @@
         "rust/crates/session/src/shared_plan_entries.rs",
         "rust/crates/session/src/statement_time/limit.rs"
       ],
-      "in_part": [
-        "rust/crates/session/src/txn.rs"
-      ],
       "required": {
         "rtdb_session::session::state::install_step::charged_settings": "rust/crates/session/src/session/state/install_step.rs",
         "rtdb_session::session::state::install_step::charged_floor": "rust/crates/session/src/session/state/install_step.rs",
@@ -162329,23 +162326,23 @@
         "rtdb_session::session::state::transaction_step::staged_writer": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::preparation": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::pinned_basis": "rust/crates/session/src/session/state/transaction_step.rs",
-        "rtdb_session::txn::SubmittingMachine::key": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::SubmittingMachine::not_after": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::SubmittingMachine::standing": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::Submitting::key": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::Submitting::not_after": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::Submitting::standing": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::Submitting::unasked": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::Submitting::missed": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::ClientKey::from_decoded": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::submission_key::SubmissionKey::ledger_parts": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::submission_key::SubmissionKey::initial_budget": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::retry_state::SubmittingMachine::key": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::SubmittingMachine::not_after": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::SubmittingMachine::standing": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::Submitting::key": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::Submitting::not_after": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::Submitting::standing": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::Submitting::unasked": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::Submitting::missed": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::ClientKey::from_decoded": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::submission_key::SubmissionKey::ledger_parts": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::submission_key::SubmissionKey::initial_budget": "rust/crates/session/src/txn/retry_state.rs",
         "rtdb_session::session::state::session_state_step::settings_plan": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::transaction_step::read_access": "rust/crates/session/src/session/state/transaction_step.rs",
-        "rtdb_session::txn::ClientKey::as_bytes": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::ClientKey::nonce": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::ClientKey::not_after": "rust/crates/session/src/txn.rs",
-        "rtdb_session::txn::submission_key::SubmissionKey::not_after": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::retry_state::ClientKey::as_bytes": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::ClientKey::nonce": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::retry_state::ClientKey::not_after": "rust/crates/session/src/txn/retry_state.rs",
+        "rtdb_session::txn::submission_key::SubmissionKey::not_after": "rust/crates/session/src/txn/retry_state.rs",
         "rtdb_session::session::state::transaction_step::write_permission": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::refusal_message": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::stage_access": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -164180,43 +164177,43 @@
           "defect": "Expect an error when a cancelled step still succeeded."
         },
         "a_client_key_never_expires": {
-          "function": "rtdb_session::txn::ClientKey::not_after",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::ClientKey::not_after",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "{ self.identity.horizon() }",
           "replace": "{ Timestamp(i64::MAX) }",
           "defect": "Report no practical deadline for a client key."
         },
         "a_submission_key_never_expires": {
           "function": "rtdb_session::txn::submission_key::SubmissionKey::not_after",
-          "file": "rust/crates/session/src/txn.rs",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "{ self.identity().not_after() }",
           "replace": "{ Timestamp(i64::MAX) }",
           "defect": "Report no practical deadline for a submission key."
         },
         "a_submitting_machine_never_expires": {
-          "function": "rtdb_session::txn::SubmittingMachine::not_after",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::SubmittingMachine::not_after",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "        self.key.not_after()",
           "replace": "        Timestamp(i64::MAX)",
           "defect": "Report no practical deadline for the machine of a submission."
         },
         "a_submission_never_expires": {
-          "function": "rtdb_session::txn::Submitting::not_after",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::not_after",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "        self.machine.not_after()",
           "replace": "        Timestamp(i64::MAX)",
           "defect": "Report no practical deadline for a submission."
         },
         "a_clean_machine_is_in_doubt": {
-          "function": "rtdb_session::txn::SubmittingMachine::standing",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::SubmittingMachine::standing",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "        self.standing\n    }",
           "replace": "        Standing::InDoubt\n    }",
           "defect": "Report a machine in doubt before any send was lost."
         },
         "a_clean_submission_is_in_doubt": {
-          "function": "rtdb_session::txn::Submitting::standing",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::standing",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "        self.machine.standing()\n    }",
           "replace": "        Standing::InDoubt\n    }",
           "defect": "Report a submission in doubt before any send was lost."
@@ -164467,15 +164464,15 @@
           "defect": "Report a timeout while the outcome of an earlier write is unknown."
         },
         "session_submitting_missed_stays_in_doubt": {
-          "function": "rtdb_session::txn::Submitting::missed",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::missed",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "undecided::lookup_missed(&mut self.machine.standing, before);",
           "replace": "undecided::lookup_missed(&mut self.machine.standing, Standing::InDoubt);",
           "defect": "Keep the doubt of a lookup that found no receipt."
         },
         "session_submitting_unasked_forgets_the_standing": {
-          "function": "rtdb_session::txn::Submitting::unasked",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::unasked",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "undecided::begin_lookup(&mut self.machine.standing)",
           "replace": "{ let _ = undecided::begin_lookup(&mut self.machine.standing); Standing::Clean }",
           "defect": "Answer a clean standing for a key that was in doubt before the lookup."
@@ -165202,99 +165199,99 @@
           "defect": "Forget the retained basis when inspecting a pinned transaction."
         },
         "session_machine_key": {
-          "function": "rtdb_session::txn::SubmittingMachine::key",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::SubmittingMachine::key",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl SubmittingMachine {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]",
           "replace": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl SubmittingMachine {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission(), *out is Client))]",
           "defect": "Claim that even a session-minted key belongs to a client."
         },
         "session_machine_not_after": {
-          "function": "rtdb_session::txn::SubmittingMachine::not_after",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::SubmittingMachine::not_after",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "        self.key.not_after()",
           "replace": "        Timestamp(0)",
           "defect": "Ignore the deadline encoded by the submission key."
         },
         "session_machine_standing": {
-          "function": "rtdb_session::txn::SubmittingMachine::standing",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::SubmittingMachine::standing",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "        self.standing\n    }",
           "replace": "        Standing::Clean\n    }",
           "defect": "Forget an outstanding uncertain send."
         },
         "session_submitting_key": {
-          "function": "rtdb_session::txn::Submitting::key",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::key",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl<Sample> Submitting<Sample> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]",
           "replace": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl<Sample> Submitting<Sample> {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission(), *out is Client))]",
           "defect": "Claim that even a session-minted key belongs to a client."
         },
         "session_submitting_not_after": {
-          "function": "rtdb_session::txn::Submitting::not_after",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::not_after",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "        self.machine.not_after()",
           "replace": "        Timestamp(0)",
           "defect": "Ignore the deadline encoded by the submission key."
         },
         "session_submitting_standing": {
-          "function": "rtdb_session::txn::Submitting::standing",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::standing",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "        self.machine.standing()\n    }",
           "replace": "        Standing::Clean\n    }",
           "defect": "Forget an outstanding uncertain send."
         },
         "session_submitting_unasked": {
-          "function": "rtdb_session::txn::Submitting::unasked",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::unasked",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "undecided::begin_lookup(&mut self.machine.standing)",
           "replace": "self.machine.standing",
           "defect": "Return the prior standing without arming lookup doubt."
         },
         "session_submitting_missed": {
-          "function": "rtdb_session::txn::Submitting::missed",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::Submitting::missed",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "undecided::lookup_missed(&mut self.machine.standing, before);",
           "replace": "undecided::lookup_missed(&mut self.machine.standing, Standing::Clean);",
           "defect": "Discard doubt from an earlier send after a lookup miss."
         },
         "session_decode_drop_error": {
-          "function": "rtdb_session::txn::ClientKey::from_decoded",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::ClientKey::from_decoded",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "Err(error) => Err(error),",
           "replace": "Err(error) => Err(None),",
           "defect": "Report a malformed retry identity as a perpetual key."
         },
         "session_from_decoded_refuses_bounded": {
-          "function": "rtdb_session::txn::ClientKey::from_decoded",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::ClientKey::from_decoded",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "Ok(identity) => Ok(Self { identity }),",
           "replace": "Ok(_) => Err(None),",
           "defect": "Refuse a key that carries its horizon."
         },
         "session_ledger_wrong_namespace": {
           "function": "rtdb_session::txn::submission_key::SubmissionKey::ledger_parts",
-          "file": "rust/crates/session/src/txn.rs",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session)",
           "replace": "client_step::ledger_kind(self.resumable(), KeyKind::Session, KeyKind::Client)",
           "defect": "Swap the client and minted submission namespaces."
         },
         "session_ledger_parts_one_namespace": {
           "function": "rtdb_session::txn::submission_key::SubmissionKey::ledger_parts",
-          "file": "rust/crates/session/src/txn.rs",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session)",
           "replace": "client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Client)",
           "defect": "Put a minted submission in the client namespace."
         },
         "session_budget_ignore_statement": {
           "function": "rtdb_session::txn::submission_key::SubmissionKey::initial_budget",
-          "file": "rust/crates/session/src/txn.rs",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "key_step::submission_budget(now, self.not_after(), timeout)",
           "replace": "key_step::submission_budget(now, self.not_after(), None)",
           "defect": "Allow sends after an earlier statement deadline."
         },
         "session_initial_budget_ends_now": {
           "function": "rtdb_session::txn::submission_key::SubmissionKey::initial_budget",
-          "file": "rust/crates/session/src/txn.rs",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "key_step::submission_budget(now, self.not_after(), timeout)",
           "replace": "key_step::submission_budget(now, now, timeout)",
           "defect": "End the budget of every submission at its start."
@@ -165342,29 +165339,29 @@
           "defect": "Report a missing transaction as an unopened write basis."
         },
         "session_client_empty_wire": {
-          "function": "rtdb_session::txn::ClientKey::as_bytes",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::ClientKey::as_bytes",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "{ self.identity.as_bytes() }",
           "replace": "{ &[] }",
           "defect": "Drop the canonical retry identity."
         },
         "session_client_tagged_nonce": {
-          "function": "rtdb_session::txn::ClientKey::nonce",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::ClientKey::nonce",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "{ self.identity.nonce() }",
           "replace": "{ self.identity.as_bytes() }",
           "defect": "Include the horizon prefix in the caller nonce."
         },
         "session_client_epoch": {
-          "function": "rtdb_session::txn::ClientKey::not_after",
-          "file": "rust/crates/session/src/txn.rs",
+          "function": "rtdb_session::txn::retry_state::ClientKey::not_after",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "{ self.identity.horizon() }",
           "replace": "{ Timestamp(0) }",
           "defect": "Expire every client key at the epoch."
         },
         "session_submission_epoch": {
           "function": "rtdb_session::txn::submission_key::SubmissionKey::not_after",
-          "file": "rust/crates/session/src/txn.rs",
+          "file": "rust/crates/session/src/txn/retry_state.rs",
           "find": "{ self.identity().not_after() }",
           "replace": "{ Timestamp(0) }",
           "defect": "Ignore the horizon of the selected submission identity."

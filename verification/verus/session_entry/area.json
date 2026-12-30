@@ -1,5 +1,5 @@
 {
-  "summary": "Session admission binds a caller identity and requests the rights required by row effects. Retry admission preserves the original client identity and honors both the statement deadline and the key horizon.",
+  "summary": "Session admission binds a caller identity and requests the rights required by row effects. Retry admission preserves the original client identity and honors both the statement deadline and the key horizon. A lookup preserves the submission context and restores the previous standing only on a miss.",
   "caller_sources": [
     "rust/crates/session/src/admission.rs",
     "rust/crates/session/src/caller.rs",
@@ -20,7 +20,22 @@
     "proof::key_step::mint_deadline": "rust/crates/session/src/txn/key_step.rs",
     "proof::key_step::submission_budget": "rust/crates/session/src/txn/key_step.rs",
     "proof::key_step::plan_retry": "rust/crates/session/src/txn/key_step.rs",
-    "proof::key_step::charge_wait": "rust/crates/session/src/txn/key_step.rs"
+    "proof::key_step::charge_wait": "rust/crates/session/src/txn/key_step.rs",
+    "proof::retry_state::SubmittingMachine::key": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::SubmittingMachine::not_after": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::SubmittingMachine::standing": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::Submitting::key": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::Submitting::not_after": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::Submitting::standing": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::Submitting::unasked": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::Submitting::missed": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::ClientKey::from_decoded": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::submission_key::SubmissionKey::ledger_parts": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::submission_key::SubmissionKey::initial_budget": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::ClientKey::as_bytes": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::ClientKey::nonce": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::retry_state::ClientKey::not_after": "rust/crates/session/src/txn/retry_state.rs",
+    "proof::submission_key::SubmissionKey::not_after": "rust/crates/session/src/txn/retry_state.rs"
   },
   "controls": {
     "owner_delimiter_in_identity": {
@@ -104,6 +119,57 @@
         {
           "file": "rust/crates/session/src/txn/key_step.rs",
           "function": "plan_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_and_session_reversed": {
+      "defect": "Assign each submission to the other ledger namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/retry_state.rs",
+          "find": "client_step::ledger_kind(self.resumable(), KeyKind::Client, KeyKind::Session)",
+          "replace": "client_step::ledger_kind(!self.resumable(), KeyKind::Client, KeyKind::Session)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/retry_state.rs",
+          "function": "ledger_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_lookup_erases_doubt": {
+      "defect": "Report a clean standing even when the previous send remains in doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/retry_state.rs",
+          "find": "undecided::begin_lookup(&mut self.machine.standing)",
+          "replace": "let _prior = undecided::begin_lookup(&mut self.machine.standing); Standing::Clean"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/retry_state.rs",
+          "function": "unasked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shorten_statement_budget": {
+      "defect": "End a retry window at the next microsecond even if the statement has more time.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/retry_state.rs",
+          "find": "key_step::submission_budget(now, self.not_after(), timeout)",
+          "replace": "key_step::submission_budget(now, self.not_after(), Some(1000))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/retry_state.rs",
+          "function": "initial_budget",
           "category": "postcondition not satisfied"
         }
       ]

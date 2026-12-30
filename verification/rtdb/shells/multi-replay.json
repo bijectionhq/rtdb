@@ -10,10 +10,18 @@
     },
     {
       "paths": [
+        "rust/crates/session/src/txn/retry_state.rs"
+      ],
+      "require": {
+        "a receipt lookup arms and restores the submission standing": "(?s)pub\\(crate\\) fn unasked\\(&mut self\\) -> Standing \\{\\s*undecided::begin_lookup\\(&mut self\\.machine\\.standing\\)\\s*\\}.*?pub\\(crate\\) fn missed\\(&mut self, before: Standing\\) \\{\\s*undecided::lookup_missed\\(&mut self\\.machine\\.standing, before\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/txn.rs"
       ],
       "require": {
-        "occupied status and unsettled termination use the same standing": "(?s)pub fn settle\\(&self, error: Anomaly\\) -> Anomaly \\{\\s*self\\.standing\\.settle\\(error, Anomaly::with_prior_use_unknown\\)\\s*\\}.*?pub\\(crate\\) fn unasked\\(&mut self\\) -> Standing \\{\\s*undecided::begin_lookup\\(&mut self\\.machine\\.standing\\)\\s*\\}.*?pub\\(crate\\) fn missed\\(&mut self, before: Standing\\) \\{\\s*undecided::lookup_missed\\(&mut self\\.machine\\.standing, before\\);\\s*\\}"
+        "occupied status and unsettled termination use the same standing": "(?s)pub fn settle\\(&self, error: Anomaly\\) -> Anomaly \\{\\s*self\\.standing\\.settle\\(error, Anomaly::with_prior_use_unknown\\)\\s*\\}"
       }
     },
     {

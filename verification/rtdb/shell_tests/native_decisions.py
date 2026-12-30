@@ -14,7 +14,7 @@ class NativeDecisions(ShellCase):
         sample = "each monotonic interval is consumed once and a completed wait charges its full request"
         for law, original, changed in (
             (bound, "let timeout_ns = statement_timeout.map(|duration| duration.as_nanos());", "let timeout_ns = None;"),
-            (bound, "key_step::submission_budget(now, self.not_after(), timeout)",
+            ("the initial retry budget uses the submission key horizon and the statement timeout", "key_step::submission_budget(now, self.not_after(), timeout)",
              "key_step::submission_budget(now, Timestamp::MAX, timeout)"),
             (bound, "key.initial_budget(now, timeout_ns)", "key.initial_budget(now, None)"),
             (started, "client_step::statement_budget_ns(timeout)", "0"),
@@ -52,12 +52,18 @@ class NativeDecisions(ShellCase):
             ("Outcome::of(start().await, Anomaly::fate_after_send)", "Outcome::of(start().await, |_| Fate::Refused)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
-        law = "occupied status and unsettled termination use the same standing"
-        for original, changed in (
-            ("self.standing.settle(error, Anomaly::with_prior_use_unknown)", "error"),
-            ("undecided::begin_lookup(&mut self.machine.standing)", "self.machine.standing"),
-        ):
-            self.check_rejected_replacements("multi-replay", law, original, (changed,))
+        self.check_rejected_replacements(
+            "multi-replay", "occupied status and unsettled termination use the same standing",
+            "self.standing.settle(error, Anomaly::with_prior_use_unknown)", ("error",),
+        )
+        self.check_rejected_replacements(
+            "multi-replay", "a receipt lookup arms and restores the submission standing",
+            "undecided::begin_lookup(&mut self.machine.standing)", ("self.machine.standing",),
+        )
+        self.check_rejected_replacements(
+            "multi-replay", "a receipt lookup arms and restores the submission standing",
+            "undecided::lookup_missed(&mut self.machine.standing, before);", ("self.machine.standing = Standing::Clean;",),
+        )
         law = "only a definite comparison attests a taken key, and a stopped turn sends nothing"
         for original, changed in (
             ("Next::Stop => return Err(error),", "Next::Stop => {}"),
