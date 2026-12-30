@@ -901,6 +901,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Bind recovery bucket keys and retention to their allocation (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py recovery_bucket --full-controls` centrally.
+  Three laws and 25 controls cover key ownership, schedule admission and clock boundaries.
+  The harness models the sorted regional pair and does not verify the caller's string sorting.
+
 - [ ] **test(bindings) Bind trim retries and receipts to the retirement frontier (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py log_retirement_row` centrally.
   Four new laws and ten controls exercise the mounted decisions together.

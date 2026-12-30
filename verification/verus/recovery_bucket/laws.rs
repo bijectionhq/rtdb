@@ -1,9 +1,54 @@
-// How the recovery buckets of one class follow each other (`rtdb_keys` `BucketSchedule`).
-use crate::bucket_step::{Admission, admission, epoch_at, generation_numbers, start_of, term};
+//! How BucketSchedule assigns recovery times and keys, and how a bucket checks them.
+use crate::bucket_step::{
+    Admission, GenerationCheck, admission, epoch_at, epoch_term, generation_numbers,
+    generations_match, schedule_allowed, start_of, term,
+};
 use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
 use vstd::prelude::*;
 
 verus! {
+
+/// Checking the allocated keys in regional order must recover precisely their database.
+pub fn allocated_keys_identify_the_database(epoch: u64, owner: u128, claimed: u128)
+    requires epoch > 0, owner != 0,
+{
+    if let Some(keys) = generation_numbers(epoch) {
+        let checked = generations_match(
+            claimed, 1, true, epoch, (owner, keys.0), (owner, keys.1), (owner, keys.2),
+        );
+        assert(checked == if claimed == owner { GenerationCheck::Matched } else { GenerationCheck::Mismatch });
+    }
+}
+
+/// An admitted schedule can open its first bucket at the origin of the clock.
+pub fn an_allowed_schedule_opens_at_zero(width: u64, window: u64)
+    requires width > 0,
+{
+    if schedule_allowed(1, 1, 1, false, width, window) {
+        let first = epoch_term(1, width, window);
+        assert(first is Some);
+        if let Some(bucket) = first {
+            let at_zero = admission(bucket.start, bucket.expires_at, 0);
+            assert(at_zero is Open);
+        }
+    }
+}
+
+/// The next width can begin while the old bucket is still live.
+pub fn retention_outlives_coverage(epoch: u64, width: u64, window: u64)
+    requires epoch > 0, 0 < width < window,
+{
+    if let Some(bucket) = epoch_term(epoch, width, window) {
+        proof {
+            assert((epoch - 1) * width >= 0) by (nonlinear_arith)
+                requires epoch > 0, width > 0;
+        }
+        let after_width = admission(bucket.start, bucket.expires_at, bucket.end);
+        assert(after_width is Open);
+        let at_expiry = admission(bucket.start, bucket.expires_at, bucket.expires_at);
+        assert(at_expiry is Expired);
+    }
+}
 
 /// A time is covered by the bucket of its epoch, which may be used at that time.
 pub fn a_time_is_covered_and_admitted(at: i64, width: u64, window: u64)

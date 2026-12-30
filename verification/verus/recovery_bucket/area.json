@@ -1,5 +1,5 @@
 {
-  "summary": "The recovery buckets of one class. The bucket of an epoch covers one width and expires one window after its start (epoch_at, start_of, term), so consecutive buckets leave no gap and each covered time is admitted. Two epochs share no generation (generation_numbers), and an expired bucket is never admitted again (admission).",
+  "summary": "The recovery buckets of one class. An allowed schedule opens at zero and consecutive buckets cover time without gaps. A bucket remains open beyond its width when its retention window is longer, and stays closed after expiry. Two epochs share no generation, and the allocated regional and escrow keys match only their database.",
   "caller_sources": [
     "rust/crates/recovery-proof/src/bucket.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/buckets.rs"
@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::allocated_keys_identify_the_database": "verification/verus/recovery_bucket/laws.rs",
+    "proof::laws::an_allowed_schedule_opens_at_zero": "verification/verus/recovery_bucket/laws.rs",
+    "proof::laws::retention_outlives_coverage": "verification/verus/recovery_bucket/laws.rs",
     "proof::bucket_step::generations_match": "rust/crates/recovery-proof/src/bucket_step.rs",
     "proof::bucket_step::epoch_term": "rust/crates/recovery-proof/src/bucket_step.rs",
     "proof::bucket_step::schedule_allowed": "rust/crates/recovery-proof/src/bucket_step.rs",
@@ -22,6 +25,231 @@
     "proof::laws::an_expired_bucket_stays_expired": "verification/verus/recovery_bucket/laws.rs"
   },
   "controls": {
+    "regional_keys_change_places": {
+      "defect": "The allocation supplies the second regional key first.",
+      "mutate": [{
+        "file": "verification/verus/recovery_bucket/laws.rs",
+        "find": "(owner, keys.0), (owner, keys.1)",
+        "replace": "(owner, keys.1), (owner, keys.0)"
+      }],
+      "expect": [{"file": "verification/verus/recovery_bucket/laws.rs", "function": "allocated_keys_identify_the_database", "category": "assertion failed"}]
+    },
+    "the_claim_supplies_its_own_owner": {
+      "defect": "The checker compares the key owner with itself instead of the claimed database.",
+      "mutate": [{
+        "file": "verification/verus/recovery_bucket/laws.rs",
+        "find": "claimed, 1, true, epoch,",
+        "replace": "owner, 1, true, epoch,"
+      }],
+      "expect": [{"file": "verification/verus/recovery_bucket/laws.rs", "function": "allocated_keys_identify_the_database", "category": "assertion failed"}]
+    },
+    "the_first_witness_uses_expiry": {
+      "defect": "The first witness reads the expiry instead of time zero.",
+      "mutate": [{
+        "file": "verification/verus/recovery_bucket/laws.rs",
+        "find": "admission(bucket.start, bucket.expires_at, 0)",
+        "replace": "admission(bucket.start, bucket.expires_at, bucket.expires_at)"
+      }],
+      "expect": [{"file": "verification/verus/recovery_bucket/laws.rs", "function": "an_allowed_schedule_opens_at_zero", "category": "assertion failed"}]
+    },
+    "coverage_end_cuts_retention_short": {
+      "defect": "The witness uses the end of coverage as the deadline despite a longer retention window.",
+      "mutate": [{
+        "file": "verification/verus/recovery_bucket/laws.rs",
+        "find": "admission(bucket.start, bucket.expires_at, bucket.end)",
+        "replace": "admission(bucket.start, bucket.end, bucket.end)"
+      }],
+      "expect": [{"file": "verification/verus/recovery_bucket/laws.rs", "function": "retention_outlives_coverage", "category": "assertion failed"}]
+    },
+    "expiry_reuses_the_coverage_witness": {
+      "defect": "The expiry check reuses the earlier witness at the end of coverage.",
+      "mutate": [{
+        "file": "verification/verus/recovery_bucket/laws.rs",
+        "find": "admission(bucket.start, bucket.expires_at, bucket.expires_at)",
+        "replace": "admission(bucket.start, bucket.expires_at, bucket.end)"
+      }],
+      "expect": [{"file": "verification/verus/recovery_bucket/laws.rs", "function": "retention_outlives_coverage", "category": "assertion failed"}]
+    },
+    "nil_database_owns_keys": {
+      "defect": "A nil database can own all three keys.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if database != 0 && first_len != 0 && ordered",
+        "replace": "if first_len != 0 && ordered"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generations_match", "category": "postcondition not satisfied"}]
+    },
+    "unnamed_region_owns_a_key": {
+      "defect": "The first region has no name.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if database != 0 && first_len != 0 && ordered",
+        "replace": "if database != 0 && ordered"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generations_match", "category": "postcondition not satisfied"}]
+    },
+    "unordered_regions_match": {
+      "defect": "The regional names need no strict order.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if database != 0 && first_len != 0 && ordered",
+        "replace": "if database != 0 && first_len != 0"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generations_match", "category": "postcondition not satisfied"}]
+    },
+    "foreign_first_key": {
+      "defect": "The first region supplies the right number from another database.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "first.0 == database && first.1 == expected.0",
+        "replace": "first.1 == expected.0"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generations_match", "category": "postcondition not satisfied"}]
+    },
+    "foreign_second_key": {
+      "defect": "The second region supplies the right number from another database.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "second.0 == database && second.1 == expected.1",
+        "replace": "second.1 == expected.1"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generations_match", "category": "postcondition not satisfied"}]
+    },
+    "first_uses_second_number": {
+      "defect": "The first region duplicates the second generation.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "first.1 == expected.0",
+        "replace": "first.1 == expected.1"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generations_match", "category": "postcondition not satisfied"}]
+    },
+    "second_uses_escrow_number": {
+      "defect": "The second region duplicates the escrow generation.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "second.1 == expected.1",
+        "replace": "second.1 == expected.2"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generations_match", "category": "postcondition not satisfied"}]
+    },
+    "escrow_uses_first_number": {
+      "defect": "Escrow duplicates the first regional generation.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "escrow.1 == expected.2",
+        "replace": "escrow.1 == expected.0"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generations_match", "category": "postcondition not satisfied"}]
+    },
+    "last_complete_triple_is_lost": {
+      "defect": "The final representable triple is reported exhausted.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if epoch > u64::MAX / 3 {",
+        "replace": "if epoch >= u64::MAX / 3 {"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "generation_numbers", "category": "postcondition not satisfied"}]
+    },
+    "unnamed_class": {
+      "defect": "The schedule allows an empty retention class.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "class_len != 0 && first_len != 0",
+        "replace": "first_len != 0"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "schedule_allowed", "category": "postcondition not satisfied"}]
+    },
+    "unnamed_first_region": {
+      "defect": "The first region can have an empty name.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "first_len != 0 && second_len != 0",
+        "replace": "second_len != 0"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "schedule_allowed", "category": "postcondition not satisfied"}]
+    },
+    "unnamed_second_region": {
+      "defect": "The second region can have an empty name.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "first_len != 0 && second_len != 0",
+        "replace": "first_len != 0"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "schedule_allowed", "category": "postcondition not satisfied"}]
+    },
+    "single_region_pair": {
+      "defect": "Both regional keys can be scheduled in the same region.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "!same_region && term(0, width, window).is_some()",
+        "replace": "term(0, width, window).is_some()"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "schedule_allowed", "category": "postcondition not satisfied"}]
+    },
+    "origin_has_no_epoch": {
+      "defect": "The first clock instant is excluded from coverage.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if at < 0 {",
+        "replace": "if at <= 0 {"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "epoch_at", "category": "postcondition not satisfied"}]
+    },
+    "last_start_is_lost": {
+      "defect": "A start exactly at the last clock instant is rejected.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if start > i64::MAX as u128",
+        "replace": "if start >= i64::MAX as u128"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "start_of", "category": "postcondition not satisfied"}]
+    },
+    "missing_start_has_a_term": {
+      "defect": "A missing start timestamp is treated as an ordinary clock reading.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if start == i64::MIN || window < width",
+        "replace": "if window < width"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "term", "category": "postcondition not satisfied"}]
+    },
+    "last_expiry_is_lost": {
+      "defect": "A deadline exactly at the last clock instant is rejected.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if expires_at > i64::MAX as i128",
+        "replace": "if expires_at >= i64::MAX as i128"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "term", "category": "postcondition not satisfied"}]
+    },
+    "unrepresentable_epoch_restarts_at_zero": {
+      "defect": "An epoch beyond the clock range reuses the first bucket.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "None => None,",
+        "replace": "None => term(0, width, window),"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "epoch_term", "category": "postcondition not satisfied"}]
+    },
+    "opening_instant_is_too_early": {
+      "defect": "The witness cannot open a live bucket at its start.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if now == i64::MIN || now < start",
+        "replace": "if now == i64::MIN || now <= start"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "admission", "category": "postcondition not satisfied"}]
+    },
+    "missing_witness_is_a_time": {
+      "defect": "A missing witness can open a bucket whose start is also missing.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/bucket_step.rs",
+        "find": "if now == i64::MIN || now < start",
+        "replace": "if now < start"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/bucket_step.rs", "function": "admission", "category": "postcondition not satisfied"}]
+    },
     "a_bucket_expires_at_its_start": {
       "defect": "The start of the bucket is given as its expiry.",
       "mutate": [
