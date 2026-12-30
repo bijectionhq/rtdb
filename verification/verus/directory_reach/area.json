@@ -203,8 +203,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
-          "find": "        Some(_) => false,\n    }\n}\n\n/// Where the owner",
-          "replace": "        Some(_) => true,\n    }\n}\n\n/// Where the owner"
+          "find": "match writer_epoch {\n        None => true,\n        Some(_) => false,",
+          "replace": "match writer_epoch {\n        None => true,\n        Some(_) => true,"
         }
       ],
       "expect": [

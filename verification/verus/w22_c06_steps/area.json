@@ -605,8 +605,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/judge/bounds/moved.rs",
-          "find": "        out\n    }\n\n    /// The owners whose",
-          "replace": "        Vec::new()\n    }\n\n    /// The owners whose"
+          "find": "assert(out@[k] == (owner, self.held()[owner]));\n            }\n        }\n        out",
+          "replace": "assert(out@[k] == (owner, self.held()[owner]));\n            }\n        }\n        Vec::new()"
         }
       ],
       "expect": [

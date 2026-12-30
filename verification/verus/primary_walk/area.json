@@ -1803,8 +1803,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
-          "find": "            None => false,\n        }\n    }\n\n    /// Leaves the first",
-          "replace": "            None => true,\n        }\n    }\n\n    /// Leaves the first"
+          "find": "Some(row) => self.named.contains(row),\n            None => false,",
+          "replace": "Some(row) => self.named.contains(row),\n            None => true,"
         }
       ],
       "expect": [

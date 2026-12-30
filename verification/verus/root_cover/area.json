@@ -1358,8 +1358,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "    Ok(last)\n}\n\n/// Whether a root rebuilt",
-          "replace": "    Ok(oldest)\n}\n\n/// Whether a root rebuilt"
+          "find": "    Ok(last)",
+          "replace": "    Ok(oldest)"
         }
       ],
       "expect": [

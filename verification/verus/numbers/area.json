@@ -246,8 +246,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/database/identity.rs",
-          "find": "/// The version after this one, none past the last.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }",
-          "replace": "/// The version after this one, none past the last.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 >= u64::MAX - 1 { return None; }"
+          "find": "if self.0 == u64::MAX { return None; }",
+          "replace": "if self.0 >= u64::MAX - 1 { return None; }"
         }
       ],
       "expect": [

@@ -422,8 +422,8 @@
       "mutate": [
         {
           "file": "verification/verus/schema_text/laws.rs",
-          "find": "    metadata_is_told(a, b, x, y);\n}\n\n/// SCHEMA-TEXT-1",
-          "replace": "}\n\n/// SCHEMA-TEXT-1"
+          "find": "    metadata_is_told(a, b, x, y);\n",
+          "replace": ""
         }
       ],
       "expect": [

@@ -735,8 +735,8 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/decimal_row.rs",
-          "find": "    out\n}\n\n/// None for a width",
-          "replace": "    of(0)\n}\n\n/// None for a width"
+          "find": "assert(low(out@, 5) == low(out@, 4) + 1 * place(4));\n    }\n    out",
+          "replace": "assert(low(out@, 5) == low(out@, 4) + 1 * place(4));\n    }\n    of(0)"
         }
       ],
       "expect": [

@@ -997,8 +997,8 @@
       "mutate": [
         {
           "file": "verification/verus/box_tree/laws.rs",
-          "find": "    Ok(out)\n}\n\n/// Every two boxes",
-          "replace": "    { let _ = out; Ok(false) }\n}\n\n/// Every two boxes"
+          "find": "assert(walk.refused(id));\n                }\n            }\n        }\n    }\n    Ok(out)",
+          "replace": "assert(walk.refused(id));\n                }\n            }\n        }\n    }\n    { let _ = out; Ok(false) }"
         }
       ],
       "expect": [
@@ -1014,8 +1014,8 @@
       "mutate": [
         {
           "file": "verification/verus/box_tree/laws.rs",
-          "find": "    Ok(out)\n}\n\n/// Every longitude is",
-          "replace": "    { let _ = out; Ok(false) }\n}\n\n/// Every longitude is"
+          "find": "assert(pair_seen(*walk, i as usize, k as usize));\n                }\n            }\n        }\n    }\n    Ok(out)",
+          "replace": "assert(pair_seen(*walk, i as usize, k as usize));\n                }\n            }\n        }\n    }\n    { let _ = out; Ok(false) }"
         }
       ],
       "expect": [

@@ -275,8 +275,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx-contract/src/reservation/ticket.rs",
-          "find": "    pub fn sequence(&self) -> u64 { self.sequence }\n\n    /// When the turn lapses.",
-          "replace": "    pub fn sequence(&self) -> u64 { 0 }\n\n    /// When the turn lapses."
+          "find": "pub fn sequence(&self) -> u64 { self.sequence }",
+          "replace": "pub fn sequence(&self) -> u64 { 0 }"
         }
       ],
       "expect": [
@@ -785,8 +785,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/reservation/book.rs",
-          "find": "    pub fn sequence(&self) -> u64 { self.sequence }\n\n    /// Issues",
-          "replace": "    pub fn sequence(&self) -> u64 { 0 }\n\n    /// Issues"
+          "find": "pub fn sequence(&self) -> u64 { self.sequence }",
+          "replace": "pub fn sequence(&self) -> u64 { 0 }"
         }
       ],
       "expect": [

@@ -314,8 +314,8 @@
       "mutate": [
         {
           "file": "rust/crates/store-fs/src/settled.rs",
-          "find": "    None\n}\n\n/// Decodes",
-          "replace": "    Some(SyncChoice::Fsync)\n}\n\n/// Decodes"
+          "find": "return Some(SyncChoice::Fsync);\n    }\n    None",
+          "replace": "return Some(SyncChoice::Fsync);\n    }\n    Some(SyncChoice::Fsync)"
         }
       ],
       "expect": [

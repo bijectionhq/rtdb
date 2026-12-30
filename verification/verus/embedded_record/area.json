@@ -46,8 +46,8 @@
       "mutate": [
         {
           "file": "rust/crates/embedded/src/record/record_step.rs",
-          "find": "        Some(DecisionKind::Witness) => 6,\n        Some(DecisionKind::Publication) => 7,\n    }\n}\n\n/// The kind",
-          "replace": "        Some(DecisionKind::Witness) => 5,\n        Some(DecisionKind::Publication) => 7,\n    }\n}\n\n/// The kind"
+          "find": "fn tag(kind: Option<DecisionKind>) -> u8 {\n    match kind {\n        None => 0,\n        Some(DecisionKind::Submit) => 1,\n        Some(DecisionKind::Register) => 2,\n        Some(DecisionKind::Answers) => 3,\n        Some(DecisionKind::Collection) => 5,\n        Some(DecisionKind::Witness) => 6,",
+          "replace": "fn tag(kind: Option<DecisionKind>) -> u8 {\n    match kind {\n        None => 0,\n        Some(DecisionKind::Submit) => 1,\n        Some(DecisionKind::Register) => 2,\n        Some(DecisionKind::Answers) => 3,\n        Some(DecisionKind::Collection) => 5,\n        Some(DecisionKind::Witness) => 5,"
         }
       ],
       "expect": [

@@ -152,8 +152,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
-          "find": "            Some(version) => Some(version.0),\n            None => None,\n        }\n    }\n\n    /// Where",
-          "replace": "            Some(version) => None,\n            None => None,\n        }\n    }\n\n    /// Where"
+          "find": "match (self.seen)(issuer, position) {\n            Some(version) => Some(version.0),",
+          "replace": "match (self.seen)(issuer, position) {\n            Some(version) => None,"
         }
       ],
       "expect": [

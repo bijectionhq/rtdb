@@ -113,8 +113,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/coercion.rs",
-          "find": "        Width::W8 => 0x7f,\n        Width::W16 => 0x7fff,\n        Width::W32 => 0x7fff_ffff,\n        Width::W64 => 0x7fff_ffff_ffff_ffff,\n    }\n}\n\n/// Why `entering` is refused, or nothing where it is admitted.\n#[cfg_attr",
-          "replace": "        Width::W8 => 0x7e,\n        Width::W16 => 0x7fff,\n        Width::W32 => 0x7fff_ffff,\n        Width::W64 => 0x7fff_ffff_ffff_ffff,\n    }\n}\n\n/// Why `entering` is refused, or nothing where it is admitted.\n#[cfg_attr"
+          "find": "fn greatest(width: Width) -> i64 {\n    match width {\n        Width::W8 => 0x7f,",
+          "replace": "fn greatest(width: Width) -> i64 {\n    match width {\n        Width::W8 => 0x7e,"
         }
       ],
       "expect": [

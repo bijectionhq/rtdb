@@ -319,8 +319,8 @@
       "mutate": [
         {
           "file": "verification/verus/row_runs/laws.rs",
-          "find": "    out\n}\n\n/// A run that is added moves no row that was there.\n",
-          "replace": "    (out.0, first + offset)\n}\n\n/// A run that is added moves no row that was there.\n"
+          "find": "one_run_holds_a_row(runs, out.0 as int, last, first + offset);\n    }\n    out",
+          "replace": "one_run_holds_a_row(runs, out.0 as int, last, first + offset);\n    }\n    (out.0, first + offset)"
         }
       ],
       "expect": [
@@ -431,8 +431,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/row_runs.rs",
-          "find": "    /// Reserving room for runs leaves the row sequence empty.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out.well(),",
-          "replace": "    /// Reserving room for runs leaves the row sequence empty.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out.well(), out.size() == runs,"
+          "find": "ensures out.well(), out.size() == 0, out.total() == 0, out.items().len() == 0,\n    ))]\n    pub fn with_capacity(runs: usize)",
+          "replace": "ensures out.well(), out.size() == runs, out.size() == 0, out.total() == 0, out.items().len() == 0,\n    ))]\n    pub fn with_capacity(runs: usize)"
         }
       ],
       "expect": [

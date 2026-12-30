@@ -114,8 +114,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/id/placing.rs",
-          "find": "            Some(value) => Locality::At(value),\n            None => Locality::Missing,\n        },\n    }\n}\n\n/// What a write notes",
-          "replace": "            Some(value) => Locality::At(value),\n            None => Locality::At(id),\n        },\n    }\n}\n\n/// What a write notes"
+          "find": "fn locality<I>(by: PlacedBy, id: I, held: Option<I>) -> Locality<I> {\n    match by {\n        PlacedBy::Home => Locality::Home,\n        PlacedBy::Id => Locality::At(id),\n        PlacedBy::Column => match held {\n            Some(value) => Locality::At(value),\n            None => Locality::Missing,",
+          "replace": "fn locality<I>(by: PlacedBy, id: I, held: Option<I>) -> Locality<I> {\n    match by {\n        PlacedBy::Home => Locality::Home,\n        PlacedBy::Id => Locality::At(id),\n        PlacedBy::Column => match held {\n            Some(value) => Locality::At(value),\n            None => Locality::At(id),"
         }
       ],
       "expect": [

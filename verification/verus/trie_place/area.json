@@ -168,8 +168,8 @@
       "mutate": [
         {
           "file": "rust/crates/format-keys/src/trie_place.rs",
-          "find": "    false\n}\n\n/// Whether the parts ascend",
-          "replace": "    true\n}\n\n/// Whether the parts ascend"
+          "find": "if 0 <= other < at { assert(left@[other] == right@[other]); }\n        }\n    }\n    false",
+          "replace": "if 0 <= other < at { assert(left@[other] == right@[other]); }\n        }\n    }\n    true"
         }
       ],
       "expect": [

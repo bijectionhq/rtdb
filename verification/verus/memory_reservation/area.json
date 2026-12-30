@@ -257,8 +257,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/held.rs",
-          "find": "            Err(refusal) => Err(refusal),\n        }\n    }\n\n    /// Holds at least",
-          "replace": "            Err(refusal) => { self.bytes = bytes; Err(refusal) }\n        }\n    }\n\n    /// Holds at least"
+          "find": "Err(refusal) => Err(refusal),",
+          "replace": "Err(refusal) => { self.bytes = bytes; Err(refusal) }"
         }
       ],
       "expect": [

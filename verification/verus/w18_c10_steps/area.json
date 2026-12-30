@@ -660,8 +660,8 @@
       "mutate": [
         {
           "file": "rust/crates/text/src/query/query_step.rs",
-          "find": "    true\n}\n\n/// The operands that are words",
-          "replace": "    false\n}\n\n/// The operands that are words"
+          "find": "proof! { assert(patterns@[at as int].0 == index); }\n            return false;\n        }\n        at += 1;\n    }\n    true",
+          "replace": "proof! { assert(patterns@[at as int].0 == index); }\n            return false;\n        }\n        at += 1;\n    }\n    false"
         }
       ],
       "expect": [
@@ -724,8 +724,8 @@
       "mutate": [
         {
           "file": "rust/crates/text/src/query/query_step.rs",
-          "find": "    most\n}\n\n/// The places that a document",
-          "replace": "    0\n}\n\n/// The places that a document"
+          "find": "proof! { assert(count_of(phrases@[at as int]@, index) == most); }\n        }\n        at += 1;\n    }\n    most",
+          "replace": "proof! { assert(count_of(phrases@[at as int]@, index) == most); }\n        }\n        at += 1;\n    }\n    0"
         }
       ],
       "expect": [
@@ -758,8 +758,8 @@
       "mutate": [
         {
           "file": "rust/crates/text/src/query/query_step.rs",
-          "find": "    most\n}\n\n/// Whether the tokens of a window",
-          "replace": "    0\n}\n\n/// Whether the tokens of a window"
+          "find": "proof! { assert(phrases@[at as int]@.len() == most); }\n        }\n        at += 1;\n    }\n    most",
+          "replace": "proof! { assert(phrases@[at as int]@.len() == most); }\n        }\n        at += 1;\n    }\n    0"
         }
       ],
       "expect": [
@@ -775,8 +775,8 @@
       "mutate": [
         {
           "file": "rust/crates/text/src/query/query_step.rs",
-          "find": "    true\n}\n\n/// Whether every phrase was found",
-          "replace": "    false\n}\n\n/// Whether every phrase was found"
+          "find": "proof! { assert(token != Some(phrase@[at as int])); }\n            return false;\n        }\n        at += 1;\n    }\n    true",
+          "replace": "proof! { assert(token != Some(phrase@[at as int])); }\n            return false;\n        }\n        at += 1;\n    }\n    false"
         }
       ],
       "expect": [
@@ -792,8 +792,8 @@
       "mutate": [
         {
           "file": "rust/crates/text/src/query/query_step.rs",
-          "find": "    true\n}\n\n/// Whether the oldest token",
-          "replace": "    false\n}\n\n/// Whether the oldest token"
+          "find": "if !found[at] {\n            return false;\n        }\n        at += 1;\n    }\n    true",
+          "replace": "if !found[at] {\n            return false;\n        }\n        at += 1;\n    }\n    false"
         }
       ],
       "expect": [

@@ -127,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/page.rs",
-          "find": "            _ => Some(None),\n        }\n    }\n\n    /// The rows from",
-          "replace": "            _ => Some(Some(self.cells[at])),\n        }\n    }\n\n    /// The rows from"
+          "find": "Some(true) => Some(Some(self.cells[at])),\n            _ => Some(None),",
+          "replace": "Some(true) => Some(Some(self.cells[at])),\n            _ => Some(Some(self.cells[at])),"
         }
       ],
       "expect": [

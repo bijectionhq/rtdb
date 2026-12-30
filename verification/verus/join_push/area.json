@@ -73,8 +73,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/join_push.rs",
-          "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\n/// Whether a selection",
-          "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\n/// Whether a selection"
+          "find": "fn null_extends(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,\n        Preserved::Right => left,\n        Preserved::Both => true,",
+          "replace": "fn null_extends(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,\n        Preserved::Right => left,\n        Preserved::Both => false,"
         }
       ],
       "expect": [

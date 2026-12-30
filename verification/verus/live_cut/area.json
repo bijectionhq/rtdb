@@ -127,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
-          "find": "            Some((_, end)) => Some((first, end)),\n            None => Some((first, last)),\n        },\n        None => newer,\n    }\n}\n\n/// The oldest",
-          "replace": "            Some((_, _end)) => Some((first, last)),\n            None => Some((first, last)),\n        },\n        None => newer,\n    }\n}\n\n/// The oldest"
+          "find": "fn joined<K>(older: Option<(K, K)>, newer: Option<(K, K)>) -> Option<(K, K)> {\n    match older {\n        Some((first, last)) => match newer {\n            Some((_, end)) => Some((first, end)),",
+          "replace": "fn joined<K>(older: Option<(K, K)>, newer: Option<(K, K)>) -> Option<(K, K)> {\n    match older {\n        Some((first, last)) => match newer {\n            Some((_, _end)) => Some((first, last)),"
         }
       ],
       "expect": [
