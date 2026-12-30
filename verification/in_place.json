@@ -150029,6 +150029,13 @@
           "replace": "ReturningGate::HasRetryKey => Ok(())",
           "defect": "Admits RETURNING under a client retry key."
         },
+        "session_returning_access_proceed": {
+          "function": "rtdb_session::session::state::transaction_step::returning_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReturningGate::Proceed => Ok(())",
+          "replace": "ReturningGate::Proceed => Err(retry)",
+          "defect": "Refuses RETURNING without a client retry key."
+        },
         "session_characteristic_access_outside": {
           "function": "rtdb_session::session::state::transaction_step::characteristic_access",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -150042,6 +150049,13 @@
           "find": "errors.0, errors.1, errors.2, errors.3",
           "replace": "errors.0, errors.2, errors.1, errors.3",
           "defect": "Exchanges the late-key refusal and the ordinary fixed-characteristics refusal."
+        },
+        "session_characteristic_access_dropped_key": {
+          "function": "rtdb_session::session::state::transaction_step::characteristic_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "errors.0, errors.1, errors.2, errors.3",
+          "replace": "errors.3, errors.1, errors.2, errors.0",
+          "defect": "Exchanges the refusal outside a transaction and the refusal to drop a retry key."
         },
         "session_submission_budget_timeout": {
           "function": "rtdb_session::txn::key_step::submission_budget",
@@ -150070,6 +150084,13 @@
           "find": "client_step::retry_wait(allowed, wait)",
           "replace": "client_step::retry_wait(true, wait)",
           "defect": "Sleeps even when the delay exhausts the remaining budget."
+        },
+        "session_plan_retry_floor": {
+          "function": "rtdb_session::txn::key_step::plan_retry",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "limit.planned_delay(now, backoff, floor)",
+          "replace": "limit.planned_delay(now, backoff, None)",
+          "defect": "Remembers the retry delay but waits only for the backoff."
         },
         "session_charge_wait_elapsed": {
           "function": "rtdb_session::txn::key_step::charge_wait",
@@ -166238,12 +166259,40 @@
           "replace": "    (rows.2, rows.0, rows.1)",
           "defect": "Rotates the model in the opposite direction."
         },
+        "rotate_slots_leaves_the_rows": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotate_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    (rows.1, rows.2, rows.0)\n",
+          "replace": "    (rows.0, rows.1, rows.2)\n",
+          "defect": "Leave the three rows where they are."
+        },
+        "rotate_slots_exchanges_only_two_rows": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotate_slots",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    (rows.1, rows.2, rows.0)\n",
+          "replace": "    (rows.1, rows.0, rows.2)\n",
+          "defect": "Exchange the first two rows and leave the last."
+        },
         "keyed_oracle_rotate_rows_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotate_rows",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "swap_rows(map, 1, u32::MAX)",
           "replace": "swap_rows(map, 0, u32::MAX)",
           "defect": "Swaps the maximum with the newly filled first slot."
+        },
+        "rotate_rows_skips_the_first_exchange": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotate_rows",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "swap_rows(map, 0, 1)",
+          "replace": "swap_rows(map, 0, 0)",
+          "defect": "Exchange the first row with itself."
+        },
+        "rotate_rows_reports_the_displaced_row_as_the_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotate_rows",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "swap_rows(map, 1, u32::MAX);\n    (front.0, front.1, back.1)",
+          "replace": "swap_rows(map, 1, u32::MAX);\n    (front.0, front.1, back.0)",
+          "defect": "Report the first row in place of the last one."
         },
         "keyed_oracle_rotate_members_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotate_members",
@@ -166252,12 +166301,40 @@
           "replace": "swap_members(set, 0, 0)",
           "defect": "Leaves the first membership unmoved."
         },
+        "rotate_members_exchanges_the_wrong_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotate_members",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "swap_members(set, 1, u32::MAX)",
+          "replace": "swap_members(set, 0, u32::MAX)",
+          "defect": "Move the last member to the first key in place of the middle one."
+        },
+        "rotate_members_reports_the_displaced_member_as_the_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotate_members",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "swap_members(set, 1, u32::MAX);\n    (front.0, front.1, back.1)",
+          "replace": "swap_members(set, 1, u32::MAX);\n    (front.0, front.1, back.0)",
+          "defect": "Report the first membership in place of the last one."
+        },
         "keyed_oracle_rotation_record_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotation_record",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "shared == local && local == (",
           "replace": "shared != local && local == (",
           "defect": "Accepts disagreement between the two displaced indexes."
+        },
+        "rotation_record_reads_the_middle_row_twice": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_record",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "odd_payload(rows.0).is_some(), odd_payload(rows.1).is_some(), odd_payload(rows.2).is_some()",
+          "replace": "odd_payload(rows.0).is_some(), odd_payload(rows.1).is_some(), odd_payload(rows.1).is_some()",
+          "defect": "Judge the last membership by the middle row."
+        },
+        "rotation_record_accepts_either_copy": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_record",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "shared == local && local == (",
+          "replace": "shared == local || local == (",
+          "defect": "Accept a wrong membership when both copies agree on it."
         },
         "keyed_oracle_rotation_source_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotation_source",
@@ -166266,12 +166343,40 @@
           "replace": "swap_key(swap_key(key, 0, 1), 1, u32::MAX)",
           "defect": "Applies the two inverse lookups in forward order."
         },
+        "rotation_source_skips_the_first_exchange": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_source",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "swap_key(swap_key(key, 1, u32::MAX), 0, 1)",
+          "replace": "swap_key(key, 1, u32::MAX)",
+          "defect": "Leave the first key in place."
+        },
+        "rotation_source_exchanges_the_first_key_with_the_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_source",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "swap_key(swap_key(key, 1, u32::MAX), 0, 1)",
+          "replace": "swap_key(swap_key(key, 1, u32::MAX), 0, u32::MAX)",
+          "defect": "Read the first key from the last one in place of the middle one."
+        },
         "keyed_oracle_rotated_read_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotated_read",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "read_value(prior, rotation_source(key))",
           "replace": "read_value(prior, key)",
           "defect": "Reads the unmoved key from the saved map."
+        },
+        "rotated_read_rotates_the_wrong_map": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotated_read",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "read_value(map, key) == read_value(prior, rotation_source(key))",
+          "replace": "read_value(map, rotation_source(key)) == read_value(prior, key)",
+          "defect": "Rotate the read of the new map in place of the prior one."
+        },
+        "rotated_read_accepts_only_a_difference": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotated_read",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "read_value(map, key) == read_value(prior, rotation_source(key))",
+          "replace": "read_value(map, key) != read_value(prior, rotation_source(key))",
+          "defect": "Accept a read only when it differs from its source."
         },
         "keyed_oracle_rotation_empty_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotation_empty",
@@ -166280,12 +166385,40 @@
           "replace": "&& odd_payload(rows.1).is_none();",
           "defect": "Ignores an odd value at the maximum key."
         },
+        "rotation_empty_ignores_two_members": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "odd_payload(rows.0).is_none() && odd_payload(rows.1).is_none() && odd_payload(rows.2).is_none()",
+          "replace": "odd_payload(rows.0).is_none() || odd_payload(rows.1).is_none() && odd_payload(rows.2).is_none()",
+          "defect": "Call the group empty when only its first row is not indexed."
+        },
+        "rotation_empty_reverses_the_observation": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "odd_payload(rows.0).is_none() && odd_payload(rows.1).is_none() && odd_payload(rows.2).is_none();\n    set.is_none() == empty",
+          "replace": "odd_payload(rows.0).is_none() && odd_payload(rows.1).is_none() && odd_payload(rows.2).is_none();\n    set.is_none() != empty",
+          "defect": "Expect an empty group exactly when a row is indexed."
+        },
         "keyed_oracle_rotation_snapshot_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotation_snapshot",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "same_local == (a == b && a == c)",
           "replace": "same_local == (a == b || a == c)",
           "defect": "Treats a single matching pair as an unchanged index."
+        },
+        "rotation_snapshot_reverses_the_map_comparison": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "same_map == (rotate_slots(rows) == rows)",
+          "replace": "same_map != (rotate_slots(rows) == rows)",
+          "defect": "Expect the map to change exactly when the rotation leaves it alone."
+        },
+        "rotation_snapshot_expects_the_copies_to_disagree": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "same_shared == same_local && same_local == (a",
+          "replace": "same_shared != same_local && same_local == (a",
+          "defect": "Expect the shared index to disagree with the local one."
         },
         "keyed_oracle_rotation_cursor_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotation_cursor",
@@ -166294,12 +166427,33 @@
           "replace": "    match first { Some((key, _)) => Some(key), None => None }",
           "defect": "Reopens an exhausted scan at the beginning."
         },
+        "rotation_cursor_never_advances": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_cursor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "match first { Some((key, _)) => Some(key), None => after }",
+          "replace": "match first { Some(_) => after, None => after }",
+          "defect": "Stay at the old cursor when a row was found."
+        },
         "keyed_oracle_rotation_page_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotation_page",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "(first, second, third) == page",
           "replace": "(first, third, second) == page",
           "defect": "Reverses the two resumed hits."
+        },
+        "rotation_page_accepts_order_or_content": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_page",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_order(page) && (first, second, third) == page",
+          "replace": "slot_order(page) || (first, second, third) == page",
+          "defect": "Accept an ordered page that holds other rows."
+        },
+        "rotation_page_ignores_the_order": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_page",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_order(page) && (first, second, third) == page",
+          "replace": "(first, second, third) == page",
+          "defect": "Accept a page whose rows are out of order."
         },
         "keyed_oracle_rotation_front_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotation_front",
@@ -166308,12 +166462,40 @@
           "replace": "    (row_key(page.0), row_key(page.1)) == (second, first)",
           "defect": "Exchanges the first two index keys."
         },
+        "rotation_front_repeats_the_first_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_front",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(row_key(page.0), row_key(page.1)) == (first, second)",
+          "replace": "(row_key(page.0), row_key(page.0)) == (first, second)",
+          "defect": "Compare the second key with the first row."
+        },
+        "rotation_front_accepts_one_matching_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_front",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(row_key(page.0), row_key(page.1)) == (first, second)",
+          "replace": "row_key(page.0) == first || row_key(page.1) == second",
+          "defect": "Accept a page when only one of its two keys matches."
+        },
         "keyed_oracle_rotation_back_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::rotation_back",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "    row_key(first_slot(page.2, page.1, page.0)) == last",
           "replace": "    row_key(first_slot(page.2, page.0, page.1)) == last",
           "defect": "Reports the minimum for a two-hit page."
+        },
+        "rotation_back_reads_from_the_front": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_back",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "row_key(first_slot(page.2, page.1, page.0)) == last",
+          "replace": "row_key(first_slot(page.0, page.1, page.2)) == last",
+          "defect": "Take the first row of the page as the last one."
+        },
+        "rotation_back_reads_only_a_full_page": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rotation_back",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "row_key(first_slot(page.2, page.1, page.0)) == last",
+          "replace": "row_key(page.2) == last",
+          "defect": "Find no last row when the page is not full."
         },
         "id_oracle_prefix_shape_fault": {
           "function": "rtdb_storage_encoding::id::oracle::prefix_shape",
@@ -166322,12 +166504,40 @@
           "replace": "payload_width(tag, kept)",
           "defect": "Counts the tag as part of a fixed-width payload."
         },
+        "prefix_shape_accepts_an_empty_prefix": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_shape",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "kept != 0 && payload_width(tag, kept - 1)",
+          "replace": "kept == 0 || payload_width(tag, kept - 1)",
+          "defect": "Accept a prefix without its tag."
+        },
+        "prefix_shape_refuses_an_empty_payload": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_shape",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "kept != 0 && payload_width(tag, kept - 1)",
+          "replace": "kept > 1 && payload_width(tag, kept - 1)",
+          "defect": "Refuse a text handle whose payload is empty."
+        },
         "id_oracle_prefix_decodable_fault": {
           "function": "rtdb_storage_encoding::id::oracle::prefix_decodable",
           "file": "rust/crates/storage-encoding/src/id/oracle.rs",
           "find": "    prefix_shape(tag, kept) && text_decodable(tag, utf8)",
           "replace": "    prefix_shape(tag, kept) && text_decodable(0, utf8)",
           "defect": "Requires binary prefixes to be UTF-8."
+        },
+        "prefix_decodable_accepts_shape_or_text": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_decodable",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "prefix_shape(tag, kept) && text_decodable(tag, utf8)",
+          "replace": "prefix_shape(tag, kept) || text_decodable(tag, utf8)",
+          "defect": "Decode a prefix of the wrong width when its text is valid."
+        },
+        "prefix_decodable_requires_text_of_every_tag": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_decodable",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "prefix_shape(tag, kept) && text_decodable(tag, utf8)",
+          "replace": "prefix_shape(tag, kept) && utf8",
+          "defect": "Refuse an integer whose bytes are not text."
         },
         "id_oracle_prefix_result_fault": {
           "function": "rtdb_storage_encoding::id::oracle::prefix_result",
@@ -166336,12 +166546,40 @@
           "replace": "decoded.is_some() && !invalid_handle",
           "defect": "Accepts a decoded identity of another type."
         },
+        "prefix_result_ignores_a_false_refusal": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "{ decoded == Some(tag) && !invalid_handle }",
+          "replace": "{ decoded == Some(tag) }",
+          "defect": "Accept a refusal beside a decoded handle."
+        },
+        "prefix_result_accepts_a_silent_failure": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_result",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "{ decoded.is_none() && invalid_handle }",
+          "replace": "{ decoded.is_none() || invalid_handle }",
+          "defect": "Accept a missing handle without its refusal."
+        },
         "id_oracle_prefix_order_fault": {
           "function": "rtdb_storage_encoding::id::oracle::prefix_order",
           "file": "rust/crates/storage-encoding/src/id/oracle.rs",
           "find": "length > kept, length == kept",
           "replace": "length >= kept, length == kept",
           "defect": "Orders the complete identity below itself."
+        },
+        "prefix_order_exchanges_the_answers": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_order",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(less, equal) == (length > kept, length == kept)",
+          "replace": "(equal, less) == (length > kept, length == kept)",
+          "defect": "Read the equality answer as the order."
+        },
+        "prefix_order_accepts_one_right_answer": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_order",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(less, equal) == (length > kept, length == kept)",
+          "replace": "less == (length > kept) || equal == (length == kept)",
+          "defect": "Accept a wrong order when the equality answer is right."
         },
         "id_oracle_prefix_interval_fault": {
           "function": "rtdb_storage_encoding::id::oracle::prefix_interval",
@@ -166350,12 +166588,40 @@
           "replace": "encoded_bounds_result(kept <= length, accepted, refused)",
           "defect": "Allows an empty interval at the complete handle."
         },
+        "prefix_interval_reverses_the_bounds": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_interval",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "encoded_bounds_result(kept < length, accepted, refused)",
+          "replace": "encoded_bounds_result(length < kept, accepted, refused)",
+          "defect": "Accept the interval when the prefix is the longer key."
+        },
+        "prefix_interval_exchanges_the_answers": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_interval",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "encoded_bounds_result(kept < length, accepted, refused)",
+          "replace": "encoded_bounds_result(kept < length, refused, accepted)",
+          "defect": "Read a refusal as an acceptance."
+        },
         "id_oracle_prefix_partition_fault": {
           "function": "rtdb_storage_encoding::id::oracle::prefix_partition",
           "file": "rust/crates/storage-encoding/src/id/oracle.rs",
           "find": "complementary_ranges(true, full_low, full_high)",
           "replace": "complementary_ranges(false, full_low, full_high)",
           "defect": "Puts the original identity below its own lower bound."
+        },
+        "prefix_partition_accepts_one_right_side": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_partition",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "complementary_ranges(false, prefix_low, prefix_high) && complementary_ranges(true, full_low, full_high)",
+          "replace": "complementary_ranges(false, prefix_low, prefix_high) || complementary_ranges(true, full_low, full_high)",
+          "defect": "Accept the partition when only one key is on its side."
+        },
+        "prefix_partition_puts_the_prefix_above": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_partition",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "complementary_ranges(false, prefix_low, prefix_high) && complementary_ranges(true, full_low, full_high)",
+          "replace": "complementary_ranges(true, prefix_low, prefix_high) && complementary_ranges(true, full_low, full_high)",
+          "defect": "Place the prefix in the upper range."
         },
         "id_oracle_prefix_round_trip_fault": {
           "function": "rtdb_storage_encoding::id::oracle::prefix_round_trip",
@@ -166364,12 +166630,40 @@
           "replace": "(same_tag || same_bytes) && kept == encoded",
           "defect": "Accepts a changed payload of equal length."
         },
+        "prefix_round_trip_accepts_a_shorter_encoding": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_round_trip",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "same_tag && same_bytes && kept == encoded",
+          "replace": "same_tag && same_bytes && kept >= encoded",
+          "defect": "Accept an encoding that lost bytes."
+        },
+        "prefix_round_trip_accepts_other_bytes_of_the_same_length": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_round_trip",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "same_tag && same_bytes && kept == encoded",
+          "replace": "same_tag && (same_bytes || kept == encoded)",
+          "defect": "Accept other bytes when the length is the same."
+        },
         "id_oracle_prefix_payload_fault": {
           "function": "rtdb_storage_encoding::id::oracle::prefix_payload",
           "file": "rust/crates/storage-encoding/src/id/oracle.rs",
           "find": "width == kept - 1 && matches",
           "replace": "width == kept && matches",
           "defect": "Includes the handle tag in the borrowed payload width."
+        },
+        "prefix_payload_accepts_a_shorter_width": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_payload",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "kept > 0 && width == kept - 1 && matches",
+          "replace": "kept > 0 && width <= kept - 1 && matches",
+          "defect": "Accept a payload that is shorter than the prefix kept."
+        },
+        "prefix_payload_accepts_width_or_content": {
+          "function": "rtdb_storage_encoding::id::oracle::prefix_payload",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "kept > 0 && width == kept - 1 && matches",
+          "replace": "kept > 0 && (width == kept - 1 || matches)",
+          "defect": "Accept a payload whose bytes do not match."
         },
         "keyed_oracle_prefix_inclusive_count_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_inclusive_count",
