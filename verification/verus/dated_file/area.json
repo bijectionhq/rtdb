@@ -72,8 +72,8 @@
       "mutate": [
         {
           "file": "rust/crates/format-keys/src/dated_file.rs",
-          "find": "        Some(end) => floor < end,\n        None => true,\n    }\n}\n\n/// A file",
-          "replace": "        Some(end) => floor < end,\n        None => false,\n    }\n}\n\n/// A file"
+          "find": "fn holds(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,\n        None => true,",
+          "replace": "fn holds(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,\n        None => false,"
         }
       ],
       "expect": [
@@ -99,8 +99,8 @@
       "mutate": [
         {
           "file": "rust/crates/format-keys/src/dated_file.rs",
-          "find": "        Some(end) => floor < end,\n        None => true,\n    }\n}\n\n/// A file",
-          "replace": "        Some(end) => floor + 1 < end,\n        None => true,\n    }\n}\n\n/// A file"
+          "find": "fn holds(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,\n        None => true,",
+          "replace": "fn holds(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor + 1 < end,\n        None => true,"
         }
       ],
       "expect": [
@@ -318,8 +318,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/reach_step.rs",
-          "find": "    of.system.0 <= page.system.1 && page.valid.0 < of.valid.1 && of.valid.0 < page.valid.1\n}\n\n/// Whether a version of a page may end one of the first",
-          "replace": "    of.system.0 <= page.system.1 && of.valid.0 <= page.valid.0 && page.valid.0 < of.valid.1 && of.valid.0 < page.valid.1\n}\n\n/// Whether a version of a page may end one of the first"
+          "find": "fn may_end(page: Extent, of: Extent) -> bool {\n    of.system.0 <= page.system.1 && page.valid.0 < of.valid.1 && of.valid.0 < page.valid.1",
+          "replace": "fn may_end(page: Extent, of: Extent) -> bool {\n    of.system.0 <= page.system.1 && of.valid.0 <= page.valid.0 && page.valid.0 < of.valid.1 && of.valid.0 < page.valid.1"
         }
       ],
       "expect": [

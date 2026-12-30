@@ -115,8 +115,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-          "find": "            Some(Standing::Released) => false,\n        }\n    }\n\n    /// Whether a birth",
-          "replace": "            Some(Standing::Released) => true,\n        }\n    }\n\n    /// Whether a birth"
+          "find": "Some(Standing::Superseded) => self.damaged.is_none(),\n            Some(Standing::Released) => false,",
+          "replace": "Some(Standing::Superseded) => self.damaged.is_none(),\n            Some(Standing::Released) => true,"
         }
       ],
       "expect": [

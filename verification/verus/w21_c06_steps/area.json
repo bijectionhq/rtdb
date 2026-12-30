@@ -360,8 +360,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity/src/local/local_step.rs",
-          "find": "-> Holder {\n    if process { Holder::Process } else { Holder::Operator }\n}\n\n/// Whether the key may sign certificates",
-          "replace": "-> Holder {\n    if process { Holder::Process } else { Holder::Process }\n}\n\n/// Whether the key may sign certificates"
+          "find": "fn leaf_holder(process: bool) -> Holder {\n    if process { Holder::Process } else { Holder::Operator }",
+          "replace": "fn leaf_holder(process: bool) -> Holder {\n    if process { Holder::Process } else { Holder::Process }"
         }
       ],
       "expect": [
@@ -496,8 +496,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-membership/src/pool_envelope/envelope_step.rs",
-          "find": "live > draining { live - draining } else { 0 }\n}\n\n/// Whether a summary",
-          "replace": "live > draining { live } else { 0 }\n}\n\n/// Whether a summary"
+          "find": "fn placeable_nodes(live: u32, draining: u32) -> u32 {\n    if live > draining { live - draining } else { 0 }",
+          "replace": "fn placeable_nodes(live: u32, draining: u32) -> u32 {\n    if live > draining { live } else { 0 }"
         }
       ],
       "expect": [

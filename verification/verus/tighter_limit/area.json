@@ -39,8 +39,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/tighter_limit.rs",
-          "find": "        (Some(a), None) => Some(a),\n        (None, right) => right,\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        (Some(_), None) => None,\n        (None, right) => right,\n    }\n}\n\n#[cfg(test)]"
+          "find": "            Ordering::Less | Ordering::Equal => Some(a),\n        },\n        (Some(a), None) => Some(a),\n        (None, right) => right,",
+          "replace": "            Ordering::Less | Ordering::Equal => Some(a),\n        },\n        (Some(_), None) => None,\n        (None, right) => right,"
         }
       ],
       "expect": [
@@ -56,8 +56,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/tighter_limit.rs",
-          "find": "        (None, right) => right,\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        (None, _) => None,\n    }\n}\n\n#[cfg(test)]"
+          "find": "            Ordering::Less | Ordering::Equal => Some(a),\n        },\n        (Some(a), None) => Some(a),\n        (None, right) => right,",
+          "replace": "            Ordering::Less | Ordering::Equal => Some(a),\n        },\n        (Some(a), None) => Some(a),\n        (None, _) => None,"
         }
       ],
       "expect": [

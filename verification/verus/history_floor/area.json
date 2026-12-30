@@ -112,8 +112,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/restored_claims.rs",
-          "find": "None => time.0 <= cap.0,\n    }\n}\n\n/// Whether a scoped",
-          "replace": "None => time.0 < cap.0,\n    }\n}\n\n/// Whether a scoped"
+          "find": "fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {\n    match after {\n        Some(after) => after <= position,\n        None => time.0 <= cap.0,",
+          "replace": "fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {\n    match after {\n        Some(after) => after <= position,\n        None => time.0 < cap.0,"
         }
       ],
       "expect": [
@@ -146,8 +146,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
-          "find": "-> bool { held.0 < next.0 }\n\n#[cfg(test)]",
-          "replace": "-> bool { held.0 <= next.0 }\n\n#[cfg(test)]"
+          "find": "fn floor_passes(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }",
+          "replace": "fn floor_passes(held: Timestamp, next: Timestamp) -> bool { held.0 <= next.0 }"
         }
       ],
       "expect": [

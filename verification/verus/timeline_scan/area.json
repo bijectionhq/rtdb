@@ -257,8 +257,8 @@
       "mutate": [
         {
           "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
-          "find": "        Ok(true)\n    }\n\n    /// Passes the points of a leaf",
-          "replace": "        Ok(false)\n    }\n\n    /// Passes the points of a leaf"
+          "find": "passed_more(before, *self, span, run, more);\n            }\n        }\n        Ok(true)",
+          "replace": "passed_more(before, *self, span, run, more);\n            }\n        }\n        Ok(false)"
         }
       ],
       "expect": [
