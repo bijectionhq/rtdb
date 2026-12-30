@@ -28,6 +28,21 @@
     "proof::open::an_upload_that_was_open_at_a_move_is_claimed_to_the_new_end": "verification/verus/swap_hold/open.rs"
   },
   "controls": {
+    "a_lease_starts_without_an_end": {
+      "defect": "A new lease forgets when its claims end.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "{ Self { expires, begun: Vec::new() } }", "replace": "{ Self { expires: 0, begun: Vec::new() } }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "until", "category": "postcondition not satisfied"}]
+    },
+    "a_lease_tells_no_end": {
+      "defect": "A lease tells every reader that its claims have no end.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "fn expires(&self) -> u64 { self.expires }", "replace": "fn expires(&self) -> u64 { 0 }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "expires", "category": "postcondition not satisfied"}]
+    },
+    "an_equal_end_counts_as_a_renewal": {
+      "defect": "A renewal to the end that stands is told as a move.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "if self.expires == 0 || to <= self.expires { return false; }", "replace": "if self.expires == 0 || to < self.expires { return false; }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "renew", "category": "postcondition not satisfied"}]
+    },
     "count_every_event_as_entry": {
       "defect": "Count confirmations and renewals as upload entries.",
       "mutate": [{"file": "verification/verus/swap_hold/open.rs", "find": "reveal_with_fuel(ran, 1);", "replace": "reveal_with_fuel(ran, 1);\n    assert(ran(first, events).begun.len() == events.len());"}],

@@ -19,6 +19,16 @@
     "proof::laws::evidence_is_kept": "verification/verus/standing_carried/laws.rs"
   },
   "controls": {
+    "an_ended_database_moves_again": {
+      "defect": "An act is accepted on a database that has ended.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/lawful_step.rs", "find": "    if same(from.place, Place::Ended) { return false; }", "replace": "    if same(from.place, Place::Ended) { return same(to.place, Place::Ended); }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/lawful_step.rs", "function": "may_follow", "category": "postcondition not satisfied"}]
+    },
+    "an_annex_edit_changes_the_suspension": {
+      "defect": "An edit of the annex may name another suspension.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/standing/lawful_step.rs", "find": "one_suspension && same(to.place, Place::Suspended)", "replace": "same(to.place, Place::Suspended)"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/standing/lawful_step.rs", "function": "annex_keeps", "category": "postcondition not satisfied"}]
+    },
     "a_withdrawal_stays_in_the_resume": {
       "defect": "The withdrawn resume does not return to the suspension.",
       "mutate": [

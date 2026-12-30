@@ -14237,3 +14237,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A throwaway text search counted each edit once in its source and found it in the function that must fail.
   The counts of these areas in `TRACE.md` were set from their registers by hand, not by its renderer.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `analytical_admission`, `batch_shape`, `census_rows`, `change_images`, `change_reach`, `codec`, `configured_grant`, `equal_keys`, `feed_delivery`, `flat_key`, `ingress_route`, `keyed_index`, `leaf_rights`, `link_step`, `loss_run`, `outcome`, `outside_readers`, `owner_counter_step`, `page_reach`, `placement_intervals`, `seat_recovery`, `w19_c03_steps`.
+- **test(bindings): 25 seat, lease, pool, projection and codec contracts of 13 areas are challenged (2026-12-30, by reading).** Each was required by its area, and no control of that area expected it to fail.
+  Each edit changes the body of one shipped function and leaves its contract alone, so that its own check should fail and no caller's.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  A throwaway text search counted each edit once in its source and found it in the function that must fail.
+  The counts of these areas in `TRACE.md` were set from their registers by hand, not by its renderer.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `pool_lifecycle`, `projection_step`, `scalar_table`, `seat_recovery`, `seat_view`, `standing_carried`, `swap_hold`, `traffic_lanes`, `uuid_layout`, `w23_c02_steps`, `w24_c01_steps`, `w25_c10_steps`, `whole_walk`.

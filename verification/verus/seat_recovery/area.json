@@ -27,6 +27,11 @@
     "proof::recovery_step::next_judgement": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs"
   },
   "controls": {
+    "a_committed_write_is_told_as_not_applied": {
+      "defect": "A stopped call says that its committed write was not applied.",
+      "mutate": [{"file": "rust/crates/value/src/ending.rs", "find": "            Self::Reads | Self::NotSent => OutcomeEffect::NotApplied,\n            Self::MaybeHeld | Self::Committed => OutcomeEffect::MayHaveApplied,", "replace": "            Self::Reads | Self::NotSent | Self::Committed => OutcomeEffect::NotApplied,\n            Self::MaybeHeld => OutcomeEffect::MayHaveApplied,"}],
+      "expect": [{"file": "rust/crates/value/src/ending.rs", "function": "effect", "category": "postcondition not satisfied"}]
+    },
     "seat_recovery_classify_outcome": {
       "defect": "Repeats the key while an earlier send is in doubt.",
       "mutate": [{"file": "rust/crates/value/src/outcome.rs", "find": "    if prior_unknown {\n        return Fate::Unknown { recourse: Recourse::Resolve };", "replace": "    if prior_unknown {\n        return Fate::Unknown { recourse: Recourse::SameKey };"}],

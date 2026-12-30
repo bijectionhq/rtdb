@@ -33,6 +33,21 @@
     "proof::laws::a_field_of_a_put_is_read_where_it_is_named": "verification/verus/projection_step/laws.rs"
   },
   "controls": {
+    "a_full_selection_leaves_columns_out": {
+      "defect": "A selection of every column is told as one that leaves some out.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/event_projection_step.rs", "find": "    retained < source\n", "replace": "    retained <= source\n"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/event_projection_step.rs", "function": "leaves_out", "category": "postcondition not satisfied"}]
+    },
+    "a_narrower_put_asks_for_no_projection": {
+      "defect": "A put that is narrower inside a kept column asks for no projection.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/event_projection_step.rs", "find": "    nested || leaves_out(source, retained)", "replace": "    leaves_out(source, retained)"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/event_projection_step.rs", "function": "is_asked_for", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_column_ends_the_selection": {
+      "defect": "A selection that names a missing column gives the columns in front of it.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/event_projection_step.rs", "find": "            return None;", "replace": "            return Some(selected);"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/event_projection_step.rs", "function": "places_within", "category": "postcondition not satisfied"}]
+    },
     "full_roots_hide_a_narrower_put": {
       "defect": "A put drops fields without triggering a projection.",
       "mutate": [{"file":"verification/verus/projection_step/laws.rs","find":"let project = is_asked_for(roots.len(), fields.len(), nested);","replace":"let project = is_asked_for(roots.len(), fields.len(), false);"}],

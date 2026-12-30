@@ -48,6 +48,16 @@
     "proof::a_fresh_bounded_summary_caps_growth": "verification/verus/pool_lifecycle/proof.rs"
   },
   "controls": {
+    "an_older_envelope_replaces_the_held_one": {
+      "defect": "An offered envelope that is not newer replaces the held one.",
+      "mutate": [{"file": "rust/crates/domain/src/pool/pool_w38_step.rs", "find": "        Some((true, false)) => Retention::Keep,", "replace": "        Some((true, false)) => Retention::Replace,"}],
+      "expect": [{"file": "rust/crates/domain/src/pool/pool_w38_step.rs", "function": "retention", "category": "postcondition not satisfied"}]
+    },
+    "an_old_summary_gives_unbounded_room": {
+      "defect": "A summary that is no longer fresh lets the pool grow without a bound.",
+      "mutate": [{"file": "rust/crates/domain/src/pool/pool_w38_step.rs", "find": "        return Room::Stale;", "replace": "        return Room::Unbounded;"}],
+      "expect": [{"file": "rust/crates/domain/src/pool/pool_w38_step.rs", "function": "room", "category": "postcondition not satisfied"}]
+    },
     "an_open_pool_is_retired": {
       "defect": "Ask for the retirement of a pool that still reports its envelope.",
       "mutate": [

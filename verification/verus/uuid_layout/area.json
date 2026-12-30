@@ -14,6 +14,21 @@
     "proof::stamps_only_the_reserved_bits": "verification/verus/uuid_layout/proof.rs"
   },
   "controls": {
+    "the_allocation_comes_first": {
+      "defect": "The name of a producer holds its allocation in the first half.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/coord/coord_step.rs", "find": "    joined(zero_half(), allocation)", "replace": "    joined(allocation, zero_half())"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/coord/coord_step.rs", "function": "producer_name", "category": "postcondition not satisfied"}]
+    },
+    "the_last_namespace_byte_is_not_read": {
+      "defect": "A space whose sixteenth byte is set passes as the default namespace.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "find": "    while at < 16 {", "replace": "    while at < 15 {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "function": "is_default_space", "category": "postcondition not satisfied"}]
+    },
+    "a_namespace_byte_enters_the_allocation": {
+      "defect": "The first byte of the allocation is read from the namespace half.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "find": "        space[16], space[17],", "replace": "        space[0], space[17],"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "function": "allocation_half", "category": "postcondition not satisfied"}]
+    },
     "a_foreign_space_recovers_a_producer": {
       "defect": "The UUID alone is accepted even when the namespace half is nonzero.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/object_step.rs", "find": "if !is_default_space(space) { return None; }", "replace": "if !is_default_space(space) { return Some(allocation_half(space)); }"}],

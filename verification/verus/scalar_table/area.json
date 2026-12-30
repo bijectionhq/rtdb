@@ -54,6 +54,16 @@
     "proof::scalar_table::is_number": "rust/crates/storage-encoding/src/logical/scalar_table.rs"
   },
   "controls": {
+    "a_day_is_written_as_an_instant": {
+      "defect": "The family of days is written with the code of instants.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "find": "            Self::Day => [5, 0, 0],", "replace": "            Self::Day => [6, 0, 0],"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "function": "code", "category": "postcondition not satisfied"}]
+    },
+    "the_code_of_days_reads_as_a_uuid": {
+      "defect": "The code of days is read as the family of identifiers.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "find": "            (5, 0, 0) => Self::Day,", "replace": "            (5, 0, 0) => Self::Uuid,"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "function": "of_code", "category": "postcondition not satisfied"}]
+    },
     "relation_names_use_the_procedure_reader": {
       "defect": "Admit a relation name because it shares a physical integer with a procedure name.",
       "mutate": [{"file":"rust/crates/storage-encoding/src/logical/scalar_table.rs","find":"| ScalarType::RegClass => false,","replace":"=> false, ScalarType::RegClass => true,"}],

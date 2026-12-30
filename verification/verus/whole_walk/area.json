@@ -61,6 +61,11 @@
     "proof::listing::ListContinuation::precedes": "rust/crates/blob/src/object/listing.rs"
   },
   "controls": {
+    "a_page_with_more_is_the_last": {
+      "defect": "A page that has more behind it is told as the last.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/page.rs", "find": "{ !self.more }", "replace": "{ self.more }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/page.rs", "function": "is_last", "category": "postcondition not satisfied"}]
+    },
     "an_empty_cursor_continues_the_listing": {
       "defect": "An empty cursor is accepted as a continuation.",
       "mutate": [

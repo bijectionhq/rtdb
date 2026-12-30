@@ -53,6 +53,11 @@
     "proof::laws::the_order_of_numbers_reverses": "verification/verus/w25_c10_steps/laws.rs"
   },
   "controls": {
+    "a_full_count_admits_one_more": {
+      "defect": "A count at its limit admits one more.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/budget/limits.rs", "find": "pub fn count_admits_one(held: usize, limit: usize) -> bool { held < limit }", "replace": "pub fn count_admits_one(held: usize, limit: usize) -> bool { held <= limit }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/budget/limits.rs", "function": "count_admits_one", "category": "postcondition not satisfied"}]
+    },
     "w25_c10_negative_live_count": {
       "defect": "Let a negative live count hide overflow in the flushed subtotal.",
       "mutate": [{"file": "verification/verus/w25_c10_steps/laws.rs", "find": "0 <= stored(flushed), 0 <= live,", "replace": "0 <= stored(flushed),"}],

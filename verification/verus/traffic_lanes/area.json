@@ -35,6 +35,11 @@
     "proof::laws::the_kept_place_is_for_the_others": "verification/verus/traffic_lanes/laws.rs"
   },
   "controls": {
+    "a_charge_that_fits_exactly_is_refused": {
+      "defect": "A charge that fills the limit exactly is refused.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/budget/limits.rs", "find": "    ask <= limit && held <= limit - ask", "replace": "    ask <= limit && held < limit - ask"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/budget/limits.rs", "function": "count_admits", "category": "postcondition not satisfied"}]
+    },
     "the_interactive_word_names_bulk": {
       "defect": "Identify the bulk lane by the word of the interactive one.",
       "mutate": [{"file": "verification/verus/traffic_lanes/laws.rs", "find": "== spells(raw, bulk),", "replace": "== spells(raw, interactive),"}],

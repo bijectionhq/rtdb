@@ -41,6 +41,16 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
+    "a_restore_link_ends_at_its_cap": {
+      "defect": "A restore link gives a span that ends at its cap.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "        UndoneSpan { cap: self.cap.0, marker: self.marker.0 }\n", "replace": "        UndoneSpan { cap: self.cap.0, marker: self.cap.0 }\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "span", "category": "postcondition not satisfied"}]
+    },
+    "a_restore_undoes_its_cap": {
+      "defect": "The cap of a restore counts as a position that it undid.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "        self.cap < position && position < self.marker", "replace": "        self.cap <= position && position < self.marker"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
     "the_first_buckets_always_hold_less": {
       "defect": "Claim that the first buckets hold less than all, also when they are all.",
       "mutate": [{"file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs", "find": "ensures total(buckets.take(upto)) <= total(buckets),", "replace": "ensures total(buckets.take(upto)) < total(buckets),"}],

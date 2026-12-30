@@ -35,6 +35,16 @@
     "proof::laws::no_writer_starts_over_a_fault": "verification/verus/seat_view/laws.rs"
   },
   "controls": {
+    "a_handed_off_seat_is_still_held": {
+      "defect": "A seat that was handed off counts as held by the asking writer.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "            Self::HandedOff | Self::Vacated => false,", "replace": "            Self::HandedOff => true,\n            Self::Vacated => false,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "holds", "category": "postcondition not satisfied"}]
+    },
+    "a_vacated_seat_is_kept": {
+      "defect": "A residency keeps a seat on which no writer will append again.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "            Self::Vacated => true,", "replace": "            Self::Vacated => false,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "releases", "category": "postcondition not satisfied"}]
+    },
     "any_seat_has_a_ready_prefix": {
       "defect": "Claim a ready prefix for a seat with no writer.",
       "mutate": [
