@@ -4300,3 +4300,12 @@ Both files are no exceptions now, so the rule over all crates refuses such a jud
 | --- | --- |
 | `kept-evidence` · `signed_binding` judges kept evidence | REPLACED. `inherited-restore` holds that the kept birth packet is verified for its own database at the birth position. The new rule holds that the binding is refused unless that birth states this database and the recorded terms. |
 | `kept-evidence` · `verified` judges kept evidence; a tenure is stated only after its committed checkpoint verified for the same hold | DELETED with `TenureStatement::verified`. `recovery-certificate` holds that a tenure is stated only from a packet that the log verified as committed, with the epoch and the positions of that packet. |
+
+## The due of an unfinished restore
+
+A restore used to hide the head behind a mark, and a due of its own finished the restore or took the mark back.
+The scoped log has no such mark: the restore record is in the log or it is not, and `spec/history.allium` gives a restore no due.
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `hold-private-rewind` · a restore that stays unfinished for an hour tells an operator with the last error | RETIRED with the due and its metric. `hold-private-rewind` holds that a due settles a committed restore before it reads the head. A settlement error fails that due, and `RtdbDueOverdue` tells an operator of a due that keeps failing. |

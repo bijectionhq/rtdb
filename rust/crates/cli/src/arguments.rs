@@ -72,15 +72,9 @@ it under a matching freeze. Control checks the immutable birth even after a fork
 When a restore gave no answer, the same request can be sent again, unchanged. It cannot undo anything twice: a restore is a\n\
 commit itself, so once it landed, the request with its old N is refused with rtdb/head-moved. That refusal means that the\n\
 restore landed or that somebody committed. Then look at the data before you order anything. Never only put\n\
-the new last_commit into the request: that is another order, and it undoes everything that was committed since. If a request\n\
-or restore_points is refused with rtdb.multi/log-refused-busy, the\n\
-restore can still stand halfway. The database does not open then, and RTDB finishes the restore or takes it back by itself,\n\
-five minutes after it began. While that fails, RTDB tries again after at most a minute, without an end. The refusal stays.\n\
-After an hour the alert RtdbRestoreUnfinished names the database. From the fifth failure on, each try writes the warning\n\
-\"A due item escalated\" to the log of a node of the pool, with the key of a restore due, which names the database, and the\n\
-error code. The usual cause is that the keepers of the restore do not answer, before it stored its receipt. Bring them back.\n\
-If they are lost for good, declare_loss gives the restore up, as described below. A restore that stored its receipt is finished\n\
-without them.\n\
+the new last_commit into the request: that is another order, and it undoes everything that was committed since.\n\
+No restore stands halfway: its record is in the log or it is not. If the writer stopped after that record, the next act on\n\
+the database finishes the restore from the log.\n\
 A suspended database answers no restore_points. Never send its restore again with a new suspension before you looked at the data.\n\
 declare_loss needs a retry_key, a JSON array of 32 bytes: first the time you make it, in Unix milliseconds as 8 big-endian\n\
 bytes, then 24 random bytes. A digest is refused. Keep the key before you send. When no answer came, repeat the same request\n\

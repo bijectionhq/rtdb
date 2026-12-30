@@ -14325,7 +14325,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The suspension read, due classification and fork now ask `settle_standing_restore` under the database turn, with the three `hold-private-rewind` laws and their mutants following those calls.
   - [ ] Exercise the cell regressions `an_act_settles_the_restore_another_caller_left` and `unsettled_restore_blocks_the_suspension_answer_and_the_child_birth`, and due classification after an interrupted restore.
     Check the case where another node still holds the log, since settlement leaves the park to that writer.
-  Left open, since nothing shows where the behaviour went: the law of `hold-private-rewind` that tells an operator of a restore that stays unfinished for an hour.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.
 - **test(bindings): 6 heap, walk, seen, code, delta and listing contracts of 6 areas are challenged (2026-12-30, by reading).** Each was required by its area, and no control of that area expected it to fail.
   Each edit changes the body of one shipped function and leaves its contract alone.
@@ -14613,3 +14612,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 5 crates: `domain`, `frame-evidence`, `reclaim-ledger`, `session` and `storage-encoding`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 5 crates.
+- **fix(preflight): the law of `hold-private-rewind` on a restore that stays unfinished goes with the due of a restore (2026-12-30, by reading).** `78767b8ebc` removed that due, the mark that it settled and the metric `rtdb_restore_unfinished_total`. `spec/history.allium` says that no restore is pending across a stop of its writer and that no due of its own waits for it. `SHELL-LAWS.md` names what holds the rest.
+  The alert `RtdbRestoreUnfinished`, its row in `contracts/telemetry.json`, its runbook and the CLI help on it are gone too, since nothing could raise it. Nothing was compiled, tested or proved, and no gate ran.
+  Not changed: the CLI help on `declare_loss` still speaks of a pending restore that lost its keepers and of a restore due.
+  - [ ] Decide what `declare_loss` says of a restore on the scoped log, and correct that help.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest`, `python3 -B verification/rtdb/proof_index.py --write`, `python3 -B dev/lint-telemetry-contract.py` and `cargo test --locked -p rtdb-cli`.

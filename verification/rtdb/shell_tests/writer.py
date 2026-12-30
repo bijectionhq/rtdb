@@ -1050,8 +1050,6 @@ class WriterShellTests(ShellCase):
              "records.request_trim(basis, &accounted).await?;", ("",)),
             ("hold-private-rewind", "parked history retires only on its own registered trim basis and archive account",
              "records.retire_through(log, basis, &accounted).await", ("records.retire_through(log, other, &accounted).await",)),
-            ('hold-private-rewind', 'a restore that stays unfinished for an hour tells an operator with the last error',
-             'if waited >= RESTORE_UNFINISHED_AFTER {', ('if waited < RESTORE_UNFINISHED_AFTER {', 'if false {')),
             ("hold-private-rewind", "the seated writer rechecks the last commit and suspension before submitting the scoped cut",
              "admitted.covers(database, ends, last_commit.0)", ("true",)),
             ("hold-private-rewind", "the seated writer rechecks the last commit and suspension before submitting the scoped cut",

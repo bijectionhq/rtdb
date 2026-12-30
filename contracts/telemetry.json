@@ -113,11 +113,6 @@
       "expr": "increase(rtdb_database_end_disagrees_total{job=\"rtdb\"}[1h]) > 0"
     },
     {
-      "name": "RtdbRestoreUnfinished",
-      "group": "rtdb-node",
-      "expr": "increase(rtdb_restore_unfinished_total{job=\"rtdb\"}[15m]) > 0"
-    },
-    {
       "name": "RtdbDropUnfinished",
       "group": "rtdb-node",
       "expr": "increase(rtdb_drop_unfinished_total{job=\"rtdb\"}[15m]) > 0"
@@ -827,7 +822,6 @@
           "maintenance",
           "pin_expiry",
           "register_disposal",
-          "restore",
           "row_expiry",
           "scope_job",
           "unbound"
@@ -1943,18 +1937,6 @@
       "labels": {},
       "sources": [
         "rust/crates/observe/src/observer.rs"
-      ]
-    },
-    {
-      "name": "rtdb_restore_unfinished_total",
-      "kind": "counter",
-      "emitted": "rtdb_restore_unfinished_total",
-      "otlp_unit": "",
-      "labels": {
-        "code": []
-      },
-      "sources": [
-        "rust/crates/cell/src/maintenance/executor.rs"
       ]
     },
     {

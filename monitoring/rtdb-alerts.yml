@@ -135,12 +135,6 @@ groups:
           severity: critical
         annotations:
           summary: The head of a database contradicts the record of its end, so no pool signs how it ended. Nothing may be deleted because of that database until it is known which of the two is wrong
-      - alert: RtdbRestoreUnfinished
-        expr: increase(rtdb_restore_unfinished_total{job="rtdb"}[15m]) > 0
-        labels:
-          severity: critical
-        annotations:
-          summary: A restore is unfinished for more than an hour and its database does not open. The log line names the database, how long the restore waits and the cause of the last error
       - alert: RtdbDropUnfinished
         expr: increase(rtdb_drop_unfinished_total{job="rtdb"}[15m]) > 0
         labels:

@@ -153,9 +153,6 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |`rtdb_seat_moved_often_total`
 |Moves by a node that had already given the same database away within a day because it could not use its segment keys. Each move doubles that node's wait before the next, so it gives one database away at most eleven times within a day. The count starts again when the node does. Check the access of all nodes of the pool to the key home.
 
-|`rtdb_restore_unfinished_total`
-|Failed attempts to finish or take back a restore whose own due is more than an hour old, about one a minute for each database. The database does not open while it lasts. The log line names the database, the minutes and the error code. With `rtdb/restore-evidence` the receipt of the restore, its record and its head do not fit together, or the erase ledgers answer fewer erases than the restore applied. Bring the ledgers back, or put the exact bytes of the changed object back if a copy exists: the next try then finishes the restore. Otherwise nobody can finish it. A Drop with `owed_counters_abandoned` ends the database only where the receipt itself is missing, damaged or unreadable. Everywhere else it is refused, because the same code can pass, and so the data of the database stays. Keep its head, its objects and the disks of its keepers, and contact the developers with the line. The data can be served again only by a new database under another id, loaded from a copy outside RTDB. `RtdbRestoreUnfinished` alerts on it, and the link:../dev/architecture/control-plane.md[control plane guide] says what can hold a restore.
-
 |`rtdb_drop_unfinished_total`
 |Looks at a drop that was judged and has not ended its database for 30 minutes, about one a minute for each database. The database stays stopped, and RTDB does not finish the drop by itself, because a legal hold can have come since. The log line names the database and the writer epoch that the drop was ordered over. Look at the legal holds again. Then repeat the drop, or resume the database as the operator. `RtdbDropUnfinished` alerts on it. The nodes of the database's pool look, so a pool without a live node tells nobody.
 
@@ -276,12 +273,10 @@ With the code `rtdb.multi/erase-outlasts-lease` one file of an erase takes longe
 |Nothing is lost by the wait. Look in the logs for the warning `The successor of a declared loss waits`. In it `lost` names the database that was declared lost. If that database serves, nothing is to do: the successor ends once the database parks or gets a new writer. If it does not open, bring its keepers back. If they are gone for good, declare the loss again under a new key that names them. Without that warning the error code says what fails, mostly the control store or the keepers.
 |===
 
-A due of any kind, `restore` excepted, also counts as `overdue` when its database is in another pool and that pool does not take the due. The warning then has `handover=true`. The due does not run at all, so an erase makes no progress. Give the node the right to write the queue of that pool, or bring the control store of that pool back.
+A due of any kind also counts as `overdue` when its database is in another pool and that pool does not take the due. The warning then has `handover=true`. The due does not run at all, so an erase makes no progress. Give the node the right to write the queue of that pool, or bring the control store of that pool back.
 
-Three kinds never count as `overdue` for another reason:
-
-* `restore` has its own alert, `RtdbRestoreUnfinished`.
-* `erasure` and `after_erase` answer an error while the erase waits for a reader, a legal hold, a fork or a recovery copy, which can lawfully take days. `RtdbErasureNearDeadline` and `RtdbErasureImagesHeldLate` tell from seven days before the deadline on.
+`erasure` and `after_erase` never count as `overdue` for another reason.
+They answer an error while the erase waits for a reader, a legal hold, a fork or a recovery copy, which can lawfully take days. `RtdbErasureNearDeadline` and `RtdbErasureImagesHeldLate` tell from seven days before the deadline on.
 
 == Writer incidents
 

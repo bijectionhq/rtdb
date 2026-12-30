@@ -238,14 +238,6 @@
       "require": {
         "parked history retires only on its own registered trim basis and archive account": "pub\\(super\\) async fn trim_decision\\(\\s*&self, log: &dyn RtdbLog, evidence: TrimEvidence,\\s*\\) -> Result<std::result::Result<TrimBasis, TrimRefusal>> \\{\\s*CollectionRecords::new\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\s*\\.trim_basis\\(log, evidence, self\\.database\\.options\\.parent_roots\\.as_ref\\(\\)\\)\\.await\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*pub\\(super\\) async fn trim_basis\\(&self, log: &dyn RtdbLog, evidence: TrimEvidence\\) -> Result<TrimBasis> \\{\\s*self\\.trim_decision\\(log, evidence\\)\\.await\\?\\.map_err\\(records_kept\\)\\s*\\}\\s*pub async fn drop_parked_history\\(&self, log: &dyn RtdbLog, seal: &rtdb_log::DurableRoot\\) -> Result<\\(\\)> \\{\\s*if !evidence_step::trim_owner\\(seal\\.cursor\\(\\)\\.database\\(\\)\\.uuid\\(\\)\\.as_u128\\(\\), self\\.database\\.options\\.database\\.as_u128\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let basis = self\\.trim_basis\\(log, TrimEvidence::Parked\\(seal\\.clone\\(\\)\\)\\)\\.await\\?;\\s*self\\.trim_history\\(log, &basis\\)\\.await\\.map\\(drop\\)\\s*\\}\\s*pub\\(super\\) async fn trim_history\\(&self, log: &dyn RtdbLog, basis: &TrimBasis\\) -> Result<LogRetirement> \\{\\s*let options = &self\\.database\\.options;\\s*let through = basis\\.cursor\\(\\)\\.through\\(\\);\\s*if !evidence_step::trim_owner\\(basis\\.cursor\\(\\)\\.database\\(\\)\\.uuid\\(\\)\\.as_u128\\(\\), options\\.database\\.as_u128\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let store = self\\.database\\.store\\.as_ref\\(\\);\\s*let accounted = AccountedHistory::read\\(store, &options\\.domain, options\\.database, through\\)\\.await\\?\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::PARK_TAIL_RETAINED, \"The archive does not cover the trim position\"\\)\\)\\?;\\s*let records = CollectionRecords::new\\(store\\);\\s*self\\.arm_collection\\(options\\.database\\)\\.await\\?;\\s*records\\.request_trim\\(basis, &accounted\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*self\\.arm_collection\\(options\\.database\\)\\.await\\?;\\s*records\\.retire_through\\(log, basis, &accounted\\)\\.await\\s*\\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/maintenance/executor.rs"
-      ],
-      "require": {
-        "a restore that stays unfinished for an hour tells an operator with the last error": "let\\s+ended\\s+=\\s+self\\.end_restore\\(db\\)\\.await;\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+\\&ended\\s+\\{[^{}]*saturating_sub\\(due_since\\);\\s+if\\s+waited\\s+>=\\s+RESTORE_UNFINISHED_AFTER\\s+\\{[\\s\\S]{0,400}?error\\.code\\.name\\);\\s+self\\.incidents\\.record\\("
-      }
     }
   ]
 }
