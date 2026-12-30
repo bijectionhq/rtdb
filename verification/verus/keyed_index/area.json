@@ -11138,12 +11138,12 @@
     },
     "a_named_insert_inverts_freshness": {
       "defect": "Inserting under a lent name reports a new member as a duplicate.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    set_enter(set, name)", "replace": "    !set_enter(set, name)"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    let fresh = set_enter(set, name);", "replace": "    let fresh = !set_enter(set, name);"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "enter_named", "category": "postcondition not satisfied"}]
     },
     "a_named_insert_only_reads": {
       "defect": "Inserting under a lent name reports freshness but never stores the member.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    set_enter(set, name)", "replace": "    !set_probe(set, &name)"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    let fresh = set_enter(set, name);", "replace": "    let fresh = !set_probe(set, &name);\n    return fresh;"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "enter_named", "category": "postcondition not satisfied"}]
     },
     "a_named_replacement_loses_the_prior_row": {
