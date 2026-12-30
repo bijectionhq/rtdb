@@ -573,6 +573,7 @@
       "test": "rust/crates/cell/src/agent/residency.rs::requests_and_progress_follow_the_owning_attachment"
     },
     "rust/crates/cell/src/agent/residency.rs::start_backlog_compaction": {
+      "model": "CellConcurrency",
       "test": "rust/crates/cell/src/agent/asked_passes.rs::local_backlog_pass_waits_for_running_pass_and_preserves_unheard_failure"
     },
     "rust/crates/cell/src/control.rs::reclaim_receipt_births": {
@@ -844,6 +845,7 @@
       "test": "rust/crates/keys/src/keyrings.rs::retirement_clears_the_lease_and_blocks_a_new_reader_until_the_tombstone_lands"
     },
     "rust/crates/keys/src/pool_keys.rs::home": {
+      "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/pool_keys.rs::concurrent_openers_share_one_key_home"
     },
     "rust/crates/local-log/src/client.rs::spawn": {

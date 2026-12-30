@@ -24,6 +24,33 @@ NodeStates == {"serving", "draining", "drained"}
 SeatStates == {"parked", "waking", "serving", "parking"}
 ActiveSeats == Cardinality({d \in Dbs : seatState[d] \in {"waking", "serving", "parking"}})
 
+\* Residency::start_backlog_compaction takes the Jobs slot before checking the seat.
+\* RunningPass holds an unheard peer failure until the local guard is dropped.
+ReserveBacklog(slot, draining) ==
+  IF draining \/ slot.entry = "running" THEN slot
+  ELSE [entry |-> "running", saved |-> slot.entry, guards |-> slot.guards + 1]
+
+ReleaseBacklog(slot) ==
+  [entry |-> slot.saved, saved |-> "empty", guards |-> slot.guards - 1]
+
+\* An unsuccessful hold, seat mismatch or failed upgrade releases the guard
+\* immediately. Otherwise the spawned task owns it through completion or drop.
+LaunchBacklog(slot, current) ==
+  IF slot.guards = 0 \/ current THEN slot ELSE ReleaseBacklog(slot)
+
+BacklogExclusion ==
+  \A prior \in {"empty", "running", "failed"}, draining, current \in BOOLEAN :
+    LET start == [entry |-> prior, saved |-> "empty", guards |-> 0]
+        held == ReserveBacklog(start, draining)
+        task == LaunchBacklog(held, current)
+        admitted == ~draining /\ prior # "running"
+        done == IF task.guards = 1 THEN ReleaseBacklog(task) ELSE task
+    IN /\ held.guards = (IF admitted THEN 1 ELSE 0)
+       /\ (admitted => ReserveBacklog(held, FALSE) = held)
+       /\ task.guards = (IF admitted /\ current THEN 1 ELSE 0)
+       /\ (task.guards = 1 => task.entry = "running" /\ ReserveBacklog(task, FALSE) = task)
+       /\ done = start
+
 TypeOK ==
   /\ nodeState \in NodeStates
   /\ seatState \in [Dbs -> SeatStates]

@@ -21,6 +21,40 @@ vars == <<keyState, lockOwner, ringGen, leasedKeys, expiredKeys, punctured>>
 
 KeyStates == {"absent", "live", "retiring", "destroyed"}
 
+\* PoolKeys::home (pool_keys.rs) holds the mutex across PublicationKeyHome::open.
+\* The worker that opens a home names its identity. A cache hit clones that identity.
+AskHome(h, w) ==
+  IF h.owner # "none" THEN h
+  ELSE IF h.cached # "none" THEN [h EXCEPT !.answer[w] = h.cached]
+  ELSE [h EXCEPT !.owner = w, !.opens = @ + 1]
+
+\* An error or cancellation drops the lock without publishing a home.
+FinishOpen(h, ok) ==
+  IF h.owner = "none" THEN h
+  ELSE IF ok THEN [h EXCEPT !.cached = h.owner, !.answer[h.owner] = h.owner, !.owner = "none"]
+  ELSE [h EXCEPT !.owner = "none"]
+
+SharedPoolHome ==
+  \A first \in Workers, ok \in BOOLEAN :
+    \A second \in Workers \ {first} :
+      LET empty == [owner |-> "none", cached |-> "none", opens |-> 0,
+                    answer |-> [w \in Workers |-> "none"]]
+          opening == AskHome(empty, first)
+          contended == AskHome(opening, second)
+          released == FinishOpen(contended, ok)
+          acquired == AskHome(released, second)
+          ready == FinishOpen(acquired, TRUE)
+          again == AskHome(ready, first)
+          identity == IF ok THEN first ELSE second
+      IN /\ contended = opening
+         /\ released.owner = "none"
+         /\ released.cached = (IF ok THEN first ELSE "none")
+         /\ released.answer[first] = released.cached
+         /\ acquired.owner = (IF ok THEN "none" ELSE second)
+         /\ again.opens = (IF ok THEN 1 ELSE 2)
+         /\ again.cached = identity /\ again.owner = "none"
+         /\ again.answer[first] = identity /\ again.answer[second] = identity
+
 TypeOK ==
   /\ keyState \in [Keys -> KeyStates]
   /\ lockOwner \in [Keys -> Workers \cup {"none"}]
