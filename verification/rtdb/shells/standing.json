@@ -142,7 +142,7 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "Resume cannot complete using a different held grant or an old epoch": "drive\\(lent\\(seat_run::begin\\(asked\\.order\\),\\s*kept\\)[\\s\\S]*?Told::Named\\s*\\{\\s*same:\\s*held\\.kind\\s*==\\s*kind\\s*\\&\\&\\s*held\\.grant\\s*==\\s*grant,\\s*version,\\s*epoch,\\s*answer:\\s*Answer\\s*\\{"
+        "Resume cannot complete using a held seat that the record does not name at its writer epoch": "let observed = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(no_head\\)\\?;\\s*let tenure = self\\.names_tenure\\(&observed, &held\\.seat\\)\\.map\\(\\|serving\\| serving\\.holds\\(held\\.writer_epoch\\(\\)\\)\\);\\s*Ok\\(match seating_step::held_answer\\(tenure, observed\\.writer\\(\\)\\) \\{\\s*Some\\(writer\\) => Told::Named\\(Answer \\{ version: observed\\.version\\(\\), lsn: writer\\.opened_at\\(\\)\\.0, epoch: writer\\.epoch\\(\\) \\}\\),\\s*None => Told::Left,\\s*\\}\\)"
       }
     }
   ]

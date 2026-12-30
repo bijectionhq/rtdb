@@ -4211,3 +4211,20 @@ The scoped log change removed the separate regional replacement check in `direct
 A fenced view suppresses coverage but does not refuse the scope itself.
 The test helper therefore supplies no evidence that a production caller can renew permission to serve held rows after regional replacement.
 Any production implementation needs its own regional authority check and a binding to the shipped call path.
+
+## Decisions, claims, tenures and image suffixes on the scoped log
+
+The scoped log and later extractions moved what these laws read. No law is deleted.
+
+| Rule | Disposition |
+| --- | --- |
+| `read-consistency` · ordered Submit and Publish lower a literal union | REBOUND to `tx-derive/src/model.rs`, where `typed_request` now stands. |
+| `group-commit` · a stale receipt skips only its own order; a missing round yields its own read credit | REBOUND without the invalidation of the group clock. No member carries a provisional ordered sample any more: every group time comes from the writer's own witness under the same seat and epoch. |
+| `group-commit` · a group that names claimed objects | REBOUND to the database log as the time source and to the ticket that `prepare_send` returns. |
+| `group-commit` · a wait for room ends when the writer is asked to leave | REBOUND. The wait is now the landing of a sent batch. A batch that landed wins; a writer that is overdue to leave closes its seat and leaves the outcome unknown. A second law keeps the whole landing wait and its restart once no command stands. |
+| `root-chain` · an image suffix extends the chain; `recovery-certificate` · an image with an erase | REBOUND to `Committed::apply`, which takes no log. |
+| `root-chain` · the anchor starts at the newest root's chain | REBOUND to the renamed floor of the state. |
+| `recovery-certificate` · a writer tenure is stated only from a verified checkpoint | REPLACED. A statement comes from a packet that the log verified as committed, and names the epoch and the positions of that packet. |
+| `recovery-certificate` · recorded and read tenure statements pass the same check | REBOUND to the contracted `tenure_holds`. |
+| `standing` · Resume cannot complete using a different held grant or an old epoch | REPLACED. A held seat answers only while the observed record names its tenure at its writer epoch. |
+| `seal-evidence` · a subscription reports an end by its version | REBOUND to `cut`, which converts each reported position. Its part on a held seal is RETIRED: the event carries no seal, which `peer/watch.proto` allows. |

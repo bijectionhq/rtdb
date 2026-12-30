@@ -2405,9 +2405,12 @@ class WriterShellTests(ShellCase):
     def test_a_writer_that_waits_for_room_hears_the_command_that_ends_it(self):
         waits = "a wait for room ends when the writer is asked to leave, and an append that finds room goes on"
         asks = "every command that ends the writer asks it to leave before it is sent"
+        overdue = "a writer is overdue to leave only once a command that ends it stood for the whole landing wait"
         for law, original, mutant in (
-            (waits, "() = self.asked() => Err(AttemptError::BeforeAppend(withdrawn())),", ""),
-            (waits, "biased;", ""),
+            (waits, "() = leave.overdue(clock) => {\n                    seat.close();", "() = leave.overdue(clock) => {"),
+            (waits, "biased;\n                landing = flight.landed() => landing,", "landing = flight.landed() => landing,"),
+            (overdue, "clock.now().saturating_add(LANDING_WAIT)", "clock.now()"),
+            (overdue, "stays = asks.wait_for(|asks| *asks == 0) => stays.is_err(),", ""),
             (asks, "Control::Shutdown(self.leave.ask(), reply)", "Control::Shutdown(LeaveAsks::default().ask(), reply)"),
             (asks, "Control::End(self.leave.ask(), reply)", "Control::End(LeaveAsks::default().ask(), reply)"),
         ):
@@ -2580,7 +2583,7 @@ class WriterShellTests(ShellCase):
             ("a stale receipt skips only its own order and a pinned member stops bypass",
              "if resolution_step::stop_at_pinned(pass.missed, input.preparation == Preparation::Pinned)", "if false"),
             ("a missing round yields its own read credit without staging a grant",
-             "self.clock.invalidate();", ""),
+             "self.missed = true;", ""),
             ("a missing round yields its own read credit without staging a grant",
              "self.decisions.push(GroupDecision::Missed(repair));", "return;"),
         ):
@@ -4279,6 +4282,8 @@ class WriterShellTests(ShellCase):
              'rtdb_tx::replay::published_chain(&parked.root_publish)\n            .link(at.0, digest,', 'rtdb_tx::replay::seeded_chain(self.database.options.database, at)\n            .link(at.0, digest,'),
             ("an image suffix extends the chain its publications are checked against",
              "state.index_frame(at, digest)?;", ""),
+            ("the anchor starts at the newest root's chain after its covered record, or the seed at an untrimmed or forked log",
+             "state.floor.0, state.forked.is_some()", "0, state.forked.is_some()"),
         ):
             self.check_rejected_replacements("root-chain", law, original, (mutant,))
 

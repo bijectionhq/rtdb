@@ -568,7 +568,7 @@
         "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs"
       ],
       "require": {
-        "a subscription reports an end by its version, never by its log position": "let version = self\\.version\\(end\\.0\\)\\?;\\s+let Some\\(position\\) = self\\.reported\\.report\\(version\\)[\\s\\S]*?let through = head\\.cut\\.map\\(\\|cut\\| self\\.cut\\(cut\\)\\)\\.transpose\\(\\)\\?;[\\s\\S]*?self\\.version\\(told\\(&cut\\)\\?\\)\\? >= self\\.reported\\.position\\(\\)[\\s\\S]*?let through = self\\.cut\\(committed\\)\\?;\\s+let version = told\\(&through\\)\\?;\\s+if self\\.reported\\.report\\(version\\)\\.is_none\\(\\)[\\s\\S]*?held\\.filter\\(\\|_\\| version == at\\.0\\)"
+        "a subscription reports an end by its version, never by its log position": "fn cut\\(&self, cut: proto::Cut\\) -> Outcome<proto::Cut> \\{\\s*Ok\\(proto::Cut \\{ position: Some\\(self\\.version\\(told\\(&cut\\)\\?\\)\\?\\), \\.\\.cut \\}\\)\\s*\\}[\\s\\S]*?let through = head\\.cut\\.map\\(\\|cut\\| self\\.cut\\(cut\\)\\)\\.transpose\\(\\)\\?;[\\s\\S]*?self\\.version\\(told\\(&cut\\)\\?\\)\\? >= self\\.reported\\.position\\(\\)[\\s\\S]*?let through = self\\.cut\\(committed\\)\\?;\\s+if self\\.reported\\.report\\(told\\(&through\\)\\?\\)\\.is_some\\(\\) \\{\\s*self\\.emit\\(Event::Changed\\(proto::SubscriptionChanged \\{ through: Some\\(through\\),"
       }
     },
     {

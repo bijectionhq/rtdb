@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs"
+        "rust/crates/tx-derive/src/model.rs"
       ],
       "require": {
         "ordered Submit and Publish lower a literal union before seeking or judging the guard": "(?s)fn typed_request\\(.*?\\{\\s*submit\\.resolve_literal_unions\\(\\);\\s*let \\(publication_manifest, publication_intent\\)"

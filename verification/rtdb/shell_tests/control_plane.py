@@ -3274,8 +3274,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_resume_rejects_stale_grants(self):
         self.check_rejected_replacements(
-            "standing", "Resume cannot complete using a different held grant or an old epoch",
-            "same: held.kind == kind && held.grant == grant,", ("same: true,",),
+            "standing", "Resume cannot complete using a held seat that the record does not name at its writer epoch",
+            ".map(|serving| serving.holds(held.writer_epoch()))", (".map(|_| true)",),
         )
 
     def test_point_directory_calls_pass_decoded_database_identities(self):
@@ -4616,11 +4616,11 @@ class ControlPlaneShellTests(ShellCase):
             ("a new terminal order dispatches through LifecycleDesk",
              "self.check_terminal_hold(evidence.database == *db, evidence.retain_for)?;", "self.check_terminal_hold(true, evidence.retain_for)?;"),
             ("a subscription reports an end by its version, never by its log position",
-             "let version = self.version(end.0)?;", "let version = end.0;"),
+             "position: Some(self.version(told(&cut)?)?), ..cut", "position: Some(told(&cut)?), ..cut"),
             ("a subscription reports an end by its version, never by its log position",
              "let through = self.cut(committed)?;", "let through = committed;"),
             ("a subscription reports an end by its version, never by its log position",
-             "held.filter(|_| version == at.0)", "held"),
+             "head.cut.map(|cut| self.cut(cut)).transpose()?", "head.cut"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
