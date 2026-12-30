@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require configured and catalog admission evidence in w14_c09_steps (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
+  Confirm solver evidence for `configured_answer` and `catalog_answer` and the named postcondition failures for all 62 new controls.
+
 - [ ] **test(bindings): require place selection evidence and challenge 60 read footprint decisions (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `claim_limits`, `footprint_cover`, `footprint_touch` and `read_conflict`.
   Confirm that `footprint_touch` reports `proof::places::takes` and that each new control fails with its registered diagnostic, including the three loop invariant failures in `touches`.
 

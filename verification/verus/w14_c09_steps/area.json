@@ -59,6 +59,8 @@
     "proof::admission_step::authorized_request": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::replica_tenant": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::erasure_target": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::configured_answer": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::catalog_answer": "rust/crates/session/src/admission/admission_step.rs",
     "proof::family_step::named_once": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx-derive/src/family/family_step.rs",
@@ -95,6 +97,316 @@
     "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
+    "admission_lost_reason": {
+      "defect": "Erase the reason for a configured grant refusal.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Err(reason) => Err(Some(reason)),", "replace": "Err(_) => Err(None),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "configured_answer", "category": "postcondition not satisfied"}]
+    },
+    "admission_deny_grant": {
+      "defect": "Reject a successful configured grant.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "match grant {\n        Ok(_) => Ok(()),", "replace": "match grant {\n        Ok(_) => Err(None),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "configured_answer", "category": "postcondition not satisfied"}]
+    },
+    "admission_lost_database": {
+      "defect": "Discard the result of a successful catalog lookup.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "match answer {\n        Ok(value) => Some(value),", "replace": "match answer {\n        Ok(_) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "catalog_answer", "category": "postcondition not satisfied"}]
+    },
+    "admission_hide_closed": {
+      "defect": "Hide a closed node behind cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "match open {\n        Err(refused) => Err(Some(refused)),", "replace": "match open {\n        Err(_) => Err(None),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "lookup_gate", "category": "postcondition not satisfied"}]
+    },
+    "admission_stale_rights": {
+      "defect": "Allow sufficient rights to override a stale capability.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "match current {\n        Err(refused) => Err(Some(refused)),", "replace": "match current {\n        Err(refused) => if holds_rights { Ok(()) } else { Err(Some(refused)) },"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "request_answer", "category": "postcondition not satisfied"}]
+    },
+    "admission_disclose_database": {
+      "defect": "Reveal a refusal even for a write grant.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "if read_only { refused } else { None }", "replace": "refused"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "told_refusal", "category": "postcondition not satisfied"}]
+    },
+    "admission_lose_success": {
+      "defect": "Treat a completed wait as cancelled.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Some(Ok(value)) => Ok(value),\n        Some(Err(refused)) => Err(Some(refused)),\n        None => Err(None),\n    }\n}", "replace": "Some(Ok(_)) => Err(None),\n        Some(Err(refused)) => Err(Some(refused)),\n        None => Err(None),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "uncancelled", "category": "postcondition not satisfied"}]
+    },
+    "admission_reject_configured": {
+      "defect": "Require a replica capability even for configured access.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "None => Ok(None),", "replace": "None => Err(()),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_capability", "category": "postcondition not satisfied"}]
+    },
+    "admission_drop_capability": {
+      "defect": "Substitute configured access for a same-cell capability.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Some((capability, true)) => Ok(Some(capability)),", "replace": "Some((_, true)) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_capability", "category": "postcondition not satisfied"}]
+    },
+    "admission_skip_erasure": {
+      "defect": "Skip the database check on erasing writes.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "if erases { Some(database) } else { None }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "erasure_target", "category": "postcondition not satisfied"}]
+    },
+    "subscription_foreign_cursor": {
+      "defect": "Accept a cursor from another database.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "    same_database && match committed {\n        None => true,\n        Some(None) => false,\n        Some(Some(at)) => at <= from,\n    }\n}", "replace": "    match committed {\n        None => true,\n        Some(None) => false,\n        Some(Some(at)) => at <= from,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "cursor_matches", "category": "postcondition not satisfied"}]
+    },
+    "subscription_lost_position": {
+      "defect": "Resume despite a lost commit position.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "Some(None) => false,\n        Some(Some(at)) => at <= from,\n    }\n}", "replace": "Some(None) => true,\n        Some(Some(at)) => at <= from,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "cursor_matches", "category": "postcondition not satisfied"}]
+    },
+    "subscription_reject_initial": {
+      "defect": "Reject a cursor without a prior commit.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "None => true,\n        Some(None) => false,\n        Some(Some(at)) => at <= from,\n    }\n}", "replace": "None => false,\n        Some(None) => false,\n        Some(Some(at)) => at <= from,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "cursor_matches", "category": "postcondition not satisfied"}]
+    },
+    "subscription_future_cursor": {
+      "defect": "Resume beyond the starting cut.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "Some(Some(at)) => at <= from,\n    }\n}", "replace": "Some(Some(_)) => true,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "cursor_matches", "category": "postcondition not satisfied"}]
+    },
+    "subscription_hide_absence": {
+      "defect": "Suppress the refusal for an absent head.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "Ok(None) => (None, Some(absent)),\n        Err(refused) => (None, Some(refused)),\n    }\n}", "replace": "Ok(None) => (None, None),\n        Err(refused) => (None, Some(refused)),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "head_answer", "category": "postcondition not satisfied"}]
+    },
+    "subscription_drop_change": {
+      "defect": "Discard a change returned by the head read.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "    match read {\n        Ok(Some(change)) => (Some(change), None),", "replace": "    match read {\n        Ok(Some(_)) => (None, None),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "head_answer", "category": "postcondition not satisfied"}]
+    },
+    "subscription_ignore_move": {
+      "defect": "Treat a changed scope as stable.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "Some(same) => !same,", "replace": "Some(_) => false,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "scope_moved", "category": "postcondition not satisfied"}]
+    },
+    "subscription_forget_position": {
+      "defect": "Replay from the origin despite a reported position.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "Some(at) => at,", "replace": "Some(_) => 0,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "log_start", "category": "postcondition not satisfied"}]
+    },
+    "subscription_skip_first": {
+      "defect": "Skip the first record of a nonempty log.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "at > 0\n}", "replace": "at > 1\n}"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "holds_records", "category": "postcondition not satisfied"}]
+    },
+    "subscription_skip_successor": {
+      "defect": "Leave a full-length range open despite an available successor.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "Some(at) => Some(successor(start, at)),", "replace": "Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "interval_end", "category": "postcondition not satisfied"}]
+    },
+    "subscription_extend_full_key": {
+      "defect": "Append a zero byte even at the key length limit.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "if start.len() < limit {", "replace": "if start.len() <= limit {"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "interval_end", "category": "postcondition not satisfied"}]
+    },
+    "subscription_lose_prefix": {
+      "defect": "Drop the common prefix of the successor key.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "let mut end = copy_prefix(start, at);", "replace": "let mut end = copy_prefix(start, 0);"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "successor", "category": "postcondition not satisfied"}]
+    },
+    "subscription_undercharge_messages": {
+      "defect": "Charge for only one encoded message copy.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "encoded.checked_mul(4)", "replace": "encoded.checked_mul(1)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "retained_charge", "category": "postcondition not satisfied"}]
+    },
+    "subscription_ignore_entry_size": {
+      "defect": "Charge one byte per retained event slot.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "capacity.checked_mul(entry)", "replace": "capacity.checked_mul(1)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "retained_charge", "category": "postcondition not satisfied"}]
+    },
+    "subscription_free_overflow": {
+      "defect": "Return a zero charge when either product overflows.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "find": "messages.checked_add(events),\n        _ => None,", "replace": "messages.checked_add(events),\n        _ => Some(0),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs", "function": "retained_charge", "category": "postcondition not satisfied"}]
+    },
+    "sql_unknown_plan": {
+      "defect": "Keep the old snapshot without knowing the plan.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "Some((reads, names)) => reads || names,\n        None => true,", "replace": "Some((reads, names)) => reads || names,\n        None => false,"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "extends_snapshot", "category": "postcondition not satisfied"}]
+    },
+    "sql_short_row": {
+      "defect": "Accept an argument row narrower than the plan requires.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "if given == expected { ArgumentCount::Exact }", "replace": "if given <= expected { ArgumentCount::Exact }"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "argument_count", "category": "postcondition not satisfied"}]
+    },
+    "sql_wrong_width": {
+      "defect": "Report the expected width in place of the supplied width.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "else { ArgumentCount::Other(given) }", "replace": "else { ArgumentCount::Other(expected) }"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "argument_count", "category": "postcondition not satisfied"}]
+    },
+    "sql_store_absent": {
+      "defect": "Include a field whose null means absence.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "let said_of_null = match nulls {\n        RecordNulls::Absent => Some(false),", "replace": "let said_of_null = match nulls {\n        RecordNulls::Absent => Some(true),"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "field_named", "category": "postcondition not satisfied"}]
+    },
+    "sql_omit_stored": {
+      "defect": "Omit a field whose null must be stored.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "RecordNulls::Stored => Some(true),\n        RecordNulls::Unstated => None,\n    };", "replace": "RecordNulls::Stored => Some(false),\n        RecordNulls::Unstated => None,\n    };"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "field_named", "category": "postcondition not satisfied"}]
+    },
+    "sql_guess_unstated": {
+      "defect": "Assume an unstated null means a stored value.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "RecordNulls::Unstated => None,\n    };", "replace": "RecordNulls::Unstated => Some(true),\n    };"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "field_named", "category": "postcondition not satisfied"}]
+    },
+    "sql_name_undefined": {
+      "defect": "Include an undefined cell in the patch.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "CellState::Undefined => Some(false),\n        CellState::Null => said_of_null,", "replace": "CellState::Undefined => Some(true),\n        CellState::Null => said_of_null,"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "field_named", "category": "postcondition not satisfied"}]
+    },
+    "sql_omit_value": {
+      "defect": "Omit a cell with a defined value.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "CellState::Null => said_of_null,\n        CellState::Value => Some(true),", "replace": "CellState::Null => said_of_null,\n        CellState::Value => Some(false),"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "field_named", "category": "postcondition not satisfied"}]
+    },
+    "sql_keep_missing": {
+      "defect": "Keep a nonexistent index instead of declaring it.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "if !exists {\n        NamedIndex::Declare", "replace": "if !exists {\n        NamedIndex::Keep"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "named_index", "category": "postcondition not satisfied"}]
+    },
+    "sql_redeclare_existing": {
+      "defect": "Redeclare an existing index when a conflict requires refusal.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "} else {\n        NamedIndex::Refuse", "replace": "} else {\n        NamedIndex::Declare"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "named_index", "category": "postcondition not satisfied"}]
+    },
+    "sql_lost_generation": {
+      "defect": "Erase the generation of an index created in the transaction.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "if tx >= 0 { tx as u64 } else { 0 }", "replace": "0"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "index_generation", "category": "postcondition not satisfied"}]
+    },
+    "sql_discard_from": {
+      "defect": "Overwrite an explicit patch start with transaction time.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "let from = match from {\n        Some(from) => from,", "replace": "let from = match from {\n        Some(_) => now,"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "patch_bounds", "category": "postcondition not satisfied"}]
+    },
+    "sql_discard_to": {
+      "defect": "Replace an explicit patch end with the default end.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "let to = match to {\n        Some(to) => to,", "replace": "let to = match to {\n        Some(_) => end,"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "patch_bounds", "category": "postcondition not satisfied"}]
+    },
+    "sql_count_existing": {
+      "defect": "Count an existing label as a new group.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "if label == groups { groups + 1 } else { groups }", "replace": "groups + 1"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "groups_after", "category": "postcondition not satisfied"}]
+    },
+    "sql_merge_sets": {
+      "defect": "Patch two distinct field sets in one round.",
+      "mutate": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "find": "sets < 2 && entities == rows", "replace": "sets <= 2 && entities == rows"}],
+      "expect": [{"file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs", "function": "one_round", "category": "postcondition not satisfied"}]
+    },
+    "family_lose_i8_min": {
+      "defect": "Reject the smallest signed byte.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "-128 <= value &&", "replace": "-128 < value &&"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "i8_of", "category": "postcondition not satisfied"}]
+    },
+    "family_lose_i16_min": {
+      "defect": "Reject the smallest signed short.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "-32768 <= value &&", "replace": "-32768 < value &&"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "i16_of", "category": "postcondition not satisfied"}]
+    },
+    "family_wrap_byte": {
+      "defect": "Wrap the first value above the unsigned byte range.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "if value <= 255 {", "replace": "if value <= 256 {"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "u8_of", "category": "postcondition not satisfied"}]
+    },
+    "family_wrap_short": {
+      "defect": "Wrap the first value above the unsigned short range.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "if value <= 65535 {", "replace": "if value <= 65536 {"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "u16_of", "category": "postcondition not satisfied"}]
+    },
+    "family_unknown_unit": {
+      "defect": "Treat an unknown unit as a day code.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "Some(true)\n    } else {\n        None", "replace": "Some(true)\n    } else {\n        Some(false)"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "date_said", "category": "postcondition not satisfied"}]
+    },
+    "family_drop_millis": {
+      "defect": "Reject the millisecond unit code.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "if code == millisecond_code {\n        Some(true)", "replace": "if code == millisecond_code {\n        None"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "date_said", "category": "postcondition not satisfied"}]
+    },
+    "family_reverse_interval": {
+      "defect": "Swap the two bounds of a complete interval.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "(Some(lower), Some(upper)) => Ok((lower, upper)),", "replace": "(Some(lower), Some(upper)) => Ok((upper, lower)),"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "bounds", "category": "postcondition not satisfied"}]
+    },
+    "family_missing_upper": {
+      "defect": "Blame the lower bound when only the upper bound is missing.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "(Some(_), None) => Err(MissingBound::Upper),", "replace": "(Some(_), None) => Err(MissingBound::Lower),"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "bounds", "category": "postcondition not satisfied"}]
+    },
+    "family_flatten_items": {
+      "defect": "Count a list of items as a leaf.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "fn levels(shape: Shape) -> u32 {\n    match shape {\n        Shape::Leaf => 1,\n        Shape::Items => 2,\n        Shape::Entries => 3,", "replace": "fn levels(shape: Shape) -> u32 {\n    match shape {\n        Shape::Leaf => 1,\n        Shape::Items => 1,\n        Shape::Entries => 3,"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "levels", "category": "postcondition not satisfied"}]
+    },
+    "family_flatten_entries": {
+      "defect": "Omit the entry level in a list of entries.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "find": "fn levels(shape: Shape) -> u32 {\n    match shape {\n        Shape::Leaf => 1,\n        Shape::Items => 2,\n        Shape::Entries => 3,", "replace": "fn levels(shape: Shape) -> u32 {\n    match shape {\n        Shape::Leaf => 1,\n        Shape::Items => 2,\n        Shape::Entries => 2,"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/family/family_step.rs", "function": "levels", "category": "postcondition not satisfied"}]
+    },
+    "value_null_rate": {
+      "defect": "Charge nulls at the present component rate.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "nulls.checked_mul(absent)", "replace": "nulls.checked_mul(present)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "packed_bound", "category": "postcondition not satisfied"}]
+    },
+    "value_double_nulls": {
+      "defect": "Include nulls in the count of present components.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "values.checked_mul(present)", "replace": "len.checked_mul(present)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "packed_bound", "category": "postcondition not satisfied"}]
+    },
+    "value_text_scale": {
+      "defect": "Halve the per-byte text allowance.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "retained.checked_mul(64)", "replace": "retained.checked_mul(32)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "text_base", "category": "postcondition not satisfied"}]
+    },
+    "value_forget_first": {
+      "defect": "Omit the first member from the pair charge.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "match bytes.checked_add(first) {", "replace": "match bytes.checked_add(0) {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "pair_bytes", "category": "postcondition not satisfied"}]
+    },
+    "value_missing_decimal": {
+      "defect": "Reserve a byte even without a decimal payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "Some(bits) => (bits / 8) as usize,\n        None => 0,", "replace": "Some(bits) => (bits / 8) as usize,\n        None => 1,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "decimal_bytes", "category": "postcondition not satisfied"}]
+    },
+    "value_forget_decimal": {
+      "defect": "Exclude decimal payload bytes from the text allowance.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "inline.checked_add(decimal_bytes(bits))", "replace": "inline.checked_add(0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "numeric_text_bytes", "category": "postcondition not satisfied"}]
+    },
+    "value_free_text_overflow": {
+      "defect": "Keep the original charge when the text allowance overflows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "Some(text) => text,\n        None => return None,", "replace": "Some(text) => text,\n        None => return Some(bytes),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "numeric_text_bytes", "category": "postcondition not satisfied"}]
+    },
+    "value_header_only": {
+      "defect": "Recover from an invalid table size by charging only the header.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "Some(table) => table.checked_add(header),\n        None => None,", "replace": "Some(table) => table.checked_add(header),\n        None => Some(header),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "table_bytes", "category": "postcondition not satisfied"}]
+    },
+    "value_seconds_epoch": {
+      "defect": "Read nonnegative millisecond timestamps as seconds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "find": "((millis as u64) / 86_400_000) as i64", "replace": "((millis as u64) / 86_400) as i64"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/value/value_step.rs", "function": "utc_day", "category": "postcondition not satisfied"}]
+    },
+    "calendar_lose_last_day": {
+      "defect": "Reject the largest signed day.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/calendar/physical.rs", "find": "days > i32::MAX as i64", "replace": "days >= i32::MAX as i64"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/calendar/physical.rs", "function": "encode", "category": "postcondition not satisfied"}]
+    },
+    "calendar_truncate_day": {
+      "defect": "Truncate a valid day to sixteen bits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/calendar/physical.rs", "find": "Some(PhysicalDate::Day(days as i32))", "replace": "Some(PhysicalDate::Day(days as i16 as i32))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/calendar/physical.rs", "function": "encode", "category": "postcondition not satisfied"}]
+    },
+    "calendar_midnight_at_epoch": {
+      "defect": "Encode every representable midnight as the epoch.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/calendar/physical.rs", "find": "Some(PhysicalDate::Millisecond(millis))", "replace": "Some(PhysicalDate::Millisecond(0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/calendar/physical.rs", "function": "encode", "category": "postcondition not satisfied"}]
+    },
     "w14_c09_replica_tenant": {
       "defect": "Admit excluded tenants to replica reads.",
       "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "if admitted { Ok(()) } else { Err(()) }", "replace": "if !admitted { Ok(()) } else { Err(()) }"}],
