@@ -158719,6 +158719,13 @@
           "replace": "Some(_end) => Err(pending),",
           "defect": "Poll a completed future again instead of returning its settled result."
         },
+        "session_finished_step_reported_late": {
+          "function": "rtdb_session::statement_time::poll_step::after_cancel",
+          "file": "rust/crates/session/src/statement_time.rs",
+          "find": "Some(end) => Ok(end),",
+          "replace": "Some(StepEnd::Finished(value)) => Ok(StepEnd::AfterCancellation(value)), Some(end) => Ok(end),",
+          "defect": "Report a completed step as cancelled even though its result won the deadline race."
+        },
         "session_skips_pending_cancellation": {
           "function": "rtdb_session::statement_time::poll_step::after_cancel",
           "file": "rust/crates/session/src/statement_time.rs",

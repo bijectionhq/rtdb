@@ -26996,12 +26996,15 @@ rust/crates/session/src/statement_settings.rs	setting_token	shell	token_request 
 rust/crates/session/src/statement_settings.rs	setting_value	shell	reads a literal or a parameter and refuses each other form
 rust/crates/session/src/statement_settings.rs	stated	shell	is_stated decides; names the literal that is null
 rust/crates/session/src/statement_time.rs	check	shell	Supplies the sampled deadline and timeout constructor to deadline_result.
+rust/crates/session/src/statement_time.rs	child_token	shell	Delegates child cancellation to the statement's work token.
+rust/crates/session/src/statement_time.rs	for_child	shell	Copies the existing limit and shares the clock while binding the supplied child work token.
 rust/crates/session/src/statement_time.rs	lapsed	shell	samples the monotonic clock for Limit::lapsed
 rust/crates/session/src/statement_time.rs	retold	shell	Projects prior use and cancellation into statement_error to preserve unsettled writes.
 rust/crates/session/src/statement_time.rs	run	shell	Returns reported_end for the step settled by run_step.
 rust/crates/session/src/statement_time.rs	run_step	shell	Races the deadline from start_action and awaits only the pending future returned by after_cancel.
 rust/crates/session/src/statement_time.rs	run_retold	shell	supplies the session error translator to run_retold_with
 rust/crates/session/src/statement_time.rs	run_retold_with	shell	Hands the completed step and protocol translator to translated_end.
+rust/crates/session/src/statement_time.rs	start	shell	Delegates deadline construction to Limit::of and stores the supplied clock and work token.
 rust/crates/session/src/statement_time.rs	timed_out	shell	constructs the fixed StatementTime stop with NotSent and STATEMENT_TIMEOUT
 rust/crates/session/src/txn.rs	admit	shell	Samples clocks and cancellation and translates Budget::send_gate into the corresponding refusal or admission.
 rust/crates/session/src/txn.rs	execute_action	shell	Executes RetryAction and charges elapsed time only after wait_completed accepts the sleep result.
