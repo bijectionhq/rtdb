@@ -218511,7 +218511,7 @@
         "rtdb_writer::pipeline::writer::desk_step::version_placed": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::duty_step::is_due": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
         "rtdb_writer::pipeline::writer::duty_step::offers_again": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
-        "rtdb_writer::pipeline::writer::duty_step::swept": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+        "rtdb_writer::pipeline::writer::duty_step::page_step": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
         "rtdb_writer::pipeline::writer::duty_step::told": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
         "rtdb_writer::pipeline::writer::inquiry::answer": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
         "rtdb_writer::pipeline::writer::leave::leave_step::begin": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
@@ -223418,11 +223418,23 @@
           "find": "    waited < lease\n",
           "replace": "    waited <= lease\n"
         },
-        "w17_c06_duty_swept": {
-          "function": "rtdb_writer::pipeline::writer::duty_step::swept",
+        "w17_c06_duty_page_empty": {
+          "function": "rtdb_writer::pipeline::writer::duty_step::page_step",
           "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
           "find": "{ Swept::Cut } else { Swept::Rest }",
           "replace": "{ Swept::Cut } else { Swept::Cut }"
+        },
+        "w17_c06_duty_page_retry": {
+          "function": "rtdb_writer::pipeline::writer::duty_step::page_step",
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "PageUpkeep::Reclaim => Swept::RetryReclaim,",
+          "replace": "PageUpkeep::Reclaim => Swept::RetrySeed,"
+        },
+        "w17_c06_duty_page_turn": {
+          "function": "rtdb_writer::pipeline::writer::duty_step::page_step",
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "matches!(page, PageUpkeep::SeedTurn)",
+          "replace": "matches!(page, PageUpkeep::SeedTurn | PageUpkeep::Seeding)"
         },
         "w17_c06_duty_told": {
           "function": "rtdb_writer::pipeline::writer::duty_step::told",

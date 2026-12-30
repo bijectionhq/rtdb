@@ -61,7 +61,7 @@
     "proof::subquery_step::modified": "rust/crates/sql/src/subquery/subquery_step.rs",
     "proof::subquery_step::looks_up": "rust/crates/sql/src/subquery/subquery_step.rs",
     "proof::subquery_step::leg_of": "rust/crates/sql/src/subquery/subquery_step.rs",
-    "proof::duty_step::swept": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+    "proof::duty_step::page_step": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
     "proof::duty_step::is_due": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
     "proof::duty_step::told": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
     "proof::duty_step::offers_again": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
@@ -887,7 +887,7 @@
         }
       ]
     },
-    "w17_c06_duty_swept": {
+    "w17_c06_duty_page_empty": {
       "defect": "Begins a cut after a page that appended nothing.",
       "mutate": [
         {
@@ -899,7 +899,41 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
-          "function": "swept",
+          "function": "page_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_duty_page_retry": {
+      "defect": "Defers seeding instead of reclamation after a failed reclaim page.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "PageUpkeep::Reclaim => Swept::RetryReclaim,",
+          "replace": "PageUpkeep::Reclaim => Swept::RetrySeed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "function": "page_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_duty_page_turn": {
+      "defect": "Lets an ordinary seeding page postpone the priority seed turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "matches!(page, PageUpkeep::SeedTurn)",
+          "replace": "matches!(page, PageUpkeep::SeedTurn | PageUpkeep::Seeding)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "function": "page_step",
           "category": "postcondition not satisfied"
         }
       ]

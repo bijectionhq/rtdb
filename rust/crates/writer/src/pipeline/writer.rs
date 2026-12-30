@@ -63,7 +63,7 @@ use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake};
 use cut_slot::cut_phase;
 use decisions::resolve_prefetched;
 pub(in crate::pipeline) use decisions::fewer_rows;
-use duty_step::{Swept, Told};
+use duty_step::{PageUpkeep, Swept, Told};
 use maintenance_authority::MaintenancePermit;
 use stages::LoggedGroup;
 pub(in crate::pipeline) use stages::Unsent;
@@ -1816,15 +1816,6 @@ enum Upkeep {
     Page(PageUpkeep),
 }
 
-/// One page of work over stored rows. Each kind has a source of its own.
-enum PageUpkeep {
-    /// A seeding page that goes ahead of fresh writes.
-    SeedTurn,
-    Expiry,
-    Seeding,
-    Reclaim,
-}
-
 enum WriterNews {
     Submission(Submission),
     Control(Control),
@@ -2245,36 +2236,28 @@ impl WriterDesk {
     }
 
     async fn turn_page(&mut self, page: PageUpkeep) {
-        match page {
-            PageUpkeep::SeedTurn => {
-                let monotonic = self.database.monotonic();
-                Box::pin(seed_bound(&mut self.database, &mut self.cuts.upload)).await;
-                self.seed_turn = monotonic.now().saturating_add(bound_seed::TURN);
-            }
-            PageUpkeep::Expiry => match duty_step::swept(self.expire_page().await) {
-                Swept::Cut => self.begin_cut().await,
-                Swept::Rest => {}
-                Swept::Retry => self.database.defer_row_expiry(),
-            },
-            PageUpkeep::Seeding => Box::pin(seed_bound(&mut self.database, &mut self.cuts.upload)).await,
-            PageUpkeep::Reclaim => match duty_step::swept(self.reclaim_page().await) {
-                Swept::Cut => self.begin_cut().await,
-                Swept::Rest => {}
-                Swept::Retry => self.database.defer_bound_reclaim(),
-            },
+        let (action, reset_turn) = duty_step::page_step(page, self.run_page(page).await);
+        match action {
+            Swept::Cut => self.begin_cut().await,
+            Swept::Rest => {}
+            Swept::RetryExpiry => self.database.defer_row_expiry(),
+            Swept::RetrySeed => self.database.defer_bound_seed(),
+            Swept::RetryReclaim => self.database.defer_bound_reclaim(),
+        }
+        if reset_turn {
+            self.seed_turn = self.database.monotonic().now().saturating_add(bound_seed::TURN);
         }
     }
 
-    /// Whether one page of the row expiry sweep appended, or `None` where it failed.
-    async fn expire_page(&mut self) -> Option<bool> {
-        Box::pin(self.database.sweep_row_expiry_page()).await
-            .inspect_err(|error| tracing::warn!(code = %error.code.name, "The row expiry sweep will retry")).ok()
-    }
-
-    /// Whether one page of the reclamation of ended bounds appended, or `None` where it failed.
-    async fn reclaim_page(&mut self) -> Option<bool> {
-        Box::pin(self.database.reclaim_bound_page()).await
-            .inspect_err(|error| tracing::warn!(code = %error.code.name, "The reclamation of ended bounds will retry")).ok()
+    async fn run_page(&mut self, page: PageUpkeep) -> Result<bool> {
+        match page {
+            PageUpkeep::Expiry => Box::pin(self.database.sweep_row_expiry_page()).await
+                .inspect_err(|error| tracing::warn!(code = %error.code.name, "The row expiry sweep will retry")),
+            PageUpkeep::SeedTurn | PageUpkeep::Seeding => Box::pin(self.database.seed_bound_page()).await
+                .inspect_err(|error| tracing::warn!(code = %error.code.name, "The seeding of a bound will retry")),
+            PageUpkeep::Reclaim => Box::pin(self.database.reclaim_bound_page()).await
+                .inspect_err(|error| tracing::warn!(code = %error.code.name, "The reclamation of ended bounds will retry")),
+        }
     }
 
     async fn begin_cut(&mut self) {
@@ -2635,17 +2618,6 @@ async fn end_relief(database: &mut WriterCore, step: Relief, done: Result<()>) {
     if let Err(error) = done {
         tracing::warn!(code = %error.code.name, ?step, "The log could not release space; the writer retries");
         Box::pin(database.writes().recover_after_failure()).await;
-    }
-}
-
-/// Runs one page of a bound's seeding, and begins a cut where the page appended and none is uploading.
-async fn seed_bound(database: &mut WriterCore, upload: &mut Option<CutTask>) {
-    let page = Box::pin(database.seed_bound_page()).await;
-    if let Err(error) = &page { tracing::warn!(code = %error.code.name, "The seeding of a bound will retry"); }
-    match duty_step::swept(page.ok()) {
-        Swept::Cut => if let Some(slot) = IdleSlot::of(upload) { start_cut(database, slot).await },
-        Swept::Rest => {}
-        Swept::Retry => database.defer_bound_seed(),
     }
 }
 
