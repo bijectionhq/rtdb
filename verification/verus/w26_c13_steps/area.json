@@ -62,6 +62,51 @@
     "proof::laws::spatial_and_staged_reservations_agree_on_overflow": "verification/verus/w26_c13_steps/laws.rs"
   },
   "controls": {
+    "unknown_in_first_class": {
+      "defect": "Missing accuracy is indexed as the most precise class.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "        None => Some(bounds.len() as u8),\n", "replace": "        None => Some(0),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "point_class", "category": "postcondition not satisfied"}]
+    },
+    "overflow_to_first_class": {
+      "defect": "Accuracy beyond all bounds wraps to the first class.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "    last\n", "replace": "    0\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "class_of", "category": "postcondition not satisfied"}]
+    },
+    "narrow_cell_keys": {
+      "defect": "The shape reservation budgets four bytes per signed 64-bit key.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "    retained.saturating_add(MAX_SHAPE_CELLS * 8)\n", "replace": "    retained.saturating_add(MAX_SHAPE_CELLS * 4)\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "shape_bytes", "category": "postcondition not satisfied"}]
+    },
+    "omit_empty_marker": {
+      "defect": "An empty shape gets an empty key list.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "    keys.push(empty_key());\n", "replace": "    if !empty { keys.push(empty_key()); }\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "empty_shape_keys", "category": "postcondition not satisfied"}]
+    },
+    "reject_single_cell": {
+      "defect": "A nonempty shape with a one-cell cover loses its key.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "    if cover.is_empty() { return None; }\n", "replace": "    if cover.len() <= 1 { return None; }\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "stored_keys", "category": "postcondition not satisfied"}]
+    },
+    "omit_joined_ranges": {
+      "defect": "The query reserves only the unsorted range array.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "    (room, 2 * room * 16)\n", "replace": "    (room, room * 16)\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "query_reservation", "category": "postcondition not satisfied"}]
+    },
+    "ignore_wider_cover": {
+      "defect": "A class whose reach exceeds the exact cover still searches only that cover.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "                    append_below(&mut ranges, class as u8, cover.as_slice());\n", "replace": "                    append_below(&mut ranges, class as u8, exact);\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "sought_ranges", "category": "assertion failed"}]
+    },
+    "duplicate_descendants": {
+      "defect": "Each covered cell contributes its descendant range twice.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "        ranges.push(descendants(class, cover[at]));\n", "replace": "        ranges.push(descendants(class, cover[at]));\n        ranges.push(descendants(class, cover[at]));\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "append_below", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "cap_wider_cover": {
+      "defect": "A wider class requests the exact reach again.",
+      "mutate": [{"file": "datum/geometry/src/spatial_index/sought.rs", "find": "    if at_most(reach, exact) { None } else { Some(reach) }\n", "replace": "    if at_most(reach, exact) { None } else { Some(exact) }\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_index/sought.rs", "function": "wider_reach", "category": "postcondition not satisfied"}]
+    },
     "released_seat_ignores_end": {
       "defect": "Wake a released seat exactly when its standing has ended.",
       "mutate": [

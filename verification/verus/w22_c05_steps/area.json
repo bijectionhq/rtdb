@@ -71,6 +71,31 @@
     "proof::unrooted_step::asks_fence": "rust/crates/gc/src/unrooted_step.rs"
   },
   "controls": {
+    "infinite_radius": {
+      "defect": "A positive infinity passes the finite radius check.",
+      "mutate": [{"file": "datum/geometry/src/predicates/predicates_step.rs", "find": "    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000\n", "replace": "    bits <= 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000\n"}],
+      "expect": [{"file": "datum/geometry/src/predicates/predicates_step.rs", "function": "valid_measure", "category": "postcondition not satisfied"}]
+    },
+    "skip_distance_segments": {
+      "defect": "Distance refinement reserves only the point index.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/selection.rs", "find": "            Self::WithinDistance(_) | Self::Nearest { .. } => (true, true),\n", "replace": "            Self::WithinDistance(_) | Self::Nearest { .. } => (true, false),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/selection.rs", "function": "reference_indexes", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_nearest_accepts_area": {
+      "defect": "Nearest without a radius accepts a nonpoint origin.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/selection.rs", "find": "        !matches!(self, Self::Nearest { .. }) || point\n", "replace": "        !matches!(self, Self::Nearest { radius_m: Some(_), .. }) || point\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/selection.rs", "function": "accepts_origin", "category": "postcondition not satisfied"}]
+    },
+    "unknown_accuracy_bypasses_consent": {
+      "defect": "An observation with unknown accuracy may rank its center without permission.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/selection.rs", "find": "    accuracy.is_none() || reported_center\n", "replace": "    !matches!(accuracy, Some(Some(_))) || reported_center\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/selection.rs", "function": "rankable", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_discards_distance": {
+      "defect": "A query without a radius drops a measured distance.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/selection.rs", "find": "        None => Some(distance),\n", "replace": "        None => None,\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/selection.rs", "function": "within_radius", "category": "postcondition not satisfied"}]
+    },
     "w22_c05_answer_admission_join_limit": {
       "defect": "Refuses a join that asks for the whole cap.",
       "mutate": [{"file": "rust/crates/read/src/query/answer_admission.rs", "find": "requested != 0 && requested <= cap", "replace": "requested != 0 && requested < cap"}],

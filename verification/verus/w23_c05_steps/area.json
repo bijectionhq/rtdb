@@ -72,6 +72,56 @@
     "proof::laws::the_cache_keeps_its_limit": "verification/verus/w23_c05_steps/laws.rs"
   },
   "controls": {
+    "infinite_radius": {
+      "defect": "A positive infinity passes the finite radius check.",
+      "mutate": [{"file": "datum/geometry/src/predicates/predicates_step.rs", "find": "    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000\n", "replace": "    bits <= 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000\n"}],
+      "expect": [{"file": "datum/geometry/src/predicates/predicates_step.rs", "function": "valid_measure", "category": "postcondition not satisfied"}]
+    },
+    "skip_distance_segments": {
+      "defect": "Distance refinement reserves only the point index.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/selection.rs", "find": "            Self::WithinDistance(_) | Self::Nearest { .. } => (true, true),\n", "replace": "            Self::WithinDistance(_) | Self::Nearest { .. } => (true, false),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/selection.rs", "function": "reference_indexes", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_nearest_accepts_area": {
+      "defect": "Nearest without a radius accepts a nonpoint origin.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/selection.rs", "find": "        !matches!(self, Self::Nearest { .. }) || point\n", "replace": "        !matches!(self, Self::Nearest { radius_m: Some(_), .. }) || point\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/selection.rs", "function": "accepts_origin", "category": "postcondition not satisfied"}]
+    },
+    "unknown_accuracy_bypasses_consent": {
+      "defect": "An observation with unknown accuracy may rank its center without permission.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/selection.rs", "find": "    accuracy.is_none() || reported_center\n", "replace": "    !matches!(accuracy, Some(Some(_))) || reported_center\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/selection.rs", "function": "rankable", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_discards_distance": {
+      "defect": "A query without a radius drops a measured distance.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/selection.rs", "find": "        None => Some(distance),\n", "replace": "        None => None,\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/selection.rs", "function": "within_radius", "category": "postcondition not satisfied"}]
+    },
+    "within_without_radius": {
+      "defect": "A missing radius sends a distance filter to ordinary predicate handling.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/spatial_read_step.rs", "find": "            None => Err(ArgumentFault::MissingRadius),\n", "replace": "            None => Ok(None),\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/spatial_read_step.rs", "function": "distance_request", "category": "postcondition not satisfied"}]
+    },
+    "all_inputs_require_points": {
+      "defect": "Untagged geometries must also be points.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/spatial_read_step.rs", "find": "    point || accuracy.is_none()\n", "replace": "    point\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/spatial_read_step.rs", "function": "is_readable", "category": "postcondition not satisfied"}]
+    },
+    "segment_bound_replaces_points": {
+      "defect": "Reserving the segment index discards the point reservation.",
+      "mutate": [{"file": "datum/geometry/src/spatial_read/spatial_read_step.rs", "find": "        Some(bytes) => point_bytes.saturating_add(bytes),\n", "replace": "        Some(bytes) => bytes,\n"}],
+      "expect": [{"file": "datum/geometry/src/spatial_read/spatial_read_step.rs", "function": "reference_bytes", "category": "postcondition not satisfied"}]
+    },
+    "overflow_keeps_left": {
+      "defect": "An overflowing reservation keeps only the previous charge.",
+      "mutate": [{"file": "datum/geometry/src/predicates/prepared/prepared_step.rs", "find": "    if right <= usize::MAX - left { left + right } else { usize::MAX }\n", "replace": "    if right <= usize::MAX - left { left + right } else { left }\n"}],
+      "expect": [{"file": "datum/geometry/src/predicates/prepared/prepared_step.rs", "function": "added", "category": "postcondition not satisfied"}]
+    },
+    "charge_one_segment": {
+      "defect": "The prepared geometry charges one segment regardless of the count.",
+      "mutate": [{"file": "datum/geometry/src/predicates/prepared/prepared_step.rs", "find": "    added(held, all_bytes(count, size))\n", "replace": "    added(held, size)\n"}],
+      "expect": [{"file": "datum/geometry/src/predicates/prepared/prepared_step.rs", "function": "grown", "category": "postcondition not satisfied"}]
+    },
     "w23_c05_skip_zone": {
       "defect": "Count two zone intervals as six degrees.",
       "mutate": [{"file": "verification/verus/w23_c05_steps/laws.rs", "find": "meridian(one + 1)", "replace": "meridian(one + 2)"}],
