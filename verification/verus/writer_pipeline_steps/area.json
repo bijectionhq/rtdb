@@ -82,6 +82,36 @@
     "proof::restore_evidence_step::inherited_floor": "rust/crates/writer/src/pipeline/restore_evidence_step.rs"
   },
   "controls": {
+    "queued_cut_reports_empty": {
+      "defect": "Report an empty queue while a publication waits for the cut.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::step_cut_schedule(false, requested)", "replace": "writer_plan::step_cut_schedule(true, requested)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_waiting_publication_forces_cut_drain", "category": "assertion failed"}]
+    },
+    "reload_ignores_rereads": {
+      "defect": "Skip reloading a non-trust entry even when the fold must be reread.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::needs_writer_fold_reload(rereads, trust_only)", "replace": "writer_plan::needs_writer_fold_reload(false, trust_only)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "skipping_reload_requires_a_decoded_non_trust_entry", "category": "assertion failed"}]
+    },
+    "receipt_assumes_key_present": {
+      "defect": "Reuse a receipt read at the right cut without matching its key.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::reuse_receipt_read(read_cut, has_key)", "replace": "writer_plan::reuse_receipt_read(read_cut, true)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_reuse_requires_the_original_evidence", "category": "assertion failed"}]
+    },
+    "cut_assumes_tip_stands": {
+      "defect": "Report a moved tip as standing when committing a cut.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "flush_plan::commit_cut_unmoved(false, basis_matches, erasure_current)", "replace": "flush_plan::commit_cut_unmoved(true, basis_matches, erasure_current)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_flush_without_live_work_is_never_due", "category": "assertion failed"}]
+    },
+    "restore_forgets_floor_raise": {
+      "defect": "Discard the raised answer floor when restoring.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "restore_plan::unreadable_answer_floor(restored, raised)", "replace": "restore_plan::unreadable_answer_floor(restored, restored)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_restore_record_and_floor_keep_their_bounds", "category": "assertion failed"}]
+    },
+    "permit_checks_epoch_against_itself": {
+      "defect": "Check a maintenance permit against the current epoch twice.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::epoch_matches(current, issued)", "replace": "writer_plan::epoch_matches(current, current)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "maintenance_requires_the_original_target_and_epoch", "category": "assertion failed"}]
+    },
     "restore_receipt_version_as_lsn": {
       "defect": "Uses the marker version as the log position when checking the source prefix.",
       "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "evidence::source_end(marker_lsn)", "replace": "evidence::source_end(marker_version)"}],

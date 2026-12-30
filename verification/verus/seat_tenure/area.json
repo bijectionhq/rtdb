@@ -27,6 +27,26 @@
     "proof::laws::only_an_unrelated_occupant_releases_a_writing_seat": "verification/verus/seat_tenure/laws.rs"
   },
   "controls": {
+    "second_seat_reuses_first_epoch": {
+      "defect": "Retry the first epoch when the next writer asks for a seat.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "let second = marks.seat(next);", "replace": "let second = marks.seat(epoch);"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "an_epoch_is_spent_once", "category": "assertion failed"}]
+    },
+    "later_writer_retries_refused_epoch": {
+      "defect": "Seat the later writer with the refused epoch.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "let later = marks.seat(next);", "replace": "let later = marks.seat(refused);"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "refusal_leaves_the_next_epoch_available", "category": "assertion failed"}]
+    },
+    "resume_reverses_epoch_order": {
+      "defect": "Reverse the replay and lease epochs at resume.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "epoch_admitted(replayed, lease)", "replace": "epoch_admitted(lease, replayed)"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "resume_and_seat", "category": "assertion failed"}]
+    },
+    "retry_uses_later_epoch": {
+      "defect": "Spend a later epoch on a stale retry.",
+      "mutate": [{"file": "verification/verus/seat_tenure/laws.rs", "find": "let refused = marks.seat(retry);", "replace": "let refused = marks.seat(later);"}],
+      "expect": [{"file": "verification/verus/seat_tenure/laws.rs", "function": "spent_epochs_stay_spent", "category": "assertion failed"}]
+    },
     "report_an_epoch_of_an_empty_seat": {
       "defect": "A seat without a writer reports the epoch zero.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "Self::HandedOff | Self::Vacated => None,", "replace": "Self::HandedOff | Self::Vacated => Some(0),"}],

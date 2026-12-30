@@ -31,6 +31,36 @@
     "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs"
   },
   "controls": {
+    "foreign_pool_treated_as_local": {
+      "defect": "Substitute a local read grant for a missing or foreign capability.",
+      "mutate": [{"file": "verification/verus/directory_reach/laws.rs", "find": "pool_reach(asked, held)", "replace": "pool_reach(asked, Some(PoolHeld { cell: true, pool: true, reads: Some(true) }))"}],
+      "expect": [{"file": "verification/verus/directory_reach/laws.rs", "function": "no_other_capability_reads_a_pool", "category": "assertion failed"}]
+    },
+    "unjudged_read_granted": {
+      "defect": "Treat an unjudged pool right as granted.",
+      "mutate": [{"file": "verification/verus/directory_reach/laws.rs", "find": "PoolHeld { cell, pool, reads: None }", "replace": "PoolHeld { cell, pool, reads: Some(true) }"}],
+      "expect": [{"file": "verification/verus/directory_reach/laws.rs", "function": "an_unjudged_right_serves_nothing", "category": "assertion failed"}]
+    },
+    "anonymous_read_uses_held_rights": {
+      "defect": "Apply a capability to the anonymous read.",
+      "mutate": [{"file": "verification/verus/directory_reach/laws.rs", "find": "cell_reach(read, None)", "replace": "cell_reach(read, Some(held))"}],
+      "expect": [{"file": "verification/verus/directory_reach/laws.rs", "function": "envelope_scope", "category": "assertion failed"}]
+    },
+    "foreign_cell_treated_as_anonymous": {
+      "defect": "Drop a foreign capability so its holder can read the envelope anonymously.",
+      "mutate": [{"file": "verification/verus/directory_reach/laws.rs", "find": "cell_reach(read, Some(held))", "replace": "cell_reach(read, None)"}],
+      "expect": [{"file": "verification/verus/directory_reach/laws.rs", "function": "no_capability_of_another_cell_reaches_a_read", "category": "assertion failed"}]
+    },
+    "journal_uses_envelope_gate": {
+      "defect": "Apply envelope access rules to the journal.",
+      "mutate": [{"file": "verification/verus/directory_reach/laws.rs", "find": "cell_reach(CellRead::Journal, held)", "replace": "cell_reach(CellRead::Envelope, held)"}],
+      "expect": [{"file": "verification/verus/directory_reach/laws.rs", "function": "the_journal_is_open_to_a_whole_cell_alone", "category": "assertion failed"}]
+    },
+    "feed_forgets_opening_ordinal": {
+      "defect": "Forget the owner ordinal captured when the feed opened.",
+      "mutate": [{"file": "verification/verus/directory_reach/laws.rs", "find": "same_owner(Some(open), now, same_database)", "replace": "same_owner(None, now, same_database)"}],
+      "expect": [{"file": "verification/verus/directory_reach/laws.rs", "function": "a_feed_stays_with_its_owner", "category": "assertion failed"}]
+    },
     "an_envelope_without_a_capability_has_no_guarantee": {
       "defect": "Leave envelope access unspecified when the caller has no capability.",
       "mutate": [{

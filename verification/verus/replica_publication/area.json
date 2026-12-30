@@ -20,6 +20,26 @@
     "proof::laws::a_head_nobody_claims_answers_nothing": "verification/verus/replica_publication/laws.rs"
   },
   "controls": {
+    "ended_replica_keeps_following": {
+      "defect": "Let an ended replica request a new claim.",
+      "mutate": [{"file": "verification/verus/replica_publication/laws.rs", "find": "publication(folded, claimed, stands, false)", "replace": "publication(folded, claimed, stands, true)"}],
+      "expect": [{"file": "verification/verus/replica_publication/laws.rs", "function": "an_ended_replica_shows_nothing_new", "category": "assertion failed"}]
+    },
+    "fold_supplies_its_own_claim": {
+      "defect": "Use the folded position as evidence of its own claim.",
+      "mutate": [{"file": "verification/verus/replica_publication/laws.rs", "find": "publication(folded, claimed, stands, follows)", "replace": "publication(folded, folded, stands, follows)"}],
+      "expect": [{"file": "verification/verus/replica_publication/laws.rs", "function": "a_folded_head_is_claimed", "category": "assertion failed"}]
+    },
+    "read_lowers_cut_to_applied": {
+      "defect": "Lower the required read cut to the lagging replica position.",
+      "mutate": [{"file": "verification/verus/replica_publication/laws.rs", "find": "answer(loaded, faulted, lapsed, applied, required)", "replace": "answer(loaded, faulted, lapsed, applied, applied)"}],
+      "expect": [{"file": "verification/verus/replica_publication/laws.rs", "function": "a_replica_behind_its_cut_answers_nothing", "category": "assertion failed"}]
+    },
+    "read_revives_lapsed_claim": {
+      "defect": "Answer a read as though a lapsed head claim still stood.",
+      "mutate": [{"file": "verification/verus/replica_publication/laws.rs", "find": "answer(loaded, faulted, true, applied, required)", "replace": "answer(loaded, faulted, false, applied, required)"}],
+      "expect": [{"file": "verification/verus/replica_publication/laws.rs", "function": "a_head_nobody_claims_answers_nothing", "category": "assertion failed"}]
+    },
     "ended_shows_what_it_folded": {
       "defect": "A replica that ended shows a position no claim was kept for.",
       "mutate": [

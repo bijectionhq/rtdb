@@ -27,6 +27,21 @@
     "proof::laws::the_erase_ledger_outlives_the_writers": "verification/verus/unit_publication/laws.rs"
   },
   "controls": {
+    "read_back_trusts_observed_digest": {
+      "defect": "Compare the observed digest with itself when the listing lacks a digest.",
+      "mutate": [{"file": "verification/verus/unit_publication/laws.rs", "find": "read_back(same, read, &digest, own_size, &own)", "replace": "read_back(same, read, &digest, own_size, &digest)"}],
+      "expect": [{"file": "verification/verus/unit_publication/laws.rs", "function": "other_bytes_never_count_as_the_unit", "category": "assertion failed"}]
+    },
+    "erase_ledger_uses_writer_deadline": {
+      "defect": "End erase ledger writes with ordinary writers while relatives still need the ledger.",
+      "mutate": [{"file": "verification/verus/unit_publication/laws.rs", "find": "let mark = kind.ended_by();", "replace": "let mark = EndMark::Writers;"}],
+      "expect": [{"file": "verification/verus/unit_publication/laws.rs", "function": "the_erase_ledger_outlives_the_writers", "category": "assertion failed"}]
+    },
+    "unit_uses_key_announcement": {
+      "defect": "Apply the wrapped key announcement rule to stored units and roots.",
+      "mutate": [{"file": "verification/verus/unit_publication/laws.rs", "find": "let announced = announcement(family);", "replace": "let announced = announcement(KeyFamily::WrappedTokenKey);"}],
+      "expect": [{"file": "verification/verus/unit_publication/laws.rs", "function": "nothing_is_stored_unannounced", "category": "assertion failed"}]
+    },
     "a_lost_answer_reads_as_missing": {
       "defect": "Every error of the store reads as an object that is gone.",
       "mutate": [

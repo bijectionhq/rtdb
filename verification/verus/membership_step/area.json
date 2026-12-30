@@ -43,6 +43,16 @@
     "proof::laws::a_process_waits_only_so_long": "verification/verus/membership_step/laws.rs"
   },
   "controls": {
+    "renewal_reports_every_outcome_as_foreign": {
+      "defect": "Displace the agent on every renewal outcome, including a successful write.",
+      "mutate": [{"file": "verification/verus/membership_step/laws.rs", "find": "let ghost written = outcome;\n    let next = renew_step(&current, now, prior_expiry, outcome);", "replace": "let ghost written = outcome;\n    let next = renew_step(&current, now, prior_expiry, RenewWriteOutcome::ConflictForeignPresent);"}],
+      "expect": [{"file": "verification/verus/membership_step/laws.rs", "function": "only_a_present_foreign_record_displaces", "category": "assertion failed"}]
+    },
+    "absent_record_displaces_agent": {
+      "defect": "Treat an absent record as a foreign owner during rejoin.",
+      "mutate": [{"file": "verification/verus/membership_step/laws.rs", "find": "renew_step(&current, now, prior_expiry, RenewWriteOutcome::ConflictAbsent)", "replace": "renew_step(&current, now, prior_expiry, RenewWriteOutcome::ConflictForeignPresent)"}],
+      "expect": [{"file": "verification/verus/membership_step/laws.rs", "function": "an_absent_record_lapses_to_an_absent_cas_rejoin", "category": "assertion failed"}]
+    },
     "renewal_discards_planned_expiry": {
       "defect": "Drop the planned expiry before handling an absent record or transport failure.",
       "mutate": [{"file": "verification/verus/membership_step/link_projection.rs", "find": "renew_step(&current, now, prior_expiry, write)", "replace": "renew_step(&current, now, None, write)"}],
