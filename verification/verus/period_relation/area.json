@@ -61,8 +61,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/period_relation.rs",
-          "find": "    outer_lower <= inner_lower && inner_upper <= outer_upper\n}\n\n/// The bounds of",
-          "replace": "    outer_lower <= inner_lower\n}\n\n/// The bounds of"
+          "find": "pub fn contains(outer_lower: i64, outer_upper: i64, inner_lower: i64, inner_upper: i64) -> bool {\n    outer_lower <= inner_lower && inner_upper <= outer_upper\n}",
+          "replace": "pub fn contains(outer_lower: i64, outer_upper: i64, inner_lower: i64, inner_upper: i64) -> bool {\n    outer_lower <= inner_lower\n}"
         }
       ],
       "expect": [

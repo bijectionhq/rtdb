@@ -115,8 +115,8 @@
       "mutate": [
         {
           "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
-          "find": "        Publication::Empty => None,\n        Publication::Creating(kind) => Some(kind),\n        Publication::Uncertain(kind) => Some(kind),\n        Publication::Ready(kind) => Some(kind),\n    }\n}\n\n/// Whether a caller",
-          "replace": "        Publication::Empty => None,\n        Publication::Creating(_) => None,\n        Publication::Uncertain(kind) => Some(kind),\n        Publication::Ready(kind) => Some(kind),\n    }\n}\n\n/// Whether a caller"
+          "find": "pub(super) fn holder<P: Copy>(held: Publication<P>) -> Option<P> {\n    match held {\n        Publication::Empty => None,\n        Publication::Creating(kind) => Some(kind),\n        Publication::Uncertain(kind) => Some(kind),\n        Publication::Ready(kind) => Some(kind),\n    }\n}",
+          "replace": "pub(super) fn holder<P: Copy>(held: Publication<P>) -> Option<P> {\n    match held {\n        Publication::Empty => None,\n        Publication::Creating(_) => None,\n        Publication::Uncertain(kind) => Some(kind),\n        Publication::Ready(kind) => Some(kind),\n    }\n}"
         }
       ],
       "expect": [
@@ -217,8 +217,8 @@
       "mutate": [
         {
           "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
-          "find": "        None => Publication::Ready(kind),\n        Some(true) => Publication::Uncertain(kind),\n        Some(false) => Publication::Creating(kind),\n    }\n}\n\n/// Whether a draw",
-          "replace": "        None => Publication::Ready(kind),\n        Some(true) => Publication::Ready(kind),\n        Some(false) => Publication::Creating(kind),\n    }\n}\n\n/// Whether a draw"
+          "find": "pub(super) fn concluded<P>(kind: P, uncertain: Option<bool>) -> Publication<P> {\n    match uncertain {\n        None => Publication::Ready(kind),\n        Some(true) => Publication::Uncertain(kind),\n        Some(false) => Publication::Creating(kind),\n    }\n}",
+          "replace": "pub(super) fn concluded<P>(kind: P, uncertain: Option<bool>) -> Publication<P> {\n    match uncertain {\n        None => Publication::Ready(kind),\n        Some(true) => Publication::Ready(kind),\n        Some(false) => Publication::Creating(kind),\n    }\n}"
         }
       ],
       "expect": [

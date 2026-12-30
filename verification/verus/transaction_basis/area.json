@@ -202,8 +202,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/txn/basis.rs",
-          "find": "        Stands::Pinned => ReadAt::Kept,\n        Stands::Unopened { .. } | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}\n\n/// What",
-          "replace": "        Stands::Pinned => ReadAt::Fixed,\n        Stands::Unopened { .. } | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}\n\n/// What"
+          "find": "pub(crate) fn read_at(stands: Stands, auto_commit: bool) -> ReadAt {\n    match stands {\n        Stands::Failed => ReadAt::Refused,\n        Stands::Pinned => ReadAt::Kept,\n        Stands::Unopened { .. } | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}",
+          "replace": "pub(crate) fn read_at(stands: Stands, auto_commit: bool) -> ReadAt {\n    match stands {\n        Stands::Failed => ReadAt::Refused,\n        Stands::Pinned => ReadAt::Fixed,\n        Stands::Unopened { .. } | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}"
         }
       ],
       "expect": [
@@ -219,8 +219,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/txn/basis.rs",
-          "find": "        Stands::Staged { confirmed: false } => Confirm::Reopen,\n        _ => Confirm::Stands,\n    }\n}\n\n/// Whether a transaction takes a write.",
-          "replace": "        Stands::Staged { confirmed: false } => Confirm::Stands,\n        _ => Confirm::Stands,\n    }\n}\n\n/// Whether a transaction takes a write."
+          "find": "pub(crate) fn confirm(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened { .. } => Confirm::Open,\n        Stands::Staged { confirmed: false } => Confirm::Reopen,\n        _ => Confirm::Stands,\n    }\n}",
+          "replace": "pub(crate) fn confirm(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened { .. } => Confirm::Open,\n        Stands::Staged { confirmed: false } => Confirm::Stands,\n        _ => Confirm::Stands,\n    }\n}"
         }
       ],
       "expect": [
@@ -355,8 +355,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/txn/basis.rs",
-          "find": "        Stands::Staged { .. } => Zone::Fixed,\n        _ => Zone::Transaction,\n    }\n}\n\n/// The rows",
-          "replace": "        Stands::Failed => Zone::Fixed,\n        _ => Zone::Transaction,\n    }\n}\n\n/// The rows"
+          "find": "pub(crate) fn moves_zone(stands: Stands) -> Zone {\n    match stands {\n        Stands::Idle => Zone::Session,\n        Stands::Staged { .. } => Zone::Fixed,\n        _ => Zone::Transaction,\n    }\n}",
+          "replace": "pub(crate) fn moves_zone(stands: Stands) -> Zone {\n    match stands {\n        Stands::Idle => Zone::Session,\n        Stands::Failed => Zone::Fixed,\n        _ => Zone::Transaction,\n    }\n}"
         }
       ],
       "expect": [

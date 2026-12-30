@@ -173,8 +173,8 @@
       "mutate": [
         {
           "file": "rust/crates/auth/src/oidc/proof_step.rs",
-          "find": " && said.for_us && is_text(said.subject, subject)\n}\n\n/// Whether the provider",
-          "replace": " && said.for_us\n}\n\n/// Whether the provider"
+          "find": "pub fn claims_agree(times: Times, said: Said<'_>, asked: Asked<'_>, subject: &[u8]) -> bool {\n    times.issued.is_some() && times.expires.is_some()\n        && is_text(said.issuer, asked.issuer) && is_text(said.client, asked.client)\n        && said.for_us && is_text(said.subject, subject)\n}",
+          "replace": "pub fn claims_agree(times: Times, said: Said<'_>, asked: Asked<'_>, subject: &[u8]) -> bool {\n    times.issued.is_some() && times.expires.is_some()\n        && is_text(said.issuer, asked.issuer) && is_text(said.client, asked.client)\n        && said.for_us\n}"
         }
       ],
       "expect": [
@@ -207,8 +207,8 @@
       "mutate": [
         {
           "file": "rust/crates/auth/src/oidc/proof_step.rs",
-          "find": "as u64 } else { 0 }\n}\n\n/// How long",
-          "replace": "as u64 } else { 1 }\n}\n\n/// How long"
+          "find": "fn time_until(end: i64, now: i64) -> u64 {\n    if end > now { (end as i128 - now as i128) as u64 } else { 0 }\n}",
+          "replace": "fn time_until(end: i64, now: i64) -> u64 {\n    if end > now { (end as i128 - now as i128) as u64 } else { 1 }\n}"
         }
       ],
       "expect": [

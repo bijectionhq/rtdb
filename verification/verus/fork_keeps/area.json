@@ -37,8 +37,8 @@
       "mutate": [
         {
           "file": "verification/verus/fork_keeps/laws.rs",
-          "find": "        _ => false,\n    }\n}\n\n/// The record that a birth lost.",
-          "replace": "        _ => true,\n    }\n}\n\n/// The record that a birth lost."
+          "find": "            let nobody: Option<usize> = None;\n            matches!(removal_step(coverage_known, unsettled, nobody, unrooted_tail, live_claim), Removal::Delete)\n        }\n        _ => false,\n    }\n}",
+          "replace": "            let nobody: Option<usize> = None;\n            matches!(removal_step(coverage_known, unsettled, nobody, unrooted_tail, live_claim), Removal::Delete)\n        }\n        _ => true,\n    }\n}"
         }
       ],
       "expect": [

@@ -737,8 +737,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/judge/guard_reads.rs",
-          "find": "Claim::Unchanged { since } => Some(since),\n    }\n}\n\n/// `present`",
-          "replace": "Claim::Unchanged { since: _ } => None,\n    }\n}\n\n/// `present`"
+          "find": "pub(super) fn registry_at(claim: Claim) -> Option<u64> {\n    match claim {\n        Claim::Absent => None,\n        Claim::Unchanged { since } => Some(since),\n    }\n}",
+          "replace": "pub(super) fn registry_at(claim: Claim) -> Option<u64> {\n    match claim {\n        Claim::Absent => None,\n        Claim::Unchanged { since: _ } => None,\n    }\n}"
         }
       ],
       "expect": [
@@ -2033,8 +2033,8 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/float_bits.rs",
-          "find": "{ bits ^ SIGN } else { !bits }\n}\n\n/// The word that a stored",
-          "replace": "{ bits ^ SIGN } else if bits == SIGN { SIGN } else { !bits }\n}\n\n/// The word that a stored"
+          "find": "pub const fn key(bits: u64) -> u64 {\n    if is_nan(bits) { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else { !bits }\n}",
+          "replace": "pub const fn key(bits: u64) -> u64 {\n    if is_nan(bits) { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else if bits == SIGN { SIGN } else { !bits }\n}"
         }
       ],
       "expect": [
@@ -2383,8 +2383,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/judge/bounds/rows.rs",
-          "find": "        _ => 0,\n    }\n}\n\n/// The open group",
-          "replace": "        _ => 1,\n    }\n}\n\n/// The open group"
+          "find": "pub(super) fn amount(counts: bool, cell: Option<&Value>) -> i128 {\n    if counts { return 1; }\n    match cell {\n        Some(Value::Int64(value)) => i128::from(*value),\n        _ => 0,\n    }\n}",
+          "replace": "pub(super) fn amount(counts: bool, cell: Option<&Value>) -> i128 {\n    if counts { return 1; }\n    match cell {\n        Some(Value::Int64(value)) => i128::from(*value),\n        _ => 1,\n    }\n}"
         }
       ],
       "expect": [

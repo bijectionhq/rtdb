@@ -144,8 +144,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "find": "Some(root) => same_root(root, searched), None => false }\n}\n\n/// Whether the object",
-          "replace": "Some(root) => { let _ = same_root(root, searched); false }, None => false }\n}\n\n/// Whether the object"
+          "find": "pub(super) fn still_owned(searched: Identity, newest: Option<Identity>) -> bool {\n    match newest { Some(root) => same_root(root, searched), None => false }\n}",
+          "replace": "pub(super) fn still_owned(searched: Identity, newest: Option<Identity>) -> bool {\n    match newest { Some(root) => { let _ = same_root(root, searched); false }, None => false }\n}"
         }
       ],
       "expect": [

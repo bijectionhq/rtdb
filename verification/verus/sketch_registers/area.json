@@ -44,8 +44,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hll/register_step.rs",
-          "find": "    if held < rank { rank } else { held }\n}\n\n/// Whether",
-          "replace": "    if held < rank { held } else { rank }\n}\n\n/// Whether"
+          "find": "pub(crate) fn raise(held: i32, rank: i32) -> i32 {\n    if held < rank { rank } else { held }\n}",
+          "replace": "pub(crate) fn raise(held: i32, rank: i32) -> i32 {\n    if held < rank { held } else { rank }\n}"
         }
       ],
       "expect": [

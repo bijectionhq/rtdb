@@ -222,8 +222,8 @@
       "mutate": [
         {
           "file": "rust/crates/embedded/src/log/log_step.rs",
-          "find": "    if own || covered >= at {\n        Interrupted::Undecided\n    } else if latest < through {\n        Interrupted::Excluded\n    } else {\n        Interrupted::Compared\n    }\n}\n\n/// Whether `count`",
-          "replace": "    if covered >= at {\n        Interrupted::Undecided\n    } else if latest < through {\n        Interrupted::Excluded\n    } else {\n        Interrupted::Compared\n    }\n}\n\n/// Whether `count`"
+          "find": "pub(super) fn interrupted(own: bool, covered: u64, at: u64, latest: u64, through: u64) -> Interrupted {\n    if own || covered >= at {\n        Interrupted::Undecided\n    } else if latest < through {\n        Interrupted::Excluded\n    } else {\n        Interrupted::Compared\n    }\n}",
+          "replace": "pub(super) fn interrupted(own: bool, covered: u64, at: u64, latest: u64, through: u64) -> Interrupted {\n    if covered >= at {\n        Interrupted::Undecided\n    } else if latest < through {\n        Interrupted::Excluded\n    } else {\n        Interrupted::Compared\n    }\n}"
         }
       ],
       "expect": [

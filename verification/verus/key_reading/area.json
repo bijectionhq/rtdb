@@ -644,8 +644,8 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/float_bits.rs",
-          "find": "if is_nan(bits) { None } else { Some(bits) }\n}\n\n/// The bits one value",
-          "replace": "Some(bits)\n}\n\n/// The bits one value"
+          "find": "    if word == u64::MAX { return Some(QUIET_NAN); }\n    let bits = from_retained(word);\n    if is_nan(bits) { None } else { Some(bits) }\n}",
+          "replace": "    if word == u64::MAX { return Some(QUIET_NAN); }\n    let bits = from_retained(word);\n    Some(bits)\n}"
         }
       ],
       "expect": [

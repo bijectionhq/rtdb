@@ -61,8 +61,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
-          "find": "        _ => None,\n    }\n}\n\n/// Puts `issuer`",
-          "replace": "        _ => a,\n    }\n}\n\n/// Puts `issuer`"
+          "find": "fn older_of(a: Option<u64>, b: Option<u64>) -> Option<u64> {\n    match (a, b) {\n        (Some(x), Some(y)) => if x <= y { Some(x) } else { Some(y) },\n        _ => None,\n    }\n}",
+          "replace": "fn older_of(a: Option<u64>, b: Option<u64>) -> Option<u64> {\n    match (a, b) {\n        (Some(x), Some(y)) => if x <= y { Some(x) } else { Some(y) },\n        _ => a,\n    }\n}"
         }
       ],
       "expect": [

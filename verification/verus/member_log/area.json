@@ -47,8 +47,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/settlement/member_log.rs",
-          "find": "        _ => None,\n    }\n}\n\n/// What two",
-          "replace": "        _ => left,\n    }\n}\n\n/// What two"
+          "find": "fn later(left: Option<i64>, right: Option<i64>) -> Option<i64> {\n    match (left, right) {\n        (Some(left), Some(right)) => Some(if left < right { right } else { left }),\n        _ => None,\n    }\n}",
+          "replace": "fn later(left: Option<i64>, right: Option<i64>) -> Option<i64> {\n    match (left, right) {\n        (Some(left), Some(right)) => Some(if left < right { right } else { left }),\n        _ => left,\n    }\n}"
         }
       ],
       "expect": [
