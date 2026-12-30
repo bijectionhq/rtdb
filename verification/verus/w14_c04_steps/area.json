@@ -73,6 +73,31 @@
     "proof::predicates_step::box_cover": "datum/geometry/src/predicates/predicates_step.rs"
   },
   "controls": {
+    "route_returns_target": {
+      "defect": "Return the destination chart in place of the source.",
+      "mutate": [{"file": "verification/verus/w14_c04_steps/laws.rs", "find": "route(false, source, target) == Some(source)", "replace": "route(false, source, target) == Some(target)"}],
+      "expect": [{"file": "verification/verus/w14_c04_steps/laws.rs", "function": "a_chart_that_leads_there_leads_back", "category": "postcondition not satisfied"}]
+    },
+    "buffer_reverses_side": {
+      "defect": "Require the rounded buffer to hold the opposite side.",
+      "mutate": [{"file": "verification/verus/w14_c04_steps/laws.rs", "find": "if asked_outer { generator_step::Side::Outer } else { generator_step::Side::Inner }", "replace": "if asked_outer { generator_step::Side::Inner } else { generator_step::Side::Outer }"}],
+      "expect": [{"file": "verification/verus/w14_c04_steps/laws.rs", "function": "a_rounded_buffer_holds_the_side_it_was_built_for", "category": "postcondition not satisfied"}]
+    },
+    "zero_width_wraps": {
+      "defect": "Count the two representations of the antimeridian as a wrapping band.",
+      "mutate": [{"file": "verification/verus/w14_c04_steps/laws.rs", "find": "!predicates_step::turns_round(from_west_end, true)", "replace": "predicates_step::turns_round(from_west_end, true)"}],
+      "expect": [{"file": "verification/verus/w14_c04_steps/laws.rs", "function": "the_antimeridian_alone_is_no_band", "category": "postcondition not satisfied"}]
+    },
+    "pole_needs_longitude": {
+      "defect": "Separate two representations of the same pole by longitude.",
+      "mutate": [{"file": "verification/verus/w14_c04_steps/laws.rs", "find": "predicates_step::one_place(false, true, true, whole_turn)", "replace": "!predicates_step::one_place(false, true, true, whole_turn)"}],
+      "expect": [{"file": "verification/verus/w14_c04_steps/laws.rs", "function": "a_place_is_its_own_whatever_its_longitude", "category": "postcondition not satisfied"}]
+    },
+    "zero_names_event": {
+      "defect": "Treat an all-zero identifier as a named event.",
+      "mutate": [{"file": "verification/verus/w14_c04_steps/laws.rs", "find": "!append_step::named_event(bytes)", "replace": "append_step::named_event(bytes)"}],
+      "expect": [{"file": "verification/verus/w14_c04_steps/laws.rs", "function": "sixteen_zero_bytes_name_no_event", "category": "postcondition not satisfied"}]
+    },
     "contention_is_told_as_a_refusal": {
       "defect": "The contended restore is judged as one that nothing contended.",
       "mutate": [

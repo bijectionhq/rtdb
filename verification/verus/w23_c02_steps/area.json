@@ -58,6 +58,21 @@
     "proof::read_step::witnesses_rank": "rust/crates/sql-indexes/src/vector/read/read_step.rs"
   },
   "controls": {
+    "route_uses_pool_generation": {
+      "defect": "Give a positive route generation the pool generation.",
+      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "told_generation(Some(generation)) != route_feed_step::told_generation(None)", "replace": "told_generation(Some(generation)) == route_feed_step::told_generation(None)"}],
+      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "an_entry_of_a_route_is_not_told_as_one_of_a_pool", "category": "postcondition not satisfied"}]
+    },
+    "refused_cursor_restarts": {
+      "defect": "Restart the listing when a supplied cursor fails to open.",
+      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "!(route_feed_step::start_of(true, opened) is First)", "replace": "opened is None ==> route_feed_step::start_of(true, opened) is First"}],
+      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "a_refused_cursor_never_starts_over", "category": "postcondition not satisfied"}]
+    },
+    "unavailable_without_capability": {
+      "defect": "Return watch unavailability only to callers without a capability.",
+      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "is Unavailable ==> capability is Some", "replace": "is Unavailable ==> capability is None"}],
+      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "no_watch_is_told_only_to_a_capability", "category": "postcondition not satisfied"}]
+    },
     "a_pool_event_names_a_route": {
       "defect": "The event of the pool is given the identity of a route.",
       "mutate": [

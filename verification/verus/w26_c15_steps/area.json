@@ -52,6 +52,26 @@
     "proof::laws::short_digest_frame": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
+    "route_without_ingress": {
+      "defect": "Route a supplied header without an ingress connection.",
+      "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "ensures connection is Some, !duplicate", "replace": "ensures connection is None, !duplicate"}],
+      "expect": [{"file": "verification/verus/w26_c15_steps/laws.rs", "function": "a_routed_value_needs_the_ingress", "category": "postcondition not satisfied"}]
+    },
+    "install_rejected_successor": {
+      "defect": "Count every successor as accepted despite an invalid entry.",
+      "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "rotation_step::accepted(total, Some(bad)) < total", "replace": "rotation_step::accepted(total, Some(bad)) == total"}],
+      "expect": [{"file": "verification/verus/w26_c15_steps/laws.rs", "function": "rejection_leaves_exactly_the_earlier_successors", "category": "postcondition not satisfied"}]
+    },
+    "empty_leaf_survives": {
+      "defect": "Keep an installed leaf after an empty replacement.",
+      "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "rotation_step::installed(rotation_step::accepted(0, bad)) is None", "replace": "rotation_step::installed(rotation_step::accepted(0, bad)) is Some"}],
+      "expect": [{"file": "verification/verus/w26_c15_steps/laws.rs", "function": "an_empty_replacement_removes_the_leaf", "category": "postcondition not satisfied"}]
+    },
+    "digest_omits_marker": {
+      "defect": "Omit the marker byte from the width of a present digest.",
+      "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "if present { 33int } else { 1int }", "replace": "if present { 32int } else { 1int }"}],
+      "expect": [{"file": "verification/verus/w26_c15_steps/laws.rs", "function": "a_digest_marker_round_trips", "category": "postcondition not satisfied"}]
+    },
     "drop_token_reuse_interval": {
       "defect": "The reader passes a zero interval even when the file token has a representable reread deadline ahead.",
       "mutate": [{"file": "verification/verus/w26_c15_steps/laws.rs", "find": "life_step::of_file(None, now, ttl)", "replace": "life_step::of_file(None, now, 0)"}],

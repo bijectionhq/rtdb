@@ -45,6 +45,16 @@
     "proof::seal_evidence_step::restore_coordinates": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs"
   },
   "controls": {
+    "floor_loses_evidence": {
+      "defect": "Drop the evidence when re-encoding an admitted floor.",
+      "mutate": [{"file": "verification/verus/w12_ta_steps/laws.rs", "find": "wire == Some(evidence) && held == frame", "replace": "wire is None && held == frame"}],
+      "expect": [{"file": "verification/verus/w12_ta_steps/laws.rs", "function": "admitted_floor_is_canonical", "category": "assertion failed"}]
+    },
+    "short_digest_fits": {
+      "defect": "Accept a 31-byte frame digest as full width.",
+      "mutate": [{"file": "verification/verus/w12_ta_steps/laws.rs", "find": "!(31usize == FRAME_DIGEST_BYTES)", "replace": "31usize == FRAME_DIGEST_BYTES"}],
+      "expect": [{"file": "verification/verus/w12_ta_steps/laws.rs", "function": "seal_evidence_bounds_and_birth_sound", "category": "postcondition not satisfied"}]
+    },
     "tx_floor_swaps_positions": {
       "defect": "The caller reverses the answer position and its floor.",
       "mutate": [
