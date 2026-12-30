@@ -14872,3 +14872,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The pattern was compared with its one source file by a text search: it matches there, and it matches none of the three planted errors. No gate, compiler, prover or test ran.
   Still red, because the source no longer does what the law says: `log-progress-coordinates`. `d4251fa329f` took `observed.serve(head)` out of `install_committed`, so a writer shows a head without a claim in the served log, which `spec/rtdb.allium` still promises.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(controls): 45 planted errors in functions that had one (2026-12-30, by reading).** The search found no required function without a control in a register or an area, so these edits add a second planted error to executable functions that had exactly one in `in_place.json`.
+  No area under `verification/verus` edits their files. Areas under `verification/rtdb/dependencies` edit those of `reclaim-ledger`, `frame-evidence`, `cell` and `database`, and none makes the same edit.
+  26 are in `session`, 10 in `reclaim-ledger`, 5 in `frame-evidence`, 2 in `cell`, 1 in `database` and 1 in `log`.
+  19 of them edit a clause of the contract, because the generic body has no second wrong answer to give; the other 26 edit the body.
+  A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  Least certain are `a_request_forgets_the_earlier_ones` and `carried_holds_are_dropped`, which add a statement after the last proof step.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `session`, `reclaim-ledger`, `frame-evidence`, `cell`, `database` and `log`.

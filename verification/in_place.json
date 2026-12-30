@@ -21512,6 +21512,20 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "restore_walk_starts_with_less_room": {
+          "function": "rtdb_cell::seal_history::restore_walk::RestoreWalk::from",
+          "file": "rust/crates/cell/src/seal_history/restore_walk.rs",
+          "find": "Self { floor, room, current: Some(marker), newer: None }",
+          "replace": "Self { floor, room: room.saturating_sub(1), current: Some(marker), newer: None }",
+          "defect": "Start a page with room for one marker less."
+        },
+        "a_taken_marker_uses_no_room": {
+          "function": "rtdb_cell::seal_history::restore_walk::RestoreWalk::take",
+          "file": "rust/crates/cell/src/seal_history/restore_walk.rs",
+          "find": "room: room - 1, current: fields.previous_marker",
+          "replace": "room, current: fields.previous_marker",
+          "defect": "Take a marker without using any room of the page."
+        },
         "an_ended_head_is_read": {
           "function": "rtdb_cell::head_access::head_access_step::floor_action",
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -44660,6 +44674,13 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "origin_waits_a_minute": {
+          "function": "rtdb_database::delivery::origin::origin_witness",
+          "file": "rust/crates/database/src/delivery/origin.rs",
+          "find": "RelayWitness::capped(floor, ceiling, 30_000_000)",
+          "replace": "RelayWitness::capped(floor, ceiling, 60_000_000)",
+          "defect": "Give the origin twice its 30 seconds."
+        },
         "database_followed": {
           "function": "rtdb_database::head_source::Source::followed",
           "file": "rust/crates/database/src/head_source.rs",
@@ -88066,6 +88087,41 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "restore_continuation_names_the_version_below": {
+          "function": "rtdb_frame_evidence::chain_page::RestoreContinuation::marker",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "{ self.boundary.marker() }",
+          "replace": "{ self.boundary.marker().saturating_sub(1) }",
+          "defect": "Resume a restore chain one version below its marker."
+        },
+        "unanchored_page_expects_a_marker": {
+          "function": "rtdb_frame_evidence::chain_page::ChainPage::unanchored",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "expected: ExpectedLink::UnanchoredFirst, entries: Vec::new()",
+          "replace": "expected: ExpectedLink::Marker(0), entries: Vec::new()",
+          "defect": "Bind a page without an anchor to the marker zero."
+        },
+        "a_finished_chain_starts_again": {
+          "function": "rtdb_frame_evidence::chain_page::ChainPage::take",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "            RestoreStep::Birth => ExpectedLink::Birth,",
+          "replace": "            RestoreStep::Birth => ExpectedLink::UnanchoredFirst,",
+          "defect": "Accept any entry after the chain has reached birth."
+        },
+        "batch_ends_a_frame_early": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::end",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.seal().last.0",
+          "replace": "self.seal.seal().last.0.saturating_sub(1)",
+          "defect": "Report the end of a batch one position early."
+        },
+        "batch_starts_a_frame_early": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::previous_end",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.seal().previous_last.0",
+          "replace": "self.seal.seal().previous_last.0.saturating_sub(1)",
+          "defect": "Report the end of the previous batch one position early."
+        },
         "restore_empty_page": {
           "function": "rtdb_frame_evidence::retained_step::page_fits",
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
@@ -111640,6 +111696,13 @@
         "rtdb_log::proof::cursor::LogCursor::through": "rust/crates/log/src/proof/cursor.rs"
       },
       "controls": {
+        "log_cursor_stops_a_frame_early": {
+          "function": "rtdb_log::proof::cursor::LogCursor::through",
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "find": "{ Lsn(self.0.through().0) }",
+          "replace": "{ Lsn(self.0.through().0.saturating_sub(1)) }",
+          "defect": "Report a cursor one position before its end."
+        },
         "an_observed_generation_loses_its_identity": {
           "function": "rtdb_log::writer::Generation::observed",
           "file": "rust/crates/log/src/writer.rs",
@@ -142205,6 +142268,76 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "only_catalog_entries_are_available": {
+          "function": "rtdb_reclaim_ledger::collection::winners::available",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "    all || matches!(record.evidence, ImageConstraint::Seal { .. })\n",
+          "replace": "    all || !matches!(record.evidence, ImageConstraint::Seal { .. })\n",
+          "defect": "Carry the entries without a seal and drop the sealed ones."
+        },
+        "a_request_forgets_the_earlier_ones": {
+          "function": "rtdb_reclaim_ledger::collection::winners::request",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "wanted, at, _added); }\n}",
+          "replace": "wanted, at, _added); }\n    wanted.clear();\n}",
+          "defect": "Clear the requested positions after adding one."
+        },
+        "retain_keeps_no_root": {
+          "function": "rtdb_reclaim_ledger::collection::winners::retain",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "earlier, held, cut, out@); }\n    out\n",
+          "replace": "earlier, held, cut, out@); }\n    Vec::new()\n",
+          "defect": "Answer the merge with no winner at all."
+        },
+        "covered_root_clone_loses_its_catalog": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::CoveredRoot::clone",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "fn clone(&self) -> Self { *self }",
+          "replace": "fn clone(&self) -> Self { Self { root: (self.root.0, [0; 32]), evidence: self.evidence } }",
+          "defect": "Keep the position of a copied root and lose its digest."
+        },
+        "a_birth_is_covered_at_the_second_position": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::position",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "fn position(entry: &CoveredRoot) -> u64 { entry.root.0 }",
+          "replace": "fn position(entry: &CoveredRoot) -> u64 { if entry.root.0 == 0 { 1 } else { entry.root.0 } }",
+          "defect": "Read a root at position zero as one at position one."
+        },
+        "a_publication_at_zero_stands_at_one": {
+          "function": "rtdb_reclaim_ledger::root_history::publication::position",
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "{ entry.0 }",
+          "replace": "{ if entry.0 == 0 { 1 } else { entry.0 } }",
+          "defect": "Read a publication at position zero as one at position one."
+        },
+        "projection_covers_nothing": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::projection",
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "                unique_latest(out@, through, limit, at);\n            }\n        }\n        out\n",
+          "replace": "                unique_latest(out@, through, limit, at);\n            }\n        }\n        Vec::new()\n",
+          "defect": "Project a history with an eligible basis onto no root."
+        },
+        "carried_holds_are_dropped": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::carry_pending",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "proof! { assert(self.pending@.take(i as int) =~= self.pending@); }\n    }",
+          "replace": "proof! { assert(self.pending@.take(i as int) =~= self.pending@); }\n        next.pending.clear();\n    }",
+          "defect": "Drop every hold after carrying it."
+        },
+        "a_published_root_releases_the_holds": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::hold",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "if self.publication(root).is_some() { return; }",
+          "replace": "if self.publication(root).is_some() { self.pending.clear(); return; }",
+          "defect": "Release the holds of other roots when this one is published."
+        },
+        "staged_root_names_the_epoch_before": {
+          "function": "rtdb_reclaim_ledger::collection::edit::StagedRoot::epoch",
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "    pub fn epoch(&self) -> u64 { self.epoch }",
+          "replace": "    pub fn epoch(&self) -> u64 { self.epoch.saturating_sub(1) }",
+          "defect": "Report the epoch before the one that staged the root."
+        },
         "a_later_writer_owns_the_park": {
           "function": "rtdb_reclaim_ledger::collection::edit::ParkAdmission::belongs_to",
           "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -154375,6 +154508,188 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "a_missing_floor_is_refused": {
+          "function": "rtdb_session::session::state::transaction_step::encoded_floor",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        None => out == Ok(None),\n        Some(held) => call_ensures(encode,",
+          "replace": "        None => out is Err,\n        Some(held) => call_ensures(encode,",
+          "defect": "Expect a refusal when there is no floor to encode."
+        },
+        "a_missing_writer_commits": {
+          "function": "rtdb_session::session::state::transaction_step::submission_route",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        None => out is Schedule,",
+          "replace": "        None => out is Commit,",
+          "defect": "Expect a commit without an open writer."
+        },
+        "an_executed_reply_counts_as_submitted": {
+          "function": "rtdb_session::session::state::transaction_step::require_submission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        CommitResult::NoTransaction | CommitResult::Executed(_) =>\n            out matches Err(reason) && call_ensures(missing, (), reason),",
+          "replace": "        CommitResult::NoTransaction | CommitResult::Executed(_) => out is Ok,",
+          "defect": "Expect a submission from a reply that carries none."
+        },
+        "a_submitted_reply_counts_as_executed": {
+          "function": "rtdb_session::session::state::transaction_step::require_execution",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        CommitResult::Executed(result) => out == Ok(result),\n        CommitResult::NoTransaction | CommitResult::Submitted(_) =>\n            out matches Err(reason) && call_ensures(missing, (), reason),",
+          "replace": "        CommitResult::Executed(result) => out == Ok(result),\n        CommitResult::NoTransaction | CommitResult::Submitted(_) => out is Ok,",
+          "defect": "Expect an execution from a reply that carries none."
+        },
+        "a_missing_autocommit_result_reads_as_success": {
+          "function": "rtdb_session::session::state::transaction_step::autocommit_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        Ok(executed) => Ok(Some(executed)),\n        Err(reason) => Err(reason),",
+          "replace": "        Ok(executed) => Ok(Some(executed)),\n        Err(_) => Ok(None),",
+          "defect": "Report a missing synchronous result as a staged write."
+        },
+        "an_unpinned_source_has_a_basis": {
+          "function": "rtdb_session::session::state::transaction_step::require_pin",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        ReadSource::Fresh | ReadSource::Declared(_) | ReadSource::Staged(_) =>\n            out matches Err(reason) && call_ensures(missing, (), reason),",
+          "replace": "        ReadSource::Fresh | ReadSource::Declared(_) | ReadSource::Staged(_) => out is Ok,",
+          "defect": "Expect a pinned basis from a source that pins none."
+        },
+        "a_failed_application_keeps_its_buffer": {
+          "function": "rtdb_session::session::state::transaction_step::buffer_after_apply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        Err(reason) => out == Err(reason),\n        Ok(rows) => match buffer {",
+          "replace": "        Err(_) => out is Ok,\n        Ok(rows) => match buffer {",
+          "defect": "Expect a buffer after an application that failed."
+        },
+        "an_unrecorded_error_changes": {
+          "function": "rtdb_session::session::state::transaction_step::recorded_error",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        None => out == error,\n        Some(at) => call_ensures(attach,",
+          "replace": "        None => out != error,\n        Some(at) => call_ensures(attach,",
+          "defect": "Expect another error when no record was made."
+        },
+        "a_merged_operation_takes_an_entry": {
+          "function": "rtdb_session::session::state::transaction_step::buffer_entry",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        Some(operation) => out == Some((operation, reservation)),\n        None => out is None,",
+          "replace": "        Some(operation) => out == Some((operation, reservation)),\n        None => out is Some,",
+          "defect": "Expect a second entry for a merged operation."
+        },
+        "a_failed_sample_has_an_instant": {
+          "function": "rtdb_session::session::state::transaction_step::clock_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        Some(Err(reason)) => out == Err(reason),\n        None => out matches Err(reason) && call_ensures(cancelled,",
+          "replace": "        Some(Err(_)) => out is Ok,\n        None => out matches Err(reason) && call_ensures(cancelled,",
+          "defect": "Expect an instant from a clock sample that failed."
+        },
+        "a_reset_avoids_the_opening_zone": {
+          "function": "rtdb_session::session::state::transaction_step::requested_zone",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        None => call_ensures(initial, (), out),",
+          "replace": "        None => !call_ensures(initial, (), out),",
+          "defect": "Expect a zone other than the opening one after a reset."
+        },
+        "an_unrepresentable_capture_has_a_floor": {
+          "function": "rtdb_session::session::state::transaction_step::observed_floor",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "        Some(Err(_)) | None => out is None,",
+          "replace": "        Some(Err(_)) | None => out is Some,",
+          "defect": "Expect a floor from a capture that has no microseconds."
+        },
+        "missing_rows_are_returned": {
+          "function": "rtdb_session::session::state::transaction_step::returning_rows",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    rows is None ==> out == Err(missing),",
+          "replace": "    rows is None ==> out is Ok,",
+          "defect": "Expect rows from a statement that returned none."
+        },
+        "a_fresh_read_declares_options": {
+          "function": "rtdb_session::session::state::transaction_step::declared_options",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    out is Some <==> source is Declared,",
+          "replace": "    out is Some <==> (source is Declared || source is Fresh),",
+          "defect": "Expect declared options from a fresh read."
+        },
+        "a_pinned_read_has_a_writer": {
+          "function": "rtdb_session::session::state::transaction_step::staged_writer",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    out is Some <==> source is Staged,",
+          "replace": "    out is Some <==> (source is Staged || source is Pinned),",
+          "defect": "Expect an open writer behind a pinned read."
+        },
+        "a_staged_read_has_a_basis": {
+          "function": "rtdb_session::session::state::transaction_step::pinned_basis",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    out is Some <==> source is Pinned,",
+          "replace": "    out is Some <==> (source is Pinned || source is Staged),",
+          "defect": "Expect a pinned basis behind staged writes."
+        },
+        "a_head_behind_ends_the_floor": {
+          "function": "rtdb_session::session::state::transaction_step::floor_survived",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    out is Ok <==> !(verdict is Undone),",
+          "replace": "    out is Ok <==> verdict is Held,",
+          "defect": "Expect a refusal whenever the floor is not held outright."
+        },
+        "an_executed_result_is_a_submission": {
+          "function": "rtdb_session::session::state::transaction_step::submitted_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "    out is Some <==> reply is Submitted,",
+          "replace": "    out is Some <==> !(reply is NoTransaction),",
+          "defect": "Expect a submission from an executed transaction."
+        },
+        "an_unfinished_step_wins_the_race": {
+          "function": "rtdb_session::statement_time::settlement::race_outcome",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "        None => out == Err(work),",
+          "replace": "        None => out is Ok,",
+          "defect": "Expect a result from a step that has not finished."
+        },
+        "a_late_success_is_translated": {
+          "function": "rtdb_session::statement_time::settlement::translated_end",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "        StepEnd::AfterCancellation(Ok(value)) => out == Ok(value),",
+          "replace": "        StepEnd::AfterCancellation(Ok(_)) => out is Err,",
+          "defect": "Expect an error when a cancelled step still succeeded."
+        },
+        "a_client_key_never_expires": {
+          "function": "rtdb_session::txn::ClientKey::not_after",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "{ self.identity.horizon() }",
+          "replace": "{ Timestamp(i64::MAX) }",
+          "defect": "Report no practical deadline for a client key."
+        },
+        "a_submission_key_never_expires": {
+          "function": "rtdb_session::txn::submission_key::SubmissionKey::not_after",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "{ self.identity().not_after() }",
+          "replace": "{ Timestamp(i64::MAX) }",
+          "defect": "Report no practical deadline for a submission key."
+        },
+        "a_submitting_machine_never_expires": {
+          "function": "rtdb_session::txn::SubmittingMachine::not_after",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "        self.key.not_after()",
+          "replace": "        Timestamp(i64::MAX)",
+          "defect": "Report no practical deadline for the machine of a submission."
+        },
+        "a_submission_never_expires": {
+          "function": "rtdb_session::txn::Submitting::not_after",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "        self.machine.not_after()",
+          "replace": "        Timestamp(i64::MAX)",
+          "defect": "Report no practical deadline for a submission."
+        },
+        "a_clean_machine_is_in_doubt": {
+          "function": "rtdb_session::txn::SubmittingMachine::standing",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "        self.standing\n    }",
+          "replace": "        Standing::InDoubt\n    }",
+          "defect": "Report a machine in doubt before any send was lost."
+        },
+        "a_clean_submission_is_in_doubt": {
+          "function": "rtdb_session::txn::Submitting::standing",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "        self.machine.standing()\n    }",
+          "replace": "        Standing::InDoubt\n    }",
+          "defect": "Report a submission in doubt before any send was lost."
+        },
         "session_statement_error_hides_an_unknown_write": {
           "function": "rtdb_session::statement_time::settlement::statement_error",
           "file": "rust/crates/session/src/statement_time/settlement.rs",
