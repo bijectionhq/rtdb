@@ -14079,7 +14079,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The laws of `restore-chain`, `inherited-restore`, `checkpoint-made`, `kept-evidence` and `seal-evidence` that name functions of the deleted `writer/src/recovery.rs` stay red: the scoped cutover has not given that behaviour back.
   Nothing was compiled, tested or proved, no gate ran, and the rows in `TRACE.md` and `SHELL-LAWS.md` were written by hand.
   - [ ] Run `cargo test --locked -p rtdb-log a_refusal_that_finds_nothing_never_says_that_there_is_no_database`, and `cargo check --locked -p rtdb-served -p rtdb-cell`.
-  - [ ] Run the Verus area `log_refusal` with its controls, and `python3 -B verification/in_place.py rust/crates/log --verify`.
+  On 2026-12-30 the mounted `log_refusal` area verified all 49 required functions and rejected all 50 planted errors, including `log_refusal_says_there_is_no_database`.
+  The `Value` stand-in now uses `verus_verify` on its derives so that the harness accepts the generated debug formatter.
+  - [ ] Run `python3 -B verification/in_place.py rust/crates/log --verify --num-threads 1` once the Logkeeper pin includes the fixes described above.
   - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 verification/rtdb/shell_gate.py` with `--selftest`.
 - **refactor(session), tidy(verification), docs, refactor(query-scan): the modules of the session crate and the Lean layers have no cycle, and no reference names a path that is gone (2026-12-28, by reading).** The caller, the placement, the attached session and the write protocol of `rtdb-session` left `connection` for the top of the crate. The code moved without a change of logic, and every path and name in the areas, shells, controls and censuses follows it.
   The observations of the Lean contract moved to `RTDB.System`, and the bounds and the replay law of `RTDB.Log.Contract` to `RTDB.Core.Bounds` and `RTDB.Algebra.Replay`. Each declaration keeps its name and its statement.
@@ -14673,7 +14675,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
   The pinned Datum sources are not in the checkout, so the controls of `box_tree` and `cover_reach` were judged by their laws alone.
   A throwaway text search counted each edit once in its source and found it in the function that must fail.
-  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `bound_erases`, `box_tree`, `cover_reach`, `filter_meaning`, `log_refusal`, `page_reach`, `paging`, `receipt_visibility`, `restore_spans`, `root_cover`, `row_chains`, `sql_ident`, `variance_places`.
+  On 2026-12-30 the `log_refusal` area passed with all its controls.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `bound_erases`, `box_tree`, `cover_reach`, `filter_meaning`, `page_reach`, `paging`, `receipt_visibility`, `restore_spans`, `root_cover`, `row_chains`, `sql_ident`, `variance_places`.
 - **fix(preflight): bind cold restore certificates to the opened marker and both signed cuts (2026-12-30).**
   Only source review and `git diff --check` ran.
   By hand, reconcile the source in `spec/history.allium` with the scoped receipt's predecessor before changing retry handling.
