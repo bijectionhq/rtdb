@@ -13,6 +13,7 @@
     "proof::signed_word::signed_words": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::signed_word::ordered_instant": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::signed_word::split_instant": "rust/crates/storage-encoding/src/signed_word.rs",
+    "proof::handle::encoded_shape": "rust/crates/storage-encoding/src/id/handle.rs",
     "proof::handle::Handle::word": "rust/crates/storage-encoding/src/id/handle.rs",
     "proof::handle::Handle::parts": "rust/crates/storage-encoding/src/id/handle.rs",
     "proof::handle::Handle::split": "rust/crates/storage-encoding/src/id/handle.rs",
@@ -20,6 +21,41 @@
     "proof::laws::a_written_handle_reads_back": "verification/verus/entity_handle/laws.rs"
   },
   "controls": {
+    "integer_order_without_sign_bias": {
+      "defect": "Sort negative integers after nonnegative integers by casting directly to an unsigned word.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "find": "{ (number as u64) ^ 0x8000_0000_0000_0000 }", "replace": "{ number as u64 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "function": "signed_order", "category": "postcondition not satisfied"}]
+    },
+    "equal_words_count_as_less": {
+      "defect": "Allow equal signed integers to compare strictly less after encoding.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "find": "(signed_spec(a) < signed_spec(b)) == (a < b),", "replace": "(signed_spec(a) < signed_spec(b)) == (a < b), (a <= b) ==> signed_spec(a) < signed_spec(b),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "function": "signed_words", "category": "postcondition not satisfied"}]
+    },
+    "instant_loses_low_bit": {
+      "defect": "Collapse consecutive even and odd instants to the same payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "find": "big_endian::encode(signed_order(micros))", "replace": "big_endian::encode(signed_order(micros) & 0xffff_ffff_ffff_fffeu64)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "function": "ordered_instant", "category": "postcondition not satisfied"}]
+    },
+    "decode_keeps_sign_bias": {
+      "defect": "Interpret the biased word directly as a signed integer.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "find": "Some(((word ^ 0x8000_0000_0000_0000) as i64, rest))", "replace": "Some((word as i64, rest))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "function": "split_instant", "category": "postcondition not satisfied"}]
+    },
+    "binary_tag_out_of_range": {
+      "defect": "Exclude the binary tag from the range of well-formed handles.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "find": "tag(id) <= 4,", "replace": "tag(id) < 4,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/id/handle.rs", "function": "encoded_shape", "category": "postcondition not satisfied"}]
+    },
+    "identity_by_payload_alone": {
+      "defect": "Treat a text and a keyword with identical payloads as the same identity.",
+      "mutate": [{"file": "verification/verus/entity_handle/laws.rs", "find": "whole(a), whole(b), encoded(a) == encoded(b),", "replace": "whole(a), whole(b), encoded(a).skip(1) == encoded(b).skip(1),"}],
+      "expect": [{"file": "verification/verus/entity_handle/laws.rs", "function": "a_handle_names_one_identity", "category": "postcondition not satisfied"}]
+    },
+    "round_trip_drops_tag": {
+      "defect": "Pass only the payload to the handle reader.",
+      "mutate": [{"file": "verification/verus/entity_handle/laws.rs", "find": "    handle.push(tag);", "replace": "    let _ = tag;"}],
+      "expect": [{"file": "verification/verus/entity_handle/laws.rs", "function": "a_written_handle_reads_back", "category": "assertion failed"}]
+    },
     "borrowed_handle_drops_its_tag": {
       "defect": "Every borrowed handle reports the string tag.",
       "mutate": [

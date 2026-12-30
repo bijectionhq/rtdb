@@ -1031,7 +1031,7 @@ The table says what is registered. A run record says what passed.
 | [`ended_node`](../verus/ended_node/area.json) | 13 | 14 | `rust/crates/cell-custody/src/pools/settle_node.rs` |
 | [`ended_page`](../verus/ended_page/area.json) | 1 | 3 | `rust/crates/query/src/sections/read/ended_page.rs` |
 | [`ended_slices`](../verus/ended_slices/area.json) | 5 | 7 | `rust/crates/index/src/derive/ended.rs` |
-| [`entity_handle`](../verus/entity_handle/area.json) | 10 | 5 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/handle.rs`, `rust/crates/storage-encoding/src/signed_word.rs` |
+| [`entity_handle`](../verus/entity_handle/area.json) | 11 | 12 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/handle.rs`, `rust/crates/storage-encoding/src/signed_word.rs` |
 | [`entry`](../verus/entry/area.json) | 75 | 50 | `rust/crates/fold-persisted/src/catalog_image/pages/head.rs`, `rust/crates/history/src/entry/placement.rs`, `rust/crates/history/src/entry/validation.rs`, `rust/crates/history/src/entry/wire.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/storage-encoding/src/schema/frame.rs`, `rust/crates/storage-encoding/src/submessage.rs` |
 | [`entry_changes`](../verus/entry_changes/area.json) | 10 | 8 | `rust/crates/index/src/derive/entry_changes.rs` |
 | [`entry_step`](../verus/entry_step/area.json) | 3 | 4 | `rust/crates/cell/src/residency/entry_step.rs` |
