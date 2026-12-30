@@ -14927,14 +14927,16 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(bindings): 52 planted errors challenge nine contracted functions (2026-12-30, by reading).** Each of the nine functions already had at least one control. The new edits are in `verification/in_place.json`.
   They cover `adapter-api`, `cell`, `cell-registers`, `fold-persisted`, `format`, `reclaim`, `tx` and `value`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the eight crates.
+  At `b1defd5d4fe` on 2026-12-30, Verus rejected all 5 `value` controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 7 crates.
 - **fix(preflight): follow restore markers through the writer's frame chain (2026-12-30, by reading).** The open restore item under `root-chain` now has ten required laws and nineteen planted errors across the new and existing laws.
   No gate, test, compiler or prover ran.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write` to refresh the generated shell index.
 - **test(bindings): 75 planted errors challenge ten contracted functions (2026-12-30, by reading).** Each of the ten functions already had one control in `verification/in_place.json`, where the new edits are too.
   They cover `adapter-api`, `cell-registers`, `fold-core`, `lang`, `plan`, `query::operators`, `read` and `value`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the eight crates.
+  At `b1defd5d4fe` on 2026-12-30, Verus rejected the `value` control `w46-a09-error-absent-detail-matches`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 7 crates.
 - **fix(preflight): bind exact cut evidence to the authenticated batch member (2026-12-30, by reading).** The replacement for the obsolete span comparison requires the frame of the stated version and rejects covering seals on this path.
   The thirty mutation cases and the new shell bindings are unverified.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write` to refresh the generated shell index.
@@ -14943,7 +14945,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 26 crates: `adapter-api`, `adapter-services`, `catalog`, `deploy`, `deploy-config`, `eval`, `format`, `iam`, `identity`, `identity-aws`, `ipc`, `lang`, `pgwire`, `plan`, `query::operators`, `read`, `series`, `sql`, `sql-syntax`, `storage-encoding`, `store-fs`, `tx-derive`, `value`, `wire`, `writer` and `xtql`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   At `d6afdfcf0b3`, Verus rejected both SQL controls in this group.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 25 crates.
+  At `b1defd5d4fe` on 2026-12-30, Verus rejected both `value` controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 24 crates.
 - **test(bindings): 118 planted errors challenge six contracted functions (2026-12-30, by reading).** Each of the six functions already had at least one control. The new edits are in `verification/in_place.json`.
   They cover `conflict_leaf` in `adapter-api`, `refused` in `read`, `is_reading` in `series`, and `same_kind`, `same_conflict` and `same_route` in `value`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no single edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
