@@ -5259,9 +5259,13 @@ class WriterShellTests(ShellCase):
         )
         law = "ingress answers a held erase-only seat's suspended refusal, never NotHere"
         for original, replacement in (
-            ("if let Some(target) = local()? { return Ok(target); }", "if let Some(target) = local().ok().flatten() { return Ok(target); }"),
+            ("wake, WakeKind::Demand, not_held, rtdb_writer::adapter_submit::not_seat,",
+             "wake, WakeKind::Demand, rtdb_writer::adapter_submit::not_seat, not_held,"),
+            ("self.residency.use_holding_for(db_id, kind)?", "self.residency.use_holding_for(db_id, kind).ok().flatten()"),
+            ("self.residency.use_holding_for(db_id, kind)?", "self.residency.use_holding_for(db_id, WakeKind::Demand)?"),
             ("self.residency.wake_until(db_id, wake, budget).await?", "self.residency.wake_until(db_id, wake, budget).await.map_err(|_| unavailable())?"),
-            ("hold: hold.ok_or_else(unavailable)?,", "hold: self.residency.use_holding_for(db_id, WakeKind::Demand).ok().flatten().ok_or_else(unavailable)?,"),
+            ("local_writer(db_id, hold.ok_or_else(unavailable)?)",
+             "local_writer(db_id, self.residency.use_holding_for(db_id, WakeKind::Demand).ok().flatten().ok_or_else(unavailable)?)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
