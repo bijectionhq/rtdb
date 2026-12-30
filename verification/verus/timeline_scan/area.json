@@ -8,6 +8,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::scan::quantity_joined": "rust/crates/bounds/src/bound/timeline/scan.rs",
+    "proof::scan::quantity_of_one": "rust/crates/bounds/src/bound/timeline/scan.rs",
+    "proof::scan::quantity_is_net": "rust/crates/bounds/src/bound/timeline/scan.rs",
+    "proof::scan::every_instant_cuts_a_run": "rust/crates/bounds/src/bound/timeline/scan.rs",
+    "proof::scan::quantity_moved": "rust/crates/bounds/src/bound/timeline/scan.rs",
+    "proof::scan::within_after_merge": "rust/crates/bounds/src/bound/timeline/scan.rs",
     "proof::scan::passed_more": "rust/crates/bounds/src/bound/timeline/scan.rs",
     "proof::scan::Scan::new": "rust/crates/bounds/src/bound/timeline/scan.rs",
     "proof::scan::Scan::ends_before": "rust/crates/bounds/src/bound/timeline/scan.rs",
@@ -269,6 +275,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_joined_run_has_a_second_part": {
+      "defect": "Claim that the second of two joined runs is never empty.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "find": "    ensures quantity(left + right, t) == quantity(left, t) + quantity(right, t),", "replace": "    ensures quantity(left + right, t) == quantity(left, t) + quantity(right, t), right.len() > 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "function": "quantity_joined", "category": "postcondition not satisfied"}]
+    },
+    "a_point_counts_after_its_instant": {
+      "defect": "Leave a change out of the quantity at its own instant.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "find": "    ensures quantity(seq![point], t) == if point.at.0 <= t {", "replace": "    ensures quantity(seq![point], t) == if point.at.0 < t {"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "function": "quantity_of_one", "category": "postcondition not satisfied"}]
+    },
+    "only_a_run_with_points_has_a_quantity": {
+      "defect": "Claim that a run whose quantity is taken is never empty.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "find": "    ensures quantity(run, t) == net(changes(run).take(cut)),", "replace": "    ensures quantity(run, t) == net(changes(run).take(cut)), run.len() > 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "function": "quantity_is_net", "category": "postcondition not satisfied"}]
+    },
+    "every_instant_follows_a_point": {
+      "defect": "Claim that no instant lies before the first point of a run.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "find": "    ensures cuts(run, t, cut),", "replace": "    ensures cuts(run, t, cut), cut > 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "function": "every_instant_cuts_a_run", "category": "postcondition not satisfied"}]
+    },
+    "a_moved_quantity_starts_late": {
+      "defect": "Leave a merged change out of the quantity at its own instant.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "find": "    ensures forall|t: u64| #[trigger] quantity(left + kept + right, t)\n        == quantity(left + held + right, t) + if point.at.0 <= t {", "replace": "    ensures forall|t: u64| #[trigger] quantity(left + kept + right, t)\n        == quantity(left + held + right, t) + if point.at.0 < t {"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "function": "quantity_moved", "category": "postcondition not satisfied"}]
+    },
+    "a_merged_point_may_lie_outside": {
+      "defect": "Keep a run within its bounds after a merge of a point outside them.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "find": "#[trigger] within(before, first, last) && first.0 <= point.at.0 <= last.0\n            ==> within(after, first, last),", "replace": "#[trigger] within(before, first, last)\n            ==> within(after, first, last),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/scan.rs", "function": "within_after_merge", "category": "postcondition not satisfied"}]
     }
   }
 }

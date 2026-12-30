@@ -1728,8 +1728,8 @@ The table says what is registered. A run record says what passed.
 | [`time_span`](../verus/time_span/area.json) | 3 | 6 | `rust/crates/history/src/basis/time_span.rs` |
 | [`time_spans`](../verus/time_spans/area.json) | 4 | 5 | `rust/crates/series/src/instant/displaced.rs` |
 | [`timeline_overwrite`](../verus/timeline_overwrite/area.json) | 15 | 17 | `rust/crates/fold-persisted/src/census/overwrite.rs`, `rust/crates/fold-persisted/src/census/restated.rs` |
-| [`timeline_scan`](../verus/timeline_scan/area.json) | 12 | 14 | `rust/crates/bounds/src/bound/timeline/scan.rs` |
-| [`timeline_tree`](../verus/timeline_tree/area.json) | 62 | 64 | `rust/crates/bounds/src/bound/timeline/node_bytes.rs`, `rust/crates/bounds/src/bound/timeline/place.rs`, `rust/crates/bounds/src/bound/timeline/tree.rs` |
+| [`timeline_scan`](../verus/timeline_scan/area.json) | 18 | 20 | `rust/crates/bounds/src/bound/timeline/scan.rs` |
+| [`timeline_tree`](../verus/timeline_tree/area.json) | 92 | 94 | `rust/crates/bounds/src/bound/timeline/node_bytes.rs`, `rust/crates/bounds/src/bound/timeline/place.rs`, `rust/crates/bounds/src/bound/timeline/tree.rs` |
 | [`timestamp_floor`](../verus/timestamp_floor/area.json) | 8 | 9 | `rust/crates/storage-encoding/src/logical/time_unit.rs` |
 | [`token_of_statement`](../verus/token_of_statement/area.json) | 5 | 5 | `rust/crates/session/src/statement_settings/token_step.rs` |
 | [`token_place`](../verus/token_place/area.json) | 7 | 8 | `rust/crates/read-token/src/token_place.rs` |

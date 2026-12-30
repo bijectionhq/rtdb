@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require 36 timeline tree, byte and scan lemmas and challenge each (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `timeline_tree` and `timeline_scan`.
+  Confirm solver evidence for the 36 newly required proof functions and the named postcondition failures for all 36 new controls.
+  Least certain are the controls whose false claim also enters an induction hypothesis, such as `a_kept_tree_stops_every_other_change` and `a_longer_list_has_one_more_row`.
+
 - [ ] **test(bindings): require 36 tree, matching and calendar laws and challenge each (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w27_c07_steps` and `temporal_fields`.
   Confirm solver evidence for the 36 newly required proof functions and the named postcondition failures for all 36 new controls.
   Least certain are the controls whose false claim also enters an induction hypothesis, such as `a_rearranged_sequence_keeps_its_places`.

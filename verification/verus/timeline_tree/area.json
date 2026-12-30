@@ -15,6 +15,36 @@
     "silent"
   ],
   "required_functions": {
+    "proof::tree::runs_joined": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::total_ends": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::runs_of_one": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::run_stands": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::runs_stand": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::shares_digit": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::tree_kept": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::family_kept": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::part_of_family": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::others_kept": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::leaf_stands": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::inner_stands": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::removed_child_stands": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::family_spanned": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::family_joined": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::moved_within": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::moved_from_nothing": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::only_in_wider": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::keys_name_places": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::tree::nodes_walk": "rust/crates/bounds/src/bound/timeline/tree.rs",
+    "proof::node_bytes::laid_exact": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::laid_next": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::laid_on": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::one_laid": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::a_point_row": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::a_child_row": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::rows_take_bytes": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::one_number": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::tag_of": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::one_shape": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
     "proof::tree::Timeline::add_leaf_child": "rust/crates/bounds/src/bound/timeline/tree.rs",
     "proof::tree::keys_are_ordered": "rust/crates/bounds/src/bound/timeline/tree.rs",
     "proof::laws::nothing_moves_between": "verification/verus/timeline_tree/laws.rs",
@@ -1075,6 +1105,156 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "joining_no_child_lengthens_the_list": {
+      "defect": "Claim that joining a list of no children makes the list longer.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures runs(disk, depth, left + right) == runs(disk, depth, left) + runs(disk, depth, right),", "replace": "    ensures runs(disk, depth, left + right) == runs(disk, depth, left) + runs(disk, depth, right), left.len() < (left + right).len(),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "runs_joined", "category": "postcondition not satisfied"}]
+    },
+    "only_a_longer_list_passes_its_type": {
+      "defect": "Claim that a sum passes its type only before the last child.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures total(children) is None,", "replace": "    ensures total(children) is None, n < children.len(),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "total_ends", "category": "postcondition not satisfied"}]
+    },
+    "every_child_lists_a_point": {
+      "defect": "Claim that a child without a stored node still lists a point.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures runs(disk, depth, seq![child]) == run_of(disk, child.place),", "replace": "    ensures runs(disk, depth, seq![child]) == run_of(disk, child.place), run_of(disk, child.place).len() > 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "runs_of_one", "category": "postcondition not satisfied"}]
+    },
+    "a_sound_tree_holds_two_points": {
+      "defect": "Claim that a leaf of one point is no sound tree.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "canonical(run_of(disk, place)), run_of(disk, place).len() > 0,", "replace": "canonical(run_of(disk, place)), run_of(disk, place).len() > 1,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "run_stands", "category": "postcondition not satisfied"}]
+    },
+    "a_family_lists_more_points_than_children": {
+      "defect": "Claim that a node always lists more points than it has children, also with no child.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "runs(disk, depth, children).len() >= children.len(),", "replace": "runs(disk, depth, children).len() > children.len(),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "runs_stand", "category": "postcondition not satisfied"}]
+    },
+    "a_range_holds_only_its_first_instant": {
+      "defect": "Take every instant of a range for its first one.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "        digit(at, depth) == digit(place.first.0, depth),\n", "replace": "        digit(at, depth) == digit(place.first.0, depth), at == place.first.0,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "shares_digit", "category": "postcondition not satisfied"}]
+    },
+    "a_kept_tree_stops_every_other_change": {
+      "defect": "Claim that no node outside a kept tree changed.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures sound(after, place), run_of(after, place) == run_of(before, place), after(place) == before(place),", "replace": "    ensures sound(after, place), run_of(after, place) == run_of(before, place), after(place) == before(place), forall|q: Place| before(q) == #[trigger] after(q),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "tree_kept", "category": "postcondition not satisfied"}]
+    },
+    "a_kept_family_stops_every_other_change": {
+      "defect": "Claim that no node outside a kept family changed.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures family(after, depth, first, children), runs(after, depth, children) == runs(before, depth, children),\n    decreases", "replace": "    ensures family(after, depth, first, children), runs(after, depth, children) == runs(before, depth, children),\n        forall|q: Place| before(q) == #[trigger] after(q),\n    decreases"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "family_kept", "category": "postcondition not satisfied"}]
+    },
+    "a_part_of_a_family_has_a_child": {
+      "defect": "Claim that no part of a family is empty.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures family(disk, depth, first, children.subrange(from, to)),", "replace": "    ensures family(disk, depth, first, children.subrange(from, to)), from < to,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "part_of_family", "category": "postcondition not satisfied"}]
+    },
+    "a_change_beside_the_others_is_none": {
+      "defect": "Claim that a change under one digit changes no node at all.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures family(after, depth, first, children), runs(after, depth, children) == runs(before, depth, children),\n{", "replace": "    ensures family(after, depth, first, children), runs(after, depth, children) == runs(before, depth, children),\n        forall|q: Place| before(q) == #[trigger] after(q),\n{"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "others_kept", "category": "postcondition not satisfied"}]
+    },
+    "only_a_full_leaf_stands": {
+      "defect": "Claim that a leaf under its parent is always full.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures child_ok(disk, depth, child), run_of(disk, child.place) == points,", "replace": "    ensures child_ok(disk, depth, child), run_of(disk, child.place) == points, points.len() >= LEAF,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "leaf_stands", "category": "postcondition not satisfied"}]
+    },
+    "an_inner_child_is_one_digit_deeper": {
+      "defect": "Claim that an inner child never skips a digit that its points share.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures child_ok(disk, depth, child), run_of(disk, child.place) == runs(disk, child.place.depth as int, children),", "replace": "    ensures child_ok(disk, depth, child), run_of(disk, child.place) == runs(disk, child.place.depth as int, children), child.place.depth == depth + 1,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "inner_stands", "category": "postcondition not satisfied"}]
+    },
+    "a_removal_leaves_a_child": {
+      "defect": "Claim that a node still has a child after its only one is removed.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "        family(after, depth, first, now),\n", "replace": "        family(after, depth, first, now), now.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "removed_child_stands", "category": "postcondition not satisfied"}]
+    },
+    "every_family_has_a_child": {
+      "defect": "Claim that a family is never empty.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "        spanned(disk, depth, children),\n", "replace": "        spanned(disk, depth, children), children.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "family_spanned", "category": "postcondition not satisfied"}]
+    },
+    "a_joined_family_keeps_its_middle": {
+      "defect": "Claim that a child is only replaced or added, and never removed.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "        family(disk, depth, first, left + middle + right),\n", "replace": "        family(disk, depth, first, left + middle + right), middle.len() > 0,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "family_joined", "category": "postcondition not satisfied"}]
+    },
+    "a_move_within_a_list_is_a_change": {
+      "defect": "Claim that a point moved within a list always changes the quantity.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures moved_by(left + before + right, left + after + right, point),", "replace": "    ensures moved_by(left + before + right, left + after + right, point), point.change != 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "moved_within", "category": "postcondition not satisfied"}]
+    },
+    "a_first_point_is_a_change": {
+      "defect": "Claim that the first point of a list always changes the quantity.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures moved_by(Seq::empty(), seq![point], point),", "replace": "    ensures moved_by(Seq::empty(), seq![point], point), point.change != 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "moved_from_nothing", "category": "postcondition not satisfied"}]
+    },
+    "a_second_edit_lies_strictly_deeper": {
+      "defect": "Claim that the second of two edits always lies deeper than the first.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures only_in(before, after, depth, at),", "replace": "    ensures only_in(before, after, depth, at), depth < deeper,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "only_in_wider", "category": "postcondition not satisfied"}]
+    },
+    "a_first_instant_names_a_place": {
+      "defect": "Give two ranges that begin at one instant the same key.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures left.key() == right.key() <==> left == right,", "replace": "    ensures left.key() == right.key() <==> left.first == right.first,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "keys_name_places", "category": "postcondition not satisfied"}]
+    },
+    "a_walk_meets_a_node": {
+      "defect": "Claim that a walk of no nodes meets one.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "    ensures walks(all, nodes),", "replace": "    ensures walks(all, nodes), all.len() > 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "function": "nodes_walk", "category": "postcondition not satisfied"}]
+    },
+    "equal_bytes_hold_a_row": {
+      "defect": "Claim that two lists with the same bytes are never empty.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "(#[trigger] a[i]).same(&b[i]), rest == tail,", "replace": "(#[trigger] a[i]).same(&b[i]), rest == tail, a.len() > 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "laid_exact", "category": "postcondition not satisfied"}]
+    },
+    "a_longer_list_has_one_more_row": {
+      "defect": "Claim that a longer list is longer by just one row.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "    ensures rest == all[items.len() as int].ahead(after),", "replace": "    ensures rest == all[items.len() as int].ahead(after), all.len() == items.len() + 1,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "laid_next", "category": "postcondition not satisfied"}]
+    },
+    "the_bytes_left_are_one_row": {
+      "defect": "Claim that the bytes left behind the rows that were read are of one row.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "    ensures items.len() < all.len(), rest == all[items.len() as int].ahead(after),", "replace": "    ensures items.len() + 1 == all.len(), rest == all[items.len() as int].ahead(after),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "laid_on", "category": "postcondition not satisfied"}]
+    },
+    "a_list_of_bytes_is_not_empty": {
+      "defect": "Claim that the bytes of no rows are of no list.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "    ensures a.len() == b.len(), forall|i: int|", "replace": "    ensures a.len() == b.len(), a.len() > 0, forall|i: int|"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "one_laid", "category": "postcondition not satisfied"}]
+    },
+    "a_point_row_loses_half_its_change": {
+      "defect": "Count eight bytes for the change of a stored point, which takes sixteen.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "row.ahead(rest).len() == 24 + rest.len()", "replace": "row.ahead(rest).len() == 16 + rest.len()"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "a_point_row", "category": "postcondition not satisfied"}]
+    },
+    "a_child_row_loses_its_depth": {
+      "defect": "Leave the byte of the depth out of the length of a stored child.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "row.ahead(rest).len() == 49 + rest.len()", "replace": "row.ahead(rest).len() == 48 + rest.len()"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "a_child_row", "category": "postcondition not satisfied"}]
+    },
+    "a_stored_point_takes_one_byte": {
+      "defect": "Claim that a stored point takes a single byte.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "        takes_bytes::<stored::Point>(), forall|row: stored::Point| #[trigger] row.fits(),\n", "replace": "        takes_bytes::<stored::Point>(), forall|row: stored::Point| #[trigger] row.fits(), forall|row: stored::Point, rest: Seq<u8>| (#[trigger] row.ahead(rest)).len() == rest.len() + 1,\n"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "rows_take_bytes", "category": "postcondition not satisfied"}]
+    },
+    "a_stored_change_is_a_rise": {
+      "defect": "Claim that a change read from its unsigned word is never a release.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "    requires a as u128 == b as u128,\n    ensures a == b,", "replace": "    requires a as u128 == b as u128,\n    ensures a == b, a >= 0,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "one_number", "category": "postcondition not satisfied"}]
+    },
+    "a_leaf_has_the_tag_of_an_inner_node": {
+      "defect": "Expect the tag of an inner node on a leaf.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "Shape::Leaf(points) => tag == 0 && body", "replace": "Shape::Leaf(points) => tag == 1 && body"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "tag_of", "category": "postcondition not satisfied"}]
+    },
+    "equal_bytes_are_of_a_leaf": {
+      "defect": "Claim that two nodes with the same bytes are leaves.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "find": "    requires written(a) == written(b),\n    ensures a == b,", "replace": "    requires written(a) == written(b),\n    ensures a == b, a is Leaf,"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs", "function": "one_shape", "category": "postcondition not satisfied"}]
     }
   }
 }
