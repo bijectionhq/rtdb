@@ -34,6 +34,11 @@
     "proof::restore_step::AdmittedRestore::covers_scope": "rust/crates/cell-registers/src/standing/restore_step.rs"
   },
   "controls": {
+    "a_serving_admission_covers_a_suspension": {
+      "defect": "Cover a suspended head with the admission of an operator.",
+      "mutate": [{"file": "verification/verus/restore_step/proof.rs", "find": "parked_database == database && !suspended && parked_commit == seen", "replace": "parked_database == database && parked_commit == seen"}],
+      "expect": [{"file": "verification/verus/restore_step/proof.rs", "function": "a_copied_operator_admission_covers_only_the_seen_commit", "category": "assertion failed"}]
+    },
     "another_database_supplies_a_suspension": {
       "defect": "A matching epoch, retry key and fence authorize restore under a different database's suspension.",
       "mutate": [

@@ -29,6 +29,11 @@
     "proof::laws::an_admitted_list_leaves_out_nothing_it_had_room_for": "verification/verus/request_limit/laws.rs"
   },
   "controls": {
+    "a_full_list_is_every_hit": {
+      "defect": "Take a list that is full for all the hits.",
+      "mutate": [{"file": "verification/verus/request_limit/laws.rs", "find": "assert(admitted ==> rows == hits@ || rows >= limit);", "replace": "assert(admitted ==> rows == hits@);"}],
+      "expect": [{"file": "verification/verus/request_limit/laws.rs", "function": "an_admitted_list_leaves_out_nothing_it_had_room_for", "category": "assertion failed"}]
+    },
     "zero_reads_as_an_empty_page": {
       "defect": "A zero request sizes an empty page, so a reader that asked for the default never advances.",
       "mutate": [

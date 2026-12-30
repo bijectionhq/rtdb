@@ -30,6 +30,16 @@
     "proof::laws::a_grant_stands": "verification/verus/reservation_grants/laws.rs"
   },
   "controls": {
+    "a_step_without_the_steps_before_it": {
+      "defect": "Fold the last record over two books whose earlier records were not compared.",
+      "mutate": [{"file": "verification/verus/reservation_grants/laws.rs", "find": "        every_step(a, b, records.drop_last());\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/reservation_grants/laws.rs", "function": "every_step", "category": "precondition not satisfied"}]
+    },
+    "parts_without_induction": {
+      "defect": "Fold the last record without the records before it.",
+      "mutate": [{"file": "verification/verus/reservation_grants/laws.rs", "find": "        in_two_parts(book, earlier, later.drop_last());\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/reservation_grants/laws.rs", "function": "in_two_parts", "category": "postcondition not satisfied"}]
+    },
     "replay_ignores_snapshot": {
       "defect": "Compare the reopened snapshot to the book before replaying its covered records.",
       "mutate": [{"file": "verification/verus/reservation_grants/laws.rs", "find": "every_step(read, after(book, earlier), later);", "replace": "every_step(read, book, later);"}],

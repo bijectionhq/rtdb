@@ -31,6 +31,11 @@
     "proof::calibration::RouterCalibration::cell_budget": "rust/crates/index/src/router/calibration.rs"
   },
   "controls": {
+    "an_active_router_never_serves": {
+      "defect": "Deny that an active router serves.",
+      "mutate": [{"file": "verification/verus/router_rules/laws.rs", "find": "requires state is Tainted || state is Retired,", "replace": "requires state is Active || state is Retired,"}],
+      "expect": [{"file": "verification/verus/router_rules/laws.rs", "function": "a_tainted_router_never_serves", "category": "assertion failed"}]
+    },
     "the_instant_and_the_deadline_are_exchanged": {
       "defect": "A stage lives once its deadline is past.",
       "mutate": [

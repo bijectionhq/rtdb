@@ -52,6 +52,11 @@
     "proof::relation::a_prefix_holds_no_more": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
+    "two_groups_are_not_joined": {
+      "defect": "Install two groups as one without joining their writes.",
+      "mutate": [{"file": "verification/verus/live_install/laws.rs", "find": "    written_join(first, next, table);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/live_install/laws.rs", "function": "grouped_is_serial", "category": "assertion failed"}]
+    },
     "a_batch_without_an_address_is_counted": {
       "defect": "Expect one more batch with rows than the install laid.",
       "mutate": [

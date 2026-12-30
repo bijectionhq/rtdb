@@ -22,6 +22,11 @@
     "proof::laws::a_book_has_one_image": "verification/verus/listed_turns/laws.rs"
   },
   "controls": {
+    "a_fence_at_the_floor_is_refused": {
+      "defect": "Refuse a fence that ends at the sequence floor.",
+      "mutate": [{"file": "verification/verus/listed_turns/laws.rs", "find": "assert(through > through_sequence ==> read is Err);", "replace": "assert(through >= through_sequence ==> read is Err);"}],
+      "expect": [{"file": "verification/verus/listed_turns/laws.rs", "function": "a_fence_is_read_back", "category": "assertion failed"}]
+    },
     "a_digest_reads_as_zeros": {
       "defect": "Every holder of an image reads back as zeros.",
       "mutate": [

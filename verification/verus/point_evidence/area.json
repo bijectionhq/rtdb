@@ -23,6 +23,11 @@
     "proof::laws::an_id_without_its_fingerprint_has_no_row": "verification/verus/point_evidence/laws.rs"
   },
   "controls": {
+    "another_pool_excludes_a_row": {
+      "defect": "Let the evidence of one pool exclude a row for another.",
+      "mutate": [{"file": "verification/verus/point_evidence/laws.rs", "find": "assert(same_pool && lower <= asked <= upper ==> skipped == missing);", "replace": "assert(lower <= asked <= upper ==> skipped == missing);"}],
+      "expect": [{"file": "verification/verus/point_evidence/laws.rs", "function": "exclusions_are_local", "category": "assertion failed"}]
+    },
     "duplicate_learners_flush_the_cache": {
       "defect": "A late duplicate asks to evict a resident before the existing route is recognized.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/point_evidence.rs","find":"if resident { return Publication::AlreadyPresent; }","replace":"if resident { return Publication::EvictOldest; }"}],

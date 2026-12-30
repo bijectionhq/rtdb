@@ -44,6 +44,11 @@
     "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
+    "a_bare_count_is_no_count": {
+      "defect": "Refuse the count of an input that holds nothing else.",
+      "mutate": [{"file": "verification/verus/packed_bits/laws.rs", "find": "assert((fault is Count) <==> input@.len() < 4);", "replace": "assert((fault is Count) <==> input@.len() <= 4);"}],
+      "expect": [{"file": "verification/verus/packed_bits/laws.rs", "function": "a_refused_input_stores_no_filter", "category": "assertion failed"}]
+    },
     "unmarked_bit_not_probed": {
       "defect": "Probe the marked bit in place of the one that nobody marked.",
       "mutate": [{"file": "verification/verus/packed_bits/laws.rs", "find": "let stray = bits.holds(other);", "replace": "let stray = bits.holds(at);"}],

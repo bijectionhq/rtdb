@@ -80,6 +80,16 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "one_code_differs_from_itself": {
+      "defect": "Tell two codes apart that have the same kind.",
+      "mutate": [{"file": "verification/verus/error_codes/laws.rs", "find": "|| !one_kind(declared.kind, other.kind),", "replace": "|| one_kind(declared.kind, other.kind),"}],
+      "expect": [{"file": "verification/verus/error_codes/laws.rs", "function": "a_code_answers_for_itself_alone", "category": "assertion failed"}]
+    },
+    "any_listed_code_is_the_asked_one": {
+      "defect": "Take a code that the list names for the one at the asked place.",
+      "mutate": [{"file": "verification/verus/error_codes/laws.rs", "find": "assert(is_it ==> among);", "replace": "assert(among ==> is_it);"}],
+      "expect": [{"file": "verification/verus/error_codes/laws.rs", "function": "a_code_is_among_those_that_name_it", "category": "assertion failed"}]
+    },
     "coercion_codes_swapped": {
       "defect": "An unsigned value above the signed limit reports arithmetic overflow.",
       "mutate": [

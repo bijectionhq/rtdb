@@ -20,6 +20,11 @@
     "proof::laws::before_count": "verification/verus/list_ends/laws.rs"
   },
   "controls": {
+    "a_list_follows_itself": {
+      "defect": "Place a list behind itself.",
+      "mutate": [{"file": "verification/verus/list_ends/laws.rs", "find": "requires ends.well(), first < second,", "replace": "requires ends.well(), first <= second,"}],
+      "expect": [{"file": "verification/verus/list_ends/laws.rs", "function": "lists_do_not_overlap", "category": "assertion failed"}]
+    },
     "a_list_of_ends_is_counted_as_none": {
       "defect": "The ends of a list are counted as 0.",
       "mutate": [

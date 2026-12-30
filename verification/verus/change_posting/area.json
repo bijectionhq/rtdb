@@ -27,6 +27,11 @@
     "proof::a_batch_without_posts_changes_no_row": "verification/verus/change_posting/proof.rs"
   },
   "controls": {
+    "a_batch_that_posts_changes_no_row": {
+      "defect": "Say that a batch with a posting changes no row.",
+      "mutate": [{"file": "verification/verus/change_posting/proof.rs", "find": "        forall|j: int| 0 <= j < puts.len() ==> #[trigger] puts[j] is None,\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/change_posting/proof.rs", "function": "a_batch_without_posts_changes_no_row", "category": "assertion failed"}]
+    },
     "no_step_follows_a_posted_batch": {
       "defect": "Nothing is added behind a batch whose rows are posted.",
       "mutate": [{"file": "rust/crates/typed-index/src/seek/posting.rs", "find": "ensures all_posted(after, position),", "replace": "ensures all_posted(after, position), before.len() == after.len(),"}],

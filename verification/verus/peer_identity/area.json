@@ -31,6 +31,11 @@
     "proof::peer_step::may_connect": "rust/crates/identity/src/peer_step.rs"
   },
   "controls": {
+    "a_chain_outlives_its_last_instant": {
+      "defect": "Keep every certificate valid for one instant more.",
+      "mutate": [{"file": "verification/verus/peer_identity/laws.rs", "find": "==> now < #[trigger] ends@[i]);", "replace": "==> now + 1 < #[trigger] ends@[i]);"}],
+      "expect": [{"file": "verification/verus/peer_identity/laws.rs", "function": "a_valid_chain_holds_no_ended_certificate", "category": "assertion failed"}]
+    },
     "follower_takes_the_member_role": {
       "defect": "Give a follower the role of a member.",
       "mutate": [{"file": "verification/verus/peer_identity/laws.rs", "find": "PoolRole::AnalyticalReader } else { PoolRole::Follower }", "replace": "PoolRole::AnalyticalReader } else { PoolRole::Member }"}],

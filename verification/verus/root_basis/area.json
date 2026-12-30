@@ -23,6 +23,11 @@
     "proof::laws::a_park_needs_a_current_root": "verification/verus/root_basis/laws.rs"
   },
   "controls": {
+    "an_unflushed_park_stands": {
+      "defect": "Park over a current root while rows still wait.",
+      "mutate": [{"file": "verification/verus/root_basis/laws.rs", "find": "assert(check is Stands ==> (head.root matches Some(root) && root.current && root.complete));", "replace": "assert((head.root matches Some(root) && root.current && root.complete) ==> check is Stands);"}],
+      "expect": [{"file": "verification/verus/root_basis/laws.rs", "function": "a_park_needs_a_current_root", "category": "assertion failed"}]
+    },
     "a_mark_below_the_frontier_is_enough": {
       "defect": "A root is published although the mark did not reach its frontier.",
       "mutate": [

@@ -24,6 +24,11 @@
     "proof::production::history_verdict": "rust/crates/reclaim/src/history.rs"
   },
   "controls": {
+    "a_reached_bound_is_unsettled": {
+      "defect": "Certify only past the archive bound.",
+      "mutate": [{"file": "verification/verus/reclaim_kernel/laws.rs", "find": "version == candidate && bound <= settled);", "replace": "version == candidate && bound < settled);"}],
+      "expect": [{"file": "verification/verus/reclaim_kernel/laws.rs", "function": "certification_is_monotone_and_idempotent", "category": "assertion failed"}]
+    },
     "the_time_cap_is_dropped": {
       "defect": "The time cap is dropped, so only the cut is compared with the floor.",
       "mutate": [

@@ -1145,6 +1145,11 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "an_empty_list_has_a_witness": {
+      "defect": "Take an item out of a list that may be empty.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "requires no_empty_list::<G, T, S, M>(map), map.held(group) is Some,\n    ensures listed(map, group, item),", "replace": "requires map.held(group) is Some,\n    ensures listed(map, group, item),"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "group_witness", "category": "assertion failed"}]
+    },
     "incorrect_replay_lookup": {
       "defect": "Matches the replayed value against the model instead of the reported mismatch.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    lookup_witness(Some((key, expected, reported))) && read_value(map, key) == reported", "replace": "    lookup_witness(Some((key, expected, reported))) && read_value(map, key) == expected"}],

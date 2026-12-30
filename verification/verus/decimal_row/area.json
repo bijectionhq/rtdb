@@ -51,6 +51,11 @@
     "proof::decimal_row::rescaled": "rust/crates/scalar/src/decimal_row.rs"
   },
   "controls": {
+    "tens_without_induction": {
+      "defect": "Join two powers of ten without the smaller power.",
+      "mutate": [{"file": "verification/verus/decimal_row/laws.rs", "find": "        more_tens(a, (b - 1) as nat);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/decimal_row/laws.rs", "function": "more_tens", "category": "postcondition not satisfied"}]
+    },
     "a_lost_carry": {
       "defect": "A product past 640 bits is cut.",
       "mutate": [

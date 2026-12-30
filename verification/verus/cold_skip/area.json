@@ -33,6 +33,11 @@
     "proof::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs"
   },
   "controls": {
+    "an_earlier_cap_is_unread": {
+      "defect": "Read the last cap for every cap before it.",
+      "mutate": [{"file": "verification/verus/cold_skip/laws.rs", "find": "    if i < n - 1 { each_admits(caps, n - 1, capped_at, time, position, i); }\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/cold_skip/laws.rs", "function": "each_admits", "category": "postcondition not satisfied"}]
+    },
     "the_standing_cap_precedes_itself": {
       "defect": "Claim that the cap found is earlier than every cap, itself included.",
       "mutate": [

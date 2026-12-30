@@ -19,6 +19,11 @@
     "proof::laws::an_attestation_lives_thirty_seconds": "verification/verus/pool_attestation/laws.rs"
   },
   "controls": {
+    "an_attestation_lives_at_its_end": {
+      "defect": "Accept an attestation at the instant it expires.",
+      "mutate": [{"file": "verification/verus/pool_attestation/laws.rs", "find": "(now as int) < (made as int) + 30_000_000", "replace": "(now as int) <= (made as int) + 30_000_000"}],
+      "expect": [{"file": "verification/verus/pool_attestation/laws.rs", "function": "an_attestation_lives_thirty_seconds", "category": "assertion failed"}]
+    },
     "one_attestation_expires_twice": {
       "defect": "Let one attestation carry two expiries.",
       "mutate": [{"file": "verification/verus/pool_attestation/laws.rs", "find": "ensures activation == activation2, expires_at == expires_at2,", "replace": "ensures activation == activation2, expires_at != expires_at2,"}],

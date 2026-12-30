@@ -20,6 +20,16 @@
     "proof::laws::buffers_do_not_overlap": "verification/verus/message_frame/laws.rs"
   },
   "controls": {
+    "padding_stops_a_byte_short": {
+      "defect": "Keep the padding one byte below its greatest length.",
+      "mutate": [{"file": "verification/verus/message_frame/laws.rs", "find": "assert(frame.parts().2 < alignment);", "replace": "assert(frame.parts().2 + 1 < alignment);"}],
+      "expect": [{"file": "verification/verus/message_frame/laws.rs", "function": "a_body_starts_on_its_alignment", "category": "assertion failed"}]
+    },
+    "every_buffer_is_padded": {
+      "defect": "Put a gap behind a buffer that already ends on its alignment.",
+      "mutate": [{"file": "verification/verus/message_frame/laws.rs", "find": "assert(next + second <= end);", "replace": "assert(next + second < end);"}],
+      "expect": [{"file": "verification/verus/message_frame/laws.rs", "function": "buffers_do_not_overlap", "category": "assertion failed"}]
+    },
     "a_long_length_wraps_in_its_field": {
       "defect": "Metadata past 2 GiB is stated with a negative length.",
       "mutate": [

@@ -27,6 +27,11 @@
     "proof::laws::an_open_birth_takes_nothing": "verification/verus/outside_readers/laws.rs"
   },
   "controls": {
+    "an_open_reader_is_passed": {
+      "defect": "Follow the way through a family that is not decided yet.",
+      "mutate": [{"file": "verification/verus/outside_readers/laws.rs", "find": "        forall|i: int| 0 <= i < found.len() ==> !is_open(#[trigger] found[i]),\n        listed(f, members, readings, found),\n        path(f, members, way),\n        0 <= k < way.len(),\n    ensures known(members, way[k]),", "replace": "        listed(f, members, readings, found),\n        path(f, members, way),\n        0 <= k < way.len(),\n    ensures known(members, way[k]),"}],
+      "expect": [{"file": "verification/verus/outside_readers/laws.rs", "function": "everyone_on_the_way_is_known", "category": "assertion failed"}]
+    },
     "drop_known_relative": {
       "defect": "A second reading can drop a relative whose birth catalog no longer shares a file.",
       "mutate": [

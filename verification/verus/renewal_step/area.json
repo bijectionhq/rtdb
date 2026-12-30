@@ -25,6 +25,11 @@
     "proof::laws::a_failure_is_followed_by_a_pause": "verification/verus/renewal_step/laws.rs"
   },
   "controls": {
+    "a_pause_stays_below_its_ceiling": {
+      "defect": "Shorten each pause below the ceiling, also where no jitter does.",
+      "mutate": [{"file": "verification/verus/renewal_step/laws.rs", "find": "assert(0 < wait <= ceiling);", "replace": "assert(0 < wait < ceiling);"}],
+      "expect": [{"file": "verification/verus/renewal_step/laws.rs", "function": "a_failure_is_followed_by_a_pause", "category": "assertion failed"}]
+    },
     "lead_left_out_of_the_instants": {
       "defect": "Compute the instants without the lead.",
       "mutate": [{"file": "verification/verus/renewal_step/laws.rs", "find": "instants(not_before, not_after, lead, jitter)", "replace": "instants(not_before, not_after, 0, jitter)"}],

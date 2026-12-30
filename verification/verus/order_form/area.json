@@ -20,6 +20,11 @@
     "proof::laws::no_count_is_redeemed_unrecorded": "verification/verus/order_form/laws.rs"
   },
   "controls": {
+    "an_owner_archive_is_refused": {
+      "defect": "Refuse an archive of an owner that names no epoch.",
+      "mutate": [{"file": "verification/verus/order_form/laws.rs", "find": "requires ask.of_owner, ask.at_epoch,", "replace": "requires ask.of_owner,"}],
+      "expect": [{"file": "verification/verus/order_form/laws.rs", "function": "an_owner_archive_names_no_epoch", "category": "assertion failed"}]
+    },
     "an_unrecorded_read_is_taken_as_recorded": {
       "defect": "A read that does not record its answers is taken as one that does.",
       "mutate": [

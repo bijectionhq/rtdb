@@ -29,6 +29,11 @@
     "proof::relief_step::first_pressure": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
   },
   "controls": {
+    "a_reached_limit_is_unwatched": {
+      "defect": "Leave the log unwatched where the uncovered bytes reach the limit exactly.",
+      "mutate": [{"file": "verification/verus/log_relief/laws.rs", "find": "bytes + limit <= retained", "replace": "bytes + limit < retained"}],
+      "expect": [{"file": "verification/verus/log_relief/laws.rs", "function": "watched_after_cache_hit", "category": "assertion failed"}]
+    },
     "trim_taken_as_pending_cut": {
       "defect": "Expect a publication when the log can be trimmed but no cut is pending.",
       "mutate": [{"file": "verification/verus/log_relief/laws.rs", "find": "requires load.cut,", "replace": "requires load.trims,"}],

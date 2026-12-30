@@ -48,6 +48,11 @@
     "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
+    "a_mask_without_hidden_bits": {
+      "defect": "Refuse to select all rows where no bit is hidden.",
+      "mutate": [{"file": "verification/verus/picked_rows/laws.rs", "find": "visible + hidden == bits, hidden > 0,", "replace": "visible + hidden == bits,"}],
+      "expect": [{"file": "verification/verus/picked_rows/laws.rs", "function": "all_set_with_hidden_bits", "category": "assertion failed"}]
+    },
     "gather_forgets_later_sources": {
       "defect": "A complete first source suppresses the rest of the pages.",
       "mutate": [{"file": "rust/crates/columnar/src/picks.rs", "find": "pages == 1 && spans.len() != 0", "replace": "spans.len() != 0"}],

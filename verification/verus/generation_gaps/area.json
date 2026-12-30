@@ -33,6 +33,11 @@
     "proof::laws::a_root_past_the_end_is_unknown_without_a_loss": "verification/verus/generation_gaps/laws.rs"
   },
   "controls": {
+    "the_next_generation_is_uncovered": {
+      "defect": "Leave the first generation past the retired prefix out of every pack.",
+      "mutate": [{"file": "verification/verus/generation_gaps/laws.rs", "find": "        retired < at,", "replace": "        retired + 1 < at,"}],
+      "expect": [{"file": "verification/verus/generation_gaps/laws.rs", "function": "a_generation_is_covered_once", "category": "postcondition not satisfied"}]
+    },
     "gap_search_stops_at_zero": {
       "defect": "Stop the gap search before the first uncertified generation.",
       "mutate": [

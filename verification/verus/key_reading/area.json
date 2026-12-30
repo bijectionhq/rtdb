@@ -51,6 +51,11 @@
     "proof::value::scalar": "rust/crates/storage-encoding/src/index_key/value.rs"
   },
   "controls": {
+    "an_unread_word_names_a_float": {
+      "defect": "Take a word that no reading gives for the stored form of its float.",
+      "mutate": [{"file": "verification/verus/key_reading/laws.rs", "find": "requires key_of(read) == key_of(written), canonical_of(read) == read,", "replace": "requires key_of(read) == key_of(written),"}],
+      "expect": [{"file": "verification/verus/key_reading/laws.rs", "function": "a_word_names_one_float", "category": "postcondition not satisfied"}]
+    },
     "different_values_share_a_code": {
       "defect": "Give two different values one encoded key.",
       "mutate": [{"file": "verification/verus/key_reading/laws.rs", "find": "code(a) + x != code(b) + y,", "replace": "code(a) + x == code(b) + y,"}],

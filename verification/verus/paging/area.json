@@ -41,6 +41,16 @@
     "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
+    "later_pages_are_unread": {
+      "defect": "Tell the first page for the whole listing.",
+      "mutate": [{"file": "verification/verus/paging/laws.rs", "find": "        all_pages_are_the_listing(run, next, size);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/paging/laws.rs", "function": "all_pages_are_the_listing", "category": "postcondition not satisfied"}]
+    },
+    "the_last_page_has_more": {
+      "defect": "Promise more behind the page that ends the listing.",
+      "mutate": [{"file": "verification/verus/paging/laws.rs", "find": "page.more() <==> at + told_at(run, at, size) < run.len(),", "replace": "page.more() <==> at + told_at(run, at, size) <= run.len(),"}],
+      "expect": [{"file": "verification/verus/paging/laws.rs", "function": "a_page_is_its_part_of_the_listing", "category": "postcondition not satisfied"}]
+    },
     "a_stop_lies_after_itself": {
       "defect": "Compare a stop with itself and claim that it is the later one.",
       "mutate": [

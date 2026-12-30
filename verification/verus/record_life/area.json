@@ -65,6 +65,11 @@
     "proof::laws::a_move_leads_to_another_pool": "verification/verus/record_life/laws.rs"
   },
   "controls": {
+    "a_lease_expires_early": {
+      "defect": "Expire a lease one instant before it ends.",
+      "mutate": [{"file": "verification/verus/record_life/laws.rs", "find": "requires expires <= now, now <= later,", "replace": "requires expires <= now + 1, now <= later,"}],
+      "expect": [{"file": "verification/verus/record_life/laws.rs", "function": "an_expired_lease_stays_expired", "category": "assertion failed"}]
+    },
     "move_ignores_authority": {
       "defect": "Treats a different authority on the same route as the original order.",
       "mutate": [

@@ -20,6 +20,16 @@
     "proof::laws::a_cut_hides_what_came_after_it_and_no_erase": "verification/verus/read_caps/laws.rs"
   },
   "controls": {
+    "the_least_floor_has_passed": {
+      "defect": "Refuse a read without a time in a history that lost nothing.",
+      "mutate": [{"file": "verification/verus/read_caps/laws.rs", "find": "assert(unknown <==> floor.0 > i64::MIN);", "replace": "assert(unknown <==> floor.0 >= i64::MIN);"}],
+      "expect": [{"file": "verification/verus/read_caps/laws.rs", "function": "floor_and_snapshot_agree", "category": "assertion failed"}]
+    },
+    "a_cut_hides_its_own_version": {
+      "defect": "Hide the change at the version of the cut.",
+      "mutate": [{"file": "verification/verus/read_caps/laws.rs", "find": "change.position->Some_0 > first.0", "replace": "change.position->Some_0 >= first.0"}],
+      "expect": [{"file": "verification/verus/read_caps/laws.rs", "function": "a_cut_hides_what_came_after_it_and_no_erase", "category": "assertion failed"}]
+    },
     "missing_cut_skips_the_floor": {
       "defect": "A read with no recorded time survives a raised floor.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/read/floor_step.rs", "find": "None => floor != i64::MIN,", "replace": "None => false,"}],

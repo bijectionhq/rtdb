@@ -22,6 +22,11 @@
     "proof::laws::answer_prefix": "verification/verus/link_step/laws.rs"
   },
   "controls": {
+    "a_page_starts_past_its_slot": {
+      "defect": "Start a page at the slot after the first one.",
+      "mutate": [{"file": "verification/verus/link_step/laws.rs", "find": "assert(start + 1 == past_start);", "replace": "assert(start == past_start);"}],
+      "expect": [{"file": "verification/verus/link_step/laws.rs", "function": "page_window", "category": "assertion failed"}]
+    },
     "a_broken_run_is_taken": {
       "defect": "A later packet need not follow its predecessor.",
       "mutate": [

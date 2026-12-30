@@ -29,6 +29,16 @@
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
+    "an_exact_plan_fell_back": {
+      "defect": "Call every exact plan a fallback.",
+      "mutate": [{"file": "verification/verus/query_work_admission/proof.rs", "find": "assert(ok && fallback ==> exact);", "replace": "assert(ok && exact ==> fallback);"}],
+      "expect": [{"file": "verification/verus/query_work_admission/proof.rs", "function": "spatial_vector_evidence", "category": "assertion failed"}]
+    },
+    "a_join_probes_at_least_once": {
+      "defect": "Count a row beyond the left side for a join that probed nothing.",
+      "mutate": [{"file": "verification/verus/query_work_admission/proof.rs", "find": "assert(join.total >= join.left && join.total >= join.right);", "replace": "assert(join.total > join.left && join.total >= join.right);"}],
+      "expect": [{"file": "verification/verus/query_work_admission/proof.rs", "function": "completed_join_requires_accounting", "category": "assertion failed"}]
+    },
     "query_work_count_as_rows": {
       "defect": "Allow a count executor to report a row seek instead of grouped evidence.",
       "mutate": [

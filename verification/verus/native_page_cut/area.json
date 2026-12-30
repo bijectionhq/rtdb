@@ -13,6 +13,11 @@
     "proof::laws::pages_are_one_answer": "verification/verus/native_page_cut/laws.rs"
   },
   "controls": {
+    "a_full_page_has_more": {
+      "defect": "Promise more rows where the listing ends with the page.",
+      "mutate": [{"file": "verification/verus/native_page_cut/laws.rs", "find": "assert(out.more <==> seen@ + rows > offset + limit);", "replace": "assert(out.more <==> seen@ + rows >= offset + limit);"}],
+      "expect": [{"file": "verification/verus/native_page_cut/laws.rs", "function": "a_batch_continues_the_page", "category": "assertion failed"}]
+    },
     "every_page_brings_a_row": {
       "defect": "Claim that a page always ends above what was sent, though it may be empty.",
       "mutate": [

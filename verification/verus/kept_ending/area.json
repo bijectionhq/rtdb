@@ -27,6 +27,11 @@
     "proof::laws::a_row_without_a_deadline_never_expires": "verification/verus/kept_ending/laws.rs"
   },
   "controls": {
+    "one_key_is_a_run": {
+      "defect": "Take a single key for no key.",
+      "mutate": [{"file": "verification/verus/kept_ending/laws.rs", "find": "assert(keys@.len() <= 1);", "replace": "assert(keys@.len() == 0);"}],
+      "expect": [{"file": "verification/verus/kept_ending/laws.rs", "function": "grouped_run", "category": "assertion failed"}]
+    },
     "a_row_with_a_deadline_never_expires": {
       "defect": "Claim that a row whose deadline is its own time never expires.",
       "mutate": [

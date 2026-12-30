@@ -27,6 +27,16 @@
     "proof::laws::a_pass_answers_for_what_it_judged": "verification/verus/receipt_expiry/laws.rs"
   },
   "controls": {
+    "every_write_raises_the_floor": {
+      "defect": "Raise the floor with each new policy.",
+      "mutate": [{"file": "verification/verus/receipt_expiry/laws.rs", "find": "assert(held matches Some(held) ==> held <= floor);", "replace": "assert(held matches Some(held) ==> held < floor);"}],
+      "expect": [{"file": "verification/verus/receipt_expiry/laws.rs", "function": "a_floor_only_rises_and_only_on_evidence", "category": "assertion failed"}]
+    },
+    "a_pass_forgets_its_own_bound": {
+      "defect": "Answer only below the bound that the pass began with.",
+      "mutate": [{"file": "verification/verus/receipt_expiry/laws.rs", "find": "through <= begun ||", "replace": "through < begun ||"}],
+      "expect": [{"file": "verification/verus/receipt_expiry/laws.rs", "function": "a_pass_answers_for_what_it_judged", "category": "assertion failed"}]
+    },
     "the_smaller_margin_is_kept": {
       "defect": "A receipt is forgotten while a clock that lies ahead still admits its order.",
       "mutate": [
