@@ -41,6 +41,71 @@
     "proof::laws::a_repeated_leaf_is_never_refused": "verification/verus/w29_c09_steps/laws.rs"
   },
   "controls": {
+    "double_first_contribution": {
+      "defect": "A new leaf starts with two contributors.",
+      "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "        Self(1)\n", "replace": "        Self(2)\n"}],
+      "expect": [{"file": "datum/geometry/src/union/contributions.rs", "function": "one", "category": "postcondition not satisfied"}]
+    },
+    "discard_existing_count": {
+      "defect": "Combining two counts keeps only the incoming contributors.",
+      "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "            Some(total) => Some(Self(total)),\n", "replace": "            Some(_) => Some(added),\n"}],
+      "expect": [{"file": "datum/geometry/src/union/contributions.rs", "function": "combined", "category": "postcondition not satisfied"}]
+    },
+    "remove_shared_pair": {
+      "defect": "Retracting one of two contributors removes the shared leaf.",
+      "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "        if self.0 == 1 { None } else { Some(Self(self.0 - 1)) }\n", "replace": "        if self.0 <= 2 { None } else { Some(Self(self.0 - 1)) }\n"}],
+      "expect": [{"file": "datum/geometry/src/union/contributions.rs", "function": "retracted", "category": "postcondition not satisfied"}]
+    },
+    "omit_collection_slot": {
+      "defect": "New leaves may consume the slot reserved for the enclosing collection.",
+      "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "    added == 0 || (retained < limit && added < limit - retained)\n", "replace": "    added == 0 || (retained < limit && added <= limit - retained)\n"}],
+      "expect": [{"file": "datum/geometry/src/union/contributions.rs", "function": "components_fit", "category": "postcondition not satisfied"}]
+    },
+    "collapse_initial_batch": {
+      "defect": "The first batch contributes only one occurrence of a repeated leaf.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "        None => Some(added),\n", "replace": "        None => Some(Contributions::one()),\n"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "apply_count", "category": "postcondition not satisfied"}]
+    },
+    "reserve_two_leaves": {
+      "defect": "A single insertion requires room for a second new leaf.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "    components_fit(retained, 1, limit)\n", "replace": "    components_fit(retained, 2, limit)\n"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "leaf_fits", "category": "postcondition not satisfied"}]
+    },
+    "omit_raised_heights": {
+      "defect": "A raised collection loses its height vector.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "    if ground { None } else { Some(Vec::new()) }\n", "replace": "    None\n"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "needs_heights", "category": "postcondition not satisfied"}]
+    },
+    "omit_retained_key": {
+      "defect": "The retained entry charge excludes its canonical key.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "    key.saturating_add(value).saturating_add(96)\n", "replace": "    value.saturating_add(96)\n"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "retained_charge", "category": "postcondition not satisfied"}]
+    },
+    "empty_search_has_zero_size": {
+      "defect": "An empty union supplies zero to the logarithm.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "    if leaves == 0 { 1 } else { leaves }\n", "replace": "    leaves\n"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "search_size", "category": "postcondition not satisfied"}]
+    },
+    "omit_search_endpoint": {
+      "defect": "The search charge skips one endpoint comparison.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "    bytes.saturating_mul(log.saturating_add(2))\n", "replace": "    bytes.saturating_mul(log.saturating_add(1))\n"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "search_levels", "category": "postcondition not satisfied"}]
+    },
+    "charge_single_entry": {
+      "defect": "The temporary vector reserves space for only one entry.",
+      "mutate": [{"file": "datum/geometry/src/union_cost_step.rs", "find": "    entries.saturating_mul(width)\n", "replace": "    width\n"}],
+      "expect": [{"file": "datum/geometry/src/union_cost_step.rs", "function": "array_bytes", "category": "postcondition not satisfied"}]
+    },
+    "halve_readmission": {
+      "defect": "Re-admission reserves half the required space.",
+      "mutate": [{"file": "datum/geometry/src/union_cost_step.rs", "find": "    array_bytes(retained, 16)\n", "replace": "    array_bytes(retained, 8)\n"}],
+      "expect": [{"file": "datum/geometry/src/union_cost_step.rs", "function": "admission_bytes", "category": "postcondition not satisfied"}]
+    },
+    "insert_duplicate": {
+      "defect": "A repeated component is staged as a new insertion.",
+      "mutate": [{"file": "datum/geometry/src/union_cost_step.rs", "find": "            Some(_) => ComponentChange::Increment(total),\n", "replace": "            Some(_) => ComponentChange::Insert(total),\n"}],
+      "expect": [{"file": "datum/geometry/src/union_cost_step.rs", "function": "stage_component", "category": "postcondition not satisfied"}]
+    },
     "reverse_preserves_order": {
       "defect": "Keep the comparison direction when exchanging unequal lengths.",
       "mutate": [{"file": "verification/verus/w29_c09_steps/laws.rs", "find": "lengths(right, left) == Ordering::Greater", "replace": "lengths(right, left) == Ordering::Less"}],

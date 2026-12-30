@@ -94,6 +94,26 @@
     "proof::top_k_step::cutoff_step": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs"
   },
   "controls": {
+    "double_first_contribution": {
+      "defect": "A new leaf starts with two contributors.",
+      "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "        Self(1)\n", "replace": "        Self(2)\n"}],
+      "expect": [{"file": "datum/geometry/src/union/contributions.rs", "function": "one", "category": "postcondition not satisfied"}]
+    },
+    "discard_existing_count": {
+      "defect": "Combining two counts keeps only the incoming contributors.",
+      "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "            Some(total) => Some(Self(total)),\n", "replace": "            Some(_) => Some(added),\n"}],
+      "expect": [{"file": "datum/geometry/src/union/contributions.rs", "function": "combined", "category": "postcondition not satisfied"}]
+    },
+    "remove_shared_pair": {
+      "defect": "Retracting one of two contributors removes the shared leaf.",
+      "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "        if self.0 == 1 { None } else { Some(Self(self.0 - 1)) }\n", "replace": "        if self.0 <= 2 { None } else { Some(Self(self.0 - 1)) }\n"}],
+      "expect": [{"file": "datum/geometry/src/union/contributions.rs", "function": "retracted", "category": "postcondition not satisfied"}]
+    },
+    "omit_collection_slot": {
+      "defect": "New leaves may consume the slot reserved for the enclosing collection.",
+      "mutate": [{"file": "datum/geometry/src/union/contributions.rs", "find": "    added == 0 || (retained < limit && added < limit - retained)\n", "replace": "    added == 0 || (retained < limit && added <= limit - retained)\n"}],
+      "expect": [{"file": "datum/geometry/src/union/contributions.rs", "function": "components_fit", "category": "postcondition not satisfied"}]
+    },
     "retention_requires_spare_row": {
       "defect": "Reject a batch that retains every admitted row.",
       "mutate": [
