@@ -212,10 +212,11 @@ The Squarepoint binary was unavailable, and no proofs or negative controls ran.
 - [ ] `lake build` in `verification/rtdb`, with `RTDB.Trust.ReceiptScope`, and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
   Already passed on these inputs: `lean/RTDB`, `lean/RTDB.Trust.ReceiptScope`.
-- [ ] `python3 verification/rtdb/check_verus_bindings.py`, then `RTDB_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py <area>` for each area in `verification/verus/`.
-  At `798df747396` (2026-12-30), `check_verus_bindings.py` found no stale bindings across 1,580 areas, 38,406 required function entries and 45,561 controls.
-  In `w39_c01_steps`, all six production mounts, 37 required function entries and 38 controls resolved.
-  No Verus area was run.
+- [x] `python3 -B verification/rtdb/check_verus_bindings.py` exited 0 at `a66adcd0d09` (2026-12-30) across 1,580 areas, 38,451 required function entries and 45,631 controls.
+  The checker read the pinned Datum revision `9fa0c996b8c6` through `DATUM_OBJECTS`.
+  In `w39_c01_steps`, all six production mounts resolved and the 38 controls named all 37 required functions as expected failures.
+- [ ] Run `RTDB_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py <area>` for each area in `verification/verus/`.
+  The static audit ran no proofs or mutation controls.
 - [ ] `python3 verification/rtdb/check_inventory.py`.
   Evidence: passed at `55ada49984` (2026-12-14), 1127 model, Verus and shell input rows covered.
   Later on 2026-12-14 it failed on two unclassified shells, `verification/rtdb/shells/aws-credential-composition.json` and `oidc-issuer-exchange.json`, which their landing lanes must classify.
