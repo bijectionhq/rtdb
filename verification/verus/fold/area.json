@@ -497,7 +497,7 @@
       "mutate": [
         {
           "file": "verification/verus/fold/foldable_log.rs",
-          "find": "if position > image { log.step_homorphism(left, right, records[position - 1]); }",
+          "find": "if position > image { log.step_homomorphism(left, right, records[position - 1]); }",
           "replace": "if position > image { log.step_homomorphism(left, right, records[position - 1]); }\n        if 0 < position && position == image && position <= records.len() {\n            assert(each(left, position) == log.step(left, records[position - 1]));\n        }"
         }
       ],
