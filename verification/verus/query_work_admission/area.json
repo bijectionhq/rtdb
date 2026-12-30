@@ -425,6 +425,26 @@
       "defect": "A list of alternatives fits whatever its limit is.",
       "mutate": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "find": "    count <= limit\n", "replace": "    true\n"}],
       "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "alternatives_fit", "category": "postcondition not satisfied"}]
+    },
+    "a_malformed_plan_without_a_read_is_accepted": {
+      "defect": "Accept a structurally inconsistent receipt that no enclosing read constrains.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "find": "    if !formed {\n        return Err(PlanFault::Malformed);\n    }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "checked_plan_step", "category": "postcondition not satisfied"}]
+    },
+    "a_contradicted_plan_is_called_malformed": {
+      "defect": "Blame the structure of a well-formed receipt for its contradiction with the read.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "find": "return Err(PlanFault::Contradiction);", "replace": "return Err(PlanFault::Malformed);"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "checked_plan_step", "category": "postcondition not satisfied"}]
+    },
+    "a_plan_check_exchanges_exactness_and_fallback": {
+      "defect": "Read the exactness of the enclosing work as its fallback and its fallback as its exactness.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "find": "w.exact, w.fallback, w.join) {", "replace": "w.fallback, w.exact, w.join) {"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "checked_plan_step", "category": "postcondition not satisfied"}]
+    },
+    "a_plan_check_assumes_a_join": {
+      "defect": "Let a read without a join fall back to a distance plan.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "find": "w.fallback, w.join) {", "replace": "w.fallback, true) {"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/work/work_step.rs", "function": "checked_plan_step", "category": "postcondition not satisfied"}]
     }
   }
 }

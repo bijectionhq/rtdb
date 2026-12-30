@@ -15145,3 +15145,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Each edits the body, never the contract.
   A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
   - [ ] Run the 60 new controls of these nine crates centrally and confirm that each breaks the postcondition of its function.
+- **test(bindings): require the enclosing plan check in query_work_admission (2026-12-30, by reading).**
+  The area mounted `checked_plan_step` without requiring it, so its baseline gave no evidence for that contract.
+  Four controls edit its body: the structural refusal, the fault that a contradiction reports, the order of exactness and fallback, and the join flag.
+  None repeats an edit of the function in `in_place.json`.
+  A text search found each edit once, inside the function. Nothing was compiled, tested or proved, so each expected failure is a claim.
+  The generated area counts in `verification/rtdb/TRACE.md` are stale until they are rendered again.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py query_work_admission --full-controls`, then refresh the counts with `python3 -B verification/rtdb/proof_index.py --write`.
