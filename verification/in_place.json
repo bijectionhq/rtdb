@@ -158493,6 +158493,13 @@
           "replace": "if let Some(next) = placement { *service = next; } else { return Ok(()); }",
           "defect": "Skip a charged settings update when the database placement stays the same."
         },
+        "session_skips_settings_on_rebind": {
+          "function": "rtdb_session::session::state::install_step::charged_settings",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "if let Some(next) = placement { *service = next; }",
+          "replace": "if let Some(next) = placement { *service = next; return Ok(()); }",
+          "defect": "Switch database placement but leave the previous database's settings in effect."
+        },
         "session_keeps_old_settings": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
           "file": "rust/crates/session/src/session/state.rs",
@@ -158527,6 +158534,13 @@
           "find": "Some(Ok(floor)) => *current = Some(floor),",
           "replace": "Some(Ok(floor)) => { if current.is_none() { *current = Some(floor); } },",
           "defect": "Install the first charged floor but ignore every replacement."
+        },
+        "session_ignores_first_floor": {
+          "function": "rtdb_session::session::state::install_step::charged_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Some(Ok(floor)) => *current = Some(floor),",
+          "replace": "Some(Ok(floor)) => { if current.is_some() { *current = Some(floor); } },",
+          "defect": "Replace an existing read floor but silently skip the first successful reservation."
         },
         "session_discards_charged_floor": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
