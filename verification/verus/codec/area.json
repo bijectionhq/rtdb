@@ -153,8 +153,8 @@
       "mutate": [
         {
           "file": "verification/verus/codec/laws.rs",
-          "find": "supported_codec(current, current - 1)",
-          "replace": "supported_codec(current - 1, current)"
+          "find": "        let previous_supported = supported_codec(current, current - 1);",
+          "replace": "        let previous_supported = supported_codec(current - 1, current);"
         }
       ],
       "expect": [
@@ -182,13 +182,13 @@
         }
       ]
     },
-    "previous_as_current": {
-      "defect": "Check the current codec against the previous version’s window.",
+    "current_checked_against_zero": {
+      "defect": "Check the current codec against the initial version’s window.",
       "mutate": [
         {
           "file": "verification/verus/codec/laws.rs",
-          "find": "supported_codec(current, current - 1)",
-          "replace": "supported_codec(current - 1, current)"
+          "find": "    let current_supported = supported_codec(current, current);",
+          "replace": "    let current_supported = supported_codec(0, current);"
         }
       ],
       "expect": [
@@ -199,13 +199,13 @@
         }
       ]
     },
-    "future_compared_with_itself": {
-      "defect": "Accept a future codec by taking it as the current version.",
+    "future_window_reversed": {
+      "defect": "Ask whether the future codec supports the current one, accepting the next release.",
       "mutate": [
         {
           "file": "verification/verus/codec/laws.rs",
-          "find": "supported_codec(current, observed)",
-          "replace": "supported_codec(observed, observed)"
+          "find": "    let supported = supported_codec(current, observed);",
+          "replace": "    let supported = supported_codec(observed, current);"
         }
       ],
       "expect": [
@@ -221,8 +221,8 @@
       "mutate": [
         {
           "file": "verification/verus/codec/laws.rs",
-          "find": "child.audience.admits(bound)",
-          "replace": "child.audience.admits(child.audience)"
+          "find": "        if child.audience.admits(bound) {",
+          "replace": "        if child.audience.admits(child.audience) {"
         }
       ],
       "expect": [
@@ -255,8 +255,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "if segment != batch || tags.len()",
-          "replace": "if tags.len()"
+          "find": "    if segment != batch || tags.len() > 4096 {",
+          "replace": "    if tags.len() > 4096 {"
         }
       ],
       "expect": [
@@ -277,8 +277,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "tags.len() > 4096",
-          "replace": "tags.len() >= 4096"
+          "find": "    if segment != batch || tags.len() > 4096 {",
+          "replace": "    if segment != batch || tags.len() >= 4096 {"
         }
       ],
       "expect": [
@@ -328,8 +328,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "verify(opening, at, index, tags)",
-          "replace": "verify(opening, index, index, tags)"
+          "find": "    let Some(at) = member else { return Err(seal); };\n    verify(opening, at, index, tags)",
+          "replace": "    let Some(at) = member else { return Err(seal); };\n    verify(opening, index, index, tags)"
         }
       ],
       "expect": [
@@ -345,8 +345,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "member)) = decoded else { return Err(malformed); };",
-          "replace": "member)) = decoded else { return Err(seal); };"
+          "find": "    let Some((opening, bytes, member)) = decoded else { return Err(malformed); };",
+          "replace": "    let Some((opening, bytes, member)) = decoded else { return Err(seal); };"
         }
       ],
       "expect": [
@@ -362,18 +362,18 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "tags.len() > 4096",
-          "replace": "tags.len() >= 4096"
+          "find": "    if segment != batch || tags.len() > 4096 {",
+          "replace": "    if segment != batch || tags.len() >= 4096 {"
         },
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "tags@.len() > 4096",
-          "replace": "tags@.len() >= 4096"
+          "find": "        if segment != batch || tags@.len() > 4096 {",
+          "replace": "        if segment != batch || tags@.len() >= 4096 {"
         },
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "tags@.len() <= 4096",
-          "replace": "tags@.len() < 4096"
+          "find": "        segment == batch && tags@.len() <= 4096 ==> decode.requires((header, index)),",
+          "replace": "        segment == batch && tags@.len() < 4096 ==> decode.requires((header, index)),"
         }
       ],
       "expect": [
@@ -389,8 +389,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": "position != 1 || !home",
-          "replace": "position == 0 || !home"
+          "find": "        if position != 1 || !home || ordinal != 0 { return None; }",
+          "replace": "        if position == 0 || !home || ordinal != 0 { return None; }"
         }
       ],
       "expect": [
@@ -406,8 +406,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": " || ordinal != 0 { return None; }",
-          "replace": " { return None; }"
+          "find": "        if position != 1 || !home || ordinal != 0 { return None; }",
+          "replace": "        if position != 1 || !home { return None; }"
         }
       ],
       "expect": [
@@ -423,8 +423,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": "offset as u64 != self.version",
-          "replace": "offset as u64 != self.version - 1"
+          "find": "        if offset < 0 || offset as u64 != self.version { return None; }",
+          "replace": "        if offset < 0 || (offset as u64) + 1 != self.version { return None; }"
         }
       ],
       "expect": [
@@ -440,13 +440,13 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": " || !home || ordinal",
-          "replace": " || ordinal"
+          "find": "        if position != 1 || !home || ordinal != 0 { return None; }",
+          "replace": "        if position != 1 || ordinal != 0 { return None; }"
         },
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": " && home && ordinal",
-          "replace": " && ordinal"
+          "find": "        out == if position == 1 && home && ordinal == 0 && offset as int == self.identity().3 as int {",
+          "replace": "        out == if position == 1 && ordinal == 0 && offset as int == self.identity().3 as int {"
         }
       ],
       "expect": [
@@ -462,8 +462,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
-          "find": "offset > i64::MAX as u64",
-          "replace": "offset >= i64::MAX as u64"
+          "find": "    if offset > i64::MAX as u64 { None } else { Some(offset as i64) }",
+          "replace": "    if offset >= i64::MAX as u64 { None } else { Some(offset as i64) }"
         }
       ],
       "expect": [
@@ -479,8 +479,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": "if missing || !same",
-          "replace": "if !same"
+          "find": "    if missing || !same || version == 0 { return Err(Invalid::Cut); }",
+          "replace": "    if !same || version == 0 { return Err(Invalid::Cut); }"
         }
       ],
       "expect": [
@@ -496,8 +496,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": " || version == 0 { return Err(Invalid::Cut); }",
-          "replace": " { return Err(Invalid::Cut); }"
+          "find": "    if missing || !same || version == 0 { return Err(Invalid::Cut); }",
+          "replace": "    if missing || !same { return Err(Invalid::Cut); }"
         }
       ],
       "expect": [
@@ -564,8 +564,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": "cut.agrees(expected, image.child, previous, image.version, image.time)",
-          "replace": "cut.agrees(expected, image.child, image.child, image.version, image.time)"
+          "find": "        if cut.agrees(expected, image.child, previous, image.version, image.time) { return Ok(()); }",
+          "replace": "        if cut.agrees(expected, image.child, image.child, image.version, image.time) { return Ok(()); }"
         }
       ],
       "expect": [
@@ -637,8 +637,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": "_ => Err(Refusal::MissingImage),",
-          "replace": "_ => Ok(()),"
+          "find": "        _ => return match origin {\n            None => Ok(()),\n            _ => Err(Refusal::MissingImage),",
+          "replace": "        _ => return match origin {\n            None => Ok(()),\n            _ => Ok(()),"
         }
       ],
       "expect": [
@@ -688,8 +688,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": "self.digest == digest && ",
-          "replace": ""
+          "find": "        let matched = self.digest == digest && self.child == child && self.lost == lost",
+          "replace": "        let matched = self.child == child && self.lost == lost"
         }
       ],
       "expect": [
@@ -705,8 +705,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": "self.child == child && ",
-          "replace": ""
+          "find": "        let matched = self.digest == digest && self.child == child && self.lost == lost",
+          "replace": "        let matched = self.digest == digest && self.lost == lost"
         }
       ],
       "expect": [
@@ -722,8 +722,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": " && self.lost == lost",
-          "replace": ""
+          "find": "        let matched = self.digest == digest && self.child == child && self.lost == lost",
+          "replace": "        let matched = self.digest == digest && self.child == child"
         }
       ],
       "expect": [
@@ -739,8 +739,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": " || !same",
-          "replace": ""
+          "find": "    if missing || !same || version == 0 { return Err(Invalid::Cut); }",
+          "replace": "    if missing || version == 0 { return Err(Invalid::Cut); }"
         }
       ],
       "expect": [
@@ -756,8 +756,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": "self.version == version && ",
-          "replace": ""
+          "find": "            && self.version == version && self.time == time;",
+          "replace": "            && self.time == time;"
         }
       ],
       "expect": [
@@ -773,8 +773,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/identity/imported.rs",
-          "find": " && self.time == time;",
-          "replace": ";"
+          "find": "            && self.version == version && self.time == time;",
+          "replace": "            && self.version == version;"
         },
         {
           "file": "rust/crates/history/src/identity/imported.rs",
@@ -783,8 +783,8 @@
         },
         {
           "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": "image.lost->Some_0@, image.version, image.time)",
-          "replace": "image.lost->Some_0@, image.version, cut.identity().4)"
+          "find": "                            (image.digest->Some_0@, image.child@, image.lost->Some_0@, image.version, image.time) { Ok(()) }",
+          "replace": "                            (image.digest->Some_0@, image.child@, image.lost->Some_0@, image.version, cut.identity().4) { Ok(()) }"
         }
       ],
       "expect": [
@@ -800,8 +800,8 @@
       "mutate": [
         {
           "file": "verification/verus/codec/codec.rs",
-          "find": "observed == current || (observed < current && current - observed == 1)",
-          "replace": "observed <= current"
+          "find": "pub fn supported_codec(current: u64, observed: u64) -> bool {\n    observed == current || (observed < current && current - observed == 1)\n}",
+          "replace": "pub fn supported_codec(current: u64, observed: u64) -> bool {\n    observed <= current\n}"
         }
       ],
       "expect": [
