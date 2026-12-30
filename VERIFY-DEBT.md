@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 40 pool evidence decisions (2026-12-30)** Central verification remains pending for the bindings gate and full controls of `adapter_pool_evidence`.
+  Confirm each new control fails only its named postcondition.
+  The `reject_minimum_time` case needs an adjusted deadline below `i64::MIN` in the widened sum.
+
 - [ ] **test(bindings): require column charge helpers in w22_c09_steps (2026-12-30)** Central verification remains pending for the bindings gate and full controls of `w22_c09_steps`.
   Confirm evidence for `proof::charge_step::new_backing` and `proof::funded_step::relayout_descriptors_bytes` and check that all 11 new mutations fail only their named postconditions.
 
