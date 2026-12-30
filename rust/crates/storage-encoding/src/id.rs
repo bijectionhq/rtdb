@@ -545,7 +545,7 @@ mod typed_range_tests {
 
     #[test]
     fn iid_width_and_row_refusals_preserve_the_valid_bytes() {
-        let bytes = std::array::from_fn::<_, 17, _>(|index| index as u8);
+        let bytes = std::array::from_fn::<_, 17, _>(oracle::iid_fixture_byte);
         for length in 0..=bytes.len() {
             let input = &bytes[..length];
             let decoded = Iid::from_slice(input);
@@ -563,7 +563,7 @@ mod typed_range_tests {
             for result in [rows.iid(row), rows.as_slice().iid(row)] {
                 assert!(oracle::iid_row_result(rows.len(), row, result.is_ok(),
                     result.as_ref().is_err_and(|e| e.code == rtdb_value::errors::TRIE_ROW)));
-                assert_eq!(result.ok().as_ref(), rows.get(row as usize));
+                assert_eq!(result.ok(), oracle::iid_fixture_row(row).map(|byte| Iid([byte; 16])));
             }
         }
     }
@@ -579,10 +579,11 @@ mod typed_range_tests {
                     let utf8 = std::str::from_utf8(&handle[1..]).is_ok();
                     let decoded = EntityId::from_handle_bytes(&handle);
                     assert_eq!(decoded.is_ok(), oracle::handle_decodable(tag, width, utf8), "{handle:?}");
-                    match decoded {
-                        Ok(id) => assert_eq!(id.handle_bytes(), handle),
-                        Err(error) => assert_eq!(error.code, rtdb_value::errors::INVALID_HANDLE),
-                    }
+                    assert!(oracle::handle_split_result(tag, width, Handle::split(&handle).is_some(), decoded.is_ok(), utf8));
+                    assert!(oracle::handle_refusal(
+                        decoded.is_ok(), decoded.as_ref().is_err_and(|e| e.code == rtdb_value::errors::INVALID_HANDLE),
+                        decoded.as_ref().is_ok_and(|id| id.handle_bytes() == handle),
+                    ), "{handle:?}");
                 }
             }
         }
@@ -596,6 +597,8 @@ mod typed_range_tests {
             let upper = TypedRange::between(&id, None).unwrap();
             for kept in 0..=bytes.len() {
                 let prefix = &bytes[..kept];
+                let raw = TypedRange::new(prefix.to_vec(), Some(bytes.clone()));
+                assert!(oracle::prefix_raw_cut(kept, bytes.len(), raw.is_ok(), raw.ok().map(|r| r.contains(&id))));
                 assert_eq!(Handle::split(prefix).is_some(), oracle::prefix_shape(tag, kept));
                 let utf8 = prefix.get(1..).is_some_and(|p| std::str::from_utf8(p).is_ok());
                 let decoded = EntityId::from_handle_bytes(prefix);
@@ -637,6 +640,8 @@ mod typed_range_tests {
                 }
             }
             assert_eq!(id.handle_bytes().split_first(), Some((&tag, payload)));
+            let copied = <[u8; 8]>::try_from(payload).ok();
+            assert!(oracle::handle_word(tag, word == [0; 8], copied == Some(word)));
         }
     }
 
@@ -646,7 +651,13 @@ mod typed_range_tests {
         for left in &ids {
             assert_eq!(&EntityId::from_handle_bytes(&left.handle_bytes()).unwrap(), left, "the encoding decodes to its id");
             for right in &ids {
-                assert_eq!(left.handle_bytes().cmp(&right.handle_bytes()), left.cmp(right), "{left:?} against {right:?}");
+                let bytes = left.handle_bytes().cmp(&right.handle_bytes());
+                let ids = left.cmp(right);
+                assert!(oracle::handle_tag_order(
+                    oracle::entity_tag(left), oracle::entity_tag(right), ids.is_lt(), ids.is_gt(),
+                ));
+                assert!(oracle::handle_order(ids.is_lt(), ids.is_eq(), bytes.is_lt(), bytes.is_eq()),
+                    "{left:?} against {right:?}");
             }
         }
         assert_eq!(EntityId::Integer(-1).cmp(&EntityId::Integer(0)), Ordering::Less, "the id order is the integers' own");
@@ -685,9 +696,10 @@ mod typed_range_tests {
                     assert!(oracle::range_membership(lo <= id, id < hi, bounded, unbounded),
                         "{id:?} against {lo:?} and {hi:?}");
                     assert!(oracle::split_membership(unbounded, bounded, tail.contains(id)));
-                    if let Ok(ref same_type) = typed {
-                        assert_eq!(same_type.contains(id), bounded);
-                    }
+                    assert!(oracle::typed_projection(
+                        oracle::entity_tag(lo) == oracle::entity_tag(hi), bounded,
+                        typed.as_ref().ok().map(|same_type| same_type.contains(id)),
+                    ));
                 }
             }
         }
@@ -699,8 +711,12 @@ mod typed_range_tests {
         for tag in 0u8..5 {
             let (start, end) = oracle::tag_bounds(tag);
             let range = TypedRange::new(vec![start], Some(vec![end])).unwrap();
+            let below = TypedRange::new(Vec::new(), Some(vec![start])).unwrap();
+            let above = TypedRange::new(vec![end], None).unwrap();
             for id in &ids {
-                assert_eq!(range.contains(id), oracle::tag_member(oracle::entity_tag(id), tag), "{tag} {id:?}");
+                assert!(oracle::tag_partition(
+                    oracle::entity_tag(id), tag, below.contains(id), range.contains(id), above.contains(id),
+                ), "{tag} {id:?}");
             }
         }
         let everything = TypedRange::new(Vec::new(), None).unwrap();

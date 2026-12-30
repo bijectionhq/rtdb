@@ -349,3 +349,74 @@ pub(super) fn prefix_round_trip(kept: usize, encoded: usize, same_bytes: bool, s
 pub(super) fn prefix_payload(kept: usize, width: usize, matches: bool) -> bool {
     kept > 0 && width == kept - 1 && matches
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == index % 256,
+))]
+pub(super) fn iid_fixture_byte(index: usize) -> u8 {
+    (index % 256) as u8
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if row == 0 { Some(255u8) } else if row == 1 { Some(0u8) } else { None }),
+))]
+pub(super) fn iid_fixture_row(row: u32) -> Option<u8> {
+    match row { 0 => Some(u8::MAX), 1 => Some(0), _ => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (split == (tag <= 4 && (tag == 2 ==> width == 8) && (tag == 3 ==> width == 16))
+        && decoded == (split && (tag <= 1 ==> utf8))),
+))]
+pub(super) fn handle_split_result(tag: u8, width: usize, split: bool, decoded: bool, utf8: bool) -> bool {
+    split == payload_width(tag, width) && decoded == (split && (utf8 || tag > 1))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (invalid == !decoded && round_trip == decoded),
+))]
+pub(super) fn handle_refusal(decoded: bool, invalid: bool, round_trip: bool) -> bool {
+    if decoded { round_trip && !invalid } else { invalid && !round_trip }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if tag == 2 { payload_in_word } else { scratch_zero }),
+))]
+pub(super) fn handle_word(tag: u8, scratch_zero: bool, payload_in_word: bool) -> bool {
+    if tag != 2 { scratch_zero } else { payload_in_word }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!(less && greater) && (left < right ==> less) && (left > right ==> greater)),
+))]
+pub(super) fn handle_tag_order(left: u8, right: u8, less: bool, greater: bool) -> bool {
+    if left == right { !less || !greater } else { (less, greater) == (left < right, right < left) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (less == byte_less && equal == byte_equal && !(less && equal)),
+))]
+pub(super) fn handle_order(less: bool, equal: bool, byte_less: bool, byte_equal: bool) -> bool {
+    if equal { !less && byte_equal && !byte_less } else { !byte_equal && less == byte_less }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (typed == (if same { Some(bounded) } else { None })),
+))]
+pub(super) fn typed_projection(same: bool, bounded: bool, typed: Option<bool>) -> bool {
+    match typed { Some(member) => same && member == bounded, None => !same }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below == (actual < cut) && inside == (actual == cut && cut <= 4) && above == (actual > cut)),
+))]
+pub(super) fn tag_partition(actual: u8, cut: u8, below: bool, inside: bool, above: bool) -> bool {
+    (below, inside, above) == (actual < cut, tag_member(actual, cut), cut < actual)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (accepted == (kept < full) && contains_full == (if kept < full { Some(false) } else { None })),
+))]
+pub(super) fn prefix_raw_cut(kept: usize, full: usize, accepted: bool, contains_full: Option<bool>) -> bool {
+    if kept >= full { !accepted && contains_full.is_none() } else { accepted && contains_full == Some(false) }
+}

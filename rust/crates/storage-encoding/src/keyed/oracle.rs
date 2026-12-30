@@ -11489,3 +11489,109 @@ pub(super) fn rotation_front(page: SlotHits, first: Option<u32>, second: Option<
 pub(super) fn rotation_back(page: SlotHits, last: Option<u32>) -> bool {
     row_key(first_slot(page.2, page.1, page.0)) == last
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn slot_at_key(rows: Slots, key: u32) -> Option<u32> {
+        if key == 0 { rows.0 } else if key == 1 { rows.1 } else if key == u32::MAX { rows.2 } else { None }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rows.0 is Some { Some((0u32, rows.0->Some_0)) }
+        else if rows.1 is Some { Some((1u32, rows.1->Some_0)) }
+        else if rows.2 is Some { Some((u32::MAX, rows.2->Some_0)) } else { None }),
+))]
+pub(super) fn sparse_front(rows: Slots) -> SlotHit {
+    let (zero, one, maximum) = eligible_slots(rows, None, None, false);
+    first_slot(zero, one, maximum)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rows.2 is Some { Some((u32::MAX, rows.2->Some_0)) }
+        else if rows.1 is Some { Some((1u32, rows.1->Some_0)) }
+        else if rows.0 is Some { Some((0u32, rows.0->Some_0)) } else { None }),
+))]
+pub(super) fn sparse_back(rows: Slots) -> SlotHit {
+    let hits = eligible_slots(rows, None, None, false);
+    first_slot(hits.2, hits.1, hits.0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        if hit is Some && hit->Some_0.0 == 0 { None } else { rows.0 },
+        if hit is Some && hit->Some_0.0 == 1 { None } else { rows.1 },
+        if hit is Some && hit->Some_0.0 == u32::MAX { None } else { rows.2 },
+    ),
+))]
+pub(super) fn sparse_rest(rows: Slots, hit: SlotHit) -> Slots {
+    match hit {
+        Some((removed, _)) => slot_edit(rows, removed, None),
+        None => rows,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after == (if before == 0 { 0int } else { before - 1 })
+        && (hit is Some) == (before > 0)),
+))]
+pub(super) fn sparse_step(before: usize, after: usize, hit: SlotHit) -> bool {
+    match hit {
+        Some(_) => before != 0 && after == before - 1,
+        None => before == 0 && after == 0,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (plan % 2 == 1, plan % 4 >= 2, plan % 8 >= 4),
+))]
+pub(super) fn sparse_turns(plan: u8) -> (bool, bool, bool) {
+    (plan % 2 != 0, plan % 4 > 1, plan % 8 > 3)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hint.0 <= size && (hint.1 is Some ==> size <= hint.1->Some_0)),
+))]
+pub(super) fn sparse_hint(size: usize, hint: (usize, Option<usize>)) -> bool {
+    walk_hint(size, 0, hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows == (None, None, None) && front is None && back is None),
+))]
+pub(super) fn sparse_exhausted(rows: Slots, front: SlotHit, back: SlotHit) -> bool {
+    slot_count(rows) == 0 && walk_exhausted(front, back)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local == shared && local == (match hit { Some((k, _)) => Some(k), None => None })),
+))]
+pub(super) fn sparse_member(hit: SlotHit, local: Option<u32>, shared: Option<u32>) -> bool {
+    row_key(hit) == shared && shared == local
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        if left == 0 { slot_at_key(rows, right) } else if right == 0 { slot_at_key(rows, left) } else { rows.0 },
+        if left == 1 { slot_at_key(rows, right) } else if right == 1 { slot_at_key(rows, left) } else { rows.1 },
+        if left == u32::MAX { slot_at_key(rows, right) } else if right == u32::MAX { slot_at_key(rows, left) } else { rows.2 },
+    ),
+))]
+pub(super) fn sparse_swapped(rows: Slots, left: u32, right: u32) -> Slots {
+    (
+        slot_value(rows, swap_key(0, left, right)),
+        slot_value(rows, swap_key(1, left, right)),
+        slot_value(rows, swap_key(u32::MAX, left, right)),
+    )
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (expected == observed && (prior is Some && observed is Some ==>
+        if back { observed->Some_0.0 < prior->Some_0.0 } else { prior->Some_0.0 < observed->Some_0.0 })),
+))]
+pub(super) fn sparse_draw(expected: SlotHit, observed: SlotHit, prior: SlotHit, back: bool) -> bool {
+    observed == expected && match (prior, observed) {
+        (Some((old_key, _)), Some((key, _))) => if back { old_key > key } else { key > old_key },
+        _ => true,
+    }
+}

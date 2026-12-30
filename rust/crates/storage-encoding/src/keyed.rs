@@ -701,6 +701,51 @@ mod tests {
     impl Ordered for u32 {}
     impl Ordered for i64 {}
 
+    fn check_sparse_rows<I: DoubleEndedIterator<Item = (u32, u32)>>(
+        rows: oracle::Slots,
+        iter: impl Fn() -> I,
+    ) {
+        for plan in 0..8 {
+            let (a, b, c) = oracle::sparse_turns(plan);
+            let mut cursor = iter();
+            let mut rest = rows;
+            let (mut low, mut high) = (None, None);
+            for back in [a, b, c] {
+                let before = oracle::slot_count(rest);
+                assert!(oracle::sparse_hint(before, cursor.size_hint()));
+                let (expected, observed, prior) = if back {
+                    (oracle::sparse_back(rest), cursor.next_back(), &mut high)
+                } else {
+                    (oracle::sparse_front(rest), cursor.next(), &mut low)
+                };
+                assert!(oracle::sparse_draw(expected, observed, *prior, back));
+                *prior = observed;
+                rest = oracle::sparse_rest(rest, expected);
+                assert!(oracle::sparse_step(before, oracle::slot_count(rest), observed));
+            }
+            assert!(oracle::sparse_exhausted(rest, cursor.next(), cursor.next_back()));
+        }
+    }
+
+    fn check_sparse_members(rows: oracle::Slots, local: &BTreeSet<u32>, shared: &imbl::OrdSet<u32>) {
+        for plan in 0..8 {
+            let (a, b, c) = oracle::sparse_turns(plan);
+            let (mut left, mut right) = (local.iter().copied(), shared.iter().copied());
+            let mut rest = rows;
+            for back in [a, b, c] {
+                let (hit, native, persistent) = if back {
+                    (oracle::sparse_back(rest), left.next_back(), right.next_back())
+                } else {
+                    (oracle::sparse_front(rest), left.next(), right.next())
+                };
+                assert!(oracle::sparse_member(hit, native, persistent));
+                rest = oracle::sparse_rest(rest, hit);
+            }
+            assert!(oracle::sparse_member(None, left.next(), right.next()));
+            assert!(oracle::sparse_member(None, left.next_back(), right.next_back()));
+        }
+    }
+
     fn reverse_pair<T>(mut rows: impl DoubleEndedIterator<Item = T>, size: usize, rank: usize) -> (Option<T>, Option<T>) {
         let upper = rows.nth_back(oracle::adjacent_back_skip(size, rank));
         let lower = rows.next_back();
@@ -1679,6 +1724,7 @@ mod tests {
                 }
             }
             assert!(oracle::slot_map_state(&tree, rows, tree.len()));
+            check_sparse_rows(rows, || tree.iter().map(oracle::copy_row));
             assert_eq!(oracle::read_value(&tree, 2), oracle::slot_value(rows, 2));
             for after in cuts {
                 for through in cuts {
@@ -1788,6 +1834,8 @@ mod tests {
                 assert!(oracle::rotation_record(prior, a, b));
                 assert!(oracle::rotation_snapshot(rows, map == saved.0, local == saved.1, shared == saved.2));
                 rows = oracle::rotate_slots(rows);
+                check_sparse_rows(rows, || map.iter().map(oracle::copy_row));
+                check_sparse_members(oracle::odd_slots(rows), &local, &shared);
                 let tree: BTreeMap<_, _> = map.iter().map(oracle::copy_row).collect();
                 assert!(oracle::slot_map_state(&map, rows, map.len()));
                 assert!(oracle::rotation_empty(&local, rows));
@@ -1848,6 +1896,9 @@ mod tests {
                     let b = oracle::swap_members(&mut shared, left, right);
                     let expected = (oracle::slot_value(rows, left), oracle::slot_value(rows, right));
                     assert!(oracle::swap_displaced(expected, prior, a, b));
+                    let swapped = oracle::sparse_swapped(rows, left, right);
+                    check_sparse_rows(swapped, || map.iter().map(oracle::copy_row));
+                    check_sparse_members(oracle::odd_slots(swapped), &local, &shared);
                     assert!(oracle::swap_snapshot(prior, map == saved, local == members, shared == index));
                     assert!(oracle::swap_sizes((saved.len(), index.len()), (map.len(), local.len()), shared.len()));
                     assert!(oracle::index_extent(&local, &shared, (local.len(), shared.len()), members.len()));
@@ -1959,6 +2010,10 @@ mod tests {
                     ));
                     let remaining = oracle::drain_suffix(rows, key);
                     let merged = oracle::drain_overlay(base, oracle::drain_prefix(rows, key));
+                    check_sparse_rows(remaining, || source.iter().map(oracle::copy_row));
+                    check_sparse_rows(merged, || target.iter().map(oracle::copy_row));
+                    check_sparse_members(remaining, &local, &index);
+                    check_sparse_members(merged, &received, &destination);
                     assert!(oracle::slot_map_state(&source, remaining, source.len()));
                     assert!(oracle::slot_map_state(&target, merged, target.len()));
                     assert!(oracle::standard_members(&local, remaining, local.len()));
@@ -2069,6 +2124,8 @@ mod tests {
                     let result = oracle::transfer_row(&mut map, src, dst);
                     let left = oracle::transfer_member(&mut standard, src, dst);
                     let right = oracle::transfer_member(&mut shared, src, dst);
+                    check_sparse_rows(expected, || map.iter().map(oracle::copy_row));
+                    check_sparse_members(expected, &standard, &shared);
                     assert!(oracle::transfer_effect(
                         src, dst, source, oracle::slot_value(rows, dst), result, (map == saved, shared == index),
                     ));
@@ -2215,6 +2272,8 @@ mod tests {
                 assert!(oracle::fork_cardinality(saved.len(), written.len(), taken.len(), removal.0));
                 assert!(oracle::slot_map_state(&written, filled, written.len()));
                 assert!(oracle::slot_map_state(&taken, cleared, taken.len()));
+                check_sparse_rows(filled, || written.iter().map(oracle::copy_row));
+                check_sparse_rows(cleared, || taken.iter().map(oracle::copy_row));
                 let below = taken.iter().take_while(|(k, _)| oracle::rank_prefix(**k, key, false)).count();
                 assert!(oracle::fork_predecessor(
                     key, oracle::copy_hit(written.iter().take(below).last()), oracle::copy_hit(taken.iter().take(below).last()),
@@ -2418,6 +2477,7 @@ mod tests {
                             ));
                             assert!(oracle::reversed_changes(first, second, forward, reverse));
                             assert!(oracle::standard_members(&both, final_rows, both.len()));
+                            check_sparse_members(final_rows, &both, &fork);
                             assert!(oracle::slot_group(final_rows, fork.len(), (
                                 fork.contains(&0), fork.contains(&1), fork.contains(&u32::MAX),
                             ), EmptyGroup::<u32>::is_none(&fork)));
@@ -2471,6 +2531,8 @@ mod tests {
                             prior, value, observed, (displaced, changed), (before, shared.len()),
                         ));
                         assert!(oracle::slot_map_state(&map, next, map.len()));
+                        check_sparse_rows(next, || map.iter().map(oracle::copy_row));
+                        check_sparse_members(projected, &standard, &shared);
                         let initial = oracle::slot_value(rows, key);
                         let (mut undo_map, mut undo_index) = (map.clone(), shared.clone());
                         let undo = oracle::indexed_edit(&mut undo_map, &mut undo_index, key, initial);
