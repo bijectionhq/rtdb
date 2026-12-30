@@ -1813,10 +1813,30 @@ class ReclamationShellTests(ShellCase):
             "matches!(error, super::super::LeafError::Punctured)", ("true",),
         )
 
+    def test_restored_timers_obey_the_current_head(self):
+        for original, replacement in (
+            ("HeadFireState::EndDropped => HeadStateDecision::EndDropped,", "HeadFireState::EndDropped => HeadStateDecision::Cold,"),
+            ("HeadFireState::EndMoved => HeadStateDecision::EndMoved,", "HeadFireState::EndMoved => HeadStateDecision::Hot,"),
+            ("HeadFireState::OtherEnd => HeadStateDecision::OtherEnd,", "HeadFireState::OtherEnd => HeadStateDecision::Hot,"),
+            ("Self::head_state_decision(self.classify_head(db).await?)", "HeadStateDecision::Cold"),
+            ("DuePurpose::RowExpiry { .. } => self.fire_row_expiry(db).await,",
+             "DuePurpose::RowExpiry { .. } => Ok(FireOutcome::Done),"),
+            ("Self::classify_maintenance(self.classify_head(db).await?, work)",
+             "Self::classify_maintenance(self.classify_head(db).await.unwrap_or(HeadFireState::Hot), work)"),
+            ("RowExpiryAction::Superseded => Ok(FireOutcome::Superseded),",
+             "RowExpiryAction::Superseded => self.work.maintain(db, &MaintenanceWork::RowExpiry).await,"),
+            ("MaintenanceAction::Rerouted => Ok(FireOutcome::Rerouted),", "MaintenanceAction::Rerouted => Ok(FireOutcome::Done),"),
+            ("MaintenanceAction::Superseded => Ok(FireOutcome::Superseded),",
+             "MaintenanceAction::Superseded => self.work.maintain(db, work).await,"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements(
+                    "inherited-restore", "restored row expiry and index work use the current head and respect every terminal decision",
+                    original, (replacement,),
+                )
+
     def test_cell_refusals_raise_their_owner_declared_codes(self):
         for shell, law, original, replacement in (
-            ("inherited-restore", 'a restore is answered only while the head of the log is in this pool and has not ended',
-             "                Err(error) => return Err(log_error(error)),\n            }),\n            Ask::Timers", "                Err(_) => false,\n            }),\n            Ask::Timers"),
             ("predicate-erasure", "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",
              "let witnessed = keeper_time.time_window().await;",
              "let witnessed = keeper_time.time_window().await.or_else(|_| Ok(cached));"),

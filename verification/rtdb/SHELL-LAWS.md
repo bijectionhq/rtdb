@@ -4150,6 +4150,18 @@ The rules by name:
 - `wakeup-debt` · the wire cut uses the database identity and cut of the selected holder
 - `wakeup-debt` · embedded admits unrestricted visibility and uses the same bounded exact-place observation
 
+## Timers of a repeated restore on the scoped log
+
+The former `inherited-restore` check on `Ask::Keeps` decided whether this pool owed timer work.
+Both answers led to `Shown::Rewind` in the old `AnswerRun`.
+The receipt survives a pool move.
+Under `spec/history.allium` the restore record decides the order and a repeat reads its receipt.
+The writer arms row expiry and index activation before appending that record.
+`inherited-restore` requires `hold-private-rewind` for that ordering and for settlement before the due reads the head.
+It requires `pool-due-move` for the placement read, handover and dispatch of both kinds of timer.
+The executor passes the current head to the dispatch functions of `w9_cilq_steps` and propagates a failed read.
+An ended database cannot be woken by row expiry or have its index activated here.
+
 ## Cold restore evidence on the scoped log
 
 The first batch of a new segment no longer identifies a restore.
