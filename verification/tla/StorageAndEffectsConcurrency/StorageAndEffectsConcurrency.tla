@@ -7,11 +7,12 @@
 \* rust/crates/fold-persisted (catalog/pages/read.rs, durable_roots/fetch.rs,
 \*   persisted/page_reader.rs,
 \*   persisted/visible.rs, read.rs),
-\* rust/crates/{read (read/series.rs), sim (handle.rs), embedded (inline.rs)},
+\* rust/crates/{read (read/series.rs), sim (handle.rs), embedded (inline.rs, upkeep.rs)},
 \* rust/crates/read-tiers (disk_cache.rs, peer_cache.rs),
 \* rust/crates/lineage (lineage/fork_fence/gate.rs),
 \* rust/crates/blob (io_region.rs, spaces.rs),
-\* rust/crates/effects (act.rs, cancel.rs, deterministic.rs),
+\* rust/crates/effects (act.rs, cancel.rs, deterministic.rs, task.rs),
+\* rust/crates/local-log (client.rs),
 \* rust/crates/scratch (lib.rs),
 \* rust/crates/{fork-staging (staging.rs), store (register.rs)},
 \* rust/crates/erase-ledger (closed_units.rs),
@@ -35,6 +36,54 @@ vars == <<regionState, ioActive, prefetchInFlight, cacheState, stagedWrites, gat
 RegionStates == {"open", "draining", "drained"}
 CacheStates == {"running", "stopping", "stopped"}
 GateStates == {"open", "renewing", "ending", "ended"}
+
+\* An accepted effects::task::spawn belongs to the current runtime.
+\* DirectoryRuntime::spawn submits to the log worker even outside a runtime.
+SubmitTask(directory, caller) ==
+  [queued |-> IF directory THEN "worker" ELSE caller, handle |-> TRUE, replies |-> 0]
+
+RunTask(job, executor, ready) ==
+  IF job.queued # executor \/ ~ready THEN job
+  ELSE [job EXCEPT !.queued = "none", !.replies = @ + 1]
+
+\* Drop the plain JoinHandle before the first poll, while waiting, or after reply.
+\* The directory task retains its Spawned handle throughout.
+SpawnOwnership ==
+  \A directory \in BOOLEAN, dropAt \in 0..2 :
+    \A caller \in (IF directory THEN {"caller", "outside"} ELSE {"caller"}) :
+      LET owner == IF directory THEN "worker" ELSE "caller"
+          other == IF directory THEN "caller" ELSE "worker"
+          detach(job, at) == IF ~directory /\ dropAt = at THEN [job EXCEPT !.handle = FALSE] ELSE job
+          start == detach(SubmitTask(directory, caller), 0)
+          waiting == detach(RunTask(start, owner, FALSE), 1)
+          wrong == RunTask(waiting, other, TRUE)
+          done == detach(RunTask(wrong, owner, TRUE), 2)
+      IN /\ waiting.replies = 0 /\ wrong = waiting
+         /\ done.handle = directory /\ done.replies = 1
+         /\ RunTask(done, owner, TRUE) = done
+
+\* Upkeep::start creates a capacity-one wake channel. Its worker drains a
+\* queued wake even after disconnect, but disconnect interrupts a retry pause.
+UpkeepWake(u) == [u EXCEPT !.queued = TRUE]
+
+UpkeepReceive(u, elapsed) ==
+  IF u.queued THEN [u EXCEPT !.queued = FALSE, !.runs = @ + 1]
+  ELSE IF ~u.connected THEN [u EXCEPT !.stopped = TRUE]
+  ELSE IF u.retry /\ elapsed THEN [u EXCEPT !.runs = @ + 1]
+  ELSE u
+
+UpkeepShutdown ==
+  \A failed, queued, closing, elapsed \in BOOLEAN :
+    LET idle == [queued |-> FALSE, connected |-> TRUE, retry |-> FALSE, runs |-> 0, stopped |-> FALSE]
+        first == UpkeepReceive(UpkeepWake(UpkeepWake(idle)), FALSE)
+        busy == IF queued THEN UpkeepWake(first) ELSE first
+        returned == [busy EXCEPT !.retry = failed, !.connected = ~closing]
+        next == UpkeepReceive(returned, elapsed)
+        joined == IF next.stopped THEN next ELSE UpkeepReceive([next EXCEPT !.connected = FALSE], TRUE)
+    IN /\ first.runs = 1 /\ ~first.queued
+       /\ next.runs = (IF queued \/ (~closing /\ failed /\ elapsed) THEN 2 ELSE 1)
+       /\ next.stopped = (closing /\ ~queued)
+       /\ joined.stopped /\ ~joined.queued /\ joined.runs = next.runs
 
 \* series::resident (including select_samples), SimHandle's now and run_inline
 \* own the future on the caller's task and poll with a no-op waker.
