@@ -71,7 +71,7 @@ class InPlace(unittest.TestCase):
 
     def test_a_pass_is_recorded_and_counts_while_the_crate_keeps_its_interface(self):
         self.stamp()
-        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], 3)
+        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], 4)
         self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset({(FILE, 3)}), 0)})
         (self.root / CRATE / "src/lib.rs").write_text("mod rule;\n")
         self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset(), 1)})
@@ -94,10 +94,105 @@ class InPlace(unittest.TestCase):
         self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 3)}, 1))
         self.assertEqual(self.stamp().call_args.args[-1], "--verify-root")
         (self.root / FILE).write_text(SOURCE.replace("n < 8\n", "n < 7\n"))
-        self.assertEqual(self.stamp().call_args.args[-2:], ("--verify-only-module", "rule"))
+        self.assertEqual(self.stamp().call_args.args[-4:], ("--verify-only-module", "rule", "--verify-function", "small"))
         self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 3), (lib, 4)}, 0))
         self.assertEqual(self.stamp(full=True).call_count, 1)
         self.assertEqual(self.stamp(version="v2").call_count, 1)
+
+    def test_v4_digest_bytes_and_item_boundaries(self):
+        def digest(text):
+            return hashlib.sha256(text.encode()).hexdigest()
+
+        head = "macro_rules! m { () => { fn hidden() {} } } trait T { fn defaulted() { 1 } } "
+        source = head + "verus! { exec fn f(){1} impl<A> Box<A> { proof fn g() ensures { true }, {assert(true);} } }"
+        (self.root / FILE).write_text(source)
+        bodies, kinds, ambiguous = in_place.module_fn_bodies(self.root, CRATE, "rule")
+        self.assertFalse(ambiguous)
+        self.assertEqual(kinds, {FILE + "::f": "exec", FILE + "::Box::g": "proof"})
+        self.assertEqual(bodies, {
+            FILE + "::f": digest('[4,"exec",["{","1","}"]]'),
+            FILE + "::Box::g": digest('[4,"proof",["{","assert","(","true",")",";","}"]]')})
+        stripped = source.replace("{1}", "{}").replace("{assert(true);}", "{}")
+        inner = digest("\x1f".join(in_place.live_tokens(stripped)))
+        self.assertEqual(in_place.module_interface_digest(self.root, CRATE, "rule"),
+                         digest(f'[4,"rule",[["{FILE}","{inner}"]]]'))
+
+    def test_only_changed_function_needs_evidence_and_sibling_lines_move(self):
+        source = self.add_other()
+        self.stamp()
+        before = self.kept.read_bytes()
+        (self.root / FILE).write_text(source.replace("n < 8\n", "\nn < 7\n"))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 8)}, 1))
+        with patch("builtins.print") as output:
+            self.stamp(plan=True).assert_not_called()
+            output.assert_called_once_with(f"{CRATE}: rule: dirty functions: small")
+        self.assertEqual(self.kept.read_bytes(), before)
+        with patch.object(in_place, "require_one_commit", return_value="v1"), \
+                patch.object(in_place.verus_workspace, "workspace", return_value=nullcontext(self.root)), \
+                patch.object(in_place, "execute", side_effect=[(0, report("rtdb_small::rule::other")),
+                                                             (0, report("rtdb_small::rule::small"))]) as run:
+            with self.assertRaisesRegex(SystemExit, "small"):
+                in_place.prove(self.root, CRATE, self.entry, path=self.kept)
+            self.assertEqual(self.kept.read_bytes(), before)
+            in_place.prove(self.root, CRATE, self.entry, path=self.kept)
+            self.assertEqual(run.call_args.args[-4:], ("--verify-only-module", "rule", "--verify-function", "small"))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 3), (FILE, 8)}, 0))
+        self.stamp().assert_not_called()
+
+    def test_root_proof_method_only_and_manifest_guard(self):
+        lib = f"{CRATE}/src/lib.rs"
+        source = "verus! { struct S {}\nimpl S { proof fn lemma() { assert(true); } }\nexec fn top() {} }"
+        (self.root / lib).write_text(source)
+        self.entry["required"] = {"rtdb_small::S::lemma": lib, "rtdb_small::top": lib}
+        self.stamp()
+        old = in_place.crate_interface_digest(self.root, CRATE)
+        (self.root / lib).write_text(source.replace("true", "1 == 1"))
+        self.assertNotEqual(in_place.crate_interface_digest(self.root, CRATE), old)
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(lib, 3)}, 1))
+        self.assertEqual(self.stamp().call_args.args[-3:], ("--verify-root", "--verify-function", "lemma"))
+        self.stamp().assert_not_called()
+        (self.root / lib).write_text(source)
+        (self.root / CRATE / "build.rs").write_text("fn main() {}")
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], (set(), 2))
+        self.assertNotIn("--verify-function", self.stamp().call_args.args)
+
+    def test_ambiguous_names_and_protected_bodies_disable_selection(self):
+        for prefix in ("#[inline]", "const", "broadcast proof", "open spec", "closed spec", "spec", "#[opaque]"):
+            source = SOURCE + prefix + " fn special() { 1 }"
+            (self.root / FILE).write_text(source)
+            old = in_place.module_interface_digest(self.root, CRATE, "rule")
+            (self.root / FILE).write_text(source.replace("{ 1 }", "{ 2 }"))
+            self.assertNotEqual(in_place.module_interface_digest(self.root, CRATE, "rule"), old)
+        source = SOURCE + "struct X; impl X { fn other() {} }"
+        (self.root / FILE).write_text(source)
+        self.stamp()
+        item = in_place.records(self.kept)[CRATE]["modules"]["rule"]
+        self.assertFalse(item["fn_granular"])
+        (self.root / FILE).write_text(source.replace("n < 8\n", "n < 7\n"))
+        self.assertEqual(self.stamp().call_args.args[-2:], ("--verify-only-module", "rule"))
+
+    def test_two_dirty_functions_are_proved_separately(self):
+        source = self.add_other() + "fn third() {}\n"
+        (self.root / FILE).write_text(source)
+        self.stamp()
+        (self.root / FILE).write_text(source.replace("n < 8\n", "n < 7\n").replace("{ true }", "{ false }"))
+        run = self.stamp()
+        self.assertEqual([call.args[-2:] for call in run.call_args_list],
+                         [("--verify-function", "other"), ("--verify-function", "small")])
+        self.stamp().assert_not_called()
+
+    def test_legacy_modules_have_no_partial_evidence(self):
+        source = self.add_other()
+        self.stamp()
+        document = in_place.json.loads(self.kept.read_text())
+        document["schema"] = 3
+        module = document["crates"][CRATE]["modules"]["rule"]
+        del module["fn_bodies"], module["mod_interface"]
+        self.kept.write_text(in_place.json.dumps(document))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE][1], 0)
+        (self.root / FILE).write_text(source.replace("n < 8\n", "n < 7\n"))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], (set(), 2))
+        self.assertNotIn("--verify-function", self.stamp().call_args.args)
 
     def test_plan_neither_starts_verus_nor_writes(self):
         with patch.object(in_place, "require_one_commit") as version, \
@@ -108,6 +203,7 @@ class InPlace(unittest.TestCase):
         self.assertFalse(self.kept.exists())
 
     def test_control_survives_another_files_body_edit(self):
+        self.entry["required"]["rtdb_small::rule::other"] = FILE
         lib = self.root / CRATE / "src/lib.rs"
         lib.write_text(lib.read_text() + "fn top() -> bool { true }\n")
         with patch.object(in_place, "control", return_value=True) as check:

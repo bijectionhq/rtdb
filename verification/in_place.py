@@ -19,7 +19,7 @@ report of that run names every required function as verified. `require_verified_
     in_place.py CRATE --names            compile under the ghost cfg and prove nothing. A failure leaves the rest unchecked
     in_place.py CRATE --verify           prove dirty modules and require solver evidence for their functions
     in_place.py CRATE --full             force a full proof
-    in_place.py CRATE --plan             list dirty modules without starting Verus
+    in_place.py CRATE --plan             list dirty modules and functions without starting Verus
     in_place.py CRATE --controls [NAME]  prove the crate, then run its controls
     in_place.py CRATE --controls --batch-controls [--batch-size K]  group independent edits (default 8)
 
@@ -27,7 +27,7 @@ BIJECTION_VERUS_TARGET_DIR selects a persistent build directory relative to the 
 By default the workspace copy keeps its target/ and temporary Datum copies share target/verus-datum.
 
 A pass writes `in_place_verified.json`: what the run named, and the digest of the source that it read. The census counts a
-function of a whole crate by that record alone, and only while the interface and the function's module body are current.
+function of a whole crate by that record alone, and only while the interface and the function's body are current.
 
 Every run works in the copy of the workspace that `verus_workspace.py` makes, with what the checkout holds, committed
 or not. A crate comes after the crates below it: only their exported contracts reach it.
@@ -353,28 +353,36 @@ KEEP = {"const", "spec", "proof", "open", "closed", "broadcast", "uninterp", "tr
 QUALIFIERS = {"pub", "async", "unsafe", "extern", "default", "exec", "safe"}
 
 
-def plain_exec(tokens, pairs, fn):
+def function_modes(tokens, pairs, fn):
+    modes, attrs = set(), set()
     i = fn - 1
     while i >= 0:
         token = tokens[i]
         if token in KEEP:
-            return False
-        if token in QUALIFIERS or token.startswith('"'):
+            modes.add(token)
+            i -= 1
+        elif token in QUALIFIERS or token.startswith('"'):
             i -= 1
         elif token == ")" and pairs[i] and tokens[pairs[i] - 1] == "pub":
             i = pairs[i] - 2
         elif token == "]" and tokens[max(0, pairs[i] - 2):pairs[i]] == ["#", "!"]:
-            return True
+            break
         elif token == "]" and pairs[i] and tokens[pairs[i] - 1] == "#":
             attr = set(tokens[pairs[i] + 1:i])
-            if attr & {"spec", "proof", "inline", "opaque", "broadcast_forall"}:
-                return False
-            if "verus_spec" in attr and attr & {"open", "closed"}:
-                return False
+            attrs.update(attr & {"spec", "proof", "inline", "opaque", "broadcast_forall", "broadcast"})
+            if "verus_spec" in attr:
+                attrs.update(attr & {"open", "closed"})
             i = pairs[i] - 2
         else:
-            return token in (";", "{", "}")
-    return True
+            if token not in (";", "{", "}"):
+                attrs.add("unknown")
+            break
+    return modes, attrs
+
+
+def plain_exec(tokens, pairs, fn):
+    modes, attrs = function_modes(tokens, pairs, fn)
+    return not modes and attrs <= {"broadcast"}
 
 
 def closed_spec(tokens, pairs, fn):
@@ -390,6 +398,24 @@ def closed_spec(tokens, pairs, fn):
         else:
             break
     return {"closed", "spec"} <= qualifiers and "open" not in qualifiers
+
+
+def body_start(tokens, pairs, fn):
+    i = fn + 2
+    # A braced const generic or a block in a contract is not the body.
+    # Keep ambiguous headers intact instead of eliding a specification.
+    while i < len(tokens) and tokens[i] not in (";", "}"):
+        if tokens[i] != "{":
+            i = pairs[i] + 1 if tokens[i] in ("(", "[") else i + 1
+            continue
+        opening = i
+        i = pairs[i] + 1
+        if i < len(tokens) and tokens[i] in (
+                "{", ",", ">", "<", "=", ".", ":", "+", "-", "*", "/", "%", "&", "|", "!", "as", "else",
+                "where", "requires", "ensures", "decreases", "recommends", "opens_invariants", "no_unwind"):
+            continue
+        return opening
+    return None
 
 
 def interface_tokens(tokens: list[str], *, dependency=False) -> list[str]:
@@ -408,24 +434,14 @@ def interface_tokens(tokens: list[str], *, dependency=False) -> list[str]:
         if tokens[i] != "fn" or i + 1 == len(tokens) or not WORD.fullmatch(tokens[i + 1]):
             i += 1
             continue
-        fn = i
-        i += 2
-        # A braced const generic or a block in a contract is not the body.
-        # Keep ambiguous headers intact instead of eliding a specification.
-        while i < len(tokens) and tokens[i] not in (";", "}"):
-            if tokens[i] != "{":
-                i = pairs[i] + 1 if tokens[i] in ("(", "[") else i + 1
-                continue
-            opening = i
-            i = pairs[i] + 1
-            if i < len(tokens) and tokens[i] in (
-                    "{", ",", ">", "<", "=", ".", ":", "+", "-", "*", "/", "%", "&", "|", "!", "as", "else",
-                    "where", "requires", "ensures", "decreases", "recommends", "opens_invariants", "no_unwind"):
-                continue
-            if plain_exec(tokens, pairs, fn) or (dependency and closed_spec(tokens, pairs, fn)):
-                result.extend(tokens[start:opening + 1])
-                start = i - 1
-            break
+        opening = body_start(tokens, pairs, i)
+        if opening is None:
+            i += 2
+            continue
+        if plain_exec(tokens, pairs, i) or (dependency and closed_spec(tokens, pairs, i)):
+            result.extend(tokens[start:opening + 1])
+            start = pairs[opening]
+        i = pairs[opening] + 1
     return result + tokens[start:]
 
 
@@ -437,12 +453,133 @@ def compact(value) -> str:
     return sha(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode())
 
 
-def file_digests(file: Path) -> tuple[str, str, str]:
+def impl_owner(header):
+    parts, depth = [], 0
+    for word in header:
+        if word == "<":
+            depth += 1
+        elif word == ">" and depth:
+            depth -= 1
+        elif not depth:
+            if word == "where":
+                break
+            if word == "for":
+                parts.clear()
+            else:
+                parts.append(word)
+    path = "".join(parts)
+    if re.fullmatch(r"(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f32|f64)", path):
+        return "impl"
+    match = re.fullmatch(r"(?:[A-Za-z0-9_]+::)*([A-Za-z0-9_]+)", path)
+    return match[1] if match else "impl"
+
+
+def function_items(tokens, pairs, start, stop, owner=""):
+    """Only impls and verus! contain item lists we can safely focus."""
+    i = start
+    while i < stop:
+        if tokens[i] == "fn" and i + 2 < stop and WORD.fullmatch(tokens[i + 1]) and tokens[i + 2] in ("(", "<"):
+            opening = body_start(tokens, pairs, i)
+            if opening is not None and opening < stop:
+                yield owner, i, opening
+                i = pairs[opening] + 1
+                continue
+        elif tokens[i] == "impl" and not owner:
+            i += 1
+            head = i
+            while i < stop and tokens[i] not in ("{", ";"):
+                i = pairs[i] + 1 if tokens[i] in ("(", "[") else i + 1
+            if i < stop and tokens[i] == "{":
+                yield from function_items(tokens, pairs, i + 1, pairs[i], impl_owner(tokens[head:i]))
+            i = pairs.get(i, i) + 1
+            continue
+        elif tokens[i] in CLOSE:
+            if i >= 2 and tokens[i - 2:i] == ["verus", "!"]:
+                yield from function_items(tokens, pairs, i + 1, pairs[i], owner)
+            i = pairs[i] + 1
+            continue
+        i += 1
+
+
+@dataclass(frozen=True)
+class ModuleIndex:
+    interface: str
+    bodies: dict[str, str]
+    safe: set[str]
+    kinds: dict[str, str]
+    ambiguous: bool
+
+    def changed(self, prior):
+        old = prior.get("fn_bodies")
+        if (self.ambiguous or prior.get("fn_granular") is False or prior.get("mod_interface") != self.interface
+                or not isinstance(old, dict) or not old or old.keys() - self.bodies.keys()):
+            return set()
+        dirty = {key for key, digest in self.bodies.items() if old.get(key) != digest}
+        return dirty if dirty <= self.safe else set()
+
+
+def v4_digest(value) -> str:
+    return sha(json.dumps(value, separators=(",", ":")).encode())
+
+
+def index_module(mod: str, files: dict[str, list[str]]) -> ModuleIndex:
+    interfaces, bodies, safe, kinds, counts = [], {}, set(), {}, Counter()
+    for file, tokens in sorted(files.items()):
+        pairs = brackets(tokens)
+        kept, start = [], 0
+        if pairs:
+            for owner, fn, opening in function_items(tokens, pairs, 0, len(tokens)):
+                name = tokens[fn + 1]
+                modes, attrs = function_modes(tokens, pairs, fn)
+                if "const" in modes:
+                    continue
+                counts[name] += 1
+                key = "::".join(filter(None, (file, owner, name)))
+                if "spec" in modes or attrs & {"spec", "open", "closed"}:
+                    kind = "spec"
+                elif "broadcast" in modes or attrs & {"broadcast", "broadcast_forall"}:
+                    kind = "broadcast_proof"
+                elif "proof" in modes | attrs:
+                    kind = "proof"
+                else:
+                    kind = "exec"
+                kinds[key] = kind
+                closing = pairs[opening]
+                body = tokens[opening:closing + 1]
+                bodies[key] = v4_digest([4, kind, body])
+                if modes | attrs <= {"proof"}:
+                    safe.add(key)
+                    kept.extend(tokens[start:opening + 1])
+                    start = closing
+        interfaces.append([file, sha("\x1f".join(kept + tokens[start:]).encode())])
+    return ModuleIndex(v4_digest([4, mod, interfaces]), bodies, safe, kinds, any(n > 1 for n in counts.values()))
+
+
+def module_index(root: Path, crate: str, mod: str, files: list[str] | None = None) -> ModuleIndex:
+    if files is None:
+        files = [file for file in visible_files(root, crate)
+                 if file.startswith((Path(crate) / "src").as_posix() + "/") and module_path_of(crate, file) == mod]
+    return index_module(mod, {file: live_tokens((root / file).read_bytes().decode()) for file in files})
+
+
+def module_interface_digest(root: Path, crate: str, mod: str, files: list[str] | None = None) -> str:
+    return module_index(root, crate, mod, files).interface
+
+
+def module_fn_bodies(root: Path, crate: str, mod: str, files: list[str] | None = None
+                     ) -> tuple[dict[str, str], dict[str, str], bool]:
+    index = module_index(root, crate, mod, files)
+    return index.bodies, index.kinds, index.ambiguous
+
+
+def file_digests(file: Path, *, tokens=None) -> tuple[str, str, str]:
     """Body, defining crate interface and downstream interface, from one read."""
     data = file.read_bytes().replace(b"\r\n", b"\n")
     if file.name == "Cargo.toml" or (file.name == "build.rs" and (file.parent / "Cargo.toml").is_file()):
         return (sha(data),) * 3
     live = live_tokens(data.decode())
+    if tokens is not None:
+        tokens[file] = live
     own = sha("\x1f".join(interface_tokens(live)).encode())
     dep = sha("\x1f".join(interface_tokens(live, dependency=True)).encode()) if "closed" in live else own
     return sha("\x1f".join(live).encode()), own, dep
@@ -513,24 +650,29 @@ def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bo
 class Snapshot:
     """One checkout read, sharing file digests across the census's overlapping dependency closures."""
 
-    def __init__(self, root: Path, crate: str, cache=None, *, schema=3):
+    def __init__(self, root: Path, crate: str, cache=None, *, schema=4):
         cache = {} if cache is None else cache
 
-        def inputs(folder):
-            if folder not in cache:
-                cache[folder] = {file: file_digests(root / file) for file in visible_files(root, folder)}
-            return cache[folder]
-
-        def interfaces(folder, index):
-            return [[file, digests[index]] for file, digests in inputs(folder).items()]
-
-        deps = [[dep, interfaces(dep, 2 if schema == 3 else 1)] for dep in dependencies(root, crate)]
-        self.interface = compact([schema, interfaces(crate, 1), deps, []])
-        self.bodies = {file: digests[0] for file, digests in inputs(crate).items()}
+        tokens = {}
+        own = {file: file_digests(root / file, tokens=tokens) for file in visible_files(root, crate)}
+        cache[crate] = own
+        deps = []
+        for dep in dependencies(root, crate):
+            if dep not in cache:
+                cache[dep] = {file: file_digests(root / file) for file in visible_files(root, dep)}
+            deps.append([dep, [[file, digests[1 if schema == 2 else 2]] for file, digests in cache[dep].items()]])
+        interfaces = [[file, digests[1]] for file, digests in own.items()]
+        self.interface = compact([2 if schema == 2 else 3, interfaces, deps, []])
+        self.bodies = {file: digests[0] for file, digests in own.items()}
         groups = {}
         for file in self.bodies:
             if file.startswith((Path(crate) / "src").as_posix() + "/"):
                 groups.setdefault(module_path_of(crate, file), []).append(file)
+        self.indexes = {mod: index_module(mod, {file: tokens[root / file] for file in files})
+                        for mod, files in sorted(groups.items())}
+        # v3 includes proof bodies. Bind all other inputs independently for proof-only edits.
+        inputs = [[file, digest] for file, digest in interfaces if root / file not in tokens]
+        self.proof_interface = v4_digest([4, inputs, [[mod, idx.interface] for mod, idx in self.indexes.items()], deps])
         self.modules = {mod: module_body_digest(root, crate, mod, files, bodies=self.bodies)
                         for mod, files in sorted(groups.items())}
         self.source = compact([2, self.interface, list(self.modules.items())])
@@ -563,7 +705,7 @@ def lines_of(source, places) -> dict:
     return {name: lines[0] for name, lines in found.items() if name and len(lines) == 1}
 
 
-def places(root: Path, crate: str, entry: dict) -> dict[str, dict[str, str]]:
+def places(root: Path, crate: str, entry: dict, current: Snapshot | None = None) -> dict[str, dict[str, str]]:
     """The file and the line of each required function. One whose name fits several functions of its file has no line, so
     the census keeps it open."""
     package = manifest(root, crate)["package"]["name"].replace("-", "_")
@@ -571,6 +713,15 @@ def places(root: Path, crate: str, entry: dict) -> dict[str, dict[str, str]]:
     found: dict[str, dict[str, str]] = {}
     for file in sorted(set(entry["required"].values()) & whole.files.keys()):
         named = lines_of(whole.files[file], lambda function: whole.name(file, *whole.binding(function)))
+        if current:
+            index = current.indexes[module_path_of(crate, file)]
+            live = declaration_lines(whole.files[file])
+            for key, kind in index.kinds.items():
+                path, leaf = function_id(key)
+                if kind in ("proof", "broadcast_proof") and path == file and leaf in live:
+                    owner = key.partition("::")[2].rpartition("::")[0]
+                    if name := whole.name(file, owner, leaf):
+                        named[name] = live[leaf]
         kept = {str(line): name for name, line in sorted(named.items(), key=lambda row: row[1])
                 if entry["required"].get(name) == file}
         if kept:
@@ -582,30 +733,71 @@ def locations(functions: dict) -> frozenset[tuple[str, int]]:
     return frozenset((file, int(line)) for file, lines in functions.items() for line in lines)
 
 
+def matching_interface(current: Snapshot, run: dict) -> bool:
+    if run.get("interface") == current.interface:
+        return True
+    if not run.get("interface") or run.get("proof_interface") != current.proof_interface:
+        return False
+    return any(index.kinds[key] == "proof" for mod, index in current.indexes.items()
+               for key in index.changed(run.get("modules", {}).get(mod, {})))
+
+
+def dirty_functions(index: ModuleIndex, item: dict) -> list[str] | None:
+    """A missing selection requires module evidence."""
+    changed = index.changed(item)
+    if 0 < len(changed) < len(index.bodies):
+        return sorted(changed)
+    return None
+
+
+def function_id(key):
+    return key.partition("::")[0], key.rpartition("::")[2]
+
+
+def declaration_lines(source):
+    """Include proof functions, which the mutation engine deliberately excludes."""
+    lines = defaultdict(list)
+    for i, word in enumerate(source.words):
+        if word == "fn":
+            lines[source.word(i + 1).removeprefix("r#")].append(source.line(source.tokens[i].start))
+    return {name: rows[0] for name, rows in lines.items() if len(rows) == 1}
+
+
 def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int]], int]]:
-    """Only modules with the same interface and body supply evidence to the census."""
+    """Count current locations, including siblings moved by a body edit."""
     if not path.is_file():
         return {}
     document = json.loads(path.read_text())
     cache = {}
     found = {}
+    schema = document.get("schema")
     for crate, run in document["crates"].items():
         fresh = set()
         modules = run.get("modules")
-        if document.get("schema") in (2, 3) and modules and (root / crate / "Cargo.toml").is_file():
-            current = Snapshot(root, crate, cache, schema=document["schema"])
-            if run.get("interface") == current.interface:
+        if schema in (2, 3, 4) and modules and (root / crate / "Cargo.toml").is_file():
+            current = Snapshot(root, crate, cache, schema=schema)
+            if run.get("interface") == current.interface or (schema == 4 and matching_interface(current, run)):
                 for mod, item in modules.items():
-                    if mod in current.modules and item.get("body") == current.modules[mod]:
+                    if mod not in current.modules:
+                        continue
+                    if item.get("body") == current.modules[mod]:
                         fresh.update(locations(item["functions"]))
-        found[crate] = frozenset(fresh), len(locations(run["functions"]) - fresh)
+                    elif schema == 4 and (dirty := dirty_functions(current.indexes[mod], item)):
+                        changed = {function_id(key) for key in dirty}
+                        for file, lines in item["functions"].items():
+                            live = declaration_lines(mutants.Source(file, (root / file).read_text()))
+                            for name in lines.values():
+                                leaf = name.rpartition("::")[2]
+                                if (file, leaf) not in changed and leaf in live:
+                                    fresh.add((file, live[leaf]))
+        found[crate] = frozenset(fresh), len(locations(run["functions"])) - len(fresh)
     return found
 
 
 def records(path: Path) -> dict:
     if path.is_file():
         document = json.loads(path.read_text())
-        if document.get("schema") in (2, 3):
+        if document.get("schema") in (2, 3, 4):
             return document["crates"]
     return {}
 
@@ -629,11 +821,12 @@ def record(root: Path, crate: str, current: Snapshot, version: str, modules: dic
     functions = {file: lines for item in modules.values() for file, lines in item["functions"].items()}
     crates = records(path)
     crates[crate] = {"revision": revision, "verus": version, "source": current.source,
-                     "interface": current.interface, "modules": modules, "functions": functions,
+                     "interface": current.interface, "proof_interface": current.proof_interface,
+                     "modules": modules, "functions": functions,
                      "controls": controls}
     document = {
         "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
-        "schema": 3, "crates": dict(sorted(crates.items()))}
+        "schema": 4, "crates": dict(sorted(crates.items()))}
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as out:
         json.dump(document, out, indent=2, ensure_ascii=False)
         out.write("\n")
@@ -659,17 +852,34 @@ def proof_homes(whole: in_place_gates.Crate, file: str) -> dict[str, str]:
     return homes
 
 
-def dirty_modules(required: dict, current: Snapshot, before: dict, version: str | None) -> list[str]:
+def dirty_modules(required: dict, current: Snapshot, before: dict) -> dict[str, list[str] | None]:
     previous = before.get("modules", {})
-    if before.get("interface") != current.interface or (version is not None and before.get("verus") != version):
-        return sorted(required)
-    dirty = []
+    dirty = {}
     for mod, contracts in sorted(required.items()):
         item = previous.get(mod, {})
         named = {name: file for file, lines in item.get("functions", {}).items() for name in lines.values()}
-        if item.get("body") != current.modules[mod] or contracts != named:
-            dirty.append(mod)
+        if contracts != named:
+            dirty[mod] = None
+        elif item.get("body") != current.modules[mod]:
+            dirty[mod] = dirty_functions(current.indexes[mod], item)
     return dirty
+
+
+def focused_contracts(whole, contracts, selection):
+    """Resolve selectors to full report names, including unregistered proof helpers."""
+    by_name = defaultdict(list)
+    for name, file in contracts.items():
+        by_name[file, name.rpartition("::")[2]].append(name)
+    selected = {}
+    for key in selection:
+        file, leaf = function_id(key)
+        matches = by_name[file, leaf]
+        owner = key.partition("::")[2].rpartition("::")[0]
+        name = whole.name(file, owner, leaf)
+        if not name or (matches and matches != [name]) or leaf not in declaration_lines(whole.files[file]):
+            return None
+        selected[name] = file
+    return selected
 
 
 def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, controls=None, path=VERIFIED,
@@ -680,12 +890,24 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
     for name, file in entry["required"].items():
         required.setdefault(module_path_of(crate, file), {})[name] = file
     version = None if plan else require_one_commit()
-    dirty = sorted(required) if full else dirty_modules(required, current, before, version)
+    whole_crate = (full or not before.get("modules") or not matching_interface(current, before)
+                   or (version is not None and before.get("verus") != version))
+    dirty = dict.fromkeys(sorted(required)) if whole_crate else dirty_modules(required, current, before)
     if not dirty:
         print(f"{crate}: all modules fresh (0 dirty)")
+    focused = {}
+    if dirty and not whole_crate:
+        package = manifest(root, crate)["package"]["name"].replace("-", "_")
+        whole = in_place_gates.Crate(root, crate, package, entry)
+        for mod, selection in dirty.items():
+            if selection and (selected := focused_contracts(whole, required[mod], selection)):
+                focused[mod] = selected
     if plan:
-        if dirty:
-            print(f"{crate}: {len(dirty)} dirty modules: " + ", ".join(mod or "<root>" for mod in dirty))
+        for mod in dirty:
+            detail = "whole crate" if whole_crate else "whole module"
+            if mod in focused:
+                detail = "dirty functions: " + ", ".join(name.rpartition("::")[2] for name in focused[mod])
+            print(f"{crate}: {mod or '<root>'}: {detail}")
         return 0
 
     keys = {name: control_key(edit, current, version) for name, edit in entry.get("controls", {}).items()}
@@ -696,31 +918,34 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
     with verus_workspace.workspace(root, RUST) as tree:
         if crate_source_digest(root, crate) != current.source:
             raise SystemExit(f"{crate} changed while copying the workspace")
-        if len(dirty) == len(required):
+        if whole_crate:
             verify(tree, crate, entry, entry["required"], solver=solver)
         elif dirty:
-            package = manifest(root, crate)["package"]["name"].replace("-", "_")
-            whole = in_place_gates.Crate(root, crate, package, entry)
             homes = {}
             for mod in dirty:
                 # The digest uses filesystem paths. Verus follows Rust's #[path] overrides.
+                selected = focused.get(mod)
                 by_home = {}
-                for name, file in required[mod].items():
+                for name, file in (selected or required[mod]).items():
                     if file not in homes:
                         homes[file] = proof_homes(whole, file)
                     home = homes[file].get(name, whole.module(file))
-                    by_home.setdefault(home, {})[name] = file
-                for home, contracts in by_home.items():
-                    verify(tree, crate, entry, contracts, *focus(home), solver=solver)
+                    flags = focus(home)
+                    if selected:
+                        flags += ("--verify-function", name.rpartition("::")[2])
+                    by_home.setdefault(flags, {})[name] = file
+                for flags, contracts in by_home.items():
+                    verify(tree, crate, entry, contracts, *flags, solver=solver)
         modules = {}
-        named = places(root, crate, entry)
+        named = places(root, crate, entry, current)
         for mod in sorted(required):
-            if mod in dirty:
-                files = set(required[mod].values())
-                modules[mod] = {"body": current.modules[mod],
-                                "functions": {file: lines for file, lines in named.items() if file in files}}
-            else:
-                modules[mod] = before["modules"][mod]
+            files = set(required[mod].values())
+            index = current.indexes[mod]
+            modules[mod] = {"body": current.modules[mod], "mod_interface": index.interface,
+                            "fn_bodies": index.bodies,
+                            "functions": {file: lines for file, lines in named.items() if file in files}}
+            if index.ambiguous:
+                modules[mod]["fn_granular"] = False
         passed = run_controls(tree, crate, entry, pending, solver, batch_size)
         cached.update({name: keys[name] for name in passed})
         record(root, crate, current, version, modules, cached, path)
