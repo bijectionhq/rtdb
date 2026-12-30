@@ -9,8 +9,7 @@
 use vstd::prelude::*;
 
 /// What the constructor of an interval says of its fractional precision.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Fraction {
     /// Years and months have none, whatever is written.
@@ -22,8 +21,7 @@ pub(crate) enum Fraction {
 }
 
 /// The integer part of a coefficient with a decimal scale.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Whole {
     Zero,

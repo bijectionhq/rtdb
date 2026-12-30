@@ -16,8 +16,7 @@ pub(crate) const MAX_DECIMAL_DIGITS: usize = 64;
 pub(crate) const MAX_ISO_FRACTION_DIGITS: usize = 9;
 
 /// Physical storage variant selected for an XTQL interval literal.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum IntervalVariant {
     YearMonth,

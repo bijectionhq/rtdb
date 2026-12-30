@@ -9,8 +9,7 @@
 use vstd::prelude::*;
 
 /// Pure expression demand kind propagated through XTQL scalar arguments.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ArgDemandKind {
     Value,
@@ -20,8 +19,7 @@ pub(crate) enum ArgDemandKind {
 }
 
 /// Action selected when binding `ScalarId::Sleep` under a given expression demand.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum SleepDemandAction {
     HoistEffect,
