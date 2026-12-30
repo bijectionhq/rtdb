@@ -867,6 +867,256 @@
         }
       ]
     },
+    "epochs_header_multiple_rows": {
+      "defect": "Accept a summary for more than one row.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    entry_at == expected_at && rows == 1 && length >= 0 && sums_empty\n}", "replace": "    entry_at == expected_at && rows >= 1 && length >= 0 && sums_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "entry_header_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_header_negative_length": {
+      "defect": "Accept a negative summary length.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    entry_at == expected_at && rows == 1 && length >= 0 && sums_empty\n}", "replace": "    entry_at == expected_at && rows == 1 && sums_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "entry_header_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_header_empty_document": {
+      "defect": "Reject a zero-length document.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    entry_at == expected_at && rows == 1 && length >= 0 && sums_empty\n}", "replace": "    entry_at == expected_at && rows == 1 && length > 0 && sums_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "entry_header_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_header_nonempty_sums": {
+      "defect": "Accept a summary carrying sums.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    entry_at == expected_at && rows == 1 && length >= 0 && sums_empty\n}", "replace": "    entry_at == expected_at && rows == 1 && length >= 0\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "entry_header_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_posting_trailing_bytes": {
+      "defect": "Allow bytes after the posting row ID.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    !term_empty && tail_empty\n}", "replace": "    !term_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "posting_key_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_delta_loses_documents": {
+      "defect": "Discard a change to the document count alone.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    documents != 0 || length != 0 || !frequencies_empty || !expiries_empty\n}", "replace": "    length != 0 || !frequencies_empty || !expiries_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "corpus_change_nonempty", "category": "postcondition not satisfied"}]
+    },
+    "epochs_delta_loses_length": {
+      "defect": "Discard a length-only change.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    documents != 0 || length != 0 || !frequencies_empty || !expiries_empty\n}", "replace": "    documents != 0 || !frequencies_empty || !expiries_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "corpus_change_nonempty", "category": "postcondition not satisfied"}]
+    },
+    "epochs_delta_loses_frequencies": {
+      "defect": "Discard a term frequency change when the other counters cancel.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    documents != 0 || length != 0 || !frequencies_empty || !expiries_empty\n}", "replace": "    documents != 0 || length != 0 || !expiries_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "corpus_change_nonempty", "category": "postcondition not satisfied"}]
+    },
+    "epochs_published_as_exact": {
+      "defect": "Read exact postings when every partition publishes the term.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if frequent_count == partition_count {\n        RareMode::Published", "replace": "    if frequent_count == partition_count {\n        RareMode::Exact"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "rare_term_mode", "category": "postcondition not satisfied"}]
+    },
+    "epochs_empty_partitions_exact": {
+      "defect": "Choose exact postings when both partition counts are zero.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if frequent_count == partition_count {\n        RareMode::Published", "replace": "    if partition_count != 0 && frequent_count == partition_count {\n        RareMode::Published"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "rare_term_mode", "category": "postcondition not satisfied"}]
+    },
+    "epochs_mixed_as_published": {
+      "defect": "Use published statistics alone for mixed partitions.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    } else {\n        RareMode::Except", "replace": "    } else {\n        RareMode::Published"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "rare_term_mode", "category": "postcondition not satisfied"}]
+    },
+    "epochs_mixed_skips_postings": {
+      "defect": "Read postings only for wholly exact queries.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    !matches!(mode, RareMode::Published)", "replace": "    matches!(mode, RareMode::Exact)"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "rare_term_needs_postings", "category": "postcondition not satisfied"}]
+    },
+    "epochs_exact_drops_postings": {
+      "defect": "Drop postings in exact mode.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "        RareMode::Exact => true,\n        RareMode::Except => !in_frequent,\n    }\n}", "replace": "        RareMode::Exact => false,\n        RareMode::Except => !in_frequent,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "rare_term_admits", "category": "postcondition not satisfied"}]
+    },
+    "epochs_mixed_double_counts": {
+      "defect": "Count postings from partitions already represented by published frequencies.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "        RareMode::Exact => true,\n        RareMode::Except => !in_frequent,\n    }\n}", "replace": "        RareMode::Exact => true,\n        RareMode::Except => true,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "rare_term_admits", "category": "postcondition not satisfied"}]
+    },
+    "epochs_mixed_drops_unpublished": {
+      "defect": "Omit every unpublished posting in mixed mode.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "        RareMode::Exact => true,\n        RareMode::Except => !in_frequent,\n    }\n}", "replace": "        RareMode::Exact => true,\n        RareMode::Except => false,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "rare_term_admits", "category": "postcondition not satisfied"}]
+    },
+    "epochs_sum_rejects_max": {
+      "defect": "Reject an addition that reaches the largest representable count.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if delta > 0 && count > i128::MAX - delta {", "replace": "    if delta > 0 && count >= i128::MAX - delta {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "checked_nonneg_sum", "category": "postcondition not satisfied"}]
+    },
+    "epochs_sum_rejects_zero": {
+      "defect": "Reject a correction that cancels the count exactly.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if sum < 0 {", "replace": "    if sum <= 0 {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "checked_nonneg_sum", "category": "postcondition not satisfied"}]
+    },
+    "epochs_drop_live_label": {
+      "defect": "Drop a label with positive counts after its last source disappears.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    !counts_positive && !holds_label\n}", "replace": "    !holds_label\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "should_drop_emptied_label", "category": "postcondition not satisfied"}]
+    },
+    "epochs_restore_excludes_since": {
+      "defect": "Treat the first retained version as outside the history.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if cap < since {", "replace": "    if cap <= since {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "restore_cap_action", "category": "postcondition not satisfied"}]
+    },
+    "epochs_restore_rewinds_at_cap": {
+      "defect": "Rewind a history ending exactly at the restore cap.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    } else if through <= cap {", "replace": "    } else if through < cap {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "restore_cap_action", "category": "postcondition not satisfied"}]
+    },
+    "epochs_restore_skips_rewind": {
+      "defect": "Keep versions above the cap whenever the history starts within it.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    } else if through <= cap {", "replace": "    } else if since <= cap {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "restore_cap_action", "category": "postcondition not satisfied"}]
+    },
+    "epochs_clock_rejects_previous_tie": {
+      "defect": "Reject a sample equal to its predecessor.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    (!has_previous || clock >= previous) && (!has_latest || clock <= latest)\n}", "replace": "    (!has_previous || clock > previous) && (!has_latest || clock <= latest)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "epoch_clock_monotonic", "category": "postcondition not satisfied"}]
+    },
+    "epochs_clock_rejects_latest_tie": {
+      "defect": "Reject a sample equal to the latest live clock.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    (!has_previous || clock >= previous) && (!has_latest || clock <= latest)\n}", "replace": "    (!has_previous || clock >= previous) && (!has_latest || clock < latest)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "epoch_clock_monotonic", "category": "postcondition not satisfied"}]
+    },
+    "epochs_clock_exceeds_latest": {
+      "defect": "Allow a sample later than the latest live clock.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    (!has_previous || clock >= previous) && (!has_latest || clock <= latest)\n}", "replace": "    (!has_previous || clock >= previous)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "epoch_clock_monotonic", "category": "postcondition not satisfied"}]
+    },
+    "epochs_clock_absent_previous": {
+      "defect": "Use the previous clock even when no previous sample exists.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    (!has_previous || clock >= previous) && (!has_latest || clock <= latest)\n}", "replace": "    (clock >= previous) && (!has_latest || clock <= latest)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "epoch_clock_monotonic", "category": "postcondition not satisfied"}]
+    },
+    "epochs_clock_absent_latest": {
+      "defect": "Enforce the latest clock even when it is absent.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    (!has_previous || clock >= previous) && (!has_latest || clock <= latest)\n}", "replace": "    (!has_previous || clock >= previous) && (clock <= latest)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "epoch_clock_monotonic", "category": "postcondition not satisfied"}]
+    },
+    "epochs_retire_live_axis": {
+      "defect": "Retire an axis whose last sample still has a frequency.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    latest_is_none && same_endpoints && last_le_floor\n}", "replace": "    same_endpoints && last_le_floor\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "axis_term_retired", "category": "postcondition not satisfied"}]
+    },
+    "epochs_retire_multiple_samples": {
+      "defect": "Retire an axis before its endpoints coincide.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    latest_is_none && same_endpoints && last_le_floor\n}", "replace": "    latest_is_none && last_le_floor\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "axis_term_retired", "category": "postcondition not satisfied"}]
+    },
+    "epochs_negative_documents": {
+      "defect": "Allow a negative live document count.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    documents >= 0 && length >= 0 && (documents != 0 || length == 0)\n}", "replace": "    length >= 0 && (documents != 0 || length == 0)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "live_corpus_consistent", "category": "postcondition not satisfied"}]
+    },
+    "epochs_negative_length": {
+      "defect": "Allow a negative live corpus length.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    documents >= 0 && length >= 0 && (documents != 0 || length == 0)\n}", "replace": "    documents >= 0 && (documents != 0 || length == 0)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "live_corpus_consistent", "category": "postcondition not satisfied"}]
+    },
+    "epochs_place_reversed": {
+      "defect": "Accept a place whose window ends before it starts.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    since <= through && through <= head_through && (has_visibility || !has_named_label)\n}", "replace": "    through <= head_through && (has_visibility || !has_named_label)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "place_bounds_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_place_past_head": {
+      "defect": "Accept a place whose window extends past the head cut.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    since <= through && through <= head_through && (has_visibility || !has_named_label)\n}", "replace": "    since <= through && (has_visibility || !has_named_label)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "place_bounds_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_place_singleton": {
+      "defect": "Reject a single-version window.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    since <= through && through <= head_through && (has_visibility || !has_named_label)\n}", "replace": "    since < through && through <= head_through && (has_visibility || !has_named_label)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "place_bounds_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_place_at_head": {
+      "defect": "Reject a window ending at the head cut.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    since <= through && through <= head_through && (has_visibility || !has_named_label)\n}", "replace": "    since <= through && through < head_through && (has_visibility || !has_named_label)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "place_bounds_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_place_unlabelled": {
+      "defect": "Require visibility even when no named label exists.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    since <= through && through <= head_through && (has_visibility || !has_named_label)\n}", "replace": "    since <= through && through <= head_through && (has_visibility)\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "place_bounds_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_partial_loses_documents": {
+      "defect": "Treat a nonzero document count alone as an empty partial.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    documents == 0 && length == 0 && terms_empty && expiries_empty\n}", "replace": "    length == 0 && terms_empty && expiries_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "partial_is_zero", "category": "postcondition not satisfied"}]
+    },
+    "epochs_partial_loses_length": {
+      "defect": "Treat a nonzero length alone as an empty partial.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    documents == 0 && length == 0 && terms_empty && expiries_empty\n}", "replace": "    documents == 0 && terms_empty && expiries_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "partial_is_zero", "category": "postcondition not satisfied"}]
+    },
+    "epochs_partial_loses_terms": {
+      "defect": "Treat a partial containing only term changes as empty.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    documents == 0 && length == 0 && terms_empty && expiries_empty\n}", "replace": "    documents == 0 && length == 0 && expiries_empty\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "partial_is_zero", "category": "postcondition not satisfied"}]
+    },
+    "epochs_publish_repeats_cut": {
+      "defect": "Publish a summed partial twice at the same cut.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    is_history && cut_version > through\n}", "replace": "    is_history && cut_version >= through\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "publish_sum_allowed", "category": "postcondition not satisfied"}]
+    },
+    "epochs_whole_zero": {
+      "defect": "Admit a zero count for a whole image.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if is_whole { count > 0 } else { count != 0 }\n}", "replace": "    if is_whole { count >= 0 } else { count != 0 }\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "source_scope_admits_count", "category": "postcondition not satisfied"}]
+    },
+    "epochs_owner_negative": {
+      "defect": "Reject a negative owner correction.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if is_whole { count > 0 } else { count != 0 }\n}", "replace": "    if is_whole { count > 0 } else { count > 0 }\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "source_scope_admits_count", "category": "postcondition not satisfied"}]
+    },
+    "epochs_owner_zero": {
+      "defect": "Admit a zero owner correction.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if is_whole { count > 0 } else { count != 0 }\n}", "replace": "    if is_whole { count > 0 } else { true }\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "source_scope_admits_count", "category": "postcondition not satisfied"}]
+    },
+    "epochs_sample_singleton": {
+      "defect": "Reject a correction covering a single sample.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    start <= end && amount != 0\n}", "replace": "    start < end && amount != 0\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "sample_range_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_sample_reversed": {
+      "defect": "Accept a reversed correction range.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    start <= end && amount != 0\n}", "replace": "    amount != 0\n}"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "sample_range_valid", "category": "postcondition not satisfied"}]
+    },
+    "epochs_node_touches_start": {
+      "defect": "Mark a node ending at the first requested sample as disjoint.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if node_last < range_start || node_first > range_end {", "replace": "    if node_last <= range_start || node_first > range_end {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "sample_node_overlap", "category": "postcondition not satisfied"}]
+    },
+    "epochs_node_touches_end": {
+      "defect": "Mark a node starting at the last requested sample as disjoint.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    if node_last < range_start || node_first > range_end {", "replace": "    if node_last < range_start || node_first >= range_end {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "sample_node_overlap", "category": "postcondition not satisfied"}]
+    },
+    "epochs_node_shared_start": {
+      "defect": "Deny full coverage when the node and range share a start.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    } else if range_start <= node_first && node_last <= range_end {", "replace": "    } else if range_start < node_first && node_last <= range_end {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "sample_node_overlap", "category": "postcondition not satisfied"}]
+    },
+    "epochs_node_shared_end": {
+      "defect": "Deny full coverage when the node and range share an end.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    } else if range_start <= node_first && node_last <= range_end {", "replace": "    } else if range_start <= node_first && node_last < range_end {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "sample_node_overlap", "category": "postcondition not satisfied"}]
+    },
+    "epochs_node_overhang_left": {
+      "defect": "Apply a full correction to a node extending below the range.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    } else if range_start <= node_first && node_last <= range_end {", "replace": "    } else if node_last <= range_end {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "sample_node_overlap", "category": "postcondition not satisfied"}]
+    },
+    "epochs_node_overhang_right": {
+      "defect": "Apply a full correction to a node extending above the range.",
+      "mutate": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "find": "    } else if range_start <= node_first && node_last <= range_end {", "replace": "    } else if range_start <= node_first {"}],
+      "expect": [{"file": "rust/crates/text-epochs/src/epochs_step.rs", "function": "sample_node_overlap", "category": "postcondition not satisfied"}]
+    },
     "xtql_nesting_allows_limit": {
       "defect": "EDN nesting guard allows depth equal to MAX_EDN_NESTING.",
       "mutate": [

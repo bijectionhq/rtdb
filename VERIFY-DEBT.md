@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 50 text epoch decisions in protocol_parser_steps (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py protocol_parser_steps --full-controls`.
+  Confirm each mutation fails the named postcondition, including the additions that reach zero or `i128::MAX`.
+  The expected diagnostics come from reading the contracts.
+  Refresh the control count in `TRACE.md` with `python3 -B verification/rtdb/proof_index.py --write`.
+
 - [ ] **test(bindings): challenge 36 more decisions in w16_c05_steps (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py w16_c05_steps --full-controls`.
   Confirm each mutation fails its own function's postcondition, including the early return on a mismatched key byte.
   The expected diagnostics come from reading the contracts.
