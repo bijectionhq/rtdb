@@ -24,6 +24,96 @@
     "proof::laws::a_table_without_a_new_write_has_no_changed_range": "verification/verus/read_conflict/laws.rs"
   },
   "controls": {
+    "empty_table_has_a_key_write": {
+      "defect": "An empty table already has a key write above snapshot zero.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "any: Newest::default(), whole: Newest::default()", "replace": "any: Newest(1), whole: Newest::default()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "named_row_is_ignored": {
+      "defect": "Only a whole-table write reaches the requested row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "fn row(self) -> bool { self.whole || self.named }", "replace": "fn row(self) -> bool { self.whole }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row", "category": "postcondition not satisfied"}]
+    },
+    "unordered_write_reaches_unrelated_row": {
+      "defect": "A write without key order reaches every individual row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "fn row(self) -> bool { self.whole || self.named }", "replace": "fn row(self) -> bool { self.whole || self.unordered || self.named }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row", "category": "postcondition not satisfied"}]
+    },
+    "whole_write_misses_ranges": {
+      "defect": "A whole-table write leaves a key range unchanged.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "fn keys(self) -> bool { self.whole || self.unordered || self.named }", "replace": "fn keys(self) -> bool { self.unordered || self.named }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "keys", "category": "postcondition not satisfied"}]
+    },
+    "named_write_misses_ranges": {
+      "defect": "An ordered write to a named row misses its range.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "fn keys(self) -> bool { self.whole || self.unordered || self.named }", "replace": "fn keys(self) -> bool { self.whole || self.unordered }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "keys", "category": "postcondition not satisfied"}]
+    },
+    "newest_write_is_skipped": {
+      "defect": "A newer position leaves the previous maximum in place.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "if self.0 < position { self.0 = position; }", "replace": "if self.0 == position { self.0 = position; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "record", "category": "postcondition not satisfied"}]
+    },
+    "whole_mark_misses_table_write": {
+      "defect": "The whole-table mark advances only when the write also names the row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "if reach.whole { self.whole.record(position); }", "replace": "if reach.whole && reach.named { self.whole.record(position); }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "record", "category": "postcondition not satisfied"}]
+    },
+    "named_write_marks_every_row": {
+      "defect": "A named write advances the whole-table mark.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "if reach.whole { self.whole.record(position); }", "replace": "if reach.row() { self.whole.record(position); }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "record", "category": "postcondition not satisfied"}]
+    },
+    "unordered_write_skips_any_mark": {
+      "defect": "Only writes that reach the row advance the table mark.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "if reach.keys() { self.any.record(position); }", "replace": "if reach.row() { self.any.record(position); }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "record", "category": "postcondition not satisfied"}]
+    },
+    "table_overwrite_is_ignored": {
+      "defect": "Only the row record can invalidate the snapshot.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "self.whole.after(snapshot) || row.after(snapshot)", "replace": "row.after(snapshot)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row_after", "category": "postcondition not satisfied"}]
+    },
+    "row_write_is_ignored": {
+      "defect": "Only the whole-table mark can invalidate the snapshot.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "self.whole.after(snapshot) || row.after(snapshot)", "replace": "self.whole.after(snapshot)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row_after", "category": "postcondition not satisfied"}]
+    },
+    "unrelated_key_invalidates_row": {
+      "defect": "A later write to another key invalidates the row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "self.whole.after(snapshot) || row.after(snapshot)", "replace": "self.any.after(snapshot) || row.after(snapshot)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row_after", "category": "postcondition not satisfied"}]
+    },
+    "global_write_is_ignored": {
+      "defect": "A global write needs a matching local record.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "everything.after(snapshot) || match own {", "replace": "match own {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "touched_after", "category": "postcondition not satisfied"}]
+    },
+    "local_write_uses_global_position": {
+      "defect": "A local write is judged at the position of the last global write.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "Some(newest) => newest.after(snapshot),", "replace": "Some(_) => everything.after(snapshot),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "touched_after", "category": "postcondition not satisfied"}]
+    },
+    "receipt_is_ignored": {
+      "defect": "A newer receipt alone cannot invalidate the row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "touched_after(everything, receipt, snapshot)", "replace": "touched_after(everything, None, snapshot)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row_touched_after", "category": "postcondition not satisfied"}]
+    },
+    "global_change_misses_row": {
+      "defect": "The row lookup forgets changes that affected every read.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "touched_after(everything, receipt, snapshot)", "replace": "touched_after(Newest(0), receipt, snapshot)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row_touched_after", "category": "postcondition not satisfied"}]
+    },
+    "missing_row_uses_table_position": {
+      "defect": "A missing row inherits the newest write to any key of the table.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "Some(newest) => newest, None => Newest(0)", "replace": "Some(newest) => newest, None => held.table.any"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row_touched_after", "category": "postcondition not satisfied"}]
+    },
+    "held_row_loses_position": {
+      "defect": "The table lookup treats a recorded row like an absent one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "find": "match held.row { Some(newest) => newest, None => Newest(0) }", "replace": "Newest(0)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs", "function": "row_touched_after", "category": "postcondition not satisfied"}]
+    },
     "empty_table_reports_a_whole_write": {
       "defect": "An empty table reports a write to every row above snapshot zero.",
       "mutate": [

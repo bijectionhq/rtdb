@@ -892,7 +892,7 @@ The table says what is registered. A run record says what passed.
 | [`chosen_rows`](../verus/chosen_rows/area.json) | 18 | 25 | `rust/crates/storage-encoding/src/algebra/cut.rs`, `rust/crates/storage-encoding/src/rows.rs` |
 | [`civil_date`](../verus/civil_date/area.json) | 28 | 29 | `rust/crates/storage-encoding/src/calendar/civil_date.rs` |
 | [`claim_cut`](../verus/claim_cut/area.json) | 8 | 10 | `rust/crates/tx/src/transact/cut_step.rs` |
-| [`claim_limits`](../verus/claim_limits/area.json) | 5 | 5 | `rust/crates/domain/src/claim/footprint/limits.rs` |
+| [`claim_limits`](../verus/claim_limits/area.json) | 5 | 15 | `rust/crates/domain/src/claim/footprint/limits.rs` |
 | [`claim_step`](../verus/claim_step/area.json) | 17 | 19 | `rust/crates/domain/src/liveness.rs`, `rust/crates/tx-derive/src/claim_step.rs` |
 | [`clear_run`](../verus/clear_run/area.json) | 8 | 12 | `rust/crates/cell/src/lifecycle/acts/clear_run.rs` |
 | [`client_watch`](../verus/client_watch/area.json) | 22 | 22 | `rust/crates/client/src/watch.rs` |
@@ -1102,8 +1102,8 @@ The table says what is registered. A run record says what passed.
 | [`fold_encoder`](../verus/fold_encoder/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/sections/catalog/encoder.rs` |
 | [`fold_tx_engine_steps`](../verus/fold_tx_engine_steps/area.json) | 108 | 118 | `rust/crates/fold-persisted/src/durable_roots/roots_step.rs`, `rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs`, `rust/crates/tx/src/replay/replay_step.rs`, `rust/crates/tx/src/transact/db_writer/writer_step.rs` |
 | [`followed_head`](../verus/followed_head/area.json) | 3 | 3 | `rust/crates/cell/src/pool_reads/still_head.rs` |
-| [`footprint_cover`](../verus/footprint_cover/area.json) | 24 | 25 | `rust/crates/index-witness/src/count.rs`, `rust/crates/index-witness/src/cover.rs` |
-| [`footprint_touch`](../verus/footprint_touch/area.json) | 8 | 10 | `rust/crates/index-witness/src/touch.rs`, `rust/crates/read/src/filter/places.rs` |
+| [`footprint_cover`](../verus/footprint_cover/area.json) | 24 | 36 | `rust/crates/index-witness/src/count.rs`, `rust/crates/index-witness/src/cover.rs` |
+| [`footprint_touch`](../verus/footprint_touch/area.json) | 9 | 31 | `rust/crates/index-witness/src/touch.rs`, `rust/crates/read/src/filter/places.rs` |
 | [`fork_catalog`](../verus/fork_catalog/area.json) | 5 | 9 | `rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs` |
 | [`fork_keeps`](../verus/fork_keeps/area.json) | 10 | 16 | `rust/crates/reclaim/src/counted_roots.rs`, `rust/crates/unit-store/src/lineage/birth_edge.rs` |
 | [`format_col_engine_steps`](../verus/format_col_engine_steps/area.json) | 110 | 110 | `rust/crates/columnar/src/batch_step.rs`, `rust/crates/columnar/src/batch_work_step.rs`, `rust/crates/format/src/batch/batch_step.rs`, `rust/crates/format/src/ipc/file_step.rs`, `rust/crates/format/src/metadata/metadata_step.rs`, `rust/crates/ipc/src/read_step.rs` |
@@ -1437,7 +1437,7 @@ The table says what is registered. A run record says what passed.
 | [`read_authority`](../verus/read_authority/area.json) | 22 | 22 | `rust/crates/domain/src/scope/authority.rs` |
 | [`read_basis`](../verus/read_basis/area.json) | 19 | 23 | `rust/crates/adapter-services/src/protocol/read_step.rs` |
 | [`read_caps`](../verus/read_caps/area.json) | 8 | 9 | `rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs`, `rust/crates/fold-persisted/src/read/floor_step.rs`, `rust/crates/fold-persisted/src/snapshot/read_caps.rs` |
-| [`read_conflict`](../verus/read_conflict/area.json) | 14 | 14 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs` |
+| [`read_conflict`](../verus/read_conflict/area.json) | 14 | 32 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs` |
 | [`read_pieces`](../verus/read_pieces/area.json) | 16 | 16 | `rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs` |
 | [`read_pin`](../verus/read_pin/area.json) | 8 | 11 | `rust/crates/writer/src/pipeline/read_pins/pin_step.rs` |
 | [`read_premises`](../verus/read_premises/area.json) | 8 | 12 | `rust/crates/read/src/query/premise.rs` |

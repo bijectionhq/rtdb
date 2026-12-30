@@ -13,6 +13,56 @@
     "proof::limits::coarsen_table": "rust/crates/domain/src/claim/footprint/limits.rs"
   },
   "controls": {
+    "last_table_slot_is_lost": {
+      "defect": "The thirty-second distinct table forces premature coarsening.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "count < MAX_CLAIM_TABLES", "replace": "count < MAX_CLAIM_TABLES - 1"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "may_open_table", "category": "postcondition not satisfied"}]
+    },
+    "extra_region_stays_precise": {
+      "defect": "The seventeenth region stays precise.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "count > MAX_REGIONS_PER_TABLE", "replace": "count > MAX_REGIONS_PER_TABLE + 1"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "coarsen_table", "category": "postcondition not satisfied"}]
+    },
+    "exact_name_is_too_long": {
+      "defect": "A name filling the region alone is refused.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "name <= MAX_REGION_BYTES", "replace": "name < MAX_REGION_BYTES"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "region_fits", "category": "postcondition not satisfied"}]
+    },
+    "lower_bound_must_leave_space": {
+      "defect": "The lower bound cannot consume all remaining bytes even when the upper bound is empty.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "lower <= MAX_REGION_BYTES - name", "replace": "lower < MAX_REGION_BYTES - name"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "region_fits", "category": "postcondition not satisfied"}]
+    },
+    "exact_region_is_refused": {
+      "defect": "A region using the last byte for its upper bound is refused.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "upper <= MAX_REGION_BYTES - name - lower", "replace": "upper < MAX_REGION_BYTES - name - lower"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "region_fits", "category": "postcondition not satisfied"}]
+    },
+    "name_is_free_for_upper_bound": {
+      "defect": "The upper bound can reuse bytes consumed by the name.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "upper <= MAX_REGION_BYTES - name - lower", "replace": "upper <= MAX_REGION_BYTES - lower"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "region_fits", "category": "postcondition not satisfied"}]
+    },
+    "previous_chunks_are_lost": {
+      "defect": "Measuring a chunk discards all previously encoded bytes.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "total.saturating_add(chunk)", "replace": "chunk"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "encoded_after", "category": "postcondition not satisfied"}]
+    },
+    "last_chunk_is_free": {
+      "defect": "Measuring a chunk leaves the byte count unchanged.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "total.saturating_add(chunk)", "replace": "total"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "encoded_after", "category": "postcondition not satisfied"}]
+    },
+    "exact_footprint_is_refused": {
+      "defect": "A footprint of exactly 16 KiB is rejected.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "bytes <= MAX_FOOTPRINT_BYTES", "replace": "bytes < MAX_FOOTPRINT_BYTES"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "footprint_fits", "category": "postcondition not satisfied"}]
+    },
+    "extra_byte_is_admitted": {
+      "defect": "A footprint one byte over budget still fits.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "bytes <= MAX_FOOTPRINT_BYTES", "replace": "bytes <= MAX_FOOTPRINT_BYTES + 1"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "footprint_fits", "category": "postcondition not satisfied"}]
+    },
     "the_thirty_third_table_stays_precise": {
       "defect": "A previously unrecorded table still fits when all 32 slots are occupied.",
       "mutate": [{

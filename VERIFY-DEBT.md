@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require place selection evidence and challenge 60 read footprint decisions (2026-12-30)** Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `claim_limits`, `footprint_cover`, `footprint_touch` and `read_conflict`.
+  Confirm that `footprint_touch` reports `proof::places::takes` and that each new control fails with its registered diagnostic, including the three loop invariant failures in `touches`.
+
 - [ ] **test(bindings): challenge 48 certificate page decisions in w14_c07_steps (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c07_steps`.
   Confirm each mutation compiles and fails the named postcondition, including the cursor and birth decisions with multiple guarantees.
 

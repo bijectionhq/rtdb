@@ -15,12 +15,118 @@
     "proof::laws::a_drawn_row_is_seen": "verification/verus/footprint_touch/laws.rs",
     "proof::laws::an_unseen_change_alters_no_answer": "verification/verus/footprint_touch/laws.rs",
     "proof::laws::a_foreign_row_touches_nothing": "verification/verus/footprint_touch/laws.rs",
+    "proof::places::takes": "rust/crates/read/src/filter/places.rs",
     "proof::places::plans": "rust/crates/read/src/filter/places.rs",
     "proof::places::joins": "rust/crates/read/src/filter/places.rs",
     "proof::laws::a_place_that_stood_is_planned": "verification/verus/footprint_touch/laws.rs",
     "proof::laws::a_row_that_can_join_is_seen": "verification/verus/footprint_touch/laws.rs"
   },
   "controls": {
+    "entry_judgment_is_insufficient": {
+      "defect": "Require a direct row touch even when the signed index entries cover the change.",
+      "mutate": [{"file": "verification/verus/footprint_touch/laws.rs", "find": "assert(out || judged_by_entries(parts@));", "replace": "assert(out);"}],
+      "expect": [{"file": "verification/verus/footprint_touch/laws.rs", "function": "a_drawn_row_is_seen", "category": "assertion failed"}]
+    },
+    "unseen_requires_no_entry_check": {
+      "defect": "Infer that the row is absent from the answer without excluding changes judged by index entries.",
+      "mutate": [{"file": "verification/verus/footprint_touch/laws.rs", "find": "requires made_by_read(parts@, asked, reached), !judged_by_entries(parts@),", "replace": "requires made_by_read(parts@, asked, reached),"}],
+      "expect": [{"file": "verification/verus/footprint_touch/laws.rs", "function": "an_unseen_change_alters_no_answer", "category": "assertion failed"}]
+    },
+    "selection_never_grows": {
+      "defect": "Forget that a selected row may join at a place with no planned range.",
+      "mutate": [{"file": "verification/verus/footprint_touch/laws.rs", "find": "selected: true, timed, grows: joins(by)", "replace": "selected: true, timed, grows: false"}],
+      "expect": [{"file": "verification/verus/footprint_touch/laws.rs", "function": "a_row_that_can_join_is_seen", "category": "assertion failed"}]
+    },
+    "prefix_needs_explicit_listing": {
+      "defect": "A prefix match must also be listed to be selected.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,\n        Places::Members => place.member,", "replace": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed && place.prefix_match,\n        Places::Members => place.member,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
+    "prefix_overrides_membership": {
+      "defect": "A prefix match admits a place outside the membership registry.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,\n        Places::Members => place.member,", "replace": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,\n        Places::Members => place.member || place.prefix_match,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
+    "index_entry_counts_as_named_row": {
+      "defect": "An index entry substitutes for an explicit row dependency.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "Part::Entries(true) => {}", "replace": "Part::Entries(true) => rows = true,"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "missing_index_dependency_is_ignored": {
+      "defect": "Only a row part can signal a missing dependency.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "Part::Rows(false) | Part::Entries(false) => missed = true,", "replace": "Part::Rows(false) => missed = true,\n            Part::Entries(false) => {}"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "missing_row_dependency_is_ignored": {
+      "defect": "Only an index part can signal a missing dependency.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "Part::Rows(false) | Part::Entries(false) => missed = true,", "replace": "Part::Entries(false) => missed = true,\n            Part::Rows(false) => {}"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "empty_footprint_takes_every_row": {
+      "defect": "Even an unselected row touches an empty footprint.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "parts.is_empty() && asked.selected || rows", "replace": "parts.is_empty() || rows"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "postcondition not satisfied"}]
+    },
+    "valid_time_alone_touches": {
+      "defect": "Any row in valid time touches the answer without a named dependency.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "|| rows && asked.timed ||", "replace": "|| asked.timed ||"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "postcondition not satisfied"}]
+    },
+    "growth_needs_no_miss": {
+      "defect": "A covered place invalidates a growing selection even when its entries are judged separately.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "missed && !registry && asked.selected", "replace": "!registry && asked.selected"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "postcondition not satisfied"}]
+    },
+    "registry_cannot_limit_growth": {
+      "defect": "A place outside the registry invalidates its answer.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "missed && !registry && asked.selected", "replace": "missed && asked.selected"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "postcondition not satisfied"}]
+    },
+    "foreign_place_joins_selection": {
+      "defect": "A missing dependency invalidates a growing selection even for an unselected row.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "!registry && asked.selected && asked.grows", "replace": "!registry && asked.grows"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "postcondition not satisfied"}]
+    },
+    "closed_selection_grows": {
+      "defect": "A selection with a fixed set of places treats a miss as a new place.",
+      "mutate": [{"file": "rust/crates/index-witness/src/touch.rs", "find": "!registry && asked.selected && asked.grows", "replace": "!registry && asked.selected"}],
+      "expect": [{"file": "rust/crates/index-witness/src/touch.rs", "function": "touches", "category": "postcondition not satisfied"}]
+    },
+    "found_place_bypasses_selection": {
+      "defect": "A read plans a range for every place it found.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "takes(by, place) && (stood || match by {", "replace": "(stood || match by {"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "plans", "category": "postcondition not satisfied"}]
+    },
+    "explicit_place_requires_discovery": {
+      "defect": "A listed place loses its range if enumeration did not find it.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "Places::Listed | Places::Prefixes => place.listed,", "replace": "Places::Listed | Places::Prefixes => false,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "plans", "category": "postcondition not satisfied"}]
+    },
+    "prefix_match_is_already_planned": {
+      "defect": "A matching prefix gets a range even when the read never found the place.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "Places::Listed | Places::Prefixes => place.listed,", "replace": "Places::Listed | Places::Prefixes => place.listed || place.prefix_match,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "plans", "category": "postcondition not satisfied"}]
+    },
+    "unseen_members_get_ranges": {
+      "defect": "A read plans every selected member even when enumeration missed it.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "Places::Every | Places::Members => false,", "replace": "Places::Every | Places::Members => true,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "plans", "category": "postcondition not satisfied"}]
+    },
+    "listed_places_can_join": {
+      "defect": "A fixed list admits unseen places.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "Places::Every | Places::Prefixes | Places::Members => true,\n        Places::Listed => false,", "replace": "Places::Every | Places::Prefixes | Places::Members => true,\n        Places::Listed => true,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "joins", "category": "postcondition not satisfied"}]
+    },
+    "members_cannot_join": {
+      "defect": "A newly added member cannot invalidate a registry selection.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "Places::Every | Places::Prefixes | Places::Members => true,\n        Places::Listed => false,", "replace": "Places::Every | Places::Prefixes => true,\n        Places::Members | Places::Listed => false,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "joins", "category": "postcondition not satisfied"}]
+    },
+    "prefixes_cannot_join": {
+      "defect": "A place newly matching a prefix cannot invalidate the selection.",
+      "mutate": [{"file": "rust/crates/read/src/filter/places.rs", "find": "Places::Every | Places::Prefixes | Places::Members => true,\n        Places::Listed => false,", "replace": "Places::Every | Places::Members => true,\n        Places::Prefixes | Places::Listed => false,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/places.rs", "function": "joins", "category": "postcondition not satisfied"}]
+    },
     "every_row_is_foreign": {
       "defect": "Call a row foreign that the footprint draws.",
       "mutate": [{"file": "verification/verus/footprint_touch/laws.rs", "find": "made_by_read(parts@, asked, reached), !draws(parts@, asked, reached), asked.grows ==> reached,\n{\n    let out = touches(parts, asked);\n    assert(!out);", "replace": "made_by_read(parts@, asked, reached), asked.grows ==> reached,\n{\n    let out = touches(parts, asked);\n    assert(!out);"}],
