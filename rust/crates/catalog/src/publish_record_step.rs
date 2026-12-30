@@ -53,9 +53,8 @@ pub fn unit_set_cardinality_valid(has_unit_set: bool, unit_count: Option<u64>) -
 }
 
 /// Validation outcome for a physical object's `SealedUnder` metadata.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SealShapeVerdict {
     Valid,
     BadLineage,
@@ -101,9 +100,8 @@ pub fn seal_shape_verdict(
 }
 
 /// Catalog file class derived from a trie key's level and recency.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileClassTag {
     L0,
     Current,
@@ -147,9 +145,8 @@ pub fn expected_source_count(moves: bool, inputs: usize, has_tail: bool) -> usiz
 }
 
 /// Validation gate for rewrite-only bounds (`retry_floor` and `dropped_below`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RewriteBoundsGate {
     Allowed,
     RetryFloorNotRewrite,
@@ -190,9 +187,8 @@ pub fn derivation_shape_valid(artefacts_empty: bool, has_index_backfill: bool) -
 }
 
 /// Classification of an `IndexBackfill` outcome for ordering and validation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackfillOutcomeKind {
     Runs,
     TransientFailure,
@@ -259,9 +255,8 @@ pub fn cold_asked_valid(
 }
 
 /// Eligibility gate for each run entry inside a cold manifest offload.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColdEntryGate {
     Eligible,
     MissingMetadata,
@@ -325,9 +320,8 @@ pub fn cold_replacement_shape_valid(
 }
 
 /// Classifies the single change carried by a `ColdSuccessor`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColdSuccessorMode {
     Sections,
     EraseSettled,
@@ -379,9 +373,8 @@ pub fn cold_successor_fresh(same_key: bool, in_pred: bool, in_succ: bool) -> boo
 }
 
 /// Classifies the cold-archive change field on a publication record.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColdChangeMode {
     None,
     Offload,
@@ -407,9 +400,8 @@ pub fn cold_change_mode(has_replacement: bool, has_successor: bool) -> ColdChang
 }
 
 /// Validation gate for derived publications and index backfills.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DerivedPubGate {
     Allowed,
     InvalidBackfillCardinality,

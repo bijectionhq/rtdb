@@ -12,9 +12,8 @@
 use vstd::prelude::*;
 
 /// Pure sketch-generation pair `(changes, cleared)`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SketchGen {
     pub changes: u64,
     pub cleared: u64,
@@ -62,9 +61,8 @@ pub fn sketch_cleared_since(cleared: u64, before_changes: u64) -> bool {
 }
 
 /// Result of validating and adding a block's row-count delta.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowDeltaOutcome {
     NegativeDelta,
     Overflow,
@@ -99,9 +97,8 @@ pub fn schema_id_allowed(is_built_in: bool, oid: u32, first_table_oid: u32) -> b
 }
 
 /// Validation gate for a schema or definition id restored from a schema page.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordedIdGate {
     Accept,
     NotBelowHighWater,
@@ -126,9 +123,8 @@ pub fn recorded_id_gate(id: u32, next_oid: u32, already_present: bool) -> Record
 }
 
 /// Validation gate for a table placement recorded on a schema page.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlacementRecordGate {
     Accept,
     UnknownTable,
@@ -161,9 +157,8 @@ pub fn recorded_placement_gate(
 }
 
 /// Action when recording a table's placement class in place.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoldPlacementAction {
     Noop,
     Insert,
@@ -208,9 +203,8 @@ pub fn definition_end_applies(
 }
 
 /// Decision when diffing one definition from another registry in `lacks_of`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DefLacksStep {
     TakeDefinition,
     Skip,

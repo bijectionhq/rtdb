@@ -94,9 +94,8 @@ pub fn saturating_byte_total(acc: u64, added: u64) -> u64 {
 }
 
 /// Wire option tag classification for `rtdb.cold-manifest.v3` optional fields.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OptionTagKind {
     None,
     Some,
@@ -129,9 +128,8 @@ pub fn str_len_fits(len: usize, remaining: usize) -> bool {
 }
 
 /// Routing decision for `ColdSource::read_through` when resolving successor descriptors.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadThroughAction {
     KeepFollowed,
     MergeBackfills,
@@ -156,9 +154,8 @@ pub fn read_through_action(
 }
 
 /// Outcome of locating and checking collisions for `ColdArchiveRoot::replace_summary`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplaceSummaryVerdict {
     Apply,
     MissingOld,

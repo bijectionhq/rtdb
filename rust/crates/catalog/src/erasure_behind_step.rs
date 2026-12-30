@@ -9,9 +9,8 @@ use vstd::prelude::*;
 use crate::erasure_stage_step::ErasureStage;
 
 /// The verdict of one evaluation, which the removal job acts on.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErasureStep {
     /// The stage did not change.
     Held(ErasureStage),
