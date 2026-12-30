@@ -471,6 +471,36 @@ pub(crate) fn stored_pair<A: Copy, T: Clone>(key: (A, &T)) -> (A, T) {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+/// The library enumerates exactly the map entries in the window, in key order.
+pub open spec fn ordered_window<K: Ord + Ordered, V>(
+    map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>, rows: Seq<(&K, &V)>,
+) -> bool {
+    &&& forall|i: int| 0 <= i < rows.len() ==> {
+        &&& map.held(*(#[trigger] rows[i]).0) == Some(*rows[i].1)
+        &&& between(after, through, *rows[i].0)
+    }
+    &&& forall|key: K| #[trigger] map.held(key) is Some && between(after, through, key)
+        ==> exists|i: int| 0 <= i < rows.len() && #[trigger] rows[i] == (&key, &map.held(key)->Some_0)
+    &&& forall|i: int, j: int| 0 <= i < rows.len() && 0 <= j < rows.len()
+        && (#[trigger] rows[i]).0.below((#[trigger] rows[j]).0) ==> i < j
+}
+
+/// The result promised by Ascending::first_where for this window.
+pub open spec fn window_result<K: Ord + Ordered, V, T: Fn(&K, &V) -> bool>(
+    map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>, test: T, found: Option<(&K, &V)>,
+) -> bool {
+    match found {
+        Some((key, value)) => {
+            &&& map.held(*key) == Some(*value) && between(after, through, *key)
+            &&& call_ensures(test, (key, value), true)
+            &&& forall|other: K| #[trigger] map.held(other) is Some && between(after, through, other)
+                && other.below(key) ==> call_ensures(test, (&other, &map.held(other)->Some_0), false)
+        },
+        None => forall|other: K| #[trigger] map.held(other) is Some && between(after, through, other)
+            ==> call_ensures(test, (&other, &map.held(other)->Some_0), false),
+    }
+}
+
 /// All entries before this position were visited and rejected.
 pub open spec fn rejected<K, V, T: Fn(&K, &V) -> bool>(test: T, entries: Seq<(&K, &V)>, count: int) -> bool {
     forall|i: int| 0 <= i < count ==> call_ensures(test, #[trigger] entries[i], false)
@@ -548,10 +578,13 @@ pub(crate) fn first_passing<'a, K: 'a, V: 'a, I: Iterator<Item = (&'a K, &'a V)>
     ensures match cuts {
         None => out is None,
         Some(range) => exists|entries: I| #[trigger] call_ensures(open_range, (range,), entries)
-            && picked(test, entries.remaining(), out),
+            && picked(test, entries.remaining(), out)
+            && (forall|map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>|
+                #[trigger] ordered_window(map, after, through, entries.remaining())
+                    ==> window_result(map, after, through, test, out)),
     },
 ))]
-pub(crate) fn first_in_bounds<'a, K: 'a, V: 'a, C, I, R, T>(
+pub(crate) fn first_in_bounds<'a, K: Ord + Ordered + 'a, V: 'a, C, I, R, T>(
     cuts: Option<C>, open_range: R, test: T,
 ) -> Option<(&'a K, &'a V)>
 where
@@ -565,6 +598,29 @@ where
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(call_ensures(open_range, (range,), entries));
+        let rows = entries.remaining();
+        let stop = match found {
+            Some(entry) => choose|i: int| 0 <= i < rows.len() && #[trigger] rejected(test, rows, i)
+                && entry == rows[i] && call_ensures(test, entry, true),
+            None => rows.len() as int,
+        };
+        assert(rejected(test, rows, stop));
+        assert forall|map: &BTreeMap<K, V>, after: Option<&K>, through: Option<&K>|
+            #[trigger] ordered_window(map, after, through, rows)
+                implies window_result(map, after, through, test, found) by {
+            if let Some(entry) = found {
+                assert(rows[stop] == entry);
+                assert(map.held(*entry.0) == Some(*entry.1));
+                assert(between(after, through, *entry.0));
+            }
+            assert forall|other: K| #[trigger] map.held(other) is Some && between(after, through, other)
+                && (found matches Some(entry) ==> other.below(entry.0))
+                implies call_ensures(test, (&other, &map.held(other)->Some_0), false) by {
+                let i = choose|i: int| 0 <= i < rows.len() && #[trigger] rows[i] == (&other, &map.held(other)->Some_0);
+                assert(i < stop);
+                assert(call_ensures(test, rows[i], false));
+            }
+        }
         assert(picked(test, entries.remaining(), found));
     }
     found

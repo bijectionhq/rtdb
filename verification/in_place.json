@@ -178084,6 +178084,20 @@
           "replace": "None => forall|other: K| #[trigger] self.held(other) is Some && between(after, through, other) && through != Some(&other)",
           "defect": "Allows a miss when the inclusive upper endpoint is the only entry."
         },
+        "keyed_window_denies_hit": {
+          "function": "rtdb_storage_encoding::keyed::first_in_bounds",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "==> window_result(map, after, through, test, out)),",
+          "replace": "==> window_result(map, after, through, test, None)),",
+          "defect": "Claims that every ordered window misses even when a row passes."
+        },
+        "keyed_window_forces_hit": {
+          "function": "rtdb_storage_encoding::keyed::first_in_bounds",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "==> window_result(map, after, through, test, out)),",
+          "replace": "==> out is Some && window_result(map, after, through, test, out)),",
+          "defect": "Forces a hit even when the ordered window is empty or every row fails the predicate."
+        },
         "keyed_range_discards_first_match": {
           "function": "rtdb_storage_encoding::keyed::first_in_bounds",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
