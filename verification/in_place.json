@@ -21862,6 +21862,69 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "a_claim_of_another_node_matches": {
+          "function": "rtdb_cell::dues::due_queue::due_step::claimed_job_matches",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "same_node && same_kind && same_id && now < marker_at\n",
+          "replace": "same_kind && same_id && now < marker_at\n",
+          "defect": "A job that another node claimed passes for this one."
+        },
+        "a_time_after_zero_is_clamped": {
+          "function": "rtdb_cell::dues::due_queue::due_step::due_time_non_negative",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "if at > 0 { at } else { 0 }",
+          "replace": "if at > 1 { at } else { 0 }",
+          "defect": "The first millisecond is filed under zero."
+        },
+        "a_wait_is_dropped": {
+          "function": "rtdb_cell::dues::due_queue::due_step::effective_wait",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "        Some(w) => w,\n        None => 0,",
+          "replace": "        Some(_) => 0,\n        None => 0,",
+          "defect": "A stated wait counts as none."
+        },
+        "an_absent_expiry_is_extended": {
+          "function": "rtdb_cell::dues::due_queue::due_step::later_expiry_replaces",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "has_before && has_now && now > before\n",
+          "replace": "has_now && now > before\n",
+          "defect": "An expiry replaces one that was never held."
+        },
+        "an_activation_needs_no_token": {
+          "function": "rtdb_cell::dues::due_queue::due_step::marker_kind_valid",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "DueKindTag::IndexActivation => has_index_activation_token,",
+          "replace": "DueKindTag::IndexActivation => true,",
+          "defect": "An activation marker without its token is taken."
+        },
+        "a_marker_that_failed_waits_idle": {
+          "function": "rtdb_cell::dues::due_queue::due_step::marker_waits_idle",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "failures == 0 && !has_claim\n",
+          "replace": "!has_claim\n",
+          "defect": "An item that failed counts as one that only waits."
+        },
+        "every_ending_retime_fires_now": {
+          "function": "rtdb_cell::dues::due_queue::due_step::retime_target_instant",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "if ends && fires_again { now } else { at }\n",
+          "replace": "if ends { now } else { at }\n",
+          "defect": "A retime that does not fire again is set to now."
+        },
+        "a_merging_split_is_told_as_split": {
+          "function": "rtdb_cell::dues::due_queue::due_step::split_precheck",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "            SplitCheck::AlreadyMerging\n",
+          "replace": "            SplitCheck::AlreadySplit\n",
+          "defect": "A shard under merge is told as split."
+        },
+        "a_refresh_goes_on_past_another_time": {
+          "function": "rtdb_cell::dues::due_queue::due_step::summary_refresh_stops",
+          "file": "rust/crates/cell/src/dues/due_queue/due_step.rs",
+          "find": "!has_next_due || removed != next_due\n",
+          "replace": "!has_next_due\n",
+          "defect": "Removing a time that was not the least refreshes the summary."
+        },
         "a_written_entry_reads_as_unshown": {
           "function": "rtdb_cell::dues::ledger::ledger_answer",
           "file": "rust/crates/cell/src/dues/ledger.rs",
@@ -31075,6 +31138,48 @@
         "rtdb_cell_membership::routing::routing_step::within_ttl": "rust/crates/cell-membership/src/routing_step.rs"
       },
       "controls": {
+        "a_compaction_raises_the_floor_to_its_own_cut": {
+          "function": "rtdb_cell_membership::membership::membership_step::compaction_plan",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "            log_floor: checkpoint,\n",
+          "replace": "            log_floor: through,\n",
+          "defect": "A compaction drops the log since the last checkpoint."
+        },
+        "a_follower_with_an_ended_lease_is_live": {
+          "function": "rtdb_cell_membership::membership::membership_step::follower_live",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "view_fresh && expires_at > now && !draining\n",
+          "replace": "view_fresh && !draining\n",
+          "defect": "A follower counts as live after its lease."
+        },
+        "a_floor_past_the_log_drops_nothing": {
+          "function": "rtdb_cell_membership::membership::membership_step::log_floor_drop",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "        } else {\n            entry_len\n        }",
+          "replace": "        } else {\n            0\n        }",
+          "defect": "A floor past the retained log leaves all entries."
+        },
+        "the_window_before_the_first_seat_starts_at_zero": {
+          "function": "rtdb_cell_membership::membership::membership_step::neighbor_window_start",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "        len - (step - mine)\n",
+          "replace": "        0\n",
+          "defect": "A window that wraps starts at the first seat."
+        },
+        "a_pool_without_a_view_is_complete": {
+          "function": "rtdb_cell_membership::membership::membership_step::pool_view_incomplete",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "!is_control && (!has_view || !coverage_complete)\n",
+          "replace": "!is_control && has_view && !coverage_complete\n",
+          "defect": "A pool that has no view passes for complete."
+        },
+        "a_checkpoint_past_the_summary_is_consistent": {
+          "function": "rtdb_cell_membership::membership::membership_step::summary_log_consistent",
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "log_floor <= checkpoint && checkpoint <= summary_through\n",
+          "replace": "log_floor <= checkpoint\n",
+          "defect": "A checkpoint after the last version of its summary is taken."
+        },
         "resting_rejects_empty_rounds": {
           "function": "rtdb_cell_membership::membership::rounds::nothing_runs_at_first",
           "file": "rust/crates/cell-membership/src/membership/rounds.rs",
@@ -54823,6 +54928,34 @@
         "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs"
       },
       "controls": {
+        "a_recorded_destruction_is_forgotten": {
+          "function": "rtdb_erasure::progress::progress_step::frames_destroyed_time",
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "        Some(at) => Some(at),\n        None => if is_disposed",
+          "replace": "        Some(_) => None,\n        None => if is_disposed",
+          "defect": "The recorded time of a destruction is not told."
+        },
+        "retired_images_need_no_record": {
+          "function": "rtdb_erasure::progress::progress_step::images_retired_flag",
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "is_disposed || (has_retired && lease_expired)\n",
+          "replace": "is_disposed || lease_expired\n",
+          "defect": "Images count as retired when only the leases ended."
+        },
+        "a_recorded_retirement_is_told_as_audited": {
+          "function": "rtdb_erasure::progress::progress_step::images_retired_time_source",
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "        RetiredTimeSource::Recorded\n",
+          "replace": "        RetiredTimeSource::DisposedAudit\n",
+          "defect": "The time of a recorded retirement is taken from an audit."
+        },
+        "a_sum_that_fits_drops_its_second_part": {
+          "function": "rtdb_erasure::progress::progress_step::saturating_add_u64",
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "if a <= u64::MAX - b { a + b }",
+          "replace": "if a <= u64::MAX - b { a }",
+          "defect": "Work swept now is not added to the count."
+        },
         "an_unstable_cut_passes_the_archive_barrier": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::archive_barrier",
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -198940,6 +199073,174 @@
         "rtdb_tx::replay::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
       },
       "controls": {
+        "a_rebind_moves_an_adapter_head_from_another_home": {
+          "function": "rtdb_tx::transact::state_step::adapter_head_rebind_eligible",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "plain_adapter && anchor_home && window_default && request_plain\n",
+          "replace": "plain_adapter && window_default && request_plain\n",
+          "defect": "An adapter head whose anchor is not at home is rebound."
+        },
+        "a_rebind_takes_a_ledger_batch_of_many_rows": {
+          "function": "rtdb_tx::transact::state_step::adapter_ledger_batch_valid",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "declared_empty && batch_len == 1 && !has_origin\n",
+          "replace": "declared_empty && batch_len >= 1 && !has_origin\n",
+          "defect": "A ledger batch with more than one row passes for a single receipt."
+        },
+        "an_adapter_rebind_skips_the_witness": {
+          "function": "rtdb_tx::transact::state_step::adapter_rebind_preconditions_ok",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "witness_matches && db_matches && has_adapter && request_matches_tx\n",
+          "replace": "db_matches && has_adapter && request_matches_tx\n",
+          "defect": "An adapter order is rebound under a witness that does not match."
+        },
+        "a_receipt_that_records_an_erasure_is_rebound": {
+          "function": "rtdb_tx::transact::state_step::adapter_receipt_rebind_eligible",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "!replayed && erasure_none && evidence_applied && no_reservation_or_cancelled\n",
+          "replace": "!replayed && evidence_applied && no_reservation_or_cancelled\n",
+          "defect": "A receipt that carries an erasure is rebound."
+        },
+        "a_table_with_valid_time_is_rebound": {
+          "function": "rtdb_tx::transact::state_step::adapter_table_def_rebind_eligible",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "!valid_time && !expires && !has_partition_by && staged_empty\n",
+          "replace": "!expires && !has_partition_by && staged_empty\n",
+          "defect": "A definition with valid time passes for a plain one."
+        },
+        "the_parts_of_an_erasure_entry_are_deferred": {
+          "function": "rtdb_tx::transact::state_step::can_defer_entry_parts",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "metadata_empty && erasure_none && other_sections_default && owner_sections_ok\n",
+          "replace": "metadata_empty && other_sections_default && owner_sections_ok\n",
+          "defect": "An entry that records an erasure is built only at the commit."
+        },
+        "a_taint_is_folded_by_no_erase": {
+          "function": "rtdb_tx::transact::state_step::erase_taint_already_folded",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "has_last_erase && last_erase >= at\n",
+          "replace": "last_erase >= at\n",
+          "defect": "A root that folded no erase counts as one that folded the taint."
+        },
+        "a_position_past_the_group_has_a_successor": {
+          "function": "rtdb_tx::transact::state_step::has_successor",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "at < count && count - at > 1",
+          "replace": "at >= count || count - at > 1",
+          "defect": "A frame past the end of the group is told to have a next one."
+        },
+        "typed_writes_read_no_routers": {
+          "function": "rtdb_tx::transact::state_step::index_reads_needs_routers",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "typed_writes || erase_statistics || sql_vector_rows\n",
+          "replace": "erase_statistics || sql_vector_rows\n",
+          "defect": "Typed writes are judged without the routers read ahead."
+        },
+        "ordered_indexes_read_no_histories": {
+          "function": "rtdb_tx::transact::state_step::index_reads_needs_table",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "is_typed || has_sql_ordered || has_sql_maintained\n",
+          "replace": "is_typed || has_sql_maintained\n",
+          "defect": "A table with an ordered index is written without its histories."
+        },
+        "a_plain_batch_leaves_effects_out": {
+          "function": "rtdb_tx::transact::state_step::plain_batch_len_valid",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "batch_len >= 1 && batch_len == effects_len\n",
+          "replace": "batch_len >= 1 && batch_len <= effects_len\n",
+          "defect": "A batch with fewer rows than effects is rebound."
+        },
+        "a_plain_rebind_takes_another_request": {
+          "function": "rtdb_tx::transact::state_step::plain_rebind_preconditions_ok",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "witness_matches && db_matches && request_matches_tx\n",
+          "replace": "witness_matches && db_matches\n",
+          "defect": "A plain order is rebound under a request that is not its own."
+        },
+        "a_write_that_registers_a_table_is_rebound": {
+          "function": "rtdb_tx::transact::state_step::plain_table_rebind_eligible",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "        && !registers_tables\n        && !meta_placed\n        && placement_home\n",
+          "replace": "        && !meta_placed\n        && placement_home\n",
+          "defect": "A write that registers a table is rebound as a plain one."
+        },
+        "arms_with_other_guards_have_one_shape": {
+          "function": "rtdb_tx::transact::state_step::rebindable_arms_shape_matches",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "catalog_empty && guards_eq && requires_eq\n",
+          "replace": "catalog_empty && requires_eq\n",
+          "defect": "Two requests with different guards pass for one shape."
+        },
+        "a_request_for_reads_does_not_defer": {
+          "function": "rtdb_tx::transact::state_step::retry_decision",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "if count > 0 || requested { Some(misses) }",
+          "replace": "if count > 0 { Some(misses) }",
+          "defect": "A decision that asked for reads settles without them."
+        },
+        "hints_apply_to_a_record_that_is_no_beacon": {
+          "function": "rtdb_tx::log_entry_step::can_use_continuing_hints",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "has_hints && is_beacon && !masks_older_cuts\n",
+          "replace": "has_hints && !masks_older_cuts\n",
+          "defect": "Hints for a beacon are taken for another record."
+        },
+        "a_nil_database_is_born": {
+          "function": "rtdb_tx::log_entry_step::created_birth_matches",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "db_matches && !db_is_nil && epoch_matches && epoch > 0 && lsn == 1 && version == 1\n",
+          "replace": "db_matches && epoch_matches && epoch > 0 && lsn == 1 && version == 1\n",
+          "defect": "A genesis for the nil database is admitted."
+        },
+        "an_empty_loss_keeps_a_fork_point": {
+          "function": "rtdb_tx::log_entry_step::empty_loss_origin",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "same_birth && no_point && at == 1\n",
+          "replace": "same_birth && at == 1\n",
+          "defect": "A line that inherits a fork point passes for a fresh one."
+        },
+        "a_put_outside_the_derived_tables_is_an_erasure_write": {
+          "function": "rtdb_tx::log_entry_step::erasure_write",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "bound || (put && derived_table)",
+          "replace": "bound || put",
+          "defect": "A put to a table that no erasure derives is admitted."
+        },
+        "a_fork_without_a_point_has_an_origin": {
+          "function": "rtdb_tx::log_entry_step::fork_origin",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "if imported || !has_point { None }",
+          "replace": "if imported { None }",
+          "defect": "A fork that names no point of its parent gets an origin."
+        },
+        "a_fork_with_a_vacant_snapshot_is_admitted": {
+          "function": "rtdb_tx::log_entry_step::genesis_admission",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "match empty { None => true, Some(vacant) => forked && !vacant }",
+          "replace": "match empty { None => true, Some(_) => forked }",
+          "defect": "A fork with a vacant snapshot is admitted."
+        },
+        "a_created_genesis_needs_no_epoch": {
+          "function": "rtdb_tx::log_entry_step::genesis_birth_fields_valid",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "(!is_created || (lsn == 1 && !db_is_nil && epoch > 0))\n        && (!is_empty_loss || lsn == 1)\n}",
+          "replace": "(!is_created || (lsn == 1 && !db_is_nil))\n        && (!is_empty_loss || lsn == 1)\n}",
+          "defect": "A database is created under epoch zero."
+        },
+        "sections_stand_without_an_ended_reservation": {
+          "function": "rtdb_tx::log_entry_step::reservation_sections",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "empty || (ended && batch && !restore)\n",
+          "replace": "empty || (batch && !restore)\n",
+          "defect": "A record that ends no reservation carries sections."
+        },
+        "a_definition_that_was_never_sent_is_referred_to": {
+          "function": "rtdb_tx::log_entry_step::wal_compact_route",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "            WalCompactRoute::RegisteredDefStream\n",
+          "replace": "            WalCompactRoute::RegisteredRef\n",
+          "defect": "The first use of a registered schema refers to a definition that the segment lacks."
+        },
         "a_batch_ends_expiries": {
           "function": "rtdb_tx::transact::adapter_resolve::licence::licensed",
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
@@ -208440,6 +208741,69 @@
         "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
       },
       "controls": {
+        "an_edge_of_an_unlinked_child_blocks": {
+          "function": "rtdb_unit_store::lineage::lineage_step::closed_fork_edge_blocks",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "!valid_uuid || (!in_born && !child_unlinked)\n",
+          "replace": "!valid_uuid || !in_born\n",
+          "defect": "An edge blocks the end of the fork list after its child was unlinked."
+        },
+        "an_unlinked_parent_is_open": {
+          "function": "rtdb_unit_store::lineage::lineage_step::closed_forks_gate",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if !closed && !unlinked {\n        ClosedForksGate::Open",
+          "replace": "if !closed {\n        ClosedForksGate::Open",
+          "defect": "A parent that was unlinked is told as open."
+        },
+        "the_last_page_of_disposals_goes_on": {
+          "function": "rtdb_unit_store::lineage::lineage_step::family_edges_next",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "FamilyEdgesNext::Done\n",
+          "replace": "FamilyEdgesNext::ContinueDisposing\n",
+          "defect": "A walk with no next page goes on."
+        },
+        "a_family_page_exceeds_its_limit": {
+          "function": "rtdb_unit_store::lineage::lineage_step::family_page_valid",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "entries_len <= limit && !(has_next && next_equals_after)\n",
+          "replace": "!(has_next && next_equals_after)\n",
+          "defect": "A page with more entries than were asked for is taken."
+        },
+        "an_unsettled_edit_is_propagated": {
+          "function": "rtdb_unit_store::lineage::lineage_step::finish_edit_step",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "        FinishEditStep::FailMalformed\n",
+          "replace": "        FinishEditStep::FailPropagate\n",
+          "defect": "An edit that did not settle is not told as malformed."
+        },
+        "a_borrowed_child_is_not_linked": {
+          "function": "rtdb_unit_store::lineage::lineage_step::live_birth_link_check",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if direct_parent || borrowed_from_parent {",
+          "replace": "if direct_parent {",
+          "defect": "A child that borrows from the parent is not linked at once."
+        },
+        "a_written_birth_is_not_probed": {
+          "function": "rtdb_unit_store::lineage::lineage_step::lost_record_probe",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "        LostRecordProbe::CheckBirthRecord\n",
+          "replace": "        LostRecordProbe::None\n",
+          "defect": "A written birth whose record is missing is passed over."
+        },
+        "a_pin_replaces_an_unadmitted_root": {
+          "function": "rtdb_unit_store::lineage::lineage_step::pin_edge_gate",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "        PinEdgeGate::RejectConflict\n",
+          "replace": "        PinEdgeGate::PinNewest\n",
+          "defect": "A new pin goes over a root that is not admitted yet."
+        },
+        "a_root_without_a_register_is_no_loss": {
+          "function": "rtdb_unit_store::lineage::lineage_step::register_loss_detected",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "born_of_none && (found_present || has_root) && still_unrecorded\n",
+          "replace": "born_of_none && found_present && still_unrecorded\n",
+          "defect": "A child that has a root but no register is not told as lost."
+        },
         "floor_uses_admission_label": {
           "function": "rtdb_unit_store::permanent::labels",
           "file": "rust/crates/unit-store/src/permanent.rs",

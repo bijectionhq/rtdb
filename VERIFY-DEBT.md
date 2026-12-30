@@ -890,6 +890,13 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **test(controls): 52 more planted errors in decisions that had one (2026-12-30, by reading).** A text search over the contracts under `rust/crates` found no required function without a control in some register.
+  These edits therefore break another arm, bound or condition of 52 functions that had exactly one distinct edit in all registers: 24 in `tx`, 9 each in `cell` and `unit-store`, 6 in `cell-membership` and 4 in `erasure`.
+  All edit a body whose contract is written apart from it, and none gives the same source as the edit that the function had.
+  A text search found each edit once, in the body of the function that must fail.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the five crates named above.
+
 - **test(controls): 57 planted errors in stored words, read pieces, kept limits and fork selection (2026-12-30, by reading).** A text search found no required function without a control in some register.
   These edits therefore break another arm or condition of 50 functions, nearly all of which had one control in their body.
   They are in `stored_words` (22), `told` (15), `read_pieces` (9), `settled_values` (5), `w22_c01_steps` (4) and `effect_kind` (2).
