@@ -114,6 +114,7 @@
     "proof::flight_step::set_session_option_error": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::end_transaction_action": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::sql_step::minimum_literal_step": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::minimum_magnitude": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::extraction": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::order_field_step": "rust/crates/sql/src/sql_step.rs",
@@ -177,6 +178,23 @@
     "proof::sql_step::in_list_item_step": "rust/crates/sql/src/sql_step.rs"
   },
   "controls": {
+    "sql_positive_token_becomes_minimum": {
+      "defect": "Absorb the unsigned magnitude of i64::MIN without a unary minus.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if minus && minimum_magnitude(token)",
+          "replace": "if minimum_magnitude(token)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "minimum_literal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_in_list_reports_window_before_subquery": {
       "defect": "A window call masks a subquery in its arguments.",
       "mutate": [

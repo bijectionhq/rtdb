@@ -449,17 +449,19 @@ impl ExpressionBinder<'_, '_> {
     fn unary_value(
         &mut self, op: ast::UnaryOp, expr: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
     ) -> Result<Expr> {
-        if let (ast::UnaryOp::Minus, K::Literal(ast::Literal::Number(value))) = (op, &expr.kind)
-            && sql_step::minimum_magnitude(value)
-        {
-            return Ok(Expr::Literal(Value::I64(i64::MIN)));
-        }
-        let expr = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
-        Ok(match op {
-            ast::UnaryOp::Plus => expr,
-            ast::UnaryOp::Minus => negated(expr)?,
-            ast::UnaryOp::Not => Expr::unary(UnaryOp::Not, expr),
-            ast::UnaryOp::BitNot => Expr::unary_operator(UnaryOp::BitNot, expr)?,
+        let digits = match &expr.kind {
+            K::Literal(ast::Literal::Number(value)) => Some(value.as_str()),
+            _ => None,
+        };
+        let minimum = sql_step::minimum_literal_step(op == ast::UnaryOp::Minus, digits);
+        step::bound_or_step(minimum.map(|n| Expr::Literal(Value::I64(n))), || {
+            let expr = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
+            Ok(match op {
+                ast::UnaryOp::Plus => expr,
+                ast::UnaryOp::Minus => negated(expr)?,
+                ast::UnaryOp::Not => Expr::unary(UnaryOp::Not, expr),
+                ast::UnaryOp::BitNot => Expr::unary_operator(UnaryOp::BitNot, expr)?,
+            })
         })
     }
 
@@ -842,13 +844,14 @@ impl ExpressionBinder<'_, '_> {
             })
             .collect::<Result<_>>()?;
         let demand = step::result_demand(can_reach, None);
-        let otherwise = Box::new(step::case_else_step(otherwise, demand, Expr::Literal(Value::Null), |value, demand| {
+        let otherwise = step::case_else_step(otherwise, demand, Expr::Literal(Value::Null), |value, demand| {
             self.expr_with_demand(value, input, replacements, demand)
-        })?);
-        Ok(match operand {
-            Some(operand) => Expr::SimpleCase { operand: Box::new(operand), branches, otherwise },
-            None => Expr::Case { branches, otherwise },
-        })
+        })?;
+        Ok(step::case_form_step(
+            operand, branches, otherwise,
+            |value, branches, fallback| Expr::SimpleCase { operand: Box::new(value), branches, otherwise: Box::new(fallback) },
+            |branches, fallback| Expr::Case { branches, otherwise: Box::new(fallback) },
+        ))
     }
 
     fn scalar_arguments(

@@ -314,6 +314,33 @@ pub(super) fn case_guard_step<T, C: FnOnce(T) -> T, F: FnOnce(T) -> T>(
     if simple { comparison(candidate) } else { truth(candidate) }
 }
 
+/// A simple CASE retains its comparison operand separately from the ELSE result.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        operand matches Some(value) ==> call_requires(simple, (value, branches, otherwise)),
+        operand is None ==> call_requires(searched, (branches, otherwise)),
+    ensures match operand {
+        Some(value) => call_ensures(simple, (value, branches, otherwise), out),
+        None => call_ensures(searched, (branches, otherwise), out),
+    },
+))]
+pub(super) fn case_form_step<T, B, S: FnOnce(T, B, T) -> T, F: FnOnce(B, T) -> T>(
+    operand: Option<T>, branches: B, otherwise: T, simple: S, searched: F,
+) -> T {
+    match operand {
+        Some(value) => simple(value, branches, otherwise),
+        None => searched(branches, otherwise),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn case_forms_keep_operand_and_fallback_in_their_own_slots() {
+    let simple = |value, arms, fallback| 100 * value + 10 * arms + fallback;
+    assert_eq!(case_form_step(Some(1), 2, 3, simple, |_, _| panic!()), 123);
+    assert_eq!(case_form_step(None, 2, 3, |_, _, _| panic!(), |arms, fallback| 10 * arms + fallback), 23);
+}
+
 /// Only an omitted ELSE contributes an implicit NULL.
 /// A written ELSE retains the demand left by the preceding arms and any binding refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

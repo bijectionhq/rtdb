@@ -77,6 +77,7 @@
     "proof::laws::a_larger_document_is_charged_no_less": "verification/verus/w20_c04_steps/laws.rs",
     "proof::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::case_guard_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::case_form_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::lowering_step::aggregate_dispatch_step": "rust/crates/sql/src/expression/lowering_step.rs",
     "proof::expression_step::bound_or_step": "rust/crates/sql/src/expression/expression_step.rs",
@@ -85,6 +86,23 @@
     "proof::lowering_step::trunc_field_step": "rust/crates/sql/src/expression/lowering_step.rs"
   },
   "controls": {
+    "sql_case_swaps_operand_and_fallback": {
+      "defect": "Swap the simple CASE comparison operand with the ELSE result.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(value) => simple(value, branches, otherwise),",
+          "replace": "Some(value) => simple(otherwise, branches, value),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "case_form_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_invalid_treatment_uses_default": {
       "defect": "Accept a null treatment on a written length unit.",
       "mutate": [

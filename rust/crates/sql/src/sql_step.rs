@@ -820,6 +820,28 @@ pub(crate) fn minimum_magnitude(digits: &str) -> bool {
     digits == "9223372036854775808"
 }
 
+/// Only unary minus can absorb the one magnitude outside the positive i64 range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match digits {
+        Some(token) if minus && token@ == "9223372036854775808"@ => Some(i64::MIN),
+        _ => None,
+    },
+))]
+pub(crate) fn minimum_literal_step(minus: bool, digits: Option<&str>) -> Option<i64> {
+    let token = digits?;
+    if minus && minimum_magnitude(token) { Some(i64::MIN) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_minus_can_absorb_the_unsigned_minimum_token() {
+    let token = Some("9223372036854775808");
+    assert_eq!(minimum_literal_step(true, token), Some(i64::MIN));
+    assert_eq!(minimum_literal_step(false, token), None);
+    assert_eq!(minimum_literal_step(true, Some("9223372036854775807")), None);
+    assert_eq!(minimum_literal_step(true, None), None);
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn only_the_unsigned_magnitude_of_the_signed_minimum_is_special() {

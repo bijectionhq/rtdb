@@ -164913,6 +164913,7 @@
         "rtdb_sql::expression::expression_step::arity_ok": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::bare_name_ok": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::case_guard_step": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::case_form_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::catalog_step": "rust/crates/sql/src/expression/expression_step.rs",
@@ -165017,6 +165018,7 @@
         "rtdb_sql::sql_step::interval_literal_fractional": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::interval_precision_allowed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::lead_lag_arity_verdict": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::minimum_literal_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::minimum_magnitude": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
@@ -165790,6 +165792,13 @@
           "find": "B::UriQuery | B::UriFragment)",
           "replace": "B::UriQuery)"
         },
+        "sql_positive_token_becomes_minimum": {
+          "function": "rtdb_sql::sql_step::minimum_literal_step",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if minus && minimum_magnitude(token)",
+          "replace": "if minimum_magnitude(token)",
+          "defect": "Absorb the unsigned magnitude of i64::MIN without a unary minus."
+        },
         "sql_minimum_off_by_one": {
           "function": "rtdb_sql::sql_step::minimum_magnitude",
           "file": "rust/crates/sql/src/sql_step.rs",
@@ -166081,6 +166090,13 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "else { truth(candidate) }",
           "replace": "else { candidate }"
+        },
+        "sql_case_swaps_operand_and_fallback": {
+          "function": "rtdb_sql::expression::expression_step::case_form_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(value) => simple(value, branches, otherwise),",
+          "replace": "Some(value) => simple(otherwise, branches, value),",
+          "defect": "Swap the simple CASE comparison operand with the ELSE result."
         },
         "sql_case_drops_written_else": {
           "function": "rtdb_sql::expression::expression_step::case_else_step",
