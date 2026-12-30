@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// The sorts that the writer and the judge tell apart.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Sort {
     /// A definition, a row or a premise.
     Plain,
@@ -51,9 +50,8 @@ pub(crate) fn writer_sort(page: Option<Upkeep>) -> Sort {
 }
 
 /// What a caller asks about an operation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Ask {
     /// Does its decision need a keeper time that only a round gives?
     Round,
