@@ -16262,6 +16262,48 @@
           "replace": "requires part_bytes(a) + x == part_bytes(b) + y, held(a), held(b),\n        ensures a == b, x != y,",
           "defect": "Require different suffixes after removing equal encoded parts."
         },
+        "timeline_skips_last_row_comparison": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::laid_exact",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "        a.last().exact(&b.last(), rest, tail);\n",
+          "replace": "",
+          "defect": "Skip the comparison that separates the last row from its trailing bytes."
+        },
+        "timeline_skips_equal_length_rows": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::one_laid",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "        laid_exact(a, b, none, none);\n",
+          "replace": "",
+          "defect": "Leave equal-length lists without a row-by-row comparison."
+        },
+        "timeline_hides_point_encoding": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::a_point_row",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "    reveal(stored::Point::__codec_pack);\n",
+          "replace": "",
+          "defect": "Leave the point encoding opaque when deriving its 24-byte width."
+        },
+        "timeline_hides_child_encoding": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::a_child_row",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "    reveal(stored::Child::__codec_pack);\n",
+          "replace": "",
+          "defect": "Leave the child encoding opaque when recovering the fields of a span."
+        },
+        "timeline_skips_child_growth": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::rows_take_bytes",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "a_child_row(row, row, rest);",
+          "replace": "",
+          "defect": "Skip the proof that a child adds bytes to every suffix."
+        },
+        "timeline_skips_child_fields": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::one_shape",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "                a_child_row(rows[i], others[i], Seq::empty());\n",
+          "replace": "",
+          "defect": "Infer equal inner nodes without recovering child fields from matching rows."
+        },
         "timeline_changes_tail": {
           "function": "rtdb_bounds::bound::timeline::node_bytes::laid_exact",
           "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
@@ -16346,6 +16388,55 @@
           "replace": "requires written(a) == written(b),\n    ensures a != b,",
           "defect": "Require different node shapes for the same encoded bytes."
         },
+        "timeline_skips_right_prefix": {
+          "function": "rtdb_bounds::bound::timeline::scan::quantity_joined",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "        quantity_joined(left, right.drop_last(), t);\n",
+          "replace": "",
+          "defect": "Skip the induction step for all but the last point on the right."
+        },
+        "timeline_hides_singleton_quantity": {
+          "function": "rtdb_bounds::bound::timeline::scan::quantity_of_one",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "    reveal(quantity);\n    assert(seq![point].drop_last() =~= Seq::<Point>::empty());",
+          "replace": "    assert(seq![point].drop_last() =~= Seq::<Point>::empty());",
+          "defect": "Leave the quantity of a singleton opaque at its change instant."
+        },
+        "timeline_skips_included_point": {
+          "function": "rtdb_bounds::bound::timeline::scan::quantity_is_net",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "            quantity_is_net(fewer, t, cut - 1);\n",
+          "replace": "",
+          "defect": "Skip the prefix sum when the cut includes the last point."
+        },
+        "timeline_skips_partial_span_sum": {
+          "function": "rtdb_bounds::bound::timeline::scan::passed_more",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "joined(left, part);",
+          "replace": "",
+          "defect": "Omit the sum of the old run and a partial span when bounding intermediate peaks."
+        },
+        "timeline_skips_quantity_at_cut": {
+          "function": "rtdb_bounds::bound::timeline::scan::no_instant_stands_higher",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "    let n = every_instant_cuts_a_run(run, t);\n    quantity_is_net(run, t, n);\n",
+          "replace": "    let n = every_instant_cuts_a_run(run, t);\n",
+          "defect": "Choose the cut without relating its prefix sum to the quantity at the queried instant."
+        },
+        "timeline_skips_peak_upper_bound": {
+          "function": "rtdb_bounds::bound::timeline::scan::scanned",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "        no_instant_stands_higher(scan, run, rest, t);\n",
+          "replace": "",
+          "defect": "Show that the scan answer is attained without bounding every instant in the range."
+        },
+        "timeline_skips_kept_prefix": {
+          "function": "rtdb_bounds::bound::timeline::scan::quantity_moved",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "        quantity_joined(left, kept, t);\n",
+          "replace": "",
+          "defect": "Omit the contribution of the replacement segment when decomposing the new run."
+        },
         "timeline_subtracts_right": {
           "function": "rtdb_bounds::bound::timeline::scan::quantity_joined",
           "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
@@ -16401,6 +16492,104 @@
           "find": "==> within(after, first, last),",
           "replace": "==> !within(after, first, last),",
           "defect": "Claim that merging an in-range point breaks the interval bounds."
+        },
+        "timeline_skips_right_children": {
+          "function": "rtdb_bounds::bound::timeline::tree::runs_joined",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        runs_joined(disk, depth, left, right.drop_last());\n",
+          "replace": "",
+          "defect": "Skip the induction step for the right children preceding the last child."
+        },
+        "timeline_skips_overflow_induction": {
+          "function": "rtdb_bounds::bound::timeline::tree::total_ends",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        total_ends(children.drop_last(), n);\n",
+          "replace": "",
+          "defect": "Propagate overflow only from the immediate prefix."
+        },
+        "timeline_hides_singleton_run": {
+          "function": "rtdb_bounds::bound::timeline::tree::runs_of_one",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "    reveal_with_fuel(runs, 2);\n",
+          "replace": "    hide(runs);\n",
+          "defect": "Keep the run of a singleton child list opaque."
+        },
+        "timeline_skips_inner_order": {
+          "function": "rtdb_bounds::bound::timeline::tree::run_stands",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        runs_stand(disk, place.depth as int, place.first.0, children);\n",
+          "replace": "",
+          "defect": "Skip the child ordering proof for an inner node."
+        },
+        "timeline_skips_earlier_children": {
+          "function": "rtdb_bounds::bound::timeline::tree::runs_stand",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        runs_stand(disk, depth, first, fewer);\n",
+          "replace": "",
+          "defect": "Establish canonical order for the last subtree alone."
+        },
+        "timeline_skips_digit_agreement": {
+          "function": "rtdb_bounds::bound::timeline::tree::shares_digit",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "    next_digit(at, place.first.0, depth);\n",
+          "replace": "",
+          "defect": "Leave matching prefixes unrelated to the selected digit."
+        },
+        "timeline_skips_inner_preservation": {
+          "function": "rtdb_bounds::bound::timeline::tree::tree_kept",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        family_kept(before, after, depth, place.first.0, children);\n",
+          "replace": "",
+          "defect": "Check the unchanged parent without transferring its child runs."
+        },
+        "timeline_skips_prefix_preservation": {
+          "function": "rtdb_bounds::bound::timeline::tree::family_kept",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        family_kept(before, after, depth, first, fewer);\n",
+          "replace": "",
+          "defect": "Transfer the final subtree without preserving its preceding siblings."
+        },
+        "timeline_skips_sibling_preservation": {
+          "function": "rtdb_bounds::bound::timeline::tree::others_kept",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "    family_kept(before, after, depth, first, children);\n",
+          "replace": "",
+          "defect": "Show that the edit misses every sibling without transferring their runs."
+        },
+        "timeline_skips_removal_effect": {
+          "function": "rtdb_bounds::bound::timeline::tree::removed_child_stands",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "    moved_within(runs(before, depth, left), run_of(before, child.place), Seq::empty(), runs(before, depth, right), point);\n",
+          "replace": "",
+          "defect": "Rejoin the surviving children without accounting for the removed run in the full timeline."
+        },
+        "timeline_skips_middle_run": {
+          "function": "rtdb_bounds::bound::timeline::tree::family_joined",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "    runs_joined(disk, depth, left, middle);\n",
+          "replace": "",
+          "defect": "Split off the right children without separating the replacement from its left siblings."
+        },
+        "timeline_skips_new_middle": {
+          "function": "rtdb_bounds::bound::timeline::tree::moved_within",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        quantity_joined(left, after, t);\n",
+          "replace": "",
+          "defect": "Leave the changed middle joined to the left prefix when comparing quantities."
+        },
+        "timeline_skips_first_change": {
+          "function": "rtdb_bounds::bound::timeline::tree::moved_from_nothing",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        quantity_of_one(point, t);\n",
+          "replace": "",
+          "defect": "Establish the empty baseline without accounting for the first change."
+        },
+        "timeline_skips_ancestor_prefix": {
+          "function": "rtdb_bounds::bound::timeline::tree::only_in_wider",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        if q.below(deeper, other) { agree_before(q.first.0, other, depth, deeper); }\n",
+          "replace": "",
+          "defect": "Omit the prefix argument that confines the deeper edit to its ancestor."
         },
         "timeline_drops_right_run": {
           "function": "rtdb_bounds::bound::timeline::tree::runs_joined",
