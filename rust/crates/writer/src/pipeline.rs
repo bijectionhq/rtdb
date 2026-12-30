@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use crate::{applied_watch::AppliedWatch, home_log::{HomeLog, LogSeat}};
 use rtdb_log::errors::no_writer;
 use crate::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, PoisonError}, time::Duration};
 
 use rtdb_keys::tokens::TokenKeyRing;
 use {rtdb_keys::database_keys::DatabaseKeys, rtdb_token_issuer::StoredTokenKeyRing, crate::token_keys::StoredTokenKeys};
@@ -714,24 +714,21 @@ impl WriterCore {
     }
 
     pub(crate) fn clear_exact_mirror(&self) {
-        *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.exact_mirror.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// No mirror stands while the ledgers read here lack an erase that the head folded: the cut would show the erased rows.
     fn publish_exact_mirror(&self) {
-        let ready = self.seat.phase.ready();
-        let next = if pipeline_step::exact_mirror_eligible(ready.is_some(), self.unread_erase().is_some()) {
-            ready.and_then(|state| {
-                let applied = state.capture_basis(self.durable_transactions().ok()?.head().clone()).ok()?;
-                VerifiedExactState::capture(
-                    self.database_id(), state.head, applied, &self.erasure_reader,
-                    || self.erase_ledger(),
-                )
-            })
-        } else {
-            None
-        };
-        let previous = std::mem::replace(&mut *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()), next);
+        let source = pipeline_step::mirror_source_step(self.seat.phase.ready(), self.unread_erase());
+        let next = source.and_then(|state| {
+            let applied = self.durable_transactions()
+                .and_then(|durable| state.capture_basis(durable.head().clone())).ok()?;
+            VerifiedExactState::capture(
+                self.database_id(), state.head, applied, &self.erasure_reader,
+                || self.erase_ledger(),
+            )
+        });
+        let previous = std::mem::replace(&mut *self.exact_mirror.write().unwrap_or_else(PoisonError::into_inner), next);
         drop(previous);
     }
 
@@ -954,22 +951,20 @@ impl WriterCore {
     /// Returns the applied prefix, or `no_writer` / the sticky regression fault when none is loaded. A failed or
     /// cancelled apply and a failed replay leave none until the next replay, so every request can meet its absence.
     pub(crate) fn require_prefix(&self) -> Result<&Committed> {
-        match pipeline_step::prefix_status(self.seat.phase.prefix().is_some(), self.seat.phase.regressed().is_some()) {
-            pipeline_step::PrefixStatus::Ready => self.seat.phase.prefix().ok_or_else(rtdb_log::errors::no_writer),
-            pipeline_step::PrefixStatus::Regressed => Err(self.seat.phase.regressed().cloned().unwrap_or_else(rtdb_log::errors::no_writer)),
-            pipeline_step::PrefixStatus::Missing => Err(rtdb_log::errors::no_writer()),
+        match pipeline_step::prefix_step(self.seat.phase.prefix(), self.seat.phase.regressed()) {
+            pipeline_step::PrefixStatus::Loaded(prefix) => Ok(prefix),
+            pipeline_step::PrefixStatus::Regressed(fault) => Err(fault.clone()),
+            pipeline_step::PrefixStatus::Missing => Err(no_writer()),
         }
     }
 
     pub fn durable_transactions(&self) -> Result<&TransactState> {
         let replay = &self.require_prefix()?.transactions;
-        let writer_durable = self.seat.phase.writer().map(|writer| writer.pipeline.durable());
-        let same_cut = writer_durable.is_some_and(|durable| durable.head().cut() == replay.head().cut());
-        Ok(if pipeline_step::durable_uses_writer(writer_durable.is_some(), same_cut) {
-            writer_durable.unwrap_or(replay)
-        } else {
-            replay
-        })
+        let writer = self.seat.phase.writer().map(|writer| {
+            let durable = writer.pipeline.durable();
+            (durable.head().cut() == replay.head().cut(), durable)
+        });
+        Ok(pipeline_step::durable_transactions_step(replay, writer))
     }
 
     #[track_caller]

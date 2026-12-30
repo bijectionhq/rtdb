@@ -11,9 +11,9 @@ use vstd::prelude::*;
 /// Resolution of `WriterCore::require_prefix` over loaded prefix and sticky regression state.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PrefixStatus {
-    Ready,
-    Regressed,
+pub(super) enum PrefixStatus<P, E> {
+    Loaded(P),
+    Regressed(E),
     Missing,
 }
 
@@ -62,38 +62,46 @@ pub fn writer_authority_matches(has_writer: bool, current_epoch: u64, expected_e
     has_writer && current_epoch == expected_epoch
 }
 
-/// Whether `durable_transactions` may return the speculative writer's durable state.
-#[cfg_attr(verus_keep_ghost, verus_spec(uses_writer =>
-    ensures
-        uses_writer == (has_writer && same_cut),
+/// Only a durable writer at the replay cut can supply the transactions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match writer {
+        Some((same_cut, durable)) => out == if same_cut { durable } else { replay },
+        None => out == replay,
+    },
 ))]
-pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {
-    has_writer && same_cut
+pub(super) fn durable_transactions_step<T>(replay: T, writer: Option<(bool, T)>) -> T {
+    match writer {
+        Some((true, durable)) => durable,
+        Some((false, _)) | None => replay,
+    }
 }
 
-/// Whether `publish_exact_mirror` may expose a new exact state (ready seat with no unread erase).
-#[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
-    ensures
-        eligible == (is_ready && !has_unread_erase),
+/// Withhold the ready prefix until the ledger reader covers every folded erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if unread_erase is Some { None } else { ready },
 ))]
-pub fn exact_mirror_eligible(is_ready: bool, has_unread_erase: bool) -> bool {
-    is_ready && !has_unread_erase
+pub(super) fn mirror_source_step<P>(ready: Option<P>, unread_erase: Option<u64>) -> Option<P> {
+    match unread_erase {
+        Some(_) => None,
+        None => ready,
+    }
 }
 
-/// Classifies `require_prefix` into `Ready`, `Regressed`, or `Missing`.
-#[cfg_attr(verus_keep_ghost, verus_spec(status =>
-    ensures
-        has_prefix ==> (status is Ready),
-        (!has_prefix && has_regressed) ==> (status is Regressed),
-        (!has_prefix && !has_regressed) ==> (status is Missing),
+/// A regressed seat can still hold its applied prefix. Report the fault only when the prefix is absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match prefix {
+        Some(value) => out == PrefixStatus::Loaded(value),
+        None => match fault {
+            Some(error) => out == PrefixStatus::Regressed(error),
+            None => out is Missing,
+        },
+    },
 ))]
-pub fn prefix_status(has_prefix: bool, has_regressed: bool) -> PrefixStatus {
-    if has_prefix {
-        PrefixStatus::Ready
-    } else if has_regressed {
-        PrefixStatus::Regressed
-    } else {
-        PrefixStatus::Missing
+pub(super) fn prefix_step<P, E>(prefix: Option<P>, fault: Option<E>) -> PrefixStatus<P, E> {
+    match (prefix, fault) {
+        (Some(value), _) => PrefixStatus::Loaded(value),
+        (None, Some(error)) => PrefixStatus::Regressed(error),
+        (None, None) => PrefixStatus::Missing,
     }
 }
 

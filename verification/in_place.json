@@ -216675,14 +216675,14 @@
         "rtdb_writer::pipeline::park::park_step::rest": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::root_moved": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::pipeline_step::drop_precedes": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-        "rtdb_writer::pipeline::pipeline_step::durable_uses_writer": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-        "rtdb_writer::pipeline::pipeline_step::exact_mirror_eligible": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::durable_transactions_step": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::mirror_source_step": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::follower_assign_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::follower_state_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::interest_ended": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::loss_image_owned": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::pin_read_incomplete": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-        "rtdb_writer::pipeline::pipeline_step::prefix_status": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::prefix_step": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::restorable_floor_advances": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::saturating_duration_micros": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::writer_authority_matches": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -220152,17 +220152,33 @@
           "replace": "    if used <= open { open } else { 0 }",
           "defect": "Grants bytes that are already used."
         },
-        "w10_pipeline_step_durable_uses_writer_ignores_cut": {
-          "function": "rtdb_writer::pipeline::pipeline_step::durable_uses_writer",
+        "w10_durable_transactions_ignores_cut": {
+          "function": "rtdb_writer::pipeline::pipeline_step::durable_transactions_step",
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {\n    has_writer && same_cut\n}",
-          "replace": "pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {\n    has_writer\n}"
+          "find": "Some((false, _)) | None => replay,",
+          "replace": "Some((false, durable)) => durable,\n        None => replay,",
+          "defect": "A writer at a different cut displaces the replayed state."
         },
-        "w10_pipeline_step_exact_mirror_eligible_ignores_unread_erase": {
-          "function": "rtdb_writer::pipeline::pipeline_step::exact_mirror_eligible",
+        "w10_durable_transactions_ignores_writer": {
+          "function": "rtdb_writer::pipeline::pipeline_step::durable_transactions_step",
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "pub fn exact_mirror_eligible(is_ready: bool, has_unread_erase: bool) -> bool {\n    is_ready && !has_unread_erase\n}",
-          "replace": "pub fn exact_mirror_eligible(is_ready: bool, has_unread_erase: bool) -> bool {\n    is_ready\n}"
+          "find": "Some((true, durable)) => durable,",
+          "replace": "Some((true, _)) => replay,",
+          "defect": "A matching writer loses its durable transactions to replay."
+        },
+        "w10_mirror_source_ignores_unread_erase": {
+          "function": "rtdb_writer::pipeline::pipeline_step::mirror_source_step",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "match unread_erase {\n        Some(_) => None,",
+          "replace": "match unread_erase {\n        Some(_) => ready,",
+          "defect": "An unread erase leaves the ready prefix visible in the mirror."
+        },
+        "w10_mirror_source_loses_ready_prefix": {
+          "function": "rtdb_writer::pipeline::pipeline_step::mirror_source_step",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "None => ready,",
+          "replace": "None => None,",
+          "defect": "The mirror stays empty even after the ledger covers every folded erase."
         },
         "w10_pipeline_step_follower_assign_admitted_ignores_writer": {
           "function": "rtdb_writer::pipeline::pipeline_step::follower_assign_admitted",
@@ -220182,11 +220198,19 @@
           "find": "pub fn pin_read_incomplete(head_pos: u64, at_pos: u64) -> bool {\n    head_pos < at_pos\n}",
           "replace": "pub fn pin_read_incomplete(head_pos: u64, at_pos: u64) -> bool {\n    head_pos <= at_pos\n}"
         },
-        "w10_pipeline_step_prefix_status_regressed_as_missing": {
-          "function": "rtdb_writer::pipeline::pipeline_step::prefix_status",
+        "w10_prefix_regressed_as_missing": {
+          "function": "rtdb_writer::pipeline::pipeline_step::prefix_step",
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "    } else if has_regressed {\n        PrefixStatus::Regressed\n",
-          "replace": "    } else if has_regressed {\n        PrefixStatus::Missing\n"
+          "find": "(None, Some(error)) => PrefixStatus::Regressed(error),",
+          "replace": "(None, Some(_)) => PrefixStatus::Missing,",
+          "defect": "A missing prefix hides the sticky regression fault."
+        },
+        "w10_prefix_fault_hides_loaded": {
+          "function": "rtdb_writer::pipeline::pipeline_step::prefix_step",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "(Some(value), _) => PrefixStatus::Loaded(value),",
+          "replace": "(Some(_), Some(error)) => PrefixStatus::Regressed(error),\n        (Some(value), None) => PrefixStatus::Loaded(value),",
+          "defect": "Regression masks a prefix that remains loaded."
         },
         "w10_pipeline_step_restorable_floor_advances_allows_equal": {
           "function": "rtdb_writer::pipeline::pipeline_step::restorable_floor_advances",

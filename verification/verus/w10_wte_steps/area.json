@@ -26,9 +26,9 @@
     "proof::pipeline_step::follower_assign_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::follower_state_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::writer_authority_matches": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-    "proof::pipeline_step::durable_uses_writer": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-    "proof::pipeline_step::exact_mirror_eligible": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-    "proof::pipeline_step::prefix_status": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::durable_transactions_step": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::mirror_source_step": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::prefix_step": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::saturating_duration_micros": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::fork_inherited_root_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
@@ -336,53 +336,104 @@
         }
       ]
     },
-    "w10_pipeline_step_durable_uses_writer_ignores_cut": {
-      "defect": "durable_uses_writer ignores whether the writer shares the committed cut.",
+    "w10_durable_transactions_ignores_cut": {
+      "defect": "A writer at a different cut displaces the replayed state.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {\n    has_writer && same_cut\n}",
-          "replace": "pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {\n    has_writer\n}"
+          "find": "Some((false, _)) | None => replay,",
+          "replace": "Some((false, durable)) => durable,\n        None => replay,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "function": "durable_uses_writer",
+          "function": "durable_transactions_step",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w10_pipeline_step_exact_mirror_eligible_ignores_unread_erase": {
-      "defect": "exact_mirror_eligible exposes an exact mirror while an erase is unread.",
+    "w10_durable_transactions_ignores_writer": {
+      "defect": "A matching writer loses its durable transactions to replay.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "pub fn exact_mirror_eligible(is_ready: bool, has_unread_erase: bool) -> bool {\n    is_ready && !has_unread_erase\n}",
-          "replace": "pub fn exact_mirror_eligible(is_ready: bool, has_unread_erase: bool) -> bool {\n    is_ready\n}"
+          "find": "Some((true, durable)) => durable,",
+          "replace": "Some((true, _)) => replay,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "function": "exact_mirror_eligible",
+          "function": "durable_transactions_step",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w10_pipeline_step_prefix_status_regressed_as_missing": {
-      "defect": "prefix_status classifies a regressed seat as Missing.",
+    "w10_mirror_source_ignores_unread_erase": {
+      "defect": "An unread erase leaves the ready prefix visible in the mirror.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "find": "    } else if has_regressed {\n        PrefixStatus::Regressed\n",
-          "replace": "    } else if has_regressed {\n        PrefixStatus::Missing\n"
+          "find": "match unread_erase {\n        Some(_) => None,",
+          "replace": "match unread_erase {\n        Some(_) => ready,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-          "function": "prefix_status",
+          "function": "mirror_source_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_mirror_source_loses_ready_prefix": {
+      "defect": "The mirror stays empty even after the ledger covers every folded erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "None => ready,",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "mirror_source_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_prefix_regressed_as_missing": {
+      "defect": "A missing prefix hides the sticky regression fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "(None, Some(error)) => PrefixStatus::Regressed(error),",
+          "replace": "(None, Some(_)) => PrefixStatus::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "prefix_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_prefix_fault_hides_loaded": {
+      "defect": "Regression masks a prefix that remains loaded.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "(Some(value), _) => PrefixStatus::Loaded(value),",
+          "replace": "(Some(_), Some(error)) => PrefixStatus::Regressed(error),\n        (Some(value), None) => PrefixStatus::Loaded(value),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "prefix_step",
           "category": "postcondition not satisfied"
         }
       ]
