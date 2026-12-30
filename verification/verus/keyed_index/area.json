@@ -1428,6 +1428,46 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "        !out ==> exists|item: T| self.has(item),\n", "replace": ""}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "new_group", "category": "postcondition not satisfied"}]
     },
+    "adapter_get_invents_value": {
+      "defect": "Allow an arbitrary answer when the key is absent.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "ensures owned(out) == self.held(*key)", "replace": "ensures self.held(*key) is Some ==> owned(out) == self.held(*key)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "read_value", "category": "postcondition not satisfied"}]
+    },
+    "adapter_set_skips_target": {
+      "defect": "Preserve peer keys while leaving the written value unconstrained.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),", "replace": "forall|other: K| other != key ==> #[trigger] final(self).held(other) == old(self).held(other),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_and_read", "category": "postcondition not satisfied"}]
+    },
+    "adapter_take_loses_peers": {
+      "defect": "Clear the requested key without preserving other entries.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),", "replace": "final(self).held(*key) is None,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "take_and_read", "category": "postcondition not satisfied"}]
+    },
+    "adapter_first_where_outside_window": {
+      "defect": "Allow a matching entry outside the requested cuts.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "&& between(after, through, *key) && test.ensures", "replace": "&& test.ensures"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "first_in_window", "category": "postcondition not satisfied"}]
+    },
+    "adapter_holds_false_positive": {
+      "defect": "Allow the set to report an absent item as present.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "ensures out == self.has(*item)", "replace": "ensures self.has(*item) ==> out"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "held_slots", "category": "postcondition not satisfied"}]
+    },
+    "adapter_enter_loses_change_bit": {
+      "defect": "Keep the membership edit but leave its change bit unconstrained.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "        out == !old(self).has(item),\n        membership_transition(old(self).has(item), false, out, final(self).has(item)),\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_enter_pair", "category": "postcondition not satisfied"}]
+    },
+    "adapter_leave_loses_change_bit": {
+      "defect": "Keep the membership edit but leave its change bit unconstrained.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "        out == old(self).has(*item),\n        membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_leave_pair", "category": "postcondition not satisfied"}]
+    },
+    "adapter_is_none_false_positive": {
+      "defect": "Allow an occupied group to report that it is empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "        out ==> forall|item: T| !#[trigger] self.has(item),\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "enter_and_check_empty", "category": "postcondition not satisfied"}]
+    },
     "unfiltered_predicate_rejects": {
       "defect": "Reject every candidate of an unfiltered scan.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { true }", "replace": "fn accept_entry<K, V>(_key: &K, _value: &V) -> bool { false }"}],
