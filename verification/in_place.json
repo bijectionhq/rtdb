@@ -160093,6 +160093,18 @@
         "rtdb_storage_encoding::keyed::oracle::cursor_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::probe_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::probe_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_advance": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_row_matches": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_member_matches": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_remaining": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_members_done": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::adjacent_draws": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::adjacent_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_suffix_expected": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_sync": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::guarded_indexes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::guard_cases": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::guard_matches": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::guarded_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -168935,6 +168947,90 @@
           "find": "k == key && floor == ceiling && ceiling == hit",
           "replace": "k <= key && floor == ceiling && ceiling == hit",
           "defect": "Take a row under a lower key for the probed one."
+        },
+        "keyed_oracle_sparse_page_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_page",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_page(eligible_slots(rows, None, None, false))",
+          "replace": "slot_page(eligible_slots(rows, None, None, true))",
+          "defect": "Drop even payloads from the full sparse page."
+        },
+        "keyed_oracle_sparse_advance_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_advance",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_at(page, sparse_rank(lo, hi, back))",
+          "replace": "sparse_at(page, sparse_rank(lo, hi, !back))",
+          "defect": "Draw from the opposite end while advancing the requested end."
+        },
+        "keyed_oracle_sparse_row_matches_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_row_matches",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "ranked == observed && sparse_draw",
+          "replace": "ranked != observed && sparse_draw",
+          "defect": "Reject a row that agrees with its rank."
+        },
+        "keyed_oracle_sparse_member_matches_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_member_matches",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "ranked == hit && sparse_member",
+          "replace": "ranked != hit && sparse_member",
+          "defect": "Accept a mismatch between the compact page and the remaining slots."
+        },
+        "keyed_oracle_sparse_remaining_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_remaining",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_span(start, end, size, slot_count(rest))",
+          "replace": "sparse_span(start, end, size, 0)",
+          "defect": "Treat the remaining slots as empty."
+        },
+        "keyed_oracle_sparse_members_done_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_members_done",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_member(None, back.0, back.1)",
+          "replace": "sparse_member(None, back.0, back.0)",
+          "defect": "Ignore a trailing persistent member."
+        },
+        "keyed_oracle_adjacent_draws_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::adjacent_draws",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "adjacent_presence(size, rank, upper, lower) && sparse_hint(rank, hint)",
+          "replace": "adjacent_presence(size, rank, upper, upper) && sparse_hint(rank, hint)",
+          "defect": "Accept a missing lower neighbor."
+        },
+        "keyed_oracle_adjacent_prefix_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::adjacent_prefix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "adjacent_upper_hint(rank, hint) && adjacent_back_residue",
+          "replace": "sparse_hint(rank, hint) && adjacent_back_residue",
+          "defect": "Check the upper draw hint after discounting the lower neighbor."
+        },
+        "keyed_oracle_prefix_suffix_expected_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_expected",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_suffix_first(suffix, slot_value(rows.0, suffix), slot_value(rows.1, suffix), odd)",
+          "replace": "prefix_suffix_first(suffix, slot_value(rows.1, suffix), slot_value(rows.0, suffix), odd)",
+          "defect": "Give the second prefix priority over the first."
+        },
+        "keyed_oracle_guarded_sync_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_sync",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "allow && sync_index(set, key, value)",
+          "replace": "!allow && sync_index(set, key, value)",
+          "defect": "Update the reference index on rejection."
+        },
+        "keyed_oracle_guarded_indexes_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_indexes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "shared == slot_members(odd_slots(rows))",
+          "replace": "shared == slot_members(rows)",
+          "defect": "Include even payloads in the expected index."
+        },
+        "keyed_oracle_detached_row_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "replacement(removed, lookup(row, removed))",
+          "replace": "replacement(removed, lookup(row, row.0))",
+          "defect": "Return a different row under the requested key."
         },
         "keyed_oracle_guard_cases_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::guard_cases",

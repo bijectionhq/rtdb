@@ -705,7 +705,7 @@ mod tests {
         rows: oracle::Slots,
         iter: impl Fn() -> I,
     ) {
-        let page = oracle::slot_page(oracle::eligible_slots(rows, None, None, false));
+        let page = oracle::sparse_page(rows);
         let size = oracle::slot_count(rows);
         for plan in 0..8 {
             let (mut start, mut end) = (0, size);
@@ -714,18 +714,16 @@ mod tests {
             let mut rest = rows;
             let (mut low, mut high) = (None, None);
             for back in [a, b, c] {
-                let ranked = oracle::sparse_at(page, oracle::sparse_rank(start, end, back));
-                (start, end) = oracle::sparse_bounds(start, end, back);
+                let (ranked, lo, hi) = oracle::sparse_advance(page, start, end, back);
+                (start, end) = (lo, hi);
                 let before = oracle::slot_count(rest);
                 assert!(oracle::sparse_hint(before, cursor.size_hint()));
                 let expected = oracle::sparse_pick(rest, back);
                 let observed = if back { cursor.next_back() } else { cursor.next() };
-                assert_eq!(observed, ranked);
-                assert!(oracle::sparse_draw(expected, observed, oracle::sparse_prior(low, high, back), back));
-                assert!(oracle::sparse_inside(observed, low, high));
+                assert!(oracle::sparse_row_matches(ranked, expected, observed, low, high, back));
                 (low, high) = oracle::sparse_edges(low, high, observed, back);
                 rest = oracle::sparse_rest(rest, expected);
-                assert!(oracle::sparse_span(start, end, size, oracle::slot_count(rest)));
+                assert!(oracle::sparse_remaining(start, end, size, rest));
                 assert!(oracle::sparse_remainder(rest, low, high));
                 assert!(oracle::sparse_step(before, oracle::slot_count(rest), observed));
             }
@@ -734,7 +732,7 @@ mod tests {
     }
 
     fn check_sparse_members(rows: oracle::Slots, local: &BTreeSet<u32>, shared: &imbl::OrdSet<u32>) {
-        let page = oracle::slot_page(oracle::eligible_slots(rows, None, None, false));
+        let page = oracle::sparse_page(rows);
         let size = oracle::slot_count(rows);
         for plan in 0..8 {
             let (mut start, mut end) = (0, size);
@@ -742,8 +740,8 @@ mod tests {
             let (mut left, mut right) = (local.iter().copied(), shared.iter().copied());
             let mut rest = rows;
             for back in [a, b, c] {
-                let ranked = oracle::sparse_at(page, oracle::sparse_rank(start, end, back));
-                (start, end) = oracle::sparse_bounds(start, end, back);
+                let (ranked, lo, hi) = oracle::sparse_advance(page, start, end, back);
+                (start, end) = (lo, hi);
                 assert!(oracle::sparse_member_hints(rest, left.size_hint(), right.size_hint()));
                 let hit = oracle::sparse_pick(rest, back);
                 let (native, persistent) = if back {
@@ -751,25 +749,24 @@ mod tests {
                 } else {
                     (left.next(), right.next())
                 };
-                assert_eq!(hit, ranked);
-                assert!(oracle::sparse_member(hit, native, persistent));
+                assert!(oracle::sparse_member_matches(ranked, hit, native, persistent));
                 rest = oracle::sparse_rest(rest, hit);
-                assert!(oracle::sparse_span(start, end, size, oracle::slot_count(rest)));
+                assert!(oracle::sparse_remaining(start, end, size, rest));
             }
-            assert!(oracle::sparse_member(None, left.next(), right.next()));
-            assert!(oracle::sparse_member(None, left.next_back(), right.next_back()));
+            assert!(oracle::sparse_members_done(
+                rest, (left.next(), right.next()), (left.next_back(), right.next_back()),
+            ));
         }
     }
 
     fn reverse_pair<T>(mut rows: impl DoubleEndedIterator<Item = T>, size: usize, rank: usize) -> (Option<T>, Option<T>) {
         let upper = rows.nth_back(oracle::adjacent_back_skip(size, rank));
-        assert!(oracle::adjacent_upper_hint(rank, rows.size_hint()));
+        let hint = rows.size_hint();
         let lower = rows.next_back();
-        assert!(oracle::sparse_hint(rank, rows.size_hint()));
-        assert!(oracle::adjacent_presence(size, rank, upper.is_some(), lower.is_some()));
+        assert!(oracle::adjacent_draws(size, rank, upper.is_some(), lower.is_some(), rows.size_hint()));
         let mut prefix = rows.rev().peekable();
         let has_prior = prefix.peek().is_some();
-        assert!(oracle::adjacent_back_residue(rank, prefix.count(), has_prior));
+        assert!(oracle::adjacent_prefix(rank, hint, prefix.count(), has_prior));
         (upper, lower)
     }
 
@@ -954,9 +951,7 @@ mod tests {
                             let found = tree.first_where(None, Some(&oracle::prefix_suffix_bound(key)), |k, v| {
                                 oracle::prefix_suffix_match(*k, *v, suffix, odd)
                             });
-                            assert_eq!(oracle::copy_prefix_hit(found), oracle::prefix_suffix_first(
-                                suffix, oracle::slot_value(rows.0, suffix), oracle::slot_value(rows.1, suffix), odd,
-                            ));
+                            assert_eq!(oracle::copy_prefix_hit(found), oracle::prefix_suffix_expected(rows, suffix, odd));
                         }
                         assert!(oracle::prefix_extent(rows, (tree.len(), shared.len(), members.len(), group.len())));
                         assert!(oracle::prefix_empty(rows, (
@@ -1753,6 +1748,12 @@ mod tests {
         assert!(!oracle::slot_order((hit, hit, None)));
         assert!(!oracle::clipped_slot(hit, hit, Some(1), None, true));
         assert!(!oracle::resumed_slots((None, hit, None), (hit, None, None)));
+        let page = (Some((0, 3)), hit, None);
+        assert_eq!(oracle::sparse_advance(page, 0, 2, true), (hit, 0, 1));
+        assert_eq!(oracle::sparse_advance(page, 1, 1, false), (None, 1, 1));
+        assert!(!oracle::sparse_row_matches(hit, hit, Some((1, 8)), None, None, false));
+        assert!(!oracle::sparse_member_matches(hit, hit, Some(1), None));
+        assert!(!oracle::sparse_members_done((None, None, None), (None, None), (None, Some(1))));
         let cuts = oracle::slot_cuts();
         for rows in oracle::slot_cases() {
             let mut tree = BTreeMap::new();
@@ -2553,7 +2554,7 @@ mod tests {
                             let next = oracle::guarded_slots(rows, allow, key, value);
                             let reply = oracle::guarded_edit(&mut map, &mut shared, guard, expected, key, value);
                             assert!(oracle::guarded_reply(prior, value, allow, reply));
-                            let changed = allow && oracle::sync_index(&mut standard, key, value);
+                            let changed = oracle::guarded_sync(&mut standard, key, value, allow);
                             assert_eq!(changed, oracle::guarded_change(prior, value, allow));
                             if allow {
                                 let old = match value {
@@ -2565,9 +2566,9 @@ mod tests {
                             assert!(oracle::guarded_size(original.len(), map.len(), prior, value, allow));
                             assert!(oracle::guarded_index_size(saved.len(), shared.len(), prior, value, allow));
                             assert_eq!(oracle::read_slots(&map), next);
-                            let members = oracle::slot_members(oracle::odd_slots(next));
-                            assert_eq!(members, oracle::held_slots(&standard));
-                            assert_eq!(members, (shared.contains(&0), shared.contains(&1), shared.contains(&u32::MAX)));
+                            assert!(oracle::guarded_indexes(next, &standard, (
+                                shared.contains(&0), shared.contains(&1), shared.contains(&u32::MAX),
+                            )));
                             let replay = oracle::guard_replay(guard, key, expected, value, allow);
                             let repeated = oracle::guarded_edit(&mut map, &mut shared, guard, expected, key, value);
                             assert!(oracle::replay_reply(value, replay, repeated));
@@ -2913,7 +2914,8 @@ mod tests {
                 key, rank, detached.len(), oracle::copy_hit(successor), oracle::copy_hit(at_rank), cursor.count(),
             ));
             assert!(oracle::detached_read(
-                key, held, removed, oracle::copy_hit(map.iter().find(|(k, _)| **k == key)), detached.get(&key).copied(),
+                key, held, removed, map.iter().find_map(|row| oracle::detached_row(oracle::copy_row(row), key)),
+                detached.get(&key).copied(),
             ));
             assert!(oracle::detached_gap(
                 key, held.is_some(), oracle::hit_key(map.iter().nth(rank)), oracle::hit_key(at_rank),

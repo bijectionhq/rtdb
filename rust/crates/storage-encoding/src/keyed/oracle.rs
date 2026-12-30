@@ -11968,3 +11968,120 @@ pub(super) fn guarded_scan(expected: SlotHit, found: SlotHit, first: Option<u32>
 pub(super) fn guarded_empty(prior_count: usize, count: usize, saved: bool, local: bool, shared: bool) -> bool {
     saved == (prior_count == 0) && local == shared && shared == (count == 0)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures ({
+        let hits = prefix_slots(rows, None, None, false);
+        out.0 == (if hits.0 is Some { hits.0 } else if hits.1 is Some { hits.1 } else { hits.2 })
+        && out.1 == (if hits.0 is Some && hits.1 is Some { hits.1 }
+            else if hits.0 is Some || hits.1 is Some { hits.2 } else { None })
+        && out.2 == (if hits.0 is Some && hits.1 is Some { hits.2 } else { None })
+    }),
+))]
+pub(super) fn sparse_page(rows: Slots) -> SlotHits {
+    slot_page(eligible_slots(rows, None, None, false))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if lo >= hi { None } else {
+        let rank = if back { hi - 1 } else { lo as int };
+        if rank == 0 { page.0 } else if rank == 1 { page.1 } else if rank == 2 { page.2 } else { None }
+    }),
+        out.1 == (if lo < hi && !back { lo + 1 } else { lo as int }),
+        out.2 == (if lo < hi && back { hi - 1 } else { hi as int }),
+))]
+pub(super) fn sparse_advance(page: SlotHits, lo: usize, hi: usize, back: bool) -> (SlotHit, usize, usize) {
+    let hit = sparse_at(page, sparse_rank(lo, hi, back));
+    let (start, end) = sparse_bounds(lo, hi, back);
+    (hit, start, end)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == ranked && ranked == expected
+        && (observed is Some && low is Some ==> low->Some_0.0 < observed->Some_0.0)
+        && (observed is Some && high is Some ==> observed->Some_0.0 < high->Some_0.0)),
+))]
+pub(super) fn sparse_row_matches(
+    ranked: SlotHit, expected: SlotHit, observed: SlotHit, low: SlotHit, high: SlotHit, back: bool,
+) -> bool {
+    ranked == observed && sparse_draw(expected, observed, sparse_prior(low, high, back), back)
+        && sparse_inside(observed, low, high)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ranked == hit && native == persistent
+        && persistent == (match ranked { Some((k, _)) => Some(k), None => None })),
+))]
+pub(super) fn sparse_member_matches(ranked: SlotHit, hit: SlotHit, native: Option<u32>, persistent: Option<u32>) -> bool {
+    ranked == hit && sparse_member(hit, native, persistent)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (end <= size && end == start + (if rest.0 is Some { 1int } else { 0int })
+        + (if rest.1 is Some { 1int } else { 0int }) + (if rest.2 is Some { 1int } else { 0int })),
+))]
+pub(super) fn sparse_remaining(start: usize, end: usize, size: usize, rest: Slots) -> bool {
+    sparse_span(start, end, size, slot_count(rest))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rest == (None, None, None) && front == (None, None) && back == (None, None)),
+))]
+pub(super) fn sparse_members_done(
+    rest: Slots, front: (Option<u32>, Option<u32>), back: (Option<u32>, Option<u32>),
+) -> bool {
+    slot_count(rest) == 0 && sparse_member(None, front.0, front.1) && sparse_member(None, back.0, back.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank + 2 <= size && upper && lower && hint.0 <= rank
+        && (hint.1 is Some ==> rank <= hint.1->Some_0)),
+))]
+pub(super) fn adjacent_draws(size: usize, rank: usize, upper: bool, lower: bool, hint: (usize, Option<usize>)) -> bool {
+    adjacent_presence(size, rank, upper, lower) && sparse_hint(rank, hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank < usize::MAX && hint.0 <= rank + 1 && (hint.1 is Some ==> rank + 1 <= hint.1->Some_0)
+        && left == rank && has_prior == (rank != 0)),
+))]
+pub(super) fn adjacent_prefix(rank: usize, hint: (usize, Option<usize>), left: usize, has_prior: bool) -> bool {
+    adjacent_upper_hint(rank, hint) && adjacent_back_residue(rank, left, has_prior)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ({
+        let a = slot_at_key(rows.0, suffix);
+        let b = slot_at_key(rows.1, suffix);
+        if a is Some && (!odd || a->Some_0 % 2 == 1) { Some(((0u32, suffix), a->Some_0)) }
+        else if b is Some && (!odd || b->Some_0 % 2 == 1) { Some(((1u32, suffix), b->Some_0)) }
+        else { None }
+    }),
+))]
+pub(super) fn prefix_suffix_expected(rows: PrefixRows, suffix: u32, odd: bool) -> PrefixHit {
+    prefix_suffix_first(suffix, slot_value(rows.0, suffix), slot_value(rows.1, suffix), odd)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (allow && (old(set).has(key) != indexed(value))),
+        forall|k: u32| #[trigger] final(set).has(k) ==
+            (if allow && k == key { indexed(value) } else { old(set).has(k) }),
+))]
+pub(super) fn guarded_sync<S: Members<u32>>(set: &mut S, key: u32, value: Option<u32>, allow: bool) -> bool {
+    allow && sync_index(set, key, value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (shared == (indexed(rows.0), indexed(rows.1), indexed(rows.2))
+        && shared == (local.has(0), local.has(1), local.has(u32::MAX))),
+))]
+pub(super) fn guarded_indexes<S: super::Asked<u32>>(rows: Slots, local: &S, shared: (bool, bool, bool)) -> bool {
+    shared == slot_members(odd_slots(rows)) && held_slots(local) == shared
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if row.0 == removed { Some(row) } else { None }),
+))]
+pub(super) fn detached_row(row: (u32, u32), removed: u32) -> SlotHit {
+    replacement(removed, lookup(row, removed))
+}
