@@ -42,6 +42,26 @@ pub(crate) open spec fn hidden_well(seen: bool, named: bool, first: bool) -> boo
 
 }
 
+/// The fast path requires a zero offset, no nulls and no validity bitmap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !has_bitmap && offset == 0 && null_count == 0,
+))]
+pub(crate) fn can_skip_buffers(offset: usize, null_count: usize, has_bitmap: bool) -> bool {
+    offset == 0 && null_count == 0 && !has_bitmap
+}
+
+/// A list can use the whole child only when both offsets are present and span it exactly.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (match (first, last) {
+        (Some(start), Some(end)) => start == 0 && end as int == items as int,
+        _ => false,
+    }),
+))]
+pub(crate) fn list_spans_child(first: Option<i32>, last: Option<i32>, items: usize) -> bool {
+    let (Some(start), Some(end)) = (first, last) else { return false };
+    start == 0 && end >= 0 && end as usize == items
+}
+
 /// Whether an array has a null at all.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (null_count != 0),

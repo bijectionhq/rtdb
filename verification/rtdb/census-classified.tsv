@@ -8714,6 +8714,8 @@ rust/crates/columnar/src/read_check.rs	validate_stored	shell	Arrow traversal and
 rust/crates/columnar/src/read_check.rs	value_plan	shell	Delegates to read_check_step::bottom_storage
 rust/crates/columnar/src/row_runs.rs	full_capacity	shell	reads the vector length and capacity for filled_runs
 rust/crates/columnar/src/row_runs.rs	reserve_to	shell	asks Vec::reserve_exact for the increment determined by additional_runs
+rust/crates/columnar/src/rows_only.rs	array_holds_only_rows	shell	rows_only_step::can_skip_buffers gates Arrow layout dispatch and the fallback to holds_only_rows
+rust/crates/columnar/src/rows_only.rs	arrays_hold_only_rows	shell	asks array_holds_only_rows of each struct child
 rust/crates/columnar/src/rows_only.rs	bits	shell	Bits::check decides; words the refusal
 rust/crates/columnar/src/rows_only.rs	booleans_hold_only	shell	under_null::marks_are_clear decides; reads the bits of the values
 rust/crates/columnar/src/rows_only.rs	cells_hold_only	shell	rows_only_step::cell_span and under_null::cells_are_clear decide; reads the width of the type
@@ -8733,6 +8735,7 @@ rust/crates/columnar/src/rows_only.rs	holds_only_rows	shell	passes the call on w
 rust/crates/columnar/src/rows_only.rs	item_bounds	shell	reads the first and the last offset
 rust/crates/columnar/src/rows_only.rs	items_are_cut	shell	rows_only_step::items_are_whole decides; reads the bounds of the items
 rust/crates/columnar/src/rows_only.rs	legs_hold_only	shell	rows_only_step::rows_agree decides with dense_leg and sparse_leg; asks each leg for its shown rows
+rust/crates/columnar/src/rows_only.rs	list_holds_only_rows	shell	rows_only_step::list_spans_child gates the recursive check before falling back to holds_only_rows
 rust/crates/columnar/src/rows_only.rs	list_views_hold_only	shell	rows_only_step::list_view_step decides for each row; asks the items
 rust/crates/columnar/src/rows_only.rs	lists_hold_only	shell	under_null::offsets_are_clear and rows_only_step::item_count decide; asks the items that the rows show
 rust/crates/columnar/src/rows_only.rs	nothing_behind	shell	rows_only_step::begins_inside_byte and under_null::ends_clean decide

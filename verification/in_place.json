@@ -39347,11 +39347,13 @@
         "rtdb_columnar::rows_only::rows_only_step::all_named": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::base_charge": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::begins_inside_byte": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+        "rtdb_columnar::rows_only::rows_only_step::can_skip_buffers": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::cell_charge": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::cell_span": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::hides_rows": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::item_count": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::items_are_whole": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+        "rtdb_columnar::rows_only::rows_only_step::list_spans_child": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::list_view_step": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::rows_agree": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::scaled": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -41650,6 +41652,12 @@
           "find": "pub(crate) fn begins_inside_byte(offset: usize) -> bool { offset % 8 != 0 }",
           "replace": "pub(crate) fn begins_inside_byte(offset: usize) -> bool { offset % 8 == 0 }"
         },
+        "w14_c03_rows_only_can_skip_buffers": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::can_skip_buffers",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "offset == 0 && null_count == 0 && !has_bitmap",
+          "replace": "offset == 0 && null_count == 0"
+        },
         "w14_c03_rows_only_cell_charge": {
           "function": "rtdb_columnar::rows_only::rows_only_step::cell_charge",
           "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -41679,6 +41687,12 @@
           "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
           "find": "pub(crate) fn items_are_whole(first: usize, last: usize, items: usize) -> bool { first == 0 && last == items }",
           "replace": "pub(crate) fn items_are_whole(first: usize, last: usize, items: usize) -> bool { last == items }"
+        },
+        "w14_c03_rows_only_list_spans_child": {
+          "function": "rtdb_columnar::rows_only::rows_only_step::list_spans_child",
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "start == 0 && end >= 0 && end as usize == items",
+          "replace": "start == 0 && end >= 0 && end as usize <= items"
         },
         "w14_c03_rows_only_list_view_step": {
           "function": "rtdb_columnar::rows_only::rows_only_step::list_view_step",

@@ -31,6 +31,7 @@
     "proof::laws::a_copy_pays_for_the_first_growth": "verification/verus/w14_c03_steps/laws.rs",
     "proof::laws::one_publication_names_one_root": "verification/verus/w14_c03_steps/laws.rs",
     "proof::store_step::page_limit": "rust/crates/blob/src/store/store_step.rs",
+    "proof::rows_only_step::can_skip_buffers": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::hides_rows": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::rows_agree": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::begins_inside_byte": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -41,6 +42,7 @@
     "proof::rows_only_step::cell_span": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::items_are_whole": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::item_count": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+    "proof::rows_only_step::list_spans_child": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::list_view_step": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::text_view_step": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::text_cursor": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
@@ -328,6 +330,23 @@
         }
       ]
     },
+    "w14_c03_rows_only_can_skip_buffers": {
+      "defect": "Skips the validity bitmap when every row is valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "offset == 0 && null_count == 0 && !has_bitmap",
+          "replace": "offset == 0 && null_count == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "function": "can_skip_buffers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c03_rows_only_hides_rows": {
       "defect": "Reads a column without nulls as one that hides rows.",
       "mutate": [
@@ -477,6 +496,23 @@
         {
           "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
           "function": "item_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c03_rows_only_list_spans_child": {
+      "defect": "Accepts a list that leaves trailing child rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "find": "start == 0 && end >= 0 && end as usize == items",
+          "replace": "start == 0 && end >= 0 && end as usize <= items"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+          "function": "list_spans_child",
           "category": "postcondition not satisfied"
         }
       ]

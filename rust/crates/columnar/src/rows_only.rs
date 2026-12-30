@@ -97,7 +97,7 @@ fn clear_copy(column: &dyn Array) -> Result<ArrayRef> {
 
 /// Fast-path [`holds_only_rows`] directly on `&dyn Array`, avoiding `to_data()` cloning for clean non-null, zero-offset arrays.
 pub fn array_holds_only_rows(column: &dyn Array) -> Result<bool> {
-    if column.offset() == 0 && column.null_count() == 0 && column.nulls().is_none() {
+    if step::can_skip_buffers(column.offset(), column.null_count(), column.nulls().is_some()) {
         match column.data_type() {
             DataType::Null
             | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
@@ -113,27 +113,31 @@ pub fn array_holds_only_rows(column: &dyn Array) -> Result<bool> {
                 return Ok(true);
             }
             DataType::Struct(_) => {
-                if let Some(struct_arr) = column.as_struct_opt() {
-                    for child in struct_arr.columns() {
-                        if !array_holds_only_rows(child.as_ref())? {
-                            return Ok(false);
-                        }
-                    }
-                    return Ok(true);
+                if let Some(array) = column.as_struct_opt() {
+                    return arrays_hold_only_rows(array.columns());
                 }
             }
-            DataType::List(_) => {
-                if let Some(list) = column.as_list_opt::<i32>() {
-                    let values = list.values();
-                    let offsets = list.value_offsets();
-                    let tight = offsets.first().copied() == Some(0)
-                        && offsets.last().copied().and_then(|end| usize::try_from(end).ok()) == Some(values.len());
-                    if tight && array_holds_only_rows(values.as_ref())? {
-                        return Ok(true);
-                    }
-                }
-            }
+            DataType::List(_) => return list_holds_only_rows(column),
             _ => {}
+        }
+    }
+    holds_only_rows(&column.to_data())
+}
+
+fn arrays_hold_only_rows(columns: &[ArrayRef]) -> Result<bool> {
+    for child in columns {
+        if !array_holds_only_rows(child.as_ref())? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn list_holds_only_rows(column: &dyn Array) -> Result<bool> {
+    if let Some(list) = column.as_list_opt::<i32>() {
+        let values = list.values();
+        let offsets = list.value_offsets();
+        if step::list_spans_child(offsets.first().copied(), offsets.last().copied(), values.len())
+            && array_holds_only_rows(values.as_ref())? {
+            return Ok(true);
         }
     }
     holds_only_rows(&column.to_data())
