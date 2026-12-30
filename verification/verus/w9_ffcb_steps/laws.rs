@@ -100,6 +100,14 @@ fn history_state_machine_invariants_hold(a: u64, b: u64, t: i64) {
     assert(wcv3 is Wait);
 }
 
+/// A successful append reports exactly the new slice, even after an earlier append.
+fn fragment_write_counts_are_per_call(previous: &[u8], bytes: &[u8]) {
+    let first: Result<usize, u64> = write_step::fragment_write_result(Ok(()), previous);
+    let next: Result<usize, u64> = write_step::fragment_write_result(Ok(()), bytes);
+    assert(first == Ok(previous.len()));
+    assert(next == Ok(bytes.len()));
+}
+
 /// Fragment refusal identity, Arrow IPC writer bounds, alignment, spans, and schema prefix states.
 fn ipc_write_state_machine_invariants_hold(
     len: usize, pos: u64, dicts: usize, target: usize, pending: usize, inp: usize,

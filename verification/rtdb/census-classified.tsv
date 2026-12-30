@@ -19645,6 +19645,7 @@ rust/crates/ipc/src/file.rs	record_block	shell	read_step decides
 rust/crates/ipc/src/file.rs	seek	shell	read_step decides
 rust/crates/ipc/src/file.rs	with_header	shell	read_step decides
 rust/crates/ipc/src/fragment.rs	flush	shell	the fragment has no pending output after append
+rust/crates/ipc/src/fragment.rs	fmt	shell	writes the byte count from PaidVec's slice to the debug formatter without inspecting the payload
 rust/crates/ipc/src/fragment.rs	into_ipc_buffer	shell	transfers the fragment and its reservation to Bytes::from_owner and wraps the bytes in an Arrow Buffer
 rust/crates/ipc/src/fragment.rs	new	shell	creates an empty paid byte vector against the supplied budget
 rust/crates/ipc/src/fragment.rs	room_for	shell	forwards the byte count and result through PaidVec::room_for, where paid_step::wants and paid_step::retry_size decide growth and retry
