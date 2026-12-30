@@ -19,6 +19,7 @@ struct SystemTicks { busy: u64, total: u64 }
 /// `None` is a value this platform cannot report, exported as NaN.
 pub(crate) struct ProcessorReading { pub(crate) system_cpu_usage: Option<f64>, pub(crate) process_cpu_usage: Option<f64>, pub(crate) load_average: Option<f64> }
 
+#[forbid(unsafe_code)]
 impl CpuSampler {
     /// `now` is the registry's reading of its injected monotonic clock.
     pub(crate) fn new(now: Tick) -> Self { Self { previous: sample(now) } }
@@ -45,36 +46,45 @@ impl CpuSampler {
     }
 }
 
+#[forbid(unsafe_code)]
 fn sample(at: Tick) -> Option<CpuSample> {
     Some(CpuSample { at, process: process_cpu_time()?, system: system_ticks() })
 }
 
 #[cfg(unix)]
 fn process_cpu_time() -> Option<Duration> {
-    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
-    let ptr = usage.as_mut_ptr();
-    // SAFETY: getrusage has exclusive, aligned storage for one rusage.
-    // Success initializes both timevals. No other fields are read.
-    #[allow(unsafe_code)]
-    let (user, system) = unsafe {
-        if libc::getrusage(libc::RUSAGE_SELF, ptr) != 0 { return None; }
-        ((*ptr).ru_utime, (*ptr).ru_stime)
+    let (user, system) = {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        let ptr = usage.as_mut_ptr();
+        // SAFETY: getrusage has exclusive, aligned storage for one rusage.
+        // Success initializes both timevals. No other fields are read.
+        #[allow(unsafe_code)]
+        unsafe {
+            if libc::getrusage(libc::RUSAGE_SELF, ptr) != 0 { return None; }
+            ((*ptr).ru_utime, (*ptr).ru_stime)
+        }
     };
-    let time = |value: libc::timeval| {
-        Duration::from_secs(step::nonnegative(value.tv_sec as i64))
-            + Duration::from_micros(step::nonnegative(value.tv_usec as i64))
-    };
-    Some(time(user) + time(system))
+    #[forbid(unsafe_code)]
+    {
+        let time = |value: libc::timeval| {
+            Duration::from_secs(step::nonnegative(value.tv_sec as i64))
+                + Duration::from_micros(step::nonnegative(value.tv_usec as i64))
+        };
+        Some(time(user) + time(system))
+    }
 }
 #[cfg(not(unix))]
+#[forbid(unsafe_code)]
 fn process_cpu_time() -> Option<Duration> { None }
 
 /// The aggregate `cpu` line of Linux's `/proc/stat`: user, nice, system, idle, iowait, irq, softirq and steal ticks.
+#[forbid(unsafe_code)]
 fn system_ticks() -> Option<SystemTicks> {
     let stat = std::fs::read_to_string("/proc/stat").ok()?;
     parse_system_ticks(stat.lines().next()?)
 }
 
+#[forbid(unsafe_code)]
 fn parse_system_ticks(line: &str) -> Option<SystemTicks> {
     let mut fields = line.split_ascii_whitespace();
     if fields.next()? != "cpu" { return None; }
@@ -86,16 +96,19 @@ fn parse_system_ticks(line: &str) -> Option<SystemTicks> {
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 fn load_average() -> Option<f64> {
-    let mut load = [0f64; 1];
-    // SAFETY: the buffer holds the one sample requested.
+    let mut load = 0.0;
+    // SAFETY: the exclusive double holds the single requested sample for the entire call.
     #[allow(unsafe_code)]
-    let count = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
-    step::load_available(count, load[0] >= 0.0).then_some(load[0])
+    let count = unsafe { libc::getloadavg(&mut load, 1) };
+    #[forbid(unsafe_code)]
+    { step::load_available(count, load >= 0.0).then_some(load) }
 }
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+#[forbid(unsafe_code)]
 fn load_average() -> Option<f64> { None }
 
 #[cfg(test)]
+#[forbid(unsafe_code)]
 mod tests {
     use super::*;
 
