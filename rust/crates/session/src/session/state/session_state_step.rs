@@ -773,3 +773,78 @@ pub(super) fn begin_gate<E>(usable: Result<(), E>, txn_open: bool) -> Result<(),
         Ok(()) => Ok(()),
     }
 }
+
+/// Cancellation prevents even the placement check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Err <==> cancelled,
+    out is Ok <==> !cancelled,
+))]
+pub(super) fn connection_gate(cancelled: bool) -> Result<(), ()> {
+    if cancelled { Err(()) } else { Ok(()) }
+}
+
+/// A completed refresh keeps its own refusal, distinct from cancellation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match refresh {
+        None => out == Err(None),
+        Some(Ok(())) => out is Ok,
+        Some(Err(error)) => out == Err(Some(error)),
+    },
+))]
+pub(super) fn refresh_result<E>(refresh: Option<Result<(), E>>) -> Result<(), Option<E>> {
+    match refresh {
+        None => Err(None),
+        Some(Ok(())) => Ok(()),
+        Some(Err(error)) => Err(Some(error)),
+    }
+}
+
+/// A clear needs no grant. A replacement needs the successful check for that floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match update {
+        None => out == Ok(None),
+        Some((floor, Ok(()))) => out == Ok(Some(floor)),
+        Some((_, Err(error))) => out == Err(error),
+    },
+))]
+pub(super) fn floor_update<T, E>(update: Option<(T, Result<(), E>)>) -> Result<Option<T>, E> {
+    match update {
+        None => Ok(None),
+        Some((floor, Ok(()))) => Ok(Some(floor)),
+        Some((_, Err(error))) => Err(error),
+    }
+}
+
+/// Repeating the session's own identity clears any override.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match requested {
+        None => out is None,
+        Some((value, own)) => if own { out is None } else { out == Some(value) },
+    },
+))]
+pub(super) fn parameter_override<T>(requested: Option<(T, bool)>) -> Option<T> {
+    match requested {
+        Some((value, false)) => Some(value),
+        Some((_, true)) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum StatementClock<T> {
+    Pinned(T),
+    Observed(T),
+}
+
+/// Only an observed clock may be raised to the capture floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match explicit {
+        Some(at) => out == StatementClock::Pinned(at),
+        None => out == StatementClock::Observed(current),
+    },
+))]
+pub(super) fn statement_clock<T>(explicit: Option<T>, current: T) -> StatementClock<T> {
+    match explicit {
+        Some(at) => StatementClock::Pinned(at),
+        None => StatementClock::Observed(current),
+    }
+}

@@ -80,3 +80,12 @@ pub(super) fn reported_end<T>(end: StepEnd<T>) -> (T, bool) {
         StepEnd::AfterCancellation(value) => (value, true),
     }
 }
+
+/// Preserve the complete error unless the deadline owns its cancellation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    timeout ==> out is None,
+    !timeout ==> out == Some(error),
+))]
+pub(super) fn original_error<E>(error: E, timeout: bool) -> Option<E> {
+    if timeout { None } else { Some(error) }
+}

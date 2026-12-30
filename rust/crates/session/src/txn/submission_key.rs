@@ -34,3 +34,17 @@ impl<K> SubmissionKey<K> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Client)))]
     pub fn resumable(&self) -> bool { matches!(self, Self::Client(_)) }
 }
+
+/// Mint a session key only when the caller supplied no retry identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match client {
+        Some(key) => out == Some(SubmissionKey::Client(key)),
+        None => out is None,
+    },
+))]
+pub(super) fn supplied_key<K>(client: Option<K>) -> Option<SubmissionKey<K>> {
+    match client {
+        Some(key) => Some(SubmissionKey::Client(key)),
+        None => None,
+    }
+}

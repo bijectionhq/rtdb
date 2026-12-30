@@ -203,3 +203,12 @@ pub(super) fn send_result<T>(reply: Option<T>) -> Result<T, ()> {
         None => Err(()),
     }
 }
+
+/// Only a sleep that won the race may charge a completed retry wait.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> slept,
+    out is Err <==> !slept,
+))]
+pub(super) fn wait_completed(slept: bool) -> Result<(), ()> {
+    if slept { Ok(()) } else { Err(()) }
+}

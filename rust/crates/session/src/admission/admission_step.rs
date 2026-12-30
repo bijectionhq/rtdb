@@ -157,3 +157,31 @@ pub(super) fn replica_tenant(admitted: bool) -> Result<(), ()> {
 pub(super) fn erasure_target<T>(erases: bool, database: T) -> Option<T> {
     if erases { Some(database) } else { None }
 }
+
+/// A configured grant supplies no capability, but its refusal must reach told_refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match grant {
+        Ok(_) => out is Ok,
+        Err(reason) => out == Err(Some(reason)),
+    },
+))]
+pub(super) fn configured_answer<T, E>(grant: Result<T, E>) -> Result<(), Option<E>> {
+    match grant {
+        Ok(_) => Ok(()),
+        Err(reason) => Err(Some(reason)),
+    }
+}
+
+/// After the initial request check, no failure can reveal whether the name exists.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match answer {
+        Ok(value) => out == Some(value),
+        Err(_) => out is None,
+    },
+))]
+pub(super) fn catalog_answer<T, E>(answer: Result<T, E>) -> Option<T> {
+    match answer {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}

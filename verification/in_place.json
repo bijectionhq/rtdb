@@ -147136,6 +147136,16 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::session_state_step::connection_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::refresh_result": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::floor_update": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::parameter_override": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::session::state::session_state_step::statement_clock": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::admission::admission_step::configured_answer": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::admission::admission_step::catalog_answer": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::txn::submission_key::supplied_key": "rust/crates/session/src/txn/submission_key.rs",
+        "rtdb_session::txn::client_step::wait_completed": "rust/crates/session/src/txn/client_step.rs",
+        "rtdb_session::statement_time::settlement::original_error": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::transaction_step::floor_seen": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::floor_survived": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::default_read_only": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -147545,6 +147555,76 @@
         "rtdb_session::session::state::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs"
       },
       "controls": {
+        "session_connection_gate_defect": {
+          "function": "rtdb_session::session::state::session_state_step::connection_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if cancelled { Err(()) } else { Ok(()) }",
+          "replace": "if cancelled { Ok(()) } else { Err(()) }",
+          "defect": "Let a cancelled connection reach placement checks."
+        },
+        "session_refresh_result_defect": {
+          "function": "rtdb_session::session::state::session_state_step::refresh_result",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(Err(error)) => Err(Some(error)),",
+          "replace": "Some(Err(_)) => Err(None),",
+          "defect": "Mask a credential refusal as cancellation."
+        },
+        "session_floor_update_defect": {
+          "function": "rtdb_session::session::state::session_state_step::floor_update",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some((_, Err(error))) => Err(error),",
+          "replace": "Some((floor, Err(_))) => Ok(Some(floor)),",
+          "defect": "Install a read floor without progress authority."
+        },
+        "session_parameter_override_defect": {
+          "function": "rtdb_session::session::state::session_state_step::parameter_override",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some((value, false)) => Some(value),",
+          "replace": "Some((_, false)) => None,",
+          "defect": "Clear an unrelated parameter instead of setting it."
+        },
+        "session_statement_clock_defect": {
+          "function": "rtdb_session::session::state::session_state_step::statement_clock",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some(at) => StatementClock::Pinned(at),",
+          "replace": "Some(at) => StatementClock::Observed(at),",
+          "defect": "Allow a capture to raise a pinned clock."
+        },
+        "session_configured_answer_defect": {
+          "function": "rtdb_session::admission::admission_step::configured_answer",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(reason) => Err(Some(reason)),",
+          "replace": "Err(_) => Ok(()),",
+          "defect": "Accept a refused configured grant."
+        },
+        "session_catalog_answer_defect": {
+          "function": "rtdb_session::admission::admission_step::catalog_answer",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(value) => Some(value),",
+          "replace": "Ok(_) => None,",
+          "defect": "Hide a successful catalog answer."
+        },
+        "session_supplied_key_defect": {
+          "function": "rtdb_session::txn::submission_key::supplied_key",
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "find": "Some(key) => Some(SubmissionKey::Client(key)),",
+          "replace": "Some(key) => Some(SubmissionKey::Session(key)),",
+          "defect": "Use the session ledger namespace for a supplied key."
+        },
+        "session_wait_completed_defect": {
+          "function": "rtdb_session::txn::client_step::wait_completed",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "if slept { Ok(()) } else { Err(()) }",
+          "replace": "if slept { Err(()) } else { Ok(()) }",
+          "defect": "Charge a cancelled retry wait as complete."
+        },
+        "session_original_error_defect": {
+          "function": "rtdb_session::statement_time::settlement::original_error",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "if timeout { None } else { Some(error) }",
+          "replace": "if timeout { Some(error) } else { None }",
+          "defect": "Replace a settled non-timeout error with a timeout."
+        },
         "a_reading_write_needs_no_read_right": {
           "function": "rtdb_session::admission::session_access::row_rights",
           "file": "rust/crates/session/src/admission/session_access.rs",

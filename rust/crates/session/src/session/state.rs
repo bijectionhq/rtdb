@@ -318,14 +318,17 @@ impl SessionState {
         self.settings().changed_from(&told.0.settings)
     }
     fn ensure_open(&self) -> Result<()> {
-        if self.cancellation.is_cancelled() { return Err(Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Connection was cancelled")); }
+        session_state_step::connection_gate(self.cancellation.is_cancelled())
+            .map_err(|()| Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Connection was cancelled"))?;
         self.service.check_open()
     }
     /// Refreshes shared credentials on the caller's task before a protocol command.
     pub async fn revalidate(&self) -> Result<()> {
         self.ensure_open()?;
-        self.cancellation.run_until_cancelled(self.service.revalidate()).await
-            .ok_or_else(|| Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Connection was cancelled"))?
+        let refresh = self.cancellation.run_until_cancelled(self.service.revalidate()).await;
+        session_state_step::refresh_result(refresh).map_err(|error| error.unwrap_or_else(|| {
+            Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Connection was cancelled")
+        }))
     }
     /// The session's transaction.
     pub fn txn(&self) -> &TxnState { &self.txn }
@@ -439,9 +442,7 @@ impl SessionState {
     }
     pub fn set_read_floor(&mut self, floor: Option<ReadFloor>) -> Result<()> {
         self.ensure_open()?;
-        if floor.is_some() {
-            self.service.require_progress_authority()?;
-        }
+        let floor = session_state_step::floor_update(floor.map(|floor| (floor, self.service.require_progress_authority())))?;
         self.read_floor = floor.map(|floor| HeldReadFloor::charge(floor, self.service.memory())).transpose()?;
         Ok(())
     }
@@ -477,7 +478,10 @@ impl SessionState {
             let timezone = value.unwrap_or_else(|| self.initial.settings.timezone().to_owned());
             return self.set_timezone(timezone);
         }
-        let value = value.filter(|value| !self.names_own_user(name, value));
+        let value = session_state_step::parameter_override(value.map(|value| {
+            let own = self.names_own_user(name, &value);
+            (value, own)
+        }));
         let next = self.settings().clone().set(name, value.as_deref(), &self.initial.settings)?;
         self.replace_settings(next)
     }
@@ -1353,9 +1357,10 @@ fn check_capture_not_undone(capture: &Option<QueryCapture<Database>>, await_floo
 }
 
 fn statement_clock_instant(explicit_clock: Option<Instant>, current_time: Instant, capture: &Option<QueryCapture<Database>>) -> Instant {
-    match explicit_clock {
-        Some(pinned) => rtdb_lang::StatementInstant::pinned(pinned).as_instant(),
-        None => {
+    use session_state_step::StatementClock;
+    match session_state_step::statement_clock(explicit_clock, current_time) {
+        StatementClock::Pinned(pinned) => rtdb_lang::StatementInstant::pinned(pinned).as_instant(),
+        StatementClock::Observed(current_time) => {
             let cut_floor = capture.as_ref().and_then(QueryCapture::clock_floor).and_then(|floor| floor.as_micros().ok());
             rtdb_lang::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
         }

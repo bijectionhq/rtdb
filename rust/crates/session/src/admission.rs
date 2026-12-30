@@ -153,9 +153,11 @@ impl ServiceAdmission {
             .map_err(|refused| refused.unwrap_or_else(interrupted))?;
         let now = self.node.clock().now();
         authorize_database_request(principal, database_name, right, Timestamp(now.as_micros()))?;
-        let database = self.node.catalog().database(database_name).map_err(|_| catalog_not_admitted())?;
-        authorize_principal(principal, &database, right, Timestamp(now.as_micros())).map_err(|_| catalog_not_admitted())?;
-        check_attachment(principal, &database, &self.node, cancellation).map_err(|_| catalog_not_admitted())?;
+        let database = admission_step::catalog_answer(self.node.catalog().database(database_name)).ok_or_else(catalog_not_admitted)?;
+        admission_step::catalog_answer(authorize_principal(principal, &database, right, Timestamp(now.as_micros())))
+            .ok_or_else(catalog_not_admitted)?;
+        admission_step::catalog_answer(check_attachment(principal, &database, &self.node, cancellation))
+            .ok_or_else(catalog_not_admitted)?;
         Ok(database)
     }
 }
@@ -173,7 +175,7 @@ pub(crate) fn authorize_database_request(principal: &Principal, name: &str, need
             capability.check(WallTime::from_micros(now.0)), needed.is_subset_of(capability.held_rights()),
         )
     } else {
-        principal.authorize_scoped(name, needed).map(|_| ()).map_err(Some)
+        admission_step::configured_answer(principal.authorize_scoped(name, needed))
     };
     result.map_err(|refused| {
         let read_only = refused.as_ref().is_some_and(|refused| refused.code == rtdb_trust::principal::errors::READ_ONLY_GRANT);

@@ -136,8 +136,8 @@ impl SubmissionKey {
     /// minted at commit start `now` whose horizon is `now` plus the resubmission budget (the statement timeout, or
     /// [`MINTED_KEY_WINDOW`] without one), under the writer's cap.
     pub fn for_commit(entropy: &dyn bijection_effects::Entropy, client: Option<ClientKey>, now: Timestamp, statement_timeout: Option<Duration>) -> Result<Self> {
-        Ok(match client {
-            Some(key) => Self::Client(key),
+        Ok(match submission_key::supplied_key(client) {
+            Some(key) => key,
             None => {
                 let window = client_step::minted_window(
                     statement_timeout.map(|timeout| timeout.as_nanos()), MINTED_KEY_WINDOW.as_nanos(),
@@ -413,11 +413,12 @@ impl Submitting {
             RetryAction::Stop(error) => return Err(error),
             RetryAction::Wait(wait) => wait,
         };
-        tokio::select! {
+        let slept = tokio::select! {
             biased;
-            _ = cancellation.cancelled() => return Err(self.machine.on_wait_cancelled()),
-            _ = monotonic.sleep(wait) => {}
-        }
+            _ = cancellation.cancelled() => false,
+            _ = monotonic.sleep(wait) => true,
+        };
+        client_step::wait_completed(slept).map_err(|()| self.machine.on_wait_cancelled())?;
         let elapsed = self.sample(monotonic.now());
         self.machine.on_wait_completed(elapsed);
         Ok(())
