@@ -839,13 +839,21 @@ mod foreign {
                         (array, Producer::Retained)
                     }
                 };
+                #[forbid(unsafe_code)]
                 let schema = Arc::new(converted.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
-                // SAFETY: the schema describes this array. Its buffers remain live through
-                // the producer borrow or the release callback transferred to Arrow.
+                #[forbid(unsafe_code)]
+                let data_type = DataType::Struct(schema.fields().clone());
+                // SAFETY: Rows supplies a matched Arrow pair. The struct fields come
+                // from that schema. The producer keeps the tree and buffers immutable
+                // and live through the borrow or until Arrow invokes the transferred
+                // release callback. ImportedRows keeps borrowed data within the call.
                 #[allow(unsafe_code)]
-                let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(schema.fields().clone())) }.map_err(arrow_error)?;
-                let rows = checked_rows(imported)?;
-                Ok(ImportedRows { schema, rows, charge, producer })
+                let imported = unsafe { from_ffi_and_data_type(array, data_type) };
+                #[forbid(unsafe_code)]
+                {
+                    let rows = checked_rows(imported.map_err(arrow_error)?)?;
+                    Ok(ImportedRows { schema, rows, charge, producer })
+                }
             }
         }
     }

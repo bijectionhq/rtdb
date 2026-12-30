@@ -125,18 +125,24 @@ mod callbacks {
                 borrowed(context),
                 self.calling.lock(),
             );
-            // SAFETY: the bridge owns the live context and serializes its callbacks.
-            // Each request lends disjoint buffers through the call. The host writes
-            // at most the supplied capacity for wrap and exactly 32 bytes for unwrap.
-            #[allow(unsafe_code)]
-            let status = in_callback(|| unsafe {
-                match request {
-                    Request::Wrap { directory_key, out, written } => {
-                        (self.wrap)(self.host.ctx, key, context, directory_key.as_ptr(), out.as_mut_ptr(), out.len(), written)
-                    }
-                    Request::Unwrap { wrapped, out } => {
-                        (self.unwrap)(self.host.ctx, key, context, borrowed(wrapped), out.as_mut_ptr())
-                    }
+            let status = in_callback(|| match request {
+                Request::Wrap { directory_key, out, written } => {
+                    #[forbid(unsafe_code)]
+                    let (input, capacity, output) = (directory_key.as_ptr(), out.len(), out.as_mut_ptr());
+                    // SAFETY: the locked bridge keeps the context live. The host borrows
+                    // the key ID, context bytes and 32-byte input only for this call.
+                    // It writes within the exclusive output and separate length slot.
+                    #[allow(unsafe_code)]
+                    unsafe { (self.wrap)(self.host.ctx, key, context, input, output, capacity, written) }
+                }
+                Request::Unwrap { wrapped, out } => {
+                    #[forbid(unsafe_code)]
+                    let (input, output) = (borrowed(wrapped), out.as_mut_ptr());
+                    // SAFETY: the locked bridge keeps the context live. The host borrows
+                    // the key ID, context bytes and wrapped input only for this call.
+                    // Its exclusive 32-byte output is disjoint from all three inputs.
+                    #[allow(unsafe_code)]
+                    unsafe { (self.unwrap)(self.host.ctx, key, context, input, output) }
                 }
             });
             #[forbid(unsafe_code)]
@@ -204,7 +210,9 @@ mod tests {
         0
     }
     unsafe extern "C" fn unwrap(_: *mut c_void, key: RtdbKey, _: RtdbSlice, wrapped: RtdbSlice, out: *mut u8) -> i32 {
-        // SAFETY: the bridge gives the wrapped key and 32 bytes.
+        if wrapped.length != 32 { return 1; }
+        // SAFETY: the checked input spans 32 bytes and the bridge lends
+        // a distinct 32-byte output for the duration of this callback.
         unsafe { out.copy_from_nonoverlapping(wrapped.data, 32) };
         i32::from(key.algorithm != WRAP_AES_256_GCM)
     }
@@ -251,6 +259,7 @@ mod tests {
             let wrapped = bridge.wrap(&key, b"context", &[7; 32]).unwrap();
             assert_eq!(wrapped, [7; 32]);
             assert_eq!(*bridge.unwrap(&key, b"context", &wrapped).unwrap(), [7; 32]);
+            assert_eq!(bridge.unwrap(&key, b"context", &[7; 31]).unwrap_err().anomaly.code, errors::KEYSTORE_REFUSED);
             let other = HostKey { id: b"host", algorithm: WRAP_CHACHA20_POLY1305 };
             assert_eq!(bridge.wrap(&other, b"context", &[7; 32]).unwrap_err().anomaly.code, errors::KEYSTORE_FAILED);
             assert_eq!(bridge.unwrap(&other, b"context", &wrapped).unwrap_err().anomaly.code, errors::KEYSTORE_REFUSED);

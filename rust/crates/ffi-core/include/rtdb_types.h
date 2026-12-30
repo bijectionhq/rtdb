@@ -50,6 +50,13 @@ typedef struct { const uint8_t *data; size_t length; } RtdbSlice;
  * Each nonempty input span must be readable in one allocation and immutable
  * until the call returns.
  * Arrow input headers must be fully initialized.
+ * A live schema lends its immutable tree recursively, including dictionaries.
+ * Each non-null, aligned child pointer array with an addressable extent
+ * must be readable in one allocation.
+ * For non-null metadata, supply one immutable allocation covering each
+ * native-endian int32_t count and length and each payload through the
+ * declared pairs or the first negative count or length.
+ * Stop before any prefix that would wrap or exceed PTRDIFF_MAX bytes.
  * The library rejects a wrapping first byte of a schema format or name.
  * For each addressable non-null string, supply immutable storage through
  * the first NUL in one allocation within PTRDIFF_MAX bytes.
@@ -82,6 +89,15 @@ typedef struct { RtdbSlice id; uint32_t algorithm; } RtdbKey;
  * at each later opening. `context` is the same for both, and binds the wrapped key
  * to the identity of the database: authenticate it. `capacity` is 4096. The library never
  * calls `sign`, `agree` and `destroy`.
+ *
+ * Supply a readable size word and, if it matches sizeof(RtdbKeystore),
+ * a fully initialized table that stays immutable while the library copies it.
+ * Keep ctx and the callbacks live through release.
+ * Callback input bytes are read-only and all borrowed buffers and the
+ * written slot are valid only until the callback returns.
+ * On success wrap writes between 1 and capacity bytes and sets *written
+ * to that count.
+ * No callback may write past its output even on failure.
  *
  * The library copies the struct. It calls `release` once, after the last callback,
  * and before `database_open` returns, whatever that returns. A struct that is null,
