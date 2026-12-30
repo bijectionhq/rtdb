@@ -675,6 +675,42 @@ fn gathering_preserves_the_charge_and_distinguishes_decline_from_refusal() {
     assert_eq!(gather_step(Gather::Copy(23), || panic!(), unused, |_| Err(3)), Err(3));
 }
 
+/// A decline abandons the page. Only a gathered column that passes cancellation may be appended.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        gathered matches Ok(Some(column)) ==> call_requires(check, ()) && call_requires(append, (page, column)),
+    ensures match gathered {
+        Err(error) => out == Err::<Option<P>, E>(error),
+        Ok(None) => out == Ok::<Option<P>, E>(None),
+        Ok(Some(column)) => match out {
+            Ok(Some(next)) => call_ensures(check, (), Ok::<(), E>(()))
+                && call_ensures(append, (page, column), Ok::<P, E>(next)),
+            Ok(None) => false,
+            Err(error) => call_ensures(check, (), Err::<(), E>(error))
+                || (call_ensures(check, (), Ok::<(), E>(()))
+                    && call_ensures(append, (page, column), Err::<P, E>(error))),
+        },
+    },
+))]
+pub(super) fn append_gathered_step<P, T, E, C: FnOnce() -> Result<(), E>, A: FnOnce(P, T) -> Result<P, E>>(
+    page: P, gathered: Result<Option<T>, E>, check: C, append: A,
+) -> Result<Option<P>, E> {
+    let Some(column) = gathered? else { return Ok(None); };
+    check()?;
+    Ok(Some(append(page, column)?))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn gathering_skips_append_on_decline_refusal_or_cancellation() {
+    let skip = |_: u8, _: u8| -> Result<u8, u8> { panic!() };
+    assert_eq!(append_gathered_step(2, Err(3), || panic!(), skip), Err(3));
+    assert_eq!(append_gathered_step(2, Ok(None), || panic!(), skip), Ok(None));
+    assert_eq!(append_gathered_step(2, Ok(Some(5)), || Err(7), skip), Err(7));
+    assert_eq!(append_gathered_step(2, Ok(Some(5)), || Ok(()), |_, n| Err(n)), Err(5));
+    assert_eq!(append_gathered_step(2, Ok(Some(5)), || Ok::<_, u8>(()), |p, n| Ok(p * 10 + n)), Ok(Some(25)));
+}
+
 /// Reject incompatible layouts before preparing any expressions.
 /// Preparation may still decline a page or refuse it with its original error.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

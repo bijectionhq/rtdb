@@ -132114,6 +132114,8 @@
     },
     "rust/crates/query-operators": {
       "required": {
+        "rtdb_query_operators::literals::literals_step::append_gathered_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::finish_emission_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::dependent_output_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::literals::literals_step::finish_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::replay_batch_step": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -133048,6 +133050,20 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "literals_keep_incomplete_page": {
+          "function": "rtdb_query_operators::literals::literals_step::append_gathered_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "let Some(column) = gathered? else { return Ok(None); };",
+          "replace": "let Some(column) = gathered? else { return Ok(Some(page)); };",
+          "defect": "Retain the partial page when a column declines gathering."
+        },
+        "runtime_excess_inputs_become_leaf": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::finish_emission_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "None => Err(invalid()),",
+          "replace": "None => Ok((schema, EmittedNode::Leaf)),",
+          "defect": "Keep the output schema as a leaf after rejecting an excessive physical input count."
+        },
         "aggregate_failure_clears_types": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::emit_aggregate_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",

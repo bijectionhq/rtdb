@@ -215,6 +215,32 @@ pub(super) fn emitted_step<T, A>(mut children: Vec<T>, aggregates: Option<A>) ->
     }
 }
 
+/// Keep the output schema paired with its emitted node, refusing an invalid physical arity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires node is None ==> call_requires(invalid, ()),
+    ensures match node {
+        Some(ready) => out == Ok::<(S, EmittedNode<T, A>), E>((schema, ready)),
+        None => out matches Err(error) && call_ensures(invalid, (), error),
+    },
+))]
+pub(super) fn finish_emission_step<S, T, A, E, F: FnOnce() -> E>(
+    schema: S, node: Option<EmittedNode<T, A>>, invalid: F,
+) -> Result<(S, EmittedNode<T, A>), E> {
+    match node {
+        Some(ready) => Ok((schema, ready)),
+        None => Err(invalid()),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_valid_shapes_retain_the_output_schema() {
+    let pair = emitted_step(vec![2, 5], None::<u8>);
+    assert!(matches!(finish_emission_step(7, pair, || -> u8 { panic!() }), Ok((7, EmittedNode::Binary(2, 5)))));
+    let invalid = emitted_step(vec![2, 5, 9], None::<u8>);
+    assert!(matches!(finish_emission_step(7, invalid, || 11), Err(11)));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match node {
         EmittedNode::Leaf => out is None,

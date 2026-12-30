@@ -170,8 +170,8 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             }, absent)?
         }
     };
-    let node = schema_step::emitted_step(children, aggregates)
-        .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "A physical node has more than two inputs"))?;
+    let (schema, node) = schema_step::finish_emission_step(schema, schema_step::emitted_step(children, aggregates),
+        || invalid(crate::errors::RUNTIME_PLAN, "A physical node has more than two inputs"))?;
     Ok(Arc::new(EmittedRelation { physical: Arc::clone(physical), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
         operators: Default::default() }))
 }

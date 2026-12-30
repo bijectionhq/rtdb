@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::literals_step::append_gathered_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::finish_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::replay_batch_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::page_reservation_step": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -111,6 +112,23 @@
     "proof::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "literals_keep_incomplete_page": {
+      "defect": "Retain the partial page when a column declines gathering.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "let Some(column) = gathered? else { return Ok(None); };",
+          "replace": "let Some(column) = gathered? else { return Ok(Some(page)); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "append_gathered_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "literals_recharge_borrowed_cell": {
       "defect": "Treat a borrowed Arrow cell as a newly packed column and lose the funded append path.",
       "mutate": [

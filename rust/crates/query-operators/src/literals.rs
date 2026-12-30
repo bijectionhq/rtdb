@@ -314,7 +314,7 @@ fn gather_measure<'a>(
 }
 
 fn gather_column(
-    rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution, mut output: ColumnBatch,
+    rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution, output: ColumnBatch,
 ) -> Result<Option<ColumnBatch>> {
     use rtdb_columnar::Column;
     let cell = |expression: &Expr| bound_table_cell(expression, execution);
@@ -324,7 +324,7 @@ fn gather_column(
     let picks = || rows.iter().filter_map(|row| row.get(position).and_then(cell));
     let (payload, nulls) = gather_measure(picks(), execution)?;
     let plan = literals_step::plan_gather(rows.len(), nulls, payload);
-    let Some((array, reservation)) = literals_step::gather_step(
+    let gathered = literals_step::gather_step(
         plan, size,
         |bytes| {
             let reservation = memory.reserve(bytes)?;
@@ -341,12 +341,13 @@ fn gather_column(
             }
             Ok((rtdb_columnar::copy_selected_cells(&arrays, &positions)?, reservation))
         },
-    )? else { return Ok(None); };
-    execution.context.check_cancelled()?;
-    let field = Arc::new(Field::new("value", array.data_type().clone(), literals_step::nullable(nulls)));
-    let logical = Some(rtdb_columnar::from_field(&field)?);
-    output.append_column(Column::Arrow { array, field, logical }, reservation, memory)?;
-    Ok(Some(output))
+    );
+    literals_step::append_gathered_step(output, gathered, || execution.context.check_cancelled(), |mut page, (array, reservation)| {
+        let field = Arc::new(Field::new("value", array.data_type().clone(), literals_step::nullable(nulls)));
+        let logical = Some(rtdb_columnar::from_field(&field)?);
+        page.append_column(Column::Arrow { array, field, logical }, reservation, memory)?;
+        Ok(page)
+    })
 }
 
 #[derive(Debug)]
