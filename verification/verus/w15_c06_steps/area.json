@@ -71,6 +71,7 @@
     "proof::credit_step::refill_size": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::allocation_refund": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::asks_less": "rust/crates/budget/src/credit_step.rs",
+    "proof::credit_step::released_charge": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::returned": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::together": "rust/crates/budget/src/credit_step.rs",
     "proof::credit_step::settles": "rust/crates/budget/src/credit_step.rs",
@@ -1067,6 +1068,40 @@
         {
           "file": "rust/crates/budget/src/credit_step.rs",
           "function": "asks_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c06_credit_released_charge_free": {
+      "defect": "Keep the full charge after deallocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "    without(old_size, retained)",
+          "replace": "    if retained == 0 { 0 } else { without(old_size, retained) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "function": "released_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c06_credit_released_charge_shrink": {
+      "defect": "Release the entire old charge while the smaller allocation remains live.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "    without(old_size, retained)",
+          "replace": "    old_size"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "function": "released_charge",
           "category": "postcondition not satisfied"
         }
       ]

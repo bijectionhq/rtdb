@@ -148,3 +148,14 @@ pub(crate) fn growth_charge(old_size: usize, new_size: usize) -> usize {
 pub(crate) fn allocation_refund(additional: usize, failed: bool) -> Option<usize> {
     if failed { Some(additional) } else { None }
 }
+
+/// Bytes surrendered after a successful shrink or a deallocation that retains no bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        retained == 0 ==> out == old_size,
+        retained <= old_size ==> out as int + retained as int == old_size as int,
+        retained > old_size ==> out == 0,
+))]
+pub(crate) fn released_charge(old_size: usize, retained: usize) -> usize {
+    without(old_size, retained)
+}

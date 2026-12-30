@@ -14,6 +14,13 @@
       }
     },
     {
+      "paths": ["rust/crates/budget/src/credit.rs"],
+      "require": {
+        "shrink releases only the successful layout difference": "fn shrink_charge\\([^{}]+\\{\\s*debug_assert!\\(new_layout\\.size\\(\\) <= old_layout\\.size\\(\\)\\);\\s*let allocation = shrink\\(\\)\\?;\\s*self\\.credit\\.release\\(step::released_charge\\(old_layout\\.size\\(\\), new_layout\\.size\\(\\)\\)\\);\\s*Ok\\(allocation\\)\\s*\\}",
+        "deallocation returns before the whole layout charge is released": "fn free\\(&self, layout: Layout, deallocate: impl FnOnce\\(\\)\\) \\{\\s*deallocate\\(\\);\\s*self\\.credit\\.release\\(step::released_charge\\(layout\\.size\\(\\), 0\\)\\);\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/lru.rs"],
       "require": {
         "compaction applies the ascending rank to the same entry in both indexes": "fn compact_ages\\(&mut self\\) \\{\\s*let Some\\(base\\) = compact_to\\(self\\.next, self\\.order\\.len\\(\\)\\) else \\{ return; \\};\\s*for \\(rank, key\\) in std::mem::take\\(&mut self\\.order\\)\\.into_values\\(\\)\\.enumerate\\(\\) \\{\\s*if let Some\\(\\(_, age, _\\)\\) = self\\.entries\\.get_mut\\(&key\\) \\{\\s*\\*age = next_age\\(rank as u128\\);\\s*self\\.order\\.insert\\(\\*age, key\\);\\s*\\}\\s*\\}\\s*self\\.next = base;\\s*\\}",

@@ -3357,6 +3357,7 @@ rust/crates/budget/src/credit.rs	credit_poisoned	shell	names one error
 rust/crates/budget/src/credit.rs	deallocate	shell	frees and gives the charge back
 rust/crates/budget/src/credit.rs	flush	shell	settles a credit without slack
 rust/crates/budget/src/credit.rs	flush_unused	shell	gives back the slack under the lock
+rust/crates/budget/src/credit.rs	free	shell	budget-counters checks that deallocation completes before credit_step::released_charge returns the full layout charge
 rust/crates/budget/src/credit.rs	freeze_funded_vec	shell	moves one allocation and its charge to a frozen owner
 rust/crates/budget/src/credit.rs	fund	shell	charges before invoking the allocator and releases the refund selected by credit_step::allocation_refund
 rust/crates/budget/src/credit.rs	fund_growth	shell	passes the layout sizes to credit_step::growth_charge and funds the growth callback
@@ -3369,6 +3370,7 @@ rust/crates/budget/src/credit.rs	refill	shell	asks the budget by credit_step::re
 rust/crates/budget/src/credit.rs	release	shell	returns bytes under the lock; credit_step::returned, settles and kept_slack decide
 rust/crates/budget/src/credit.rs	settle	shell	keeps the slack that it is given and settles the reservation to credit_step::together
 rust/crates/budget/src/credit.rs	shrink	shell	shrinks and gives the difference back
+rust/crates/budget/src/credit.rs	shrink_charge	shell	budget-counters checks that only a successful shrink releases the difference selected by credit_step::released_charge
 rust/crates/budget/src/credit.rs	try_extend_from_slice	shell	reserves where credit_step::lacks_room, then copies
 rust/crates/budget/src/credit.rs	try_funded_vec_with_capacity	shell	reserves the capacity of a new vector
 rust/crates/budget/src/credit.rs	try_push	shell	reserves where credit_step::lacks_room, then pushes

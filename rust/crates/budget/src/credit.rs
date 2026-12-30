@@ -262,13 +262,13 @@ impl BudgetAlloc {
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
         debug_assert!(new_layout.size() <= old_layout.size());
         let allocation = shrink()?;
-        self.credit.release(step::without(old_layout.size(), new_layout.size()));
+        self.credit.release(step::released_charge(old_layout.size(), new_layout.size()));
         Ok(allocation)
     }
 
     fn free(&self, layout: Layout, deallocate: impl FnOnce()) {
         deallocate();
-        self.credit.release(layout.size());
+        self.credit.release(step::released_charge(layout.size(), 0));
     }
 }
 

@@ -15665,6 +15665,7 @@
         "rtdb_budget::credit::credit_step::lacks_room": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::refill_size": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::resize_room": "rust/crates/budget/src/credit_step.rs",
+        "rtdb_budget::credit::credit_step::released_charge": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::returned": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::settles": "rust/crates/budget/src/credit_step.rs",
         "rtdb_budget::credit::credit_step::together": "rust/crates/budget/src/credit_step.rs",
@@ -16465,6 +16466,18 @@
           "file": "rust/crates/budget/src/credit_step.rs",
           "find": "Some(resized - length)",
           "replace": "Some(resized)"
+        },
+        "w15_c06_credit_released_charge_free": {
+          "function": "rtdb_budget::credit::credit_step::released_charge",
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "    without(old_size, retained)",
+          "replace": "    if retained == 0 { 0 } else { without(old_size, retained) }"
+        },
+        "w15_c06_credit_released_charge_shrink": {
+          "function": "rtdb_budget::credit::credit_step::released_charge",
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "    without(old_size, retained)",
+          "replace": "    old_size"
         },
         "w15_c06_credit_returned": {
           "function": "rtdb_budget::credit::credit_step::returned",
