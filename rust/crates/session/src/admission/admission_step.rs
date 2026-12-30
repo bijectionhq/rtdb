@@ -245,3 +245,18 @@ pub(super) fn catalog_result<T, R, E, F: FnOnce() -> E>(answer: Result<T, R>, co
         None => Err(conceal()),
     }
 }
+
+/// A permit cannot release a page after its principal has lost the capability.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires current is None ==> call_requires(denied, ()),
+    ensures match current {
+        Some(capability) => out == Ok(capability),
+        None => out matches Err(reason) && call_ensures(denied, (), reason),
+    },
+))]
+pub(super) fn page_capability<C, E, F: FnOnce() -> E>(current: Option<C>, denied: F) -> Result<C, E> {
+    match current {
+        Some(capability) => Ok(capability),
+        None => Err(denied()),
+    }
+}

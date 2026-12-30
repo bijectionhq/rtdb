@@ -46,7 +46,7 @@ impl DatabaseAdmission {
     fn check_access(self, principal: &Principal, database: &str, node: &Node) -> Result<()> {
         match self {
             Self::Capability(permit) => {
-                let capability = principal.role_session().ok_or_else(catalog_not_admitted)?;
+                let capability = admission_step::page_capability(principal.role_session(), catalog_not_admitted)?;
                 permit.check_page(capability, node.monotonic().now(), WallTime::from_micros(node.now().0))
             }
             Self::Configured(_) => principal.configured_read(database).map(drop),

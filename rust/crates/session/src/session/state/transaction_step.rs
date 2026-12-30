@@ -802,3 +802,132 @@ pub(super) fn commit_target<R, S, W>(plan: CommitAction, taken: Taken<R, S, W>) 
         _ => CommitTarget::Changed,
     }
 }
+
+/// Only an otherwise usable connection can report a nested transaction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires usable is Ok && open ==> call_requires(busy, ()),
+    ensures match usable {
+        Err(reason) => out == Err(reason),
+        Ok(()) => if open {
+            out matches Err(reason) && call_ensures(busy, (), reason)
+        } else { out is Ok },
+    },
+))]
+pub(super) fn idle_result<E, F: FnOnce() -> E>(usable: Result<(), E>, open: bool, busy: F) -> Result<(), E> {
+    match super::session_state_step::begin_gate(usable, open) {
+        Ok(()) => Ok(()),
+        Err(Some(reason)) => Err(reason),
+        Err(None) => Err(busy()),
+    }
+}
+
+/// A completed refresh owns its answer, including a refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires refresh is None ==> call_requires(cancelled, ()),
+    ensures match refresh {
+        Some(answer) => out == answer,
+        None => out matches Err(reason) && call_ensures(cancelled, (), reason),
+    },
+))]
+pub(super) fn refresh_reply<E, F: FnOnce() -> E>(refresh: Option<Result<(), E>>, cancelled: F) -> Result<(), E> {
+    match super::session_state_step::refresh_result(refresh) {
+        Ok(()) => Ok(()),
+        Err(Some(reason)) => Err(reason),
+        Err(None) => Err(cancelled()),
+    }
+}
+
+/// A cancelled sample has no timestamp. A successful one never pins the clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires sampled is None ==> call_requires(cancelled, ()),
+    ensures match sampled {
+        Some(Ok(now)) => out == Ok((None, now)),
+        Some(Err(reason)) => out == Err(reason),
+        None => out matches Err(reason) && call_ensures(cancelled, (), reason),
+    },
+))]
+pub(super) fn clock_reply<T: Copy, E, F: FnOnce() -> E>(
+    sampled: Option<Result<T, E>>, cancelled: F,
+) -> Result<(Option<T>, T), E> {
+    match fresh_instant(sampled) {
+        Ok(times) => Ok(times),
+        Err(Some(reason)) => Err(reason),
+        Err(None) => Err(cancelled()),
+    }
+}
+
+/// Only a shortfall needs a serialization failure. A restore keeps its own diagnosis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (verdict is HeadBehind || verdict is AskedBefore) ==> call_requires(shortfall, ()),
+    ensures match verdict {
+        FloorHeld::Held => out is Ok,
+        FloorHeld::Undone(reason) => out == Err(reason),
+        FloorHeld::HeadBehind | FloorHeld::AskedBefore =>
+            out matches Err(reason) && call_ensures(shortfall, (), reason),
+    },
+))]
+pub(super) fn snapshot_access<E, F: FnOnce() -> E>(verdict: FloorHeld<E>, shortfall: F) -> Result<(), E> {
+    match floor_seen(verdict) {
+        Ok(()) => Ok(()),
+        Err(Some(reason)) => Err(reason),
+        Err(None) => Err(shortfall()),
+    }
+}
+
+/// A malformed token must never clear the current floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match decoded {
+        None => out == Ok(None),
+        Some(Ok(floor)) => out == Ok(Some(floor)),
+        Some(Err(reason)) => out == Err(reason),
+    },
+))]
+pub(super) fn decoded_floor<T, E>(decoded: Option<Result<T, E>>) -> Result<Option<T>, E> {
+    match decoded {
+        None => Ok(None),
+        Some(Ok(floor)) => Ok(Some(floor)),
+        Some(Err(reason)) => Err(reason),
+    }
+}
+
+/// RESET TIME ZONE uses the opening zone, even inside a transaction with its own zone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires requested is None ==> call_requires(initial, ()),
+    ensures match requested {
+        Some(zone) => out == zone,
+        None => call_ensures(initial, (), out),
+    },
+))]
+pub(super) fn requested_zone<T, F: FnOnce() -> T>(requested: Option<T>, initial: F) -> T {
+    match requested {
+        Some(zone) => zone,
+        None => initial(),
+    }
+}
+
+/// Keep the writer's options, but let a newly declared retry key take precedence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == match writing { Some((options, _)) => options, None => defaults },
+    out.1 == match declared {
+        Some(key) => Some(key),
+        None => match writing { Some((_, previous)) => previous, None => None },
+    },
+))]
+pub(super) fn write_settings<O, K>(writing: Option<(O, Option<K>)>, defaults: O, declared: Option<K>) -> (O, Option<K>) {
+    let (options, previous) = match writing {
+        Some(pair) => pair,
+        None => (defaults, None),
+    };
+    (options, super::session_state_step::write_key(declared, previous))
+}
+
+/// The same settings allocation has no changes to report.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !same ==> call_requires(diff, ()),
+    ensures
+        same ==> out@.len() == 0,
+        !same ==> call_ensures(diff, (), out),
+))]
+pub(super) fn settings_delta<T, F: FnOnce() -> Vec<T>>(same: bool, diff: F) -> Vec<T> {
+    if same { Vec::new() } else { diff() }
+}

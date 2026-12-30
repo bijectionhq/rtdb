@@ -145,3 +145,20 @@ pub(super) fn retold_error<E, F: FnOnce() -> E>(error: E, elapsed: bool, timeout
         None => timeout(),
     }
 }
+
+/// An unbounded step needs no clock sample. Only a live deadline enters the race.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires end is Some ==> call_requires(lapsed, ()),
+    ensures match end {
+        None => out is Unbounded,
+        Some(at) => (out is Cancel && call_ensures(lapsed, (), true))
+            || (out == DeadlineAction::Race(at) && call_ensures(lapsed, (), false)),
+    },
+))]
+pub(super) fn start_action<T, F: FnOnce() -> bool>(end: Option<T>, lapsed: F) -> DeadlineAction<T> {
+    let deadline = match end {
+        None => None,
+        Some(at) => Some((at, lapsed())),
+    };
+    deadline_action(deadline)
+}

@@ -50,9 +50,9 @@ impl StatementTime {
 
     async fn run_step<T>(&self, step: impl Future<Output = T>) -> StepEnd<T> {
         use settlement::DeadlineAction;
-        let deadline = self.limit.end().map(|end| (end, self.lapsed()));
+        let action = settlement::start_action(self.limit.end(), || self.lapsed());
         let mut step = std::pin::pin!(step);
-        match settlement::deadline_action(deadline) {
+        match action {
             DeadlineAction::Unbounded => return StepEnd::Finished(step.await),
             DeadlineAction::Cancel => {}
             DeadlineAction::Race(end) => tokio::select! {

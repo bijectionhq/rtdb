@@ -243,10 +243,10 @@ fn declaration(access: &Option<AccessSettings>) -> Declares {
 /// it is, so only a new transaction can answer, as after a serialization failure.
 fn require_seen(basis: QueryBasis<QueryCapture<Database>>) -> Result<QueryBasis<QueryCapture<Database>>> {
     let Some((capture, floor)) = session_state_step::capture_check(basis.capture.as_ref(), basis.await_floor) else { return Ok(basis) };
-    transaction_step::floor_seen(capture.floor_held(floor)).map_err(|error| error.unwrap_or_else(|| {
+    transaction_step::snapshot_access(capture.floor_held(floor), || {
         Anomaly::from_code(crate::errors::SERIALIZATION_FAILURE,
             "The snapshot of this transaction is older than the await token of the session. Roll the transaction back and start it again")
-    }))?;
+    })?;
     Ok(basis)
 }
 
@@ -351,8 +351,9 @@ impl SessionState {
     }
     /// The settings that differ from those the client was `told`.
     pub fn untold(&self, told: &ToldSettings) -> Vec<(String, String)> {
-        if Arc::ptr_eq(&told.0, &self.settings) { return Vec::new(); }
-        self.settings().changed_from(&told.0.settings)
+        transaction_step::settings_delta(Arc::ptr_eq(&told.0, &self.settings), || {
+            self.settings().changed_from(&told.0.settings)
+        })
     }
     fn ensure_open(&self) -> Result<()> {
         session_state_step::connection_gate(self.cancellation.is_cancelled())
@@ -363,9 +364,9 @@ impl SessionState {
     pub async fn revalidate(&self) -> Result<()> {
         self.ensure_open()?;
         let refresh = self.cancellation.run_until_cancelled(self.service.revalidate()).await;
-        session_state_step::refresh_result(refresh).map_err(|error| error.unwrap_or_else(|| {
+        transaction_step::refresh_reply(refresh, || {
             Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Connection was cancelled")
-        }))
+        })
     }
     /// The session's transaction.
     pub fn txn(&self) -> &TxnState { &self.txn }
@@ -476,7 +477,7 @@ impl SessionState {
     pub fn is_read_write(&self) -> bool { self.txn.is_read_write() }
     pub fn set_await_token(&mut self, token: Option<String>) -> Result<()> {
         self.service.require_progress_authority()?;
-        let floor = token.as_deref().map(|token| self.service.decode_await_token(token)).transpose()?;
+        let floor = transaction_step::decoded_floor(token.as_deref().map(|token| self.service.decode_await_token(token)))?;
         self.set_read_floor(floor)
     }
     pub fn set_read_floor(&mut self, floor: Option<ReadFloor>) -> Result<()> {
@@ -490,8 +491,9 @@ impl SessionState {
         self.replace_settings(next)
     }
     pub fn set_clock(&mut self, clock: SessionClock) -> Result<()> {
-        session_state_step::begin_gate(self.ensure_open(), self.txn.is_open())
-            .map_err(|error| error.unwrap_or_else(|| Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session")))?;
+        transaction_step::idle_result(self.ensure_open(), self.txn.is_open(), || {
+            Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session")
+        })?;
         let next = self.settings().clone().with_clock(clock);
         self.replace_settings(next)
     }
@@ -512,7 +514,7 @@ impl SessionState {
     /// ([`Self::set_timezone`]).
     pub fn set_parameter(&mut self, name: &str, value: Option<String>) -> Result<()> {
         if name.eq_ignore_ascii_case("timezone") {
-            let timezone = value.unwrap_or_else(|| self.initial.settings.timezone().to_owned());
+            let timezone = transaction_step::requested_zone(value, || self.initial.settings.timezone().to_owned());
             return self.set_timezone(timezone);
         }
         let value = session_state_step::parameter_override(value.map(|value| {
@@ -657,8 +659,9 @@ impl SessionState {
         transaction_step::visible_read_only(self.txn.is_open(), self.txn.is_read_only(), self.clock().is_fixed(), self.set_read_only())
     }
     pub fn check_begin(&self) -> Result<()> {
-        session_state_step::begin_gate(self.require_usable_transaction(), self.txn.is_open())
-            .map_err(|error| error.unwrap_or_else(|| Anomaly::from_code(crate::errors::TX_ALREADY_OPEN, "transaction already started")))
+        transaction_step::idle_result(self.require_usable_transaction(), self.txn.is_open(), || {
+            Anomaly::from_code(crate::errors::TX_ALREADY_OPEN, "transaction already started")
+        })
     }
     pub fn begin_with(&mut self, settings: TransactionSettings) -> Result<()> {
         let left = self.key_left_by(&settings);
@@ -708,10 +711,14 @@ impl SessionState {
         Ok(TxnState::reading(ReadPin::Declared(options), scope))
     }
     fn build_read_write_txn(&self, settings: &crate::session::ReadWriteSettings, scope: Scope) -> TxnState {
-        let (old, key) = match &self.txn { TxnState::Writing(tx) => (tx.options.clone(), tx.key.clone()), _ => (WriteOptions::default(), None) };
+        let writing = match &self.txn {
+            TxnState::Writing(tx) => Some((tx.options.clone(), tx.key.clone())),
+            _ => None,
+        };
+        let (old, key) = transaction_step::write_settings(writing, WriteOptions::default(), settings.key.clone());
         let asynchronous = effective_async_flag(settings.asynchronous.apply(&Some(old.asynchronous)));
         TxnState::Writing(WriteTxn {
-            key: session_state_step::write_key(settings.key.clone(), key),
+            key,
             buffer: DmlBuffer::default(),
             options: WriteOptions {
                 system_time: settings.system_time.apply(&old.system_time),
@@ -816,8 +823,9 @@ impl SessionState {
         self.rollback_tx()
     }
     pub fn reset(&mut self) -> Result<()> {
-        session_state_step::begin_gate(self.ensure_open(), self.txn.is_open())
-            .map_err(|error| error.unwrap_or_else(|| Anomaly::from_code(crate::errors::DISCARD_IN_TX, "DISCARD ALL cannot run inside a transaction block")))?;
+        transaction_step::idle_result(self.ensure_open(), self.txn.is_open(), || {
+            Anomaly::from_code(crate::errors::DISCARD_IN_TX, "DISCARD ALL cannot run inside a transaction block")
+        })?;
         let next = self.settings().discarded(&self.initial.settings);
         self.replace_settings(next)?;
         self.end_unit();
@@ -848,9 +856,9 @@ impl SessionState {
             return Ok(times);
         }
         let sampled = self.work.run_until_cancelled(self.service.fresh_query_instant()).await;
-        transaction_step::fresh_instant(sampled).map_err(|error| error.unwrap_or_else(|| {
+        transaction_step::clock_reply(sampled, || {
             Anomaly::from_code(rtdb_lang::errors::CANCELLED, "Snapshot admission was cancelled")
-        }))
+        })
     }
 
     async fn fetch_pin_snapshot(
@@ -1243,8 +1251,9 @@ impl SessionState {
         Ok(transaction_step::commit_reply(mode, submitted))
     }
     async fn autonomous(&mut self, mut operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
-        session_state_step::begin_gate(self.ensure_open(), self.txn.is_open())
-            .map_err(|error| error.unwrap_or_else(|| Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")))?;
+        transaction_step::idle_result(self.ensure_open(), self.txn.is_open(), || {
+            Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")
+        })?;
         self.require_write()?;
         let timezone = rtdb_lang::normalize_timezone(session_state_step::setting_or(options.default_timezone.as_deref(), self.settings().timezone()))?;
         let binding = self.sql_binding(&timezone);

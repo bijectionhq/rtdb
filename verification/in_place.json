@@ -151768,6 +151768,16 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::idle_result": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::refresh_reply": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::clock_reply": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::snapshot_access": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::decoded_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::requested_zone": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::write_settings": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::settings_delta": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::admission::admission_step::page_capability": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::settlement::start_action": "rust/crates/session/src/statement_time/settlement.rs",
           "rtdb_session::session::state::transaction_step::scope_key": "rust/crates/session/src/session/state/transaction_step.rs",
           "rtdb_session::session::state::transaction_step::handed_floor": "rust/crates/session/src/session/state/transaction_step.rs",
           "rtdb_session::session::state::transaction_step::observed_floor": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -152269,6 +152279,76 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_idle_result_defect": {
+          "function": "rtdb_session::session::state::transaction_step::idle_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "begin_gate(usable, open)",
+          "replace": "begin_gate(usable, false)",
+          "defect": "Allow an idle-only request during an open transaction."
+        },
+        "session_refresh_reply_defect": {
+          "function": "rtdb_session::session::state::transaction_step::refresh_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "match super::session_state_step::refresh_result(refresh) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),\n        Err(None) => Err(cancelled()),",
+          "replace": "match super::session_state_step::refresh_result(refresh) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),\n        Err(None) => Ok(()),",
+          "defect": "Treat a cancelled credential refresh as successful."
+        },
+        "session_clock_reply_defect": {
+          "function": "rtdb_session::session::state::transaction_step::clock_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Ok(times) => Ok(times),",
+          "replace": "Ok(times) => Ok((Some(times.1), times.1)),",
+          "defect": "Turn a fresh clock sample into an explicit pin."
+        },
+        "session_snapshot_access_defect": {
+          "function": "rtdb_session::session::state::transaction_step::snapshot_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Err(None) => Err(shortfall()),",
+          "replace": "Err(None) => Ok(()),",
+          "defect": "Allow a retained snapshot behind the requested floor."
+        },
+        "session_decoded_floor_defect": {
+          "function": "rtdb_session::session::state::transaction_step::decoded_floor",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(Err(reason)) => Err(reason),",
+          "replace": "Some(Err(reason)) => Ok(None),",
+          "defect": "Clear the floor on a malformed await token."
+        },
+        "session_requested_zone_defect": {
+          "function": "rtdb_session::session::state::transaction_step::requested_zone",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(zone) => out == zone,",
+          "replace": "Some(zone) => out != zone,",
+          "defect": "Require an explicitly supplied time zone to be changed."
+        },
+        "session_write_settings_defect": {
+          "function": "rtdb_session::session::state::transaction_step::write_settings",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "write_key(declared, previous)",
+          "replace": "write_key(previous, declared)",
+          "defect": "Keep a previous retry key over a newly declared key."
+        },
+        "session_settings_delta_defect": {
+          "function": "rtdb_session::session::state::transaction_step::settings_delta",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "if same { Vec::new() } else { diff() }",
+          "replace": "if same { Vec::new() } else { Vec::new() }",
+          "defect": "Suppress changes even when the settings differ."
+        },
+        "session_page_capability_defect": {
+          "function": "rtdb_session::admission::admission_step::page_capability",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some(capability) => out == Ok(capability),",
+          "replace": "Some(capability) => out is Err,",
+          "defect": "Require refusal even when the principal still has its capability."
+        },
+        "session_start_action_defect": {
+          "function": "rtdb_session::statement_time::settlement::start_action",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Some(at) => Some((at, lapsed())),",
+          "replace": "Some(at) => Some((at, false)),",
+          "defect": "Race an already expired statement instead of cancelling immediately."
+        },
           "session_scope_key_defect": {
             "function": "rtdb_session::session::state::transaction_step::scope_key",
             "file": "rust/crates/session/src/session/state/transaction_step.rs",
