@@ -250,6 +250,76 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_refused_caller_is_not_asked_elsewhere": {
+      "defect": "A refusal does not follow the rule for a database that is not here.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "Confirmed::Refused => true,", "replace": "Confirmed::Refused => false,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "asks_elsewhere", "category": "postcondition not satisfied"}]
+    },
+    "an_admitted_caller_is_asked_elsewhere": {
+      "defect": "A caller that the check admits hears that the database is not here.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "Confirmed::Admitted | Confirmed::Unread => false,", "replace": "Confirmed::Admitted => true,\n        Confirmed::Unread => false,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "asks_elsewhere", "category": "postcondition not satisfied"}]
+    },
+    "a_known_database_is_not_told": {
+      "defect": "A caller that may read the database does not hear what became of it.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "Unbound::Known => true,", "replace": "Unbound::Known => false,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "tells", "category": "postcondition not satisfied"}]
+    },
+    "an_unknown_database_is_told": {
+      "defect": "A caller hears of an id that nothing binds.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "Unbound::Unknown | Unbound::Ungranted => false,", "replace": "Unbound::Unknown => true,\n        Unbound::Ungranted => false,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "tells", "category": "postcondition not satisfied"}]
+    },
+    "a_configured_account_hears_no_pool": {
+      "defect": "An account without a ceiling counts as one whose ceiling leaves the pool out.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "None | Some(true) => PoolTold::Named,", "replace": "None => PoolTold::OutsideCeiling,\n        Some(true) => PoolTold::Named,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "pool_told", "category": "postcondition not satisfied"}]
+    },
+    "a_covered_pool_is_not_named": {
+      "defect": "A pool that the ceiling covers is not named.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "None | Some(true) => PoolTold::Named,", "replace": "None => PoolTold::Named,\n        Some(true) => PoolTold::OutsideCeiling,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "pool_told", "category": "postcondition not satisfied"}]
+    },
+    "a_covered_name_counts_as_ungranted": {
+      "defect": "A grant that covers the name does not name the database.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "        NameGrant::Covered => Some(true),", "replace": "        NameGrant::Covered => Some(false),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "names", "category": "postcondition not satisfied"}]
+    },
+    "an_unnamed_database_is_an_error": {
+      "defect": "A database without a name gives the caller a refusal of its grant.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "        NameGrant::Unnamed | NameGrant::Ungranted => Some(false),", "replace": "        NameGrant::Unnamed => None,\n        NameGrant::Ungranted => Some(false),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "names", "category": "postcondition not satisfied"}]
+    },
+    "a_refused_grant_hides_its_refusal": {
+      "defect": "A grant that does not reach far enough counts as no grant.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "        NameGrant::Refused => None,", "replace": "        NameGrant::Refused => Some(false),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "names", "category": "postcondition not satisfied"}]
+    },
+    "an_unstated_birth_conflicts": {
+      "defect": "A caller that states no birth name is refused.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "Some(true) | None => true,", "replace": "Some(true) => true,\n        None => false,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "configured_birth", "category": "postcondition not satisfied"}]
+    },
+    "an_agreeing_birth_conflicts": {
+      "defect": "A birth name that agrees is refused.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "Some(true) | None => true,", "replace": "Some(true) => false,\n        None => true,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "configured_birth", "category": "postcondition not satisfied"}]
+    },
+    "the_redirect_drops_the_surviving_cut": {
+      "defect": "The redirect does not say which prefix of the lost database survives.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "Some(cut) => Some((predecessor, cut)),\n        None => None,\n    };", "replace": "Some(_) => None,\n        None => None,\n    };"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "lost_rescope", "category": "postcondition not satisfied"}]
+    },
+    "an_end_below_the_range_is_read_as_the_epoch": {
+      "defect": "An end before the first microsecond is read as the epoch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "{ return i64::MIN; }", "replace": "{ return 0; }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "end_micros", "category": "postcondition not satisfied"}]
+    },
+    "an_end_above_the_range_is_read_as_the_epoch": {
+      "defect": "An end after the last microsecond is read as the epoch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "find": "{ return i64::MAX; }", "replace": "{ return 0; }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/heads/address_step.rs", "function": "end_micros", "category": "postcondition not satisfied"}]
     }
   }
 }

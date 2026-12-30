@@ -135,6 +135,31 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_shorter_lease_ends_with_its_opener": {
+      "defect": "A lease that its opener outlives takes the end of the opener.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "find": "if opener < own { parent } else { lease }\n}", "replace": "if opener < own { parent } else { parent }\n}"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "function": "ends_by", "category": "postcondition not satisfied"}]
+    },
+    "equal_ends_take_the_opener": {
+      "defect": "Of two equal ends the one of the opener is taken.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "find": "if opener < own { parent } else { lease }\n}", "replace": "if opener <= own { parent } else { lease }\n}"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "function": "ends_by", "category": "postcondition not satisfied"}]
+    },
+    "half_a_term_is_enough": {
+      "defect": "A lease with exactly half a term left opens a leased key.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "find": "until - now > term / 2 }", "replace": "until - now >= term / 2 }"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "function": "opens_another", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_term_is_needed": {
+      "defect": "A lease with more than half a term left is renewed first.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "find": "until - now > term / 2 }", "replace": "until - now > term }"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "function": "opens_another", "category": "postcondition not satisfied"}]
+    },
+    "the_first_caller_shares_an_attempt": {
+      "defect": "A caller shares a failed renewal that nobody made.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "find": "        None => false,", "replace": "        None => true,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/lease_step.rs", "function": "shares_attempt", "category": "postcondition not satisfied"}]
     }
   }
 }

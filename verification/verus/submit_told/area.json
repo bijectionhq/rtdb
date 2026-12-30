@@ -111,6 +111,46 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_refusal_with_a_cut_is_tagged_as_unrecorded": {
+      "defect": "A refusal that has a cut in the log is tagged as one without.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "find": "Some(_) => Answer::RefusedAtCut,", "replace": "Some(_) => Answer::Refused,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "function": "refusal_answer", "category": "postcondition not satisfied"}]
+    },
+    "an_applied_write_is_told_as_validated": {
+      "defect": "A write that was applied is told as only validated.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "find": "Answer::Applied => Told::Applied,", "replace": "Answer::Applied => Told::Validated,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "a_validated_write_is_told_as_applied": {
+      "defect": "A write that was only validated is told as applied.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "find": "Answer::Validated => Told::Validated,", "replace": "Answer::Validated => Told::Applied,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "a_late_erase_is_told_as_an_erased_answer": {
+      "defect": "A write that a late erase reached is told as one whose answer was erased.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "find": "Answer::ErasedLate => Told::ErasedLate,", "replace": "Answer::ErasedLate => Told::AnswerErased,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "a_recorded_refusal_is_told_without_its_cut": {
+      "defect": "A refusal with a cut in the log is told as an unrecorded one.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "find": "Answer::RefusedAtCut => Told::RecordedRefusal,", "replace": "Answer::RefusedAtCut => Told::Refusal,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "function": "told", "category": "postcondition not satisfied"}]
+    },
+    "an_unrecorded_refusal_is_dropped": {
+      "defect": "A refusal that only the exchange tells of has no parts.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "find": "(Told::Refusal, None) => Some((Refusal::Unrecorded(exchange), details)),", "replace": "(Told::Refusal, None) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "function": "refusal_parts", "category": "postcondition not satisfied"}]
+    },
+    "an_unrecorded_verdict_takes_a_cut": {
+      "defect": "A verdict without a record takes its evidence from a cut.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "find": "(Told::RecordedRefusal, None) | (Told::Refusal, Some(_)) => None,", "replace": "(Told::RecordedRefusal, None) => None,\n        (Told::Refusal, Some(at)) => Some((Refusal::Recorded(at), details)),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "function": "refusal_parts", "category": "postcondition not satisfied"}]
+    },
+    "a_change_that_stands_has_refusal_parts": {
+      "defect": "A write that was not refused gives the parts of a refusal.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "find": "Told::AnswerErased | Told::ErasedLate, _) => None,", "replace": "Told::AnswerErased | Told::ErasedLate, _) => Some((Refusal::Unrecorded(exchange), details)),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/submitted_step.rs", "function": "refusal_parts", "category": "postcondition not satisfied"}]
     }
   }
 }

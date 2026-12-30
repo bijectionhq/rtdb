@@ -157,6 +157,81 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_winning_keyring_counts_as_stored": {
+      "defect": "A keyring that won its slot counts as one that stood before.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "if won { Created::Offered } else { Created::Stored }", "replace": "{ let _ = won; Created::Stored }"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "created", "category": "postcondition not satisfied"}]
+    },
+    "a_destroyed_keyring_is_missing": {
+      "defect": "A slot that holds the tombstone counts as an empty one.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "KeyState::Destroyed => Created::Punctured,", "replace": "KeyState::Destroyed => Created::Missing,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "created", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_slot_is_punctured": {
+      "defect": "A slot without a keyring counts as destroyed.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "KeyState::Absent => Created::Missing,", "replace": "KeyState::Absent => Created::Punctured,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "created", "category": "postcondition not satisfied"}]
+    },
+    "this_change_counts_as_another": {
+      "defect": "A change that landed counts as one that another caller made.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "if same { Landed::InStep } else { Landed::Other(latest) }", "replace": "{ let _ = same; Landed::Other(latest) }"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "landed", "category": "postcondition not satisfied"}]
+    },
+    "a_change_of_a_retired_keyring_is_missing": {
+      "defect": "A change that found the tombstone counts as one that found nothing.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "Compared::Retired => Landed::Punctured,", "replace": "Compared::Retired => Landed::Missing,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "landed", "category": "postcondition not satisfied"}]
+    },
+    "a_change_of_no_keyring_is_punctured": {
+      "defect": "A change that found nothing counts as one that found the tombstone.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "Compared::Absent => Landed::Missing,", "replace": "Compared::Absent => Landed::Punctured,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "landed", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_keyring_is_looked_for_again": {
+      "defect": "A region that holds no such keyring counts as one that is behind.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "HomeRefusal::Missing => Copies::Absent,", "replace": "HomeRefusal::Missing => Copies::Behind,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "copies", "category": "postcondition not satisfied"}]
+    },
+    "a_busy_home_refuses_the_caller": {
+      "defect": "A key home that is busy counts as one that refuses.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "HomeRefusal::Busy | HomeRefusal::Unanswered => Copies::Behind,", "replace": "HomeRefusal::Busy => Copies::Refused,\n        HomeRefusal::Unanswered => Copies::Behind,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "copies", "category": "postcondition not satisfied"}]
+    },
+    "a_retired_keyring_is_absent": {
+      "defect": "A refusal for a retired keyring says that there is none.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "HomeRefusal::Retired | HomeRefusal::Other => Copies::Refused,", "replace": "HomeRefusal::Retired => Copies::Absent,\n        HomeRefusal::Other => Copies::Refused,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "copies", "category": "postcondition not satisfied"}]
+    },
+    "another_refusal_is_asked_again": {
+      "defect": "A refusal that no later look changes counts as copies that differ.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "HomeRefusal::Retired | HomeRefusal::Other => Copies::Refused,", "replace": "HomeRefusal::Retired => Copies::Refused,\n        HomeRefusal::Other => Copies::Behind,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "copies", "category": "postcondition not satisfied"}]
+    },
+    "the_same_name_is_taken": {
+      "defect": "An ordinal that has this name counts as taken by another object.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "Some(true) => Bind::Keep,", "replace": "Some(true) => Bind::Taken,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "bind", "category": "postcondition not satisfied"}]
+    },
+    "another_name_is_kept": {
+      "defect": "An ordinal that has another name counts as having this one.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "Some(false) => Bind::Taken,", "replace": "Some(false) => Bind::Keep,"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "bind", "category": "postcondition not satisfied"}]
+    },
+    "an_open_ordinal_is_gone": {
+      "defect": "An ordinal without a name that still opens is not named.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "if gone { Bind::Gone } else { Bind::Name }", "replace": "{ let _ = gone; Bind::Gone }"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "bind", "category": "postcondition not satisfied"}]
+    },
+    "a_named_object_is_not_withdrawn": {
+      "defect": "An object whose ordinals are all punctured counts as open.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "-> bool { named || unnamed_go }", "replace": "-> bool { let _ = named; unnamed_go }"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "withdrawn", "category": "postcondition not satisfied"}]
+    },
+    "an_unnamed_object_is_not_withdrawn": {
+      "defect": "An object without a name counts as open although every such ordinal is punctured.",
+      "mutate": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "find": "-> bool { named || unnamed_go }", "replace": "-> bool { let _ = unnamed_go; named }"}],
+      "expect": [{"file": "rust/crates/keys/src/keyrings/ring_step.rs", "function": "withdrawn", "category": "postcondition not satisfied"}]
     }
   }
 }

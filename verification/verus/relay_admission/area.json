@@ -128,6 +128,56 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "an_admitted_read_takes_no_permit": {
+      "defect": "A read is admitted and the count stays.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "Some(Self::Admitting { in_flight: in_flight + 1 })", "replace": "Some(Self::Admitting { in_flight })"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "admitted", "category": "postcondition not satisfied"}]
+    },
+    "the_last_permit_is_not_given": {
+      "defect": "A follower with one permit left refuses the read.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "if in_flight < usize::MAX {", "replace": "if in_flight < usize::MAX - 1 {"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "admitted", "category": "postcondition not satisfied"}]
+    },
+    "a_second_close_forgets_the_reads": {
+      "defect": "The close of a follower that drains forgets the reads in flight.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "Self::Draining { in_flight } => Self::Draining { in_flight },", "replace": "Self::Draining { .. } => Self::Draining { in_flight: 0 },"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "closed", "category": "postcondition not satisfied"}]
+    },
+    "a_release_closes_the_follower": {
+      "defect": "A read that ends stops the admission.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "=> Self::Admitting { in_flight: in_flight - 1 }", "replace": "=> Self::Draining { in_flight: in_flight - 1 }"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "released", "category": "postcondition not satisfied"}]
+    },
+    "a_release_while_admitting_returns_nothing": {
+      "defect": "A read that ends at an open follower keeps its permit.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "=> Self::Admitting { in_flight: in_flight - 1 }", "replace": "=> Self::Admitting { in_flight }"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "released", "category": "postcondition not satisfied"}]
+    },
+    "a_release_while_draining_returns_nothing": {
+      "defect": "A read that ends at a draining follower keeps its permit.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "=> Self::Draining { in_flight: in_flight - 1 }", "replace": "=> Self::Draining { in_flight }"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "released", "category": "postcondition not satisfied"}]
+    },
+    "one_read_in_flight_counts_as_drained": {
+      "defect": "A follower leaves while one read still runs.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "Self::Draining { in_flight } => in_flight == 0,", "replace": "Self::Draining { in_flight } => in_flight <= 1,"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "is_drained", "category": "postcondition not satisfied"}]
+    },
+    "a_taken_permit_is_not_reported": {
+      "defect": "The caller does not hear that it holds a permit.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "Some(next) => (next, true),", "replace": "Some(next) => (next, false),"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "relay_permit", "category": "postcondition not satisfied"}]
+    },
+    "a_refused_relay_reports_a_permit": {
+      "defect": "A caller that was refused hears that it holds a permit.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "None => (self, false),", "replace": "None => (self, true),"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "relay_permit", "category": "postcondition not satisfied"}]
+    },
+    "a_refused_relay_closes_the_follower": {
+      "defect": "A relay that finds no permit stops the admission.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "find": "None => (self, false),", "replace": "None => (self.closed(), false),"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/relay_admission.rs", "function": "relay_permit", "category": "postcondition not satisfied"}]
     }
   }
 }
