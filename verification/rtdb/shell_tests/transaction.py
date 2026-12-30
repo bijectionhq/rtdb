@@ -2625,6 +2625,10 @@ class TransactionShellTests(ShellCase):
              "Recorded::of(request, None, answered, None)", "Recorded::of(request, None, Answered::Refused, None)"),
             ("of_adapter_with_commitments forwards the answer and the supplied commitments to the record encoder",
              "Recorded::of(request, None, answered, commitments)", "Recorded::of(request, None, answered, None)"),
+            ("the recorded body selects the supplied commitments using the retained arm decision",
+             "Self::body_of(request, canonical, answered, precomputed)", "Self::body_of(request, canonical, answered, None)"),
+            ("the recorded body selects the supplied commitments using the retained arm decision",
+             "precomputed_fields(kept, parts.premises, parts.primary)", "precomputed_fields(!kept, parts.premises, parts.primary)"),
             ("an ordinary request leaves its commitment alone",
              "chain_update(canonical.as_bytes())", "chain_update([])"),
         ):

@@ -204,6 +204,15 @@ fn answered_arm(kept: Option<proto::recorded_submission::Kept>) -> (Answered, pr
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out => ensures
+    out.0 == premises,
+    out.1 == (if kept { None } else { Some(primary) }),
+))]
+fn precomputed_fields(kept: bool, premises: Option<Digest>, primary: Digest) -> (Option<Digest>, Option<Digest>) {
+    if kept { (premises, None) } else { (premises, Some(primary)) }
+}
+
 impl Recorded {
     pub fn submission(&self) -> Option<&RecordedSubmission> {
         match &self.body {
@@ -244,7 +253,7 @@ impl Recorded {
                 let kept = answered.kept();
                 let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
                 let (premises, primary) = match precomputed {
-                    Some(parts) => (parts.premises, (!kept).then_some(parts.primary)),
+                    Some(parts) => precomputed_fields(kept, parts.premises, parts.primary),
                     None => (
                         typed::request_premises(submit)
                             .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),

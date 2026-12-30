@@ -37852,7 +37852,7 @@ rust/crates/tx-derive/src/family/request.rs	valid_time_of	shell	translates time 
 rust/crates/tx-derive/src/family/request/recorded.rs	anchor	shell	splits the prefix off
 rust/crates/tx-derive/src/family/request/recorded.rs	answered_arm	shell	gives each kept arm its answer
 rust/crates/tx-derive/src/family/request/recorded.rs	arm	shell	puts each value in the field that names it
-rust/crates/tx-derive/src/family/request/recorded.rs	body_of	shell	kept_arm::arm_of decides which operations are kept
+rust/crates/tx-derive/src/family/request/recorded.rs	body_of	shell	Uses answered.kept() for operations and blinding, and passes that decision to precomputed_fields when commitments are supplied.
 rust/crates/tx-derive/src/family/request/recorded.rs	commitments	shell	takes the commitment of the kept arm from the arm
 rust/crates/tx-derive/src/family/request/recorded.rs	decode	shell	Opens the retained body and checks its canonical re-encoding against the original bytes.
 rust/crates/tx-derive/src/family/request/recorded.rs	encode	shell	puts each value in the field that names it

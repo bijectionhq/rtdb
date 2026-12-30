@@ -205771,6 +205771,7 @@
         "rtdb_tx_derive::family::request::kept_arm::kind_of": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
         "rtdb_tx_derive::family::request::placed::bind": "rust/crates/tx-derive/src/family/request/placed.rs",
         "rtdb_tx_derive::family::request::placed::split_place": "rust/crates/tx-derive/src/family/request/placed.rs",
+        "rtdb_tx_derive::family::request::recorded::precomputed_fields": "rust/crates/tx-derive/src/family/request/recorded.rs",
         "rtdb_tx_derive::family::request::recorded::recorded_step::arm_fields": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::family::request::recorded::recorded_step::intent_stands": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::family::request::request_step::canonical_bytes": "rust/crates/tx-derive/src/family/request/request_step.rs",
@@ -207128,6 +207129,12 @@
           "find": "        Answered::Applied => Some(ops),",
           "replace": "        Answered::Applied => None,"
         },
+        "tx_precomputed_fields": {
+          "function": "rtdb_tx_derive::family::request::recorded::precomputed_fields",
+          "file": "rust/crates/tx-derive/src/family/request/recorded.rs",
+          "find": "if kept { (premises, None) } else { (premises, Some(primary)) }",
+          "replace": "if kept { (premises, Some(primary)) } else { (premises, None) }"
+        },
         "tx_arm_fields": {
           "function": "rtdb_tx_derive::family::request::recorded::recorded_step::arm_fields",
           "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
@@ -207819,6 +207826,9 @@
           "defect": "Swap the last two fields of the row read back."
         }
       },
+      "in_part": [
+        "rust/crates/tx-derive/src/family/request/recorded.rs"
+      ],
       "areas_only": [
         "rust/crates/tx-derive/src/record_effect/recorded.rs",
         "rust/crates/tx-derive/src/family/column_types.rs",
