@@ -52,8 +52,7 @@ pub(crate) fn id_source(output: u32, requested: u32, name: &str) -> bool {
 }
 
 /// The domains in which a point seek preserves the equality of a mark.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum IdDomain { Integer, String, Keyword, Uuid }
 

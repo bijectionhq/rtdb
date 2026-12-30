@@ -67,7 +67,7 @@ pub(super) fn shape_step<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>(
     }
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Shape<C, P, F, W, J> {
     Scan(P),
