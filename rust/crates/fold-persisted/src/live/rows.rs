@@ -1,3 +1,6 @@
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_step;
 
@@ -86,19 +89,31 @@ fn execution_iid(cell: ArrowCell<'_>, iids: &TableIids) -> Result<rtdb_storage_e
     Ok(iids.of(&value.entity_id()?))
 }
 
+/// A non-union describes the operation directly.
+/// A union without a put leg contributes no document, even if another leg is a struct.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    put_leg is None ==> out == Some(op),
+    put_leg is Some ==> put_leg == Some(out),
+))]
+fn put_source<T>(op: T, put_leg: Option<Option<T>>) -> Option<T> {
+    match put_leg {
+        Some(leg) => leg,
+        None => Some(op),
+    }
+}
+
 fn extract_put_types(op: &arrow_schema::Field) -> Result<(Arc<StructFields<LogicalType>>, Arc<[LogicalType]>)> {
-    let arrow_schema::DataType::Union(legs, _) = op.data_type() else {
-        let ty = from_field(op)?;
-        let put_types = Arc::new(ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default());
-        return Ok((put_types, Arc::from([])));
+    let put_leg = match op.data_type() {
+        arrow_schema::DataType::Union(legs, _) => Some(legs.iter()
+            .find(|(_, leg)| leg.name() == "put")
+            .map(|(_, leg)| leg.as_ref())),
+        _ => None,
     };
-    let Some((_, leg)) = legs.iter().find(|(_, leg)| leg.name() == "put") else {
+    let Some(source) = put_source(op, put_leg) else {
         return Ok((Arc::new(StructFields::new()), Arc::from([])));
     };
-    let arrow_schema::DataType::Struct(fields) = leg.data_type() else {
-        let ty = from_field(leg)?;
-        let put_types = Arc::new(ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default());
-        return Ok((put_types, Arc::from([])));
+    let (Some(_), arrow_schema::DataType::Struct(fields)) = (put_leg, source.data_type()) else {
+        return logical_put_types(source);
     };
     let mut physical = Vec::with_capacity(fields.len());
     let mut logical = StructFields::with_capacity(fields.len());
@@ -109,6 +124,15 @@ fn extract_put_types(op: &arrow_schema::Field) -> Result<(Arc<StructFields<Logic
         physical.push(ty);
     }
     Ok((Arc::new(logical), physical.into()))
+}
+
+fn logical_put_types(source: &arrow_schema::Field) -> Result<(Arc<StructFields<LogicalType>>, Arc<[LogicalType]>)> {
+    let ty = from_field(source)?;
+    let logical = ty.legs().into_iter().find_map(|leg| match leg {
+        LogicalType::Struct(fields) => Some(fields),
+        _ => None,
+    }).unwrap_or_default();
+    Ok((Arc::new(logical), Arc::from([])))
 }
 
 fn same_operation_layout<'a>(funded: &FundedBatch, mut parts: impl Iterator<Item = &'a IndexBatch>) -> bool {

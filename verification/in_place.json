@@ -62163,7 +62163,8 @@
       ],
       "in_part": [
         "rust/crates/fold-persisted/src/durable_roots/basis.rs",
-        "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
+        "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
+        "rust/crates/fold-persisted/src/live/rows.rs"
       ],
       "areas_only": [
         "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
@@ -63168,6 +63169,7 @@
         "rtdb_fold_persisted::live::coverage::unfiled": "rust/crates/fold-persisted/src/live/coverage.rs",
         "rtdb_fold_persisted::live::event_revision::claim": "rust/crates/fold-persisted/src/live/event_revision.rs",
         "rtdb_fold_persisted::live::event_revision::matches_transaction": "rust/crates/fold-persisted/src/live/event_revision.rs",
+        "rtdb_fold_persisted::live::rows::put_source": "rust/crates/fold-persisted/src/live/rows.rs",
         "rtdb_fold_persisted::live::rows::rows_step::batch_charge": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::cached_column": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::canonical_field": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
@@ -72206,6 +72208,12 @@
           "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
           "find": "    nulls == 0 && rows >= 128\n}",
           "replace": "    nulls == 0 && rows > 128\n}"
+        },
+        "rows_missing_put_uses_operation": {
+          "function": "rtdb_fold_persisted::live::rows::put_source",
+          "file": "rust/crates/fold-persisted/src/live/rows.rs",
+          "find": "    match put_leg {\n        Some(leg) => leg,\n        None => Some(op),\n    }",
+          "replace": "    match put_leg {\n        Some(Some(leg)) => Some(leg),\n        _ => Some(op),\n    }"
         },
         "w13_c05_rows_headers_match": {
           "function": "rtdb_fold_persisted::live::rows::rows_step::headers_match",

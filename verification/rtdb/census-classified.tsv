@@ -13812,6 +13812,7 @@ rust/crates/fold-persisted/src/erasure.rs	closes_any	shell	uses seen_of to selec
 rust/crates/fold-persisted/src/erasure.rs	event_mask	shell	loads only the attachments selected by read_op::attachments and passes the result to EventMask::of
 rust/crates/fold-persisted/src/erasure.rs	hidden	shell	Projects the complete VersionId into the lineage slot lookup and reports presence.
 rust/crates/fold-persisted/src/erasure.rs	hides_put_header	shell	Uses event_mask on the attachment-free range and tests the resulting read_op::slot.
+rust/crates/fold-persisted/src/erasure.rs	hides_put_header_when_unmasked	shell	Checks the put and empty-column preconditions in debug builds and tests read_op::slot after event_mask with no attachments.
 rust/crates/fold-persisted/src/erasure.rs	hides_stored_event	shell	tests for a masking slot selected by stored_event_slot
 rust/crates/fold-persisted/src/erasure.rs	mask_page_for_compaction	shell	Applies the captured EventMask to the page and passes the original digest and page to redact under erasure-removal.
 rust/crates/fold-persisted/src/erasure.rs	masked_event_op	shell	passes the captured mask to read_op::operation
@@ -14682,6 +14683,7 @@ rust/crates/fold-persisted/src/live/rows.rs	event	shell	gives back what `view`, 
 rust/crates/fold-persisted/src/live/rows.rs	event_column_types	shell	reads document fields and joins the inferred logical types
 rust/crates/fold-persisted/src/live/rows.rs	execution_iid	shell	reads the logical entity ID and derives its table IID
 rust/crates/fold-persisted/src/live/rows.rs	extend_times	shell	folds header timestamps through the span step
+rust/crates/fold-persisted/src/live/rows.rs	extract_put_types	shell	Looks up the Arrow put leg for put_source and decodes its struct children in physical order or delegates to logical_put_types.
 rust/crates/fold-persisted/src/live/rows.rs	first	shell	gives back what `front` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	from_funded	shell	reserves or decodes event headers before batch assembly
 rust/crates/fold-persisted/src/live/rows.rs	from_funded_rows_of	shell	coordinates header reuse and charges for a funded batch
@@ -14700,9 +14702,9 @@ rust/crates/fold-persisted/src/live/rows.rs	inferred_event_put_types	shell	gives
 rust/crates/fold-persisted/src/live/rows.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/live/rows.rs	is_empty	shell	delegates emptiness to the held event batch or persistent vector
 rust/crates/fold-persisted/src/live/rows.rs	len	shell	2 functions of this name, each: gives back what `len` answers for its own arguments and fields
+rust/crates/fold-persisted/src/live/rows.rs	logical_put_types	shell	Decodes the first logical struct or empty fields from the selected Arrow field without physical children.
 rust/crates/fold-persisted/src/live/rows.rs	new	shell	gives back what `from_funded`, `admit_raw` answer for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	packing	shell	binds persistent batch storage to the relation packing callbacks
-rust/crates/fold-persisted/src/live/rows.rs	physical_put_types	shell	decodes logical types in Arrow put field order
 rust/crates/fold-persisted/src/live/rows.rs	put_arrays	shell	borrows the Arrow operation union and its put struct
 rust/crates/fold-persisted/src/live/rows.rs	put_field_type	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	receipt_horizon	shell	supplies receipt key evidence to the horizon rule
