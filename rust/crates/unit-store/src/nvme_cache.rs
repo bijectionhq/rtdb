@@ -12,8 +12,8 @@ use rtdb_blob::{key::ObjectKey, sha256};
 use sha2::{Digest, Sha256};
 
 use crate::nvme_cache_step::{
-    accepts_fill, can_slice, extent_end, hit, needs_write, placement, pressure, promote, publish,
-    second_chance, slice_range, small_budget, valid_read,
+    Destination, accepts_fill, can_slice, extent_end, fill_target, hit, placement, pressure,
+    promote, publish, queue_budgets, released_span, second_chance, slice_range, trim_ghost, valid_read,
 };
 
 // Keep tiny header reads from growing the RAM index in proportion to device size.
@@ -185,18 +185,14 @@ impl Free {
         self.sizes.remove(&(end - start, start));
     }
 
-    fn release(&mut self, mut start: u64, mut end: u64) {
-        if start == end { return; }
-        if let Some((&left, &right)) = self.ends.range(..start).next_back() && right == start {
-            self.remove(left, right);
-            start = left;
-        }
-        if let Some(&right) = self.ends.get(&end) {
-            self.remove(end, right);
-            end = right;
-        }
-        self.ends.insert(start, end);
-        self.sizes.insert((end - start, start));
+    fn release(&mut self, start: u64, end: u64) {
+        let left = self.ends.range(..start).next_back().map(|(&lo, &hi)| (lo, hi));
+        let right = self.ends.get(&end).copied();
+        let Some((lo, hi)) = released_span(start, end, left, right) else { return; };
+        if lo != start { self.remove(lo, start); }
+        if hi != end { self.remove(end, hi); }
+        self.ends.insert(lo, hi);
+        self.sizes.insert((hi - lo, lo));
     }
 
     fn reserve(&mut self, len: u64) -> Option<u64> {
@@ -241,6 +237,17 @@ impl Index {
         self.small.fifo.items.get(key).or_else(|| self.main.fifo.items.get(key)).map(|(_, entry)| entry)
     }
 
+    fn install(&mut self, block: Block, identity: [u8; 32], target: Destination) {
+        let entry = Arc::new(Resident { block, identity, frequency: AtomicU8::new(0) });
+        match target {
+            Destination::Main => {
+                self.ghost.remove(&identity);
+                self.main.push(entry);
+            }
+            Destination::Small => self.small.push(entry),
+        }
+    }
+
     fn release(&mut self, block: &Block) {
         self.free.release(block.offset, block.offset + block.length as u64);
     }
@@ -270,10 +277,9 @@ impl Index {
         Some(())
     }
 
-    fn reserve(&mut self, len: u64, capacity: u64, from_ghost: bool) -> Option<u64> {
-        let small = small_budget(capacity);
-        let main = capacity - small;
-        if from_ghost {
+    fn reserve(&mut self, len: u64, capacity: u64, target: Destination) -> Option<u64> {
+        let (small, main) = queue_budgets(capacity);
+        if let Destination::Main = target {
             self.make_room(len, main)?;
             loop {
                 if let Some(offset) = self.free.reserve(len) { return Some(offset); }
@@ -294,7 +300,7 @@ impl Index {
             } else {
                 self.release(&entry.block);
                 self.ghost.push(entry.identity, ());
-                if self.ghost.items.len() > MAIN_ENTRIES { self.ghost.pop(); }
+                if trim_ghost(self.ghost.items.len(), MAIN_ENTRIES) { self.ghost.pop(); }
             }
         }
     }
@@ -322,10 +328,10 @@ impl Ring {
         let identity = address.identity();
         let mut index = self.index.lock();
         let duplicate = index.get(&address).is_some_and(|old| old.block.digest == digest);
-        if !needs_write(generation, index.generation, duplicate) { return; }
+        let ghost_hit = index.ghost.items.contains_key(&identity);
+        let Some(target) = fill_target(generation, index.generation, duplicate, ghost_hit) else { return; };
         index.remove(&address);
-        let from_ghost = index.ghost.items.contains_key(&identity);
-        let Some(offset) = index.reserve(length as u64, self.capacity, from_ghost) else {
+        let Some(offset) = index.reserve(length as u64, self.capacity, target) else {
             self.counters.dropped.fetch_add(1, Relaxed);
             return;
         };
@@ -338,13 +344,7 @@ impl Ring {
             index.release(&block);
             return;
         }
-        let entry = Arc::new(Resident { block, identity, frequency: AtomicU8::new(0) });
-        if from_ghost {
-            index.ghost.remove(&identity);
-            index.main.push(entry);
-        } else {
-            index.small.push(entry);
-        }
+        index.install(block, identity, target);
     }
 }
 
@@ -418,12 +418,13 @@ pub(crate) struct Scoped {
 }
 
 impl Scoped {
-    fn address(&self, object: &ObjectKey, range: Option<Range<u64>>) -> Address {
-        Address { scope: self.scope.clone(), object: object.clone(), range: range.map(|r| (r.start, r.end)) }
+    fn address(&self, object: &ObjectKey, range: Option<(u64, u64)>) -> Address {
+        Address { scope: self.scope.clone(), object: object.clone(), range }
     }
 
     pub(crate) async fn get(&self, object: &ObjectKey, range: Option<Range<u64>>) -> Option<Bytes> {
-        let bytes = self.cache.lookup(self.address(object, range)).await;
+        let bounds = range.map(|r| (r.start, r.end));
+        let bytes = self.cache.lookup(self.address(object, bounds)).await;
         let counters = self.cache.counters();
         let count = if bytes.is_some() { &counters.hits } else { &counters.misses };
         count.fetch_add(1, Relaxed);
@@ -431,12 +432,12 @@ impl Scoped {
     }
 
     pub(crate) fn keep(&self, object: &ObjectKey, range: Option<Range<u64>>, ciphertext: &Bytes, hint: CacheHint) {
-        if hint == CacheHint::Bypass { return; }
-        // Bound both the number and size of outstanding writes.
-        let address = self.address(object, range);
-        if !accepts_fill(ciphertext.len(), self.cache.ring.capacity, address.range) { return; }
+        let bounds = range.map(|r| (r.start, r.end));
+        if !accepts_fill(hint == CacheHint::Bypass, ciphertext.len(), self.cache.ring.capacity, bounds) {
+            return;
+        }
         let fill = Fill {
-            address, ciphertext: ciphertext.clone(),
+            address: self.address(object, bounds), ciphertext: ciphertext.clone(),
             generation: self.cache.ring.index.lock().generation,
         };
         match &self.cache.writer {
@@ -545,6 +546,20 @@ mod tests {
 
     fn scope(cache: Arc<NvmeCache>, name: &str) -> Scoped {
         Scoped { cache, scope: ObjectKey::new(name.to_owned()).unwrap() }
+    }
+
+    #[test]
+    fn released_spans_join_both_neighbors_without_crossing_a_live_block() {
+        let mut free = Free::default();
+        free.release(0, 4);
+        free.release(8, 10);
+        free.release(12, 16);
+        free.release(4, 8);
+        assert_eq!(free.reserve(11), None);
+        assert_eq!(free.reserve(4), Some(12));
+        assert_eq!(free.reserve(10), Some(0));
+        assert!(free.ends.is_empty());
+        assert!(free.sizes.is_empty());
     }
 
     #[tokio::test]

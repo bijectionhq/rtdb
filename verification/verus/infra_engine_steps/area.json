@@ -15,15 +15,17 @@
     "silent"
   ],
   "required_functions": {
+    "proof::nvme_cache_step::released_span": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::trim_ghost": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::accepts_fill": "rust/crates/unit-store/src/nvme_cache_step.rs",
-    "proof::nvme_cache_step::needs_write": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::fill_target": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::publish": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::can_slice": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::valid_read": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::slice_range": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::extent_end": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::placement": "rust/crates/unit-store/src/nvme_cache_step.rs",
-    "proof::nvme_cache_step::small_budget": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::queue_budgets": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::pressure": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::hit": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::nvme_cache_step::promote": "rust/crates/unit-store/src/nvme_cache_step.rs",
@@ -147,6 +149,36 @@
       "mutate": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "find": "(nvme || tiers) && is_unit", "replace": "(nvme && tiers) && is_unit"}],
       "expect": [{"file": "rust/crates/unit-store/src/unit_store_step.rs", "function": "scan_cache_available", "category": "postcondition not satisfied"}]
     },
+    "nvme_bypass_fill": {
+      "defect": "Bypass reads submit cache fills.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if bypass { return false; }", "replace": "if bypass { return true; }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "accepts_fill", "category": "postcondition not satisfied"}]
+    },
+    "nvme_ghost_to_small": {
+      "defect": "A ghost refill returns to Small instead of Main.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if ghost_hit { Some(Destination::Main) }", "replace": "if ghost_hit { Some(Destination::Small) }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "fill_target", "category": "postcondition not satisfied"}]
+    },
+    "nvme_short_main": {
+      "defect": "Main receives only the Small budget.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "(small, capacity - small)", "replace": "(small, small)"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "queue_budgets", "category": "postcondition not satisfied"}]
+    },
+    "nvme_early_trim": {
+      "defect": "A ghost disappears at the entry limit even when it fits.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    entries > main_limit", "replace": "    entries >= main_limit"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "trim_ghost", "category": "postcondition not satisfied"}]
+    },
+    "nvme_join_gap": {
+      "defect": "The free span crosses a live block between the predecessor and the released extent.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if after == start { lo = before; }", "replace": "if after <= start { lo = before; }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "released_span", "category": "postcondition not satisfied"}]
+    },
+    "nvme_skip_right": {
+      "defect": "The adjacent right extent is absent from the returned span.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "Some((lo, right.unwrap_or(end)))", "replace": "Some((lo, end))"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "released_span", "category": "postcondition not satisfied"}]
+    },
     "nvme_empty_fill": {
       "defect": "Admit an empty whole object.",
       "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if len == 0 || len > MAX_FILL_BYTES", "replace": "if len > MAX_FILL_BYTES"}],
@@ -159,8 +191,8 @@
     },
     "nvme_stale_fill": {
       "defect": "Write a queued fill after invalidation.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    queued == current && !duplicate", "replace": "    !duplicate"}],
-      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "needs_write", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if queued != current || duplicate", "replace": "if duplicate"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "fill_target", "category": "postcondition not satisfied"}]
     },
     "nvme_publish_stale": {
       "defect": "Publish a completed write after invalidation.",
@@ -204,8 +236,8 @@
     },
     "cache_oversizes_small": {
       "defect": "Small takes half the cache.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    capacity / 10", "replace": "    capacity / 2"}],
-      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "small_budget", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "let small = capacity / 10;", "replace": "let small = capacity / 2;"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "queue_budgets", "category": "postcondition not satisfied"}]
     },
     "cache_ignores_entry_limit": {
       "defect": "The queue exceeds its entry limit.",

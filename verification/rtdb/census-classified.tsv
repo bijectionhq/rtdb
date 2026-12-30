@@ -35033,19 +35033,20 @@ rust/crates/unit-store/src/nvme_cache.rs	get	shell	looks in the small and main q
 rust/crates/unit-store/src/nvme_cache.rs	hits	shell	loads the relaxed hit counter
 rust/crates/unit-store/src/nvme_cache.rs	holds	shell	inspects simulated disk bytes under lock for a nonempty test pattern
 rust/crates/unit-store/src/nvme_cache.rs	identity	shell	feeds length-prefixed scope and object bytes and optional range endpoints into the ghost identity hash
-rust/crates/unit-store/src/nvme_cache.rs	keep	shell	honors bypass and submits accepted fills to the bounded queue or serialized simulator
+rust/crates/unit-store/src/nvme_cache.rs	install	shell	inserts the resident into the queue chosen by fill_target and consumes a promoted ghost identity
+rust/crates/unit-store/src/nvme_cache.rs	keep	shell	submits only fills allowed by accepts_fill to the bounded worker or the serialized simulator
 rust/crates/unit-store/src/nvme_cache.rs	lookup	shell	reads the indexed candidate, applies valid_read and retires a failed resident only if still current
 rust/crates/unit-store/src/nvme_cache.rs	make_room	shell	evicts while pressure reports the main queue full
 rust/crates/unit-store/src/nvme_cache.rs	misses	shell	loads the relaxed miss counter
 rust/crates/unit-store/src/nvme_cache.rs	open	shell	opens and unlinks the backing file and starts its bounded populate worker on Unix, reports unsupported elsewhere
 rust/crates/unit-store/src/nvme_cache.rs	pop	shell	removes the oldest ticket and returns its mapped value
-rust/crates/unit-store/src/nvme_cache.rs	populate	shell	applies needs_write before reserving space and publish after the unlocked write, routing ghost hits to main
+rust/crates/unit-store/src/nvme_cache.rs	populate	shell	reserves the queue selected by fill_target and applies publish after the unlocked port write
 rust/crates/unit-store/src/nvme_cache.rs	push	shell	records a FIFO ticket and removes any replaced ticket, accounting for resident bytes in the queue
 rust/crates/unit-store/src/nvme_cache.rs	read	shell	reads the exact file extent on the blocking pool or copies the simulated extent with the injected media fault
-rust/crates/unit-store/src/nvme_cache.rs	release	shell	returns the block extent to the free indexes and coalesces adjacent spans
+rust/crates/unit-store/src/nvme_cache.rs	release	shell	returns the block extent and updates both free indexes with the boundaries from released_span
 rust/crates/unit-store/src/nvme_cache.rs	remove	shell	unlinks paired FIFO or free extent indexes and releases storage for removed residents
 rust/crates/unit-store/src/nvme_cache.rs	remove_if_current	shell	removes a failed read only while the same resident pointer remains indexed
-rust/crates/unit-store/src/nvme_cache.rs	reserve	shell	uses placement for best fit and drives pressure, promote and second_chance through the two resident queues
+rust/crates/unit-store/src/nvme_cache.rs	reserve	shell	uses placement for best fit and drives pressure, promote, second_chance and trim_ghost under queue_budgets
 rust/crates/unit-store/src/nvme_cache.rs	ring	shell	initializes the free extent and wraps the port, locked index and counters in a shared ring
 rust/crates/unit-store/src/nvme_cache.rs	serve	shell	updates frequency through hit and copies the slice selected by slice_range
 rust/crates/unit-store/src/nvme_cache.rs	simulated	shell	binds the shared ring to a serialized deterministic writer

@@ -209487,18 +209487,20 @@
         "arrow"
       ],
       "required": {
+        "rtdb_unit_store::nvme_cache_step::released_span": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::trim_ghost": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::accepts_fill": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::can_slice": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::extent_end": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::hit": "rust/crates/unit-store/src/nvme_cache_step.rs",
-        "rtdb_unit_store::nvme_cache_step::needs_write": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::fill_target": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::placement": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::pressure": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::promote": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::publish": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::second_chance": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::slice_range": "rust/crates/unit-store/src/nvme_cache_step.rs",
-        "rtdb_unit_store::nvme_cache_step::small_budget": "rust/crates/unit-store/src/nvme_cache_step.rs",
+        "rtdb_unit_store::nvme_cache_step::queue_budgets": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::nvme_cache_step::valid_read": "rust/crates/unit-store/src/nvme_cache_step.rs",
         "rtdb_unit_store::plaintext_cache::plaintext_cache_step::next_page_is_whole": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
         "rtdb_unit_store::allocation::allocation_step::advanced": "rust/crates/unit-store/src/allocation_step.rs",
@@ -209935,6 +209937,48 @@
         "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
       },
       "controls": {
+        "nvme_bypass_fill": {
+          "function": "rtdb_unit_store::nvme_cache_step::accepts_fill",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "if bypass { return false; }",
+          "replace": "if bypass { return true; }",
+          "defect": "Bypass reads submit cache fills."
+        },
+        "nvme_ghost_to_small": {
+          "function": "rtdb_unit_store::nvme_cache_step::fill_target",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "if ghost_hit { Some(Destination::Main) }",
+          "replace": "if ghost_hit { Some(Destination::Small) }",
+          "defect": "A ghost refill returns to Small instead of Main."
+        },
+        "nvme_short_main": {
+          "function": "rtdb_unit_store::nvme_cache_step::queue_budgets",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "(small, capacity - small)",
+          "replace": "(small, small)",
+          "defect": "Main receives only the Small budget."
+        },
+        "nvme_early_trim": {
+          "function": "rtdb_unit_store::nvme_cache_step::trim_ghost",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    entries > main_limit",
+          "replace": "    entries >= main_limit",
+          "defect": "A ghost disappears at the entry limit even when it fits."
+        },
+        "nvme_join_gap": {
+          "function": "rtdb_unit_store::nvme_cache_step::released_span",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "if after == start { lo = before; }",
+          "replace": "if after <= start { lo = before; }",
+          "defect": "The free span crosses a live block between the predecessor and the released extent."
+        },
+        "nvme_skip_right": {
+          "function": "rtdb_unit_store::nvme_cache_step::released_span",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "Some((lo, right.unwrap_or(end)))",
+          "replace": "Some((lo, end))",
+          "defect": "The adjacent right extent is absent from the returned span."
+        },
         "nvme_empty_fill": {
           "function": "rtdb_unit_store::nvme_cache_step::accepts_fill",
           "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
@@ -209950,10 +209994,10 @@
           "defect": "Admit fewer bytes than the requested range."
         },
         "nvme_stale_fill": {
-          "function": "rtdb_unit_store::nvme_cache_step::needs_write",
+          "function": "rtdb_unit_store::nvme_cache_step::fill_target",
           "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
-          "find": "    queued == current && !duplicate",
-          "replace": "    !duplicate",
+          "find": "if queued != current || duplicate",
+          "replace": "if duplicate",
           "defect": "Write a queued fill after invalidation."
         },
         "nvme_publish_stale": {

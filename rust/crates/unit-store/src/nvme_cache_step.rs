@@ -12,11 +12,45 @@ pub(crate) fn placement(start: u64, end: u64, len: u64) -> Option<u64> {
     Some(start + len)
 }
 
+/// The free index supplies the predecessor and the end, if any, at the exact right boundary.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == capacity / 10, out <= capacity,
+    ensures
+        out is None <==> start == end,
+        out matches Some(span) ==> {
+            &&& span.0 == match left {
+                Some((lo, hi)) => if hi == start { lo } else { start },
+                None => start,
+            }
+            &&& span.1 == match right {
+                Some(hi) => hi,
+                None => end,
+            }
+        },
 ))]
-pub(crate) fn small_budget(capacity: u64) -> u64 {
-    capacity / 10
+pub(crate) fn released_span(
+    start: u64, end: u64, left: Option<(u64, u64)>, right: Option<u64>,
+) -> Option<(u64, u64)> {
+    if start == end { return None; }
+    let mut lo = start;
+    if let Some((before, after)) = left {
+        if after == start { lo = before; }
+    }
+    Some((lo, right.unwrap_or(end)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == capacity / 10, out.0 as int + out.1 as int == capacity as int,
+))]
+pub(crate) fn queue_budgets(capacity: u64) -> (u64, u64) {
+    let small = capacity / 10;
+    (small, capacity - small)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (entries > main_limit),
+))]
+pub(crate) fn trim_ghost(entries: usize, main_limit: usize) -> bool {
+    entries > main_limit
 }
 
 /// A single large page may occupy an otherwise empty queue.
@@ -54,13 +88,14 @@ const MAX_FILL_BYTES: usize = 4 << 20;
 const MAX_SLICE_SOURCE: usize = 256 << 10;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (0 < len && len <= MAX_FILL_BYTES && len as int <= capacity as int
+    ensures out == (!bypass && 0 < len && len <= MAX_FILL_BYTES && len as int <= capacity as int
         && match range {
             None => true,
             Some((start, end)) => start as int + len as int == end as int,
         }),
 ))]
-pub(crate) fn accepts_fill(len: usize, capacity: u64, range: Option<(u64, u64)>) -> bool {
+pub(crate) fn accepts_fill(bypass: bool, len: usize, capacity: u64, range: Option<(u64, u64)>) -> bool {
+    if bypass { return false; }
     if len == 0 || len > MAX_FILL_BYTES || len as u64 > capacity { return false; }
     match range {
         None => true,
@@ -68,11 +103,23 @@ pub(crate) fn accepts_fill(len: usize, capacity: u64, range: Option<(u64, u64)>)
     }
 }
 
+/// The same destination governs both space reservation and publication after the write.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Destination {
+    Small,
+    Main,
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (queued == current && !duplicate),
+    ensures
+        out is None <==> queued != current || duplicate,
+        (out == Some(Destination::Small)) <==> queued == current && !duplicate && !ghost_hit,
+        (out == Some(Destination::Main)) <==> queued == current && !duplicate && ghost_hit,
 ))]
-pub(crate) fn needs_write(queued: u64, current: u64, duplicate: bool) -> bool {
-    queued == current && !duplicate
+pub(crate) fn fill_target(queued: u64, current: u64, duplicate: bool, ghost_hit: bool) -> Option<Destination> {
+    if queued != current || duplicate { return None; }
+    if ghost_hit { Some(Destination::Main) } else { Some(Destination::Small) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
