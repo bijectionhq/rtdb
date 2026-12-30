@@ -151334,6 +151334,15 @@
         "rtdb_storage_encoding::zone::yearly::the_last_by_is_listed": "rust/crates/storage-encoding/src/zone/yearly.rs",
         "rtdb_storage_encoding::zone::yearly::the_year_is": "rust/crates/storage-encoding/src/zone/yearly.rs",
         "rtdb_storage_encoding::zone::yearly::yearly_changes_lie_apart": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_later_year_holds": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::an_earlier_year_holds": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_change_falls_inside_its_year": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_year_turns_at_a_change": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_list_turns_at_its_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::the_yearly_changes_take_over": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::yearly::a_year_inside_the_calendar": "rust/crates/storage-encoding/src/zone/yearly.rs",
+        "rtdb_storage_encoding::zone::offsets::resolves_gap": "rust/crates/storage-encoding/src/zone/offsets.rs",
+        "rtdb_storage_encoding::zone::offsets::one_landing": "rust/crates/storage-encoding/src/zone/offsets.rs",
         "rtdb_storage_encoding::zone::yearly::a_new_year_turns_nothing": "rust/crates/storage-encoding/src/zone/yearly.rs",
         "rtdb_storage_encoding::zone::yearly::between_listed_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
         "rtdb_storage_encoding::zone::yearly::between_yearly_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
@@ -168322,6 +168331,69 @@
           "find": "ensures listed_at(initial, listed, second as int) == initial,",
           "replace": "ensures listed_at(initial, listed, second as int) == 0,",
           "defect": "Use UTC before the first change regardless of the initial offset."
+        },
+        "new_year_day_excluded": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_later_year_holds",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    requires new_year(year) <= day,\n    ensures exists|y: int| #[trigger] holds(y, day),",
+          "replace": "    requires new_year(year) <= day,\n    ensures day > new_year(year), exists|y: int| #[trigger] holds(y, day),",
+          "defect": "Exclude the first day of the search year from the forward search."
+        },
+        "year_end_excluded": {
+          "function": "rtdb_storage_encoding::zone::yearly::an_earlier_year_holds",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    requires day < new_year(year),\n    ensures exists|y: int| #[trigger] holds(y, day),",
+          "replace": "    requires day < new_year(year),\n    ensures day < new_year(year) - 1, exists|y: int| #[trigger] holds(y, day),",
+          "defect": "Exclude the last day before the search year from the backward search."
+        },
+        "no_change_on_february_first": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_change_falls_inside_its_year",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        new_year(year) * 86_400 + 400_000 <= falls(rule, year),",
+          "replace": "        new_year(year) * 86_400 + 31 * 86_400 < falls(rule, year),",
+          "defect": "Exclude a rule that takes effect at midnight UTC on February 1."
+        },
+        "single_yearly_rule_ignored": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_year_turns_at_a_change",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    ensures exists|at: int| 0 <= at < yearly.len() && #[trigger] falls(yearly[at], year) == second,",
+          "replace": "    ensures yearly.len() > 1, exists|at: int| 0 <= at < yearly.len() && #[trigger] falls(yearly[at], year) == second,",
+          "defect": "Require at least two yearly rules for an offset change."
+        },
+        "single_listed_change_ignored": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_list_turns_at_its_changes",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    ensures exists|at: int| 0 <= at < listed.len() && (#[trigger] listed[at]).0 == second,",
+          "replace": "    ensures listed.len() > 1, exists|at: int| 0 <= at < listed.len() && (#[trigger] listed[at]).0 == second,",
+          "defect": "Deny that a single listed transition can change the initial offset."
+        },
+        "yearly_handoff_resets_to_utc": {
+          "function": "rtdb_storage_encoding::zone::yearly::the_yearly_changes_take_over",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        told(yearly, year_of((second + listed.last().1) / 86_400), second, 0) == listed.last().1",
+          "replace": "        told(yearly, year_of((second + listed.last().1) / 86_400), second, 0) == listed.last().1 && listed.last().1 == 0",
+          "defect": "Reset the clock to UTC immediately after the final listed change."
+        },
+        "calendar_starts_at_unix_epoch": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_year_inside_the_calendar",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "    ensures MIN_CALENDAR_YEAR < year < MAX_CALENDAR_YEAR,",
+          "replace": "    ensures 1970 <= year < MAX_CALENDAR_YEAR,",
+          "defect": "Exclude calendar years before 1970 even when both neighbouring years exist."
+        },
+        "skipped_reading_is_representable": {
+          "function": "rtdb_storage_encoding::zone::offsets::resolves_gap",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
+          "find": "        resolves(zone, local, offset, Some(second)),",
+          "replace": "        resolves(zone, local, offset, Some(second)), resolves(zone, local, offset, None),",
+          "defect": "Resolve a skipped local reading as an instant the clock actually showed."
+        },
+        "zero_months_moves_the_date": {
+          "function": "rtdb_storage_encoding::zone::offsets::one_landing",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
+          "find": "    ensures a == b,",
+          "replace": "    ensures a == b, months == 0 ==> a != from,",
+          "defect": "Require even a zero-month shift to land on a different day."
         },
         "a_listed_change_takes_effect_one_second_late": {
           "function": "rtdb_storage_encoding::zone::yearly::between_listed_changes",

@@ -49,6 +49,15 @@
     "proof::fields::timestamp_offset": "rust/crates/storage-encoding/src/sql_time/fields.rs",
     "proof::fields::valid_field": "rust/crates/storage-encoding/src/sql_time/fields.rs",
     "proof::fields::year_ends_here": "rust/crates/storage-encoding/src/sql_time/fields.rs",
+    "proof::yearly::a_later_year_holds": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::an_earlier_year_holds": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_change_falls_inside_its_year": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_year_turns_at_a_change": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_list_turns_at_its_changes": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::the_yearly_changes_take_over": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::yearly::a_year_inside_the_calendar": "rust/crates/storage-encoding/src/zone/yearly.rs",
+    "proof::offsets::resolves_gap": "rust/crates/storage-encoding/src/zone/offsets.rs",
+    "proof::offsets::one_landing": "rust/crates/storage-encoding/src/zone/offsets.rs",
     "proof::yearly::a_new_year_turns_nothing": "rust/crates/storage-encoding/src/zone/yearly.rs",
     "proof::yearly::falls_in": "rust/crates/storage-encoding/src/zone/yearly.rs",
     "proof::yearly::is_calm": "rust/crates/storage-encoding/src/zone/yearly.rs",
@@ -78,6 +87,51 @@
     "proof::offsets::without_a_turn_one_offset": "rust/crates/storage-encoding/src/zone/offsets.rs"
   },
   "controls": {
+    "new_year_day_excluded": {
+      "defect": "Exclude the first day of the search year from the forward search.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "    requires new_year(year) <= day,\n    ensures exists|y: int| #[trigger] holds(y, day),", "replace": "    requires new_year(year) <= day,\n    ensures day > new_year(year), exists|y: int| #[trigger] holds(y, day),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_later_year_holds", "category": "postcondition not satisfied"}]
+    },
+    "year_end_excluded": {
+      "defect": "Exclude the last day before the search year from the backward search.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "    requires day < new_year(year),\n    ensures exists|y: int| #[trigger] holds(y, day),", "replace": "    requires day < new_year(year),\n    ensures day < new_year(year) - 1, exists|y: int| #[trigger] holds(y, day),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "an_earlier_year_holds", "category": "postcondition not satisfied"}]
+    },
+    "no_change_on_february_first": {
+      "defect": "Exclude a rule that takes effect at midnight UTC on February 1.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "        new_year(year) * 86_400 + 400_000 <= falls(rule, year),", "replace": "        new_year(year) * 86_400 + 31 * 86_400 < falls(rule, year),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_change_falls_inside_its_year", "category": "postcondition not satisfied"}]
+    },
+    "single_yearly_rule_ignored": {
+      "defect": "Require at least two yearly rules for an offset change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "    ensures exists|at: int| 0 <= at < yearly.len() && #[trigger] falls(yearly[at], year) == second,", "replace": "    ensures yearly.len() > 1, exists|at: int| 0 <= at < yearly.len() && #[trigger] falls(yearly[at], year) == second,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_year_turns_at_a_change", "category": "postcondition not satisfied"}]
+    },
+    "single_listed_change_ignored": {
+      "defect": "Deny that a single listed transition can change the initial offset.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "    ensures exists|at: int| 0 <= at < listed.len() && (#[trigger] listed[at]).0 == second,", "replace": "    ensures listed.len() > 1, exists|at: int| 0 <= at < listed.len() && (#[trigger] listed[at]).0 == second,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_list_turns_at_its_changes", "category": "postcondition not satisfied"}]
+    },
+    "yearly_handoff_resets_to_utc": {
+      "defect": "Reset the clock to UTC immediately after the final listed change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "        told(yearly, year_of((second + listed.last().1) / 86_400), second, 0) == listed.last().1", "replace": "        told(yearly, year_of((second + listed.last().1) / 86_400), second, 0) == listed.last().1 && listed.last().1 == 0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "the_yearly_changes_take_over", "category": "postcondition not satisfied"}]
+    },
+    "calendar_starts_at_unix_epoch": {
+      "defect": "Exclude calendar years before 1970 even when both neighbouring years exist.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "find": "    ensures MIN_CALENDAR_YEAR < year < MAX_CALENDAR_YEAR,", "replace": "    ensures 1970 <= year < MAX_CALENDAR_YEAR,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/yearly.rs", "function": "a_year_inside_the_calendar", "category": "postcondition not satisfied"}]
+    },
+    "skipped_reading_is_representable": {
+      "defect": "Resolve a skipped local reading as an instant the clock actually showed.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/offsets.rs", "find": "        resolves(zone, local, offset, Some(second)),", "replace": "        resolves(zone, local, offset, Some(second)), resolves(zone, local, offset, None),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/offsets.rs", "function": "resolves_gap", "category": "postcondition not satisfied"}]
+    },
+    "zero_months_moves_the_date": {
+      "defect": "Require even a zero-month shift to land on a different day.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/zone/offsets.rs", "find": "    ensures a == b,", "replace": "    ensures a == b, months == 0 ==> a != from,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/zone/offsets.rs", "function": "one_landing", "category": "postcondition not satisfied"}]
+    },
     "civil_date_loses_year": {
       "defect": "The calendar returns zero in place of the year.",
       "mutate": [
