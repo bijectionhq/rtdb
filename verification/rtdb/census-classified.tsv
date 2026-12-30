@@ -26165,6 +26165,7 @@ rust/crates/session/src/admission.rs	confirm_transact_reply	shell	Passes the att
 rust/crates/session/src/admission.rs	current_authority	shell	check_attachment decides; then advances the permit
 rust/crates/session/src/admission.rs	interrupted	shell	constructs the error
 rust/crates/session/src/admission.rs	query	shell	passes the read to the query of its coordinates
+rust/crates/session/src/admission.rs	reader_scope	shell	ReplicaAdmission and Admitted both borrow the scope directly from DatabaseAdmission::reader_scope.
 rust/crates/session/src/admission.rs	recorded	shell	Uses attached_replay to require a live attachment and authorize any repeated write before comparison and receipt lookup.
 rust/crates/session/src/admission.rs	release_page	shell	releases under the current attachment of the catalog
 rust/crates/session/src/admission.rs	resolve_and_check	shell	Checks lookup_access and the named request before catalog_result conceals lookup failures and refusals from granted_attachment.
