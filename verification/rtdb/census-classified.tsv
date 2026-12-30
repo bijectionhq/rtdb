@@ -27879,7 +27879,7 @@ rust/crates/sql/src/expression.rs	mod_value	shell	Supplies arithmetic_operands t
 rust/crates/sql/src/expression.rs	named_or_scalar	shell	Supplies user_column and the niladic fallback to bound_or_step and sends identifiers to identifier_value
 rust/crates/sql/src/expression.rs	negated	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	new	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	nullif	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	nullif	shell	Supplies the temporal comparison cast to nullif_arguments_step before catalog resolution.
 rust/crates/sql/src/expression.rs	object_name_str	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	order_column	shell	Projects the visible field selected by order_field_step and renders a rejected ordinal as a planning diagnostic.
 rust/crates/sql/src/expression.rs	parameter_value	shell	Supplies parameter_binding_step with the declaration lookup and passes its slot and type to PlanIds.
@@ -27921,7 +27921,7 @@ rust/crates/sql/src/expression.rs	trunc_field	shell	Folds the written field to u
 rust/crates/sql/src/expression.rs	typed_literal	shell	Admits temporal values at their literal occurrence before applying the TIME cast
 rust/crates/sql/src/expression.rs	unary_value	shell	Supplies the sign and numeric token to minimum_literal_step before bound_or_step requests the ordinary operand with null-only demand.
 rust/crates/sql/src/expression.rs	validate_arity	shell	Renders the diagnostic for the exact form refused by arity_refusal_step after arity_step selects the SQL restriction.
-rust/crates/sql/src/expression.rs	validate_date_trunc	shell	Checks argument count, trunc_field and zone_fits in grammar order
+rust/crates/sql/src/expression.rs	validate_date_trunc	shell	Supplies field syntax, time zone syntax and diagnostics to date_trunc_step.
 rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Follows temporal_syntax_step to check clock precision or validate DATE_TRUNC arguments in grammar order
 rust/crates/sql/src/expression.rs	variable_children	shell	Enumerates CASE pairs, call expressions and collection items in written order
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

@@ -1397,21 +1397,63 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
     Ok(name)
 }
 
-fn validate_date_trunc(args: &[ast::CallArg]) -> Result<()> {
-    if !accepts_arity(ScalarArity::TwoOrThree, args.len()) {
-        return Err(error("DATE_TRUNC requires two or three arguments"));
-    }
-    let Some(ast::CallArg::Expr(field)) = args.first() else {
-        return Err(error("Invalid DATE_TRUNC field"));
-    };
-    trunc_field(field)?;
-    let zone = args.get(2).map(|arg| matches!(
-        arg, ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::String(_)), .. })
-    ));
-    if !lowering_step::zone_fits(zone) {
-        return Err(error("DATE_TRUNC timezone requires a character string literal"));
-    }
+/// Check arity before the field and the field before the optional time zone.
+#[allow(clippy::indexing_slicing, reason = "The accepted arities have a field and only the ternary form reads slot two.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        args@.len() != 2 && args@.len() != 3 ==> call_requires(arity, ()),
+        args@.len() == 2 || args@.len() == 3 ==> call_requires(field, (&args@[0],)),
+        args@.len() == 3 ==> call_requires(zone, (&args@[2],)) && call_requires(bad_zone, ()),
+    ensures
+        args@.len() != 2 && args@.len() != 3 ==> out matches Err(e) && call_ensures(arity, (), e),
+        args@.len() == 2 ==> call_ensures(field, (&args@[0],), out),
+        args@.len() == 3 ==> match out {
+            Ok(()) => call_ensures(field, (&args@[0],), Ok::<(), E>(()))
+                && call_ensures(zone, (&args@[2],), true),
+            Err(e) => call_ensures(field, (&args@[0],), Err::<(), E>(e))
+                || (call_ensures(field, (&args@[0],), Ok::<(), E>(()))
+                    && call_ensures(zone, (&args@[2],), false) && call_ensures(bad_zone, (), e)),
+        },
+))]
+fn date_trunc_step<
+    T, E, F: FnOnce(&T) -> std::result::Result<(), E>, Z: FnOnce(&T) -> bool, A: FnOnce() -> E, R: FnOnce() -> E,
+>(
+    args: &[T], field: F, zone: Z, arity: A, bad_zone: R,
+) -> std::result::Result<(), E> {
+    if !accepts_arity(ScalarArity::TwoOrThree, args.len()) { return Err(arity()); }
+    field(&args[0])?;
+    let literal = if args.len() == 3 { Some(zone(&args[2])) } else { None };
+    if !lowering_step::zone_fits(literal) { return Err(bad_zone()); }
     Ok(())
+}
+
+fn validate_date_trunc(args: &[ast::CallArg]) -> Result<()> {
+    date_trunc_step(
+        args,
+        |arg| match arg {
+            ast::CallArg::Expr(field) => trunc_field(field).map(drop),
+            ast::CallArg::Wildcard => Err(error("Invalid DATE_TRUNC field")),
+        },
+        |arg| matches!(arg, ast::CallArg::Expr(ast::Expr { kind: K::Literal(ast::Literal::String(_)), .. })),
+        || error("DATE_TRUNC requires two or three arguments"),
+        || error("DATE_TRUNC timezone requires a character string literal"),
+    )
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn date_trunc_reports_the_first_invalid_slot() {
+    let check = |args: &[u8]| date_trunc_step(args,
+        |n| if *n == 1 { Ok(()) } else { Err(*n) },
+        |n| *n == 3, || 7, || 9,
+    );
+    assert_eq!(check(&[5]), Err(7));
+    assert_eq!(check(&[5, 2, 0, 3]), Err(7));
+    assert_eq!(date_trunc_step(&[5, 2, 0], |n| Err(*n), |_| panic!(), || 7, || 9), Err(5));
+    assert_eq!(check(&[1, 2]), Ok(()));
+    assert_eq!(check(&[1, 2, 0]), Err(9));
+    assert_eq!(check(&[1, 2, 3]), Ok(()));
 }
 
 fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
@@ -1747,13 +1789,38 @@ fn parse_signed_i64_literal(expr: &ast::Expr, negative: bool) -> Option<i64> {
     sql_step::signed_i64_literal(value, negative)
 }
 
+/// NULLIF uses the first argument as the cast target and leaves other arities to the catalog.
+#[allow(clippy::indexing_slicing, reason = "Removing the right operand of a pair leaves the first operand.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires args@.len() == 2 ==> call_requires(coerce, (&args@[0], args@[1])),
+    ensures
+        args@.len() != 2 ==> out == args,
+        args@.len() == 2 ==> out@.len() == 2 && out@[0] == args@[0]
+            && call_ensures(coerce, (&args@[0], args@[1]), out@[1]),
+))]
+fn nullif_arguments_step<T, F: FnOnce(&T, T) -> T>(mut args: Vec<T>, coerce: F) -> Vec<T> {
+    if args.len() == 2 {
+        let right = args.remove(1);
+        let converted = coerce(&args[0], right);
+        args.push(converted);
+    }
+    args
+}
+
 fn nullif(args: Vec<Expr>) -> Result<Expr> {
-    let [left, right] = match <[Expr; 2]>::try_from(args) {
-        Ok(operands) => operands,
-        Err(args) => return call(B::Nullif, args),
-    };
-    let target = temporal_literal_target(&left);
-    call(B::Nullif, vec![left, cast_comparison_literal(right, target.as_ref())])
+    call(B::Nullif, nullif_arguments_step(args, |left, right| {
+        cast_comparison_literal(right, temporal_literal_target(left).as_ref())
+    }))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn nullif_coerces_only_the_second_operand_of_a_pair() {
+    assert_eq!(nullif_arguments_step(vec![2, 3], |a, b| *a * 10 + b), [2, 23]);
+    for args in [vec![], vec![2], vec![2, 3, 5]] {
+        assert_eq!(nullif_arguments_step(args.clone(), |_, _| panic!()), args);
+    }
 }
 
 pub(crate) fn reject_ambiguous_columns(expr: &ast::Expr, schema: &Schema) -> Result<()> {

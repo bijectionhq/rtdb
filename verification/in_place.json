@@ -166247,6 +166247,8 @@
     },
     "rust/crates/sql": {
       "required": {
+        "rtdb_sql::expression::nullif_arguments_step": "rust/crates/sql/src/expression.rs",
+        "rtdb_sql::expression::date_trunc_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::text_argument_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::substring_arguments_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::cast_literal_step": "rust/crates/sql/src/expression.rs",
@@ -166479,6 +166481,20 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
+        "sql_nullif_reverses_operands": {
+          "function": "rtdb_sql::expression::nullif_arguments_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "args.push(converted);",
+          "replace": "args.insert(0, converted);",
+          "defect": "Move the coerced NULLIF comparison value ahead of the result operand."
+        },
+        "sql_date_trunc_checks_timestamp_as_zone": {
+          "function": "rtdb_sql::expression::date_trunc_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "Some(zone(&args[2]))",
+          "replace": "Some(zone(&args[1]))",
+          "defect": "Validate the timestamp argument in place of the written DATE_TRUNC time zone."
+        },
         "sql_ignores_written_text_operand": {
           "function": "rtdb_sql::expression::text_argument_step",
           "file": "rust/crates/sql/src/expression.rs",
