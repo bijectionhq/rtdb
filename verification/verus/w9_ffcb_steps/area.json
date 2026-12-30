@@ -1870,6 +1870,23 @@
         }
       ]
     },
+    "w9_fragment_write_short_count": {
+      "defect": "Reports a short write after appending the entire multi-byte slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "Ok(()) => Ok(bytes.len()),",
+          "replace": "Ok(()) => Ok(if bytes.len() > 1 { 1usize } else { bytes.len() }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "function": "fragment_write_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w9_fragment_write_swallows_refusal": {
       "defect": "Reports the entire slice as written after a refused append.",
       "mutate": [

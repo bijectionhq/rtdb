@@ -20,6 +20,21 @@ use super::{
 };
 
 #[test]
+fn fragment_writes_report_only_the_new_bytes_and_preserve_the_prefix_on_refusal() {
+    use std::io::Write;
+
+    let mut fragment = fragment::FragmentBytes::new(&MemoryBudget::new(1024));
+    assert_eq!(fragment.write(b"ab").unwrap(), 2);
+    assert_eq!(fragment.write(b"").unwrap(), 0);
+    assert_eq!(fragment.write(b"cde").unwrap(), 3);
+    assert_eq!(fragment.as_slice(), b"abcde");
+
+    let error = fragment.write(&[0; 1025]).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Other);
+    assert_eq!(fragment.as_slice(), b"abcde");
+}
+
+#[test]
 fn the_deepest_schema_that_is_written_is_the_deepest_that_is_read() {
     let nested = |depth: usize| {
         let leaf = arrow_schema::Field::new("leaf", DataType::Int64, true);

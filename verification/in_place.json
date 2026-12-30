@@ -101246,6 +101246,13 @@
           "replace": "Ok(()) => Ok(0usize),",
           "defect": "Reports zero progress after a successful nonempty append."
         },
+        "fragment_write_short_count": {
+          "function": "rtdb_ipc::write_step::fragment_write_result",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "Ok(()) => Ok(bytes.len()),",
+          "replace": "Ok(()) => Ok(if bytes.len() > 1 { 1usize } else { bytes.len() }),",
+          "defect": "Reports a short write after appending the entire multi-byte slice."
+        },
         "fragment_write_swallows_refusal": {
           "function": "rtdb_ipc::write_step::fragment_write_result",
           "file": "rust/crates/ipc/src/write_step.rs",
