@@ -10320,8 +10320,15 @@ rust/crates/embedded/src/database.rs	submit	shell	Passes the caller's rows throu
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
 rust/crates/embedded/src/local.rs	write_withheld	shell	words a withheld reply by the decision that it holds
 rust/crates/embedded/src/decision_log.rs	after	shell	builds the tip from counters_after where the kind of the decision stands at its ordinal
+rust/crates/embedded/src/decision_log.rs	append	shell	The sim-only log checks body size before prior-tip continuity and buffers the supplied next tip only on success.
+rust/crates/embedded/src/decision_log.rs	checkpoint	shell	The sim-only log copies the image into its root at the last held tip and returns success.
+rust/crates/embedded/src/decision_log.rs	compaction_due	shell	The sim-only log has no segments to compact and always returns false.
 rust/crates/embedded/src/decision_log.rs	fmt	shell	words each refusal of the log, and what a declared loss covers
 rust/crates/embedded/src/decision_log.rs	new	shell	builds a decision between its prior tip and the one that after gives
+rust/crates/embedded/src/decision_log.rs	replay	shell	The sim-only log retains no suffix and returns success without calling the visitor.
+rust/crates/embedded/src/decision_log.rs	settle	shell	The sim-only log returns Unsupported for every claim.
+rust/crates/embedded/src/decision_log.rs	unsettled	shell	The sim-only barrier always holds, so the log has no pending claim to return.
+rust/crates/embedded/src/decision_log.rs	witness	shell	The sim-only log signs no appends and always returns Unsupported for a witness.
 rust/crates/embedded/src/declared.rs	activations	shell	Encodes the cut position in the attempt and prepares one request per table from activation_stage.
 rust/crates/embedded/src/declared.rs	build_sections	shell	Reads definitions, supplies section_generation to maintained_keys and repairs the keys selected by needs_sections before rebasing.
 rust/crates/embedded/src/declared.rs	definitions	shell	Reads the live registry at the engine cut and decodes its rows, returning an empty derivation at the same time for an absent registry.
