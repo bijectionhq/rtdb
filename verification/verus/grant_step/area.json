@@ -16,6 +16,16 @@
     "proof::laws::an_ended_or_quarantined_database_has_no_seat": "verification/verus/grant_step/laws.rs"
   },
   "controls": {
+    "a_serving_grant_has_an_erase_scope": {
+      "defect": "Refuse the callers of a grant that is not only for erasure.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs", "find": "    is_erasure_only && has_scope\n", "replace": "    is_erasure_only || has_scope\n"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs", "function": "erase_only_grant_has_scope", "category": "postcondition not satisfied"}]
+    },
+    "a_suspension_picks_the_serving_kind": {
+      "defect": "Seat a suspended database to serve and a live one only to erase.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs", "find": "    if is_suspended {\n        SeatKindTag::Erasure", "replace": "    if !is_suspended {\n        SeatKindTag::Erasure"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs", "function": "seat_kind_for_standing", "category": "postcondition not satisfied"}]
+    },
     "serve_a_suspended_request": {
       "defect": "The executable decision grants a serving seat when the suspended database refuses it.",
       "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs", "find": "        }\n        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Suspended },", "replace": "        }\n        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Serving(retired) },"}],

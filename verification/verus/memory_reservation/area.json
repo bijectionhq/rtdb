@@ -40,6 +40,11 @@
     "proof::laws::a_claim_goes_back_once": "verification/verus/memory_reservation/laws.rs"
   },
   "controls": {
+    "a_backed_charge_is_absorbed": {
+      "defect": "Absorb a reservation that still has its backing, and refuse one that has none.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/memory_step.rs", "find": "} else if !other_backing_empty {", "replace": "} else if other_backing_empty {"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/memory_step.rs", "function": "absorb_precheck", "category": "postcondition not satisfied"}]
+    },
     "a_table_always_doubles": {
       "defect": "A table is claimed to grow, also when its slots already hold the entries.",
       "mutate": [

@@ -14169,3 +14169,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Seven controls change executable bodies and eighteen challenge claims inside proofs.
   Only source review and Git whitespace checks ran.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py entry --full-controls` to confirm the bindings and expected diagnostics.
+- **test(bindings): 23 functions and laws of 17 areas are challenged (2026-12-30, by reading).** Each was required by its area and expected to fail by no control there.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  A throwaway text search over the registers counted each edit once in its source.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `answer_fit`, `arrow_allocation`, `audience_renaming`, `byte_budget`, `cache_step`, `capability_narrowing`, `catalog_grain`, `change_reach`, `closed_mark_gate`, `column_presence`, `erase_mark`, `finished_erase`, `fresh_cut`, `grant_step`, `live_install`, `log_relief` and `memory_reservation`.

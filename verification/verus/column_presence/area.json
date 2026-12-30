@@ -28,6 +28,16 @@
     "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
   },
   "controls": {
+    "only_the_last_cell_is_counted": {
+      "defect": "Count the last of two cells and not the first.",
+      "mutate": [{"file": "verification/verus/column_presence/laws.rs", "find": "reveal_with_fuel(nulls_in, 3);", "replace": "reveal_with_fuel(nulls_in, 1);"}],
+      "expect": [{"file": "verification/verus/column_presence/laws.rs", "function": "there_is_a_column_of_each_kind", "category": "postcondition not satisfied"}]
+    },
+    "the_earlier_cells_are_unproved": {
+      "defect": "Count the cells of a page from its last cell alone.",
+      "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "        a_count_tells_the_cells(rest);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/columnar/src/column_presence.rs", "function": "a_count_tells_the_cells", "category": "postcondition not satisfied"}]
+    },
     "one_mark_brings_the_other": {
       "defect": "Claim that a column with one mark has the opposite mark too.",
       "mutate": [

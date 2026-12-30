@@ -52,6 +52,11 @@
     "proof::relation::a_prefix_holds_no_more": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
+    "the_rows_of_one_write_are_unproved": {
+      "defect": "Install one more write without the rows that it adds.",
+      "mutate": [{"file": "verification/verus/live_install/laws.rs", "find": "        flat_push(written(given, table), one.1, rows_of);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/live_install/laws.rs", "function": "one_more", "category": "assertion failed"}]
+    },
     "two_groups_are_not_joined": {
       "defect": "Install two groups as one without joining their writes.",
       "mutate": [{"file": "verification/verus/live_install/laws.rs", "find": "    written_join(first, next, table);\n", "replace": ""}],

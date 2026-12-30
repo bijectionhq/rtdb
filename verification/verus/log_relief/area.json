@@ -29,6 +29,11 @@
     "proof::relief_step::first_pressure": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
   },
   "controls": {
+    "a_share_below_the_boundary_is_due": {
+      "defect": "Cut a root for fewer bytes than the share of the quota.",
+      "mutate": [{"file": "verification/verus/log_relief/laws.rs", "find": "        uncovered > 0, uncovered >= quota / 16,\n", "replace": "        uncovered > 0,\n"}],
+      "expect": [{"file": "verification/verus/log_relief/laws.rs", "function": "the_share_boundary_preserves_both_cuts", "category": "assertion failed"}]
+    },
     "a_reached_limit_is_unwatched": {
       "defect": "Leave the log unwatched where the uncovered bytes reach the limit exactly.",
       "mutate": [{"file": "verification/verus/log_relief/laws.rs", "find": "bytes + limit <= retained", "replace": "bytes + limit < retained"}],

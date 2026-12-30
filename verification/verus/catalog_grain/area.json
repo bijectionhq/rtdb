@@ -24,6 +24,16 @@
     "proof::laws::widening_twice_changes_nothing": "verification/verus/catalog_grain/laws.rs"
   },
   "controls": {
+    "one_side_loses_its_ends": {
+      "defect": "Join the ends of the left rows with themselves.",
+      "mutate": [{"file": "rust/crates/format/src/time_bounds.rs", "find": "joined(left.valid_to, right.valid_to)", "replace": "joined(left.valid_to, left.valid_to)"}],
+      "expect": [{"file": "rust/crates/format/src/time_bounds.rs", "function": "merged", "category": "postcondition not satisfied"}]
+    },
+    "the_later_start_is_the_least": {
+      "defect": "Keep the greater of two least times.",
+      "mutate": [{"file": "rust/crates/format/src/time_bounds.rs", "find": "Some(if left <= right { left } else { right })", "replace": "Some(if left <= right { right } else { left })"}],
+      "expect": [{"file": "rust/crates/format/src/time_bounds.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
     "two_grains_share_a_floor": {
       "defect": "Claim one floor for any two ordered times, also where they lie in different grains.",
       "mutate": [

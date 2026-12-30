@@ -39,6 +39,16 @@
     "proof::answer_step::erased_evidence": "rust/crates/adapter-services/src/verbs/answer_step.rs"
   },
   "controls": {
+    "an_earlier_cursor_covers": {
+      "defect": "Let a cursor cover every later one.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "return through > after;", "replace": "return through < after;"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
+    "a_short_page_reaches": {
+      "defect": "Say that a page which stops before the reader reaches the reader.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "Some(Some(true)) => Reach::Short,", "replace": "Some(Some(true)) => Reach::Reaches,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "function": "event_reach", "category": "postcondition not satisfied"}]
+    },
     "retained_commit_without_seal": {
       "defect": "Accept a retained commit with an unsealed frame.",
       "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "recorded && frame && sealed", "replace": "recorded && frame"}],

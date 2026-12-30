@@ -14,6 +14,11 @@
     "proof::production::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs"
   },
   "controls": {
+    "any_renaming_admits_the_same": {
+      "defect": "Judge the members under a renaming that the rule did not choose.",
+      "mutate": [{"file": "rust/crates/domain/src/tenant/renaming.rs", "find": "    requires renaming == renamed(kind, names),\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/domain/src/tenant/renaming.rs", "function": "the_same_members_are_admitted", "category": "postcondition not satisfied"}]
+    },
     "a_selector_of_the_replacement_stays": {
       "defect": "A key that names the replacement Cell, which the lost Cell refused, is admitted there.",
       "mutate": [

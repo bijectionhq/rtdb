@@ -41,6 +41,11 @@
     "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
+    "a_meter_past_its_limit_has_room": {
+      "defect": "Read the room of a meter that holds more than its limit.",
+      "mutate": [{"file": "rust/crates/budget/src/workspace/meter.rs", "find": "    requires held <= limit,\n    ensures (verdict(", "replace": "    ensures (verdict("}],
+      "expect": [{"file": "rust/crates/budget/src/workspace/meter.rs", "function": "the_room_is_what_still_fits", "category": "postcondition not satisfied"}]
+    },
     "the_whole_release_exceeds_itself": {
       "defect": "Claim that every prefix releases less than the whole, the whole itself included.",
       "mutate": [

@@ -26,6 +26,11 @@
     "proof::laws::a_forgotten_copy_stays_forgotten": "verification/verus/cache_step/laws.rs"
   },
   "controls": {
+    "the_earlier_events_are_unproved": {
+      "defect": "Take the next event over a cache that no one showed to be sound.",
+      "mutate": [{"file": "verification/verus/cache_step/laws.rs", "find": "        every_run_is_sound(events.drop_last());\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/cache_step/laws.rs", "function": "every_run_is_sound", "category": "precondition not satisfied"}]
+    },
     "a_served_read_began_a_count_after_the_erase": {
       "defect": "Claim that a served read began at a later count than the latest erase, though it may begin at that count.",
       "mutate": [

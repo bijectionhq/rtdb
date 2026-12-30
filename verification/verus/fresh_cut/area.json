@@ -28,6 +28,11 @@
     "proof::log_end::LedNow::is_of": "rust/crates/writer/src/log_end.rs"
   },
   "controls": {
+    "a_round_speaks_for_every_other_database": {
+      "defect": "Accept the evidence of every database but its own.",
+      "mutate": [{"file": "rust/crates/writer/src/log_end.rs", "find": "{ self.database.same(database) }", "replace": "{ !self.database.same(database) }"}],
+      "expect": [{"file": "rust/crates/writer/src/log_end.rs", "function": "is_of", "category": "postcondition not satisfied"}]
+    },
     "lose_second_request": {
       "defect": "Joining the refresh discards the second reader’s request for extra work.",
       "mutate": [{"file": "verification/verus/fresh_cut/laws.rs", "find": "let two = turns.enter(second,", "replace": "let two = turns.enter(false,"}],

@@ -41,6 +41,11 @@
     "proof::laws::a_hold_placed_before_the_closing_is_seen": "verification/verus/closed_mark_gate/laws.rs"
   },
   "controls": {
+    "a_close_leaves_the_mark_open": {
+      "defect": "Close a mark that stands and leave it open.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs", "find": "entries: held.entries, closed: true", "replace": "entries: held.entries, closed: false"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs", "function": "closing", "category": "postcondition not satisfied"}]
+    },
     "an_open_mark_is_called_closed": {
       "defect": "The open mark is judged as a closed one.",
       "mutate": [

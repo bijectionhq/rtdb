@@ -52,6 +52,16 @@
     "proof::decision::entered_after": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
   },
   "controls": {
+    "a_ledger_with_a_gap_lost_nothing": {
+      "defect": "Trust a ledger whose numbers have a gap.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/masking_mark/decision.rs", "find": "lists_the_log(log, positions, numbers, retired, gone), ranked(gone + 1, numbers),", "replace": "lists_the_log(log, positions, numbers, retired, gone),"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/masking_mark/decision.rs", "function": "a_numbered_ledger_lost_nothing_older", "category": "assertion failed"}]
+    },
+    "a_cut_of_an_unordered_listing": {
+      "defect": "Cut a listing that does not ascend.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/masking_mark/decision.rs", "find": "requires ascending(positions), cuts(positions, through, n),", "replace": "requires cuts(positions, through, n),"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/masking_mark/decision.rs", "function": "cut_is_exact", "category": "assertion failed"}]
+    },
     "a_told_end_names_another_database": {
       "defect": "the database of a told end is another one",
       "mutate": [

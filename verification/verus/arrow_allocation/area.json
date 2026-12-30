@@ -66,6 +66,11 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "the_earlier_pages_are_unproved": {
+      "defect": "Compare two page totals without the pages between them.",
+      "mutate": [{"file": "rust/crates/ipc/src/allocation.rs", "find": "        pages_only_add(bounds, encoded, some, all - 1);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/ipc/src/allocation.rs", "function": "pages_only_add", "category": "postcondition not satisfied"}]
+    },
     "any_lead_is_reserved": {
       "defect": "Hold any number of bytes in front of the metadata.",
       "mutate": [

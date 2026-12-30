@@ -45,6 +45,16 @@
     "proof::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
   },
   "controls": {
+    "a_key_outside_the_inner_range_is_held": {
+      "defect": "Hold a key that the inner range does not hold.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "find": "requires outer.spans(inner), inner.holds(key),", "replace": "requires outer.spans(inner),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "function": "a_spanned_key_is_held", "category": "precondition not satisfied"}]
+    },
+    "the_later_bytes_are_unproved": {
+      "defect": "Compare two keys with one first byte without the bytes after it.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "        before_is_precedes(x, y);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "before_is_precedes", "category": "postcondition not satisfied"}]
+    },
     "an_inner_range_spans_the_outer_one": {
       "defect": "Claim that the narrowest range of a chain also spans the widest.",
       "mutate": [

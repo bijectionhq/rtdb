@@ -53,6 +53,11 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "an_instant_keeps_its_sign_bit": {
+      "defect": "Write an instant without moving its sign bit, so an earlier one sorts after a later one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "find": "big_endian::encode(signed_order(micros))", "replace": "big_endian::encode(micros as u64)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/signed_word.rs", "function": "ordered_instant", "category": "postcondition not satisfied"}]
+    },
     "every_entry_begins_with_the_place": {
       "defect": "The entry of a row begins with any place, also one where the row does not stand.",
       "mutate": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "find": "== (place == at),", "replace": "== (place == at), place == at,"}],

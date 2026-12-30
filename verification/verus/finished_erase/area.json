@@ -27,6 +27,11 @@
     "proof::laws::no_puncture_is_forgotten": "verification/verus/finished_erase/laws.rs"
   },
   "controls": {
+    "an_owed_erase_is_settled": {
+      "defect": "Raise the finished position over an erase that is still owed.",
+      "mutate": [{"file": "verification/verus/finished_erase/laws.rs", "find": "        at <= asked,\n        settled_through(listed, at),\n    ensures finished_through(log, receipts, at),\n", "replace": "        at <= asked,\n    ensures finished_through(log, receipts, at),\n"}],
+      "expect": [{"file": "verification/verus/finished_erase/laws.rs", "function": "nothing_is_unsettled_below", "category": "assertion failed"}]
+    },
     "all_that_was_asked_is_remembered": {
       "defect": "What was asked is remembered as finished while an erase is owed.",
       "mutate": [
