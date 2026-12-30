@@ -11879,6 +11879,9 @@ pub(super) fn guarded_slots(rows: Slots, allow: bool, key: u32, value: Option<u3
     if allow { slot_edit(rows, key, value) } else { rows }
 }
 
+// A refused edit has no receipt. An accepted insertion has a receipt with an absent prior value.
+pub(super) type EditReceipt = Option<(Option<u32>, bool)>;
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if old(map).held(guard) == expected {
             Some((old(map).held(key), old(set).has(key) != indexed(value)))
@@ -11890,7 +11893,7 @@ pub(super) fn guarded_slots(rows: Slots, allow: bool, key: u32, value: Option<u3
 ))]
 pub(super) fn guarded_edit<M: Rows<u32, u32>, S: Members<u32>>(
     map: &mut M, set: &mut S, guard: u32, expected: Option<u32>, key: u32, value: Option<u32>,
-) -> Option<(Option<u32>, bool)> {
+) -> EditReceipt {
     if read_value(map, guard) != expected { return None; }
     Some(indexed_edit(map, set, key, value))
 }
@@ -11906,7 +11909,7 @@ pub(super) fn guarded_change(prior: Option<u32>, value: Option<u32>, allow: bool
     ensures out == (reply == (if allow { Some((prior, indexed(prior) != indexed(value))) } else { None })),
 ))]
 pub(super) fn guarded_reply(
-    prior: Option<u32>, value: Option<u32>, allow: bool, reply: Option<(Option<u32>, bool)>,
+    prior: Option<u32>, value: Option<u32>, allow: bool, reply: EditReceipt,
 ) -> bool {
     match reply {
         Some((old, changed)) => allow && old == prior && changed == guarded_change(prior, value, allow),
@@ -11924,7 +11927,7 @@ pub(super) fn guard_replay(guard: u32, key: u32, expected: Option<u32>, value: O
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (reply == (if replay { Some((value, false)) } else { None })),
 ))]
-pub(super) fn replay_reply(value: Option<u32>, replay: bool, reply: Option<(Option<u32>, bool)>) -> bool {
+pub(super) fn replay_reply(value: Option<u32>, replay: bool, reply: EditReceipt) -> bool {
     match reply {
         None => !replay,
         Some((prior, changed)) => replay && prior == value && !changed,
@@ -12701,7 +12704,7 @@ pub(super) fn ordered_guard(
         && changed == (allow && (indexed(prior) != indexed(value)))),
 ))]
 pub(super) fn ordered_guard_reply(
-    prior: Option<u32>, value: Option<u32>, allow: bool, reply: Option<(Option<u32>, bool)>,
+    prior: Option<u32>, value: Option<u32>, allow: bool, reply: EditReceipt,
     displaced: Option<Option<u32>>, changed: bool,
 ) -> bool {
     guarded_reply(prior, value, allow, reply) && changed == guarded_change(prior, value, allow)

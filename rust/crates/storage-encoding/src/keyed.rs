@@ -2943,6 +2943,55 @@ mod tests {
         }
     }
 
+    fn check_guarded_case(
+        rows: oracle::Slots, (guard, expected): (u32, Option<u32>), (key, value): (u32, Option<u32>),
+        (tree, local): (&BTreeMap<u32, u32>, &BTreeSet<u32>),
+        (original, saved): (&SharedMap<u32, u32>, &imbl::OrdSet<u32>),
+    ) {
+        let allow = oracle::guard_matches(rows, guard, expected);
+        let prior = oracle::slot_value(rows, key);
+        let (mut map, mut shared) = (original.clone(), saved.clone());
+        let (mut standard, mut ordered) = (local.clone(), tree.clone());
+        let next = oracle::guarded_slots(rows, allow, key, value);
+        let reply = oracle::guarded_edit(&mut map, &mut shared, guard, expected, key, value);
+        let changed = oracle::guarded_sync(&mut standard, key, value, allow);
+        let displaced = oracle::ordered_guard(rows, guard, expected, key, value)
+            .map(|(target, made)| match made {
+                Some(v) => ordered.insert(target, v),
+                None => ordered.remove(&target),
+            });
+        assert!(oracle::ordered_guard_reply(prior, value, allow, reply, displaced, changed));
+        assert!(oracle::guarded_size(original.len(), map.len(), prior, value, allow));
+        assert!(oracle::guarded_index_size(saved.len(), shared.len(), prior, value, allow));
+        assert_eq!(oracle::read_slots(&map), next);
+        assert!(oracle::guarded_indexes(next, &standard, (
+            shared.contains(&0), shared.contains(&1), shared.contains(&u32::MAX),
+        )));
+        let replay = oracle::guard_replay(guard, key, expected, value, allow);
+        let repeated = oracle::guarded_edit(&mut map, &mut shared, guard, expected, key, value);
+        assert!(oracle::replay_reply(value, replay, repeated));
+        assert!(oracle::slot_map_state(&map, next, map.len()));
+        assert!(oracle::guarded_empty(
+            oracle::slot_count(oracle::odd_slots(rows)), oracle::slot_count(oracle::odd_slots(next)),
+            EmptyGroup::<u32>::is_none(saved), EmptyGroup::<u32>::is_none(&standard),
+            EmptyGroup::<u32>::is_none(&shared),
+        ));
+        for probe in oracle::slot_keys() {
+            let before = oracle::slot_value(rows, probe);
+            let after = oracle::slot_value(next, probe);
+            assert!(oracle::guarded_read(original, &map, probe, before, allow, key, value));
+            assert!(oracle::guarded_read(tree, &ordered, probe, before, allow, key, value));
+            assert!(oracle::guarded_members(
+                &standard, probe, before, after, saved.contains(&probe), shared.contains(&probe),
+            ));
+            let found = ordered.first_where(None, Some(&probe), |_, v| oracle::index_member(*v));
+            assert!(oracle::guarded_scan(
+                oracle::indexed_first(next, None, Some(probe)), oracle::copy_hit(found),
+                standard.range(..=probe).next().copied(),
+            ));
+        }
+    }
+
     #[test]
     fn guarded_edits_recheck_the_live_key_and_preserve_the_snapshot() {
         assert!(!oracle::ordered_guard_reply(None, None, false, None, Some(None), false));
@@ -2960,50 +3009,9 @@ mod tests {
             }
             for guard in oracle::slot_keys() {
                 for expected in oracle::guard_cases(oracle::slot_value(rows, guard)) {
-                    let allow = oracle::guard_matches(rows, guard, expected);
                     for key in oracle::slot_keys() {
-                        let prior = oracle::slot_value(rows, key);
                         for value in oracle::index_replacements() {
-                            let (mut map, mut shared) = (original.clone(), saved.clone());
-                            let (mut standard, mut ordered) = (local.clone(), tree.clone());
-                            let next = oracle::guarded_slots(rows, allow, key, value);
-                            let reply = oracle::guarded_edit(&mut map, &mut shared, guard, expected, key, value);
-                            let changed = oracle::guarded_sync(&mut standard, key, value, allow);
-                            let displaced = oracle::ordered_guard(rows, guard, expected, key, value)
-                                .map(|(target, made)| match made {
-                                    Some(v) => ordered.insert(target, v),
-                                    None => ordered.remove(&target),
-                                });
-                            assert!(oracle::ordered_guard_reply(prior, value, allow, reply, displaced, changed));
-                            assert!(oracle::guarded_size(original.len(), map.len(), prior, value, allow));
-                            assert!(oracle::guarded_index_size(saved.len(), shared.len(), prior, value, allow));
-                            assert_eq!(oracle::read_slots(&map), next);
-                            assert!(oracle::guarded_indexes(next, &standard, (
-                                shared.contains(&0), shared.contains(&1), shared.contains(&u32::MAX),
-                            )));
-                            let replay = oracle::guard_replay(guard, key, expected, value, allow);
-                            let repeated = oracle::guarded_edit(&mut map, &mut shared, guard, expected, key, value);
-                            assert!(oracle::replay_reply(value, replay, repeated));
-                            assert!(oracle::slot_map_state(&map, next, map.len()));
-                            assert!(oracle::guarded_empty(
-                                oracle::slot_count(oracle::odd_slots(rows)), oracle::slot_count(oracle::odd_slots(next)),
-                                EmptyGroup::<u32>::is_none(&saved), EmptyGroup::<u32>::is_none(&standard),
-                                EmptyGroup::<u32>::is_none(&shared),
-                            ));
-                            for probe in oracle::slot_keys() {
-                                let before = oracle::slot_value(rows, probe);
-                                let after = oracle::slot_value(next, probe);
-                                assert!(oracle::guarded_read(&original, &map, probe, before, allow, key, value));
-                                assert!(oracle::guarded_read(&tree, &ordered, probe, before, allow, key, value));
-                                assert!(oracle::guarded_members(
-                                    &standard, probe, before, after, saved.contains(&probe), shared.contains(&probe),
-                                ));
-                                let found = ordered.first_where(None, Some(&probe), |_, v| oracle::index_member(*v));
-                                assert!(oracle::guarded_scan(
-                                    oracle::indexed_first(next, None, Some(probe)), oracle::copy_hit(found),
-                                    standard.range(..=probe).next().copied(),
-                                ));
-                            }
+                            check_guarded_case(rows, (guard, expected), (key, value), (&tree, &local), (&original, &saved));
                         }
                     }
                 }
