@@ -1510,7 +1510,7 @@ The table says what is registered. A run record says what passed.
 | [`reservation_grants`](../verus/reservation_grants/area.json) | 13 | 23 | `rust/crates/fold-persisted/src/history/reservation/grants.rs` |
 | [`resolved_posting`](../verus/resolved_posting/area.json) | 31 | 36 | `rust/crates/erasure/src/passes/erasure/taken_step.rs`, `rust/crates/fold-core/src/erasure/posting_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/given_up.rs`, `rust/crates/fold-persisted/src/persisted/read_set/later.rs`, `rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs` |
 | [`restore_cut`](../verus/restore_cut/area.json) | 3 | 4 | `rust/crates/fold-persisted/src/history/restore/restore_cut.rs` |
-| [`restore_floor`](../verus/restore_floor/area.json) | 10 | 17 | `rust/crates/writer/src/restore_plan/floor_step.rs`, `rust/crates/tx/src/restore_proof/basis.rs` |
+| [`restore_floor`](../verus/restore_floor/area.json) | 12 | 27 | `rust/crates/writer/src/restore_plan/floor_step.rs`, `rust/crates/tx/src/restore_proof/basis.rs` |
 | [`restore_judge`](../verus/restore_judge/area.json) | 7 | 15 | `rust/crates/writer/src/restore_plan/judge_step.rs` |
 | [`restore_order`](../verus/restore_order/area.json) | 8 | 9 | `rust/crates/writer/src/restore_plan/order_step.rs`, `rust/crates/storage-encoding/src/restore_interval.rs` |
 | [`restore_path`](../verus/restore_path/area.json) | 7 | 15 | `rust/crates/writer/src/restore_plan/path_step.rs` |

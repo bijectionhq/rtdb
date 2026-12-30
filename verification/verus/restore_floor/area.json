@@ -15,6 +15,8 @@
     "proof::basis::agrees": "rust/crates/tx/src/restore_proof/basis.rs",
     "proof::laws::fork_floor_agrees_with_replay": "verification/verus/restore_floor/laws.rs",
     "proof::laws::inherited_loss_agrees_with_replay": "verification/verus/restore_floor/laws.rs",
+    "proof::laws::imported_loss_agrees_with_replay": "verification/verus/restore_floor/laws.rs",
+    "proof::laws::empty_loss_agrees_with_replay": "verification/verus/restore_floor/laws.rs",
     "proof::floor_step::source": "rust/crates/writer/src/restore_plan/floor_step.rs",
     "proof::floor_step::birth_floor": "rust/crates/writer/src/restore_plan/floor_step.rs",
     "proof::laws::an_inherited_history_has_a_floor": "verification/verus/restore_floor/laws.rs",
@@ -24,6 +26,56 @@
     "proof::laws::a_loss_floor_is_the_surviving_cut": "verification/verus/restore_floor/laws.rs"
   },
   "controls": {
+    "replacement_replays_from_genesis": {
+      "defect": "Replay discards a regional replacement's certified start and uses zero.",
+      "mutate": [{"file": "verification/verus/restore_floor/laws.rs", "find": "let replay = agrees(Basis::DeclaredLoss, true, None, start, cut);", "replace": "let replay = agrees(Basis::DeclaredLoss, true, None, 0, cut);"}],
+      "expect": [{"file": "verification/verus/restore_floor/laws.rs", "function": "imported_loss_agrees_with_replay", "category": "postcondition not satisfied"}]
+    },
+    "replacement_imports_requested_cut": {
+      "defect": "The writer substitutes the requested cut for the certified import position.",
+      "mutate": [{"file": "verification/verus/restore_floor/laws.rs", "find": "cut: Some(start) };", "replace": "cut: Some(cut) };"}],
+      "expect": [{"file": "verification/verus/restore_floor/laws.rs", "function": "imported_loss_agrees_with_replay", "category": "postcondition not satisfied"}]
+    },
+    "empty_loss_certifies_any_cut": {
+      "defect": "Replay accepts the requested position as the start of an empty history.",
+      "mutate": [{"file": "verification/verus/restore_floor/laws.rs", "find": "let replay = agrees(Basis::DeclaredLoss, true, None, 0, cut);", "replace": "let replay = agrees(Basis::DeclaredLoss, true, None, cut, cut);"}],
+      "expect": [{"file": "verification/verus/restore_floor/laws.rs", "function": "empty_loss_agrees_with_replay", "category": "postcondition not satisfied"}]
+    },
+    "empty_loss_requires_an_ancestor": {
+      "defect": "The writer looks for an inherited version when nothing survived.",
+      "mutate": [{"file": "verification/verus/restore_floor/laws.rs", "find": "let floor = loss_floor(birth, LossRoot::Unread);", "replace": "let floor = loss_floor(birth, LossRoot::Inherited(None));"}],
+      "expect": [{"file": "verification/verus/restore_floor/laws.rs", "function": "empty_loss_agrees_with_replay", "category": "postcondition not satisfied"}]
+    },
+    "replay_ignores_certified_start": {
+      "defect": "With no ancestor, replay treats every replacement as an empty history.",
+      "mutate": [{"file": "rust/crates/tx/src/restore_proof/basis.rs", "find": "cut == inherited.unwrap_or(start)", "replace": "cut == inherited.unwrap_or(0)"}],
+      "expect": [{"file": "rust/crates/tx/src/restore_proof/basis.rs", "function": "agrees", "category": "postcondition not satisfied"}]
+    },
+    "replay_accepts_loss_without_successor": {
+      "defect": "A database that never succeeded a loss can use a declaration of loss.",
+      "mutate": [{"file": "rust/crates/tx/src/restore_proof/basis.rs", "find": "after_loss && cut == inherited.unwrap_or(start)", "replace": "cut == inherited.unwrap_or(start)"}],
+      "expect": [{"file": "rust/crates/tx/src/restore_proof/basis.rs", "function": "agrees", "category": "postcondition not satisfied"}]
+    },
+    "loss_names_another_child": {
+      "defect": "A birth naming another successor supplies this database's floor.",
+      "mutate": [{"file": "rust/crates/writer/src/restore_plan/floor_step.rs", "find": "if !birth.own || !birth.succeeds { return None; }", "replace": "if !birth.succeeds { return None; }"}],
+      "expect": [{"file": "rust/crates/writer/src/restore_plan/floor_step.rs", "function": "loss_floor", "category": "postcondition not satisfied"}]
+    },
+    "import_ignores_placement": {
+      "defect": "A signed image supplies a floor even when the birth record is misplaced.",
+      "mutate": [{"file": "rust/crates/writer/src/restore_plan/floor_step.rs", "find": "LossRoot::Imported { signed, placed, owned }) => if signed && placed && owned {", "replace": "LossRoot::Imported { signed, placed: _, owned }) => if signed && owned {"}],
+      "expect": [{"file": "rust/crates/writer/src/restore_plan/floor_step.rs", "function": "loss_floor", "category": "postcondition not satisfied"}]
+    },
+    "import_ignores_ownership": {
+      "defect": "A correctly placed import supplies a floor despite failing the ownership check.",
+      "mutate": [{"file": "rust/crates/writer/src/restore_plan/floor_step.rs", "find": "LossRoot::Imported { signed, placed, owned }) => if signed && placed && owned {", "replace": "LossRoot::Imported { signed, placed, owned: _ }) => if signed && placed {"}],
+      "expect": [{"file": "rust/crates/writer/src/restore_plan/floor_step.rs", "function": "loss_floor", "category": "postcondition not satisfied"}]
+    },
+    "empty_loss_skips_genesis": {
+      "defect": "The first restorable position after total loss is advanced past zero.",
+      "mutate": [{"file": "rust/crates/writer/src/restore_plan/floor_step.rs", "find": "(None, LossRoot::Unread) => Some(0),", "replace": "(None, LossRoot::Unread) => Some(1),"}],
+      "expect": [{"file": "rust/crates/writer/src/restore_plan/floor_step.rs", "function": "loss_floor", "category": "postcondition not satisfied"}]
+    },
     "a_loss_goes_unmentioned": {
       "defect": "The successor of a loss is taken for a database with a history of its own.",
       "mutate": [

@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Require writer and replay agreement for loss successors without ancestors (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `restore_floor` centrally.
+  The two new laws and ten controls cover certified imports, empty histories and the checks on loss evidence.
+
 - [ ] **fix(bindings): follow the call predicates in the receipt depth and uncertified writer controls (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py`, `python3 -B verification/rtdb/run_area.py codec --full-controls` and the full controls of `verification/rtdb/dependencies/packet_cover` centrally.
   Confirm that `receipt_depth_contract` fails `writer_receipt` and `check_uncertified` fails `check`, each with a failed assertion.
