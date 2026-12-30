@@ -61,6 +61,41 @@
     "proof::laws::an_absent_value_is_told_from_a_present_one": "verification/verus/cbor_items/laws.rs"
   },
   "controls": {
+    "discard_empty_byte_string": {
+      "defect": "Treat a present zero-length byte string as missing.",
+      "mutate": [{"file": "verification/verus/cbor_items/laws.rs", "find": "let read = input.bytes();", "replace": "let read = match input.bytes() { Some(part) if part.len() == 0 => None, other => other };"}],
+      "expect": [{"file": "verification/verus/cbor_items/laws.rs", "function": "a_written_byte_string_is_read", "category": "assertion failed"}]
+    },
+    "discard_empty_list": {
+      "defect": "Refuse a valid empty array even when no further bytes are required.",
+      "mutate": [{"file": "verification/verus/cbor_items/laws.rs", "find": "let read = input.array();", "replace": "let read = match input.array() { Some(0) => None, other => other };"}],
+      "expect": [{"file": "verification/verus/cbor_items/laws.rs", "function": "a_list_claims_what_can_follow", "category": "assertion failed"}]
+    },
+    "unsigned_reader_stops_at_u32": {
+      "defect": "Reject valid unsigned values beyond the 32-bit range.",
+      "mutate": [{"file": "verification/verus/cbor_items/laws.rs", "find": "let read = input.u64();", "replace": "let read = match input.u32() { Some(v) => Some(v as u64), None => None };"}],
+      "expect": [{"file": "verification/verus/cbor_items/laws.rs", "function": "a_written_number_is_read", "category": "assertion failed"}]
+    },
+    "byte_reader_accepts_two_bytes": {
+      "defect": "Accept values up to 65535 in a field limited to 255.",
+      "mutate": [{"file": "verification/verus/cbor_items/laws.rs", "find": "let read = input.u8();", "replace": "let read = input.u16();"}],
+      "expect": [{"file": "verification/verus/cbor_items/laws.rs", "function": "a_number_past_the_width_is_refused", "category": "assertion failed"}]
+    },
+    "signed_reader_stops_at_i32": {
+      "defect": "Restrict signed 64-bit items to the signed 32-bit range.",
+      "mutate": [{"file": "verification/verus/cbor_items/laws.rs", "find": "let read = input.i64();", "replace": "let read = match input.i32() { Some(v) => Some(v as i64), None => None };"}],
+      "expect": [{"file": "verification/verus/cbor_items/laws.rs", "function": "a_written_signed_number_is_read", "category": "assertion failed"}]
+    },
+    "rewrite_reverses_boolean": {
+      "defect": "Invert the final Boolean when re-encoding an accepted statement.",
+      "mutate": [{"file": "verification/verus/cbor_items/laws.rs", "find": "output.array(items).i64(number).bytes(part).bool(value);", "replace": "output.array(items).i64(number).bytes(part).bool(!value);"}],
+      "expect": [{"file": "verification/verus/cbor_items/laws.rs", "function": "accepted_bytes_are_what_would_be_written", "category": "assertion failed"}]
+    },
+    "presence_reads_boolean": {
+      "defect": "Decode a Boolean instead of peeking for null before a present unsigned item.",
+      "mutate": [{"file": "verification/verus/cbor_items/laws.rs", "find": "let absent = input.absent();", "replace": "let absent = input.bool();"}],
+      "expect": [{"file": "verification/verus/cbor_items/laws.rs", "function": "an_absent_value_is_told_from_a_present_one", "category": "assertion failed"}]
+    },
     "a_refused_text_consumes_its_payload": {
       "defect": "The reader commits the item before the UTF-8 decoder accepts it.",
       "mutate": [

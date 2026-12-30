@@ -112,6 +112,31 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "reuse_first_log_position": {
+      "defect": "Compute both frame addresses at the first frame's log position.",
+      "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "other.address(there)", "replace": "other.address(at)"}],
+      "expect": [{"file": "verification/verus/signed_header/laws.rs", "function": "an_address_names_one_frame", "category": "assertion failed"}]
+    },
+    "version_always_from_origin": {
+      "defect": "Look up the version at the origin before recovering the supplied log position.",
+      "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "line.version(at)", "replace": "line.version(Lsn(0))"}],
+      "expect": [{"file": "verification/verus/signed_header/laws.rs", "function": "a_version_leads_back", "category": "assertion failed"}]
+    },
+    "cut_aligned_from_origin": {
+      "defect": "Compute the cut offset from zero even when the predecessor is later.",
+      "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "FrameCoordinates::aligned_at(at, version)", "replace": "FrameCoordinates::aligned_at(Lsn(0), version)"}],
+      "expect": [{"file": "verification/verus/signed_header/laws.rs", "function": "a_cut_lies_on_the_line_it_fixes", "category": "assertion failed"}]
+    },
+    "reject_interpretable_headers": {
+      "defect": "Apply the unreadable extension refusal to headers the reader understands.",
+      "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "if header.requires_extension() {", "replace": "if !header.requires_extension() {"}],
+      "expect": [{"file": "verification/verus/signed_header/laws.rs", "function": "an_unread_extension_is_refused", "category": "assertion failed"}]
+    },
+    "import_replays_surviving_cut": {
+      "defect": "Reuse the surviving cut's version for the first imported frame.",
+      "mutate": [{"file": "verification/verus/signed_header/laws.rs", "find": "let first = line.version(Lsn(1));", "replace": "let first = line.version(Lsn(0));"}],
+      "expect": [{"file": "verification/verus/signed_header/laws.rs", "function": "an_import_goes_on_after_the_surviving_cut", "category": "assertion failed"}]
+    },
     "offset_ignored": {
       "defect": "The header uses the physical position as its version.",
       "mutate": [{"file":"rust/crates/frame-evidence/src/frame_header/version_line.rs","find":"at.checked_add_signed(offset)","replace":"Some(at)"}],

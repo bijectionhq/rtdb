@@ -24,6 +24,31 @@
     "proof::cut_step::opens_version": "rust/crates/database/src/serving/cut_step.rs"
   },
   "controls": {
+    "replica_uses_deadline_as_bound": {
+      "defect": "Use the application deadline as the exact replica position.",
+      "mutate": [{"file": "verification/verus/serving_cut/laws.rs", "find": "TypedCut::of_replica(read, until)", "replace": "TypedCut::ExactApplied(until, until)"}],
+      "expect": [{"file": "verification/verus/serving_cut/laws.rs", "function": "a_replica_read_keeps_its_bound", "category": "assertion failed"}]
+    },
+    "certificate_becomes_lower_bound": {
+      "defect": "Allow a certified read to advance beyond its exact version.",
+      "mutate": [{"file": "verification/verus/serving_cut/laws.rs", "find": "TypedCut::of_replica(ReplicaRead::from_read_index(certified), until)", "replace": "TypedCut::AtLeast(certified.version.0, until)"}],
+      "expect": [{"file": "verification/verus/serving_cut/laws.rs", "function": "a_certified_read_misses_no_acknowledged_commit", "category": "assertion failed"}]
+    },
+    "birth_forgets_partial_commit": {
+      "defect": "Skip the birth boundary when resuming inside the birth commit.",
+      "mutate": [{"file": "verification/verus/serving_cut/laws.rs", "find": "page_end_at_birth(Some(born), after, within_commit)", "replace": "page_end_at_birth(Some(born), after, false)"}],
+      "expect": [{"file": "verification/verus/serving_cut/laws.rs", "function": "a_page_has_changes_of_one_side", "category": "assertion failed"}]
+    },
+    "erase_reverses_position_and_head": {
+      "defect": "Deny an earlier erase by testing the confirmed head against the erase position.",
+      "mutate": [{"file": "verification/verus/serving_cut/laws.rs", "find": "can_be_recorded(erased, confirmed)", "replace": "can_be_recorded(confirmed, erased)"}],
+      "expect": [{"file": "verification/verus/serving_cut/laws.rs", "function": "an_acknowledged_erase_is_not_denied", "category": "assertion failed"}]
+    },
+    "tip_checks_only_origin": {
+      "defect": "Use coverage of the origin to answer for any requested version.",
+      "mutate": [{"file": "verification/verus/serving_cut/laws.rs", "find": "tip_answers(held, covers)", "replace": "tip_answers(held, 0)"}],
+      "expect": [{"file": "verification/verus/serving_cut/laws.rs", "function": "a_held_tip_signs_what_it_answers_for", "category": "assertion failed"}]
+    },
     "database_request_discards_named_cut": {
       "defect": "A read at an explicit position takes the confirmed head instead.",
       "mutate": [

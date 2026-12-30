@@ -136,6 +136,16 @@
     "proof::process_step::owns_domain": "rust/crates/host/src/process/process_step.rs"
   },
   "controls": {
+    "owner_coalesces_absence_to_zero": {
+      "defect": "Treat an unsigned history time as a signed zero.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "owner_history(epoch, None, stated_epoch, stated, candidate)", "replace": "owner_history(epoch, Some(0), stated_epoch, stated, candidate)"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "owner_progress_is_not_an_unsigned_time", "category": "assertion failed"}]
+    },
+    "scan_repeats_predecessor": {
+      "defect": "Hand back the predecessor token in the successor slot.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "scan_tokens(Some((prior_cut, before)), Some((next_cut, after)))", "replace": "scan_tokens(Some((prior_cut, before)), Some((next_cut, before)))"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "strict_scan_handoff", "category": "assertion failed"}]
+    },
     "w14_c07_drop_unknown_index_entry": {
       "defect": "Remove an index entry without knowing whether its row survived.",
       "mutate": [{"file": "rust/crates/maintenance/src/merge_step.rs", "find": "Some(found) => found,\n        None => true,", "replace": "Some(found) => found,\n        None => false,"}],

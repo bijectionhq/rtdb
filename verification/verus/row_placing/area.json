@@ -27,6 +27,31 @@
     "proof::laws::tables_under_one_name_share_a_place": "verification/verus/row_placing/laws.rs"
   },
   "controls": {
+    "keying_ignores_held_column": {
+      "defect": "Refuse a column-placed row even when its placement value is present.",
+      "mutate": [{"file": "verification/verus/row_placing/laws.rs", "find": "keyed(by, held.is_some())", "replace": "keyed(by, false)"}],
+      "expect": [{"file": "verification/verus/row_placing/laws.rs", "function": "a_keyed_row_has_a_place", "category": "assertion failed"}]
+    },
+    "id_supplies_missing_column": {
+      "defect": "Substitute the row ID for a missing placement column.",
+      "mutate": [{"file": "verification/verus/row_placing/laws.rs", "find": "let at = locality(PlacedBy::Column, id, None);", "replace": "let at = locality(PlacedBy::Column, id, Some(id));"}],
+      "expect": [{"file": "verification/verus/row_placing/laws.rs", "function": "an_id_alone_does_not_place_a_row", "category": "assertion failed"}]
+    },
+    "column_moves_id_placed_row": {
+      "defect": "Route an ID-placed row by an unrelated column.",
+      "mutate": [{"file": "verification/verus/row_placing/laws.rs", "find": "locality(PlacedBy::Id, id, held)", "replace": "locality(PlacedBy::Column, id, held)"}],
+      "expect": [{"file": "verification/verus/row_placing/laws.rs", "function": "an_id_placed_row_ignores_other_values", "category": "assertion failed"}]
+    },
+    "earlier_write_overrides_named_place": {
+      "defect": "Prefer a previously noted place over the delete's explicit place.",
+      "mutate": [{"file": "verification/verus/row_placing/laws.rs", "find": "addressed(PlacedBy::Column, Some(named), noted)", "replace": "addressed(PlacedBy::Column, noted, Some(named))"}],
+      "expect": [{"file": "verification/verus/row_placing/laws.rs", "function": "a_named_place_wins", "category": "assertion failed"}]
+    },
+    "delete_borrows_row_id": {
+      "defect": "Borrow the row ID instead of the placement IID noted by the earlier write.",
+      "mutate": [{"file": "verification/verus/row_placing/laws.rs", "find": "addressed(PlacedBy::Column, None, Some(iid))", "replace": "addressed(PlacedBy::Column, None, Some(id))"}],
+      "expect": [{"file": "verification/verus/row_placing/laws.rs", "function": "a_missing_place_uses_the_noted_iid", "category": "assertion failed"}]
+    },
     "the_second_table_stays_at_home": {
       "defect": "The second table is placed at home, whatever name places it.",
       "mutate": [

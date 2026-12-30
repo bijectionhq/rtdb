@@ -82,6 +82,11 @@
     "proof::schema_step::between_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
+    "lost_write_assumed_read_only": {
+      "defect": "Classify a handed-off call as read-only even when it may have changed state.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "handed_on(changes).effect()", "replace": "handed_on(Some(false)).effect()"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "neither_loss_settles_a_possible_write", "category": "assertion failed"}]
+    },
     "emitted_child_is_not_retained": {
       "defect": "A successful emission returns the schema but loses the corresponding runtime child.",
       "mutate": [
