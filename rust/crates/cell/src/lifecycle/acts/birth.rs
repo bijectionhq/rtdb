@@ -96,23 +96,21 @@ impl<'a> Publication<'a> {
 
 /// What a caller hears of a publication that did not end with "born".
 fn unborn(db: Db, unborn: Unborn<Anomaly>) -> Anomaly {
-    let (tag, failed) = match unborn {
-        Unborn::Over => (birth_step::UnbornTag::Over, None),
-        Unborn::Moving => (birth_step::UnbornTag::Moving, None),
-        Unborn::Unsettled => (birth_step::UnbornTag::Unsettled, None),
-        Unborn::Failed(error) => (birth_step::UnbornTag::Failed, Some(error)),
+    use birth_step::{BirthRefusal, Unpublished};
+    let why = match unborn {
+        Unborn::Over => Unpublished::Over,
+        Unborn::Moving => Unpublished::Moving,
+        Unborn::Unsettled => Unpublished::Unsettled,
+        Unborn::Failed(error) => Unpublished::Failed(error),
     };
-    match (birth_step::unborn_error_kind(tag), failed) {
-        (birth_step::UnbornErrorKind::LifecycleConflict, _) => Anomaly::from_code(
+    match birth_step::unborn_step(why) {
+        BirthRefusal::LifecycleConflict => Anomaly::from_code(
             rtdb_cell_registers::errors::LIFECYCLE_CONFLICT, format!("{db} ended before its birth was published; retry"),
         ),
-        (birth_step::UnbornErrorKind::ActOutcome, _) => Anomaly::from_code(
+        BirthRefusal::ActOutcome => Anomaly::from_code(
             rtdb_cell_registers::errors::ACT_OUTCOME, format!("{db}: whether the birth was published is unknown; retry"),
         ),
-        (birth_step::UnbornErrorKind::Propagate, Some(error)) => error,
-        (birth_step::UnbornErrorKind::Propagate, None) => Anomaly::from_code(
-            rtdb_cell_registers::errors::ACT_OUTCOME, format!("{db}: whether the birth was published is unknown; retry"),
-        ),
+        BirthRefusal::Propagate(error) => error,
     }
 }
 
@@ -657,6 +655,16 @@ impl LifecycleActs {
 #[cfg(test)]
 mod tests {
     use super::birth_step::{check_replay, may_report_birth, published_head};
+
+    #[test]
+    fn only_a_failed_publication_propagates_its_cause() {
+        use super::birth_step::{BirthRefusal, Unpublished, unborn_step};
+
+        assert_eq!(unborn_step::<u64>(Unpublished::Over), BirthRefusal::LifecycleConflict);
+        assert_eq!(unborn_step::<u64>(Unpublished::Moving), BirthRefusal::ActOutcome);
+        assert_eq!(unborn_step::<u64>(Unpublished::Unsettled), BirthRefusal::ActOutcome);
+        assert_eq!(unborn_step(Unpublished::Failed(73u64)), BirthRefusal::Propagate(73));
+    }
 
     #[test]
     fn only_a_named_non_genesis_replay_checks_for_publication() {

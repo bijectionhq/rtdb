@@ -106,23 +106,21 @@ pub enum TenantAccessTag {
     Hidden,
 }
 
-/// Pure tag mirroring `bind_run::Unborn`.
+/// The publication outcome, carrying the original failure only when the act failed.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnbornTag {
+pub(super) enum Unpublished<E> {
     Over,
     Moving,
     Unsettled,
-    Failed,
+    Failed(E),
 }
 
-/// Error category mapped by `unborn`.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnbornErrorKind {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum BirthRefusal<E> {
     LifecycleConflict,
     ActOutcome,
-    Propagate,
+    Propagate(E),
 }
 
 /// Classifies a birth attempt as `Fresh` (first claim on unbound name) or `Replay`.
@@ -205,18 +203,16 @@ pub fn inherited_access_kind(tag: AttachmentAccessTag) -> TenantAccessTag {
     }
 }
 
-/// Maps `bind_run::Unborn` to its refusal category.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (tag is Over) ==> (out is LifecycleConflict),
-        (tag is Moving || tag is Unsettled) ==> (out is ActOutcome),
-        (tag is Failed) ==> (out is Propagate),
+/// A failed act reports its exact cause. Only an ended database establishes a lifecycle conflict.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is LifecycleConflict <==> why is Over,
+    out is ActOutcome <==> (why is Moving || why is Unsettled),
+    why matches Unpublished::Failed(error) ==> out == BirthRefusal::Propagate(error),
 ))]
-pub fn unborn_error_kind(tag: UnbornTag) -> UnbornErrorKind {
-    match tag {
-        UnbornTag::Over => UnbornErrorKind::LifecycleConflict,
-        UnbornTag::Moving | UnbornTag::Unsettled => UnbornErrorKind::ActOutcome,
-        UnbornTag::Failed => UnbornErrorKind::Propagate,
+pub(super) fn unborn_step<E>(why: Unpublished<E>) -> BirthRefusal<E> {
+    match why {
+        Unpublished::Over => BirthRefusal::LifecycleConflict,
+        Unpublished::Moving | Unpublished::Unsettled => BirthRefusal::ActOutcome,
+        Unpublished::Failed(error) => BirthRefusal::Propagate(error),
     }
 }
-

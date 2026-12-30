@@ -274,7 +274,7 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
 
 /// Only a first claim on an unbound name is fresh.
 /// A child preserves its parent's access restrictions and distinguishes retryable outcomes from failures.
-fn birth_step_invariants_hold(first_claim: bool, bound: bool) {
+fn birth_step_invariants_hold(first_claim: bool, bound: bool, cause: u64) {
     let admission = birth_step::birth_admission_kind(first_claim, bound);
     assert((admission is Fresh) <==> (first_claim && !bound));
     assert((admission is Replay) <==> (!first_claim || bound));
@@ -285,13 +285,14 @@ fn birth_step_invariants_hold(first_claim: bool, bound: bool) {
     let fb_cl = birth_step::finish_birth_conflict_returns_false(false, true);
     let ia_hid = birth_step::inherited_access_kind(birth_step::AttachmentAccessTag::ClosedOrAbsent);
     let restricted = birth_step::inherited_access_kind(birth_step::AttachmentAccessTag::Restricted);
-    let ub_over = birth_step::unborn_error_kind(birth_step::UnbornTag::Over);
-    let moving = birth_step::unborn_error_kind(birth_step::UnbornTag::Moving);
-    let unsettled = birth_step::unborn_error_kind(birth_step::UnbornTag::Unsettled);
-    let failed = birth_step::unborn_error_kind(birth_step::UnbornTag::Failed);
+    let ub_over = birth_step::unborn_step::<u64>(birth_step::Unpublished::Over);
+    let moving = birth_step::unborn_step::<u64>(birth_step::Unpublished::Moving);
+    let unsettled = birth_step::unborn_step::<u64>(birth_step::Unpublished::Unsettled);
+    let failed = birth_step::unborn_step::<u64>(birth_step::Unpublished::Failed(cause));
     assert(!ct_no && pw_ok && bh_lost is Lost && sp_ig && fb_cl);
     assert(ia_hid is Hidden && restricted is Restricted);
-    assert(ub_over is LifecycleConflict && moving is ActOutcome && unsettled is ActOutcome && failed is Propagate);
+    assert(ub_over is LifecycleConflict && moving is ActOutcome && unsettled is ActOutcome);
+    assert(failed == birth_step::BirthRefusal::Propagate(cause));
 }
 
 /// Swap steps raise closed floors strictly, clamp tight leases below the chosen

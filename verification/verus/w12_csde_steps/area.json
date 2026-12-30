@@ -125,7 +125,7 @@
     "proof::birth_step::standing_publish_ignores_error": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::finish_birth_conflict_returns_false": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::inherited_access_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-    "proof::birth_step::unborn_error_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+    "proof::birth_step::unborn_step": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::swap_step::closed_swap_higher": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::swap_step::closed_floor_covers_generation": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::swap_step::lease_duration_select": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
@@ -1861,14 +1861,31 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "        UnbornTag::Over => UnbornErrorKind::LifecycleConflict,",
-          "replace": "        UnbornTag::Over => UnbornErrorKind::ActOutcome,"
+          "find": "        Unpublished::Over => BirthRefusal::LifecycleConflict,",
+          "replace": "        Unpublished::Over => BirthRefusal::ActOutcome,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "function": "unborn_error_kind",
+          "function": "unborn_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_bir_unborn_failure_lost": {
+      "defect": "Loses the original publication failure and reports an unknown outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "        Unpublished::Failed(error) => BirthRefusal::Propagate(error),",
+          "replace": "        Unpublished::Failed(_) => BirthRefusal::ActOutcome,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "function": "unborn_step",
           "category": "postcondition not satisfied"
         }
       ]

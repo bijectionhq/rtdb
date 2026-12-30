@@ -5657,7 +5657,7 @@ rust/crates/cell/src/lifecycle/acts/birth.rs	require_fork_of	shell	thin orchestr
 rust/crates/cell/src/lifecycle/acts/birth.rs	same_birth	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	spend_refused_fork	shell	asks the head store in order and fences the slot
 rust/crates/cell/src/lifecycle/acts/birth.rs	standing_bound_tag	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
-rust/crates/cell/src/lifecycle/acts/birth.rs	unborn	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
+rust/crates/cell/src/lifecycle/acts/birth.rs	unborn	shell	Projects the publication outcome into unborn_step and returns the selected refusal or the original failure.
 rust/crates/cell/src/lifecycle/acts/movement.rs	adopt	shell	check the guard and execute the versioned seal with the optional name record
 rust/crates/cell/src/lifecycle/acts/movement.rs	mark_moved	shell	check placement before marking the name and retiring dues
 rust/crates/cell/src/lifecycle/acts/movement.rs	move_out	shell	Holds the turn through restore settlement and preparation and passes the sealed position to preparation_result.

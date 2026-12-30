@@ -21986,7 +21986,7 @@
         "rtdb_cell::lifecycle::acts::birth::birth_step::inherited_access_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::post_birth_wake_needed": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::standing_publish_ignores_error": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-        "rtdb_cell::lifecycle::acts::birth::birth_step::unborn_error_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+        "rtdb_cell::lifecycle::acts::birth::birth_step::unborn_step": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_w46_step::distinct_child": "rust/crates/cell/src/lifecycle/acts/birth/birth_w46_step.rs",
         "rtdb_cell::lifecycle::acts::loss_run::LossRun::on": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
         "rtdb_cell::lifecycle::acts::loss_run::LossRun::step": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
@@ -26524,10 +26524,16 @@
           "replace": "    is_gone\n}"
         },
         "w12_bir_unborn_over_swapped": {
-          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::unborn_error_kind",
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::unborn_step",
           "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "        UnbornTag::Over => UnbornErrorKind::LifecycleConflict,",
-          "replace": "        UnbornTag::Over => UnbornErrorKind::ActOutcome,"
+          "find": "        Unpublished::Over => BirthRefusal::LifecycleConflict,",
+          "replace": "        Unpublished::Over => BirthRefusal::ActOutcome,"
+        },
+        "w12_bir_unborn_failure_lost": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::unborn_step",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "        Unpublished::Failed(error) => BirthRefusal::Propagate(error),",
+          "replace": "        Unpublished::Failed(_) => BirthRefusal::ActOutcome,"
         },
         "w12_bir_wake_needed_for_fork": {
           "function": "rtdb_cell::lifecycle::acts::birth::birth_step::post_birth_wake_needed",
