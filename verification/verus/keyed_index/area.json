@@ -503,6 +503,18 @@
     "proof::keyed::oracle::prefix_split_tail": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_split_order": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_split_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotate_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotate_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotate_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotation_record": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotation_source": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotated_read": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotation_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotation_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotation_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotation_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotation_front": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::rotation_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::adjacent_back_skip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::adjacent_back_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::mirrored_row_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -3961,6 +3973,131 @@
       "defect": "Take the first entry from the tail when the lower side has one.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "clipped == first && next == suffix && prefix_join(lower, suffix) == first", "replace": "clipped == first && next == suffix && prefix_join(suffix, lower) == first"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_split_scan", "category": "postcondition not satisfied"}]
+    },
+    "rotate_slots_reverses_the_direction": {
+      "defect": "Rotate the three values in the opposite direction.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "-> Slots {\n    (rows.1, rows.2, rows.0)\n}", "replace": "-> Slots {\n    (rows.2, rows.0, rows.1)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotate_slots", "category": "postcondition not satisfied"}]
+    },
+    "rotate_slots_keeps_the_rows": {
+      "defect": "Leave the three values where they stood.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "-> Slots {\n    (rows.1, rows.2, rows.0)\n}", "replace": "-> Slots {\n    rows\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotate_slots", "category": "postcondition not satisfied"}]
+    },
+    "rotate_rows_reverses_the_swaps": {
+      "defect": "Swap the last two entries before the first two.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let front = swap_rows(map, 0, 1);\n    let back = swap_rows(map, 1, u32::MAX);", "replace": "let back = swap_rows(map, 1, u32::MAX);\n    let front = swap_rows(map, 0, 1);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotate_rows", "category": "postcondition not satisfied"}]
+    },
+    "rotate_rows_reports_the_first_entry_as_the_last": {
+      "defect": "Report the entry moved by the first swap as the last prior entry.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "swap_rows(map, 1, u32::MAX);\n    (front.0, front.1, back.1)", "replace": "swap_rows(map, 1, u32::MAX);\n    (front.0, front.1, back.0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotate_rows", "category": "postcondition not satisfied"}]
+    },
+    "rotate_members_reverses_the_swaps": {
+      "defect": "Swap the last two entries before the first two.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let front = swap_members(set, 0, 1);\n    let back = swap_members(set, 1, u32::MAX);", "replace": "let back = swap_members(set, 1, u32::MAX);\n    let front = swap_members(set, 0, 1);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotate_members", "category": "postcondition not satisfied"}]
+    },
+    "rotate_members_reports_the_first_entry_as_the_last": {
+      "defect": "Report the entry moved by the first swap as the last prior entry.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "swap_members(set, 1, u32::MAX);\n    (front.0, front.1, back.1)", "replace": "swap_members(set, 1, u32::MAX);\n    (front.0, front.1, back.0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotate_members", "category": "postcondition not satisfied"}]
+    },
+    "rotation_record_ignores_the_shared_index": {
+      "defect": "Accept any prior membership in the shared index.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "shared == local && local == (", "replace": "local == ("}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_record", "category": "postcondition not satisfied"}]
+    },
+    "rotation_record_exchanges_the_first_two_rows": {
+      "defect": "Compare the first two memberships with each other's rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "odd_payload(rows.0).is_some(), odd_payload(rows.1).is_some(), odd_payload(rows.2).is_some(),", "replace": "odd_payload(rows.1).is_some(), odd_payload(rows.0).is_some(), odd_payload(rows.2).is_some(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_record", "category": "postcondition not satisfied"}]
+    },
+    "rotation_source_inverts_the_rotation": {
+      "defect": "Name the key that a row moves to in place of the one it came from.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "swap_key(swap_key(key, 1, u32::MAX), 0, 1)", "replace": "swap_key(swap_key(key, 0, 1), 1, u32::MAX)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_source", "category": "postcondition not satisfied"}]
+    },
+    "rotation_source_omits_the_first_swap": {
+      "defect": "Trace a key through the last swap only.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "swap_key(swap_key(key, 1, u32::MAX), 0, 1)", "replace": "swap_key(key, 1, u32::MAX)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_source", "category": "postcondition not satisfied"}]
+    },
+    "rotated_read_reads_the_unrotated_key": {
+      "defect": "Compare a rotated row with the prior row of the same key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "read_value(map, key) == read_value(prior, rotation_source(key))", "replace": "read_value(map, key) == read_value(prior, key)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotated_read", "category": "postcondition not satisfied"}]
+    },
+    "rotated_read_traces_the_wrong_table": {
+      "defect": "Trace the key in the rotated table in place of the prior one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "read_value(map, key) == read_value(prior, rotation_source(key))", "replace": "read_value(map, rotation_source(key)) == read_value(prior, key)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotated_read", "category": "postcondition not satisfied"}]
+    },
+    "rotation_empty_ignores_the_last_row": {
+      "defect": "Call the index empty when only the last row is odd.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let empty = odd_payload(rows.0).is_none() && odd_payload(rows.1).is_none() && odd_payload(rows.2).is_none();", "replace": "let empty = odd_payload(rows.0).is_none() && odd_payload(rows.1).is_none();"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_empty", "category": "postcondition not satisfied"}]
+    },
+    "rotation_empty_reverses_the_answer": {
+      "defect": "Accept an index that is empty exactly when a row is odd.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let empty = odd_payload(rows.0).is_none() && odd_payload(rows.1).is_none() && odd_payload(rows.2).is_none();\n    set.is_none() == empty", "replace": "let empty = odd_payload(rows.0).is_none() && odd_payload(rows.1).is_none() && odd_payload(rows.2).is_none();\n    set.is_none() != empty"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_empty", "category": "postcondition not satisfied"}]
+    },
+    "rotation_snapshot_ignores_the_rows": {
+      "defect": "Accept a snapshot of the rows that changed without a rotation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "same_map == (rotate_slots(rows) == rows) && same_shared == same_local && same_local == (a == b && a == c)", "replace": "same_shared == same_local && same_local == (a == b && a == c)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_snapshot", "category": "postcondition not satisfied"}]
+    },
+    "rotation_snapshot_ignores_the_shared_index": {
+      "defect": "Accept a shared index that disagrees with the local one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "same_map == (rotate_slots(rows) == rows) && same_shared == same_local && same_local == (a == b && a == c)", "replace": "same_map == (rotate_slots(rows) == rows) && same_local == (a == b && a == c)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_snapshot", "category": "postcondition not satisfied"}]
+    },
+    "rotation_snapshot_ignores_the_last_membership": {
+      "defect": "Call the local index unchanged when the last membership differs.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "same_map == (rotate_slots(rows) == rows) && same_shared == same_local && same_local == (a == b && a == c)", "replace": "same_map == (rotate_slots(rows) == rows) && same_shared == same_local && same_local == (a == b)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_snapshot", "category": "postcondition not satisfied"}]
+    },
+    "rotation_cursor_never_advances": {
+      "defect": "Keep the cursor in place after a hit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "match first { Some((key, _)) => Some(key), None => after }", "replace": "match first { Some(_) => after, None => after }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_cursor", "category": "postcondition not satisfied"}]
+    },
+    "rotation_cursor_restarts_an_exhausted_scan": {
+      "defect": "Drop the cursor when the scan finds nothing.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "match first { Some((key, _)) => Some(key), None => after }", "replace": "match first { Some((key, _)) => Some(key), None => None }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_cursor", "category": "postcondition not satisfied"}]
+    },
+    "rotation_page_ignores_the_order": {
+      "defect": "Accept a page whose keys do not ascend.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_order(page) && (first, second, third) == page", "replace": "(first, second, third) == page"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_page", "category": "postcondition not satisfied"}]
+    },
+    "rotation_page_ignores_the_hits": {
+      "defect": "Accept any three hits beside an ordered page.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_order(page) && (first, second, third) == page", "replace": "slot_order(page)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_page", "category": "postcondition not satisfied"}]
+    },
+    "rotation_front_exchanges_the_hits": {
+      "defect": "Expect the second key before the first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(row_key(page.0), row_key(page.1)) == (first, second)", "replace": "(row_key(page.1), row_key(page.0)) == (first, second)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_front", "category": "postcondition not satisfied"}]
+    },
+    "rotation_front_ignores_the_second_hit": {
+      "defect": "Accept any second key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(row_key(page.0), row_key(page.1)) == (first, second)", "replace": "row_key(page.0) == first"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_front", "category": "postcondition not satisfied"}]
+    },
+    "rotation_back_reads_the_first_hit": {
+      "defect": "Expect the first key of the page in place of the last.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_key(first_slot(page.2, page.1, page.0)) == last", "replace": "row_key(first_slot(page.0, page.1, page.2)) == last"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_back", "category": "postcondition not satisfied"}]
+    },
+    "rotation_back_reads_only_the_last_slot": {
+      "defect": "Expect no last key when the last slot is empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_key(first_slot(page.2, page.1, page.0)) == last", "replace": "row_key(page.2) == last"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_back", "category": "postcondition not satisfied"}]
     },
     "prefix_partition_ignores_lower_tag": {
       "defect": "Accept a lower hit with the wrong prefix.",

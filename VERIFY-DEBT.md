@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require 12 slot rotation contracts in keyed_index (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
+  Confirm solver evidence for the 12 newly required functions and the named postcondition failures for all 25 new controls.
+  Least certain are the controls that leave a parameter or a binding unused, which must still compile.
+
 - [ ] **test(bindings): require external scan times and column equality (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `event_columns` and `w10_plsx_steps`.
   Confirm solver evidence for `scan_time_step` and `EventColumn::eq` and the named postcondition failures for all 10 new controls.
   Least certain are the evidence name of the trait method `eq` and the controls that leave a parameter unused, which must still compile.
