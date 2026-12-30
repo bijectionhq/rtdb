@@ -479,6 +479,230 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adjacent_record_opens_gap": {
+          "function": "rtdb_adapter_api::certificate_step::registry_base",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "first > 0 && first - 1 > after",
+          "replace": "first > 0 && first - 1 >= after",
+          "defect": "Open a gap when the first record immediately follows the cursor."
+        },
+        "genesis_loses_root": {
+          "function": "rtdb_adapter_api::certificate_step::birth_root",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "BirthRoot::Genesis(root) => Some(root),\n        BirthRoot::Imported { root, opened: true }",
+          "replace": "BirthRoot::Genesis(_) => Some(None),\n        BirthRoot::Imported { root, opened: true }",
+          "defect": "Discard the root supplied by a genesis."
+        },
+        "prefix_requires_endpoint_time": {
+          "function": "rtdb_adapter_api::certificate_step::inherited_end",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "position < through || (position == through && stated == signed)",
+          "replace": "position <= through && stated == signed",
+          "defect": "Require a strict prefix to carry the endpoint time."
+        },
+        "zero_birth_opens": {
+          "function": "rtdb_adapter_api::certificate_step::birth_end",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "real_position(position) && position == through",
+          "replace": "position == through",
+          "defect": "Open an exact birth at the origin."
+        },
+        "empty_seal_opens": {
+          "function": "rtdb_adapter_api::certificate_step::seal_inlined",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    exact && genesis > 0 && seal > 0\n}",
+          "replace": "    exact && genesis > 0\n}",
+          "defect": "Open an exact frame without seal bytes."
+        },
+        "origin_with_frame": {
+          "function": "rtdb_adapter_api::certificate_step::origin_stands_alone",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    position == 0 && !frame && !sealed\n}",
+          "replace": "    position == 0 && !sealed\n}",
+          "defect": "Accept a frame at the empty cut."
+        },
+        "later_statement_passes": {
+          "function": "rtdb_adapter_api::certificate_step::signed_time_stands",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "(Some(signed), Some(stated)) => signed == stated,",
+          "replace": "(Some(signed), Some(stated)) => signed <= stated,",
+          "defect": "Accept a stated time later than the signed time."
+        },
+        "scan_with_anchor": {
+          "function": "rtdb_adapter_api::certificate_step::scan_evidence_bare",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    !anchor && !frame && !sealed\n}",
+          "replace": "    !frame && !sealed\n}",
+          "defect": "Allow an additional anchor on a scan page."
+        },
+        "overshoot_completes": {
+          "function": "rtdb_adapter_api::certificate_step::completes_window",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "(Some(ends_at), Some(requested)) => ends_at == requested,",
+          "replace": "(Some(ends_at), Some(requested)) => ends_at >= requested,",
+          "defect": "Mark a window complete when it overshoots the requested end."
+        },
+        "owner_binds_window": {
+          "function": "rtdb_adapter_api::certificate_step::owner_opening_bare",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    !window && !selection\n}",
+          "replace": "    !selection\n}",
+          "defect": "Allow an owner opening to bind a scan window."
+        },
+        "owner_as_change": {
+          "function": "rtdb_adapter_api::certificate_step::change_page_admitted",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    resumes && position >= after && !owner && !inherited\n}",
+          "replace": "    resumes && position >= after && !inherited\n}",
+          "defect": "Admit an owner page as an ordinary change page."
+        },
+        "inherited_regresses": {
+          "function": "rtdb_adapter_api::certificate_step::inherited_page_admitted",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    resumes && position >= after && position != 0\n}",
+          "replace": "    resumes && position != 0\n}",
+          "defect": "Admit an inherited page ending before its cursor."
+        },
+        "inherited_with_certificate": {
+          "function": "rtdb_adapter_api::certificate_step::inherited_evidence_bare",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    !sealed && !frame && !certificate && !owner\n}",
+          "replace": "    !sealed && !frame && !owner\n}",
+          "defect": "Allow an inherited page to carry its own certificate."
+        },
+        "owner_excludes_complete": {
+          "function": "rtdb_adapter_api::certificate_step::owner_page_bounds",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    resumes && position >= after && position <= complete\n}",
+          "replace": "    resumes && position >= after && position < complete\n}",
+          "defect": "Reject an owner page ending exactly at the complete position."
+        },
+        "short_event_end": {
+          "function": "rtdb_adapter_api::certificate_step::event_window_admitted",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "start == 32 && end == 32 && later",
+          "replace": "start == 32 && end <= 32 && later",
+          "defect": "Allow a truncated event key to end the window."
+        },
+        "owner_with_inheritance": {
+          "function": "rtdb_adapter_api::certificate_step::owner_evidence_bare",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "    same_owner && !sealed && !frame && !certificate && !inherited\n}",
+          "replace": "    same_owner && !sealed && !frame && !certificate\n}",
+          "defect": "Allow inherited evidence on an owner page."
+        },
+        "resume_from_later_cursor": {
+          "function": "rtdb_adapter_api::certificate_step::owner_route",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "owner_page_bounds(resumed == after, position, after, complete)",
+          "replace": "owner_page_bounds(resumed >= after, position, after, complete)",
+          "defect": "Route a page that resumed beyond the requested cursor."
+        },
+        "descending_events_by_interest": {
+          "function": "rtdb_adapter_api::certificate_step::event_follows",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "Ordering::Greater => false,",
+          "replace": "Ordering::Greater => previous < next,",
+          "defect": "Use increasing interest to admit descending event keys."
+        },
+        "history_time_mismatch": {
+          "function": "rtdb_adapter_api::certificate_step::owner_history",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "(Some(signed), Some(stated)) if signed == stated => Some(candidate),",
+          "replace": "(Some(_), Some(_)) => Some(candidate),",
+          "defect": "Release owner history whenever both times exist, even if they differ."
+        },
+        "scan_with_metadata": {
+          "function": "rtdb_adapter_api::certificate_step::scan_next",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "if keyset || ranked || metadata { Err(()) }",
+          "replace": "if keyset || ranked { Err(()) }",
+          "defect": "Return a scan continuation alongside metadata."
+        },
+        "ignore_wrong_successor": {
+          "function": "rtdb_adapter_api::certificate_step::scan_tokens",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "let successor = match after {\n        Some((false, _)) => return None,",
+          "replace": "let successor = match after {\n        Some((false, _)) => None,",
+          "defect": "Silently drop a successor bound to another cut."
+        },
+        "foreign_pool_mark": {
+          "function": "rtdb_adapter_api::evidence::routes::step::pool_mark",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "fn pool_mark(same_pool: bool, position: u64, covered: u64) -> bool {\n    same_pool && position > 0 && position <= covered",
+          "replace": "fn pool_mark(same_pool: bool, position: u64, covered: u64) -> bool {\n    position > 0 && position <= covered",
+          "defect": "Apply a covered mark from another pool."
+        },
+        "foreign_route_listed": {
+          "function": "rtdb_adapter_api::evidence::routes::step::route_listed",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "fn route_listed(same_pool: bool, position: u64, generation: u64) -> bool {\n    same_pool && position > 0 && generation > 0",
+          "replace": "fn route_listed(same_pool: bool, position: u64, generation: u64) -> bool {\n    position > 0 && generation > 0",
+          "defect": "List a route from a different pool."
+        },
+        "empty_token_moves": {
+          "function": "rtdb_adapter_api::evidence::routes::step::continuation_moves",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "fn continuation_moves(empty: bool, repeated: bool) -> bool {\n    !empty && !repeated",
+          "replace": "fn continuation_moves(empty: bool, repeated: bool) -> bool {\n    !repeated",
+          "defect": "Accept an empty continuation when it differs from the previous token."
+        },
+        "foreign_pool_event": {
+          "function": "rtdb_adapter_api::evidence::routes::step::pool_event",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "fn pool_event(unnamed: bool, generation: u64, same_pool: bool) -> bool {\n    unnamed && generation == 0 && same_pool",
+          "replace": "fn pool_event(unnamed: bool, generation: u64, same_pool: bool) -> bool {\n    unnamed && generation == 0",
+          "defect": "Accept an unnamed event from another pool."
+        },
+        "foreign_first_claim": {
+          "function": "rtdb_adapter_api::evidence::routes::step::claim_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "fn claim_valid(generation: u64, same_pool: bool) -> bool {\n    generation == 1 && same_pool",
+          "replace": "fn claim_valid(generation: u64, same_pool: bool) -> bool {\n    generation == 1",
+          "defect": "Allow a first claim in the wrong pool."
+        },
+        "move_without_destination_pool": {
+          "function": "rtdb_adapter_api::evidence::routes::step::movement_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "fn movement_valid(distinct: bool, from_pool: bool, to_pool: bool, own_side: bool) -> bool {\n    distinct && from_pool && to_pool && own_side",
+          "replace": "fn movement_valid(distinct: bool, from_pool: bool, to_pool: bool, own_side: bool) -> bool {\n    distinct && from_pool && own_side",
+          "defect": "Accept a move whose destination is not a data pool."
+        },
+        "foreign_route_receipt": {
+          "function": "rtdb_adapter_api::evidence::routes::step::receipt_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "fn receipt_valid(same_pool: bool, position: u64) -> bool {\n    same_pool && position > 0",
+          "replace": "fn receipt_valid(same_pool: bool, position: u64) -> bool {\n    position > 0",
+          "defect": "Accept a nonzero receipt from another pool."
+        },
+        "progress_requires_basis": {
+          "function": "rtdb_adapter_api::typed::submit_stream_step::progress_decision",
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "let generation_ok = match basis {\n        None => true,",
+          "replace": "let generation_ok = match basis {\n        None => false,",
+          "defect": "Reject a valid progress notice without a speculative basis."
+        },
+        "unannounced_refusal_rejected": {
+          "function": "rtdb_adapter_api::typed::submit_stream_step::refusal_follows",
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "let Some(position) = announced else { return true };",
+          "replace": "let Some(position) = announced else { return false };",
+          "defect": "Reject a refusal before any cut was announced."
+        },
+        "withdrawal_cannot_excuse_cut": {
+          "function": "rtdb_adapter_api::typed::submit_stream_step::recorded_refusal",
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "exceptional_refusal(ended, withdrawn)",
+          "replace": "exceptional_refusal(ended, false)",
+          "defect": "Require a matching cut after writer withdrawal while the generation remains active."
+        },
+        "unbound_cut_recorded": {
+          "function": "rtdb_adapter_api::typed::submit_stream_step::recorded_cut",
+          "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
+          "find": "fn recorded_cut(same_database: bool, position: u64, timed: bool, definite: bool, bound: bool) -> bool {\n    same_database && position > 0 && timed && definite && bound",
+          "replace": "fn recorded_cut(same_database: bool, position: u64, timed: bool, definite: bool, bound: bool) -> bool {\n    same_database && position > 0 && timed && definite",
+          "defect": "Accept a definite timed cut without its binding."
+        },
         "a_table_takes_its_schema_for_its_name": {
           "function": "rtdb_adapter_api::table_name::table_to_wire",
           "file": "rust/crates/adapter-api/src/table_name.rs",
