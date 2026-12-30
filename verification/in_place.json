@@ -50329,6 +50329,7 @@
         "rtdb_domain::retry_identity::lifecycle_nonce": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::lifecycle_parts": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::minted_step::minted_horizon": "rust/crates/domain/src/retry_identity/minted_step.rs",
+        "rtdb_domain::retry_identity::receipt::hash_parts": "rust/crates/domain/src/retry_identity/receipt.rs",
         "rtdb_domain::retry_identity::slot::same_slot": "rust/crates/domain/src/retry_identity/slot.rs",
         "rtdb_domain::retry_key::binding_horizon::is_within": "rust/crates/domain/src/retry_key/binding_horizon.rs",
         "rtdb_domain::retry_key::retry_key_step::decoded": "rust/crates/domain/src/retry_key/retry_key_step.rs",
@@ -50485,8 +50486,8 @@
         "a_bad_identity_is_told_as_a_bad_range": {
           "function": "rtdb_domain::retry_identity::identity_result",
           "file": "rust/crates/domain/src/retry_identity.rs",
-          "find": "        Ok(key) => Ok(key),\n        Err(reason) => Err(invalid(reason)),",
-          "replace": "        Ok(key) => Ok(key),\n        Err(reason) => Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, reason.said())),",
+          "find": "result.map_err(invalid)",
+          "replace": "result.map_err(|reason| Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, reason.said()))",
           "defect": "An invalid retry identity is refused with the code of a cell range."
         },
         "a_receipt_loses_its_horizon": {
@@ -53319,6 +53320,20 @@
           "find": "Self::Bounded(_) => RetryLifetime::Bounded,",
           "replace": "Self::Bounded(_) => RetryLifetime::Perpetual,"
         },
+        "receipt_omits_the_original_word": {
+          "function": "rtdb_domain::retry_identity::receipt::hash_parts",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
+          "find": "(domain, principal, 0u8, key.as_bytes())",
+          "replace": "(domain, principal, 0u8, &[])",
+          "defect": "Leaves the original retry key out of the receipt hash."
+        },
+        "receipt_replaces_the_separator": {
+          "function": "rtdb_domain::retry_identity::receipt::hash_parts",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
+          "find": "(domain, principal, 0u8, key.as_bytes())",
+          "replace": "(domain, principal, 1u8, key.as_bytes())",
+          "defect": "Separates the principal from the retry key with a nonzero byte."
+        },
         "receipt_replaces_zero_digest": {
           "function": "rtdb_domain::retry_identity::ledger::receipt_from_digest",
           "file": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -53328,8 +53343,8 @@
         "retry_result_rejects_a_valid_identity": {
           "function": "rtdb_domain::retry_identity::identity_result",
           "file": "rust/crates/domain/src/retry_identity.rs",
-          "find": "match result {\n        Ok(key) => Ok(key),",
-          "replace": "match result {\n        Ok(_) => Err(invalid(ledger::Invalid::Empty)),"
+          "find": "result.map_err(invalid)",
+          "replace": "Err(invalid(ledger::Invalid::Empty))"
         },
         "lifecycle_stamp_reset_to_epoch": {
           "function": "rtdb_domain::retry_identity::lifecycle_key",

@@ -13,10 +13,10 @@ use super::ledger::{Invalid, RetryIdentity, receipt_from_digest};
 use rtdb_storage_encoding::hashing::sha256;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::ledger::{deadline, nonzero};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The hashed input. A principal has 32 bytes, so where it ends is known.
@@ -33,6 +33,17 @@ pub open spec fn lead(key: Seq<u8>) -> Seq<u8> {
 
 } // verus!
 
+/// The receipt preimage in hash order, borrowing the variable-length fields.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0@ == domain@, out.1@ == principal@, out.2 == 0, out.3@ == key.wire(),
+    out.0@ + (out.1@ + (seq![out.2] + out.3@)) == receipt_layout(domain@, principal@, key.wire()),
+))]
+fn hash_parts<'a>(
+    key: &'a RetryIdentity, domain: &'a [u8], principal: &'a Digest,
+) -> (&'a [u8], &'a Digest, u8, &'a [u8]) {
+    (domain, principal, 0u8, key.as_bytes())
+}
+
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires key.valid(),
     ensures
@@ -41,10 +52,11 @@ pub open spec fn lead(key: Seq<u8>) -> Seq<u8> {
             && receipt.wire() == lead(key.wire()) + sha256(receipt_layout(domain@, principal@, key.wire())),
 ))]
 pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) -> Result<RetryIdentity, Invalid> {
-    let mut input = Hashing::new(domain);
-    input.part(principal);
-    input.part(&[0u8]);
-    input.part(key.as_bytes());
+    let (prefix, owner, separator, word) = hash_parts(key, domain, principal);
+    let mut input = Hashing::new(prefix);
+    input.part(owner);
+    input.part(&[separator]);
+    input.part(word);
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(input@ =~= receipt_layout(domain@, principal@, key.wire()));

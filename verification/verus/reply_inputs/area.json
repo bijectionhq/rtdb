@@ -21,6 +21,7 @@
   ],
   "required_functions": {
     "proof::hashing::sha256_width": "verification/verus/reply_inputs/hashing.rs",
+    "proof::receipt::hash_parts": "rust/crates/domain/src/retry_identity/receipt.rs",
     "proof::receipt::derived": "rust/crates/domain/src/retry_identity/receipt.rs",
     "proof::ledger::receipt_from_digest": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::opens_prefix": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -172,12 +173,17 @@
         }
       ]
     },
+    "receipt_ignores_domain": {
+      "defect": "Drops the caller's domain from the receipt preimage.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "find": "(domain, principal, 0u8, key.as_bytes())", "replace": "(&[], principal, 0u8, key.as_bytes())"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "function": "hash_parts", "category": "postcondition not satisfied"}]
+    },
     "principal_unhashed": {
       "defect": "The receipt key leaves out the principal, so two principals share a receipt.",
       "mutate": [
         {
           "file": "rust/crates/domain/src/retry_identity/receipt.rs",
-          "find": "    input.part(principal);\n",
+          "find": "    input.part(owner);\n",
           "replace": ""
         }
       ],

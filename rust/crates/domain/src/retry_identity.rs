@@ -96,10 +96,7 @@ fn invalid(error: ledger::Invalid) -> Anomaly { Anomaly::from_code(INVALID_RETRY
     out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY) && error.message is Some,
 ))]
 fn identity_result(result: std::result::Result<RetryIdentity, ledger::Invalid>) -> Result<RetryIdentity> {
-    match result {
-        Ok(key) => Ok(key),
-        Err(reason) => Err(invalid(reason)),
-    }
+    result.map_err(invalid)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
