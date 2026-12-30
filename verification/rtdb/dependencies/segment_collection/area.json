@@ -302,6 +302,161 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "checkpoint_needs_coverage": {
+      "defect": "Require a covered root before the first checkpoint.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "ensures self.can_checkpoint(required),", "replace": "ensures self.can_checkpoint(required), self.covered@.len() > 0,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "checkpoint_input", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_always_publishes": {
+      "defect": "Require a publication even before the first visible one.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "            publication::stored(image.publication, through),", "replace": "            publication::stored(image.publication, through), image.publication is Some,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "checkpoint_result", "category": "postcondition not satisfied"}]
+    },
+    "earlier_positions_are_latest": {
+      "defect": "Count every earlier position as a latest winner.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "ensures latest(s, through, other) == (at == other),", "replace": "ensures latest(s, through, other) == (at >= other),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "unique_latest", "category": "postcondition not satisfied"}]
+    },
+    "projection_forbids_extra_answers": {
+      "defect": "Require every answering checkpoint to have minimal length.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "t.len() <= other.len(), t.len() == other.len() ==> t == other,", "replace": "t.len() == other.len(), t.len() == other.len() ==> t == other,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "least", "category": "postcondition not satisfied"}]
+    },
+    "narrowing_keeps_dropped_requests": {
+      "defect": "Require the narrowed checkpoint to retain every original request.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "ensures projects(s, through, keep, restored),", "replace": "ensures projects(s, through, required, restored),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "narrow", "category": "postcondition not satisfied"}]
+    },
+    "append_installs_in_old_prefix": {
+      "defect": "Claim the prefix already installs the new record before appending it.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "coverage::opens(t.push(record), through), coverage::installs(t, t.push(record), record),", "replace": "coverage::opens(t.push(record), through), coverage::installs(t, t, record),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "projection_step_stops_at_old_limit": {
+      "defect": "Exclude the just processed position from the resulting prefix.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "ensures before(s, through, required, next, result),", "replace": "ensures before(s, through, required, limit, result),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "step", "category": "postcondition not satisfied"}]
+    },
+    "ordered_requests_cannot_end": {
+      "defect": "Require an ordered request stream to contain another key.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "ensures super::search::ordered(remaining.unref(), |k: u64| k),", "replace": "ensures super::search::ordered(remaining.unref(), |k: u64| k), remaining.len() > 0,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "requests", "category": "postcondition not satisfied"}]
+    },
+    "gap_excludes_cursor": {
+      "defect": "Extend the empty interval through the next requested key.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "find": "ensures !keys.to_set().contains(p),", "replace": "ensures !keys.to_set().contains(cursor(keys, n, limit)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/projection.rs", "function": "request_gap", "category": "postcondition not satisfied"}]
+    },
+    "trim_discards_predecessor": {
+      "defect": "Drop the last publication at or before the opening when comparing answers.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "find": "same_from(s, s.skip(k), first),", "replace": "same_from(s, s.skip(n), first),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "function": "shifted", "category": "postcondition not satisfied"}]
+    },
+    "opening_witnesses_future_publications": {
+      "defect": "Observe every later publication at the opening itself.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "find": "observes(s, if s[i].0 > first { s[i].0 } else { first }, s[i]),", "replace": "observes(s, first, s[i]),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "function": "witness", "category": "postcondition not satisfied"}]
+    },
+    "equivalent_history_has_no_redundancy": {
+      "defect": "Rule out an older redundant prefix in an equivalent history.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "find": "        a.len() <= b.len(),", "replace": "        a.len() == b.len(),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "function": "least", "category": "postcondition not satisfied"}]
+    },
+    "retry_appends_duplicate_publication": {
+      "defect": "Append even a repeated publication when checking strict order.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "find": "ensures ordered(after(s, entry)),", "replace": "ensures ordered(s.push(entry)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "function": "remains_ordered", "category": "postcondition not satisfied"}]
+    },
+    "first_publication_is_invisible": {
+      "defect": "Require two eligible publications before returning the latest one.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "find": "observes(s, cut, p) == (n > 0 && p == s[n - 1]),", "replace": "observes(s, cut, p) == (n > 1 && p == s[n - 1]),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/publication.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "empty_history_has_genesis_root": {
+      "defect": "Count a genesis root in an empty history.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "ensures self.publications@.len() == 0, self.covered@.len() == 0,", "replace": "ensures self.publications@.len() == 0, self.covered@.len() == 1,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "empty_history", "category": "postcondition not satisfied"}]
+    },
+    "empty_checkpoint_has_winner": {
+      "defect": "Give an empty checkpoint a covered winner.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "ensures self.covered@.len() == 0, self.publication is None,", "replace": "ensures self.covered@.len() == 1, self.publication is None,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "empty_checkpoint", "category": "postcondition not satisfied"}]
+    },
+    "extension_repeats_new_root": {
+      "defect": "Append the same new position twice while claiming strict order.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "ensures ordered(s.push(next)),", "replace": "ensures ordered(s.push(next).push(next)),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "extend", "category": "postcondition not satisfied"}]
+    },
+    "position_alone_matches_catalog": {
+      "defect": "Treat equal positions as proof that the entire registered root matches.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "ensures present(s, root) == (s[i].root == root),", "replace": "ensures present(s, root) == (s[i].root.0 == root.0),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "unique", "category": "postcondition not satisfied"}]
+    },
+    "lookup_returns_oldest_winner": {
+      "defect": "Return the first entry for a hit at any rank.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "ensures lookup(s, at) == Some(s[i]),", "replace": "ensures lookup(s, at) == Some(s[0]),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "found", "category": "postcondition not satisfied"}]
+    },
+    "gap_insert_always_appends": {
+      "defect": "Append a new winner even when the gap precedes a later position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "installs(s, s.insert(i, entry), entry),", "replace": "installs(s, s.push(entry), entry),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "inserted", "category": "postcondition not satisfied"}]
+    },
+    "replacement_keeps_old_winner": {
+      "defect": "Insert the replacement beside the old winner at the same position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "ensures installs(s, s.update(i, entry), entry),", "replace": "ensures installs(s, s.insert(i, entry), entry),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "replaced", "category": "postcondition not satisfied"}]
+    },
+    "trim_loses_latest_below_floor": {
+      "defect": "Discard the last winner when all positions precede the floor.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "find": "(if survives(s, first, at) { lookup(s, at) } else { None }),", "replace": "(if at >= first { lookup(s, at) } else { None }),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs", "function": "suffix", "category": "postcondition not satisfied"}]
+    },
+    "suffix_rank_requires_extra_entry": {
+      "defect": "Require a strictly longer suffix even for identical lists.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/search.rs", "find": "ensures if left { i <= j } else { a.len() - i <= b.len() - j },", "replace": "ensures if left { i <= j } else { a.len() - i < b.len() - j },"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/search.rs", "function": "rank", "category": "postcondition not satisfied"}]
+    },
+    "ordered_subset_fills_list": {
+      "defect": "Require an ordered subset to occupy every slot of the larger list.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/search.rs", "find": "ensures a.len() <= b.len(), a.len() == b.len() ==> a == b,", "replace": "ensures a.len() == b.len(), a.len() == b.len() ==> a == b,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/search.rs", "function": "inclusion", "category": "postcondition not satisfied"}]
+    },
+    "probe_count_grows_linearly": {
+      "defect": "Charge an additional probe for every additional entry.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/root_history/search.rs", "find": "ensures probes(m) <= probes(n),", "replace": "ensures probes(m) + (n - m) <= probes(n),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/root_history/search.rs", "function": "monotone", "category": "postcondition not satisfied"}]
+    },
+    "empty_register_has_publication": {
+      "defect": "Give an empty register one covered entry.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "ensures self.covered@.len() == 0, self.pending@.len() == 0,", "replace": "ensures self.covered@.len() == 1, self.pending@.len() == 0,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "empty_register", "category": "postcondition not satisfied"}]
+    },
+    "register_uses_first_constraint": {
+      "defect": "Use the first entry's image constraint for a later matching root.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "ensures self.lookup(root) == Some(PublishedRoot(&self.covered@[i]).constraint()),", "replace": "ensures self.lookup(root) == Some(PublishedRoot(&self.covered@[0]).constraint()),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "found", "category": "postcondition not satisfied"}]
+    },
+    "every_occurrence_is_first": {
+      "defect": "Treat a later duplicate as the first matching entry.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "ensures self.lookup(root).is_some(),", "replace": "ensures self.first(root, i),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "earliest", "category": "postcondition not satisfied"}]
+    },
+    "hit_charges_entire_register": {
+      "defect": "Charge the full register even when the first match ends the scan early.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "ensures n == m,", "replace": "ensures n == self.covered@.len(),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "exact_cost", "category": "postcondition not satisfied"}]
+    },
+    "only_unsealed_entries_are_listed": {
+      "defect": "Exclude sealed publications from register membership.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "ensures self.lookup(root).is_some() == self.listed(root),", "replace": "ensures (self.lookup(root) == Some(None)) == self.listed(root),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "membership", "category": "postcondition not satisfied"}]
+    },
+    "last_register_slot_is_invisible": {
+      "defect": "Exclude the final covered entry from the lookup witness.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "            (exists|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root),", "replace": "            (exists|i: int| 0 <= i && i + 1 < self.covered@.len() && self.covered@[i].root == root),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "occurrence", "category": "postcondition not satisfied"}]
+    },
     "compare_writer_with_itself": {
       "defect": "Use only the left writer's observations when comparing two catalogs.",
       "mutate": [{"file": "verification/rtdb/dependencies/segment_collection/proof.rs", "find": "ensures catalog_queries(left, right) == same_observations(left, right),", "replace": "ensures catalog_queries(left, right) == same_observations(left, left),"}],
