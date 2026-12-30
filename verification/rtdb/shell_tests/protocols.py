@@ -1056,9 +1056,11 @@ class ProtocolsShellTests(ShellCase):
 
     def test_fenced_receipts_bind_the_certified_cut_and_keep_batch_evidence_separate(self):
         for law, original, replacement in (
-            ("parked batch coverage requires Exact evidence",
-             "let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence",
-             "let Some(proto::parked_head::Evidence::FenceBacked(exact)) = &parked.evidence"),
+            ("batch coverage without a frame requires an Exact seal",
+             "batch_admissible(sealed.kind() == proto::SealKind::Exact,", "batch_admissible(true,"),
+            ("batch coverage without a frame requires an Exact seal",
+             "WriterSegment::decode(database.0, segment, genesis).and_then(|writer| writer.verify(seal))",
+             "WriterSegment::decode(database.0, segment, genesis).and_then(|writer| writer.read(seal))"),
             ("the terminal receipt returns the verified evidence from its create-only register",
              "if evidence.digest() != expected_digest {", "if false {"),
         ):

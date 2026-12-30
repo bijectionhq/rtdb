@@ -44,7 +44,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a missing digest window reads the entire range from the log": "if let Some\\(frames\\) = state\\.frame_digests\\(from, target\\) \\{\\s*return Ok\\(ChainScan::Applied \\{ chain, target, frames \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: self\\.database\\.db_log\\.clone\\(\\), chain, from, target \\}\\)[\\s\\S]*?Self::Applied \\{ chain, target, frames \\} => return chain\\.extended\\(target\\.0, &frames, chain_link\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"[^\"]+\"\\)\\),[\\s\\S]*?chain = chain\\.link\\(at\\.0, rtdb_log::segment_log::commitment::frame_digest\\(&bytes\\)\\?, chain_link\\)"
+        "a missing digest window reads the entire range from the log": "if let Some\\(frames\\) = state\\.frame_digests\\(from, target\\) \\{\\s*return Ok\\(ChainScan::Applied \\{ chain, target, frames \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: Arc::clone\\(self\\.database\\.log\\(\\)\\), database: self\\.database\\.db_log\\.database_id\\(\\), chain, from, target \\}\\)[\\s\\S]*?Self::Applied \\{ chain, target, frames \\} => return chain\\.extended\\(target\\.0, &frames, chain_link\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"[^\"]+\"\\)\\),[\\s\\S]*?let mut frames = log\\.read\\(database, from, target\\)\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*while let Some\\(read\\) = frames\\.next\\(\\)\\.await \\{\\s*let \\(at, frame\\) = read\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*chain = chain\\.link\\(at\\.0, rtdb_tx::record_codec::frame_digest\\(&frame\\)\\?, chain_link\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"[^\"]+\"\\)\\)\\?;"
       }
     },
     {

@@ -354,7 +354,7 @@
       ],
       "require": {
         "a parked fence answer verifies against trusted keeper identities offline": "let\\s+checkpoint\\s+=\\s+parked_fence\\(head\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.map_err\\(\\|_\\|\\s+SealRefused::BadSignature\\)\\?;",
-        "parked batch coverage requires Exact evidence": "let\\s+Some\\(proto::parked_head::Evidence::Exact\\(exact\\)\\)\\s+=\\s+\\&parked\\.evidence\\s+else\\s+\\{\\s+return\\s+Err\\(SealRefused::Malformed\\)\\s+\\};"
+        "batch coverage without a frame requires an Exact seal": "if !seal_evidence_step::batch_admissible\\(sealed\\.kind\\(\\) == proto::SealKind::Exact, genesis\\.len\\(\\), MAX_GENESIS_BYTES\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*let batch = WriterSegment::decode\\(database\\.0, segment, genesis\\)\\.and_then\\(\\|writer\\| writer\\.verify\\(seal\\)\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s*Ok\\(Lsn\\(batch\\.end\\(\\)\\)\\)"
       }
     },
     {

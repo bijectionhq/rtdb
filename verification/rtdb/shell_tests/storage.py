@@ -290,7 +290,7 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', "only a closed mark, a lost one, or none of an unborn database lets a disposal be admitted",
              'DisposalEnd::Unborn => return Ok(()),', ('DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => return Ok(()),',)),
             ('hold-lease-settle', "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed",
-             'UnconfirmedHolds::open(store, database, !lost.sealed_at_end()).await?;\n            marks.close(store, lost).await?',
+             'UnconfirmedHolds::open(store, database, true).await?;\n            marks.close(store, lost).await?',
              ('marks.close(store, lost).await?', 'UnconfirmedHolds::open(store, database, false).await?;\n            marks.close(store, lost).await?')),
             ('hold-lease-settle', "an ended issuer's legal hold is on its record before it leaves the slot, and the same write closes the slot for the issuer",
              '|| recorded.as_ref().is_ok_and(|record| record.leaves_slot(&instance.identity));', ('|| true;',)),

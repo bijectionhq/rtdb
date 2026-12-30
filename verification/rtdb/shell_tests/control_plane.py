@@ -2797,11 +2797,16 @@ class ControlPlaneShellTests(ShellCase):
         )
 
     def test_drop_and_loss_evidence_belong_to_the_compared_standing(self):
+        timer = "a disposal timer acts on the checked drop with no database wake"
         select = "Drop selects its evidence at the exact standing revision"
         recover = "Drop keeps the order and recovers its scope from the ended revision"
         write = "the end stores the order and clears the seat under the observed tag"
         loss = "Loss evidence binds the standing version, the end cut and the named successor"
         for law, original, mutant in (
+            (timer, "        Ok(match self.work.dispose(ending).await? {",
+             "        self.work.wake_suspended_for_erases(db).await?;\n        Ok(match self.work.dispose(ending).await? {"),
+            (timer, "return if ended { Ok(FireOutcome::Superseded) } else { self.look_at_unended(db, since).await };",
+             "return Ok(FireOutcome::Done);"),
             (select, "DropScope::observed(observed.version(), &observed.standing)",
              "DropScope::observed(observed.version() + 1, &observed.standing)"),
             (select, "return if observed.standing.is_unbound()", "return if true"),

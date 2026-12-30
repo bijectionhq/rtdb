@@ -82,6 +82,7 @@
         "rust/crates/frame-evidence/src/certificate.rs"
       ],
       "require": {
+        "an authenticated fork birth keeps a missing fork apart from a misplaced one": "let birth = facts\\.birth\\(opening\\)\\.map_err\\(ForkRefused::Facts\\)\\?\\s*\\.and_then\\(rtdb_history::lineage::Birth::forked\\)\\.ok_or\\(ForkRefused::Birth\\(Invalid::Malformed\\)\\)\\?;\\s*begins_segment\\(genesis, seal, rtdb_history::lineage::Birth::Forked\\(birth\\)\\)\\.map_err\\(ForkRefused::Birth\\)\\?;[\\s\\S]*?opened_fork\\(&self\\.genesis, &self\\.seal, &verified, facts\\)\\.map_err\\(\\|refused\\| match refused \\{\\s*ForkRefused::Facts\\(error\\) => error,\\s*ForkRefused::Birth\\(invalid\\) => invalid\\.anomaly\\(\\),\\s*\\}\\)",
         "a birth that names an import cut is refused unless the interpreter opens it": "if\\s+!step::import_opened\\(birth\\.import_cut\\(\\)\\.is_some\\(\\),\\s*\\|\\|\\s*facts\\.imported\\(opening\\)\\.map\\(\\|root\\| root\\.is_some\\(\\)\\)\\)\\s*\\.map_err\\(ForkRefused::Facts\\)\\?\\s+\\{\\s*return\\s+Err\\(ForkRefused::Birth\\(Invalid::Seal\\)\\);\\s*\\}"
       }
     },
@@ -90,7 +91,7 @@
         "rust/crates/adapter-services/src/protocol/seal_evidence.rs"
       ],
       "require": {
-        "an authenticated fork birth keeps a missing fork apart from a misplaced one": "let\\s+opened\\s+=\\s+verify_frame\\(frame,\\s+sealed,\\s+genesis\\.base\\)\\?;[\\s\\S]*?opened_fork\\(\\&genesis,\\s+\\&batch,\\s+\\&opened,\\s+facts\\)\\.map_err\\(\\|refused\\|\\s+match\\s+refused\\s+\\{\\s*ForkRefused::Facts\\(error\\)\\s+=>\\s+frame_fact_error\\(error,\\s+SealRefused::Malformed\\),\\s*ForkRefused::Birth\\(Invalid::Malformed\\)\\s+=>\\s+SealRefused::Malformed,\\s*ForkRefused::Birth\\(_\\)\\s+=>\\s+SealRefused::Discontinuous,\\s*\\}\\)\\?;"
+        "a shown fork birth is judged on its own authenticated frame": "fn opened_fork_birth\\(evidence: &proto::ForkBirthEvidence\\) -> Result<\\(ForkedBirth, OpenedEvidence\\)> \\{\\s*let opened = verify_frame\\(required\\(evidence\\.sealed\\.as_ref\\(\\)\\)\\?, required\\(evidence\\.frame\\.as_ref\\(\\)\\)\\?\\)\\?;\\s*Ok\\(\\(opened\\.sealed\\.forked_birth\\(&AlignedFacts\\)\\?, opened\\)\\)\\s*\\}"
       }
     }
   ]

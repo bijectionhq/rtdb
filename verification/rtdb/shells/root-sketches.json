@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "today's drop attempts": "pub\\s*const\\s*DROP_ATTEMPTS:\\s*usize\\s*=\\s*4;"
+        "today's attempts to cut a root": "pub const ROOT_ATTEMPTS: usize = 4;"
       }
     }
   ]

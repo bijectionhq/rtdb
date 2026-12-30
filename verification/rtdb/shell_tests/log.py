@@ -912,9 +912,10 @@ class LogShellTests(ShellCase):
             ("receipt and restore project a version through the writer's stream map",
              "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
              "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
-            ("fork checks project a version through the observed parent's stream map",
-             "observed: &'a HeadObservation,\n        version: Version,",
-             "observed: &'a HeadObservation,\n        version: u64,"),
+            ("a fork point projects its version through the parent's own stream map",
+             "Position { version: Version },", "Position { version: u64 },"),
+            ("a fork point projects its version through the parent's own stream map",
+             "stream.own_lsn(version)", "Ok(Lsn(version.0))"),
             ("a database that committed nothing is on the line of its birth root",
              "return root_line(born.decode()?);", "return Ok(FrameCoordinates::default());"),
         ):
