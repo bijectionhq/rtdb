@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 43 unreached arms of the session state steps (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `infra_engine_steps`.
+  Confirm that each of the 43 new controls compiles and fails only the postcondition of the function that it names.
+  `session_state_step_read_floor_defect` and `drop_inherited_write_key` are gone, because `lose_session_floor` and `lose_previous_key` plant the same defects.
+  Least certain are `floor_entries_have_no_size`, whose failure needs a nonlinear counterexample, and the controls that leave a parameter unused, such as `no_default_instant_is_installed`.
+
 - [ ] **test(bindings): challenge the second arm of 12 residual scan contracts (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
   Confirm that each of the 12 new `prefix_lower_rest`, `prefix_upper_rest` and `prefix_rest_*` controls compiles and fails only the postcondition of the function that it names.
   Least certain is `prefix_rest_last_reads_an_empty_interval`, whose failure needs a stored row at the rank below an empty interval.

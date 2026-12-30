@@ -127,6 +127,221 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "noop_ignores_a_declared_access": {
+      "defect": "An access declaration is dropped when the zone stays the same.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "!has_access && timezone_unchanged\n}", "replace": "timezone_unchanged\n}"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "characteristics_is_noop", "category": "postcondition not satisfied"}]
+    },
+    "a_declared_key_is_not_opened": {
+      "defect": "A read write declaration that names a key leaves the key closed.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "prev_key_open || (is_read_write && declares_key)\n}", "replace": "prev_key_open\n}"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "next_key_open", "category": "postcondition not satisfied"}]
+    },
+    "a_read_only_declaration_opens_a_key": {
+      "defect": "A key is opened although the transaction is not declared read write.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "prev_key_open || (is_read_write && declares_key)\n}", "replace": "prev_key_open || declares_key\n}"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "next_key_open", "category": "postcondition not satisfied"}]
+    },
+    "a_next_transaction_only_updates_the_scope": {
+      "defect": "A replacement transaction is taken for a change of the open scope.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if has_next_txn {\n        CharacteristicsTarget::ReplaceTxn", "replace": "if has_next_txn {\n        CharacteristicsTarget::UpdateScope"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "characteristics_target", "category": "postcondition not satisfied"}]
+    },
+    "a_supplied_async_flag_is_ignored": {
+      "defect": "A supplied asynchronous option reads as false.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(v) => v,\n        None => false,", "replace": "Some(_) => false,\n        None => false,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "effective_async_flag", "category": "postcondition not satisfied"}]
+    },
+    "a_recorded_decision_reads_as_unread": {
+      "defect": "A lookup that found a decision is taken for a lookup that failed.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "KeyLookupClass::Decided { committed }\n", "replace": "KeyLookupClass::Unread\n"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "classify_key_lookup", "category": "postcondition not satisfied"}]
+    },
+    "an_id_is_attached_without_a_record": {
+      "defect": "An open key alone attaches a transaction id that nobody recorded.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "has_recorded && key_open\n}", "replace": "key_open\n}"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "attach_recorded_tx_id", "category": "postcondition not satisfied"}]
+    },
+    "the_option_clock_is_ignored": {
+      "defect": "A clock from the read options is replaced by a fresh instant.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "} else if has_option_clock {\n        PinClockSource::OptionClock", "replace": "} else if has_option_clock {\n        PinClockSource::FreshQueryInstant"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "pin_clock_source", "category": "postcondition not satisfied"}]
+    },
+    "a_token_captures_a_fresh_snapshot": {
+      "defect": "A read at a snapshot token captures a fresh snapshot.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if is_token {\n        PinFetchAction::TokenOnly", "replace": "if is_token {\n        PinFetchAction::FreshSnapshot { default_sql_clock: is_newest }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "pin_fetch_action", "category": "postcondition not satisfied"}]
+    },
+    "a_pinned_snapshot_is_pinned_again": {
+      "defect": "A transaction with a pinned snapshot reads from a new one.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "} else if is_pinned {\n        ReadBasisDispatch::ReusePinned", "replace": "} else if is_pinned {\n        ReadBasisDispatch::PinFresh"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "read_basis_dispatch", "category": "postcondition not satisfied"}]
+    },
+    "a_loose_read_retains_its_pin": {
+      "defect": "A read that fixes no basis opens a pinned transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if !is_fixed {\n        FixedPinTarget::NoRetain", "replace": "if !is_fixed {\n        FixedPinTarget::OpenNewPinned"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "fixed_pin_target", "category": "postcondition not satisfied"}]
+    },
+    "returning_rows_are_dropped": {
+      "defect": "A staged write with RETURNING is applied without its rows.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if returning {\n            StageApplyAction::ApplyReturning", "replace": "if returning {\n            StageApplyAction::ApplyPlain"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "stage_apply_action", "category": "postcondition not satisfied"}]
+    },
+    "a_stopped_write_is_buffered": {
+      "defect": "An operation is buffered after the transaction stopped writing.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if !is_writing {\n        StageApplyAction::StoppedWriting", "replace": "if !is_writing {\n        StageApplyAction::NoOpUnopened"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "stage_apply_action", "category": "postcondition not satisfied"}]
+    },
+    "a_confirmed_write_is_retried": {
+      "defect": "A write that was confirmed first is applied a second time.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "!confirmed_first && apply_failed && !work_cancelled && confirm_reopen\n}", "replace": "apply_failed && !work_cancelled && confirm_reopen\n}"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "should_retry_linearizable", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_needs_no_reopening": {
+      "defect": "A failed write is retried although its confirmation does not reopen it.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "!confirmed_first && apply_failed && !work_cancelled && confirm_reopen\n}", "replace": "!confirmed_first && apply_failed && !work_cancelled\n}"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "should_retry_linearizable", "category": "postcondition not satisfied"}]
+    },
+    "an_answered_submission_is_unknown": {
+      "defect": "A submission that the writer answered counts as unknown.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if is_ok {\n        SubmitReplyClass::Decided", "replace": "if is_ok {\n        SubmitReplyClass::Unknown"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "classify_submit_reply", "category": "postcondition not satisfied"}]
+    },
+    "a_read_is_committed_as_a_write": {
+      "defect": "A read transaction is submitted to the writer.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "CommitPhase::Reading => CommitAction::FinishRead,", "replace": "CommitPhase::Reading => CommitAction::CommitWrite,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "commit_action", "category": "postcondition not satisfied"}]
+    },
+    "an_aborted_transaction_reads_as_overtaken": {
+      "defect": "A transaction that a statement failed is reported as overtaken.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "} else {\n                CommitAction::FailAborted", "replace": "} else {\n                CommitAction::FailOvertaken"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "commit_action", "category": "postcondition not satisfied"}]
+    },
+    "a_rebind_ignores_an_open_transaction": {
+      "defect": "The database changes while a transaction is open.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "} else if txn_open || has_unit {\n        DatabaseChangeGate::RejectNotIdle", "replace": "} else if has_unit {\n        DatabaseChangeGate::RejectNotIdle"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "database_change_gate", "category": "postcondition not satisfied"}]
+    },
+    "autocommit_is_assumed": {
+      "defect": "A write outside a transaction commits by itself although autocommit is off.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "auto_commit && !txn_open\n}", "replace": "!txn_open\n}"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "executes_as_autocommit", "category": "postcondition not satisfied"}]
+    },
+    "returning_needs_no_schema": {
+      "defect": "A statement without a prepared schema passes as RETURNING.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if !has_schema {\n        ReturningGate::MissingSchema", "replace": "if !has_schema {\n        ReturningGate::Proceed"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "returning_gate", "category": "postcondition not satisfied"}]
+    },
+    "floor_entries_have_no_size": {
+      "defect": "A floor is charged one byte for each entry.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "entries.checked_mul(entry_bytes)", "replace": "Some(entries)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "floor_bytes", "category": "postcondition not satisfied"}]
+    },
+    "a_floor_has_no_overhead": {
+      "defect": "The charge of a floor omits the retention overhead.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "retained_bytes(payload)", "replace": "Some(payload)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "floor_bytes", "category": "postcondition not satisfied"}]
+    },
+    "a_buffered_entry_has_one_slot": {
+      "defect": "A buffered operation is charged one slot in place of two.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "slot.checked_mul(2)", "replace": "Some(slot)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "buffered_bytes", "category": "postcondition not satisfied"}]
+    },
+    "a_buffer_has_no_overhead": {
+      "defect": "The charge of a buffered operation omits the retention overhead.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "retained_bytes(bytes)", "replace": "Some(bytes)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "buffered_bytes", "category": "postcondition not satisfied"}]
+    },
+    "the_first_position_is_refused": {
+      "defect": "The transaction id zero has no position.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if id < 0 { None }", "replace": "if id <= 0 { None }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "submitted_position", "category": "postcondition not satisfied"}]
+    },
+    "a_declined_enable_commits": {
+      "defect": "Autocommit that stays off commits the open transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "requested && !current", "replace": "!current"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "commit_before_switch", "category": "postcondition not satisfied"}]
+    },
+    "the_previous_key_wins": {
+      "defect": "A newly declared retry key loses to the previous one.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(key) => Some(key),", "replace": "Some(_) => previous,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "write_key", "category": "postcondition not satisfied"}]
+    },
+    "the_session_floor_wins": {
+      "defect": "A pinned transaction floor loses to the session floor.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(floor) => Some(floor),", "replace": "Some(_) => session,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "read_floor", "category": "postcondition not satisfied"}]
+    },
+    "show_ignores_the_next_transaction": {
+      "defect": "SHOW outside a transaction does not report the next one.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if txn_open { current } else { next }", "replace": "if txn_open { current } else { current }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "reported_read_only", "category": "postcondition not satisfied"}]
+    },
+    "a_unit_starts_inside_a_transaction": {
+      "defect": "A unit starts although a transaction is open.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "    !txn_open && !has_baseline\n", "replace": "    !has_baseline\n"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "start_unit", "category": "postcondition not satisfied"}]
+    },
+    "every_change_in_a_transaction_is_refused": {
+      "defect": "A change that leaves the clock alone is refused inside a transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if clock_changes && txn_open {", "replace": "if txn_open {"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_change", "category": "postcondition not satisfied"}]
+    },
+    "an_idle_image_is_refused": {
+      "defect": "A session without an open transaction refuses an image.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if txn_open { Err(()) } else { Ok(()) }", "replace": "Err(())"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "image_gate", "category": "postcondition not satisfied"}]
+    },
+    "an_unauthorized_floor_is_exported": {
+      "defect": "A floor leaves the session without the authority to export it.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if authorized { held } else { None }", "replace": "held"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "portable_floor", "category": "postcondition not satisfied"}]
+    },
+    "every_setting_with_the_same_user_is_elided": {
+      "defect": "A setting that is no identity is elided.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "    identity && same_user\n", "replace": "    same_user\n"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "own_identity", "category": "postcondition not satisfied"}]
+    },
+    "a_named_key_is_not_at_risk": {
+      "defect": "A newly named key is forgotten by a refusal.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "    named || unresolved\n", "replace": "    unresolved\n"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "key_at_risk", "category": "postcondition not satisfied"}]
+    },
+    "an_observer_is_always_lost": {
+      "defect": "A failure loses the observer of a transaction that did not commit.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if committed { None } else { observer }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "failure_observer", "category": "postcondition not satisfied"}]
+    },
+    "no_default_instant_is_installed": {
+      "defect": "A requested default instant is left out.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if use_default { Some(now) } else { None }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "default_sql_instant", "category": "postcondition not satisfied"}]
+    },
+    "no_first_write_opens": {
+      "defect": "The first statement of an unopened write creates no snapshot.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some((options, true)) => Some(options),", "replace": "Some((_, true)) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "first_write", "category": "postcondition not satisfied"}]
+    },
+    "a_failed_unit_fails_a_transaction": {
+      "defect": "A failure outside a transaction fails one in place of its unit.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "else { StatementFailure::AbandonUnit }", "replace": "else { StatementFailure::FailTransaction }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "statement_failure", "category": "postcondition not satisfied"}]
+    },
+    "an_idle_begin_is_refused": {
+      "defect": "BEGIN is refused in a usable session without an open transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "        Ok(()) => Ok(()),", "replace": "        Ok(()) => Err(None),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "begin_gate", "category": "postcondition not satisfied"}]
+    },
+    "a_cancelled_connection_passes": {
+      "defect": "A cancelled request reaches the placement check.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if cancelled { Err(()) } else { Ok(()) }", "replace": "Ok(())"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "connection_gate", "category": "postcondition not satisfied"}]
+    },
+    "a_foreign_identity_is_dropped": {
+      "defect": "An override that names another user is cleared.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some((value, false)) => Some(value),", "replace": "Some((_, false)) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "parameter_override", "category": "postcondition not satisfied"}]
+    },
     "settings_plan_replaces_unchanged_settings": {
       "defect": "Replace settings that did not change.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => Ok(SettingsPlan::Keep),", "replace": "None => Ok(SettingsPlan::Replace),"}],
@@ -407,11 +622,6 @@
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "matches!(scoped, Some(true))", "replace": "matches!(scoped, Some(false))"}],
       "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "unresolved_key", "category": "postcondition not satisfied"}]
     },
-    "session_state_step_read_floor_defect": {
-      "defect": "Discard the session floor when no transaction floor is pinned.",
-      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => session,", "replace": "None => None,"}],
-      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "read_floor", "category": "postcondition not satisfied"}]
-    },
     "session_state_step_setting_or_defect": {
       "defect": "Ignore an explicitly supplied setting.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(value) => value,", "replace": "Some(_) => default_value,"}],
@@ -511,11 +721,6 @@
       "defect": "Commit on an unchanged request to keep autocommit enabled.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "requested && !current", "replace": "requested"}],
       "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "commit_before_switch", "category": "postcondition not satisfied"}]
-    },
-    "drop_inherited_write_key": {
-      "defect": "Clear the existing retry key when the new settings declare none.",
-      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => previous,", "replace": "None => None,"}],
-      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "write_key", "category": "postcondition not satisfied"}]
     },
     "page_read_ignores_opening_runtime": {
       "defect": "A page read uses the store clock even though the opening runtime supplied a bound executor.",
