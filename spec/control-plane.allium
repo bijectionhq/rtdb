@@ -2756,6 +2756,7 @@ rule ReportArmsInvitationsBeforeRecord {
 
 rule MembershipDisplacedOnlyByForeignPresentRecord {
     -- MembershipAgent enters terminal Displaced with bounded park-all drain only on a present foreign tag conflict; an absent conflict rejoins by Absent-CAS.
+    -- A process that is already stopping ends that drain at its cancellation, since the process itself ends within its host's stop bound.
     when: MembershipConflictObserved(agent, foreign_present, own_record_present, observed_tag)
     requires: not agent.displaced
 

@@ -14123,3 +14123,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran. A throwaway text search compared the 34 laws and their planted errors with the source.
   Still open for `preflight.py`, by the same search: 192 required laws over this repository's own source match nothing. The laws over Datum's geometry source were not judged, because that source is not in the checkout.
   - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(preflight): three more planted errors challenge the cancellable stop that `e161a0b3ffb` bound (2026-12-30, by reading).** A cancelled entry never admits, a failed floor report does not hide late key births, and a displaced agent never goes on.
+  Nothing was compiled, tested or proved, and no gate ran.
+  - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
