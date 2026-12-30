@@ -10,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::write_discipline::WriteDiscipline::allows_replace": "rust/crates/register-schema/src/register/write_discipline.rs",
     "proof::family::Owner::__from_macro_segment": "rust/crates/register-schema/src/register/family.rs",
     "proof::family::Owner::as_str": "rust/crates/register-schema/src/register/family.rs",
     "proof::family::ScopeKind::as_str": "rust/crates/register-schema/src/register/family.rs",
@@ -36,6 +37,206 @@
     "proof::laws::an_owner_keeps_its_segment": "verification/verus/control_family/laws.rs"
   },
   "controls": {
+    "create_only_accepts_replacement": {
+      "defect": "Permit replacement of an immutable record under a create-only grant.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "find": "matches!(self, Self::Cas | Self::CasThenDelete)", "replace": "matches!(self, Self::CreateOnly | Self::Cas | Self::CasThenDelete)"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "function": "allows_replace", "category": "postcondition not satisfied"}]
+    },
+    "cell_creation_uses_pool_keys": {
+      "defect": "Put a cell-wide create-only record under a single pool.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "CreateOnlyScope::Cell => GrantClass::CellCreateOnly,", "replace": "CreateOnlyScope::Cell => GrantClass::PoolCreateOnly,"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "create_only", "category": "postcondition not satisfied"}]
+    },
+    "creation_forgets_deletion": {
+      "defect": "Discard the caller's choice to allow deletion after creation.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "RegisterFamily::new(grant_class, write_discipline, OWNER, family, format)", "replace": "RegisterFamily::new(grant_class, WriteDiscipline::CreateOnly, OWNER, family, format)"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "create_only", "category": "postcondition not satisfied"}]
+    },
+    "pool_uses_domain_prefix": {
+      "defect": "Use the domain prefix for pool keys.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::Pool => \"pool\",", "replace": "Self::Pool => \"domain\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "domain_uses_cell_prefix": {
+      "defect": "Use the cell prefix for domain keys.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::Domain => \"domain\",", "replace": "Self::Domain => \"cell\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "pool_grants_span_the_cell": {
+      "defect": "Resolve pool grants at cell scope.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::SelfOwned | Self::PoolCreateOnly | Self::PoolMutable => ScopeKind::Pool,", "replace": "Self::SelfOwned | Self::PoolCreateOnly | Self::PoolMutable => ScopeKind::Cell,"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "scope_kind", "category": "postcondition not satisfied"}]
+    },
+    "trust_creation_uses_domain_scope": {
+      "defect": "Move trust creation out of its cell.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Cell,", "replace": "Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin => ScopeKind::Cell,\n            Self::CellTrustCreateOnly => ScopeKind::Domain,"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "scope_kind", "category": "postcondition not satisfied"}]
+    },
+    "domain_grants_stop_at_pool": {
+      "defect": "Limit a domain grant to a pool.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::DomainMutable => ScopeKind::Domain,", "replace": "Self::DomainMutable => ScopeKind::Pool,"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "scope_kind", "category": "postcondition not satisfied"}]
+    },
+    "namespace_ignores_scope": {
+      "defect": "Resolve an explicit scope as the cell regardless of its kind.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::Scope(kind) => kind,", "replace": "Self::Scope(_) => ScopeKind::Cell,"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "scope_kind", "category": "postcondition not satisfied"}]
+    },
+    "family_namespace_defaults_to_pool": {
+      "defect": "Place every family namespace under a pool.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::Family(family) => family.scope_kind(),", "replace": "Self::Family(_) => ScopeKind::Pool,"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "scope_kind", "category": "postcondition not satisfied"}]
+    },
+    "scope_invents_grant": {
+      "defect": "Give a scope prefix a grant class that it never selected.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::Scope(_) => None,", "replace": "Self::Scope(_) => Some(GrantClass::CellAdmin),"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "grant_class", "category": "postcondition not satisfied"}]
+    },
+    "class_loses_grant": {
+      "defect": "Omit the grant class from its own namespace.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::Class(class) => Some(class),", "replace": "Self::Class(_) => None,"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "grant_class", "category": "postcondition not satisfied"}]
+    },
+    "self_shares_keys": {
+      "defect": "Map SelfOwned to the pool-mutable key segment.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::SelfOwned => \"self\",", "replace": "Self::SelfOwned => \"pool-mutable\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "pool_create_shares_keys": {
+      "defect": "Map PoolCreateOnly to the pool-mutable key segment.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::PoolCreateOnly => \"pool-create\",", "replace": "Self::PoolCreateOnly => \"pool-mutable\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "pool_mutable_shares_keys": {
+      "defect": "Map PoolMutable to the pool-create key segment.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::PoolMutable => \"pool-mutable\",", "replace": "Self::PoolMutable => \"pool-create\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "cell_create_shares_keys": {
+      "defect": "Map CellCreateOnly to the cell-mutable key segment.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::CellCreateOnly => \"cell-create\",", "replace": "Self::CellCreateOnly => \"cell-mutable\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "cell_mutable_shares_keys": {
+      "defect": "Map CellMutable to the cell-admin key segment.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::CellMutable => \"cell-mutable\",", "replace": "Self::CellMutable => \"cell-admin\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "cell_admin_shares_keys": {
+      "defect": "Map CellAdmin to the cell-control key segment.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::CellAdmin => \"cell-admin\",", "replace": "Self::CellAdmin => \"cell-control\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "cell_trust_create_shares_keys": {
+      "defect": "Map CellTrustCreateOnly to the cell-create key segment.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::CellTrustCreateOnly => \"cell-trust-create\",", "replace": "Self::CellTrustCreateOnly => \"cell-create\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "domain_mutable_shares_keys": {
+      "defect": "Map DomainMutable to the cell-mutable key segment.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/family.rs", "find": "Self::DomainMutable => \"domain-mutable\",", "replace": "Self::DomainMutable => \"cell-mutable\","}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/family.rs", "function": "as_str", "category": "postcondition not satisfied"}]
+    },
+    "deltas_use_checkpoint_keys": {
+      "defect": "Write membership deltas under the checkpoint prefix.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "MembershipHistory::Delta => \"membership-log\",", "replace": "MembershipHistory::Delta => \"membership-view\","}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "checkpoints_use_delta_keys": {
+      "defect": "List membership checkpoints alongside deltas.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "MembershipHistory::Checkpoint => \"membership-view\",", "replace": "MembershipHistory::Checkpoint => \"membership-log\","}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "history_allows_replacement": {
+      "defect": "Permit replacement of membership history entries.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::CreateThenDelete, OWNER, family, 1)", "replace": "WriteDiscipline::CasThenDelete, OWNER, family, 1)"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "pool_class_allows_deletion": {
+      "defect": "Allow the immutable placement class to disappear.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::CreateOnly, \"pool-class\"", "replace": "WriteDiscipline::CreateThenDelete, \"pool-class\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "pool_drain_allows_replacement": {
+      "defect": "Allow the permanent drain fence to be replaced.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::CreateOnly, OWNER, \"route-pool-drain\"", "replace": "WriteDiscipline::Cas, OWNER, \"route-pool-drain\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "pool_closure_allows_deletion": {
+      "defect": "Permit deletion of the permanent pool closure.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::CreateOnly, OWNER, \"route-pool-closure\"", "replace": "WriteDiscipline::CreateThenDelete, OWNER, \"route-pool-closure\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "revocation_uses_ordinary_creation": {
+      "defect": "Put terminal revocations under the ordinary cell creation grant.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, \"terminal-principal-revocation\"", "replace": "GrantClass::CellCreateOnly, WriteDiscipline::CreateOnly, OWNER, \"terminal-principal-revocation\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "receipt_floor_can_disappear": {
+      "defect": "Allow deletion of the receipt birth floor.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::Cas, OWNER, \"principal-receipt-birth-floor\"", "replace": "WriteDiscipline::CasThenDelete, OWNER, \"principal-receipt-birth-floor\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "receipt_birth_can_be_replaced": {
+      "defect": "Allow a retry key to acquire a different original birth.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::CreateThenDelete, OWNER, \"principal-receipt-birth\"", "replace": "WriteDiscipline::CasThenDelete, OWNER, \"principal-receipt-birth\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "receipt_sweep_uses_pool_grant": {
+      "defect": "Let a pool write the receipt reclamation cursor.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, \"receipt-sweep\"", "replace": "GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, \"receipt-sweep\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "pool_signer_uses_cell_grant": {
+      "defect": "Move the activated pool signer to cell scope.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, \"pool-signer\"", "replace": "GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, \"pool-signer\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "key_order_loses_control_grant": {
+      "defect": "Put key replacement orders under the cell administration grant.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, \"pool-kek-order\"", "replace": "GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"pool-kek-order\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "served_log_can_be_replaced": {
+      "defect": "Allow replacement of a served log declaration.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::CreateThenDelete, OWNER, \"served-log\"", "replace": "WriteDiscipline::CasThenDelete, OWNER, \"served-log\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "give_up_can_be_deleted": {
+      "defect": "Allow deletion of the operator statement giving up a served log.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::CreateOnly, OWNER, \"served-log-given-up\"", "replace": "WriteDiscipline::CreateThenDelete, OWNER, \"served-log-given-up\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "standing_can_be_deleted": {
+      "defect": "Allow deletion of a database standing record.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "WriteDiscipline::Cas, OWNER, \"database-standing\"", "replace": "WriteDiscipline::CasThenDelete, OWNER, \"database-standing\""}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "terminal_seal_uses_quarantine_keys": {
+      "defect": "Keep a terminal seal under the quarantine evidence prefix.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "\"terminal-seal\", 2)", "replace": "\"quarantine-evidence\", 2)"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "ended_database_uses_unborn_keys": {
+      "defect": "Record an ended database as a birth that never completed.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "\"ended-database\", 1)", "replace": "\"unborn-birth\", 1)"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "roots_use_previous_format": {
+      "defect": "Read grant roots with an older positive format number.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "\"grant-roots\", 9)", "replace": "\"grant-roots\", 8)"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "bounds_use_journal_format": {
+      "defect": "Use the journal entry format for its bounds.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "\"route-journal-bounds\", 6)", "replace": "\"route-journal-bounds\", 4)"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
+    "retry_uses_receipt_format": {
+      "defect": "Use the lifecycle receipt format for the retry record.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "find": "\"lifecycle-retry\", 5)", "replace": "\"lifecycle-retry\", 2)"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/control_family.rs", "function": "declaration", "category": "postcondition not satisfied"}]
+    },
     "create_only_allows_replacement": {
       "defect": "Allow a create-only grant to replace an existing value.",
       "mutate": [{"file": "verification/verus/control_family/laws.rs", "find": "assert(creates_only(class) ==> !replaces);", "replace": "assert(creates_only(class) ==> replaces);"}],

@@ -925,7 +925,7 @@ The table says what is registered. A run record says what passed.
 | [`conformance_checks`](../verus/conformance_checks/area.json) | 76 | 83 | `rust/crates/acceptance/tests/family_conformance/adapter/rules.rs`, `rust/crates/conformance/src/checks.rs`, `rust/crates/conformance/src/kind.rs` |
 | [`conformance_vectors`](../verus/conformance_vectors/area.json) | 26 | 31 | `rust/crates/conformance/src/vectors/builders.rs` |
 | [`contributor_page`](../verus/contributor_page/area.json) | 36 | 66 | `rust/crates/domain/src/liveness.rs`, `rust/crates/read/src/count_contributors/cursor.rs`, `rust/crates/read/src/count_contributors/frame.rs`, `rust/crates/read/src/expiry.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/schema/src/expiry.rs`, `rust/crates/storage-encoding/src/primary_order.rs` |
-| [`control_family`](../verus/control_family/area.json) | 24 | 26 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/register-schema/src/register/family.rs` |
+| [`control_family`](../verus/control_family/area.json) | 25 | 66 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/register-schema/src/register/family.rs`, `rust/crates/register-schema/src/register/write_discipline.rs` |
 | [`control_heard`](../verus/control_heard/area.json) | 3 | 5 | `rust/crates/cell/src/peer/heard_step.rs` |
 | [`control_order`](../verus/control_order/area.json) | 8 | 20 | `rust/crates/tx/src/follower/step.rs`, `rust/crates/tx/src/replay/control_order.rs` |
 | [`control_settlement`](../verus/control_settlement/area.json) | 3 | 2 | `rust/crates/cell-registers/src/settlement.rs` |
@@ -2312,7 +2312,7 @@ The table says what is registered. A run record says what passed.
 | [`woken_reader`](../verus/woken_reader/area.json) | 4 | 6 | `rust/crates/query/src/judge/woken.rs` |
 | [`word_run`](../verus/word_run/area.json) | 3 | 5 | `rust/crates/restore-plan/src/word_run.rs` |
 | [`work_counts`](../verus/work_counts/area.json) | 10 | 21 | `rust/crates/query-operators/src/join_spill/replay_stats.rs`, `rust/crates/query-scan/src/scan_counts.rs` |
-| [`write_discipline`](../verus/write_discipline/area.json) | 3 | 3 | `rust/crates/register-schema/src/register/write_discipline.rs` |
+| [`write_discipline`](../verus/write_discipline/area.json) | 3 | 8 | `rust/crates/register-schema/src/register/write_discipline.rs` |
 | [`write_licence`](../verus/write_licence/area.json) | 18 | 29 | `rust/crates/bounds/src/bound/own_write.rs`, `rust/crates/tx/src/transact/adapter_resolve/licence.rs` |
 | [`write_order`](../verus/write_order/area.json) | 13 | 17 | `rust/crates/fold-persisted/src/live/transaction/write_order.rs` |
 | [`write_rights`](../verus/write_rights/area.json) | 34 | 46 | `rust/crates/adapter-services/src/protocol/native/typed_rights.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/tx-derive/src/model/effect_use.rs` |

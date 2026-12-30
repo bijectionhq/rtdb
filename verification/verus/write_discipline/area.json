@@ -13,6 +13,31 @@
     "proof::laws::a_register_loses_only_what_its_discipline_gives_up": "verification/verus/write_discipline/laws.rs"
   },
   "controls": {
+    "cas_allows_deletion": {
+      "defect": "Permit deletion of a record that only allows conditional replacement.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "find": "matches!(self, Self::CreateThenDelete | Self::CasThenDelete)", "replace": "matches!(self, Self::CreateThenDelete | Self::Cas | Self::CasThenDelete)"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "function": "allows_delete", "category": "postcondition not satisfied"}]
+    },
+    "cas_refuses_replacement": {
+      "defect": "Refuse conditional replacement unless the record also allows deletion.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "find": "matches!(self, Self::Cas | Self::CasThenDelete)", "replace": "matches!(self, Self::CasThenDelete)"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "function": "allows_replace", "category": "postcondition not satisfied"}]
+    },
+    "deletable_cas_refuses_replacement": {
+      "defect": "Refuse replacement when the record also allows deletion.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "find": "matches!(self, Self::Cas | Self::CasThenDelete)", "replace": "matches!(self, Self::Cas)"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "function": "allows_replace", "category": "postcondition not satisfied"}]
+    },
+    "created_record_cannot_be_removed": {
+      "defect": "Require replacement rights to remove a record after creation.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "find": "matches!(self, Self::CreateThenDelete | Self::CasThenDelete)", "replace": "matches!(self, Self::CasThenDelete)"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "function": "allows_delete", "category": "postcondition not satisfied"}]
+    },
+    "deletable_cas_refuses_deletion": {
+      "defect": "Refuse deletion when the record also allows replacement.",
+      "mutate": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "find": "matches!(self, Self::CreateThenDelete | Self::CasThenDelete)", "replace": "matches!(self, Self::CreateThenDelete)"}],
+      "expect": [{"file": "rust/crates/register-schema/src/register/write_discipline.rs", "function": "allows_delete", "category": "postcondition not satisfied"}]
+    },
     "each_register_is_lost": {
       "defect": "a register is empty whatever its discipline says",
       "mutate": [
