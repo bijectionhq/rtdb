@@ -218,8 +218,11 @@ def stated(lines, blanked, comments, claimed, line, kind, column, previous, foll
                     break
                 if claim(above):
                     return True
-            elif rest[-1] in ";{}," and not rest.startswith("#["):
-                break
+            elif rest[-1] in ";{},":
+                # A delimiter inside a continuing attribute belongs to its
+                # arguments. After the attribute it bounds the statement.
+                if not rest.startswith("#[") or rest.count("[") <= rest.count("]"):
+                    break
 
     if kind != "export":
         _, opening, tail = blanked[line][column:].partition("{")
@@ -428,6 +431,8 @@ def self_test():
             "a/src/os.rs": body.replace(allow, "#[allow(clippy::missing_safety_doc, unsafe_code,)]\n")}, row),
         "a continued invariant": ({"a/src/lib.rs": deny, "a/src/os.rs":
             body.replace(said, "    // SAFETY:\n    // The pointer is live.\n")}, row),
+        "an invariant above a split attribute": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, said + "    #[cfg_attr(unix,\n        allow(unused_unsafe))]\n")}, row),
         "a multiline block invariant": ({"a/src/lib.rs": deny, "a/src/os.rs":
             body.replace(said, "    /* SAFETY:\n     * The pointer is live. */\n")}, row),
         "a comment inside the block": ({"a/src/lib.rs": deny, "a/src/os.rs":
@@ -513,6 +518,10 @@ def self_test():
         "a different module's contract": ({"a/src/lib.rs": deny, "a/src/os.rs":
             'mod other {\n//! # Safety\n//! The caller keeps p live.\n}\n' + foreign_without_contract}, foreign_row),
         "the invariant of the statement before": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, said + "    one();\n")}, row),
+        "the invariant of an attributed statement before": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, said + "    #[cfg(unix)] one();\n")}, row),
+        "an invariant outside an attributed function": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            said + body.replace(said, "").replace(allow, allow.rstrip() + " ")}, row),
         "a row without its allowance": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(allow, "")}, row),
         "a tool lint instead of the built-in allowance": ({"a/src/lib.rs": deny, "a/src/os.rs":
             body.replace(allow, "#[allow(dead_code, clippy::unsafe_code)]\n")}, row),
