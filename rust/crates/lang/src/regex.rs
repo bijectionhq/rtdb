@@ -429,5 +429,6 @@ mod tests {
             .replace(&"a".repeat(12_000), &scope)
             .unwrap_err();
         assert_eq!(error.code, PATTERN_LIMIT);
+        assert_eq!(replacement.replace("aba", &scope).unwrap(), "xbx");
     }
 }

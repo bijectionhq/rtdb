@@ -1174,9 +1174,7 @@ mod tests {
 
         for lsn in 1..=20 {
             assert_eq!(feed.publish(push_notification(db, lsn)), PublishOutcome::Delivered(2));
-            if lsn <= 4 {
-                assert_eq!(fast.recv().await, PushRecv::Batch(push_notification(db, lsn)));
-            }
+            assert_eq!(fast.recv().await, PushRecv::Batch(push_notification(db, lsn)));
         }
         assert_eq!(feed.published_count(), 20);
 
@@ -1185,6 +1183,9 @@ mod tests {
             other => panic!("expected Lagged, got {other:?}"),
         }
         assert_eq!(stalled.recv().await, PushRecv::Batch(push_notification(db, 17)));
+        drop(stalled);
+        assert_eq!(feed.publish(push_notification(db, 21)), PublishOutcome::Delivered(1));
+        assert_eq!(fast.recv().await, PushRecv::Batch(push_notification(db, 21)));
     }
 
     #[tokio::test]

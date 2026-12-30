@@ -241,6 +241,36 @@ async fn a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session
     node.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_node_keeps_serving_its_busy_writer_and_reuses_the_slot_after_park() {
+    use rtdb_cell::agent::{admission::AdmissionOptions, residency::WakeKind};
+    use rtdb_storage_encoding::coord::DatabaseId;
+
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions {
+        admission: AdmissionOptions { max_open: 1, ..AdmissionOptions::default() },
+        ..NodeOptions::default()
+    }).await.unwrap();
+    let cold = cell.create("orders", &node).await.unwrap();
+    node.park(cold).await.unwrap();
+    let active = cell.create("inventory", &node).await.unwrap();
+    let (Verdict::Accept { scope }, Some(held)) = node.agent().residency()
+        .wake(DatabaseId::from(active.0), WakeKind::Demand).await.unwrap() else { panic!("expected a writer") };
+
+    node.put(active, &[(1, "before")]).await.unwrap();
+    assert!(matches!(node.wake(cold).await.unwrap(), Verdict::Overloaded { .. }));
+    node.put(active, &[(2, "after")]).await.unwrap();
+    assert!(matches!(node.wake(cold).await.unwrap(), Verdict::Overloaded { .. }));
+    assert!(is_parked(&node, cold).await);
+    assert_eq!(node.session(active).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "before"), (2, "after")]));
+    assert_eq!(observed(&node, active).await.writer_epoch(), scope.r#ref.writer_epoch);
+
+    drop(held);
+    node.park(active).await.unwrap();
+    assert!(matches!(node.wake(cold).await.unwrap(), Verdict::Accept { .. }));
+    node.kill().await;
+}
+
 // Failover.
 // Setup: one cell, nodes A and B.
 // Actions and assertions:

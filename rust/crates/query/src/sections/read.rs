@@ -4205,6 +4205,38 @@ mod ranked_access_tests {
     use super::*;
     use rtdb_read::{filter::Column, read::AdapterOrigin};
 
+    #[test]
+    fn spatial_probes_share_pair_and_payload_limits_across_pages() {
+        let predicate = Predicate {
+            table: TableName::new("app", "places").unwrap(),
+            partition_in: [vec![1]].into(), partition_prefixes: BTreeSet::new(),
+            valid: ValidSelect::All, filter: None,
+        };
+        let row = Row {
+            key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] },
+            units: BTreeSet::new(), valid: rtdb_schema::model::ValidTime { from: 0, to: None }, expires: None,
+            columns: [("body".into(), TypedValue::Utf8("x".repeat(256)))].into(),
+        };
+        let origin = AdapterOrigin::Committed { database: None, position: 1 };
+        let page = RankedPage {
+            rows: vec![((row, origin), rtdb_schema::model::F64(0.0))],
+            resume: None, footprint: (&predicate).into(), meta: None,
+        };
+        let mut bytes = AnswerCharge::new(None);
+        let left = charge_spatial_pairs(&mut bytes, &page, 1, None).unwrap();
+        assert_eq!(left, 0);
+        let error = charge_spatial_pairs(&mut bytes, &page, left, None).unwrap_err();
+        assert_eq!(error.code, rtdb_schema::errors::INVALID_PREDICATE);
+
+        let ((row, _), _) = &page.rows[0];
+        let cap = Some(rtdb_read::query::checked_footprint_bytes(&page.footprint).unwrap()
+            + rtdb_read::query::checked_row_page_bytes(row).unwrap());
+        let mut bytes = AnswerCharge::new(cap);
+        let left = charge_spatial_pairs(&mut bytes, &page, 2, cap).unwrap();
+        assert_eq!(left, 1);
+        let error = charge_spatial_pairs(&mut bytes, &page, left, cap).unwrap_err();
+        assert_eq!(error.code, rtdb_schema::errors::READ_PAGE_BYTES);
+    }
 
     #[test]
     fn a_joined_left_ranking_fits_at_the_footprint_boundary_without_standalone_metadata() {

@@ -264,6 +264,28 @@ fn subscribe_after(db: Db, position: u64, resume_cursor: Bytes) -> proto::Subscr
 }
 
 #[tokio::test]
+async fn a_watch_byte_refusal_is_local_to_the_subscription_and_releases_its_credit() {
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_commits(DueStore::new(store.clone()), Arc::new(NamedCommits::default()));
+    let db = fixture.create("orders", 29).await;
+    let mut writer = fixture.write(db).await;
+    writer.commit(2).await;
+    let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
+    let node = MemoryBudget::new(32 << 20);
+    let limited = node.scope_with_limit(1);
+    let mut small = backend.subscribe(subscribe_after(db, 0, Bytes::new()), limited.clone()).await.unwrap();
+    let mut healthy = backend.subscribe(subscribe_after(db, 0, Bytes::new()), node.scope()).await.unwrap();
+
+    assert_eq!(small.next().await.unwrap().unwrap_err(), crate::protocol::watch_bytes_refusal());
+    assert_eq!(limited.used_bytes(), 0);
+    let event = healthy.next().await.unwrap().unwrap();
+    let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a change") };
+    assert_eq!(changed.through.unwrap().position, Some(2));
+    drop(healthy);
+    assert_eq!(node.used_bytes(), 0);
+}
+
+#[tokio::test]
 async fn a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_first_feed_read() {
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(NamedCommits::default());

@@ -277,11 +277,13 @@ mod tests {
             .unwrap();
         assert_eq!(budget.snapshot().active_bulk, 1);
 
+        let retained = memory.used_bytes();
         let bulk_err = ScanCursor::open(scan.clone(), make_exec(TrafficLane::Bulk, future), None)
             .await
             .err()
             .expect("second bulk scan must be rejected under cap");
         assert_eq!(bulk_err.overload(), Some(Overload::IoLane));
+        assert_eq!(memory.used_bytes(), retained);
 
         let interactive_1 = ScanCursor::open(scan.clone(), make_exec(TrafficLane::Interactive, future), None)
             .await
@@ -297,6 +299,7 @@ mod tests {
             .await
             .unwrap();
         drop((interactive_1, interactive_2, bulk_again));
+        assert_eq!(memory.used_bytes(), 0);
         assert_eq!(budget.snapshot().active_total(), 0);
     }
 }

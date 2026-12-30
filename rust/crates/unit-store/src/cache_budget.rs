@@ -252,6 +252,23 @@ mod tests {
     }
 
     #[test]
+    fn a_full_scope_leaves_the_rest_of_the_cache_budget_for_a_sibling() {
+        let cache = CacheBudget::new(1024, rtdb_effects::system::monotonic());
+        let first = cache.memory().scope_with_limit(640);
+        let second = cache.memory().scope_with_limit(640);
+        let held = cache.reserve_in(&first, 640).unwrap();
+        assert!(matches!(cache.reserve_in(&first, 1), Err(Error::MemoryLimit { requested: 1, .. })));
+        let reader = cache.reserve_in(&second, 384).unwrap();
+        assert!(matches!(cache.reserve_in(&second, 1), Err(Error::MemoryLimit { retained: 1024, .. })));
+        assert_eq!((first.used_bytes(), second.used_bytes()), (640, 384));
+        drop(held);
+        let more = cache.reserve_in(&second, 256).unwrap();
+        assert_eq!((first.used_bytes(), second.used_bytes(), cache.retained_bytes()), (0, 640, 640));
+        drop((reader, more));
+        assert_eq!(cache.retained_bytes(), 0);
+    }
+
+    #[test]
     fn reserve_in_sheds_decoded_cache_entries_under_pressure_and_invalidate_releases_credit() {
         let budget = CacheBudget::new(1024, rtdb_effects::system::monotonic());
         let key = ObjectKey::new("unit/hot").unwrap();

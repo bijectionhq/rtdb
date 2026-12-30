@@ -44,8 +44,12 @@ fn ordinal_sort_reserves_scratch_before_the_first_comparison() {
     let context = context();
     let blocker = context.memory.reserve(context.memory.limit_bytes()).unwrap();
     let error = sort_ordinals(3, &context, |_, _| panic!("sort compared before reserving its scratch")).err().unwrap();
-    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+    assert_eq!(context.memory.used_bytes(), blocker.bytes());
     drop(blocker);
+    let sorted = sort_ordinals(3, &context, |left, right| Ok(right.cmp(&left))).unwrap();
+    assert_eq!(sorted.values, [2, 1, 0]);
+    drop(sorted);
     assert_eq!(context.memory.used_bytes(), 0);
 }
 

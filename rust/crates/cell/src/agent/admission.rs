@@ -514,6 +514,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_wake_leaves_the_reserved_slot_for_another_databases_recovery() {
+        let options = AdmissionOptions { max_activations: 2, failover_share: 0.5, ..AdmissionOptions::default() };
+        let admission = Admission::new(options, rtdb_effects::system::monotonic());
+        let first = Uuid::from_u128(1);
+        let second = Uuid::from_u128(2);
+        let held = admission.admit(Activation::Wake, first, 0, load).await.unwrap();
+        assert_eq!(admission.admit(Activation::Wake, second, 0, load).await.err(), Some(ResidencyOverload::WakesInFlight));
+        let recovery = admission.admit(Activation::Failover, second, 0, load).await.unwrap();
+        drop((held, recovery));
+        assert!(admission.admit(Activation::Wake, second, 0, load).await.is_ok());
+    }
+
+    #[tokio::test]
     async fn a_queued_failover_is_admitted_once_an_activation_finishes() {
         let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() }, rtdb_effects::system::monotonic());
         let held = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
