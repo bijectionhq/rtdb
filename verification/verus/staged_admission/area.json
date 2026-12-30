@@ -16,17 +16,17 @@
   "controls": {
     "an_unselected_address_is_admitted": {
       "defect": "An edit outside the statement's selection is admitted.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if !(address && selected)", "replace": "if !address"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if !(address && selected) { return Some(EditIssue::Address); }", "replace": "if !address { return Some(EditIssue::Address); }"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
     },
     "a_malformed_payload_is_admitted": {
       "defect": "A replacement with a malformed payload reports no issue.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "Some(false) => Some(EditIssue::Payload),", "replace": "Some(false) => None,"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "match payload {\n        Some(false) => Some(EditIssue::Payload),", "replace": "match payload {\n        Some(false) => None,"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
     },
     "a_retraction_needs_a_payload": {
       "defect": "A retraction is refused because it carries no payload.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "None | Some(true) => None,", "replace": "None => Some(EditIssue::Payload),\n        Some(true) => None,"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "Some(false) => Some(EditIssue::Payload),\n        None | Some(true) => None,", "replace": "Some(false) => Some(EditIssue::Payload),\n        None => Some(EditIssue::Payload),\n        Some(true) => None,"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
     },
     "replacement_at_another_place": {
@@ -41,12 +41,12 @@
     },
     "a_first_retraction_is_refused": {
       "defect": "A key's first edit is refused when it is a retraction.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "None => true,", "replace": "None => adding,"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "match prior {\n        None => true,\n        Some(was_addition) => !was_addition && adding,", "replace": "match prior {\n        None => adding,\n        Some(was_addition) => !was_addition && adding,"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "accepts_edit", "category": "postcondition not satisfied"}]
     },
     "a_second_retraction_is_admitted": {
       "defect": "A key is retracted twice.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "!was_addition && adding", "replace": "!was_addition"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "Some(was_addition) => !was_addition && adding,", "replace": "Some(was_addition) => !was_addition,"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "accepts_edit", "category": "postcondition not satisfied"}]
     },
     "row_edits_are_invisible": {
@@ -56,47 +56,47 @@
     },
     "a_full_batch_of_additions_is_refused": {
       "defect": "Additions that exactly fill the limit are refused.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "added <= limit && removed", "replace": "added < limit && removed"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "added <= limit && removed <= limit - added", "replace": "added < limit && removed <= limit - added"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edits_fit", "category": "postcondition not satisfied"}]
     },
     "the_last_retraction_is_refused": {
       "defect": "A retraction that exactly fills the limit is refused.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "removed <= limit - added", "replace": "removed < limit - added"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "added <= limit && removed <= limit - added", "replace": "added <= limit && removed < limit - added"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edits_fit", "category": "postcondition not satisfied"}]
     },
     "an_exact_byte_fit_is_refused": {
       "defect": "A field that exactly fills the byte budget is refused.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "more <= cap - used", "replace": "more < cap - used"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if used <= cap && more <= cap - used { Some(used + more) } else { None }", "replace": "if used <= cap && more < cap - used { Some(used + more) } else { None }"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "charge_bytes", "category": "postcondition not satisfied"}]
     },
     "a_field_is_not_charged": {
       "defect": "An admitted field leaves the used byte count unchanged.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "more <= cap - used { Some(used + more) }", "replace": "more <= cap - used { Some(used) }"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if used <= cap && more <= cap - used { Some(used + more) } else { None }", "replace": "if used <= cap && more <= cap - used { Some(used) } else { None }"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "charge_bytes", "category": "postcondition not satisfied"}]
     },
     "an_empty_place_is_admitted": {
       "defect": "An address with an empty place is admitted.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0", "replace": "id > 0"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0 && place <= most && id <= most", "replace": "id > 0 && place <= most && id <= most"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
     },
     "an_empty_id_is_admitted": {
       "defect": "An address with an empty id is admitted.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0", "replace": "place > 0"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0 && place <= most && id <= most", "replace": "place > 0 && place <= most && id <= most"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
     },
     "unbounded_place": {
       "defect": "An address with an overlong place is admitted.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place <= most && id <= most", "replace": "id <= most"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0 && place <= most && id <= most", "replace": "place > 0 && id > 0 && id <= most"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
     },
     "unbounded_series": {
       "defect": "Instant edits pass the series limit.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit }", "replace": "if instant { rows == 0 }"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit } else { series == 0 }", "replace": "if instant { rows == 0 } else { series == 0 }"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "storage_fits", "category": "postcondition not satisfied"}]
     },
     "series_in_row_storage": {
       "defect": "A table of rows admits instant edits.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "else { series == 0 }", "replace": "else { true }"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit } else { series == 0 }", "replace": "if instant { rows == 0 && series <= limit } else { true }"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "storage_fits", "category": "postcondition not satisfied"}]
     },
     "absolute_expiry_without_a_lifetime": {
@@ -116,7 +116,7 @@
     },
     "bad_edit_loses_priority": {
       "defect": "An invalid address can return the payload refusal.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if !(address && selected)", "replace": "if !selected"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if !(address && selected) { return Some(EditIssue::Address); }", "replace": "if !selected { return Some(EditIssue::Address); }"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
     },
     "replacement_at_another_id": {
@@ -131,7 +131,7 @@
     },
     "a_later_addition_overwrites_an_earlier_one": {
       "defect": "The constructor admits two additions at one key.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "!was_addition && adding", "replace": "adding"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "Some(was_addition) => !was_addition && adding,", "replace": "Some(was_addition) => adding,"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "accepts_edit", "category": "postcondition not satisfied"}]
     },
     "series_edits_are_invisible": {
@@ -141,17 +141,17 @@
     },
     "independent_edit_budgets": {
       "defect": "Retractions can spend the whole budget after additions already spent it.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "removed <= limit - added", "replace": "removed <= limit"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "added <= limit && removed <= limit - added", "replace": "added <= limit && removed <= limit"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "edits_fit", "category": "postcondition not satisfied"}]
     },
     "unbounded_id": {
       "defect": "A short place admits an arbitrarily long id.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place <= most && id <= most", "replace": "place <= most"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "place > 0 && id > 0 && place <= most && id <= most", "replace": "place > 0 && id > 0 && place <= most"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
     },
     "mixed_storage": {
       "defect": "Row replacements are admitted alongside instant edits.",
-      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit }", "replace": "if instant { series <= limit }"}],
+      "mutate": [{"file": "rust/crates/read/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit } else { series == 0 }", "replace": "if instant { series <= limit } else { series == 0 }"}],
       "expect": [{"file": "rust/crates/read/src/query/staged/admission.rs", "function": "storage_fits", "category": "postcondition not satisfied"}]
     },
     "accepted_time_injected": {
