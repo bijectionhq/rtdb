@@ -500,7 +500,7 @@ rust/crates/adapter-api/src/typed.rs	scalar_composite_to_wire	shell	thin wire-co
 rust/crates/adapter-api/src/typed.rs	sealed	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	selection	shell	refuses an indexed selection where rows are wanted
 rust/crates/adapter-api/src/typed.rs	spatial_area	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	spatial_relation	shell	Decodes the common relation table and applies the typed distance check.
+rust/crates/adapter-api/src/typed.rs	spatial_relation	shell	Passes the optional tag to relation_step and applies the typed distance check to the admitted relation.
 rust/crates/adapter-api/src/typed.rs	spatial_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	speculative_generation	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	speculative_generation_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -694,8 +694,7 @@ rust/crates/adapter-api/src/typed/encode.rs	registry_to_wire	shell	copies the fi
 rust/crates/adapter-api/src/typed/encode.rs	row_shape	shell	Renders the projection, limit and page source selected by row_page_step with the corresponding keyset or cell window.
 rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	Copies the selection and renders the ID flag and optional column list from change_fields.
 rust/crates/adapter-api/src/typed/encode.rs	selector_to_wire	shell	one wire form for each selector
-rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_code	shell	one wire enum code for each spatial relation
-rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_to_wire	shell	one wire form for each spatial relation
+rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_to_wire	shell	Checks the supplied distance before encoding the relation with relation_tag_step.
 rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	Encodes only the rows or series returned by staged_step and renders its mixed overlay refusal.
 rust/crates/adapter-api/src/typed/encode.rs	summary_shape	shell	Projects counts, ranges, live minima, contributor handles and expiry bounds.
 rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start

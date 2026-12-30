@@ -21,6 +21,7 @@ mod encode_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shape_step;
 
+use super::spatial_step::relation_tag_step;
 use encode_step::{ChangeFields, ContinuationFault, JoinName, StagedForm, join_name_step};
 
 fn column_to_wire(column: &Column) -> proto::Column {
@@ -109,7 +110,7 @@ fn filter_area(area: &SpatialArea) -> proto::filter::spatial::Area {
             wkb: Bytes::copy_from_slice(wkb), radius_m: radius_m.map(|radius| radius.0),
         }),
         SpatialArea::Intersects { wkb, relation, distance_m } => Area::Intersects(proto::Intersects {
-            relation: Some(spatial_relation_code(*relation)),
+            relation: Some(relation_tag_step(*relation)),
             wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
         }),
         SpatialArea::Knn { lon, lat } => Area::Knn(proto::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
@@ -354,14 +355,9 @@ fn aggregate_to_wire(group_by: &[String], measures: &[Measure]) -> proto::query:
     proto::query::Aggregate { group_by: group_by.to_vec(), measures: measures.iter().map(measure_to_wire).collect() }
 }
 
-fn spatial_relation_code(relation: SpatialRelation) -> i32 {
-    use proto::SpatialRelation as Wire;
-    spatial_relations!(relation, SpatialRelation => Wire) as i32
-}
-
 fn spatial_relation_to_wire(relation: SpatialRelation, distance_m: Option<super::F64>) -> Result<i32, Status> {
     relation.check_distance(distance_m).map_err(invalid)?;
-    Ok(spatial_relation_code(relation))
+    Ok(relation_tag_step(relation))
 }
 
 fn area_to_wire(area: &SpatialArea) -> Result<proto::query::spatial::Area, Status> {
@@ -828,10 +824,25 @@ mod tests {
     }
 
     #[test]
+    fn only_a_missing_or_zero_relation_defaults_to_intersection() {
+        use super::super::spatial_relation;
+
+        for raw in [None, Some(0)] {
+            assert_eq!(spatial_relation(raw, Some(1.0)).unwrap(), SpatialRelation::Intersects);
+        }
+        for tag in [i32::MIN, -1, 9, i32::MAX] {
+            assert_eq!(spatial_relation(Some(tag), None).unwrap_err().message(), "unknown spatial relation");
+        }
+        for tag in 1..=8 {
+            assert!(spatial_relation(Some(tag), Some(0.0)).is_err());
+        }
+    }
+
+    #[test]
     fn every_spatial_relation_round_trips_its_wire_tag() {
         for tag in 0..=8 {
             let relation = super::super::spatial_relation(Some(tag), None).unwrap();
-            assert_eq!(spatial_relation_code(relation), tag);
+            assert_eq!(relation_tag_step(relation), tag);
         }
     }
 }

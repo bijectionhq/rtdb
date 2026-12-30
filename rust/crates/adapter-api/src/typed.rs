@@ -40,21 +40,8 @@ mod retention;
 mod series;
 mod answer;
 pub mod read_admission;
-macro_rules! spatial_relations {
-    ($value:expr, $from:ident => $to:ident) => {
-        match $value {
-            $from::Intersects => $to::Intersects,
-            $from::Within => $to::Within,
-            $from::CoveredBy => $to::CoveredBy,
-            $from::Contains => $to::Contains,
-            $from::Covers => $to::Covers,
-            $from::Touches => $to::Touches,
-            $from::Crosses => $to::Crosses,
-            $from::Overlaps => $to::Overlaps,
-            $from::Equals => $to::Equals,
-        }
-    };
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod comparison_step;
@@ -1359,10 +1346,21 @@ fn near_geometry(area: &proto::NearGeometry) -> Result<SpatialArea, Status> {
     Ok(SpatialArea::NearGeometry { wkb: area.wkb.to_vec(), radius_m: area.radius_m.map(F64) })
 }
 
-fn spatial_relation(raw: Option<i32>, distance_m: Option<f64>) -> Result<SpatialRelation, Status> {
+const _: () = {
     use proto::SpatialRelation as Wire;
-    let tag = Wire::try_from(raw.unwrap_or_default()).map_err(|_| invalid("unknown spatial relation"))?;
-    let relation = spatial_relations!(tag, Wire => SpatialRelation);
+    assert!(Wire::Intersects as i32 == 0);
+    assert!(Wire::Within as i32 == 1);
+    assert!(Wire::CoveredBy as i32 == 2);
+    assert!(Wire::Contains as i32 == 3);
+    assert!(Wire::Covers as i32 == 4);
+    assert!(Wire::Touches as i32 == 5);
+    assert!(Wire::Crosses as i32 == 6);
+    assert!(Wire::Overlaps as i32 == 7);
+    assert!(Wire::Equals as i32 == 8);
+};
+
+fn spatial_relation(raw: Option<i32>, distance_m: Option<f64>) -> Result<SpatialRelation, Status> {
+    let relation = spatial_step::relation_step(raw).ok_or_else(|| invalid("unknown spatial relation"))?;
     relation.check_distance(distance_m.map(F64)).map_err(invalid)?;
     Ok(relation)
 }

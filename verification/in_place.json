@@ -323,6 +323,8 @@
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+        "rtdb_adapter_api::typed::spatial_step::relation_step": "rust/crates/adapter-api/src/typed/spatial_step.rs",
+        "rtdb_adapter_api::typed::spatial_step::relation_tag_step": "rust/crates/adapter-api/src/typed/spatial_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::predicate_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::filter_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::row_page_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
@@ -1153,6 +1155,34 @@
           "find": "JoinName::SpatialOrigin => !bytes.is_empty(),",
           "replace": "JoinName::SpatialOrigin => true,",
           "defect": "Encode a correlated spatial join without an origin."
+        },
+        "adapter_spatial_reverses_coverage": {
+          "function": "rtdb_adapter_api::typed::spatial_step::relation_tag_step",
+          "file": "rust/crates/adapter-api/src/typed/spatial_step.rs",
+          "find": "SpatialRelation::CoveredBy => 2",
+          "replace": "SpatialRelation::CoveredBy => 4",
+          "defect": "Encode CoveredBy as Covers and reverse the operands."
+        },
+        "adapter_spatial_changes_default": {
+          "function": "rtdb_adapter_api::typed::spatial_step::relation_step",
+          "file": "rust/crates/adapter-api/src/typed/spatial_step.rs",
+          "find": "None | Some(0) => Some(SpatialRelation::Intersects),",
+          "replace": "None => Some(SpatialRelation::Within), Some(0) => Some(SpatialRelation::Intersects),",
+          "defect": "Read an omitted relation as Within."
+        },
+        "adapter_spatial_accepts_unknown": {
+          "function": "rtdb_adapter_api::typed::spatial_step::relation_step",
+          "file": "rust/crates/adapter-api/src/typed/spatial_step.rs",
+          "find": "Some(_) => None,",
+          "replace": "Some(_) => Some(SpatialRelation::Intersects),",
+          "defect": "Accept an unknown relation as intersection."
+        },
+        "adapter_spatial_loses_equality": {
+          "function": "rtdb_adapter_api::typed::spatial_step::relation_step",
+          "file": "rust/crates/adapter-api/src/typed/spatial_step.rs",
+          "find": "Some(8) => Some(SpatialRelation::Equals),",
+          "replace": "Some(8) => Some(SpatialRelation::Overlaps),",
+          "defect": "Interpret equality as overlap."
         },
         "adapter_fusion_uses_request_predicate": {
           "function": "rtdb_adapter_api::typed::encode::shape_step::predicate_step",
