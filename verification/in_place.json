@@ -209937,6 +209937,48 @@
         "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
       },
       "controls": {
+        "nvme_refuses_fragment": {
+          "function": "rtdb_unit_store::nvme_cache_step::placement",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "if start > end || len == 0",
+          "replace": "if start != 0 || start > end || len == 0",
+          "defect": "Reject a valid allocation away from offset zero."
+        },
+        "nvme_no_oversized_page": {
+          "function": "rtdb_unit_store::nvme_cache_step::pressure",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "used > 0 && (used > budget",
+          "replace": "len > 0 && (used > budget",
+          "defect": "Force eviction for an oversized first page even when the queue is empty."
+        },
+        "nvme_hot_page_loses_hit": {
+          "function": "rtdb_unit_store::nvme_cache_step::hit",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "if freq < 3 { freq + 1 } else { 3 }",
+          "replace": "if freq < 3 { freq + 1 } else { 2 }",
+          "defect": "A hit on a saturated resident lowers its frequency."
+        },
+        "nvme_promote_cold_page": {
+          "function": "rtdb_unit_store::nvme_cache_step::promote",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "    freq != 0",
+          "replace": "    freq == 0",
+          "defect": "Promote cold victims and discard hot ones."
+        },
+        "nvme_discard_last_chance": {
+          "function": "rtdb_unit_store::nvme_cache_step::second_chance",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "if freq == 0 { None }",
+          "replace": "if freq <= 1 { None }",
+          "defect": "Evict a Main page with one remaining hit."
+        },
+        "nvme_duplicate_fill": {
+          "function": "rtdb_unit_store::nvme_cache_step::fill_target",
+          "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
+          "find": "if queued != current || duplicate",
+          "replace": "if queued != current",
+          "defect": "Replace a resident even when its digest already matches."
+        },
         "nvme_bypass_fill": {
           "function": "rtdb_unit_store::nvme_cache_step::accepts_fill",
           "file": "rust/crates/unit-store/src/nvme_cache_step.rs",
