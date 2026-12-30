@@ -444,9 +444,9 @@ fn write_arrow_numeric(
     match format {
         Format::Binary => {
             let coefficient = coefficient(&buffer, parameters)?;
-            crate::binary::numeric_allocation_bound(coefficient, parameters.scale)?;
+            super::super::binary::numeric_allocation_bound(coefficient, parameters.scale)?;
             let _scratch = memory.reserve(8192)?;
-            crate::binary::write_numeric(coefficient, parameters.scale, output)?;
+            super::super::binary::write_numeric(coefficient, parameters.scale, output)?;
         }
         Format::Text => {
             let _scratch = memory.reserve(8192)?;
@@ -497,9 +497,9 @@ fn encode_numeric(
         let reservation = memory.reserve(arrow_step::numeric_bytes(0).ok_or_else(size_error)?)?;
         return settle(decimal_parts_text(coefficient, parameters.scale).into_bytes(), reservation);
     }
-    let binary = crate::binary::numeric_allocation_bound(coefficient, parameters.scale)?;
+    let binary = super::super::binary::numeric_allocation_bound(coefficient, parameters.scale)?;
     let reservation = memory.reserve(arrow_step::numeric_bytes(binary).ok_or_else(size_error)?)?;
-    settle(crate::binary::numeric_write(coefficient, parameters.scale)?, reservation)
+    settle(super::super::binary::numeric_write(coefficient, parameters.scale)?, reservation)
 }
 
 fn encode_json(cell: ArrowCell<'_>, ld: bool, memory: &Arc<MemoryBudget>) -> Result<Option<EncodedValue>> {

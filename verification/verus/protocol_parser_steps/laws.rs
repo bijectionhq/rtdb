@@ -1,5 +1,5 @@
 //! Cross-step invariants over the pure decision modules carved from text-epochs, xtql,
-//! pg-codec, flight-sql, and sql.
+//! pgwire::codec, flight-sql, and sql.
 
 use crate::codec_step;
 use crate::epochs_step;

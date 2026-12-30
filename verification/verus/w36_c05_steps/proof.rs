@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/storage-encoding/src/pg_type/pg_type_step.rs"]
 mod pg_type_step;
-#[path = "../../../rust/crates/pg-codec/src/argument_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/argument_step.rs"]
 mod argument_step;
 #[path = "../../../rust/crates/session/src/attached_session/attached_session_step.rs"]
 mod attached_session_step;

@@ -17,7 +17,7 @@
     "rust/crates/columnar/src/read_allocation.rs",
     "rust/crates/columnar/src/read_check.rs",
     "rust/crates/telemetry/src/metrics/trace.rs",
-    "rust/crates/pg-codec/src/output/arrow.rs",
+    "rust/crates/pgwire/src/codec/output/arrow.rs",
     "rust/crates/plan/src/allocation.rs",
     "rust/crates/plan/src/catalog.rs",
     "rust/crates/plan/src/explain.rs",

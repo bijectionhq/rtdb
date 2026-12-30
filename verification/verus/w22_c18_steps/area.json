@@ -5,7 +5,7 @@
     "rust/crates/erasure/src/purge.rs",
     "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs",
     "rust/crates/reclaim-ledger/src/seal_archive.rs",
-    "rust/crates/pg-codec/src/text/json_input.rs",
+    "rust/crates/pgwire/src/codec/text/json_input.rs",
     "rust/crates/resolve/src/resolver/transaction_documents.rs",
     "rust/crates/cell/src/lifecycle/placed_caller.rs",
     "rust/crates/cell/src/pool_ceiling.rs",
@@ -49,14 +49,14 @@
     "proof::seal_archive_step::search_right": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::search_left": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::home_candidate": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-    "proof::json_input_step::separator": "rust/crates/pg-codec/src/text/json_input_step.rs",
-    "proof::json_input_step::container": "rust/crates/pg-codec/src/text/json_input_step.rs",
-    "proof::json_input_step::descend": "rust/crates/pg-codec/src/text/json_input_step.rs",
-    "proof::json_input_step::token_end": "rust/crates/pg-codec/src/text/json_input_step.rs",
-    "proof::json_input_step::number_start": "rust/crates/pg-codec/src/text/json_input_step.rs",
-    "proof::json_input_step::float_form": "rust/crates/pg-codec/src/text/json_input_step.rs",
-    "proof::json_input_step::float_slot": "rust/crates/pg-codec/src/text/json_input_step.rs",
-    "proof::json_input_step::pack_floats": "rust/crates/pg-codec/src/text/json_input_step.rs",
+    "proof::json_input_step::separator": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
+    "proof::json_input_step::container": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
+    "proof::json_input_step::descend": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
+    "proof::json_input_step::token_end": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
+    "proof::json_input_step::number_start": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
+    "proof::json_input_step::float_form": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
+    "proof::json_input_step::float_slot": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
+    "proof::json_input_step::pack_floats": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
     "proof::transaction_documents_step::scratch_bytes": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
     "proof::transaction_documents_step::interval_bytes": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
     "proof::transaction_documents_step::endpoint": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
@@ -642,14 +642,14 @@
       "defect": "Stops at the colon preceding an object value.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "find": "    byte == b' ' || byte == b'\\t' || byte == b'\\r' || byte == b'\\n' || byte == b',' || byte == b':'",
           "replace": "    byte == b' ' || byte == b'\\t' || byte == b'\\r' || byte == b'\\n' || byte == b','"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "function": "separator",
           "category": "postcondition not satisfied"
         }
@@ -659,14 +659,14 @@
       "defect": "Sends an array to the object visitor.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "find": "        Some(b'[') => Some(true),",
           "replace": "        Some(b'[') => Some(false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "function": "container",
           "category": "postcondition not satisfied"
         }
@@ -676,14 +676,14 @@
       "defect": "Leaves the parent depth in a child.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "find": "    if depth < limit { Some(depth + 1) } else { None }",
           "replace": "    if depth < limit { Some(depth) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "function": "descend",
           "category": "postcondition not satisfied"
         }
@@ -693,14 +693,14 @@
       "defect": "Leaves the cursor at the start of the token.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "find": "    start + bytes",
           "replace": "    start"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "function": "token_end",
           "category": "postcondition not satisfied"
         }
@@ -710,14 +710,14 @@
       "defect": "Rejects a negative numeric token.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "find": "    byte == b'-' || (b'0' <= byte && byte <= b'9')",
           "replace": "    b'0' <= byte && byte <= b'9'"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "function": "number_start",
           "category": "postcondition not satisfied"
         }
@@ -727,14 +727,14 @@
       "defect": "Packs a 64-digit integer as a double.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "find": "    numeric && (marked || digits > 64)",
           "replace": "    numeric && (marked || digits >= 64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "function": "float_form",
           "category": "postcondition not satisfied"
         }
@@ -744,14 +744,14 @@
       "defect": "Rejects nulls in a float list.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "find": "    null || float",
           "replace": "    float"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "function": "float_slot",
           "category": "postcondition not satisfied"
         }
@@ -761,14 +761,14 @@
       "defect": "Packs an empty or all-null list.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "find": "    compatible && present",
           "replace": "    compatible"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/json_input_step.rs",
           "function": "pack_floats",
           "category": "postcondition not satisfied"
         }

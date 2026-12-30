@@ -1,7 +1,7 @@
 {
   "summary": "PostgreSQL array cardinality and binary NULL admission from the validated header.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/arrays.rs"
+    "rust/crates/pgwire/src/codec/arrays.rs"
   ],
   "flags": [
     "--edition",
@@ -11,9 +11,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::arrays_w47_step::accepts_element": "rust/crates/pg-codec/src/arrays_w47_step.rs",
-    "proof::arrays_w47_step::allows_nulls": "rust/crates/pg-codec/src/arrays_w47_step.rs",
-    "proof::arrays_w47_step::count_matches": "rust/crates/pg-codec/src/arrays_w47_step.rs",
+    "proof::arrays_w47_step::accepts_element": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
+    "proof::arrays_w47_step::allows_nulls": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
+    "proof::arrays_w47_step::count_matches": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
     "proof::laws::declared_count_is_unique": "verification/verus/w47_a06_steps/laws.rs",
     "proof::laws::binary_null_requires_flag": "verification/verus/w47_a06_steps/laws.rs"
   },
@@ -32,14 +32,14 @@
       "defect": "Rejects present elements when the header forbids NULL.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/arrays_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
           "find": "!is_null || nullable",
           "replace": "!is_null && nullable"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/arrays_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
           "function": "accepts_element",
           "category": "postcondition not satisfied"
         }
@@ -49,14 +49,14 @@
       "defect": "Reverses the binary header NULL flag.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/arrays_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
           "find": "    flags == 1",
           "replace": "    flags == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/arrays_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
           "function": "allows_nulls",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "Accepts a text array shorter than its declared bounds.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/arrays_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
           "find": "Some(count) => count == visited,",
           "replace": "Some(count) => count >= visited,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/arrays_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/arrays_w47_step.rs",
           "function": "count_matches",
           "category": "postcondition not satisfied"
         }

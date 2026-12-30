@@ -5,7 +5,7 @@
 mod pg_type_step;
 use pg_type_step::PgType;
 
-#[path = "../../../rust/crates/pg-codec/src/text_w46_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/text_w46_step.rs"]
 mod text_w46_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/index_rows_w46_step.rs"]
 mod index_rows_w46_step;

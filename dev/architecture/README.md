@@ -199,7 +199,7 @@ The `record-codec` feature of `rtdb-log` adds compressed record framing and repl
 Hosted readers opt into `lz4` and `zstd` independently of the storage format.
 It knows no stored object and no protocol.
 A crate that only carries Arrow messages depends on it without linking `rtdb-format`.
-`rtdb-grpc::flight` decodes Flight uploads and `rtdb-pg-codec` holds the codecs of `COPY` (`copy_input` and `copy_stream`).
+`rtdb-grpc::flight` decodes Flight uploads and `rtdb-pgwire::codec` holds the codecs of `COPY` (`copy_input` and `copy_stream`).
 `rtdb-geometry` adapts Datum’s `bijection-geometry` to RTDB’s spatial read errors and reference accounting.
 Datum owns the geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
 `rtdb-wire-build` writes the table of message sizes for the build scripts of `rtdb-wire` and `rtdb-adapter-api`. No crate links it.
@@ -238,7 +238,7 @@ The others take Foundation only, plus `logkeeper-contract` for the frames that `
 
 ## 2. Data models and wire contracts
 
-**Crates.** `rtdb-changes`, `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-read`, `rtdb-submit`, `rtdb-tx-contract`, `rtdb-wire`.
+**Crates.** `rtdb-changes`, `rtdb-client-api`, `rtdb-read`, `rtdb-submit`, `rtdb-tx-contract`, `rtdb-wire`.
 
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
 `rtdb-history` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), and its refusal once the node lost it.
@@ -268,9 +268,6 @@ It also owns the pure decisions over those values that a client, a catalog, an i
 It names no index table and no projection: `rtdb-typed-index` owns both ([Index](#5-index)).
 It opens no storage and takes no `async-trait`, lock or Arrow kernel.
 `tools/crate-graph/ideal.py` forbids an edge from either the model or the client interface to `rtdb-query`.
-`rtdb-pg-codec` encodes and decodes PostgreSQL values for pgwire; no crate of the query engine links it.
-Its `transit` module owns the passive Transit codec of the XTDB drivers, which only pgwire uses.
-Both read a period or a duration through `rtdb_storage_encoding::temporal_text::iso_interval`, and each gives its refusal a kind of its own wire.
 `rtdb-tx-contract` owns what a caller states of a transaction and what it is told: requests and submissions, valid time, adapter submit options, the premises of a fresh decision, retry keys, receipts, outcomes, refusals, writer admission grants (`WriterAdmission`, `SeatGrant`, `Narrowing`), and the control-plane read ports a writer opens with (`RestoreTimeFenceReader`, `ReservationLimitsReader`, `PrincipalRevocationReader`).
 It checks retry horizons and release deadlines from supplied timestamps and reads no stored row.
 `rtdb-tx` decides over its values, and session and the protocol servers take them without the write path.
@@ -713,6 +710,9 @@ Data, Native and Flight SQL require the fence before dispatch.
 `rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata, and in `limits` the bounds and names that servers and clients share, such as the largest message.
 `rtdb-wire::status` is what a codec answers for a message that it refuses: the status of gRPC with the feature `grpc`, and a plain value of the same parts without it.
 Flight SQL and pgwire translate SQL requests and responses at session ports.
+The passive `rtdb-pgwire::codec` module takes only Foundation and its named value libraries, including for its Transit codec.
+The graph check bars access to the enclosing server and purity checks apply throughout the module.
+The PostgreSQL and Transit codecs read periods and durations through `rtdb_storage_encoding::temporal_text::iso_interval` and give refusals their own wire kinds.
 `rtdb-grpc-transport` owns service path lookup and request body and decoder budgets.
 `rtdb-grpc` supplies admitted services and enforces origin, deadline and egress policy around that lookup.
 `rtdb-adapter-server` depends only on `rtdb-grpc-transport` and `rtdb-wire` within the workspace.
@@ -763,7 +763,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 `rtdb-adapter-services` uses `rtdb-net::NetStream` to relay data and operator connections, and `rtdb-identity::ingress` to admit the cell ingress's client certificates.
 `rtdb-grpc` checks its egress hold against the plaintext limit in `rtdb-domain`.
 `rtdb-grpc` uses `rtdb-net` for HTTP/2 streams and monitors stalled responses.
-`rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and Transit, `rtdb-net` for streams and `rtdb-scratch` for the sealed spool of a COPY; it terminates no TLS and declines an SSLRequest.
+`rtdb-pgwire` uses `rtdb-pgwire::codec` for PostgreSQL values and Transit, `rtdb-net` for streams and `rtdb-scratch` for the sealed spool of a COPY; it terminates no TLS and declines an SSLRequest.
 
 ## 13. Provider leaves
 

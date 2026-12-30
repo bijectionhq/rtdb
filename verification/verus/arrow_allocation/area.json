@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/format/src/ipc.rs",
     "rust/crates/ipc/src/admission.rs",
-    "rust/crates/pg-codec/src/copy_input.rs",
-    "rust/crates/pg-codec/src/copy_stream.rs",
+    "rust/crates/pgwire/src/codec/copy_input.rs",
+    "rust/crates/pgwire/src/codec/copy_stream.rs",
     "rust/crates/ipc/src/nulls.rs",
     "rust/crates/format/src/ipc/projection.rs",
     "rust/crates/ipc/src/read.rs"

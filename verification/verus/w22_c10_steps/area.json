@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/table_versions.rs",
     "rust/crates/columnar/src/documents/canonical.rs",
-    "rust/crates/pg-codec/src/copy_input.rs",
+    "rust/crates/pgwire/src/codec/copy_input.rs",
     "rust/crates/index/src/coverage.rs",
     "rust/crates/tx-derive/src/typed/placer.rs"
   ],
@@ -30,9 +30,9 @@
     "proof::allocation::copy_metadata": "rust/crates/ipc/src/allocation.rs",
     "proof::allocation::copy_body_end": "rust/crates/ipc/src/allocation.rs",
     "proof::arrow_tail::tail_start": "rust/crates/ipc/src/arrow_tail.rs",
-    "proof::copy_input_step::framed": "rust/crates/pg-codec/src/copy_input_step.rs",
-    "proof::copy_input_step::retained_range_step": "rust/crates/pg-codec/src/copy_input_step.rs",
-    "proof::copy_input_step::by_columns": "rust/crates/pg-codec/src/copy_input_step.rs",
+    "proof::copy_input_step::framed": "rust/crates/pgwire/src/codec/copy_input_step.rs",
+    "proof::copy_input_step::retained_range_step": "rust/crates/pgwire/src/codec/copy_input_step.rs",
+    "proof::copy_input_step::by_columns": "rust/crates/pgwire/src/codec/copy_input_step.rs",
     "proof::coverage_step::holds_time": "rust/crates/index/src/coverage_step.rs",
     "proof::coverage_step::gives_back": "rust/crates/index/src/coverage_step.rs",
     "proof::coverage_step::first_held": "rust/crates/index/src/coverage_step.rs",
@@ -148,14 +148,14 @@
       "defect": "A reversed range is lent to the COPY reader.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/copy_input_step.rs",
           "find": "if start <= end && end <= length as u64 {",
           "replace": "if start <= length as u64 && end <= length as u64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/copy_input_step.rs",
           "function": "retained_range_step",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "COPY pays for three copies of the body instead of four.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/copy_input_step.rs",
           "find": "checked_allocation_mul(body, 4)",
           "replace": "checked_allocation_mul(body, 3)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/copy_input_step.rs",
           "function": "framed",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "A compressed record takes the plain column bound.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/copy_input_step.rs",
           "find": "    record && !compressed\n}",
           "replace": "    record\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/copy_input_step.rs",
+          "file": "rust/crates/pgwire/src/codec/copy_input_step.rs",
           "function": "by_columns",
           "category": "postcondition not satisfied"
         }

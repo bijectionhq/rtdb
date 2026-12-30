@@ -6,7 +6,7 @@
     "rust/crates/domain/src/retry_key.rs",
     "rust/crates/cell/src/lifecycle/desk/loss.rs",
     "rust/crates/erasure/src/passes/collection/family_points.rs",
-    "rust/crates/pg-codec/src/output/arrow/scalar.rs"
+    "rust/crates/pgwire/src/codec/output/arrow/scalar.rs"
   ],
   "flags": [
     "--edition",
@@ -54,15 +54,15 @@
     "proof::family_points_step::validated_bytes": "rust/crates/gc/src/family_points_step.rs",
     "proof::family_points_step::complete_copy": "rust/crates/gc/src/family_points_step.rs",
     "proof::family_points_step::history_answer": "rust/crates/gc/src/family_points_step.rs",
-    "proof::scalar_step::seconds": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
-    "proof::scalar_step::millis": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
-    "proof::scalar_step::micros": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
-    "proof::scalar_step::interval_nanos": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
-    "proof::scalar_step::whole_micros": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
-    "proof::scalar_step::oid": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
-    "proof::scalar_step::timestamp_tag": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
-    "proof::scalar_step::plain_integer": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
-    "proof::scalar_step::bounds": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs"
+    "proof::scalar_step::seconds": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
+    "proof::scalar_step::millis": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
+    "proof::scalar_step::micros": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
+    "proof::scalar_step::interval_nanos": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
+    "proof::scalar_step::whole_micros": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
+    "proof::scalar_step::oid": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
+    "proof::scalar_step::timestamp_tag": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
+    "proof::scalar_step::plain_integer": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
+    "proof::scalar_step::bounds": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs"
   },
   "controls": {
     "no_cache_fits_after_a_page": {
@@ -715,14 +715,14 @@
       "defect": "Understates the seconds scale by a factor of one thousand.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    value as i128 * 1_000_000_000\n",
           "replace": "    value as i128 * 1_000_000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "seconds",
           "category": "postcondition not satisfied"
         }
@@ -732,14 +732,14 @@
       "defect": "Understates the millis scale by a factor of one thousand.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    value as i128 * 1_000_000\n",
           "replace": "    value as i128 * 1_000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "millis",
           "category": "postcondition not satisfied"
         }
@@ -749,14 +749,14 @@
       "defect": "Understates the micros scale by a factor of one thousand.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    value as i128 * 1_000\n",
           "replace": "    value as i128 * 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "micros",
           "category": "postcondition not satisfied"
         }
@@ -766,14 +766,14 @@
       "defect": "Understates the interval_nanos scale by a factor of one thousand.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    value as i64 * 1_000_000\n",
           "replace": "    value as i64 * 1_000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "interval_nanos",
           "category": "postcondition not satisfied"
         }
@@ -783,14 +783,14 @@
       "defect": "Leaves negative submicrosecond fractions in an interval.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    let wide = nanos as i128;\n    if wide < 0 {\n        (-((-wide) / 1000 * 1000)) as i64\n    } else {\n        (wide / 1000 * 1000) as i64\n    }\n",
           "replace": "    let wide = nanos as i128;\n    if wide < 0 {\n        nanos\n    } else {\n        (wide / 1000 * 1000) as i64\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "whole_micros",
           "category": "postcondition not satisfied"
         }
@@ -800,14 +800,14 @@
       "defect": "Clamps high-bit object identifiers.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    value as u32\n",
           "replace": "    if value < 0 { 0 } else { value as u32 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "oid",
           "category": "postcondition not satisfied"
         }
@@ -817,14 +817,14 @@
       "defect": "Interchanges zoned and local timestamp tags.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    if zoned { with_zone } else { plain }\n",
           "replace": "    if zoned { plain } else { with_zone }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "timestamp_tag",
           "category": "postcondition not satisfied"
         }
@@ -834,14 +834,14 @@
       "defect": "Writes annotated Int32 values as bare JSON integers.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    !extended\n",
           "replace": "    extended\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "plain_integer",
           "category": "postcondition not satisfied"
         }
@@ -851,14 +851,14 @@
       "defect": "Reverses the timestamp range endpoints.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "find": "    match (lo, hi) {\n        (Some(Some(a)), Some(Some(b))) => Some(Ok((a, b))),\n        (Some(_), Some(_)) => Some(Err(())),\n        _ => None,\n    }\n",
           "replace": "    match (lo, hi) {\n        (Some(Some(a)), Some(Some(b))) => Some(Ok((b, a))),\n        (Some(_), Some(_)) => Some(Err(())),\n        _ => None,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
           "function": "bounds",
           "category": "postcondition not satisfied"
         }

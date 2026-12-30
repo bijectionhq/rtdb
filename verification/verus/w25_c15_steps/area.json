@@ -5,7 +5,7 @@
     "rust/crates/cell/src/lifecycle/desk/reads.rs",
     "rust/crates/index-section/src/section.rs",
     "rust/crates/index-section/src/zone_map.rs",
-    "rust/crates/pg-codec/src/errors.rs",
+    "rust/crates/pgwire/src/codec/errors.rs",
     "rust/crates/writer-retention/src/parked_floor.rs"
   ],
   "flags": [
@@ -20,14 +20,14 @@
     "proof::zone_map_step::reuse": "rust/crates/index-section/src/zone_map_step.rs",
     "proof::zone_map_step::placed": "rust/crates/index-section/src/zone_map_step.rs",
     "proof::zone_map_step::interval": "rust/crates/index-section/src/zone_map_step.rs",
-    "proof::errors_step::numeric_class": "rust/crates/pg-codec/src/errors_step.rs",
-    "proof::errors_step::temporal_class": "rust/crates/pg-codec/src/errors_step.rs",
-    "proof::errors_step::allocation_class": "rust/crates/pg-codec/src/errors_step.rs",
-    "proof::errors_step::json_class": "rust/crates/pg-codec/src/errors_step.rs",
-    "proof::errors_step::invalid": "rust/crates/pg-codec/src/errors_step.rs",
-    "proof::errors_step::size_error": "rust/crates/pg-codec/src/errors_step.rs",
-    "proof::errors_step::numeric_overflow": "rust/crates/pg-codec/src/errors_step.rs",
-    "proof::errors_step::temporal_overflow": "rust/crates/pg-codec/src/errors_step.rs",
+    "proof::errors_step::numeric_class": "rust/crates/pgwire/src/codec/errors_step.rs",
+    "proof::errors_step::temporal_class": "rust/crates/pgwire/src/codec/errors_step.rs",
+    "proof::errors_step::allocation_class": "rust/crates/pgwire/src/codec/errors_step.rs",
+    "proof::errors_step::json_class": "rust/crates/pgwire/src/codec/errors_step.rs",
+    "proof::errors_step::invalid": "rust/crates/pgwire/src/codec/errors_step.rs",
+    "proof::errors_step::size_error": "rust/crates/pgwire/src/codec/errors_step.rs",
+    "proof::errors_step::numeric_overflow": "rust/crates/pgwire/src/codec/errors_step.rs",
+    "proof::errors_step::temporal_overflow": "rust/crates/pgwire/src/codec/errors_step.rs",
     "proof::lex::before_is_precedes": "rust/crates/scalar/src/lex.rs",
     "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
     "proof::limits::region_fits": "rust/crates/domain/src/claim/footprint/limits.rs",
@@ -265,14 +265,14 @@
       "defect": "Classifies a codec width fault as input overflow.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "find": "    if !width_fault { Class::Overflow } else { Class::Internal }",
           "replace": "    if !width_fault { Class::Overflow } else { Class::Overflow }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "function": "numeric_class",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Classifies an invalid date as temporal overflow.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "find": "    if !date { Class::Overflow } else { Class::Invalid }",
           "replace": "    if !date { Class::Overflow } else { Class::Overflow }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "function": "temporal_class",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Reports an exhausted list offset as an invalid value.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "find": "    if !offset { Class::Invalid } else { Class::ProgramLimit }",
           "replace": "    if !offset { Class::Invalid } else { Class::Invalid }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "function": "allocation_class",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Treats an unsupported JSON-LD type as malformed JSON.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "find": "    if !unsupported_type { Class::Invalid } else { Class::Unsupported }",
           "replace": "    if !unsupported_type { Class::Invalid } else { Class::Invalid }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "function": "json_class",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Attaches ValueSize to InvalidValue wording.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "find": "    (Reason::InvalidValue, message)",
           "replace": "    (Reason::ValueSize, message)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "function": "invalid",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Attaches InvalidValue to ValueSize wording.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "find": "    (Reason::ValueSize, message)",
           "replace": "    (Reason::InvalidValue, message)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "function": "size_error",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Attaches TemporalOverflow to NumericOverflow wording.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "find": "    (Reason::NumericOverflow, message)",
           "replace": "    (Reason::TemporalOverflow, message)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "function": "numeric_overflow",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "Attaches NumericOverflow to TemporalOverflow wording.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "find": "    (Reason::TemporalOverflow, message)",
           "replace": "    (Reason::NumericOverflow, message)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/errors_step.rs",
+          "file": "rust/crates/pgwire/src/codec/errors_step.rs",
           "function": "temporal_overflow",
           "category": "postcondition not satisfied"
         }

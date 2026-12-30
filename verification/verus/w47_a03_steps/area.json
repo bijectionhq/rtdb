@@ -1,7 +1,7 @@
 {
   "summary": "PostgreSQL text column layouts and direct string decoding.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/text/column.rs"
+    "rust/crates/pgwire/src/codec/text/column.rs"
   ],
   "flags": [
     "--edition",
@@ -11,8 +11,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::column_w47_step::layout": "rust/crates/pg-codec/src/text/column_w47_step.rs",
-    "proof::column_w47_step::can_copy_text": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+    "proof::column_w47_step::layout": "rust/crates/pgwire/src/codec/text/column_w47_step.rs",
+    "proof::column_w47_step::can_copy_text": "rust/crates/pgwire/src/codec/text/column_w47_step.rs",
     "proof::laws::plain_text_needs_no_typed_builder": "verification/verus/w47_a03_steps/laws.rs",
     "proof::laws::array_and_element_layouts_agree": "verification/verus/w47_a03_steps/laws.rs",
     "proof::laws::plain_strings_use_the_string_fallback": "verification/verus/w47_a03_steps/laws.rs",
@@ -23,14 +23,14 @@
       "defect": "Decodes four-byte integer arrays with an eight-byte child builder.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs",
           "find": "Some(PgType::Int4s) => Layout::Array(ArrayKind::Integer),",
           "replace": "Some(PgType::Int4s) => Layout::Array(ArrayKind::Big),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs",
           "function": "layout",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "Sends varchar through the general decoder instead of copying the text.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs",
           "find": "matches!(ty, None | Some(PgType::Text | PgType::VarChar))",
           "replace": "matches!(ty, None | Some(PgType::Text))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs",
           "function": "can_copy_text",
           "category": "postcondition not satisfied"
         }
@@ -123,73 +123,73 @@
     },
     "a_boolean_is_copied_as_text": {
       "defect": "A boolean column has no typed builder.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Bool) => Layout::Boolean,", "replace": "Some(PgType::Bool) => Layout::Other,"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Bool) => Layout::Boolean,", "replace": "Some(PgType::Bool) => Layout::Other,"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_small_integer_is_widened": {
       "defect": "An int2 column is built as int4.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Int2) => Layout::Scalar(Scalar::Small),", "replace": "Some(PgType::Int2) => Layout::Scalar(Scalar::Integer),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Int2) => Layout::Scalar(Scalar::Small),", "replace": "Some(PgType::Int2) => Layout::Scalar(Scalar::Integer),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "an_integer_is_widened": {
       "defect": "An int4 column is built as int8.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Int4) => Layout::Scalar(Scalar::Integer),", "replace": "Some(PgType::Int4) => Layout::Scalar(Scalar::Big),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Int4) => Layout::Scalar(Scalar::Integer),", "replace": "Some(PgType::Int4) => Layout::Scalar(Scalar::Big),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_big_integer_is_narrowed": {
       "defect": "An int8 column is built as int4.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Int8) => Layout::Scalar(Scalar::Big),", "replace": "Some(PgType::Int8) => Layout::Scalar(Scalar::Integer),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Int8) => Layout::Scalar(Scalar::Big),", "replace": "Some(PgType::Int8) => Layout::Scalar(Scalar::Integer),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_real_is_widened": {
       "defect": "A float4 column is built as float8.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Float4) => Layout::Scalar(Scalar::Real),", "replace": "Some(PgType::Float4) => Layout::Scalar(Scalar::Double),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Float4) => Layout::Scalar(Scalar::Real),", "replace": "Some(PgType::Float4) => Layout::Scalar(Scalar::Double),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_double_is_narrowed": {
       "defect": "A float8 column is built as float4.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Float8) => Layout::Scalar(Scalar::Double),", "replace": "Some(PgType::Float8) => Layout::Scalar(Scalar::Real),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Float8) => Layout::Scalar(Scalar::Double),", "replace": "Some(PgType::Float8) => Layout::Scalar(Scalar::Real),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_time_is_built_as_a_duration": {
       "defect": "A time of day is built as a duration.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Time) => Layout::Scalar(Scalar::Time),", "replace": "Some(PgType::Time) => Layout::Scalar(Scalar::Duration),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Time) => Layout::Scalar(Scalar::Time),", "replace": "Some(PgType::Time) => Layout::Scalar(Scalar::Duration),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_duration_is_built_as_a_time": {
       "defect": "A duration is built as a time of day.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Duration) => Layout::Scalar(Scalar::Duration),", "replace": "Some(PgType::Duration) => Layout::Scalar(Scalar::Time),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Duration) => Layout::Scalar(Scalar::Duration),", "replace": "Some(PgType::Duration) => Layout::Scalar(Scalar::Time),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_big_integer_array_is_narrowed": {
       "defect": "An array of int8 is built as one of int4.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Int8s) => Layout::Array(ArrayKind::Big),", "replace": "Some(PgType::Int8s) => Layout::Array(ArrayKind::Integer),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Int8s) => Layout::Array(ArrayKind::Big),", "replace": "Some(PgType::Int8s) => Layout::Array(ArrayKind::Integer),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_text_array_is_copied_as_text": {
       "defect": "An array of text has no typed builder.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Texts) => Layout::Array(ArrayKind::Text),", "replace": "Some(PgType::Texts) => Layout::Other,"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Texts) => Layout::Array(ArrayKind::Text),", "replace": "Some(PgType::Texts) => Layout::Other,"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_real_array_is_widened": {
       "defect": "An array of float4 is built as one of float8.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Float4s) => Layout::Array(ArrayKind::Real),", "replace": "Some(PgType::Float4s) => Layout::Array(ArrayKind::Double),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Float4s) => Layout::Array(ArrayKind::Real),", "replace": "Some(PgType::Float4s) => Layout::Array(ArrayKind::Double),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "a_double_array_is_narrowed": {
       "defect": "An array of float8 is built as one of float4.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "Some(PgType::Float8s) => Layout::Array(ArrayKind::Double),", "replace": "Some(PgType::Float8s) => Layout::Array(ArrayKind::Real),"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "Some(PgType::Float8s) => Layout::Array(ArrayKind::Double),", "replace": "Some(PgType::Float8s) => Layout::Array(ArrayKind::Real),"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "layout", "category": "postcondition not satisfied"}]
     },
     "an_undeclared_type_is_not_copied": {
       "defect": "A column without a declared type is not copied as text.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "matches!(ty, None | Some(PgType::Text | PgType::VarChar))", "replace": "matches!(ty, Some(PgType::Text | PgType::VarChar))"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "can_copy_text", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "matches!(ty, None | Some(PgType::Text | PgType::VarChar))", "replace": "matches!(ty, Some(PgType::Text | PgType::VarChar))"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "can_copy_text", "category": "postcondition not satisfied"}]
     },
     "a_numeric_is_copied_as_text": {
       "defect": "A numeric column is copied as text.",
-      "mutate": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "find": "matches!(ty, None | Some(PgType::Text | PgType::VarChar))", "replace": "matches!(ty, None | Some(PgType::Text | PgType::VarChar | PgType::Numeric))"}],
-      "expect": [{"file": "rust/crates/pg-codec/src/text/column_w47_step.rs", "function": "can_copy_text", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "find": "matches!(ty, None | Some(PgType::Text | PgType::VarChar))", "replace": "matches!(ty, None | Some(PgType::Text | PgType::VarChar | PgType::Numeric))"}],
+      "expect": [{"file": "rust/crates/pgwire/src/codec/text/column_w47_step.rs", "function": "can_copy_text", "category": "postcondition not satisfied"}]
     }
   }
 }

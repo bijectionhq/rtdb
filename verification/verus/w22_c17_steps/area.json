@@ -1,7 +1,7 @@
 {
   "summary": "Arrow list validity and disposal coverage.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/text/column.rs",
+    "rust/crates/pgwire/src/codec/text/column.rs",
     "rust/crates/gc/src/coverage.rs"
   ],
   "flags": [
@@ -20,9 +20,9 @@
     "proof::coverage_step::range_ordered": "rust/crates/gc/src/coverage_step.rs",
     "proof::coverage_step::needs_sort": "rust/crates/gc/src/coverage_step.rs",
     "proof::coverage_step::has_gap": "rust/crates/gc/src/coverage_step.rs",
-    "proof::column_step::null_child": "rust/crates/pg-codec/src/text/column_step.rs",
-    "proof::column_step::child_nullable": "rust/crates/pg-codec/src/text/column_step.rs",
-    "proof::column_step::needs_validity": "rust/crates/pg-codec/src/text/column_step.rs",
+    "proof::column_step::null_child": "rust/crates/pgwire/src/codec/text/column_step.rs",
+    "proof::column_step::child_nullable": "rust/crates/pgwire/src/codec/text/column_step.rs",
+    "proof::column_step::needs_validity": "rust/crates/pgwire/src/codec/text/column_step.rs",
     "proof::laws::a_drop_incident_is_specific_to_its_end": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_tombstone_controls_the_incident": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
@@ -168,14 +168,14 @@
       "defect": "Drops the declared float child type.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_step.rs",
           "find": "    !keep && nulls == len\n}",
           "replace": "    keep && nulls == len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_step.rs",
           "function": "null_child",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "Marks a child containing nulls as required.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_step.rs",
           "find": "    nulls != 0",
           "replace": "    nulls == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_step.rs",
           "function": "child_nullable",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "Omits validity for a missing list row.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_step.rs",
           "find": "if !present[i] { return true; }",
           "replace": "if !present[i] { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/column_step.rs",
           "function": "needs_validity",
           "category": "postcondition not satisfied"
         }

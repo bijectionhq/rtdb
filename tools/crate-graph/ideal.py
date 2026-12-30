@@ -20,7 +20,7 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'arrow-ipc bounds budget buggify clock codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-section index-witness ipc observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
-    'Data models and wire contracts': 'changes client-api pg-codec read submit tx-contract wire',
+    'Data models and wire contracts': 'changes client-api read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger scratch served store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-contract fold-core fold-persisted typed-index',
@@ -765,6 +765,9 @@ def quarantined_edges(packages):
 # These modules consume their inputs without reaching back into their owner.
 # Include test imports here too, as for the forbidden crate edges.
 MODULE_INPUTS = {
+    'rtdb-pgwire': {'codec': 'arrow-array arrow-buffer arrow-schema base64 bigdecimal bytes half num-bigint num-traits '
+                             'rtdb-arrow-ipc rtdb-budget rtdb-columnar rtdb-ipc rtdb-scalar rtdb-storage-encoding '
+                             'rtdb-value serde serde_json uuid'},
     'rtdb-grpc': {'flight': 'arrow-array arrow-buffer arrow-flight arrow-ipc arrow-schema bytes rtdb-arrow-ipc '
                             'rtdb-budget rtdb-columnar rtdb-ipc rtdb-storage-encoding rtdb-tx-contract rtdb-value '
                             'rtdb-wire tokio tonic'},

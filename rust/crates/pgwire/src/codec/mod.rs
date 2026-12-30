@@ -1,8 +1,4 @@
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::disallowed_types))]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+//! Passive PostgreSQL value, COPY and Transit codecs.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod argument_step;
@@ -31,7 +27,7 @@ pub use text::{read_tstzrange, text_value_reader, tstzrange_field};
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
-pub(crate) use crate::errors::{LIST_OFFSET_OVERFLOW, invalid, size_error};
+use self::errors::{LIST_OFFSET_OVERFLOW, invalid, size_error};
 
 pub struct DecodedValue { value: Value, _reservation: Arc<MemoryReservation> }
 impl DecodedValue {

@@ -21632,312 +21632,312 @@ rust/crates/outbound/src/timeout.rs	from_secs	shell	Converts seconds to Duration
 rust/crates/outbound/src/timeout.rs	new	shell	Applies timeout_duration_valid to the duration components before wrapping the value.
 rust/crates/outbound/src/timeout.rs	of_secs	shell	Converts an already nonzero seconds value into a duration.
 rust/crates/outbound/src/timeout.rs	try_from	shell	Delegates millisecond decoding to from_millis.
-rust/crates/pg-codec/src/arrays.rs	integer	shell	takes one big-endian word and advances the input slice
-rust/crates/pg-codec/src/arrays.rs	parse_text_bounds	shell	parses optional bounds and delegates count and range checks to codec_step and float_array_step
-rust/crates/pg-codec/src/arrays.rs	read_count	shell	reads the binary header and applies the header verdict and validated NULL flag
-rust/crates/pg-codec/src/arrays.rs	read_dimension	shell	reads count and lower bound and checks the wire range with float_array_step
-rust/crates/pg-codec/src/arrays.rs	read_element	shell	reads a nullable length and splits the indicated bytes from the input
-rust/crates/pg-codec/src/arrays.rs	visit_array	shell	visits text elements and checks the observed count with arrays_w47_step
-rust/crates/pg-codec/src/arrays.rs	visit_binary	shell	visits length-prefixed elements under the count, NULL and trailing-byte checks
-rust/crates/pg-codec/src/binary.rs	boolean	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	byte	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	date_days	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	digit_group	shell	refuses a group that is no u16
-rust/crates/pg-codec/src/binary.rs	digit_groups	shell	does what leading says, then takes the groups from the lowest
-rust/crates/pg-codec/src/binary.rs	end	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	i16	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	i32	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	i64	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	interval_parts	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	interval_value	shell	translates has_months_alone
-rust/crates/pg-codec/src/binary.rs	misread	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	new	shell	fills the header words from the verified size, sign, scale and weight steps
-rust/crates/pg-codec/src/binary.rs	no_reader	shell	names the refusal of a type without a binary reader
-rust/crates/pg-codec/src/binary.rs	numeric_allocation_bound	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	numeric_digits	shell	folds the base-10000 digits
-rust/crates/pg-codec/src/binary.rs	numeric_read	shell	reads the header, then follows digits_truncated, exponent and sign
-rust/crates/pg-codec/src/binary.rs	numeric_write	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	read	shell	passes each type to the reader of its family
-rust/crates/pg-codec/src/binary.rs	read_array_argument	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	read_document	shell	checks the jsonb version, then reads the text of a document
-rust/crates/pg-codec/src/binary.rs	read_fixed	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	read_list	shell	passes float lists to float_array and the others to array_read
-rust/crates/pg-codec/src/binary.rs	read_numeric	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	read_scalar	shell	reads the fixed bytes of each scalar type
-rust/crates/pg-codec/src/binary.rs	read_temporal	shell	reads each temporal type by the checked reads of Input
-rust/crates/pg-codec/src/binary.rs	rescaled	shell	does what rescale says
-rust/crates/pg-codec/src/binary.rs	time_nanos	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	timestamp_micros	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	utf8	shell	wraps the answer of std::str::from_utf8
-rust/crates/pg-codec/src/binary.rs	uuid	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	write_numeric	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/binary.rs	write_to	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/bind.rs	present	shell	names the array
-rust/crates/pg-codec/src/bind.rs	read_clock	shell	builds the array of each case of `Clock`
-rust/crates/pg-codec/src/bind.rs	read_day	shell	`column_day` of the verified bind_step decides; words its refusal
-rust/crates/pg-codec/src/bind.rs	read_interval	shell	builds the array that the field of `interval_type` asks for
-rust/crates/pg-codec/src/bind.rs	read_local	shell	calls the parser of each format
-rust/crates/pg-codec/src/bind.rs	read_period	shell	an empty range binds as a null; builds the array of the two bounds
-rust/crates/pg-codec/src/bind.rs	read_plain	shell	builds the array of each case of `Plain`
-rust/crates/pg-codec/src/bind.rs	read_scalar	shell	`reader_of` of the verified bind_step decides; calls the reader
-rust/crates/pg-codec/src/bind.rs	read_time	shell	calls the parser of each format
-rust/crates/pg-codec/src/bind.rs	read_timestamp	shell	`stamp_of` of the verified bind_step decides; reads the instant and its zone
-rust/crates/pg-codec/src/bind.rs	read_uuid	shell	calls the parser of each format, then builds the array
-rust/crates/pg-codec/src/bind.rs	utf8	shell	names the failure of a text that is not UTF-8
-rust/crates/pg-codec/src/copy_input.rs	add	shell	Maps the checked allocation sum through the same COPY refusal.
-rust/crates/pg-codec/src/copy_input.rs	buffer_bound	shell	Reads each compression prefix at its checked offset and charges the decoded layout.
-rust/crates/pg-codec/src/copy_input.rs	framing_error	shell	Maps each framing overflow to its corresponding COPY refusal.
-rust/crates/pg-codec/src/copy_input.rs	message_allocation	shell	Stops at the declared end or terminator, funds metadata and checks the body extent before inspection.
-rust/crates/pg-codec/src/copy_input.rs	message_bound	shell	Charges the frame and either column or node descriptors before the decoded buffers.
-rust/crates/pg-codec/src/copy_input.rs	open_file	shell	Passes the completed reader to COPY preflight without a retained backing.
-rust/crates/pg-codec/src/copy_input.rs	open_file_with_ranges	shell	Reads and charges the file through CopyCost before opening the reader and slicing the retained backing at the bounds admitted by retained_range_step.
-rust/crates/pg-codec/src/copy_input.rs	open_retained_file	shell	Derives the cursor, length and retained backing from one immutable byte buffer.
-rust/crates/pg-codec/src/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
-rust/crates/pg-codec/src/copy_input.rs	stream_decoder_bound	shell	Seeks to the start, forwards each header to the cache and passes each message charge and record flag to CopyCost until message_allocation signals completion.
-rust/crates/pg-codec/src/copy_input.rs	summed	shell	Maps a missing checked bound to the COPY allocation refusal.
-rust/crates/pg-codec/src/copy_stream.rs	new	shell	The encoder opens a V5 tracker and emits its schema through the same message constructor that checks copy_aligned and delegates prefix sizing to MessagePrefix.
-rust/crates/pg-codec/src/copy_stream.rs	parts	shell	Borrows the encoded prefix, metadata, padding and data of the already framed message.
-rust/crates/pg-codec/src/copy_stream.rs	write	shell	Encodes the dictionaries and record with the shared tracker, folds both capacities into copy_retained over copy_descriptors and settles the sole grant.
-rust/crates/pg-codec/src/errors.rs	diagnostic	shell	attaches the public codec code to the supplied wording
-rust/crates/pg-codec/src/errors.rs	invalid	shell	renders the supplied display value for the invalid-value diagnostic
-rust/crates/pg-codec/src/errors.rs	iso_refused	shell	maps each refusal of an ISO text to its code
-rust/crates/pg-codec/src/errors.rs	kind	shell	translates the codec class to the corresponding typed anomaly kind
-rust/crates/pg-codec/src/errors.rs	numeric_overflow	shell	forwards wording to the numeric overflow diagnostic
-rust/crates/pg-codec/src/errors.rs	size_error	shell	supplies the allocation refusal wording
-rust/crates/pg-codec/src/errors.rs	temporal_overflow	shell	forwards wording to the temporal overflow diagnostic
-rust/crates/pg-codec/src/text/float_array.rs	read	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/text/float_array.rs	read_list	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/text/float_array.rs	read_value	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/lib.rs	array_argument	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/lib.rs	build_column	shell	builds a column from the decoded value within the reservation that argument_step::overdrawn checks
-rust/crates/pg-codec/src/lib.rs	decode	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/lib.rs	decode_argument	shell	reserves for the input, then takes the array of the scalar reader or of read_common
-rust/crates/pg-codec/src/lib.rs	decode_bound	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/lib.rs	fixed_binary	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/lib.rs	read_bool	shell	passes the one byte to codec_step::binary_bool_decode
-rust/crates/pg-codec/src/lib.rs	read_cell	shell	calls the reader that argument_step::cell_of names
-rust/crates/pg-codec/src/lib.rs	read_column	shell	lays out the column that argument_step::column_type states, or builds it from the value
-rust/crates/pg-codec/src/lib.rs	read_common	shell	calls the reader that argument_step::route names
-rust/crates/pg-codec/src/lib.rs	read_fixed	shell	reads the big-endian value whose width argument_step::fixed_of gave
-rust/crates/pg-codec/src/lib.rs	read_floats	shell	takes the item field of the list layout for the float array reader
-rust/crates/pg-codec/src/lib.rs	read_members	shell	calls the array reader of the wire format
-rust/crates/pg-codec/src/lib.rs	read_number	shell	calls the number reader of the wire format
-rust/crates/pg-codec/src/lib.rs	read_value	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/numeric.rs	into_arrow	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/numeric.rs	into_decimal	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/numeric.rs	into_value	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/numeric.rs	layout	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/numeric.rs	new	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/numeric.rs	parse	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/numeric.rs	wide_coefficient	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	array_element_type	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	array_payload	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	array_write	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	bytes_payload	shell	copies bytes or writes them as hex
-rust/crates/pg-codec/src/wire.rs	code	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	date_binary	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	date_payload	shell	writes a date in the asked format
-rust/crates/pg-codec/src/output.rs	decimal_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	display_key	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	duration_payload	shell	writes a duration as text and refuses the binary format
-rust/crates/pg-codec/src/output.rs	encode	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	encode_error	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	encode_timestamp	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	encode_value	shell	resolves the default type and selects the writer of its family
-rust/crates/pg-codec/src/output.rs	fallback	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	fallback_for	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	float4_payload	shell	writes a single float in the asked format
-rust/crates/pg-codec/src/output.rs	float8_payload	shell	writes a double float in the asked format
-rust/crates/pg-codec/src/output.rs	float_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/wire.rs	from_code	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	holds_floats	shell	names the two array types of floats
-rust/crates/pg-codec/src/output.rs	incompatible	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	integer_bytes	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	integer_in_range	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	integer_text	shell	writes an integer of any width
-rust/crates/pg-codec/src/output.rs	interval_parts	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	is_absent	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	json	shell	member_depth decides; selects the writer of the value
-rust/crates/pg-codec/src/output.rs	json_elements	shell	writes each element of a list in order
-rust/crates/pg-codec/src/output.rs	json_entries	shell	writes each entry of a map in order
-rust/crates/pg-codec/src/output.rs	json_fields	shell	writes each present field in order
-rust/crates/pg-codec/src/output.rs	json_float	shell	refuses a number that is not finite
-rust/crates/pg-codec/src/output.rs	json_member	shell	writes the key and then the value
-rust/crates/pg-codec/src/output.rs	json_scalar	shell	selects the writer of a scalar
-rust/crates/pg-codec/src/output.rs	json_separator	shell	is_separated decides; writes the comma
-rust/crates/pg-codec/src/output.rs	json_set	shell	wraps the elements of a set for JSON-LD
-rust/crates/pg-codec/src/output.rs	json_string	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	json_tagged	shell	tags a number for JSON-LD
-rust/crates/pg-codec/src/output.rs	json_text	shell	tags or quotes the text of a scalar
-rust/crates/pg-codec/src/output.rs	new	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	number_payload	shell	selects the writer of a numeric type
-rust/crates/pg-codec/src/output.rs	numeric_payload	shell	writes a decimal in the asked format
-rust/crates/pg-codec/src/output.rs	object_payload	shell	writes an object id as text
-rust/crates/pg-codec/src/output.rs	parameter	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	plain_payload	shell	boolean_byte decides; selects the writer of bytes, ids and text
-rust/crates/pg-codec/src/output.rs	range_payload	shell	writes a timestamp range
-rust/crates/pg-codec/src/output.rs	scalar_text	shell	pairs each scalar with its JSON-LD type
-rust/crates/pg-codec/src/output.rs	tagged_json	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	temporal_payload	shell	selects the writer of a temporal type
-rust/crates/pg-codec/src/output.rs	text_payload	shell	copies the text of a string or a keyword
-rust/crates/pg-codec/src/output.rs	time_binary	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	time_payload	shell	writes a time of day in the asked format
-rust/crates/pg-codec/src/output.rs	time_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	timestamp_tag	shell	names the JSON-LD type of a timestamp
-rust/crates/pg-codec/src/output.rs	timestamp_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	unsupported	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	uuid_payload	shell	writes a UUID in the asked format
-rust/crates/pg-codec/src/output.rs	write_array_header	shell	omits_dimension and null_flag decide; writes the words of a binary header
-rust/crates/pg-codec/src/output.rs	write_array_payload	shell	is_separated decides; writes the header and each element in order
-rust/crates/pg-codec/src/output.rs	write_binary_array_element	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	write_binary_cell	shell	selects the binary writer of one element
-rust/crates/pg-codec/src/wire.rs	write_bytes	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/wire.rs	write_error	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	write_float_cell	shell	writes the text of one float over the shared scratch
-rust/crates/pg-codec/src/output.rs	write_integer	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	write_integer_cell	shell	integer_in_range and integer_cell decide; writes one integer element
-rust/crates/pg-codec/src/output.rs	write_json	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	write_null_cell	shell	null_cell decides; writes or refuses a null element
-rust/crates/pg-codec/src/output.rs	write_quoted_array_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	write_range	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	write_text_cell	shell	selects the text writer of one element
-rust/crates/pg-codec/src/output.rs	write_timestamp	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	write_words	shell	writes each word in order
-rust/crates/pg-codec/src/output/arrow.rs	array_bound	shell	passes the sizes of an array to arrow_step::array_bytes
-rust/crates/pg-codec/src/output/arrow.rs	boolean_text	shell	the text of one boolean
-rust/crates/pg-codec/src/output/arrow.rs	coefficient	shell	takes the bytes from arrow_step::coefficient_start on
-rust/crates/pg-codec/src/output/arrow.rs	decimal_parts_text	shell	renders one coefficient
-rust/crates/pg-codec/src/output/arrow.rs	element_float4	shell	reads one number as a float of four bytes
-rust/crates/pg-codec/src/output/arrow.rs	element_float8	shell	reads one number as a float of eight bytes
-rust/crates/pg-codec/src/output/arrow.rs	element_text	shell	reads the text of a keyword or of a string
-rust/crates/pg-codec/src/output/arrow.rs	encode_arrow	shell	passes a cell to the encoder of its type, or reads its value
-rust/crates/pg-codec/src/output/arrow.rs	encode_json	shell	reserves the bound of a cell and encodes it as JSON
-rust/crates/pg-codec/src/output/arrow.rs	encode_numeric	shell	reserves arrow_step::numeric_bytes and encodes one decimal
-rust/crates/pg-codec/src/output/arrow.rs	encode_sequence	shell	reserves the bound of a list and encodes its elements
-rust/crates/pg-codec/src/output/arrow.rs	extension_of	shell	looks up the extension that a field names
-rust/crates/pg-codec/src/output/arrow.rs	fixed_as	shell	tells a UUID from other bytes of a fixed width
-rust/crates/pg-codec/src/output/arrow.rs	fixed_bytes	shell	one checked downcast
-rust/crates/pg-codec/src/output/arrow.rs	is_array_type	shell	a table of the array types
-rust/crates/pg-codec/src/output/arrow.rs	is_keyword_text	shell	compares a field with the keyword extension
-rust/crates/pg-codec/src/output/arrow.rs	is_list	shell	whether the kind of a sequence is a list
-rust/crates/pg-codec/src/output/arrow.rs	is_rendered	shell	a table of the types that are rendered from their cell
-rust/crates/pg-codec/src/output/arrow.rs	json_cell	shell	arrow_step::admits_depth bounds the nesting; writes a null or a text, and passes others on
-rust/crates/pg-codec/src/output/arrow.rs	json_decimal	shell	the tagged or the plain text of one decimal
-rust/crates/pg-codec/src/output/arrow.rs	json_float	shell	refuses a number that is not finite, and writes others as text
-rust/crates/pg-codec/src/output/arrow.rs	json_leaf	shell	passes a leaf to the writer of its type
-rust/crates/pg-codec/src/output/arrow.rs	json_leaf_key	shell	passes a key to the writer of its type
-rust/crates/pg-codec/src/output/arrow.rs	json_map	shell	writes each entry; arrow_step::needs_comma separates them
-rust/crates/pg-codec/src/output/arrow.rs	json_map_key	shell	writes a key that is text, null or an integer, and passes others on
-rust/crates/pg-codec/src/output/arrow.rs	json_object	shell	writes each child that is not null under its name
-rust/crates/pg-codec/src/output/arrow.rs	json_representation_error	shell	one constant error
-rust/crates/pg-codec/src/output/arrow.rs	json_scalar_text	shell	the tagged or the plain form of one text
-rust/crates/pg-codec/src/output/arrow.rs	json_sequence	shell	writes each element; arrow_step::tags_set and needs_comma give the punctuation
-rust/crates/pg-codec/src/output/arrow.rs	json_temporal	shell	writes the text of a time; arrow_step::drops_zone decides on its zone
-rust/crates/pg-codec/src/output/arrow.rs	json_uuid	shell	the text of one UUID
-rust/crates/pg-codec/src/output/arrow.rs	json_value	shell	passes a cell to the JSON writer of its kind
-rust/crates/pg-codec/src/output/arrow.rs	map_entry	shell	the first two children of an entry
-rust/crates/pg-codec/src/output/arrow.rs	new	shell	resolves the type of a column once
-rust/crates/pg-codec/src/output/arrow.rs	read_leaf	shell	one value read
-rust/crates/pg-codec/src/output/arrow.rs	resolved	shell	the fallback of the session for a type that its reader left open
-rust/crates/pg-codec/src/output/arrow.rs	settle	shell	arrow_step::is_funded decides whether a buffer stays within its reservation
-rust/crates/pg-codec/src/output/arrow.rs	stored_as	shell	the storage class of one Arrow type
-rust/crates/pg-codec/src/output/arrow.rs	structured_bound	shell	a bound by ByteSum
-rust/crates/pg-codec/src/output/arrow.rs	tagged	shell	writes one tag and its value
-rust/crates/pg-codec/src/output/arrow.rs	typed_array_element	shell	reads one element by its type; a cell with metadata is left to its caller
-rust/crates/pg-codec/src/output/arrow.rs	validate_unrenderable_leaf	shell	reads a cell once, so that a damaged one is told as damaged
-rust/crates/pg-codec/src/output/arrow.rs	wanted_as	shell	the class of one PostgreSQL type
-rust/crates/pg-codec/src/output/arrow.rs	write_active_child	shell	selects the child of a dense union by its stored tag
-rust/crates/pg-codec/src/output/arrow.rs	write_arrow_array	shell	checks each element of a list, and then writes them all
-rust/crates/pg-codec/src/output/arrow.rs	write_arrow_cell	shell	passes a cell to the writer of its type
-rust/crates/pg-codec/src/output/arrow.rs	write_arrow_numeric	shell	writes one decimal; arrow_step::sign_byte extends its sign
-rust/crates/pg-codec/src/output/arrow.rs	write_binary	shell	writes bytes as they are, or as the digits of arrow_step::hex_digit
-rust/crates/pg-codec/src/output/arrow.rs	write_boolean	shell	the binary or the text form of one boolean
-rust/crates/pg-codec/src/output/arrow.rs	write_cell	shell	tries the direct writer of a cell, then write_arrow_cell, then the general encoder
-rust/crates/pg-codec/src/output/arrow.rs	write_float4	shell	the binary or the text form of one float
-rust/crates/pg-codec/src/output/arrow.rs	write_float8	shell	the binary or the text form of one float
-rust/crates/pg-codec/src/output/arrow.rs	write_keyword	shell	writes the text of one keyword cell
-rust/crates/pg-codec/src/output/arrow.rs	write_other_integer	shell	writes one unsigned integer, or one inside a union or a run
-rust/crates/pg-codec/src/output/arrow.rs	write_primitive_cell	shell	arrow_step::is_annotated and fits decide which cell is written directly
-rust/crates/pg-codec/src/output/arrow.rs	write_rendered	shell	passes a cell to json_cell or write_scalar
-rust/crates/pg-codec/src/output/arrow.rs	write_stored	shell	passes a cell to the writer of its storage class
-rust/crates/pg-codec/src/output/arrow.rs	write_stored_float	shell	reads one float by its width and writes it at the width of its type
-rust/crates/pg-codec/src/output/arrow.rs	write_stored_integer	shell	reads one signed integer by its width
-rust/crates/pg-codec/src/output/arrow.rs	write_uuid	shell	the binary or the text form of one UUID
-rust/crates/pg-codec/src/output/arrow/scalar.rs	duration_ticks	shell	selects a duration array of the declared unit
-rust/crates/pg-codec/src/output/arrow/scalar.rs	json_integer	shell	reads signed JSON integers and delegates unsigned values
-rust/crates/pg-codec/src/output/arrow/scalar.rs	range_bounds	shell	reads exactly two bound cells and translates period errors
-rust/crates/pg-codec/src/output/arrow/scalar.rs	read	shell	downcasts date and time arrays and routes the other temporal types
-rust/crates/pg-codec/src/output/arrow/scalar.rs	read_interval	shell	unpacks the three physical Arrow interval layouts
-rust/crates/pg-codec/src/output/arrow/scalar.rs	read_span	shell	reads timestamp zones and duration units from Arrow metadata
-rust/crates/pg-codec/src/output/arrow/scalar.rs	temporal_text	shell	transposes the optional temporal conversion result
-rust/crates/pg-codec/src/output/arrow/scalar.rs	text	shell	formats the typed temporal cell with its logical tag
-rust/crates/pg-codec/src/output/arrow/scalar.rs	timestamp_bound	shell	unwraps the physical cell and distinguishes null from a non-timestamp
-rust/crates/pg-codec/src/output/arrow/scalar.rs	unsigned_integer	shell	widens an unsigned Arrow integer to the JSON representation
-rust/crates/pg-codec/src/output/arrow/scalar.rs	write_date	shell	writes a date in the requested binary or text format
-rust/crates/pg-codec/src/output/arrow/scalar.rs	write_other	shell	writes extension ranges and integer-backed object identifiers
-rust/crates/pg-codec/src/output/arrow/scalar.rs	write_scalar	shell	routes temporal and other Arrow scalar writers
-rust/crates/pg-codec/src/output/arrow/scalar.rs	write_temporal	shell	selects the matching PostgreSQL temporal writer or delegates other types
-rust/crates/pg-codec/src/output/arrow/scalar.rs	write_time	shell	writes time of day in the requested binary or text format
-rust/crates/pg-codec/src/text.rs	array_reader	shell	maps each array type to the reader of its elements
-rust/crates/pg-codec/src/text.rs	bytea	shell	picks the hexadecimal, the plain or the escaped form
-rust/crates/pg-codec/src/text.rs	bytea_escaped	shell	gathers the inputs and acts on the result; text_step::escaped decides
-rust/crates/pg-codec/src/text.rs	bytea_hex	shell	gathers the inputs and acts on the result; text_step::hex_digit, text_step::hex_pair and text_step::hex_space decide
-rust/crates/pg-codec/src/text.rs	decimal	shell	parses a decimal into a value
-rust/crates/pg-codec/src/text.rs	float	shell	gathers the inputs and acts on the result; text_step::float_word decides
-rust/crates/pg-codec/src/text.rs	float32	shell	gathers the inputs and acts on the result; text_step::float_word decides
-rust/crates/pg-codec/src/text.rs	interval_type	shell	gathers the inputs and acts on the result; text_step::interval_shape decides
-rust/crates/pg-codec/src/text.rs	invalid	shell	builds the refusal of a value
-rust/crates/pg-codec/src/text.rs	json_double	shell	parses a string, or the number itself
-rust/crates/pg-codec/src/text.rs	json_instant	shell	gives an instant the zone UTC
-rust/crates/pg-codec/src/text.rs	json_long	shell	parses a number, or the string of one
-rust/crates/pg-codec/src/text.rs	json_number	shell	gathers the inputs and acts on the result; text_step::json_decimal decides
-rust/crates/pg-codec/src/text.rs	json_set	shell	builds a set from a list
-rust/crates/pg-codec/src/text.rs	json_tag	shell	uses json_tag_type for tagged strings and dispatches the remaining JSON-LD forms
-rust/crates/pg-codec/src/text.rs	json_text	shell	parses a JSON string
-rust/crates/pg-codec/src/text.rs	local_timestamp_micros	shell	parses a timestamp and refuses one with a zone
-rust/crates/pg-codec/src/text.rs	number_reader	shell	maps each number type to its parser
-rust/crates/pg-codec/src/text.rs	parse_boolean	shell	gathers the inputs and acts on the result; text_step::boolean_word decides
-rust/crates/pg-codec/src/text.rs	parse_decimal	shell	parses a decimal
-rust/crates/pg-codec/src/text.rs	parse_float	shell	parses digits or constructs the special value selected by float_word and propagates loss through unless_lost
-rust/crates/pg-codec/src/text.rs	parse_uuid	shell	parses a UUID
-rust/crates/pg-codec/src/text.rs	plain_reader	shell	maps each plain type to its parser
-rust/crates/pg-codec/src/text.rs	read_array_argument	shell	maps each array type to its column builder
-rust/crates/pg-codec/src/text.rs	read_date	shell	parses an ISO date
-rust/crates/pg-codec/src/text.rs	read_integer_array_argument	shell	parses each member into the values and the validity
-rust/crates/pg-codec/src/text.rs	read_interval	shell	gathers the inputs and acts on the result; text_step::interval_shape decides
-rust/crates/pg-codec/src/text.rs	read_period	shell	maps an empty period to null
-rust/crates/pg-codec/src/text.rs	read_text	shell	applies the reader of the type, or keeps the text
-rust/crates/pg-codec/src/text.rs	read_time	shell	parses an ISO time
-rust/crates/pg-codec/src/text.rs	read_tstzrange	shell	gathers the inputs and acts on the result; text_step::period_brackets decides
-rust/crates/pg-codec/src/text.rs	read_typed	shell	applies the selected parser or keeps the original text as UTF-8
-rust/crates/pg-codec/src/text.rs	read_value_array	shell	reads each member with the reader of its type
-rust/crates/pg-codec/src/text.rs	reader	shell	binds each reader_for result to its concrete parser or the UTF-8 path
-rust/crates/pg-codec/src/text.rs	text_value_reader	shell	resolves the input OID and asks reader for its text parser
-rust/crates/pg-codec/src/text.rs	time_reader	shell	maps each time type to its parser
-rust/crates/pg-codec/src/text.rs	timestamp	shell	builds the instant of a zoned timestamp
-rust/crates/pg-codec/src/text.rs	unread_type	shell	maps each pinned type without a reader to its refusal
-rust/crates/pg-codec/src/text.rs	unsupported_text_type	shell	builds the refusal of a type without a reader
-rust/crates/pg-codec/src/text.rs	zoned_timestamp_micros	shell	parses a timestamp and refuses one without a zone
-rust/crates/pg-codec/src/text/column.rs	append_integer_row	shell	visits and parses each nonnull array member
-rust/crates/pg-codec/src/text/column.rs	array_column	shell	routes the array layout to its child builder
-rust/crates/pg-codec/src/text/column.rs	float_array	shell	visits each array element with the supplied float parser and preserves the child type
-rust/crates/pg-codec/src/text/column.rs	list	shell	constructs offsets and delegates child type and validity to column_step
-rust/crates/pg-codec/src/text/column.rs	nullable	shell	applies the caller supplied nullability to the logical type
-rust/crates/pg-codec/src/text/column.rs	primitive	shell	streams optional parsed values to the primitive builder
-rust/crates/pg-codec/src/text/column.rs	read_text_column	shell	dispatches the layout and plain text eligibility from column_w47_step and appends Boolean rows
-rust/crates/pg-codec/src/text/column.rs	scalar_column	shell	routes the scalar layout to its Arrow primitive builder
-rust/crates/pg-codec/src/text/column.rs	string_column	shell	copies optional strings into an Arrow builder
-rust/crates/pg-codec/src/text/column.rs	tstzrange_field	shell	asks the columnar codec for the timestamp range field
-rust/crates/pg-codec/src/text/json_input.rs	deserialize	shell	passes the borrowed serde seed to the depth-checked input reader
-rust/crates/pg-codec/src/text/json_input.rs	float_list	shell	collects float_slot decisions and builds the Arrow array only when pack_floats allows it
-rust/crates/pg-codec/src/text/json_input.rs	into_value	shell	dispatches scalar, packed array and ordered object conversion
-rust/crates/pg-codec/src/text/json_input.rs	next_token	shell	counts separators and advances the cursor through token_end
-rust/crates/pg-codec/src/text/json_input.rs	object	shell	decodes keys before JSON-LD dispatch or ordered field conversion
-rust/crates/pg-codec/src/text/json_input.rs	read	shell	dispatches the selected container and restores parent depth after the visitor
-rust/crates/pg-codec/src/text/json_input.rs	read_json	shell	drives the bounded seed and checks end of input before converting the node
-rust/crates/pg-codec/src/text/json_input.rs	scalar	shell	maps JSON literals and passes strings and numbers to their decoders
-rust/crates/pg-codec/src/text/json_input.rs	visit_map	shell	borrows keys, advances by token_end and collects values in source order
-rust/crates/pg-codec/src/text/json_input.rs	visit_seq	shell	collects array children in serde seed order
+rust/crates/pgwire/src/codec/arrays.rs	integer	shell	takes one big-endian word and advances the input slice
+rust/crates/pgwire/src/codec/arrays.rs	parse_text_bounds	shell	parses optional bounds and delegates count and range checks to codec_step and float_array_step
+rust/crates/pgwire/src/codec/arrays.rs	read_count	shell	reads the binary header and applies the header verdict and validated NULL flag
+rust/crates/pgwire/src/codec/arrays.rs	read_dimension	shell	reads count and lower bound and checks the wire range with float_array_step
+rust/crates/pgwire/src/codec/arrays.rs	read_element	shell	reads a nullable length and splits the indicated bytes from the input
+rust/crates/pgwire/src/codec/arrays.rs	visit_array	shell	visits text elements and checks the observed count with arrays_w47_step
+rust/crates/pgwire/src/codec/arrays.rs	visit_binary	shell	visits length-prefixed elements under the count, NULL and trailing-byte checks
+rust/crates/pgwire/src/codec/binary.rs	boolean	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	byte	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	date_days	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	digit_group	shell	refuses a group that is no u16
+rust/crates/pgwire/src/codec/binary.rs	digit_groups	shell	does what leading says, then takes the groups from the lowest
+rust/crates/pgwire/src/codec/binary.rs	end	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	i16	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	i32	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	i64	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	interval_parts	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	interval_value	shell	translates has_months_alone
+rust/crates/pgwire/src/codec/binary.rs	misread	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	new	shell	fills the header words from the verified size, sign, scale and weight steps
+rust/crates/pgwire/src/codec/binary.rs	no_reader	shell	names the refusal of a type without a binary reader
+rust/crates/pgwire/src/codec/binary.rs	numeric_allocation_bound	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	numeric_digits	shell	folds the base-10000 digits
+rust/crates/pgwire/src/codec/binary.rs	numeric_read	shell	reads the header, then follows digits_truncated, exponent and sign
+rust/crates/pgwire/src/codec/binary.rs	numeric_write	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	read	shell	passes each type to the reader of its family
+rust/crates/pgwire/src/codec/binary.rs	read_array_argument	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	read_document	shell	checks the jsonb version, then reads the text of a document
+rust/crates/pgwire/src/codec/binary.rs	read_fixed	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	read_list	shell	passes float lists to float_array and the others to array_read
+rust/crates/pgwire/src/codec/binary.rs	read_numeric	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	read_scalar	shell	reads the fixed bytes of each scalar type
+rust/crates/pgwire/src/codec/binary.rs	read_temporal	shell	reads each temporal type by the checked reads of Input
+rust/crates/pgwire/src/codec/binary.rs	rescaled	shell	does what rescale says
+rust/crates/pgwire/src/codec/binary.rs	time_nanos	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	timestamp_micros	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	utf8	shell	wraps the answer of std::str::from_utf8
+rust/crates/pgwire/src/codec/binary.rs	uuid	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	write_numeric	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/binary.rs	write_to	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/bind.rs	present	shell	names the array
+rust/crates/pgwire/src/codec/bind.rs	read_clock	shell	builds the array of each case of `Clock`
+rust/crates/pgwire/src/codec/bind.rs	read_day	shell	`column_day` of the verified bind_step decides; words its refusal
+rust/crates/pgwire/src/codec/bind.rs	read_interval	shell	builds the array that the field of `interval_type` asks for
+rust/crates/pgwire/src/codec/bind.rs	read_local	shell	calls the parser of each format
+rust/crates/pgwire/src/codec/bind.rs	read_period	shell	an empty range binds as a null; builds the array of the two bounds
+rust/crates/pgwire/src/codec/bind.rs	read_plain	shell	builds the array of each case of `Plain`
+rust/crates/pgwire/src/codec/bind.rs	read_scalar	shell	`reader_of` of the verified bind_step decides; calls the reader
+rust/crates/pgwire/src/codec/bind.rs	read_time	shell	calls the parser of each format
+rust/crates/pgwire/src/codec/bind.rs	read_timestamp	shell	`stamp_of` of the verified bind_step decides; reads the instant and its zone
+rust/crates/pgwire/src/codec/bind.rs	read_uuid	shell	calls the parser of each format, then builds the array
+rust/crates/pgwire/src/codec/bind.rs	utf8	shell	names the failure of a text that is not UTF-8
+rust/crates/pgwire/src/codec/copy_input.rs	add	shell	Maps the checked allocation sum through the same COPY refusal.
+rust/crates/pgwire/src/codec/copy_input.rs	buffer_bound	shell	Reads each compression prefix at its checked offset and charges the decoded layout.
+rust/crates/pgwire/src/codec/copy_input.rs	framing_error	shell	Maps each framing overflow to its corresponding COPY refusal.
+rust/crates/pgwire/src/codec/copy_input.rs	message_allocation	shell	Stops at the declared end or terminator, funds metadata and checks the body extent before inspection.
+rust/crates/pgwire/src/codec/copy_input.rs	message_bound	shell	Charges the frame and either column or node descriptors before the decoded buffers.
+rust/crates/pgwire/src/codec/copy_input.rs	open_file	shell	Passes the completed reader to COPY preflight without a retained backing.
+rust/crates/pgwire/src/codec/copy_input.rs	open_file_with_ranges	shell	Reads and charges the file through CopyCost before opening the reader and slicing the retained backing at the bounds admitted by retained_range_step.
+rust/crates/pgwire/src/codec/copy_input.rs	open_retained_file	shell	Derives the cursor, length and retained backing from one immutable byte buffer.
+rust/crates/pgwire/src/codec/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
+rust/crates/pgwire/src/codec/copy_input.rs	stream_decoder_bound	shell	Seeks to the start, forwards each header to the cache and passes each message charge and record flag to CopyCost until message_allocation signals completion.
+rust/crates/pgwire/src/codec/copy_input.rs	summed	shell	Maps a missing checked bound to the COPY allocation refusal.
+rust/crates/pgwire/src/codec/copy_stream.rs	new	shell	The encoder opens a V5 tracker and emits its schema through the same message constructor that checks copy_aligned and delegates prefix sizing to MessagePrefix.
+rust/crates/pgwire/src/codec/copy_stream.rs	parts	shell	Borrows the encoded prefix, metadata, padding and data of the already framed message.
+rust/crates/pgwire/src/codec/copy_stream.rs	write	shell	Encodes the dictionaries and record with the shared tracker, folds both capacities into copy_retained over copy_descriptors and settles the sole grant.
+rust/crates/pgwire/src/codec/errors.rs	diagnostic	shell	attaches the public codec code to the supplied wording
+rust/crates/pgwire/src/codec/errors.rs	invalid	shell	renders the supplied display value for the invalid-value diagnostic
+rust/crates/pgwire/src/codec/errors.rs	iso_refused	shell	maps each refusal of an ISO text to its code
+rust/crates/pgwire/src/codec/errors.rs	kind	shell	translates the codec class to the corresponding typed anomaly kind
+rust/crates/pgwire/src/codec/errors.rs	numeric_overflow	shell	forwards wording to the numeric overflow diagnostic
+rust/crates/pgwire/src/codec/errors.rs	size_error	shell	supplies the allocation refusal wording
+rust/crates/pgwire/src/codec/errors.rs	temporal_overflow	shell	forwards wording to the temporal overflow diagnostic
+rust/crates/pgwire/src/codec/text/float_array.rs	read	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/text/float_array.rs	read_list	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/text/float_array.rs	read_value	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/mod.rs	array_argument	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/mod.rs	build_column	shell	builds a column from the decoded value within the reservation that argument_step::overdrawn checks
+rust/crates/pgwire/src/codec/mod.rs	decode	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/mod.rs	decode_argument	shell	reserves for the input, then takes the array of the scalar reader or of read_common
+rust/crates/pgwire/src/codec/mod.rs	decode_bound	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/mod.rs	fixed_binary	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/mod.rs	read_bool	shell	passes the one byte to codec_step::binary_bool_decode
+rust/crates/pgwire/src/codec/mod.rs	read_cell	shell	calls the reader that argument_step::cell_of names
+rust/crates/pgwire/src/codec/mod.rs	read_column	shell	lays out the column that argument_step::column_type states, or builds it from the value
+rust/crates/pgwire/src/codec/mod.rs	read_common	shell	calls the reader that argument_step::route names
+rust/crates/pgwire/src/codec/mod.rs	read_fixed	shell	reads the big-endian value whose width argument_step::fixed_of gave
+rust/crates/pgwire/src/codec/mod.rs	read_floats	shell	takes the item field of the list layout for the float array reader
+rust/crates/pgwire/src/codec/mod.rs	read_members	shell	calls the array reader of the wire format
+rust/crates/pgwire/src/codec/mod.rs	read_number	shell	calls the number reader of the wire format
+rust/crates/pgwire/src/codec/mod.rs	read_value	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/numeric.rs	into_arrow	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/numeric.rs	into_decimal	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/numeric.rs	into_value	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/numeric.rs	layout	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/numeric.rs	new	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/numeric.rs	parse	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/numeric.rs	wide_coefficient	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	array_element_type	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	array_payload	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	array_write	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	bytes_payload	shell	copies bytes or writes them as hex
+rust/crates/pgwire/src/codec/wire.rs	code	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	date_binary	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	date_payload	shell	writes a date in the asked format
+rust/crates/pgwire/src/codec/output.rs	decimal_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	display_key	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	duration_payload	shell	writes a duration as text and refuses the binary format
+rust/crates/pgwire/src/codec/output.rs	encode	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	encode_error	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	encode_timestamp	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	encode_value	shell	resolves the default type and selects the writer of its family
+rust/crates/pgwire/src/codec/output.rs	fallback	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	fallback_for	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	float4_payload	shell	writes a single float in the asked format
+rust/crates/pgwire/src/codec/output.rs	float8_payload	shell	writes a double float in the asked format
+rust/crates/pgwire/src/codec/output.rs	float_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/wire.rs	from_code	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	holds_floats	shell	names the two array types of floats
+rust/crates/pgwire/src/codec/output.rs	incompatible	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	integer_bytes	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	integer_in_range	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	integer_text	shell	writes an integer of any width
+rust/crates/pgwire/src/codec/output.rs	interval_parts	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	is_absent	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	json	shell	member_depth decides; selects the writer of the value
+rust/crates/pgwire/src/codec/output.rs	json_elements	shell	writes each element of a list in order
+rust/crates/pgwire/src/codec/output.rs	json_entries	shell	writes each entry of a map in order
+rust/crates/pgwire/src/codec/output.rs	json_fields	shell	writes each present field in order
+rust/crates/pgwire/src/codec/output.rs	json_float	shell	refuses a number that is not finite
+rust/crates/pgwire/src/codec/output.rs	json_member	shell	writes the key and then the value
+rust/crates/pgwire/src/codec/output.rs	json_scalar	shell	selects the writer of a scalar
+rust/crates/pgwire/src/codec/output.rs	json_separator	shell	is_separated decides; writes the comma
+rust/crates/pgwire/src/codec/output.rs	json_set	shell	wraps the elements of a set for JSON-LD
+rust/crates/pgwire/src/codec/output.rs	json_string	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	json_tagged	shell	tags a number for JSON-LD
+rust/crates/pgwire/src/codec/output.rs	json_text	shell	tags or quotes the text of a scalar
+rust/crates/pgwire/src/codec/output.rs	new	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	number_payload	shell	selects the writer of a numeric type
+rust/crates/pgwire/src/codec/output.rs	numeric_payload	shell	writes a decimal in the asked format
+rust/crates/pgwire/src/codec/output.rs	object_payload	shell	writes an object id as text
+rust/crates/pgwire/src/codec/output.rs	parameter	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	plain_payload	shell	boolean_byte decides; selects the writer of bytes, ids and text
+rust/crates/pgwire/src/codec/output.rs	range_payload	shell	writes a timestamp range
+rust/crates/pgwire/src/codec/output.rs	scalar_text	shell	pairs each scalar with its JSON-LD type
+rust/crates/pgwire/src/codec/output.rs	tagged_json	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	temporal_payload	shell	selects the writer of a temporal type
+rust/crates/pgwire/src/codec/output.rs	text_payload	shell	copies the text of a string or a keyword
+rust/crates/pgwire/src/codec/output.rs	time_binary	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	time_payload	shell	writes a time of day in the asked format
+rust/crates/pgwire/src/codec/output.rs	time_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	timestamp_tag	shell	names the JSON-LD type of a timestamp
+rust/crates/pgwire/src/codec/output.rs	timestamp_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	unsupported	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	uuid_payload	shell	writes a UUID in the asked format
+rust/crates/pgwire/src/codec/output.rs	write_array_header	shell	omits_dimension and null_flag decide; writes the words of a binary header
+rust/crates/pgwire/src/codec/output.rs	write_array_payload	shell	is_separated decides; writes the header and each element in order
+rust/crates/pgwire/src/codec/output.rs	write_binary_array_element	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	write_binary_cell	shell	selects the binary writer of one element
+rust/crates/pgwire/src/codec/wire.rs	write_bytes	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/wire.rs	write_error	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	write_float_cell	shell	writes the text of one float over the shared scratch
+rust/crates/pgwire/src/codec/output.rs	write_integer	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	write_integer_cell	shell	integer_in_range and integer_cell decide; writes one integer element
+rust/crates/pgwire/src/codec/output.rs	write_json	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	write_null_cell	shell	null_cell decides; writes or refuses a null element
+rust/crates/pgwire/src/codec/output.rs	write_quoted_array_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	write_range	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	write_text_cell	shell	selects the text writer of one element
+rust/crates/pgwire/src/codec/output.rs	write_timestamp	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pgwire/src/codec/output.rs	write_words	shell	writes each word in order
+rust/crates/pgwire/src/codec/output/arrow.rs	array_bound	shell	passes the sizes of an array to arrow_step::array_bytes
+rust/crates/pgwire/src/codec/output/arrow.rs	boolean_text	shell	the text of one boolean
+rust/crates/pgwire/src/codec/output/arrow.rs	coefficient	shell	takes the bytes from arrow_step::coefficient_start on
+rust/crates/pgwire/src/codec/output/arrow.rs	decimal_parts_text	shell	renders one coefficient
+rust/crates/pgwire/src/codec/output/arrow.rs	element_float4	shell	reads one number as a float of four bytes
+rust/crates/pgwire/src/codec/output/arrow.rs	element_float8	shell	reads one number as a float of eight bytes
+rust/crates/pgwire/src/codec/output/arrow.rs	element_text	shell	reads the text of a keyword or of a string
+rust/crates/pgwire/src/codec/output/arrow.rs	encode_arrow	shell	passes a cell to the encoder of its type, or reads its value
+rust/crates/pgwire/src/codec/output/arrow.rs	encode_json	shell	reserves the bound of a cell and encodes it as JSON
+rust/crates/pgwire/src/codec/output/arrow.rs	encode_numeric	shell	reserves arrow_step::numeric_bytes and encodes one decimal
+rust/crates/pgwire/src/codec/output/arrow.rs	encode_sequence	shell	reserves the bound of a list and encodes its elements
+rust/crates/pgwire/src/codec/output/arrow.rs	extension_of	shell	looks up the extension that a field names
+rust/crates/pgwire/src/codec/output/arrow.rs	fixed_as	shell	tells a UUID from other bytes of a fixed width
+rust/crates/pgwire/src/codec/output/arrow.rs	fixed_bytes	shell	one checked downcast
+rust/crates/pgwire/src/codec/output/arrow.rs	is_array_type	shell	a table of the array types
+rust/crates/pgwire/src/codec/output/arrow.rs	is_keyword_text	shell	compares a field with the keyword extension
+rust/crates/pgwire/src/codec/output/arrow.rs	is_list	shell	whether the kind of a sequence is a list
+rust/crates/pgwire/src/codec/output/arrow.rs	is_rendered	shell	a table of the types that are rendered from their cell
+rust/crates/pgwire/src/codec/output/arrow.rs	json_cell	shell	arrow_step::admits_depth bounds the nesting; writes a null or a text, and passes others on
+rust/crates/pgwire/src/codec/output/arrow.rs	json_decimal	shell	the tagged or the plain text of one decimal
+rust/crates/pgwire/src/codec/output/arrow.rs	json_float	shell	refuses a number that is not finite, and writes others as text
+rust/crates/pgwire/src/codec/output/arrow.rs	json_leaf	shell	passes a leaf to the writer of its type
+rust/crates/pgwire/src/codec/output/arrow.rs	json_leaf_key	shell	passes a key to the writer of its type
+rust/crates/pgwire/src/codec/output/arrow.rs	json_map	shell	writes each entry; arrow_step::needs_comma separates them
+rust/crates/pgwire/src/codec/output/arrow.rs	json_map_key	shell	writes a key that is text, null or an integer, and passes others on
+rust/crates/pgwire/src/codec/output/arrow.rs	json_object	shell	writes each child that is not null under its name
+rust/crates/pgwire/src/codec/output/arrow.rs	json_representation_error	shell	one constant error
+rust/crates/pgwire/src/codec/output/arrow.rs	json_scalar_text	shell	the tagged or the plain form of one text
+rust/crates/pgwire/src/codec/output/arrow.rs	json_sequence	shell	writes each element; arrow_step::tags_set and needs_comma give the punctuation
+rust/crates/pgwire/src/codec/output/arrow.rs	json_temporal	shell	writes the text of a time; arrow_step::drops_zone decides on its zone
+rust/crates/pgwire/src/codec/output/arrow.rs	json_uuid	shell	the text of one UUID
+rust/crates/pgwire/src/codec/output/arrow.rs	json_value	shell	passes a cell to the JSON writer of its kind
+rust/crates/pgwire/src/codec/output/arrow.rs	map_entry	shell	the first two children of an entry
+rust/crates/pgwire/src/codec/output/arrow.rs	new	shell	resolves the type of a column once
+rust/crates/pgwire/src/codec/output/arrow.rs	read_leaf	shell	one value read
+rust/crates/pgwire/src/codec/output/arrow.rs	resolved	shell	the fallback of the session for a type that its reader left open
+rust/crates/pgwire/src/codec/output/arrow.rs	settle	shell	arrow_step::is_funded decides whether a buffer stays within its reservation
+rust/crates/pgwire/src/codec/output/arrow.rs	stored_as	shell	the storage class of one Arrow type
+rust/crates/pgwire/src/codec/output/arrow.rs	structured_bound	shell	a bound by ByteSum
+rust/crates/pgwire/src/codec/output/arrow.rs	tagged	shell	writes one tag and its value
+rust/crates/pgwire/src/codec/output/arrow.rs	typed_array_element	shell	reads one element by its type; a cell with metadata is left to its caller
+rust/crates/pgwire/src/codec/output/arrow.rs	validate_unrenderable_leaf	shell	reads a cell once, so that a damaged one is told as damaged
+rust/crates/pgwire/src/codec/output/arrow.rs	wanted_as	shell	the class of one PostgreSQL type
+rust/crates/pgwire/src/codec/output/arrow.rs	write_active_child	shell	selects the child of a dense union by its stored tag
+rust/crates/pgwire/src/codec/output/arrow.rs	write_arrow_array	shell	checks each element of a list, and then writes them all
+rust/crates/pgwire/src/codec/output/arrow.rs	write_arrow_cell	shell	passes a cell to the writer of its type
+rust/crates/pgwire/src/codec/output/arrow.rs	write_arrow_numeric	shell	writes one decimal; arrow_step::sign_byte extends its sign
+rust/crates/pgwire/src/codec/output/arrow.rs	write_binary	shell	writes bytes as they are, or as the digits of arrow_step::hex_digit
+rust/crates/pgwire/src/codec/output/arrow.rs	write_boolean	shell	the binary or the text form of one boolean
+rust/crates/pgwire/src/codec/output/arrow.rs	write_cell	shell	tries the direct writer of a cell, then write_arrow_cell, then the general encoder
+rust/crates/pgwire/src/codec/output/arrow.rs	write_float4	shell	the binary or the text form of one float
+rust/crates/pgwire/src/codec/output/arrow.rs	write_float8	shell	the binary or the text form of one float
+rust/crates/pgwire/src/codec/output/arrow.rs	write_keyword	shell	writes the text of one keyword cell
+rust/crates/pgwire/src/codec/output/arrow.rs	write_other_integer	shell	writes one unsigned integer, or one inside a union or a run
+rust/crates/pgwire/src/codec/output/arrow.rs	write_primitive_cell	shell	arrow_step::is_annotated and fits decide which cell is written directly
+rust/crates/pgwire/src/codec/output/arrow.rs	write_rendered	shell	passes a cell to json_cell or write_scalar
+rust/crates/pgwire/src/codec/output/arrow.rs	write_stored	shell	passes a cell to the writer of its storage class
+rust/crates/pgwire/src/codec/output/arrow.rs	write_stored_float	shell	reads one float by its width and writes it at the width of its type
+rust/crates/pgwire/src/codec/output/arrow.rs	write_stored_integer	shell	reads one signed integer by its width
+rust/crates/pgwire/src/codec/output/arrow.rs	write_uuid	shell	the binary or the text form of one UUID
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	duration_ticks	shell	selects a duration array of the declared unit
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	json_integer	shell	reads signed JSON integers and delegates unsigned values
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	range_bounds	shell	reads exactly two bound cells and translates period errors
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	read	shell	downcasts date and time arrays and routes the other temporal types
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	read_interval	shell	unpacks the three physical Arrow interval layouts
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	read_span	shell	reads timestamp zones and duration units from Arrow metadata
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	temporal_text	shell	transposes the optional temporal conversion result
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	text	shell	formats the typed temporal cell with its logical tag
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	timestamp_bound	shell	unwraps the physical cell and distinguishes null from a non-timestamp
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	unsigned_integer	shell	widens an unsigned Arrow integer to the JSON representation
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	write_date	shell	writes a date in the requested binary or text format
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	write_other	shell	writes extension ranges and integer-backed object identifiers
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	write_scalar	shell	routes temporal and other Arrow scalar writers
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	write_temporal	shell	selects the matching PostgreSQL temporal writer or delegates other types
+rust/crates/pgwire/src/codec/output/arrow/scalar.rs	write_time	shell	writes time of day in the requested binary or text format
+rust/crates/pgwire/src/codec/text.rs	array_reader	shell	maps each array type to the reader of its elements
+rust/crates/pgwire/src/codec/text.rs	bytea	shell	picks the hexadecimal, the plain or the escaped form
+rust/crates/pgwire/src/codec/text.rs	bytea_escaped	shell	gathers the inputs and acts on the result; text_step::escaped decides
+rust/crates/pgwire/src/codec/text.rs	bytea_hex	shell	gathers the inputs and acts on the result; text_step::hex_digit, text_step::hex_pair and text_step::hex_space decide
+rust/crates/pgwire/src/codec/text.rs	decimal	shell	parses a decimal into a value
+rust/crates/pgwire/src/codec/text.rs	float	shell	gathers the inputs and acts on the result; text_step::float_word decides
+rust/crates/pgwire/src/codec/text.rs	float32	shell	gathers the inputs and acts on the result; text_step::float_word decides
+rust/crates/pgwire/src/codec/text.rs	interval_type	shell	gathers the inputs and acts on the result; text_step::interval_shape decides
+rust/crates/pgwire/src/codec/text.rs	invalid	shell	builds the refusal of a value
+rust/crates/pgwire/src/codec/text.rs	json_double	shell	parses a string, or the number itself
+rust/crates/pgwire/src/codec/text.rs	json_instant	shell	gives an instant the zone UTC
+rust/crates/pgwire/src/codec/text.rs	json_long	shell	parses a number, or the string of one
+rust/crates/pgwire/src/codec/text.rs	json_number	shell	gathers the inputs and acts on the result; text_step::json_decimal decides
+rust/crates/pgwire/src/codec/text.rs	json_set	shell	builds a set from a list
+rust/crates/pgwire/src/codec/text.rs	json_tag	shell	uses json_tag_type for tagged strings and dispatches the remaining JSON-LD forms
+rust/crates/pgwire/src/codec/text.rs	json_text	shell	parses a JSON string
+rust/crates/pgwire/src/codec/text.rs	local_timestamp_micros	shell	parses a timestamp and refuses one with a zone
+rust/crates/pgwire/src/codec/text.rs	number_reader	shell	maps each number type to its parser
+rust/crates/pgwire/src/codec/text.rs	parse_boolean	shell	gathers the inputs and acts on the result; text_step::boolean_word decides
+rust/crates/pgwire/src/codec/text.rs	parse_decimal	shell	parses a decimal
+rust/crates/pgwire/src/codec/text.rs	parse_float	shell	parses digits or constructs the special value selected by float_word and propagates loss through unless_lost
+rust/crates/pgwire/src/codec/text.rs	parse_uuid	shell	parses a UUID
+rust/crates/pgwire/src/codec/text.rs	plain_reader	shell	maps each plain type to its parser
+rust/crates/pgwire/src/codec/text.rs	read_array_argument	shell	maps each array type to its column builder
+rust/crates/pgwire/src/codec/text.rs	read_date	shell	parses an ISO date
+rust/crates/pgwire/src/codec/text.rs	read_integer_array_argument	shell	parses each member into the values and the validity
+rust/crates/pgwire/src/codec/text.rs	read_interval	shell	gathers the inputs and acts on the result; text_step::interval_shape decides
+rust/crates/pgwire/src/codec/text.rs	read_period	shell	maps an empty period to null
+rust/crates/pgwire/src/codec/text.rs	read_text	shell	applies the reader of the type, or keeps the text
+rust/crates/pgwire/src/codec/text.rs	read_time	shell	parses an ISO time
+rust/crates/pgwire/src/codec/text.rs	read_tstzrange	shell	gathers the inputs and acts on the result; text_step::period_brackets decides
+rust/crates/pgwire/src/codec/text.rs	read_typed	shell	applies the selected parser or keeps the original text as UTF-8
+rust/crates/pgwire/src/codec/text.rs	read_value_array	shell	reads each member with the reader of its type
+rust/crates/pgwire/src/codec/text.rs	reader	shell	binds each reader_for result to its concrete parser or the UTF-8 path
+rust/crates/pgwire/src/codec/text.rs	text_value_reader	shell	resolves the input OID and asks reader for its text parser
+rust/crates/pgwire/src/codec/text.rs	time_reader	shell	maps each time type to its parser
+rust/crates/pgwire/src/codec/text.rs	timestamp	shell	builds the instant of a zoned timestamp
+rust/crates/pgwire/src/codec/text.rs	unread_type	shell	maps each pinned type without a reader to its refusal
+rust/crates/pgwire/src/codec/text.rs	unsupported_text_type	shell	builds the refusal of a type without a reader
+rust/crates/pgwire/src/codec/text.rs	zoned_timestamp_micros	shell	parses a timestamp and refuses one without a zone
+rust/crates/pgwire/src/codec/text/column.rs	append_integer_row	shell	visits and parses each nonnull array member
+rust/crates/pgwire/src/codec/text/column.rs	array_column	shell	routes the array layout to its child builder
+rust/crates/pgwire/src/codec/text/column.rs	float_array	shell	visits each array element with the supplied float parser and preserves the child type
+rust/crates/pgwire/src/codec/text/column.rs	list	shell	constructs offsets and delegates child type and validity to column_step
+rust/crates/pgwire/src/codec/text/column.rs	nullable	shell	applies the caller supplied nullability to the logical type
+rust/crates/pgwire/src/codec/text/column.rs	primitive	shell	streams optional parsed values to the primitive builder
+rust/crates/pgwire/src/codec/text/column.rs	read_text_column	shell	dispatches the layout and plain text eligibility from column_w47_step and appends Boolean rows
+rust/crates/pgwire/src/codec/text/column.rs	scalar_column	shell	routes the scalar layout to its Arrow primitive builder
+rust/crates/pgwire/src/codec/text/column.rs	string_column	shell	copies optional strings into an Arrow builder
+rust/crates/pgwire/src/codec/text/column.rs	tstzrange_field	shell	asks the columnar codec for the timestamp range field
+rust/crates/pgwire/src/codec/text/json_input.rs	deserialize	shell	passes the borrowed serde seed to the depth-checked input reader
+rust/crates/pgwire/src/codec/text/json_input.rs	float_list	shell	collects float_slot decisions and builds the Arrow array only when pack_floats allows it
+rust/crates/pgwire/src/codec/text/json_input.rs	into_value	shell	dispatches scalar, packed array and ordered object conversion
+rust/crates/pgwire/src/codec/text/json_input.rs	next_token	shell	counts separators and advances the cursor through token_end
+rust/crates/pgwire/src/codec/text/json_input.rs	object	shell	decodes keys before JSON-LD dispatch or ordered field conversion
+rust/crates/pgwire/src/codec/text/json_input.rs	read	shell	dispatches the selected container and restores parent depth after the visitor
+rust/crates/pgwire/src/codec/text/json_input.rs	read_json	shell	drives the bounded seed and checks end of input before converting the node
+rust/crates/pgwire/src/codec/text/json_input.rs	scalar	shell	maps JSON literals and passes strings and numbers to their decoders
+rust/crates/pgwire/src/codec/text/json_input.rs	visit_map	shell	borrows keys, advances by token_end and collects values in source order
+rust/crates/pgwire/src/codec/text/json_input.rs	visit_seq	shell	collects array children in serde seed order
 rust/crates/plan/src/access.rs	append_points	shell	Appends one, many or parameter keys according to the point_read result, propagating conversion failure
 rust/crates/plan/src/access.rs	bounded	shell	Translates access_step::coverage into TableKeys
 rust/crates/plan/src/access.rs	by_locality	shell	Materializes only the product admitted by locality_product

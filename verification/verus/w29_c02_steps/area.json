@@ -2,7 +2,7 @@
   "summary": "Feed route probes, times of day in lists and PostgreSQL output cells.",
   "caller_sources": [
     "rust/crates/history/src/feed_coverage.rs",
-    "rust/crates/pg-codec/src/output.rs",
+    "rust/crates/pgwire/src/codec/output.rs",
     "rust/crates/storage-encoding/src/scalar_list.rs"
   ],
   "flags": [
@@ -21,15 +21,15 @@
     "proof::feed_coverage_step::rotation_slot": "rust/crates/history/src/feed_coverage_step.rs",
     "proof::feed_coverage_step::sweep_place": "rust/crates/history/src/feed_coverage_step.rs",
     "proof::scalar_list_w29_step::time_array": "rust/crates/storage-encoding/src/scalar_list_w29_step.rs",
-    "proof::output_w29_step::omits_dimension": "rust/crates/pg-codec/src/output_w29_step.rs",
-    "proof::output_w29_step::null_flag": "rust/crates/pg-codec/src/output_w29_step.rs",
-    "proof::output_w29_step::owes_null_flag": "rust/crates/pg-codec/src/output_w29_step.rs",
-    "proof::output_w29_step::null_cell": "rust/crates/pg-codec/src/output_w29_step.rs",
-    "proof::output_w29_step::integer_cell": "rust/crates/pg-codec/src/output_w29_step.rs",
-    "proof::output_w29_step::is_separated": "rust/crates/pg-codec/src/output_w29_step.rs",
-    "proof::output_w29_step::is_escaped": "rust/crates/pg-codec/src/output_w29_step.rs",
-    "proof::output_w29_step::boolean_byte": "rust/crates/pg-codec/src/output_w29_step.rs",
-    "proof::output_w29_step::member_depth": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::omits_dimension": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+    "proof::output_w29_step::null_flag": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+    "proof::output_w29_step::owes_null_flag": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+    "proof::output_w29_step::null_cell": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+    "proof::output_w29_step::integer_cell": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+    "proof::output_w29_step::is_separated": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+    "proof::output_w29_step::is_escaped": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+    "proof::output_w29_step::boolean_byte": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+    "proof::output_w29_step::member_depth": "rust/crates/pgwire/src/codec/output_w29_step.rs",
     "proof::laws::no_share_asks_a_member_twice": "verification/verus/w29_c02_steps/laws.rs",
     "proof::laws::a_whole_turn_reaches_every_member": "verification/verus/w29_c02_steps/laws.rs",
     "proof::laws::no_two_time_arrays_share_a_layout": "verification/verus/w29_c02_steps/laws.rs"
@@ -190,14 +190,14 @@
       "defect": "Drops the dimension of an empty array of integers.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "    floats && count == 0\n",
           "replace": "    count == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "omits_dimension",
           "category": "postcondition not satisfied"
         }
@@ -207,14 +207,14 @@
       "defect": "A column with nulls reports none.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "if has_nulls { 1 } else { 0 }",
           "replace": "if has_nulls { 0 } else { 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "null_flag",
           "category": "postcondition not satisfied"
         }
@@ -224,14 +224,14 @@
       "defect": "A binary column without nulls owes a null flag.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "fn owes_null_flag(binary: bool, saw_null: bool) -> bool {\n    binary && saw_null",
           "replace": "fn owes_null_flag(binary: bool, saw_null: bool) -> bool {\n    binary || saw_null"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "owes_null_flag",
           "category": "postcondition not satisfied"
         }
@@ -241,14 +241,14 @@
       "defect": "Binary nulls are spelled as words.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "if binary { NullCell::Length } else { NullCell::Word }",
           "replace": "if binary { NullCell::Word } else { NullCell::Length }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "null_cell",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "Writes eight bytes for an integer of four.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "        IntegerCell::Four\n",
           "replace": "        IntegerCell::Eight\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "integer_cell",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "Starts an array with a comma.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "    !binary && index != 0\n",
           "replace": "    !binary\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "is_separated",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "Lets a backslash through bare.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "    byte == b'\\\\' || byte == b'\"'\n",
           "replace": "    byte == b'\"'\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "is_escaped",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "Writes a false as a true.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "        (false, false) => b'f',",
           "replace": "        (false, false) => b't',"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "boolean_byte",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "Writes values one level too deep.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "find": "    if depth <= 128 {",
           "replace": "    if depth <= 129 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
           "function": "member_depth",
           "category": "postcondition not satisfied"
         }

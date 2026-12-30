@@ -1,6 +1,6 @@
 //! Which layout a bound parameter without a reader of its own gets, and what fills its one row.
 //!
-//! `verification/verus/w36_c05_steps` mounts this file and `rust/crates/pg-codec` verifies it in place.
+//! `verification/verus/w36_c05_steps` mounts this file and `rust/crates/pgwire` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/pg-codec/src/copy_input.rs"
+        "rust/crates/pgwire/src/codec/copy_input.rs"
       ],
       "require": {
         "COPY reads the common tail and stops each message body before the supplied boundary": "let at = tail_start\\(length, TAIL_BYTES as u64\\)[\\s\\S]*?let next = copy_body_end\\(body, body_length, end\\)",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/pg-codec/src/copy_stream.rs"
+        "rust/crates/pgwire/src/codec/copy_stream.rs"
       ],
       "require": {
         "COPY output checks every body and emits the prefix for its own metadata": "if !copy_aligned\\(data.arrow_data.len\\(\\)\\) \\{\\s*return Err\\(arrow_error[\\s\\S]*?let \\(prefix, padding\\) = MessagePrefix::padded\\(data.ipc_message.len\\(\\), true, BLOCK_ALIGNMENT\\)[\\s\\S]*?Ok\\(Self \\{ data, prefix, padding \\}\\)",

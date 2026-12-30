@@ -1,7 +1,7 @@
 {
   "summary": "PostgreSQL text readers, JSON-LD tags and replay conflicts.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/text.rs",
+    "rust/crates/pgwire/src/codec/text.rs",
     "rust/crates/fold-persisted/src/history/index_rows.rs"
   ],
   "flags": [
@@ -12,8 +12,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::text_w46_step::reader_for": "rust/crates/pg-codec/src/text_w46_step.rs",
-    "proof::text_w46_step::json_tag_type": "rust/crates/pg-codec/src/text_w46_step.rs",
+    "proof::text_w46_step::reader_for": "rust/crates/pgwire/src/codec/text_w46_step.rs",
+    "proof::text_w46_step::json_tag_type": "rust/crates/pgwire/src/codec/text_w46_step.rs",
     "proof::index_rows_w46_step::whole": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
     "proof::laws::tagged_text_has_a_native_reader": "verification/verus/w46_a13_steps/laws.rs",
     "proof::laws::tagged_timestamp_keeps_its_zone": "verification/verus/w46_a13_steps/laws.rs"
@@ -33,14 +33,14 @@
       "defect": "Reads a four-byte integer as a two-byte integer.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text_w46_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text_w46_step.rs",
           "find": "PgType::Int4 => Input::Number(Number::Int4),",
           "replace": "PgType::Int4 => Input::Number(Number::Int2),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text_w46_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text_w46_step.rs",
           "function": "reader_for",
           "category": "postcondition not satisfied"
         }
@@ -50,14 +50,14 @@
       "defect": "Treats the zoned timestamp tag as a local timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text_w46_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text_w46_step.rs",
           "find": "if kind == \"xt:timestamptz\" { Some(PgType::TimestampTz) }",
           "replace": "if kind == \"xt:timestamptz\" { Some(PgType::Timestamp) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text_w46_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text_w46_step.rs",
           "function": "json_tag_type",
           "category": "postcondition not satisfied"
         }

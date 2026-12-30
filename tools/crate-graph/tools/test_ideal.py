@@ -367,11 +367,14 @@ class Architecture(unittest.TestCase):
         for name in ('sql', 'query-operators'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-query', 'normal'), name)
 
-    def test_postgresql_value_codec_is_a_contract(self):
-        self.assertEqual(ideal.MAP['rtdb-pg-codec'], 'Data models and wire contracts')
-        self.assertTrue(ideal.permits('rtdb-pg-codec', 'rtdb-format', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-pg-codec', 'rtdb-eval', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-pgwire', 'rtdb-pg-codec', 'normal'))
+    def test_postgresql_codec_only_uses_foundation_and_value_libraries(self):
+        inputs = set(ideal.MODULE_INPUTS['rtdb-pgwire']['codec'].split())
+        for name in inputs & ideal.MAP.keys():
+            self.assertEqual(ideal.MAP[name], 'Foundation')
+        packages = ideal.workspace(metadata(ideal.REPO))
+        links = production_features.closure(packages, 'rtdb-pgwire', root_features=('verus',))
+        for name in ('budget', 'columnar', 'ipc', 'scalar', 'storage-encoding', 'value'):
+            self.assertIn((f'rtdb-{name}', 'verus'), links.requests)
 
     def test_scoped_log_adapter_needs_no_register_store_or_identity(self):
         self.assertFalse(ideal.permits('rtdb-log', 'rtdb-store', 'normal'))
@@ -562,6 +565,7 @@ class Architecture(unittest.TestCase):
 
     def test_internal_modules_cannot_borrow_their_owners_dependencies(self):
         cases = {
+            ('pgwire', 'codec'): ['rtdb-net', 'rtdb-session', 'rtdb-scratch', 'tokio'],
             ('grpc', 'flight'): ['rtdb-auth', 'rtdb-database', 'rtdb-grpc-transport', 'rtdb-net'],
             ('sql-syntax', 'ident'): ['rtdb-budget', 'rtdb-schema-vocab', 'rtdb-value', 'stacker'],
             ('embedded', 'journal/contract'): ['rtdb-value'],

@@ -178,7 +178,7 @@ def check_file(crate_name, rel_path, source_file):
     rel = rel_path.replace(os.sep, '/')
     kinds = forbidden(crate_name)
     # These modules retain tighter effect boundaries than their surrounding crates.
-    if rel.startswith('rust/crates/embedded/src/journal/contract/'):
+    if rel.startswith(('rust/crates/embedded/src/journal/contract/', 'rust/crates/pgwire/src/codec/')):
         kinds.update(EFFECTS)
     elif rel.startswith('rust/crates/writer/src/record_payload/'):
         kinds.update({'fs', 'tokio_fs'})
@@ -395,6 +395,8 @@ def selftest():
         for source in ('rand_core::OsRng', 'getrandom::fill(buf)', 'rtdb_effects::entropy::random_uuid_bytes()',
                        'use rtdb_effects::entropy::{fill_random_bytes as fill, uuid_from};'):
             mutants.append((source, crate, 'src/lib.rs', source, 'random'))
+    mutants.append(('PostgreSQL codec opens a file', 'rtdb-pgwire', 'rust/crates/pgwire/src/codec/mod.rs',
+                    'std::fs::File::open(path);', 'fs'))
     mutants.append(('executor method', 'rtdb-query', 'src/lib.rs', 'executor.spawn(work)', 'spawn_method'))
     mutants.append(('mixed address and listener import', 'rtdb-domain', 'src/lib.rs',
                     'use std::{fmt, net::{SocketAddr, TcpListener}};', 'net'))

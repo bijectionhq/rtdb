@@ -59,7 +59,7 @@ No proof was added. The 73 covered items that left were in excluded files.
 
 | Excluded | Code lines | Why |
 | --- | ---: | --- |
-| `pgwire`, `pg-codec/src/transit` | 6,536 | a deployment choice: `process.node.pgwire: off`. Only pgwire uses the Transit codec outside tests |
+| `pgwire`, `pgwire/src/codec/transit` | 6,536 | a deployment choice: `process.node.pgwire: off`. Only pgwire uses the Transit codec outside tests |
 | `azure`, `gcs`, `deploy/src/providers/object_token.rs` | 3,439 | a deployment choice: the cell module states S3 objects |
 | `ffi` | 2,515 | no crate depends on it, and `rust/release/Dockerfile` builds `rtdb-cli` |
 | 15 test-support files | 4,118 | compiled only under a test feature that no production root enables |
@@ -68,7 +68,7 @@ No proof was added. The 73 covered items that left were in excluded files.
 
 ### Exclusions that RTDB's source does not settle
 
-- **`pgwire` and `pg-codec/src/transit` rest on a deployment choice only.**
+- **`pgwire` and `pgwire/src/codec/transit` rest on a deployment choice only.**
   RTDB serves pgwire by default: the enum default is `Served`, and `aws/terraform/rtdb-pool/variables.tf` defaults to `served`.
   The exclusion holds only for a deployment that sets `process.node.pgwire` to `off`.
   There `deploy/src/config.rs:417` and `host/src/follower.rs:183` build no service, and the client front never chooses its ALPN (`cell-ingress/src/front.rs:27`).

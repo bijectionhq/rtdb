@@ -1,5 +1,5 @@
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::{Format, decode, read_text};
+use rtdb_pgwire::codec::{Format, decode, read_text};
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_storage_encoding::{logical::TimeUnit, value::Value};
 

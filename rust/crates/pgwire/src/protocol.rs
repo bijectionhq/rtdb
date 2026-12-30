@@ -12,7 +12,7 @@ use rtdb_session::restart::{judged_loss, on_newest_root};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
 
-use rtdb_pg_codec::{CellEncoder, Format, SessionEnvironment};
+use crate::codec::{CellEncoder, Format, SessionEnvironment};
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_session::session_control::{ControlKind, SessionControl};
 use rtdb_session::connection::ControlArguments;
@@ -580,7 +580,7 @@ impl ProtocolSession {
                         decode_transit_argument(&name, bytes, self.host.memory())
                             .map_err(|error| invalid_argument(error, index, format))?
                     } else {
-                        rtdb_pg_codec::decode_argument(&name, ty, format, bytes, self.host.memory())
+                        crate::codec::decode_argument(&name, ty, format, bytes, self.host.memory())
                             .map_err(|error| invalid_argument(error, index, format))?
                     };
                     fields.push(field);
@@ -1648,7 +1648,7 @@ mod tests {
                 assert_eq!(actual.bytes, (-1i32).to_be_bytes());
                 actual.bytes.clear();
                 let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &memory, &mut actual);
-                match rtdb_pg_codec::encode_value(ty, format, &value, &environment) {
+                match crate::codec::encode_value(ty, format, &value, &environment) {
                     Ok(payload) => {
                         direct.unwrap();
                         assert_eq!(&actual.bytes[..4], &(payload.len() as i32).to_be_bytes());
@@ -1694,7 +1694,7 @@ mod tests {
                 let encoder = CellEncoder::new(ty, format, &logical, &environment);
                 let mut actual = DataRow::new(&memory).unwrap();
                 let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &memory, &mut actual);
-                let codec = rtdb_pg_codec::encode_value(ty, format, &value, &environment);
+                let codec = crate::codec::encode_value(ty, format, &value, &environment);
                 if fits {
                     let payload = codec.unwrap();
                     direct.unwrap();
@@ -1759,7 +1759,7 @@ mod tests {
                 assert_eq!(&output.bytes[start..start + 4], &(payload.len() as i32).to_be_bytes());
                 assert_eq!(&output.bytes[start + 4..end], payload);
                 assert_eq!(&output.bytes[end..], &(-1i32).to_be_bytes());
-                let owned = rtdb_pg_codec::encode_value(PgType::Numeric, format, &value, &environment).unwrap();
+                let owned = crate::codec::encode_value(PgType::Numeric, format, &value, &environment).unwrap();
                 assert_eq!(owned.as_slice(), payload);
                 assert_eq!(memory.used_bytes(), output.bytes.capacity() + 256);
             }
@@ -1787,7 +1787,7 @@ mod tests {
             let error = write_cell(&encoder, cell, &memory, &mut output).unwrap_err();
             assert_eq!(error.code.name, code);
             if matches!(scale, i32::MIN | i32::MAX) {
-                assert_eq!(error, rtdb_pg_codec::encode_value(PgType::Numeric, Format::Binary, &value, &environment).unwrap_err());
+                assert_eq!(error, crate::codec::encode_value(PgType::Numeric, Format::Binary, &value, &environment).unwrap_err());
             }
             assert!(output.bytes.is_empty());
             assert_eq!(memory.used_bytes(), 256);
@@ -1821,7 +1821,7 @@ mod tests {
         let memory = MemoryBudget::new(256 << 10);
         for ty in [PgType::Json, PgType::JsonLd, PgType::Default] {
             for format in [Format::Text, Format::Binary] {
-                let expected = rtdb_pg_codec::encode_value(ty, format, &value, &environment).unwrap();
+                let expected = crate::codec::encode_value(ty, format, &value, &environment).unwrap();
                 let encoder = CellEncoder::new(ty, format, &logical, &environment);
                 let mut actual = DataRow::new(&memory).unwrap();
                 actual.cell(b"previous").unwrap();
@@ -1848,7 +1848,7 @@ mod tests {
             let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
             let encoder = CellEncoder::new(PgType::Json, Format::Text, &logical, &environment);
             let actual = write_cell(&encoder, cell, &memory, &mut output).unwrap_err();
-            if let Err(expected) = rtdb_pg_codec::encode_value(PgType::Json, Format::Text, &value, &environment) {
+            if let Err(expected) = crate::codec::encode_value(PgType::Json, Format::Text, &value, &environment) {
                 assert_eq!(actual, expected);
             } else {
                 assert_eq!(actual.code, memory.reserve(1024).unwrap_err().code);

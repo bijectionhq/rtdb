@@ -57,7 +57,6 @@
         "rtdb_net": [],
         "rtdb_observe": [],
         "rtdb_outbound": [],
-        "rtdb_pg_codec": [],
         "rtdb_pgwire": [],
         "rtdb_plan": [],
         "rtdb_query": [],

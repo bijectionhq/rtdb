@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::{io, ops::Range, pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}, task::{Context, Poll}, time::Duration};
 use bijection_effects::{Monotonic, Tick};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_pg_codec::{EncodedValue, Format};
+use crate::codec::{EncodedValue, Format};
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_storage_encoding::byte_reader::{self, Misread};
 use rtdb_storage_encoding::stated::Stated;
@@ -186,7 +186,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.diagnostic_code().len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
         let retained = error.context.iter().try_fold(retained, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|n| n.checked_add(json_bytes(value).ok()?)).ok_or_else(|| protocol("Error detail too large")))?;
         let _scratch = self.memory.reserve(retained.checked_mul(32).and_then(|n| n.checked_add(8192)).ok_or_else(|| protocol("Error detail too large"))?)?;
-        let detail = rtdb_pg_codec::encode_error(error, fallback).ok().and_then(|bytes| String::from_utf8(bytes).ok());
+        let detail = crate::codec::encode_error(error, fallback).ok().and_then(|bytes| String::from_utf8(bytes).ok());
         let hint = error.retry_after().map(|delay| format!("retry after {} ms", delay.as_millis()));
         let severity = if fatal { "FATAL" } else { "ERROR" };
         let generation = error.moved_to().map(|(_, generation)| generation.to_string());
@@ -330,7 +330,7 @@ mod tests {
                 input.end().unwrap();
                 assert_eq!(fields[&b'M'], message.as_deref().unwrap_or(""));
                 assert!(!fields.contains_key(&ANOMALY_CODE_FIELD));
-                let detail = rtdb_pg_codec::encode_error(&error, fallback).ok();
+                let detail = crate::codec::encode_error(&error, fallback).ok();
                 assert_eq!(fields.get(&b'D').map(|value| value.as_bytes()), detail.as_deref());
                 assert_eq!(error.message, message);
                 assert_eq!(memory.used_bytes(), 0);

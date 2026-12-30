@@ -19,7 +19,7 @@ use rtdb_ipc::{
     read::{MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
-use crate::copy_input_step::{Overflow, by_columns, framed, retained_range_step};
+use super::copy_input_step::{Overflow, by_columns, framed, retained_range_step};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod copy_input_w50_step;

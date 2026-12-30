@@ -100,7 +100,7 @@
    "format",
    "grpc",
    "identity-aws",
-   "pg-codec",
+   "pgwire",
    "session",
    "storage-encoding",
    "trust",
@@ -225,7 +225,7 @@
   ],
   "half": [
    "columnar",
-   "pg-codec",
+   "pgwire",
    "storage-encoding"
   ],
   "libm": [
@@ -236,7 +236,7 @@
   ],
   "num-bigint": [
    "lang",
-   "pg-codec",
+   "pgwire",
    "query-operators",
    "storage-encoding",
    "xtql"
@@ -248,7 +248,7 @@
   ],
   "num-traits": [
    "lang",
-   "pg-codec",
+   "pgwire",
    "query-operators",
    "storage-encoding",
    "xtql"
@@ -292,7 +292,6 @@
    "lang",
    "maintenance",
    "native-api",
-   "pg-codec",
    "pgwire",
    "query",
    "query-operators",
@@ -320,7 +319,7 @@
    "grpc",
    "ipc",
    "native-api",
-   "pg-codec",
+   "pgwire",
    "query",
    "query-operators",
    "query-scan",
@@ -353,7 +352,6 @@
    "lang",
    "maintenance",
    "native-api",
-   "pg-codec",
    "pgwire",
    "query",
    "query-operators",

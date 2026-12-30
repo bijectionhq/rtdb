@@ -3,7 +3,7 @@
 
 #[path = "../../../rust/crates/fold-core/src/erasure/mask/mask_w50_step.rs"]
 mod mask_w50_step;
-#[path = "../../../rust/crates/pg-codec/src/copy_input/copy_input_w50_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/copy_input/copy_input_w50_step.rs"]
 mod copy_input_w50_step;
 #[path = "../../../rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w50_step.rs"]
 mod fork_retention_w50_step;

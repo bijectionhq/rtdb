@@ -5,7 +5,7 @@
     "rust/crates/storage-encoding/src/logical.rs",
     "rust/crates/native-api/src/transact.rs",
     "rust/crates/lang/src/value_ops.rs",
-    "rust/crates/pg-codec/src/transit/codec.rs"
+    "rust/crates/pgwire/src/codec/transit/codec.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -85,8 +85,7 @@ rust/crates/net	kernel+out-of-scope	227	15	17	37	0	0	18	68	66	6	44.52	32	20.65	0
 rust/crates/observe	kernel	114	13	0	21	0	0	1	55	16	8	37.78	13	14.44	0
 rust/crates/operator-client	kernel	120	27	0	4	0	0	0	75	12	2	29.25	27	25.47	0
 rust/crates/outbound	kernel	174	34	0	25	0	0	2	67	38	8	46.09	34	26.56	0
-rust/crates/pg-codec	kernel+out-of-scope	731	117	0	8	0	0	0	307	261	38	28.94	117	27.08	0
-rust/crates/pgwire	out-of-scope	336	0	0	0	0	0	0	0	336	0	-	0	-	0
+rust/crates/pgwire	kernel+out-of-scope	1067	117	0	8	0	0	0	307	597	38	28.94	117	27.08	0
 rust/crates/plan	kernel	2054	392	56	79	0	11	0	918	449	149	36.20	447	30.70	0
 rust/crates/pool-feed	kernel	187	42	0	10	0	0	2	55	60	18	47.71	41	37.61	0
 rust/crates/query	kernel	4162	748	77	227	0	0	9	1726	1237	138	37.75	822	29.49	0

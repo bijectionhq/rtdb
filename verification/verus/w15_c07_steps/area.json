@@ -3,7 +3,7 @@
   "caller_sources": [
     "datum/geometry/src/predicates/prepared.rs",
     "rust/crates/adapter-services/src/protocol/pages.rs",
-    "rust/crates/pg-codec/src/text.rs",
+    "rust/crates/pgwire/src/codec/text.rs",
     "rust/crates/storage-encoding/src/array_text.rs"
   ],
   "flags": [
@@ -42,27 +42,27 @@
     "proof::prepared_step::asks_middle": "datum/geometry/src/predicates/prepared/prepared_step.rs",
     "proof::prepared_step::distance_route": "datum/geometry/src/predicates/prepared/prepared_step.rs",
     "proof::prepared_step::within_reach": "datum/geometry/src/predicates/prepared/prepared_step.rs",
-    "proof::text_step::infinity_from": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::float_word": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::begins_word": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::boolean_word": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::hex_digit": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::hex_pair": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::hex_space": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::octal_byte": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::escaped": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::interval_shape": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::infinity_from": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::float_word": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::begins_word": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::boolean_word": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::hex_digit": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::hex_pair": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::hex_space": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::octal_byte": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::escaped": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::interval_shape": "rust/crates/pgwire/src/codec/text/text_step.rs",
     "proof::array_text_step::array_move": "rust/crates/storage-encoding/src/array_text/array_text_step.rs",
     "proof::array_text_step::unterminated": "rust/crates/storage-encoding/src/array_text/array_text_step.rs",
     "proof::array_text_step::null_member": "rust/crates/storage-encoding/src/array_text/array_text_step.rs",
-    "proof::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::period_brackets": "rust/crates/pgwire/src/codec/text/text_step.rs",
+    "proof::text_step::json_decimal": "rust/crates/pgwire/src/codec/text/text_step.rs",
     "proof::laws::a_page_end_ignores_the_order": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::capped_charges_add_up": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_boolean_word_says_one_thing": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::an_infinity_is_a_number": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::written_digits_fit_a_byte": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::text_step::unless_lost": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::unless_lost": "rust/crates/pgwire/src/codec/text/text_step.rs",
     "proof::pages_step::read_page_fits": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::bounded_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::scan_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -495,14 +495,14 @@
       "defect": "Reads another last letter as the word.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "    text.len() >= at && text.len() - at == 8 && text[at] == b'I' && text[at + 1] == b'n' && text[at + 2] == b'f'\n        && text[at + 3] == b'i' && text[at + 4] == b'n' && text[at + 5] == b'i' && text[at + 6] == b't' && text[at + 7] == b'y'\n}",
           "replace": "    text.len() >= at && text.len() - at == 8 && text[at] == b'I' && text[at + 1] == b'n' && text[at + 2] == b'f'\n        && text[at + 3] == b'i' && text[at + 4] == b'n' && text[at + 5] == b'i' && text[at + 6] == b't'\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "infinity_from",
           "category": "postcondition not satisfied"
         }
@@ -512,14 +512,14 @@
       "defect": "Reads a negative infinity as the positive one.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "FloatWord::NegativeInfinity\n",
           "replace": "FloatWord::Infinity\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "float_word",
           "category": "postcondition not satisfied"
         }
@@ -529,14 +529,14 @@
       "defect": "Takes the empty text for a beginning.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "0 < length && length <= most && text[0] == a",
           "replace": "length <= most && (length < 1 || text[0] == a)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "begins_word",
           "category": "postcondition not satisfied"
         }
@@ -546,14 +546,14 @@
       "defect": "Reads the beginnings of `no` as true.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "Some(false)\n",
           "replace": "Some(true)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "boolean_word",
           "category": "postcondition not satisfied"
         }
@@ -563,14 +563,14 @@
       "defect": "Counts the lower letters from zero.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "Some(byte - b'a' + 10)",
           "replace": "Some(byte - b'a')"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "hex_digit",
           "category": "postcondition not satisfied"
         }
@@ -580,14 +580,14 @@
       "defect": "Swaps the two digits.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "Some(high * 16 + low)",
           "replace": "Some(low * 16 + high)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "hex_pair",
           "category": "postcondition not satisfied"
         }
@@ -597,14 +597,14 @@
       "defect": "Refuses a line end between two pairs.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "byte == b' ' || byte == b'\\t' || byte == b'\\n' || byte == b'\\r'\n}",
           "replace": "byte == b' ' || byte == b'\\t'\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "hex_space",
           "category": "postcondition not satisfied"
         }
@@ -614,14 +614,14 @@
       "defect": "Reads the digits in the wrong order.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "Some((high - b'0') * 64 + (middle - b'0') * 8 + (low - b'0'))",
           "replace": "Some((high - b'0') * 64 + (low - b'0') * 8 + (middle - b'0'))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "octal_byte",
           "category": "postcondition not satisfied"
         }
@@ -631,14 +631,14 @@
       "defect": "Steps over one byte of an escaped backslash.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "Escaped::Byte { byte, next: at + 2 }",
           "replace": "Escaped::Byte { byte, next: at + 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "escaped",
           "category": "postcondition not satisfied"
         }
@@ -648,14 +648,14 @@
       "defect": "Drops the days of an input.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "nanoseconds != 0 || days != 0 {",
           "replace": "nanoseconds != 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "interval_shape",
           "category": "postcondition not satisfied"
         }
@@ -716,14 +716,14 @@
       "defect": "Takes a period that holds its end.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "pub(super) fn period_brackets(from_held: bool, from_open: bool, to_held: bool, to_open: bool) -> bool {\n    (from_held || from_open) && (!to_held || to_open)\n}",
           "replace": "pub(super) fn period_brackets(from_held: bool, from_open: bool, to_held: bool, to_open: bool) -> bool {\n    from_held || from_open\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "period_brackets",
           "category": "postcondition not satisfied"
         }
@@ -733,14 +733,14 @@
       "defect": "Reads more digits than a decimal holds.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "!fractional && digits <= 64\n}",
           "replace": "!fractional\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "json_decimal",
           "category": "postcondition not satisfied"
         }
@@ -750,14 +750,14 @@
       "defect": "Binds a number that its text lost.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "find": "    if lost { None } else { Some(number) }\n",
           "replace": "    if lost { Some(number) } else { Some(number) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/pgwire/src/codec/text/text_step.rs",
           "function": "unless_lost",
           "category": "postcondition not satisfied"
         }

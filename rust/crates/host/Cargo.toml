@@ -243,7 +243,6 @@ rtdb-read-token.workspace = true
 rtdb-host = { path = ".", features = ["test-fixtures", "servers", "flight-sql", "pgwire", "native-api"] }
 rtdb-tx = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
-rtdb-pg-codec.workspace = true
 rtdb-embedded = { workspace = true, features = ["test-support"] }
 rtdb-typed-index.workspace = true
 rtdb-read = { workspace = true, features = ["execution", "arrow"] }

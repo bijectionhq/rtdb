@@ -2,7 +2,7 @@ use arrow_array::{Array, cast::AsArray, types::{Decimal128Type, Decimal256Type, 
 use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::{CellEncoder, Format, decode, decode_argument};
+use rtdb_pgwire::codec::{CellEncoder, Format, decode, decode_argument};
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_storage_encoding::value::Value;
 
@@ -228,14 +228,14 @@ fn bind_fixed_layouts_keep_parse_and_range_errors() {
 #[test]
 fn binary_float_arrow_output_preserves_same_width_bits() {
     let memory = MemoryBudget::new(1 << 20);
-    let environment = rtdb_pg_codec::SessionEnvironment::default();
+    let environment = rtdb_pgwire::codec::SessionEnvironment::default();
     let real = 0x7fa0_0042u32.to_be_bytes();
     let double = 0xfff0_0000_0000_0042u64.to_be_bytes();
     for (ty, payload) in [(PgType::Float4, real.as_slice()), (PgType::Float8, double.as_slice())] {
         let (field, array, _charge) = decode_argument("v", ty, Format::Binary, payload, &memory).unwrap();
         let logical = rtdb_columnar::from_field(&field).unwrap();
         let cell = rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 0 };
-        let encoded = rtdb_pg_codec::encode_arrow(ty, Format::Binary, &logical, cell, &environment, &memory)
+        let encoded = rtdb_pgwire::codec::encode_arrow(ty, Format::Binary, &logical, cell, &environment, &memory)
             .unwrap().unwrap();
         let encoder = CellEncoder::new(ty, Format::Binary, &logical, &environment);
         let mut streamed = Vec::new();
@@ -248,7 +248,7 @@ fn binary_float_arrow_output_preserves_same_width_bits() {
 
 #[test]
 fn float_text_has_one_range_check_for_values_columns_and_binds() {
-    use rtdb_pg_codec::{errors::NUMERIC_OVERFLOW, read_text, read_text_column};
+    use rtdb_pgwire::codec::{errors::NUMERIC_OVERFLOW, read_text, read_text_column};
     let memory = MemoryBudget::new(1 << 20);
     for (ty, array, huge) in [(PgType::Float4, 1021, " 1e40 "), (PgType::Float8, 1022, " 1e400 ")] {
         let oid = ty.descriptor().oid as u32;

@@ -1,6 +1,6 @@
 //! How the cells of an array, a boolean and a JSON value are framed for a PostgreSQL client.
 //!
-//! `verification/verus/w29_c02_steps` mounts this file and `rust/crates/pg-codec` verifies it in place.
+//! `verification/verus/w29_c02_steps` mounts this file and `rust/crates/pgwire` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

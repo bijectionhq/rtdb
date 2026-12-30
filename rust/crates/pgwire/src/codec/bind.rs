@@ -10,7 +10,7 @@ use arrow_schema::{DataType, Field};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{LogicalType, ScalarType}};
 use rtdb_storage_encoding::{calendar::CivilDate, temporal_text::iso_interval};
 
-use crate::{
+use super::{
     Format, PgType,
     binary::{Input, read_fixed},
     errors::{DATE_OUT_OF_RANGE, iso_refused},

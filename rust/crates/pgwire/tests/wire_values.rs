@@ -1,6 +1,6 @@
 use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::{CellEncoder, Format, SessionEnvironment, decode, encode, encode_value, read_text};
+use rtdb_pgwire::codec::{CellEncoder, Format, SessionEnvironment, decode, encode, encode_value, read_text};
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_storage_encoding::{logical::TimeUnit, value::Value};
 
@@ -11,11 +11,11 @@ fn nullable_error_messages_keep_their_presence_and_json_ld_errors_carry_no_xtdb_
     use rtdb_value::error::{Anomaly, Code, FaultKind, Kind};
     for message in [None, Some(String::new()), Some("detail".into())] {
         let error = Anomaly { message: message.clone(), ..Anomaly::from_code(Code::new("test/error", Kind::Fault(FaultKind::Internal)), "") };
-        let json: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::Json).unwrap()).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&rtdb_pgwire::codec::encode_error(&error, PgType::Json).unwrap()).unwrap();
         assert_eq!(json.get("message"), message.as_ref().map(|message| serde_json::Value::String(message.clone())).as_ref());
-        let ld: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::JsonLd).unwrap()).unwrap();
+        let ld: serde_json::Value = serde_json::from_slice(&rtdb_pgwire::codec::encode_error(&error, PgType::JsonLd).unwrap()).unwrap();
         assert_eq!(ld, json);
-        assert!(rtdb_pg_codec::encode_error(&error, PgType::Transit).is_err());
+        assert!(rtdb_pgwire::codec::encode_error(&error, PgType::Transit).is_err());
     }
 }
 

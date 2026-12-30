@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decision, wire-format, epoch-bounds, ticket-validation, and AST/type-resolution steps carved from text-epochs, xtql, pg-codec, flight-sql, and sql.",
+  "summary": "Pure decision, wire-format, epoch-bounds, ticket-validation, and AST/type-resolution steps carved from text-epochs, xtql, pgwire::codec, flight-sql, and sql.",
   "caller_sources": [
     "rust/crates/text-epochs/src/lib.rs",
     "rust/crates/text-epochs/src/epochs.rs",
@@ -9,14 +9,14 @@
     "rust/crates/xtql/src/edn.rs",
     "rust/crates/xtql/src/literal.rs",
     "rust/crates/xtql/src/cast.rs",
-    "rust/crates/pg-codec/src/lib.rs",
+    "rust/crates/pgwire/src/codec/mod.rs",
     "rust/crates/storage-encoding/src/pg_type.rs",
-    "rust/crates/pg-codec/src/binary.rs",
+    "rust/crates/pgwire/src/codec/binary.rs",
     "rust/crates/storage-encoding/src/temporal_text/iso_interval.rs",
-    "rust/crates/pg-codec/src/numeric.rs",
-    "rust/crates/pg-codec/src/text/float_array.rs",
-    "rust/crates/pg-codec/src/wire.rs",
-    "rust/crates/pg-codec/src/output.rs",
+    "rust/crates/pgwire/src/codec/numeric.rs",
+    "rust/crates/pgwire/src/codec/text/float_array.rs",
+    "rust/crates/pgwire/src/codec/wire.rs",
+    "rust/crates/pgwire/src/codec/output.rs",
     "rust/crates/flight-sql/src/ingest.rs",
     "rust/crates/flight-sql/src/config.rs",
     "rust/crates/flight-sql/src/execute.rs",
@@ -78,25 +78,25 @@
     "proof::xtql_step::interval_leading_precision_valid": "rust/crates/xtql/src/xtql_step.rs",
     "proof::xtql_step::interval_arity_valid": "rust/crates/xtql/src/xtql_step.rs",
     "proof::xtql_step::time_local_bit_width": "rust/crates/xtql/src/xtql_step.rs",
-    "proof::codec_step::format_from_code": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::format_to_code": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::decode_reservation_bound": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::fixed_binary_check": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::binary_bool_decode": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::pg_timestamp_to_arrow_micros": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::arrow_micros_to_pg_timestamp": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::pg_date_to_arrow_days": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::arrow_days_to_pg_date": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::pg_time_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::pg_interval_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::binary_array_count_fits": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::numeric_precision_layout": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::numeric_text_digits_within_limit": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::numeric_binary_alloc_bound": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::integer_fits_pg_width": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::format_from_code": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::format_to_code": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::decode_reservation_bound": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::fixed_binary_check": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::binary_bool_decode": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::pg_timestamp_to_arrow_micros": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::arrow_micros_to_pg_timestamp": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::pg_date_to_arrow_days": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::arrow_days_to_pg_date": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::pg_time_micros_to_nanos": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::pg_interval_micros_to_nanos": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::binary_array_count_fits": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::numeric_precision_layout": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::numeric_text_digits_within_limit": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::numeric_binary_alloc_bound": "rust/crates/pgwire/src/codec/codec_step.rs",
+    "proof::codec_step::integer_fits_pg_width": "rust/crates/pgwire/src/codec/codec_step.rs",
     "proof::pg_type_step::pg_numeric_modifier_parts": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
     "proof::interval_step::interval_component_order_ok": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
-    "proof::codec_step::float_array_bounds_count": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::codec_step::float_array_bounds_count": "rust/crates/pgwire/src/codec/codec_step.rs",
     "proof::flight_step::decode_ingest_mode": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::effective_parallel_slices": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::transport_config_valid": "rust/crates/flight-sql/src/flight_step.rs",
@@ -1413,14 +1413,14 @@
       "defect": "Format code decoder treats unknown codes as Binary.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "        1 => Some(WireFormat::Binary),\n        _ => None,",
           "replace": "        1 => Some(WireFormat::Binary),\n        _ => Some(WireFormat::Binary),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "format_from_code",
           "category": "postcondition not satisfied"
         }
@@ -1430,14 +1430,14 @@
       "defect": "Format code encoder maps Binary to 0.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "        WireFormat::Text => 0,\n        WireFormat::Binary => 1,",
           "replace": "        WireFormat::Text => 0,\n        WireFormat::Binary => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "format_to_code",
           "category": "postcondition not satisfied"
         }
@@ -1447,14 +1447,14 @@
       "defect": "Decode reservation bound omits fixed 8192-byte overhead.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    Some(ab + 8192)",
           "replace": "    Some(ab)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "decode_reservation_bound",
           "category": "postcondition not satisfied"
         }
@@ -1464,14 +1464,14 @@
       "defect": "Fixed binary check treats trailing bytes as Exact.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    } else {\n        BinaryLengthVerdict::Trailing\n    }",
           "replace": "    } else {\n        BinaryLengthVerdict::Exact\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "fixed_binary_check",
           "category": "postcondition not satisfied"
         }
@@ -1481,14 +1481,14 @@
       "defect": "Binary boolean decoder accepts arbitrary non-zero bytes as true.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "        1 => Some(true),\n        _ => None,",
           "replace": "        _ => Some(true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "binary_bool_decode",
           "category": "postcondition not satisfied"
         }
@@ -1498,14 +1498,14 @@
       "defect": "PG-to-Arrow timestamp drops epoch shift.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    Some(pg_micros + PG_EPOCH_MICROS_VAL)",
           "replace": "    Some(pg_micros)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "pg_timestamp_to_arrow_micros",
           "category": "postcondition not satisfied"
         }
@@ -1515,14 +1515,14 @@
       "defect": "Arrow-to-PG timestamp drops epoch shift.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    Some(arrow_micros - PG_EPOCH_MICROS_VAL)",
           "replace": "    Some(arrow_micros)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "arrow_micros_to_pg_timestamp",
           "category": "postcondition not satisfied"
         }
@@ -1532,14 +1532,14 @@
       "defect": "PG-to-Arrow date drops epoch shift.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    Some(pg_days + PG_EPOCH_DAYS_VAL)",
           "replace": "    Some(pg_days)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "pg_date_to_arrow_days",
           "category": "postcondition not satisfied"
         }
@@ -1549,14 +1549,14 @@
       "defect": "Arrow-to-PG date drops epoch shift.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    Some((arrow_days - (PG_EPOCH_DAYS_VAL as i64)) as i32)",
           "replace": "    Some((arrow_days as i32))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "arrow_days_to_pg_date",
           "category": "postcondition not satisfied"
         }
@@ -1566,14 +1566,14 @@
       "defect": "Time-of-day check allows 86_400_000_000 microseconds.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    if micros < 0 || micros >= MICROS_PER_DAY {",
           "replace": "    if micros < 0 || micros > MICROS_PER_DAY {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "pg_time_micros_to_nanos",
           "category": "postcondition not satisfied"
         }
@@ -1583,14 +1583,14 @@
       "defect": "Binary interval micros-to-nanos returns unscaled micros.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "fn pg_interval_micros_to_nanos(micros: i64) -> Option<i64> {\n    if micros > i64::MAX / 1000 || micros < i64::MIN / 1000 {\n        return None;\n    }\n    Some(micros * 1000)",
           "replace": "fn pg_interval_micros_to_nanos(micros: i64) -> Option<i64> {\n    if micros > i64::MAX / 1000 || micros < i64::MIN / 1000 {\n        return None;\n    }\n    Some(micros)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "pg_interval_micros_to_nanos",
           "category": "postcondition not satisfied"
         }
@@ -1600,14 +1600,14 @@
       "defect": "Binary array count check compares against raw bytes instead of bytes/4.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    count <= remaining_bytes / 4\n}",
           "replace": "    count <= remaining_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "binary_array_count_fits",
           "category": "postcondition not satisfied"
         }
@@ -1617,14 +1617,14 @@
       "defect": "Numeric precision layout returns 128-bit for wide values.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    if is_narrow { (32, 128) } else { (64, 256) }\n}",
           "replace": "    (32, 128)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "numeric_precision_layout",
           "category": "postcondition not satisfied"
         }
@@ -1634,14 +1634,14 @@
       "defect": "Numeric text digit limit allows 65 digits.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    significant_digits <= MAX_NUMERIC_TEXT_DIGITS\n}",
           "replace": "    significant_digits <= 65\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "numeric_text_digits_within_limit",
           "category": "postcondition not satisfied"
         }
@@ -1651,14 +1651,14 @@
       "defect": "Numeric binary allocation bound drops 8-byte header.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    Some(groups * 2 + 8)",
           "replace": "    Some(groups * 2)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "numeric_binary_alloc_bound",
           "category": "postcondition not satisfied"
         }
@@ -1668,14 +1668,14 @@
       "defect": "Integer range check uses i32 bounds for int2.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    if width_bytes == 2 {\n        (i16::MIN as i128) <= value && value <= (i16::MAX as i128)",
           "replace": "    if width_bytes == 2 {\n        (i32::MIN as i128) <= value && value <= (i32::MAX as i128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "integer_fits_pg_width",
           "category": "postcondition not satisfied"
         }
@@ -1719,14 +1719,14 @@
       "defect": "Float array bounds count omits +1 inclusive endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "find": "    let span: i64 = (upper as i64) - (lower as i64) + 1i64;",
           "replace": "    let span: i64 = (upper as i64) - (lower as i64);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/pgwire/src/codec/codec_step.rs",
           "function": "float_array_bounds_count",
           "category": "postcondition not satisfied"
         }

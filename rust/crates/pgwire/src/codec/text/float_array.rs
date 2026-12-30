@@ -9,7 +9,7 @@ use arrow_schema::FieldRef;
 use {rtdb_storage_encoding::{list_value::ListValue, value::Value}, rtdb_value::error::Result};
 
 use super::{float32, float};
-use crate::{
+use super::super::{
     Format, PgType, arrays::{visit_array, visit_binary}, invalid,
 };
 
@@ -65,12 +65,12 @@ pub(crate) fn read_value(ty: PgType, format: Format, bytes: &[u8]) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::read;
-    use crate::Format;
+    use super::super::super::Format;
     use arrow_array::{Array, cast::AsArray, types::Float32Type};
     use arrow_schema::DataType;
     use rtdb_columnar::ArrowCell;
     use rtdb_budget::memory::MemoryBudget;
-    use crate::PgType;
+    use super::super::super::PgType;
     use std::sync::Arc;
 
     #[test]
@@ -104,7 +104,7 @@ mod tests {
             array: &array,
             row: 0,
         };
-        let encoded = crate::encode_arrow(
+        let encoded = super::super::super::encode_arrow(
             ty,
             Format::Binary,
             &logical,
@@ -152,7 +152,7 @@ mod tests {
             array: &array,
             row: 0,
         };
-        let bytes = crate::encode_arrow(
+        let bytes = super::super::super::encode_arrow(
             ty,
             Format::Binary,
             &logical,

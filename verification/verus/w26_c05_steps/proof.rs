@@ -6,7 +6,7 @@ mod cells_step;
 mod auth_step;
 #[path = "../../../rust/crates/storage-encoding/src/pg_type/pg_type_step.rs"]
 mod pg_type_step;
-#[path = "../../../rust/crates/pg-codec/src/bind_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/bind_step.rs"]
 mod bind_step;
 
 use pg_type_step::PgType;

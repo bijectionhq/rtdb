@@ -17,7 +17,7 @@ mod xtql_step;
 mod pg_type_step;
 #[path = "../../../rust/crates/storage-encoding/src/temporal_text/interval_step.rs"]
 mod interval_step;
-#[path = "../../../rust/crates/pg-codec/src/codec_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/codec_step.rs"]
 mod codec_step;
 #[path = "../../../rust/crates/flight-sql/src/flight_step.rs"]
 mod flight_step;

@@ -4,7 +4,7 @@
     "rust/crates/format/src/ipc.rs",
     "rust/crates/ipc/src/framing.rs",
     "rust/crates/grpc/src/flight/decode.rs",
-    "rust/crates/pg-codec/src/copy_input.rs"
+    "rust/crates/pgwire/src/codec/copy_input.rs"
   ],
   "flags": [
     "--no-external-by-default"

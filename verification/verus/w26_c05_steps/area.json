@@ -2,7 +2,7 @@
   "summary": "Pure decisions for session cookies, bound parameters, counted tables and layout witnesses.",
   "caller_sources": [
     "rust/crates/flight-sql/src/auth.rs",
-    "rust/crates/pg-codec/src/bind.rs",
+    "rust/crates/pgwire/src/codec/bind.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/cells.rs"
   ],
   "flags": [
@@ -23,11 +23,11 @@
     "proof::auth_step::cookie_value": "rust/crates/flight-sql/src/auth_step.rs",
     "proof::auth_step::first_value": "rust/crates/flight-sql/src/auth_step.rs",
     "proof::auth_step::owner_of": "rust/crates/flight-sql/src/auth_step.rs",
-    "proof::bind_step::clock_of": "rust/crates/pg-codec/src/bind_step.rs",
-    "proof::bind_step::plain_of": "rust/crates/pg-codec/src/bind_step.rs",
-    "proof::bind_step::reader_of": "rust/crates/pg-codec/src/bind_step.rs",
-    "proof::bind_step::stamp_of": "rust/crates/pg-codec/src/bind_step.rs",
-    "proof::bind_step::column_day": "rust/crates/pg-codec/src/bind_step.rs",
+    "proof::bind_step::clock_of": "rust/crates/pgwire/src/codec/bind_step.rs",
+    "proof::bind_step::plain_of": "rust/crates/pgwire/src/codec/bind_step.rs",
+    "proof::bind_step::reader_of": "rust/crates/pgwire/src/codec/bind_step.rs",
+    "proof::bind_step::stamp_of": "rust/crates/pgwire/src/codec/bind_step.rs",
+    "proof::bind_step::column_day": "rust/crates/pgwire/src/codec/bind_step.rs",
     "proof::cells_step::is_depended_on": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
     "proof::cells_step::naming_of": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
     "proof::cells_step::qualified": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
@@ -234,14 +234,14 @@
       "defect": "Reads a binary duration as text.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "find": "if text { Some(Clock::Duration) } else { None }",
           "replace": "if text { Some(Clock::Duration) } else { Some(Clock::Duration) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "function": "clock_of",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +251,14 @@
       "defect": "Reads a REAL as a DOUBLE PRECISION.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "find": "PgType::Float4 => Some(Plain::Real)",
           "replace": "PgType::Float4 => Some(Plain::Double)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "function": "plain_of",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "Sends a range of timestamps the common way.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "find": "PgType::TsTzRange => Reader::Period",
           "replace": "PgType::TsTzRange => Reader::Common"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "function": "reader_of",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "Puts a text that names its zone in UTC.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "find": "    } else if text {\n        Stamp::Named\n",
           "replace": "    } else if text {\n        Stamp::Utc\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "function": "stamp_of",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "Refuses the last day that a column holds.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "find": "    if day < -2_147_483_648 || day > 2_147_483_647 { None }",
           "replace": "    if day < -2_147_483_648 || day > 2_147_483_646 { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "file": "rust/crates/pgwire/src/codec/bind_step.rs",
           "function": "column_day",
           "category": "postcondition not satisfied"
         }

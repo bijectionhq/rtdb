@@ -8,14 +8,14 @@ use arrow_array::{ArrayRef, Int32Array, Int64Array, builder::StringBuilder};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 use {rtdb_storage_encoding::{byte_reader::{Misread, Reader}, logical::TimeUnit, value::Value}, rtdb_value::error::{Anomaly, Result}};
-use crate::PgType;
-use crate::{arrays::visit_binary, codec_step};
-use crate::errors::{
+use super::PgType;
+use super::{arrays::visit_binary, codec_step};
+use super::errors::{
     UNSUPPORTED_BINARY_TYPE, UNSUPPORTED_JSONB_VERSION, invalid, numeric_overflow, size_error,
     temporal_overflow,
 };
-use crate::numeric::Numeric;
-use crate::wire::write_bytes;
+use super::numeric::Numeric;
+use super::wire::write_bytes;
 use binary_step::{self as step, Leading, Rescale};
 
 pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
@@ -65,7 +65,7 @@ fn interval_value((months, days, nanoseconds): (i32, i32, i64)) -> Value {
 
 fn read_list(ty: PgType, bytes: &[u8]) -> Result<Value> {
     match ty {
-        PgType::Float4s | PgType::Float8s => crate::text::float_array::read_value(ty, crate::Format::Binary, bytes),
+        PgType::Float4s | PgType::Float8s => super::text::float_array::read_value(ty, super::Format::Binary, bytes),
         _ => {
             let element = ty.descriptor().element_oid.and_then(PgType::from_oid)
                 .ok_or_else(|| invalid("Unsupported binary array element type"))?;
@@ -80,10 +80,10 @@ fn read_list(ty: PgType, bytes: &[u8]) -> Result<Value> {
 }
 
 fn read_document(ty: PgType, bytes: &[u8]) -> Result<Value> {
-    if ty != PgType::Jsonb { return crate::text::read_typed(ty, utf8(bytes)?); }
+    if ty != PgType::Jsonb { return super::text::read_typed(ty, utf8(bytes)?); }
     let mut input = Input(Reader::new(bytes));
     if input.byte()? != 1 { return Err(Anomaly::from_code(UNSUPPORTED_JSONB_VERSION, "Unsupported binary jsonb version")); }
-    crate::text::read_typed(PgType::Json, utf8(input.0.left())?)
+    super::text::read_typed(PgType::Json, utf8(input.0.left())?)
 }
 
 fn boolean(input: &mut Input<'_>) -> Result<bool> {
@@ -95,7 +95,7 @@ pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> 
         PgType::Int4s => {
             let mut values = Vec::new();
             visit_binary(bytes, ty, |bytes| {
-                values.push(bytes.map(crate::fixed_binary).transpose()?.map(i32::from_be_bytes));
+                values.push(bytes.map(super::fixed_binary).transpose()?.map(i32::from_be_bytes));
                 Ok(())
             })?;
             Arc::new(Int32Array::from(values))
@@ -103,7 +103,7 @@ pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> 
         PgType::Int8s => {
             let mut values = Vec::new();
             visit_binary(bytes, ty, |bytes| {
-                values.push(bytes.map(crate::fixed_binary).transpose()?.map(i64::from_be_bytes));
+                values.push(bytes.map(super::fixed_binary).transpose()?.map(i64::from_be_bytes));
                 Ok(())
             })?;
             Arc::new(Int64Array::from(values))
@@ -118,7 +118,7 @@ pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> 
         }
         _ => return Err(invalid("Unsupported binary array type")),
     };
-    crate::array_argument(child)
+    super::array_argument(child)
 }
 
 pub(crate) fn read_numeric(bytes: &[u8]) -> Result<Numeric> { numeric_read(&mut Input(Reader::new(bytes))) }

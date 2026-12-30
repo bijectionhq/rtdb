@@ -6,7 +6,7 @@ mod prepared_step;
 mod pages_step;
 #[path = "../../../rust/crates/storage-encoding/src/array_text/array_text_step.rs"]
 mod array_text_step;
-#[path = "../../../rust/crates/pg-codec/src/text/text_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/text/text_step.rs"]
 mod text_step;
 
 mod laws;

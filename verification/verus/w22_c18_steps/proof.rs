@@ -6,7 +6,7 @@ mod purge_step;
 mod home_archive_step;
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive_step.rs"]
 mod seal_archive_step;
-#[path = "../../../rust/crates/pg-codec/src/text/json_input_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/text/json_input_step.rs"]
 mod json_input_step;
 #[path = "../../../rust/crates/resolve/src/resolver/transaction_documents_step.rs"]
 mod transaction_documents_step;

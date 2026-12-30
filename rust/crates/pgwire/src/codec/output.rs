@@ -7,7 +7,7 @@ use rtdb_storage_encoding::temporal_text::{
     nanos,
 };
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::TimeUnit, period_relation::Period, value::Value}};
-use crate::{
+use super::{
     EncodedValue, PgType,
     codec_step,
     wire::{Format, write_bytes, write_error},
@@ -45,7 +45,7 @@ pub fn encode(ty: PgType, format: Format, value: &Value, environment: &SessionEn
     if matches!(value, Value::Null | Value::Undefined) { return Ok(None); }
     let mut bound = value.retained_bytes()?.checked_mul(32).and_then(|n| n.checked_add(8192)).ok_or_else(size_error)?;
     if ty == PgType::Numeric && format == Format::Binary {
-        if let Value::Decimal(value) = value { bound = bound.checked_add(crate::binary::numeric_allocation_bound(&value.unscaled, value.scale)?).ok_or_else(size_error)?; }
+        if let Value::Decimal(value) = value { bound = bound.checked_add(super::binary::numeric_allocation_bound(&value.unscaled, value.scale)?).ok_or_else(size_error)?; }
     }
     let reservation = memory.reserve(bound)?;
     let bytes = encode_value(ty, format, value, environment)?;
@@ -103,7 +103,7 @@ fn float8_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
 fn numeric_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
     let Value::Decimal(decimal) = value else { return Err(incompatible(PgType::Numeric, value)); };
     match format {
-        Format::Binary => crate::binary::numeric_write(&decimal.unscaled, decimal.scale),
+        Format::Binary => super::binary::numeric_write(&decimal.unscaled, decimal.scale),
         Format::Text => Ok(decimal_text(decimal).into_bytes()),
     }
 }

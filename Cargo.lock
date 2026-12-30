@@ -5375,7 +5375,6 @@ dependencies = [
  "rtdb-net",
  "rtdb-observe",
  "rtdb-outbound",
- "rtdb-pg-codec",
  "rtdb-pgwire",
  "rtdb-plan",
  "rtdb-pool-feed",
@@ -5951,7 +5950,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-pg-codec"
+name = "rtdb-pgwire"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
@@ -5959,30 +5958,11 @@ dependencies = [
  "arrow-schema",
  "base64 0.22.1",
  "bigdecimal",
+ "bijection-effects",
  "bytes",
  "half",
  "num-bigint 0.4.8",
  "num-traits",
- "rtdb-arrow-ipc",
- "rtdb-budget",
- "rtdb-columnar",
- "rtdb-ipc",
- "rtdb-scalar",
- "rtdb-storage-encoding",
- "rtdb-value",
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
-name = "rtdb-pgwire"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-schema",
- "bijection-effects",
- "bytes",
  "rtdb-arrow-ipc",
  "rtdb-auth",
  "rtdb-budget",
@@ -5993,7 +5973,7 @@ dependencies = [
  "rtdb-ipc",
  "rtdb-net",
  "rtdb-observe",
- "rtdb-pg-codec",
+ "rtdb-scalar",
  "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-session",

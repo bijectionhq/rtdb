@@ -2,7 +2,7 @@
 
 use std::io::{self, Write};
 use rtdb_value::error::{Anomaly, Result};
-use crate::{codec_step::{self, WireFormat}, errors::invalid};
+use super::{codec_step::{self, WireFormat}, errors::invalid};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format { Text, Binary }

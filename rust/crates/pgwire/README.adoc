@@ -8,6 +8,8 @@ Arrow COPY admits unsigned integer cells at the corresponding signed width befor
 The retained input file preserves the original Arrow bytes.
 The implementation and its regression test sources have not been compiled or executed during Phase 1.
 
+See link:codec.adoc[PostgreSQL value codecs] for conversion and memory ownership.
+
 == Composition and ownership
 
 `ServerDriver::bind` opens the listener and returns a passive `ServerHandle` plus an unstarted driver.

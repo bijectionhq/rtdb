@@ -925,7 +925,7 @@ async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail()
 
 #[tokio::test]
 async fn transit_copy_msgpack_decodes_across_pages_and_rejects_a_truncated_tail_atomically() {
-    use rtdb_pg_codec::transit::{TransitValue as T, wire::encode_msgpack};
+    use rtdb_pgwire::codec::transit::{TransitValue as T, wire::encode_msgpack};
 
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -1276,7 +1276,7 @@ async fn numeric_parameters_keep_numeric_result_types_through_integer_arithmetic
     }
     assert_eq!(oids, [1700, 1700, 20]);
 
-    use rtdb_pg_codec::{Format, SessionEnvironment, encode_value, read_value};
+    use rtdb_pgwire::codec::{Format, SessionEnvironment, encode_value, read_value};
     use rtdb_storage_encoding::pg_type::PgType;
     for (portal, format, inputs, expected) in [
         ("binary", Format::Binary, ["1.5", "2.5"], ["1.5", "3.5"]),
@@ -3482,7 +3482,7 @@ async fn sync_answers_before_the_finished_transaction_releases_its_portals() {
 #[test]
 fn canonical_pgwire_arguments_fingerprint_as_their_rows() {
     use rtdb_columnar::FundedBatch;
-    use rtdb_pg_codec::Format;
+    use rtdb_pgwire::codec::Format;
     use rtdb_storage_encoding::pg_type::PgType;
     use rtdb_tx_contract::{write_intent::WriteIntent, values::{SqlArguments, TxOp}};
     use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
@@ -3509,9 +3509,9 @@ fn canonical_pgwire_arguments_fingerprint_as_their_rows() {
     let mut fields = Vec::new();
     let mut arrays = Vec::new();
     for (index, (ty, format, payload)) in inputs.into_iter().enumerate() {
-        let decoded = rtdb_pg_codec::decode(ty, format, payload, &memory).unwrap();
+        let decoded = rtdb_pgwire::codec::decode(ty, format, payload, &memory).unwrap();
         values.push(decoded.into_parts().0);
-        let (field, array, _) = rtdb_pg_codec::decode_argument(&format!("?_{index}"), ty, format, payload, &memory).unwrap();
+        let (field, array, _) = rtdb_pgwire::codec::decode_argument(&format!("?_{index}"), ty, format, payload, &memory).unwrap();
         fields.push(field);
         arrays.push(array);
     }

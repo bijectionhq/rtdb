@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the header, bounds and elements of a binary float array.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/text/float_array.rs"
+    "rust/crates/pgwire/src/codec/text/float_array.rs"
   ],
   "flags": [
     "--edition",
@@ -16,10 +16,10 @@
     "proof::laws::the_standard_empty_header_is_read": "verification/verus/w36_c06_steps/laws.rs",
     "proof::laws::no_present_element_reads_as_null": "verification/verus/w36_c06_steps/laws.rs",
     "proof::laws::an_empty_dimension_starts_anywhere": "verification/verus/w36_c06_steps/laws.rs",
-    "proof::float_array_step::header": "rust/crates/pg-codec/src/float_array_step.rs",
-    "proof::float_array_step::bounds_hold": "rust/crates/pg-codec/src/float_array_step.rs",
-    "proof::float_array_step::is_null": "rust/crates/pg-codec/src/float_array_step.rs",
-    "proof::float_array_step::has_trailing": "rust/crates/pg-codec/src/float_array_step.rs"
+    "proof::float_array_step::header": "rust/crates/pgwire/src/codec/float_array_step.rs",
+    "proof::float_array_step::bounds_hold": "rust/crates/pgwire/src/codec/float_array_step.rs",
+    "proof::float_array_step::is_null": "rust/crates/pgwire/src/codec/float_array_step.rs",
+    "proof::float_array_step::has_trailing": "rust/crates/pgwire/src/codec/float_array_step.rs"
   },
   "controls": {
     "w36-c06-prefix-overrun": {
@@ -51,14 +51,14 @@
       "defect": "An array whose elements may be null is refused.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/float_array_step.rs",
+          "file": "rust/crates/pgwire/src/codec/float_array_step.rs",
           "find": "} else if flags != 0 && flags != 1 {",
           "replace": "} else if flags != 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/float_array_step.rs",
+          "file": "rust/crates/pgwire/src/codec/float_array_step.rs",
           "function": "header",
           "category": "postcondition not satisfied"
         }
@@ -68,14 +68,14 @@
       "defect": "An array that ends at the last bound of the wire is refused.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/float_array_step.rs",
+          "file": "rust/crates/pgwire/src/codec/float_array_step.rs",
           "find": "{ lower <= i32::MAX - count }",
           "replace": "{ lower < i32::MAX - count }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/float_array_step.rs",
+          "file": "rust/crates/pgwire/src/codec/float_array_step.rs",
           "function": "bounds_hold",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "Every negative length reads as a null.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/float_array_step.rs",
+          "file": "rust/crates/pgwire/src/codec/float_array_step.rs",
           "find": "    length == -1\n",
           "replace": "    length < 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/float_array_step.rs",
+          "file": "rust/crates/pgwire/src/codec/float_array_step.rs",
           "function": "is_null",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
       "defect": "One byte after the last element is dropped in silence.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/float_array_step.rs",
+          "file": "rust/crates/pgwire/src/codec/float_array_step.rs",
           "find": "    unread > 0\n",
           "replace": "    unread > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/float_array_step.rs",
+          "file": "rust/crates/pgwire/src/codec/float_array_step.rs",
           "function": "has_trailing",
           "category": "postcondition not satisfied"
         }

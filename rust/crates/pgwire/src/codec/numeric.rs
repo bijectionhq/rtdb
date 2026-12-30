@@ -7,8 +7,8 @@ use num_bigint::{BigInt, Sign};
 use num_traits::ToPrimitive;
 use {rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::error::Result};
 
-use crate::codec_step;
-use crate::errors::{invalid, numeric_overflow};
+use super::codec_step;
+use super::errors::{invalid, numeric_overflow};
 
 pub(crate) struct Numeric {
     scale: i32,

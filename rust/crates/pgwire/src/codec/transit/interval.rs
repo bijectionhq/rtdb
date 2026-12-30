@@ -1,6 +1,6 @@
 use rtdb_storage_encoding::{temporal_text::iso_interval::{self, IsoRefusal}, value::Value};
 
-use crate::transit::refusal::TransitRefusal;
+use super::refusal::TransitRefusal;
 
 pub(crate) fn matches_interval(text: &str) -> bool {
     let Some(text) = text.strip_prefix('-').unwrap_or(text).strip_prefix('P') else { return false; };

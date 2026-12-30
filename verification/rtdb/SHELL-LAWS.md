@@ -29,7 +29,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`append-witness`](shells/append-witness.json) | 3 | 0 | - | `writer` |
 | [`appended-nothing`](shells/appended-nothing.json) | 6 | 0 | - | `adapter-services`, `tx-contract`, `tx-derive`, `writer` |
 | [`archive-floor-coordinates`](shells/archive-floor-coordinates.json) | 8 | 0 | - | `reclaim-ledger` |
-| [`arrow-buffer-layout`](shells/arrow-buffer-layout.json) | 17 | 0 | - | `format`, `grpc`, `ipc`, `pg-codec` |
+| [`arrow-buffer-layout`](shells/arrow-buffer-layout.json) | 17 | 0 | - | `format`, `grpc`, `ipc`, `pgwire` |
 | [`atomic-add`](shells/atomic-add.json) | 3 | 0 | - | `query`, `tx` |
 | [`authz-admin-work-classes`](shells/authz-admin-work-classes.json) | 5 | 0 | - | `adapter-services`, `host-config`, `host` |
 | [`authz-authority-cut`](shells/authz-authority-cut.json) | 42 | 0 | - | `auth`, `aws/terraform`, `cell-records`, `cell-registers`, `cell`, `host`, `iam`, `register-schema`, `session`, `trust` |
@@ -89,7 +89,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`complete-listing`](shells/complete-listing.json) | 7 | 3 | - | `blob`, `erasure`, `reclaim`, `store`, `unit-store` |
 | [`control-header-time-cross-stream`](shells/control-header-time-cross-stream.json) | 1 | 0 | - | `frame-evidence` |
 | [`control-stream-sites`](shells/control-stream-sites.json) | 1 | 0 | `frame_stream_matches` | `frame-evidence`, `tx` |
-| [`copy-opening`](shells/copy-opening.json) | 10 | 0 | - | `pg-codec`, `pgwire` |
+| [`copy-opening`](shells/copy-opening.json) | 10 | 0 | - | `pgwire` |
 | [`cross-fold`](shells/cross-fold.json) | 6 | 0 | - | `format-keys`, `tx` |
 | [`cursor-hold`](shells/cursor-hold.json) | 6 | 0 | - | `history`, `writer` |
 | [`custody-destroy`](shells/custody-destroy.json) | 15 | 0 | - | `erase-ledger`, `erasure`, `fold-persisted`, `query`, `submit`, `tx-derive`, `writer` |

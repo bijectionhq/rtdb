@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for bound parameters, shared attachments and projected floors.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/lib.rs",
+    "rust/crates/pgwire/src/codec/mod.rs",
     "rust/crates/session/src/attached_session.rs",
     "rust/crates/writer-retention/src/retention.rs"
   ],
@@ -13,11 +13,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::argument_step::route": "rust/crates/pg-codec/src/argument_step.rs",
-    "proof::argument_step::column_type": "rust/crates/pg-codec/src/argument_step.rs",
-    "proof::argument_step::fixed_of": "rust/crates/pg-codec/src/argument_step.rs",
-    "proof::argument_step::cell_of": "rust/crates/pg-codec/src/argument_step.rs",
-    "proof::argument_step::overdrawn": "rust/crates/pg-codec/src/argument_step.rs",
+    "proof::argument_step::route": "rust/crates/pgwire/src/codec/argument_step.rs",
+    "proof::argument_step::column_type": "rust/crates/pgwire/src/codec/argument_step.rs",
+    "proof::argument_step::fixed_of": "rust/crates/pgwire/src/codec/argument_step.rs",
+    "proof::argument_step::cell_of": "rust/crates/pgwire/src/codec/argument_step.rs",
+    "proof::argument_step::overdrawn": "rust/crates/pgwire/src/codec/argument_step.rs",
     "proof::attached_session_step::shared": "rust/crates/session/src/attached_session/attached_session_step.rs",
     "proof::retention_w36_step::held_from": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
     "proof::retention_w36_step::floor_time": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
@@ -57,14 +57,14 @@
       "defect": "An array of texts is laid out as a column of its declared type.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "find": "PgType::Int4s | PgType::Int8s | PgType::Texts => Route::Members",
           "replace": "PgType::Int4s | PgType::Int8s => Route::Members"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "function": "route",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "The text of a byte string claims a column before it is read.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "find": "if text { None } else { Some(ty) }",
           "replace": "if text { Some(ty) } else { Some(ty) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "function": "column_type",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "An int8 is read at the width of an int4.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "find": "pub(crate) fn fixed_of(ty: PgType) -> Option<Fixed> {\n    match ty {\n        PgType::Int2 => Some(Fixed::Int2),\n        PgType::Int4 => Some(Fixed::Int4),\n        PgType::Int8 => Some(Fixed::Int8),\n        PgType::Float4 => Some(Fixed::Float4),\n        PgType::Float8 => Some(Fixed::Float8),\n        PgType::Bool => Some(Fixed::Bool),\n        _ => None,\n    }\n}",
           "replace": "pub(crate) fn fixed_of(ty: PgType) -> Option<Fixed> {\n    match ty {\n        PgType::Int2 => Some(Fixed::Int2),\n        PgType::Int4 => Some(Fixed::Int4),\n        PgType::Int8 => Some(Fixed::Int4),\n        PgType::Float4 => Some(Fixed::Float4),\n        PgType::Float8 => Some(Fixed::Float8),\n        PgType::Bool => Some(Fixed::Bool),\n        _ => None,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "function": "fixed_of",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "A binary byte string is read as text.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "find": "            PgType::Bytes => Cell::Bytes,\n",
           "replace": "            PgType::Bytes => Cell::Utf8,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "function": "cell_of",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "A value that fills its reservation is refused.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "find": "    retained > reserved\n}",
           "replace": "    retained >= reserved\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "file": "rust/crates/pgwire/src/codec/argument_step.rs",
           "function": "overdrawn",
           "category": "postcondition not satisfied"
         }

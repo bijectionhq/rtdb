@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs",
-    "rust/crates/pg-codec/src/output/arrow.rs",
+    "rust/crates/pgwire/src/codec/output/arrow.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/telemetry/src/metrics/trace.rs"
   ],
@@ -38,18 +38,18 @@
     "proof::census_pages_step::knows_format": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
     "proof::census_pages_step::admits_page": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
     "proof::census_pages_step::admits_row": "rust/crates/fold-persisted/src/catalog_image/pages/census_pages_step.rs",
-    "proof::arrow_step::fits": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::is_annotated": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::hex_digit": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::coefficient_start": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::sign_byte": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::numeric_bytes": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::array_bytes": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::is_funded": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::admits_depth": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::needs_comma": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::tags_set": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::arrow_step::drops_zone": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+    "proof::arrow_step::fits": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::is_annotated": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::hex_digit": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::coefficient_start": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::sign_byte": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::numeric_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::array_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::is_funded": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::admits_depth": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::needs_comma": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::tags_set": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+    "proof::arrow_step::drops_zone": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
     "proof::collection_step::raises_floor": "rust/crates/gc/src/collection_step.rs",
     "proof::collection_step::still_seeks": "rust/crates/gc/src/collection_step.rs",
     "proof::collection_step::walks_on": "rust/crates/gc/src/collection_step.rs",
@@ -483,14 +483,14 @@
       "defect": "Refuses bytes of a fixed width.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "        (Stored::FixedBytes, Wanted::Bytes) => true,",
           "replace": "        (Stored::FixedBytes, Wanted::Bytes) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -500,14 +500,14 @@
       "defect": "Reads no column of UUIDs directly.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "{ metadata && !uuid }",
           "replace": "{ let _ = uuid; metadata }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "is_annotated",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "Swaps the two digits of a byte.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "if high { byte / 16 } else { byte % 16 }",
           "replace": "if high { byte % 16 } else { byte / 16 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "hex_digit",
           "category": "postcondition not satisfied"
         }
@@ -534,14 +534,14 @@
       "defect": "Reads a coefficient from the start of its buffer.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "Some(buffer - width)",
           "replace": "Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "coefficient_start",
           "category": "postcondition not satisfied"
         }
@@ -551,14 +551,14 @@
       "defect": "Extends the least negative first byte with zeros.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "if byte >= 128 => 255",
           "replace": "if byte > 128 => 255"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "sign_byte",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "Funds a numeric without its scratch space.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "{ binary.checked_add(8192) }",
           "replace": "{ binary.checked_add(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "numeric_bytes",
           "category": "postcondition not satisfied"
         }
@@ -585,14 +585,14 @@
       "defect": "Funds an array without its scratch space.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "    both.checked_add(8192)\n",
           "replace": "    Some(both)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "array_bytes",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "Refuses a buffer that takes its whole reservation.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "{ allocated <= reserved }",
           "replace": "{ allocated < reserved }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "is_funded",
           "category": "postcondition not satisfied"
         }
@@ -619,14 +619,14 @@
       "defect": "Writes one level too many.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "{ depth <= 128 }",
           "replace": "{ depth <= 129 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "admits_depth",
           "category": "postcondition not satisfied"
         }
@@ -636,14 +636,14 @@
       "defect": "Joins the first two members.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "{ index > 0 }",
           "replace": "{ index > 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "needs_comma",
           "category": "postcondition not satisfied"
         }
@@ -653,14 +653,14 @@
       "defect": "Tags a set in plain JSON.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "{ linked && set }",
           "replace": "{ let _ = linked; set }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "tags_set",
           "category": "postcondition not satisfied"
         }
@@ -670,14 +670,14 @@
       "defect": "Drops the zone from linked JSON.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "find": "{ !linked && zoned }",
           "replace": "{ let _ = linked; zoned }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
           "function": "drops_zone",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@ use rtdb_storage_encoding::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, period_relation::Period, value::Value}};
 use rtdb_storage_encoding::temporal_text::iso_interval;
-use crate::{arrays::visit_array, PgType, errors::iso_refused};
+use super::{arrays::visit_array, PgType, errors::iso_refused};
 
 mod column;
 pub use column::{read_text_column, tstzrange_field};
@@ -89,8 +89,8 @@ fn array_reader(kind: ArrayInput) -> TextReader {
         ArrayInput::Int4s => |text| read_value_array(PgType::Int4, text),
         ArrayInput::Int8s => |text| read_value_array(PgType::Int8, text),
         ArrayInput::Texts => |text| read_value_array(PgType::Text, text),
-        ArrayInput::Float4s => |text| float_array::read_value(PgType::Float4s, crate::Format::Text, text.as_bytes()),
-        ArrayInput::Float8s => |text| float_array::read_value(PgType::Float8s, crate::Format::Text, text.as_bytes()),
+        ArrayInput::Float4s => |text| float_array::read_value(PgType::Float4s, super::Format::Text, text.as_bytes()),
+        ArrayInput::Float8s => |text| float_array::read_value(PgType::Float8s, super::Format::Text, text.as_bytes()),
     }
 }
 
@@ -138,7 +138,7 @@ fn read_value_array(element: PgType, text: &str) -> Result<Value> {
 
 fn unsupported_text_type(ty: PgType) -> Anomaly {
     let oid = ty.descriptor().oid;
-    Anomaly::from_code(crate::errors::UNSUPPORTED_TEXT_TYPE, format!("Pinned PgType has no text reader for OID {oid}"))
+    Anomaly::from_code(super::errors::UNSUPPORTED_TEXT_TYPE, format!("Pinned PgType has no text reader for OID {oid}"))
 }
 
 fn parse_boolean(text: &str) -> Result<bool> {
@@ -160,13 +160,13 @@ where
         FloatWord::Digits => text.parse::<T>().map_err(invalid)?,
     };
     text_step::unless_lost(rtdb_storage_encoding::numeric::text_is_lost(text, value), value)
-        .ok_or_else(|| crate::errors::numeric_overflow("The value is outside the range of its floating-point type"))
+        .ok_or_else(|| super::errors::numeric_overflow("The value is outside the range of its floating-point type"))
 }
 
-fn decimal(text: &str) -> Result<Value> { crate::numeric::parse(text)?.into_value() }
+fn decimal(text: &str) -> Result<Value> { super::numeric::parse(text)?.into_value() }
 
 fn parse_decimal(text: &str) -> Result<DecimalValue> {
-    crate::numeric::parse(text)?.into_decimal()
+    super::numeric::parse(text)?.into_decimal()
 }
 
 pub(super) fn bytea(text: &str) -> Result<Cow<'_, [u8]>> {
@@ -216,7 +216,7 @@ fn text_routes_keep_native_widths_and_distinguish_unsupported_from_utf8() {
         assert_eq!(read_typed(ty, "42").unwrap(), Value::Utf8("42".to_owned()));
     }
     for ty in [PgType::Oid, PgType::RegClass, PgType::RegProc, PgType::Transit] {
-        assert_eq!(read_typed(ty, "42").unwrap_err().code, crate::errors::UNSUPPORTED_TEXT_TYPE);
+        assert_eq!(read_typed(ty, "42").unwrap_err().code, super::errors::UNSUPPORTED_TEXT_TYPE);
     }
 }
 
@@ -239,7 +239,7 @@ fn bytea_text_decode_accepts_postgres_forms_and_rejects_invalid_digits() {
     ] {
         let expected = Value::Binary(expected.to_vec());
         assert_eq!(read_text(17, text).unwrap(), expected);
-        let (field, array, _charge) = crate::decode_argument("bytes", PgType::Bytes, crate::Format::Text, text.as_bytes(), &memory).unwrap();
+        let (field, array, _charge) = super::decode_argument("bytes", PgType::Bytes, super::Format::Text, text.as_bytes(), &memory).unwrap();
         assert_eq!(rtdb_columnar::read_value(&field, array.as_ref(), 0).unwrap(), expected);
     }
     for text in [r"a\", r"\37", r"\400", r"\078", r"\q", r"\x+F", r"\x0 F", r"\x0"] {
@@ -309,7 +309,7 @@ where
             if validity.is_null(index) { *value = first; }
         }
     }
-    crate::array_argument(Arc::new(PrimitiveArray::<T>::new(values.into(), validity)))
+    super::array_argument(Arc::new(PrimitiveArray::<T>::new(values.into(), validity)))
 }
 
 /// The period that `text` writes, or `None` for `empty`, which is the text of a range that holds no instant.
@@ -343,7 +343,7 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:instant" => json_instant(raw),
         "xt:keyword" => Ok(Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name(json_text(raw)?))),
         "xt:set" => json_set(read_set()?),
-        _ => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_JSON_LD_VALUE, format!("JSON-LD {kind} cannot be imported as a native document value"))),
+        _ => Err(Anomaly::from_code(super::errors::UNSUPPORTED_JSON_LD_VALUE, format!("JSON-LD {kind} cannot be imported as a native document value"))),
     }
 }
 

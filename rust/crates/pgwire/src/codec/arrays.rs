@@ -1,7 +1,7 @@
 //! One-dimensional PostgreSQL arrays shared by value and Bind readers.
 use std::borrow::Cow;
 use {rtdb_storage_encoding::array_text::visit_array_elements, rtdb_value::error::Result};
-use crate::{PgType, codec_step, invalid};
+use super::{PgType, codec_step, invalid};
 
 #[path = "arrays_w47_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

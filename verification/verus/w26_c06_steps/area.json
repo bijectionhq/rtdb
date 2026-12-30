@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for binary numerics, row masks, read rounds, OTLP publications, bound arguments and receipt ordinals.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/binary.rs",
+    "rust/crates/pgwire/src/codec/binary.rs",
     "rust/crates/eval/src/selection.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/charge.rs",
@@ -17,19 +17,19 @@
     "silent"
   ],
   "required_functions": {
-    "proof::binary_step::digits_truncated": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::exponent": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::rescale": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::sign_word": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::fraction_groups": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::zero_groups": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::leading": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::payload_size": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::count_word": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::weight_word": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::scale_word": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::zero_chunk": "rust/crates/pg-codec/src/binary_step.rs",
-    "proof::binary_step::has_months_alone": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::digits_truncated": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::exponent": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::rescale": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::sign_word": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::fraction_groups": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::zero_groups": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::leading": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::payload_size": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::count_word": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::weight_word": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::scale_word": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::zero_chunk": "rust/crates/pgwire/src/codec/binary_step.rs",
+    "proof::binary_step::has_months_alone": "rust/crates/pgwire/src/codec/binary_step.rs",
     "proof::selection_step::whole_span": "rust/crates/eval/src/selection_step.rs",
     "proof::selection_step::single_span": "rust/crates/eval/src/selection_step.rs",
     "proof::selection_step::span_row": "rust/crates/eval/src/selection_step.rs",
@@ -227,14 +227,14 @@
       "defect": "Refuses a message that ends exactly after its digits.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "count as usize > remaining / 2",
           "replace": "count as usize >= remaining / 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "digits_truncated",
           "category": "postcondition not satisfied"
         }
@@ -244,14 +244,14 @@
       "defect": "Places the digits one group too low.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "(weight as i32 - count as i32 + 1) * 4",
           "replace": "(weight as i32 - count as i32) * 4"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "exponent",
           "category": "postcondition not satisfied"
         }
@@ -261,14 +261,14 @@
       "defect": "Refuses a value of exactly 64 digits.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "places as usize > 64 - digits",
           "replace": "places as usize >= 64 - digits"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "rescale",
           "category": "postcondition not satisfied"
         }
@@ -278,14 +278,14 @@
       "defect": "Exchanges the signs.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "    if positive { 0 } else { 0x4000 }\n",
           "replace": "    if positive { 0x4000 } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "sign_word",
           "category": "postcondition not satisfied"
         }
@@ -295,14 +295,14 @@
       "defect": "Drops the last group of a scale that is no multiple of four.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "((scale as u32 + 3) / 4)",
           "replace": "(scale as u32 / 4)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "fraction_groups",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "Counts the places that no whole group holds.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "(places / 4) as usize",
           "replace": "(places % 4) as usize"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "zero_groups",
           "category": "postcondition not satisfied"
         }
@@ -329,14 +329,14 @@
       "defect": "Raises the lowest group by its own places.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "lift: 4 - low }",
           "replace": "lift: low }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "leading",
           "category": "postcondition not satisfied"
         }
@@ -346,14 +346,14 @@
       "defect": "Leaves the header out of the payload.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "Some((groups, 8 + 2 * groups))",
           "replace": "Some((groups, 2 * groups))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "payload_size",
           "category": "postcondition not satisfied"
         }
@@ -363,14 +363,14 @@
       "defect": "Refuses the largest count that the header holds.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "if groups > 32_767",
           "replace": "if groups >= 32_767"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "count_word",
           "category": "postcondition not satisfied"
         }
@@ -380,14 +380,14 @@
       "defect": "Refuses the largest weight that the header holds.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "weight > 32_767 { None }",
           "replace": "weight >= 32_767 { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "weight_word",
           "category": "postcondition not satisfied"
         }
@@ -397,14 +397,14 @@
       "defect": "Shows a digit after the point of a value without any.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "    if scale < 0 {\n        Some(0)\n",
           "replace": "    if scale < 0 {\n        Some(1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "scale_word",
           "category": "postcondition not satisfied"
         }
@@ -414,14 +414,14 @@
       "defect": "Writes more zeros than are left.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "    if remaining < most { remaining } else { most }",
           "replace": "    if remaining < most { most } else { remaining }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "zero_chunk",
           "category": "postcondition not satisfied"
         }
@@ -431,14 +431,14 @@
       "defect": "Drops the time of an interval without days.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "find": "    days == 0 && nanoseconds == 0\n}",
           "replace": "    days == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "file": "rust/crates/pgwire/src/codec/binary_step.rs",
           "function": "has_months_alone",
           "category": "postcondition not satisfied"
         }

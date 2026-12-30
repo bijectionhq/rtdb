@@ -4,7 +4,7 @@
 mod feed_coverage_step;
 #[path = "../../../rust/crates/storage-encoding/src/scalar_list_w29_step.rs"]
 mod scalar_list_w29_step;
-#[path = "../../../rust/crates/pg-codec/src/output_w29_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/output_w29_step.rs"]
 mod output_w29_step;
 
 mod laws;

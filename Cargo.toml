@@ -87,7 +87,6 @@ default-members = [
     "rust/crates/observe",
     "rust/crates/operator-client",
     "rust/crates/outbound",
-    "rust/crates/pg-codec",
     "rust/crates/pgwire",
     "rust/crates/plan",
     "rust/crates/query",
@@ -248,7 +247,6 @@ rtdb-local-log = { path = "rust/crates/local-log" }
 rtdb-log = { path = "rust/crates/log" }
 rtdb-session = { path = "rust/crates/session" }
 rtdb-s3 = { path = "rust/crates/s3" }
-rtdb-pg-codec = { path = "rust/crates/pg-codec" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-engine = { path = "rust/crates/engine" }
 rtdb-engine-memory = { path = "rust/crates/engine-memory" }

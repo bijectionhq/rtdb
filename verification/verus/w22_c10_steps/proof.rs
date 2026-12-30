@@ -18,7 +18,7 @@ mod canonical_step;
 pub mod admission_step;
 #[path = "../../../rust/crates/ipc/src/allocation.rs"]
 pub mod allocation;
-#[path = "../../../rust/crates/pg-codec/src/copy_input_step.rs"]
+#[path = "../../../rust/crates/pgwire/src/codec/copy_input_step.rs"]
 mod copy_input_step;
 #[path = "../../../rust/crates/ipc/src/arrow_tail.rs"]
 mod arrow_tail;
