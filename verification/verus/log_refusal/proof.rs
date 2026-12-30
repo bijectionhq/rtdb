@@ -73,12 +73,6 @@ pub use refusal_step::{MutationError, StorageRefusal};
 #[path = "../../../rust/crates/cell/src/standings_step.rs"]
 mod standings_step;
 
-/// The crate derives this in an ordinary build. The message alone prints it.
-#[verifier::external]
-impl std::fmt::Debug for refusal_step::StorageRefusal {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { out.write_str("a refusal") }
-}
-
 mod laws;
 
 #[path = "../../../rust/crates/writer/src/home_log_step.rs"]
