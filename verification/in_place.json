@@ -182796,6 +182796,181 @@
           "replace": "adjacent_upper_hint(remaining, middle)",
           "defect": "Accept a wrong residue after the second draw."
         },
+        "floor_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::floor_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && floor_descent(previous, row, probe, expected);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && floor_descent(previous, row, probe, expected);",
+          "defect": "Prefer the initial floor hit over the current bound when resuming a reverse walk."
+        },
+        "floor_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::floor_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "floor_reverse_step(low, first, row, probe, expected, position)",
+          "replace": "floor_reverse_step(low, first, row, probe, expected, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the floor scan has started."
+        },
+        "threshold_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && threshold_descent(previous, key, lo, hi, target);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && threshold_descent(previous, key, lo, hi, target);",
+          "defect": "Prefer the initial threshold hit over the current bound when resuming a reverse walk."
+        },
+        "threshold_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "threshold_reverse_step(low, first, key, lo, hi, target, position)",
+          "replace": "threshold_reverse_step(low, first, key, lo, hi, target, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the threshold scan has started."
+        },
+        "page_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && page_descent(previous, row, after, through, odd);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && page_descent(previous, row, after, through, odd);",
+          "defect": "Prefer the initial page hit over the current bound when resuming a reverse walk."
+        },
+        "page_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "page_reverse_step(low, first, row, after, through, odd, position)",
+          "replace": "page_reverse_step(low, first, row, after, through, odd, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the page scan has started."
+        },
+        "odd_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::odd_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && odd_descent(previous, key, payload);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && odd_descent(previous, key, payload);",
+          "defect": "Prefer the initial odd-value hit over the current bound when resuming a reverse walk."
+        },
+        "odd_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::odd_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "odd_reverse_step(low, first, key, payload, position)",
+          "replace": "odd_reverse_step(low, first, key, payload, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the odd-value scan has started."
+        },
+        "drain_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && drain_descent(previous, key, cut, remaining);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && drain_descent(previous, key, cut, remaining);",
+          "defect": "Prefer the initial drain hit over the current bound when resuming a reverse walk."
+        },
+        "drain_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "drain_reverse_step(low, first, key, cut, remaining, position)",
+          "replace": "drain_reverse_step(low, first, key, cut, remaining, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the drain scan has started."
+        },
+        "transfer_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && transfer_descent(previous, key, in_tree, in_set);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && transfer_descent(previous, key, in_tree, in_set);",
+          "defect": "Prefer the initial transfer hit over the current bound when resuming a reverse walk."
+        },
+        "transfer_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "transfer_reverse_step(low, first, key, in_tree, in_set, position)",
+          "replace": "transfer_reverse_step(low, first, key, in_tree, in_set, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the transfer scan has started."
+        },
+        "fork_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && fork_descent(previous, row, saved, taken);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && fork_descent(previous, row, saved, taken);",
+          "defect": "Prefer the initial fork hit over the current bound when resuming a reverse walk."
+        },
+        "fork_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fork_reverse_step(low, first, row, saved, taken, position)",
+          "replace": "fork_reverse_step(low, first, row, saved, taken, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the fork scan has started."
+        },
+        "edit_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && edit_descent(previous, key, edited, saved, live);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && edit_descent(previous, key, edited, saved, live);",
+          "defect": "Prefer the initial edit hit over the current bound when resuming a reverse walk."
+        },
+        "edit_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "edit_reverse_step(low, first, key, edited, saved, live, position)",
+          "replace": "edit_reverse_step(low, first, key, edited, saved, live, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the edit scan has started."
+        },
+        "write_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && write_descent(previous, row, written, expected);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && write_descent(previous, row, written, expected);",
+          "defect": "Prefer the initial write hit over the current bound when resuming a reverse walk."
+        },
+        "write_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "write_reverse_step(low, first, row, written, expected, position)",
+          "replace": "write_reverse_step(low, first, row, written, expected, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the write scan has started."
+        },
+        "detached_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && detached_descent(previous, row, original, model);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && detached_descent(previous, row, original, model);",
+          "defect": "Prefer the initial detached-row hit over the current bound when resuming a reverse walk."
+        },
+        "detached_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "detached_reverse_step(low, first, row, original, model, position)",
+          "replace": "detached_reverse_step(low, first, row, original, model, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the detached-row scan has started."
+        },
+        "instant_reverse_prefers_initial_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_reverse_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let previous = reverse_bound(*low, first);\n    let accepted = reverse_progress(position, low.is_some())\n        && instant_descent(previous, time, after, through);",
+          "replace": "let previous = reverse_bound(first, *low);\n    let accepted = reverse_progress(position, low.is_some())\n        && instant_descent(previous, time, after, through);",
+          "defect": "Prefer the initial timestamp hit over the current bound when resuming a reverse walk."
+        },
+        "instant_scan_swaps_offset_and_rank": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "instant_reverse_step(low, first, time, after, through, position)",
+          "replace": "instant_reverse_step(low, first, time, after, through, (position.0, position.2, position.1))",
+          "defect": "Use the forward rank as the reverse offset when deciding whether the timestamp scan has started."
+        },
+        "sparse_members_assume_zero_start": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_member_cursors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_remaining(bounds.0, bounds.1, size, rest) && sparse_member_hints(rest, local, shared)",
+          "replace": "sparse_remaining(0, bounds.1, size, rest) && sparse_member_hints(rest, local, shared)",
+          "defect": "Count already consumed members in the remaining interval after a front draw."
+        },
+        "sparse_draw_ignores_stale_value": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_member_draw",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some((k, v)) => slot_value(rows, k) == Some(v),",
+          "replace": "Some((k, _)) => slot_value(rows, k).is_some(),",
+          "defect": "Accept a ranked member whose key is present but whose payload is stale."
+        },
+        "ordered_reply_reports_new_as_prior": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "guarded_reply(prior, value, allow, reply) && changed == guarded_change(prior, value, allow)",
+          "replace": "guarded_reply(value, prior, allow, reply) && changed == guarded_change(prior, value, allow)",
+          "defect": "Validate the returned old value against the replacement while preserving the index change check."
+        },
         "keyed_oracle_floor_scan_step_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::floor_scan_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
