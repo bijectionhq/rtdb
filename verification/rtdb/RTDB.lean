@@ -28,6 +28,7 @@ import RTDB.Core.KeyHorizon
 import RTDB.Core.KeyedEdits
 import RTDB.Core.PinSettlement
 import RTDB.Core.PinCharge
+import RTDB.Core.PinRegister
 import RTDB.Core.History.Time
 import RTDB.Core.Temporal
 import RTDB.Core.Timeline

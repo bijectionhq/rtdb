@@ -1,0 +1,107 @@
+[
+  {
+    "name": "same_record_counts_as_later",
+    "file": "rust/crates/history/src/history_pin_order_step.rs",
+    "find": "Some(previous) => previous < at,",
+    "replace": "Some(previous) => previous <= at,",
+    "theorem": "link_later_record"
+  },
+  {
+    "name": "renewal_overwrites_generation",
+    "file": "rust/crates/history/src/history_pin_order_step.rs",
+    "find": "Some(at) => Some(at),",
+    "replace": "Some(at) => incoming,",
+    "theorem": "link_original_record"
+  },
+  {
+    "name": "release_can_rearm",
+    "file": "rust/crates/history/src/history_pin_order_step.rs",
+    "find": "requested && !pending",
+    "replace": "requested && pending",
+    "theorem": "link_fresh_release"
+  },
+  {
+    "name": "cursor_may_start_at_enrollment",
+    "file": "rust/crates/history/src/history_pin_order_step.rs",
+    "find": "read && started && !armed && cursor < record",
+    "replace": "read && started && !armed && cursor <= record",
+    "theorem": "link_enrollment_shape"
+  },
+  {
+    "name": "equal_cut_cannot_continue",
+    "file": "rust/crates/history/src/history_pin_follow_step.rs",
+    "find": "follows && prior <= incoming",
+    "replace": "follows && prior < incoming",
+    "theorem": "link_cursor_continues"
+  },
+  {
+    "name": "later_record_is_initial",
+    "file": "rust/crates/history/src/history_pin_follow_step.rs",
+    "find": "generation == record",
+    "replace": "generation <= record",
+    "theorem": "link_initial_record"
+  },
+  {
+    "name": "overlong_window_gets_early_remedy",
+    "file": "rust/crates/history/src/history_pin_rule_step.rs",
+    "find": "else if early { Window::EndsEarly }",
+    "replace": "else if !early { Window::EndsEarly }",
+    "theorem": "link_window_result"
+  },
+  {
+    "name": "missing_count_erases_notice",
+    "file": "rust/crates/history/src/history_pin_rule_step.rs",
+    "find": "None => fallback,",
+    "replace": "None => 0,",
+    "theorem": "link_notice_length"
+  },
+  {
+    "name": "lapsed_entry_closes_name",
+    "file": "rust/crates/history/src/history_pin_rule_step.rs",
+    "find": "entry == Some(true)",
+    "replace": "entry == Some(false)",
+    "theorem": "link_live_tombstone"
+  },
+  {
+    "name": "equal_deadlines_merge_names",
+    "file": "rust/crates/history/src/history_pin_rule_step.rs",
+    "find": "names && deadlines",
+    "replace": "names || deadlines",
+    "theorem": "link_equal_tombstones"
+  },
+  {
+    "name": "commit_is_fenced_by_refusal",
+    "file": "rust/crates/history/src/history_pin_rule_step.rs",
+    "find": "on_refusal && refused",
+    "replace": "!on_refusal && refused",
+    "theorem": "link_refusal_fenced"
+  },
+  {
+    "name": "durable_gets_system_index",
+    "file": "rust/crates/history/src/history_pin_step.rs",
+    "find": "else if durable { 1 } else { 2 }",
+    "replace": "else if durable { 2 } else { 1 }",
+    "theorem": "link_class_index"
+  },
+  {
+    "name": "evict_only_with_spare_room",
+    "file": "rust/crates/history/src/history_pin_step.rs",
+    "find": "    !room\n}",
+    "replace": "    room\n}",
+    "theorem": "link_needs_victim"
+  },
+  {
+    "name": "ignore_key_on_equal_expiry",
+    "file": "rust/crates/history/src/history_pin_step.rs",
+    "find": "left_time == right_time && smaller_key",
+    "replace": "left_time == right_time && !smaller_key",
+    "theorem": "link_evict_before"
+  },
+  {
+    "name": "singleton_is_empty",
+    "file": "rust/crates/history/src/history_pin_step.rs",
+    "find": "size != 0",
+    "replace": "size > 1",
+    "theorem": "link_has_members"
+  }
+]

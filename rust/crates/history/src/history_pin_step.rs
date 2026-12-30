@@ -21,11 +21,35 @@ pub open spec fn sat_add_i64(a: i64, b: i64) -> i64 {
     }
 }
 
+// lean-link: pin_register = RTDB.Core.PinRegister.classIndex
+pub open spec fn class_index(read: bool, durable: bool) -> u8 {
+    if read { 0 } else if durable { 1 } else { 2 }
+}
+
+// lean-link: pin_register = RTDB.Core.PinRegister.mustEvict
+pub open spec fn needs_victim(room: bool) -> bool {
+    !room
+}
+
+// lean-link: pin_register = RTDB.Core.PinRegister.before
+pub open spec fn evict_before(
+    left_open: bool, left_time: i64, right_open: bool, right_time: i64, smaller_key: bool,
+) -> bool {
+    (!left_open && right_open) || (left_open == right_open &&
+        (left_time < right_time || (left_time == right_time && smaller_key)))
+}
+
+// lean-link: pin_register = RTDB.Core.PinRegister.hasMembers
+pub open spec fn has_members(size: usize) -> bool {
+    size != 0
+}
+
 } // verus!
 
 /// Maps a `PinClass` discriminator pair to its stable name ordinal (`0=read`, `1=durable`, `2=system`).
 #[cfg_attr(verus_keep_ghost, verus_spec(ord =>
     ensures
+        ord == class_index(is_read, is_durable),
         ord == 0u8 <==> is_read,
         ord == 1u8 <==> (!is_read && is_durable),
         ord == 2u8 <==> (!is_read && !is_durable),
@@ -109,6 +133,7 @@ pub const fn closed_pin_rejects_held(holds: bool) -> bool {
 /// Whether inserting a new closed-pin tombstone requires evicting an existing victim.
 #[cfg_attr(verus_keep_ghost, verus_spec(evict =>
     ensures
+        evict == needs_victim(admits_one),
         evict == !admits_one,
 ))]
 pub const fn closed_victim_needed(admits_one: bool) -> bool {
@@ -119,6 +144,7 @@ pub const fn closed_victim_needed(admits_one: bool) -> bool {
 /// unbounded, then smaller expiry timestamp, then lexicographically smaller key.
 #[cfg_attr(verus_keep_ghost, verus_spec(first =>
     ensures
+        first == evict_before(a_none, a_until, b_none, b_until, a_key_lt_b),
         (!a_none && b_none) ==> first,
         (a_none && !b_none) ==> !first,
         (a_none == b_none && a_until < b_until) ==> first,
@@ -148,6 +174,7 @@ pub const fn closed_eviction_prefers_first(
 /// Whether `HoldingPins::of` received at least one holding pin.
 #[cfg_attr(verus_keep_ghost, verus_spec(nonempty =>
     ensures
+        nonempty == has_members(count),
         nonempty == (count > 0usize),
 ))]
 pub const fn holding_pins_has_entries(count: usize) -> bool {
