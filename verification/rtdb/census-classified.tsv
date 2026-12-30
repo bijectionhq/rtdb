@@ -25322,7 +25322,7 @@ rust/crates/reclaim-ledger/src/collection.rs	claims_listing	shell	thin async I/O
 rust/crates/reclaim-ledger/src/collection.rs	commit_log_tail	shell	thin collection shell; key_step::should_commit_log_tail decides
 rust/crates/reclaim-ledger/src/collection.rs	cover_boundary	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	database	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	decode	shell	Checks register and retirement formats with format_matches, passes the final row and requested UUIDs to belongs_to_database, validates names and delegates lease decoding to decode_envelope.
+rust/crates/reclaim-ledger/src/collection.rs	decode	shell	Checks register and retirement formats with format_matches, passes the final row and requested UUIDs to belongs_to_database, checks reservations and seals with admit_retirement_step, validates names and delegates lease decoding to decode_envelope.
 rust/crates/reclaim-ledger/src/collection.rs	delete_root_register	shell	thin collection shell; key_step::should_retire_disposed_payloads decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_tombstone	shell	one delete of the tombstone; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/reclaim-ledger/src/collection.rs	disposal_admitted	shell	thin async I/O shell over verified collection steps
@@ -25373,7 +25373,7 @@ rust/crates/reclaim-ledger/src/collection.rs	parse_unit_key	shell	Uses unit_key_
 rust/crates/reclaim-ledger/src/collection.rs	prepare	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	prepare_declared_loss_completion	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	prepare_disposal_completion	shell	thin collection shell; disposal_step::completion decides
-rust/crates/reclaim-ledger/src/collection.rs	prepare_settlement	shell	Checks the captured revision and passes seal uniqueness and equality to seal_write_step before reusing or replacing its tag.
+rust/crates/reclaim-ledger/src/collection.rs	prepare_settlement	shell	Passes the decoded row and tag through reservation_revision_step before seal_write_step decides whether to replace the row.
 rust/crates/reclaim-ledger/src/collection.rs	protected	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	publish_lease_row	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	published_objects	shell	Iterates covered entries through PublishedRoot::own_object, which excludes imported births and retains the original seal.

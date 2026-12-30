@@ -6,7 +6,16 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Open only the revision captured by the settlement, preserving its bytes and CAS tag together.
+/// A retirement cannot add a name reserved for erasure or carry a seal for a plaintext key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (!additions_clear || !unit_seals),
+    out is Some ==> out == Some(record),
+))]
+pub(super) fn admit_retirement_step<R>(additions_clear: bool, unit_seals: bool, record: R) -> Option<R> {
+    if additions_clear && unit_seals { Some(record) } else { None }
+}
+
+/// Open only the captured revision, keeping its record or bytes with the CAS tag from the same read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match observed {
         Some((same, row)) => out == if same { Some(row) } else { None },

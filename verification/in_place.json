@@ -144919,6 +144919,7 @@
         "rtdb_reclaim_ledger::collection::disposal_step::settlement_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+        "rtdb_reclaim_ledger::collection::drop_step::admit_retirement_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::reservation_revision_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::seal_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::edit::Edited::answer": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -145919,6 +145920,20 @@
           "find": "    recorded == expected\n}",
           "replace": "    recorded % 0x1_0000_0000_0000_0000u128 == expected % 0x1_0000_0000_0000_0000u128\n}",
           "defect": "A key or final retirement of a different database with the same low 64 bits is accepted."
+        },
+        "retirement_admits_reserved_addition": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::admit_retirement_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "if additions_clear && unit_seals { Some(record) }",
+          "replace": "if unit_seals { Some(record) }",
+          "defect": "A name already reserved for erasure can be added to the same retirement."
+        },
+        "retirement_admits_plaintext_seal": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::admit_retirement_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "if additions_clear && unit_seals { Some(record) }",
+          "replace": "if additions_clear { Some(record) }",
+          "defect": "A plaintext key can enter a retirement as a sealed unit."
         },
         "reservation_accepts_stale_tag": {
           "function": "rtdb_reclaim_ledger::collection::drop_step::reservation_revision_step",

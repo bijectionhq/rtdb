@@ -712,10 +712,11 @@ impl Retirement {
             ));
         }
         let retirement: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if !retirement.adds_nothing_reserved() { return Err(malformed_retirement()); }
-        if retirement.seals.iter().any(|(key, _)| !rtdb_unit_store::unit_name::is_unit(key)) {
-            return Err(malformed_retirement());
-        }
+        let retirement = drop_step::admit_retirement_step(
+            retirement.adds_nothing_reserved(),
+            retirement.seals.iter().all(|(key, _)| rtdb_unit_store::unit_name::is_unit(key)),
+            retirement,
+        ).ok_or_else(malformed_retirement)?;
         for object in retirement.retired.iter().chain(retirement.added.iter()) {
             object.validate()?;
         }
@@ -1204,9 +1205,10 @@ impl<'a> CollectionRecords<'a> {
     pub async fn prepare_settlement(
         &self, key: &ObjectKey, observed: &Retirement, seals: Vec<(ObjectKey, UnitSeal)>,
     ) -> Result<Option<RetirementSettlement<'a>>> {
-        let Some((bytes, tag)) = self.store.get_tagged(key).await? else { return Ok(None) };
-        let mut current = Retirement::decode(&bytes)?;
-        if &current != observed { return Ok(None); }
+        let read = self.store.get_tagged(key).await?.map(|(bytes, tag)| {
+            Retirement::decode(&bytes).map(|row| (&row == observed, (row, tag)))
+        }).transpose()?;
+        let Some((mut current, tag)) = drop_step::reservation_revision_step(read) else { return Ok(None) };
         current.seals.extend(seals);
         let replace = drop_step::seal_write_step(current.seals_each_name_once(), current.seals == observed.seals)
             .map_err(|drop_step::RecordConflict| malformed_retirement())?;
@@ -2926,6 +2928,19 @@ mod tests {
         assert_eq!(sealed.recorded_seals().into_keys().collect::<Vec<_>>(), sealed.retired_keys(), "only a retired object loses its key");
     }
 
+    #[test]
+    fn retirement_decode_rejects_reserved_additions_and_plaintext_seals() {
+        let added = ObjectKey::new("catalog/ab/0000000000000001").unwrap();
+        let mut record = Retirement::from_keys(7, [9; 32], [], [added.clone()]).unwrap();
+        record.reserved.insert(added);
+        assert!(Retirement::decode(&record.encode().unwrap()).is_err());
+        record.reserved.clear();
+        let key = CollectionKey::RootRegister { database: Uuid::from_u128(2) }.encode().unwrap();
+        let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
+        record.seals.insert((key, seal));
+        assert!(Retirement::decode(&record.encode().unwrap()).is_err());
+    }
+
     #[tokio::test]
     async fn retired_object_validates_kind_and_rejects_mismatched_or_non_relative_keys() {
         let data = ObjectKey::new("~objects/ab/0000000000000001").unwrap();
@@ -3308,6 +3323,7 @@ mod tests {
         let stored = Retirement::decode(&after_first.0).unwrap();
         assert!(stored.reserved.contains(&k1));
         assert!(stored.reserved.contains(&k2));
+        assert!(records.prepare_settlement(&key, &observed, vec![]).await.unwrap().is_none());
 
         // Idempotent retry on already-reserved objects does not rewrite the register.
         assert!(settlement.reserve_objects(&[k1.clone(), k2.clone()]).await.unwrap());

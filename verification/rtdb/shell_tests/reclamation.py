@@ -942,7 +942,7 @@ class ReclamationShellTests(ShellCase):
              "row.1 == self.tag, row", "true, row"),
             (revision, "object_names::join(one.side(), more.side(), RetiredObject::key)?", "object_names::join(one.side(), one.side(), RetiredObject::key)?"),
             (revision, "store.head_fresh(object.key()).await?;", ""),
-            (revision, "if &current != observed { return Ok(None); }", ""),
+            (revision, "&row == observed, (row, tag)", "true, (row, tag)"),
             (revision, "store.delete_tagged(&self.key, &self.tag).await?", "store.delete(&self.key).await?"),
             ("retirement finishes only after settling the captured revision",
              "if let Some(settlement) = settlement && !left {", "if let Some(settlement) = settlement {"),

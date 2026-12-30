@@ -22,6 +22,7 @@
     "proof::key_step::unit_key_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::admit_retirement_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::reservation_revision_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seal_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
@@ -128,6 +129,40 @@
           "file": "verification/verus/collection_steps/laws.rs",
           "function": "disposal_and_audit_laws",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "retirement_admits_reserved_addition": {
+      "defect": "A name already reserved for erasure can be added to the same retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "if additions_clear && unit_seals { Some(record) }",
+          "replace": "if unit_seals { Some(record) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "admit_retirement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_admits_plaintext_seal": {
+      "defect": "A plaintext key can enter a retirement as a sealed unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "if additions_clear && unit_seals { Some(record) }",
+          "replace": "if additions_clear { Some(record) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "admit_retirement_step",
+          "category": "postcondition not satisfied"
         }
       ]
     },
