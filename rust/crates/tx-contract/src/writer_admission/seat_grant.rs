@@ -12,9 +12,8 @@ use super::scope_step::clears;
 use vstd::prelude::*;
 
 /// What a seated writer admits under its standing grant.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriterAdmission {
     /// Writes and calls naming the current, unretired writer epoch.
     Serving { retired_through: u64 },
@@ -23,9 +22,8 @@ pub enum WriterAdmission {
 }
 
 /// Admission grant held by a seated writer for the lifetime of its seat (Pass C §3.4).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeatGrant {
     /// Ordinary serving seat; `retired_through` is the highest writer epoch retired by any prior resume.
     Serving { retired_through: u64 },
@@ -40,9 +38,8 @@ pub enum SeatGrant {
 
 /// Sealed narrowing mutator accepted by `SeatLifecycle::restrict` (T39a).
 /// Every widening takes effect only at the next seat (reseal / `Reseat`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Narrowing {
     ToErasureOnly,
 }
