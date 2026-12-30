@@ -19,6 +19,16 @@
     "proof::laws::shown_rows_are_ordered": "verification/verus/shown_rows/laws.rs"
   },
   "controls": {
+    "row_loses_sort_bytes": {
+      "defect": "Return the held row with an empty sort key.",
+      "mutate": [{"file": "verification/verus/shown_rows/laws.rs", "find": "shown.into_parts()", "replace": "(shown.into_parts().0, Vec::new())"}],
+      "expect": [{"file": "verification/verus/shown_rows/laws.rs", "function": "a_row_comes_back_with_its_bytes", "category": "postcondition not satisfied"}]
+    },
+    "row_compares_key_to_itself": {
+      "defect": "Compare the first key with itself when deciding whether two rows tie.",
+      "mutate": [{"file": "verification/verus/shown_rows/laws.rs", "find": "ensures obeys_cmp::<Shown<T>>(), same(first, second) == (first.name() == second.name()),", "replace": "ensures obeys_cmp::<Shown<T>>(), same(first, second) == (first.name() == first.name()),"}],
+      "expect": [{"file": "verification/verus/shown_rows/laws.rs", "function": "shown_rows_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "comparison_reverses_the_bytes": {
       "defect": "The comparison law orders the right byte string before the left.",
       "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/shown.rs", "find": "    assert forall|x: Shown<T>, y: Shown<T>| #[trigger] x.cmp_spec(&y) == byte_order(name(x), name(y)) by {}\n", "replace": "    assert forall|x: Shown<T>, y: Shown<T>| #[trigger] x.cmp_spec(&y) == byte_order(name(y), name(x)) by {}\n"}],

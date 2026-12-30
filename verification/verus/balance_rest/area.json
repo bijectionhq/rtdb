@@ -19,6 +19,16 @@
     "proof::laws::the_wait_never_shrinks": "verification/verus/balance_rest/laws.rs"
   },
   "controls": {
+    "retry_forgets_return": {
+      "defect": "Discard the newly recorded delay before checking for another move.",
+      "mutate": [{"file": "verification/verus/balance_rest/laws.rs", "find": "may_order(Some(next), now)", "replace": "may_order(None, now)"}],
+      "expect": [{"file": "verification/verus/balance_rest/laws.rs", "function": "a_move_given_back_waits", "category": "assertion failed"}]
+    },
+    "retry_restarts_delay": {
+      "defect": "Restart the delay at the first failure count after consecutive returns.",
+      "mutate": [{"file": "verification/verus/balance_rest/laws.rs", "find": "again(Some(one), one.until)", "replace": "again(None, one.until)"}],
+      "expect": [{"file": "verification/verus/balance_rest/laws.rs", "function": "the_wait_never_shrinks", "category": "assertion failed"}]
+    },
     "the_wait_stays_short": {
       "defect": "The wait after the sixth time falls back to a minute.",
       "mutate": [

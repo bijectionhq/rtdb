@@ -15,6 +15,11 @@
     "proof::laws::no_clock_changes_a_granted_lease": "verification/verus/standing_turn/laws.rs"
   },
   "controls": {
+    "restore_forgets_incarnation": {
+      "defect": "Recheck an ended turn against incarnation zero after restore.",
+      "mutate": [{"file": "verification/verus/standing_turn/laws.rs", "find": "standing::stands(sequence, lapse, later, restored)", "replace": "standing::stands(sequence, lapse, later, 0)"}],
+      "expect": [{"file": "verification/verus/standing_turn/laws.rs", "function": "a_turn_that_is_over_stays_over", "category": "assertion failed"}]
+    },
     "a_turn_from_before_a_restore_stands": {
       "defect": "The last turn of an ended incarnation stands.",
       "mutate": [

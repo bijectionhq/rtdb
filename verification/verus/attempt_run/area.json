@@ -18,6 +18,16 @@
     "proof::laws::an_attempt_that_is_over_left_nothing_half_done": "verification/verus/attempt_run/laws.rs"
   },
   "controls": {
+    "commit_ignores_empty_fence": {
+      "defect": "Treat an empty fenced segment as evidence of a committed record.",
+      "mutate": [{"file": "verification/verus/attempt_run/laws.rs", "find": "!fenced_empty(),\n        !unreserved(),", "replace": "!unreserved(),"}],
+      "expect": [{"file": "verification/verus/attempt_run/laws.rs", "function": "a_committed_record_is_never_told_as_refused", "category": "postcondition not satisfied"}]
+    },
+    "open_attempt_counts_as_finished": {
+      "defect": "Count an open refusal as a completed restore attempt.",
+      "mutate": [{"file": "verification/verus/attempt_run/laws.rs", "find": "!(end matches Err(Refusal::Open(_))),\n        !(end matches Err(Refusal::Marked(_))),", "replace": "!(end matches Err(Refusal::Marked(_))),"}],
+      "expect": [{"file": "verification/verus/attempt_run/laws.rs", "function": "an_attempt_that_is_over_left_nothing_half_done", "category": "postcondition not satisfied"}]
+    },
     "a_reserved_segment_is_not_fenced": {
       "defect": "A refused attempt returns the head without asking its reserved segment.",
       "mutate": [

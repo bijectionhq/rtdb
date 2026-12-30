@@ -16,6 +16,11 @@
     "proof::laws::first_failure_is_unique": "verification/verus/w49_a05_steps/laws.rs"
   },
   "controls": {
+    "second_probe_swaps_stores": {
+      "defect": "Exchange the head store and key home answers in the second probe.",
+      "mutate": [{"file": "verification/verus/w49_a05_steps/laws.rs", "find": "reports(keepers, heads, keys, b)", "replace": "reports(keepers, keys, heads, b)"}],
+      "expect": [{"file": "verification/verus/w49_a05_steps/laws.rs", "function": "first_failure_is_unique", "category": "postcondition not satisfied"}]
+    },
     "w49-a05-skip-key-home": {
       "defect": "Declare readiness before the key home answers.",
       "mutate": [{"file": "verification/verus/w49_a05_steps/laws.rs", "find": "missing.is_none() <==> keepers && heads && keys", "replace": "missing.is_none() <==> keepers && heads"}],

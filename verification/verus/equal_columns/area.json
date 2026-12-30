@@ -17,6 +17,11 @@
     "proof::laws::implied_columns_agree": "verification/verus/equal_columns/laws.rs"
   },
   "controls": {
+    "empty_equations_imply_equality": {
+      "defect": "Eliminate a comparison even when no equations establish equality.",
+      "mutate": [{"file": "verification/verus/equal_columns/laws.rs", "find": "if !equality_step::has_classes(equations.len()) { return false; }", "replace": "if !equality_step::has_classes(equations.len()) { return true; }"}],
+      "expect": [{"file": "verification/verus/equal_columns/laws.rs", "function": "implied_columns_agree", "category": "postcondition not satisfied"}]
+    },
     "one_equation_is_ignored": {
       "defect": "The planner waits for a second equation before building classes.",
       "mutate": [{"file": "rust/crates/plan/src/rules/equalities/equality_step.rs", "find": "    equations > 0\n", "replace": "    equations > 1\n"}],

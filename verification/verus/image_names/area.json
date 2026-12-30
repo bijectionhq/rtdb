@@ -17,6 +17,11 @@
     "proof::laws::an_answer_covers_every_erase_whose_rows_an_entry_names": "verification/verus/image_names/laws.rs"
   },
   "controls": {
+    "answer_on_missing_closure": {
+      "defect": "Answer only when an erase lacks a covering closure.",
+      "mutate": [{"file": "verification/verus/image_names/laws.rs", "find": "missing.is_none()", "replace": "missing.is_some()"}],
+      "expect": [{"file": "verification/verus/image_names/laws.rs", "function": "an_answer_covers_every_erase_whose_rows_an_entry_names", "category": "postcondition not satisfied"}]
+    },
     "a_part_is_not_named": {
       "defect": "An entry that names a part of the rows of another erase is left out, so an image between two parts is silent on it.",
       "mutate": [

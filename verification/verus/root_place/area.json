@@ -18,6 +18,11 @@
     "proof::laws::a_placed_root_was_named_first": "verification/verus/root_place/laws.rs"
   },
   "controls": {
+    "stored_root_lacks_floor": {
+      "defect": "Claim the floor has lapsed when the guarded root is stored.",
+      "mutate": [{"file": "verification/verus/root_place/laws.rs", "find": "ensures guarded(stored), floor_stands(),", "replace": "ensures guarded(stored), !floor_stands(),"}],
+      "expect": [{"file": "verification/verus/root_place/laws.rs", "function": "a_placed_root_was_named_first", "category": "postcondition not satisfied"}]
+    },
     "the_floor_is_not_waited_for": {
       "defect": "The run asks for the floor and goes on as if it were in force.",
       "mutate": [

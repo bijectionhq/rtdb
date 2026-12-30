@@ -13,6 +13,16 @@
     "proof::laws::a_read_below_the_examined_writes_stays": "verification/verus/receipt_span/laws.rs"
   },
   "controls": {
+    "move_ignores_named_writes": {
+      "defect": "Advance the read without checking the newest write naming the receipt.",
+      "mutate": [{"file": "verification/verus/receipt_span/laws.rs", "find": "!touches(writes@[i]),\n{\n    examined.untouched(read_at, newest)", "replace": "!touches(writes@[i]),\n{\n    examined.untouched(read_at, None)"}],
+      "expect": [{"file": "verification/verus/receipt_span/laws.rs", "function": "a_read_that_moves_passes_no_write_of_its_receipt", "category": "postcondition not satisfied"}]
+    },
+    "read_snaps_to_examined_start": {
+      "defect": "Move an older read as though it started at the examined boundary.",
+      "mutate": [{"file": "verification/verus/receipt_span/laws.rs", "find": "ensures !moves,\n{\n    examined.untouched(read_at, newest)", "replace": "ensures !moves,\n{\n    examined.untouched(examined.from, newest)"}],
+      "expect": [{"file": "verification/verus/receipt_span/laws.rs", "function": "a_read_below_the_examined_writes_stays", "category": "postcondition not satisfied"}]
+    },
     "a_write_of_the_receipt_is_passed": {
       "defect": "A receipt that a later write named is still taken as absent, so a retry is applied again.",
       "mutate": [

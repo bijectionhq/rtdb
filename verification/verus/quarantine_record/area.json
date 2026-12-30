@@ -17,6 +17,16 @@
     "proof::laws::an_accepted_segment_stays_accepted": "verification/verus/quarantine_record/laws.rs"
   },
   "controls": {
+    "open_report_ignores_incident": {
+      "defect": "Process a later report as though there were no open incident.",
+      "mutate": [{"file": "verification/verus/quarantine_record/laws.rs", "find": "recording::<()>(Some(held), later);\n    assert(ruling is Keep);", "replace": "recording::<()>(None, later);\n    assert(ruling is Keep);"}],
+      "expect": [{"file": "verification/verus/quarantine_record/laws.rs", "function": "an_open_incident_keeps_its_evidence", "category": "assertion failed"}]
+    },
+    "accepted_segment_rechecks_itself": {
+      "defect": "Resubmit the accepted record in place of the newly reported segment.",
+      "mutate": [{"file": "verification/verus/quarantine_record/laws.rs", "find": "recording::<()>(Some(held), later);\n    assert(ruling is Write", "replace": "recording::<()>(Some(held), held);\n    assert(ruling is Write"}],
+      "expect": [{"file": "verification/verus/quarantine_record/laws.rs", "function": "an_accepted_segment_stays_accepted", "category": "assertion failed"}]
+    },
     "a_later_report_replaces_the_evidence": {
       "defect": "A report is written over an open incident.",
       "mutate": [

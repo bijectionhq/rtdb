@@ -17,6 +17,11 @@
     "proof::laws::every_lookup_reports_its_database": "verification/verus/w45_a13_steps/laws.rs"
   },
   "controls": {
+    "lookup_denies_own_database": {
+      "defect": "Require a lookup to report a database distinct from its own.",
+      "mutate": [{"file": "verification/verus/w45_a13_steps/laws.rs", "find": "ensures id == identity(result),", "replace": "ensures id != identity(result),"}],
+      "expect": [{"file": "verification/verus/w45_a13_steps/laws.rs", "function": "every_lookup_reports_its_database", "category": "postcondition not satisfied"}]
+    },
     "omit_floor_marker": {
       "defect": "Mark only erasure status queries as operational and omit retained floor queries.",
       "mutate": [{"file": "verification/verus/w45_a13_steps/laws.rs", "find": "(result is ErasureStatus || result is RetainedFloor)", "replace": "(result is ErasureStatus)"}],

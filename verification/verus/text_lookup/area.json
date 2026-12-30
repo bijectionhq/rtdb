@@ -20,6 +20,11 @@
     "proof::laws::one_name_is_found_and_no_other": "verification/verus/text_lookup/laws.rs"
   },
   "controls": {
+    "miss_returns_held_value": {
+      "defect": "Return the inserted value under an unrelated name.",
+      "mutate": [{"file": "verification/verus/text_lookup/laws.rs", "find": "None => None,", "replace": "None => Some(value),"}],
+      "expect": [{"file": "verification/verus/text_lookup/laws.rs", "function": "one_name_is_found_and_no_other", "category": "postcondition not satisfied"}]
+    },
     "prefix_needs_a_differing_byte": {
       "defect": "Excludes proper prefixes from the strict byte order.",
       "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == smaller(a, b, i),", "replace": "ensures before(a, b) == smaller(a, b, i), before(a, b) ==> i < a.len(),"}],

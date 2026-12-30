@@ -28,6 +28,11 @@
     "proof::scan::scanned": "rust/crates/bounds/src/bound/timeline/scan.rs"
   },
   "controls": {
+    "release_repeats_charge": {
+      "defect": "Apply the original change a second time when releasing the slice.",
+      "mutate": [{"file": "verification/verus/timeline_scan/laws.rs", "find": "merge(points, Point { at, change: -change })", "replace": "merge(points, Point { at, change })"}],
+      "expect": [{"file": "verification/verus/timeline_scan/laws.rs", "function": "a_released_slice_leaves_nothing", "category": "assertion failed"}]
+    },
     "a_scan_starts_above_nothing": {
       "defect": "A scan starts one unit high.",
       "mutate": [

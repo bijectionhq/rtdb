@@ -19,6 +19,16 @@
     "proof::laws::a_raised_floor_leaves_its_collection_due": "verification/verus/drain_run/laws.rs"
   },
   "controls": {
+    "park_names_genesis": {
+      "defect": "Bind the parked root to genesis regardless of its published position.",
+      "mutate": [{"file": "verification/verus/drain_run/laws.rs", "find": "root matches Some(root) && names(at, root),", "replace": "root matches Some(root) && names(0, root),"}],
+      "expect": [{"file": "verification/verus/drain_run/laws.rs", "function": "a_park_loses_no_row", "category": "postcondition not satisfied"}]
+    },
+    "park_arms_floor_collection": {
+      "defect": "Use a park receipt to infer that floor collection was armed.",
+      "mutate": [{"file": "verification/verus/drain_run/laws.rs", "find": "::meets(Why::Floor, Ok((at, root)))", "replace": "::meets(Why::Park, Ok((at, root)))"}],
+      "expect": [{"file": "verification/verus/drain_run/laws.rs", "function": "a_raised_floor_leaves_its_collection_due", "category": "postcondition not satisfied"}]
+    },
     "a_cut_in_flight_is_parked": {
       "defect": "Let a park cut its root while another cut is in flight.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/flush/root_basis.rs", "find": "if head.rows_wait || head.times_wait || head.cutting {", "replace": "if head.rows_wait || head.times_wait {"}],

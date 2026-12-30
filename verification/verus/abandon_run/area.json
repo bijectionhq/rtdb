@@ -17,6 +17,16 @@
     "proof::laws::an_answer_stands_on_a_release": "verification/verus/abandon_run/laws.rs"
   },
   "controls": {
+    "release_requires_prior_use": {
+      "defect": "Require prior use of a key before its parts can be released.",
+      "mutate": [{"file": "verification/verus/abandon_run/laws.rs", "find": "ensures !abandoned(), !used(),", "replace": "ensures !abandoned(), used(),"}],
+      "expect": [{"file": "verification/verus/abandon_run/laws.rs", "function": "only_an_open_key_is_released", "category": "postcondition not satisfied"}]
+    },
+    "answer_precedes_retirement": {
+      "defect": "Claim released payload keys remain live when the answer arrives.",
+      "mutate": [{"file": "verification/verus/abandon_run/laws.rs", "find": "ensures freed(bytes), retired(),", "replace": "ensures freed(bytes), !retired(),"}],
+      "expect": [{"file": "verification/verus/abandon_run/laws.rs", "function": "an_answer_stands_on_a_release", "category": "postcondition not satisfied"}]
+    },
     "an_abandon_begins_with_its_release": {
       "defect": "A run releases the parts before it looks for an earlier release.",
       "mutate": [

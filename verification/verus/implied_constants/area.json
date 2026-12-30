@@ -11,6 +11,11 @@
     "proof::laws::an_implied_constant_holds": "verification/verus/implied_constants/laws.rs"
   },
   "controls": {
+    "implied_column_uses_first_constant": {
+      "defect": "Use the first constant even when another equality supplied the value.",
+      "mutate": [{"file": "verification/verus/implied_constants/laws.rs", "find": "ensures value(of.0 as int) == constants[of.1 as int],", "replace": "ensures value(of.0 as int) == constants[0],"}],
+      "expect": [{"file": "verification/verus/implied_constants/laws.rs", "function": "an_implied_constant_holds", "category": "postcondition not satisfied"}]
+    },
     "a_constant_holds_for_every_column": {
       "defect": "a = b AND a = 1 also filters c = 1.",
       "mutate": [
