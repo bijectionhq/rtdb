@@ -52582,6 +52582,27 @@
           "replace": "if !idempotency_step::is_key(&bytes, 15, MAX_NONCE_BYTES)",
           "defect": "Admits a 15-byte key that neither lifetime can encode."
         },
+        "idempotency_discards_accepted_bytes": {
+          "function": "rtdb_domain::retry_identity::idempotency::IdempotencyKey::checked",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "Ok(Self(bytes))",
+          "replace": "Ok(Self(Vec::new()))",
+          "defect": "Validates the caller's key but stores an empty key on success."
+        },
+        "idempotency_reports_a_cell_range_error": {
+          "function": "rtdb_domain::retry_identity::idempotency::IdempotencyKey::checked",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "Anomaly::from_code(INVALID_RETRY_IDENTITY,",
+          "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE,",
+          "defect": "Rejects an invalid key with the code for an invalid cell range."
+        },
+        "idempotency_omits_the_refusal_message": {
+          "function": "rtdb_domain::retry_identity::idempotency::IdempotencyKey::checked",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "return Err(Anomaly::from_code(INVALID_RETRY_IDENTITY, \"An idempotency key needs 16 to 56 bytes that are not all zero\"));",
+          "replace": "let mut error = Anomaly::from_code(INVALID_RETRY_IDENTITY, \"An idempotency key needs 16 to 56 bytes that are not all zero\");\n            error.message = None;\n            return Err(error);",
+          "defect": "Preserves the retry refusal code but drops the explanation."
+        },
         "idempotency_hides_the_key_bytes": {
           "function": "rtdb_domain::retry_identity::idempotency::IdempotencyKey::as_bytes",
           "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
@@ -52623,6 +52644,13 @@
           "find": "(perpetual.payload(), None)",
           "replace": "(perpetual.as_bytes(), None)",
           "defect": "Returns the ledger tag as part of the caller's payload."
+        },
+        "retry_parts_include_the_bounded_prefix": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::parts",
+          "file": "rust/crates/domain/src/retry_identity/idempotency.rs",
+          "find": "(bounded.nonce(), Some(bounded.horizon()))",
+          "replace": "(bounded.as_bytes(), Some(bounded.horizon()))",
+          "defect": "Returns the eight horizon bytes as part of the caller's nonce while reporting the correct deadline."
         },
         "retry_parts_omit_the_bounded_horizon": {
           "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::parts",
