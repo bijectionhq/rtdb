@@ -24,6 +24,11 @@
     "proof::laws::walked": "verification/verus/pack_walk/laws.rs"
   },
   "controls": {
+    "an_earlier_position_has_the_first_seal": {
+      "defect": "Name the first seal for each position that the last seal does not hold.",
+      "mutate": [{"file": "verification/verus/pack_walk/laws.rs", "find": "        assert(seals.drop_last()[i] == seals[i]);\n        i\n", "replace": "        assert(seals.drop_last()[i] == seals[i]);\n        0\n"}],
+      "expect": [{"file": "verification/verus/pack_walk/laws.rs", "function": "every_position_has_a_seal", "category": "postcondition not satisfied"}]
+    },
     "a_walk_from_position_zero_begins": {
       "defect": "The archive accepts a pack starting at position zero.",
       "mutate": [

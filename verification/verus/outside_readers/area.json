@@ -27,6 +27,11 @@
     "proof::laws::an_open_birth_takes_nothing": "verification/verus/outside_readers/laws.rs"
   },
   "controls": {
+    "a_pass_settles_a_relative_it_did_not_walk": {
+      "defect": "Settle a relative after any pass, even one that did not walk it.",
+      "mutate": [{"file": "verification/verus/outside_readers/laws.rs", "find": "|| (passed && relative.walked)", "replace": "|| passed"}],
+      "expect": [{"file": "verification/verus/outside_readers/laws.rs", "function": "a_relative_that_a_pass_settles_holds_nothing", "category": "postcondition not satisfied"}]
+    },
     "outside_readers_onward_reading_order": {
       "defect": "Reads again the databases that nobody visited yet, as if every one was read.",
       "mutate": [{"file": "rust/crates/reclaim/src/reading_order.rs", "find": "return Again::Visit(due);", "replace": "return Again::Read(due);"}],

@@ -88,6 +88,11 @@
     "proof::laws::coverage_is_exactly_the_retirement_boundary": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
+    "the_next_run_is_taken_unread": {
+      "defect": "Take the next run without checking that it reaches the entry.",
+      "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "        no_entry_lies_between(spans, runs, entries, first + 1, entry)\n", "replace": "        first + 1\n"}],
+      "expect": [{"file": "verification/verus/closed_units/laws.rs", "function": "no_entry_lies_between", "category": "postcondition not satisfied"}]
+    },
     "invert_page_hit": {
       "defect": "Report a unit found on its page as absent.",
       "mutate": [{"file": "verification/verus/closed_units/laws.rs", "find": "said.push(Said::Read(found));", "replace": "said.push(Said::Read(!found));"}],

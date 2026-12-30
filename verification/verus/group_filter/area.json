@@ -12,6 +12,11 @@
     "proof::laws::a_refused_filter_can_split_a_group": "verification/verus/group_filter/laws.rs"
   },
   "controls": {
+    "two_equal_values_split_a_group": {
+      "defect": "Offer two equal values as a group that the filter splits.",
+      "mutate": [{"file": "verification/verus/group_filter/laws.rs", "find": "(filter, first, Held { key: 0, kind: 0, form: 1 })", "replace": "(filter, first, Held { key: 0, kind: 0, form: 0 })"}],
+      "expect": [{"file": "verification/verus/group_filter/laws.rs", "function": "a_refused_filter_can_split_a_group", "category": "postcondition not satisfied"}]
+    },
     "a_refused_filter_keeps_the_group": {
       "defect": "Let the filter that proves a refusal keep its group whole.",
       "mutate": [{"file": "verification/verus/group_filter/laws.rs", "find": "(split.0)(split.1) != (split.0)(split.2),", "replace": "(split.0)(split.1) == (split.0)(split.2),"}],

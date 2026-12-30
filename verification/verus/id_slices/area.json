@@ -17,6 +17,11 @@
     "proof::laws::each_identity_is_in_one_slice": "verification/verus/id_slices/laws.rs"
   },
   "controls": {
+    "an_earlier_id_lies_in_the_slice_before": {
+      "defect": "Search only one slice back for an ID below the last slice.",
+      "mutate": [{"file": "verification/verus/id_slices/laws.rs", "find": "        found(slices, id, count - 1)\n", "replace": "        count - 2\n"}],
+      "expect": [{"file": "verification/verus/id_slices/laws.rs", "function": "found", "category": "postcondition not satisfied"}]
+    },
     "the_last_identity_goes_unread": {
       "defect": "A scan skips its inclusive upper bound even though the next reader starts after that identity.",
       "mutate": [

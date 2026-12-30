@@ -177,6 +177,11 @@
     "proof::live_runs::Charged::of": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs"
   },
   "controls": {
+    "the_first_window_reports_every_entry": {
+      "defect": "Name the first window for an entry that a later one reports.",
+      "mutate": [{"file": "verification/verus/primary_walk/laws.rs", "find": "    a_later_window_reports(range, stored, start, windows, 0, key)\n", "replace": "    0\n"}],
+      "expect": [{"file": "verification/verus/primary_walk/laws.rs", "function": "a_unit_walk_reports_every_entry", "category": "postcondition not satisfied"}]
+    },
     "longer_prefix_first": {
       "defect": "Put an extension before its proper prefix.",
       "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "left.len().cmp(&right.len())", "replace": "right.len().cmp(&left.len())"}],

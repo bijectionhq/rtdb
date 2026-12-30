@@ -97,6 +97,11 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "the_next_offer_is_taken_unread": {
+      "defect": "Take the next offer without checking that it defines the instant.",
+      "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "        an_offered_instant_is_held(offered, held, settled, from, to, at, other, count + 1)\n", "replace": "        count + 1\n"}],
+      "expect": [{"file": "verification/verus/visible_slices/laws.rs", "function": "an_offered_instant_is_held", "category": "postcondition not satisfied"}]
+    },
     "all_events_make_one_offer": {
       "defect": "Claim that all events make the same offer.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "find": "ensures reads(project, view_of(project)),", "replace": "ensures reads(project, view_of(project)), forall|one: E, other: E| #[trigger] view_of(project)(one) == #[trigger] view_of(project)(other),"}],

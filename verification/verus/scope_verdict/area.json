@@ -39,6 +39,11 @@
     "proof::laws::a_narrowed_grant_allows_no_more": "verification/verus/scope_verdict/laws.rs"
   },
   "controls": {
+    "a_snapshot_rebinds_a_stale_epoch": {
+      "defect": "Judge the current epoch in place of the one that the caller named.",
+      "mutate": [{"file": "verification/verus/scope_verdict/laws.rs", "find": "    let epoch = snapshot_epoch(named, current);\n", "replace": "    let epoch = current;\n"}],
+      "expect": [{"file": "verification/verus/scope_verdict/laws.rs", "function": "a_snapshot_preserves_the_callers_scope", "category": "postcondition not satisfied"}]
+    },
     "closing_standing_resets_retirement": {
       "defect": "Forget the retired epochs when closing a standing.",
       "mutate": [{"file": "rust/crates/cell/src/cell_bridge/standing_admission/step.rs", "find": "fence: Some(fence), retired_through },", "replace": "fence: Some(fence), retired_through: 0 },"}],

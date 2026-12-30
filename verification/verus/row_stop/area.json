@@ -17,6 +17,16 @@
     "proof::laws::a_round_asks_one_page_for_a_row": "verification/verus/row_stop/laws.rs"
   },
   "controls": {
+    "the_page_at_hand_is_asked_now": {
+      "defect": "Name the given open page although an earlier one holds its rows.",
+      "mutate": [{"file": "verification/verus/row_stop/laws.rs", "find": "overlaps(open, first)));\n    first\n", "replace": "overlaps(open, first)));\n    at\n"}],
+      "expect": [{"file": "verification/verus/row_stop/laws.rs", "function": "an_empty_round_leaves_nothing_unread", "category": "postcondition not satisfied"}]
+    },
+    "any_earlier_open_page_is_the_first": {
+      "defect": "Take an earlier open page as the first without looking before it.",
+      "mutate": [{"file": "verification/verus/row_stop/laws.rs", "find": "        the_first_open_page(open, page)\n", "replace": "        page\n"}],
+      "expect": [{"file": "verification/verus/row_stop/laws.rs", "function": "the_first_open_page", "category": "postcondition not satisfied"}]
+    },
     "a_version_that_ends_nothing_stops_the_read": {
       "defect": "Let a version that ends no read stand for the one found so far.",
       "mutate": [

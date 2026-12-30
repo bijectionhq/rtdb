@@ -15,6 +15,11 @@
     "proof::laws::pieces_do_not_overlap": "verification/verus/arrow_page_cut/laws.rs"
   },
   "controls": {
+    "an_earlier_byte_lies_in_the_last_piece": {
+      "defect": "Answer the last piece for a byte that an earlier piece holds.",
+      "mutate": [{"file": "verification/verus/arrow_page_cut/laws.rs", "find": "        at\n    } else {\n        last\n", "replace": "        last\n    } else {\n        last\n"}],
+      "expect": [{"file": "verification/verus/arrow_page_cut/laws.rs", "function": "every_byte_lies_in_one_piece", "category": "postcondition not satisfied"}]
+    },
     "empty_piece_advances_total": {
       "defect": "Require a zero-length piece to advance the byte count.",
       "mutate": [{"file": "rust/crates/format/src/ipc/page_cut.rs", "find": "        total(pieces.push(next)) == total(pieces) + next.1,\n", "replace": "        total(pieces.push(next)) == total(pieces) + next.1, total(pieces.push(next)) > total(pieces),\n"}],

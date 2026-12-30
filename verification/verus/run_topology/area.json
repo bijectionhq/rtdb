@@ -24,6 +24,16 @@
     "proof::topology::Misread::reason": "rust/crates/format/src/run_index/topology.rs"
   },
   "controls": {
+    "a_walk_to_a_page_starts_at_its_leaf": {
+      "defect": "Start the walk at the leaf instead of the root.",
+      "mutate": [{"file": "verification/verus/run_topology/laws.rs", "find": "(a_walk_reaches_every_node(nodes, pages, leaf), leaf)", "replace": "(seq![leaf], leaf)"}],
+      "expect": [{"file": "verification/verus/run_topology/laws.rs", "function": "a_walk_reaches_every_page", "category": "postcondition not satisfied"}]
+    },
+    "a_walk_stops_at_the_parent": {
+      "defect": "Leave the node itself out of the walk that reaches it.",
+      "mutate": [{"file": "verification/verus/run_topology/laws.rs", "find": "            assert(path[i - 1] == above[i - 1]);\n        }\n        path\n", "replace": "            assert(path[i - 1] == above[i - 1]);\n        }\n        above\n"}],
+      "expect": [{"file": "verification/verus/run_topology/laws.rs", "function": "a_walk_reaches_every_node", "category": "postcondition not satisfied"}]
+    },
     "nil_charged_as_branch": {
       "defect": "An empty node pays for a full child array.",
       "mutate": [

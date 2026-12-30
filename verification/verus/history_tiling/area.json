@@ -18,6 +18,11 @@
     "proof::laws::pages_only_rise": "verification/verus/history_tiling/laws.rs"
   },
   "controls": {
+    "an_earlier_byte_lies_in_the_range_before_the_last": {
+      "defect": "Search only one range back for a byte before the last range.",
+      "mutate": [{"file": "verification/verus/history_tiling/laws.rs", "find": "        every_byte_has_a_range(before, limit, at)\n", "replace": "        last - 1\n"}],
+      "expect": [{"file": "verification/verus/history_tiling/laws.rs", "function": "every_byte_has_a_range", "category": "postcondition not satisfied"}]
+    },
     "only_the_first_page_tiles": {
       "defect": "Claim that a span that follows those before it is the first one.",
       "mutate": [{"file": "rust/crates/format/src/entity_history/tiling.rs", "find": "    ensures follows(spans.take(i), spans[i], limit),", "replace": "    ensures follows(spans.take(i), spans[i], limit), i == 0,"}],

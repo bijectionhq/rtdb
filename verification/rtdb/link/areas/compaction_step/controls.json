@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_kept_end_need_not_pass_the_first_cell",
+    "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+    "find": "    forall|i: int| 0 <= i < cells.len() ==> end_of(",
+    "replace": "    forall|i: int| 1 <= i < cells.len() ==> end_of(",
+    "theorem": "a_kept_end_bounds_the_version"
+  },
+  {
+    "name": "the_first_cell_may_stay_open",
+    "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+    "find": "Some(last) => forall|i: int| 0 <= i < cells.len()",
+    "replace": "Some(last) => forall|i: int| 1 <= i < cells.len()",
+    "theorem": "a_lost_version_is_accounted_for"
+  },
+  {
+    "name": "a_cell_covers_its_exclusive_end",
+    "file": "verification/verus/compaction_step/laws.rs",
+    "find": "(#[trigger] cells[c]).0 <= at && at < cells[c].1\n",
+    "replace": "(#[trigger] cells[c]).0 <= at && at <= cells[c].1\n",
+    "theorem": "cell_of_an_instant"
+  },
+  {
     "name": "an_empty_system_interval_is_visible",
     "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "find": "lower < upper && start < end",

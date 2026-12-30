@@ -42,6 +42,11 @@
     "proof::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs"
   },
   "controls": {
+    "a_landing_leaves_the_gate_shut": {
+      "defect": "Leave the stage as it was when the last append lands.",
+      "mutate": [{"file": "verification/verus/burst_step/laws.rs", "find": "    stage.on_landing(remaining);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/burst_step/laws.rs", "function": "a_landing_keeps_the_stage_right", "category": "postcondition not satisfied"}]
+    },
     "ignore_roll_on_retry": {
       "defect": "Count a prior resend against a rolled retry.",
       "mutate": [{"file": "verification/verus/burst_step/laws.rs", "find": "goes_again(ends, resent && !rolled, stopped)", "replace": "goes_again(ends, resent, stopped)"}],

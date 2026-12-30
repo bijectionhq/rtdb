@@ -78,6 +78,11 @@
     "proof::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs"
   },
   "controls": {
+    "an_erase_stops_at_the_query_time": {
+      "defect": "Bound an erase by the query time as if it were a write.",
+      "mutate": [{"file": "verification/verus/temporal/laws.rs", "find": "applies(false, true, erase_time, Some(query_upper))", "replace": "applies(false, false, erase_time, Some(query_upper))"}],
+      "expect": [{"file": "verification/verus/temporal/laws.rs", "function": "an_erase_in_the_admitted_history_applies_beyond_the_query_time", "category": "postcondition not satisfied"}]
+    },
     "reject_uncapped_write": {
       "defect": "Skip ordinary writes when the system window has no upper bound.",
       "mutate": [{"file": "rust/crates/fold-core/src/temporal/event_step.rs", "find": "Some(upper) => system_from < upper,\n        None => true,", "replace": "Some(upper) => system_from < upper,\n        None => false,"}],

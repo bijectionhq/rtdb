@@ -19,6 +19,11 @@
     "proof::laws::a_group_ends": "verification/verus/group_budget/laws.rs"
   },
   "controls": {
+    "a_write_goes_uncharged": {
+      "defect": "Admit a write without charging its group.",
+      "mutate": [{"file": "verification/verus/group_budget/laws.rs", "find": "    budget.charge(estimate_bytes(mutations, canonical), mutations);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/group_budget/laws.rs", "function": "a_group_ends", "category": "postcondition not satisfied"}]
+    },
     "intake_forgets_prior_admissions": {
       "defect": "The caller asks for a full burst again while earlier writes still occupy places.",
       "mutate": [

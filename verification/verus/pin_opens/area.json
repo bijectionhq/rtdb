@@ -27,6 +27,11 @@
     "proof::laws::a_later_time_loses_the_version": "verification/verus/pin_opens/laws.rs"
   },
   "controls": {
+    "a_root_ignores_the_oldest_pin": {
+      "defect": "Raise the floor to the window start without regard to the oldest pin.",
+      "mutate": [{"file": "verification/verus/pin_opens/laws.rs", "find": "trailing(opening, Some(oldest))", "replace": "trailing(opening, None)"}],
+      "expect": [{"file": "verification/verus/pin_opens/laws.rs", "function": "a_root_leaves_the_time_of_a_pin", "category": "postcondition not satisfied"}]
+    },
     "a_hold_is_never_the_lowest": {
       "defect": "Claim that no hold is itself the lowest.",
       "mutate": [

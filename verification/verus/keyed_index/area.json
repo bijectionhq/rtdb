@@ -1318,6 +1318,11 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "the_witness_is_no_member_of_its_group": {
+      "defect": "Name an item that the list of the group does not hold.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "    choose|one: T| list.has(one)\n", "replace": "    choose|one: T| !list.has(one)\n"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "group_witness", "category": "postcondition not satisfied"}]
+    },
     "iid_equality_always_agrees": {
       "defect": "Report equality even when the row IDs differ.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "find": "assert(self.0@ =~= other.0@); } }\n        same\n", "replace": "assert(self.0@ =~= other.0@); } }\n        true\n"}],

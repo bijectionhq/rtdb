@@ -21,6 +21,21 @@
     "proof::laws::a_guard_passes_by_an_opened_answer_alone": "verification/verus/witness_line/laws.rs"
   },
   "controls": {
+    "an_answer_holds_despite_a_told_change": {
+      "defect": "Judge an answer by its expiry alone.",
+      "mutate": [{"file": "verification/verus/witness_line/laws.rs", "find": "ended(first_change(changes, through), expiry, time, through)", "replace": "ended(None, expiry, time, through)"}],
+      "expect": [{"file": "verification/verus/witness_line/laws.rs", "function": "an_answer_that_holds_saw_no_told_change", "category": "postcondition not satisfied"}]
+    },
+    "a_commit_after_the_change_is_judged": {
+      "defect": "Judge a commit without comparing it with the first change.",
+      "mutate": [{"file": "verification/verus/witness_line/laws.rs", "find": "    is_judged(at, first, through)\n", "replace": "    true\n"}],
+      "expect": [{"file": "verification/verus/witness_line/laws.rs", "function": "a_judged_commit_is_named_before_the_change", "category": "postcondition not satisfied"}]
+    },
+    "a_commit_is_left_out_unjudged": {
+      "defect": "Leave a commit out although no change was told before it.",
+      "mutate": [{"file": "verification/verus/witness_line/laws.rs", "find": "    (first, is_judged(at, first, through))\n", "replace": "    (first, false)\n"}],
+      "expect": [{"file": "verification/verus/witness_line/laws.rs", "function": "a_commit_that_is_left_out_changes_no_answer", "category": "postcondition not satisfied"}]
+    },
     "an_expired_row_ends_at_the_first_position": {
       "defect": "An answer whose row expired is told as ended at position zero.",
       "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs", "find": "at <= time => Some(through),", "replace": "at <= time => Some(0),"}],
