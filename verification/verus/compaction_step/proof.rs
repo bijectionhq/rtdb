@@ -3,6 +3,7 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_catalog;
 extern crate self as rtdb_value;
+extern crate self as rtdb_scalar;
 
 #[path = "../../../rust/crates/storage-encoding/src/time/event_op.rs"]
 pub mod event_op;
@@ -12,6 +13,12 @@ pub mod time { pub use crate::event_op::EventOp; }
 pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/value/src/database/order.rs"]
+mod database_order;
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 mod timestamp;

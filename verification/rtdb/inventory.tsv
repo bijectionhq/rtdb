@@ -7330,6 +7330,7 @@ rust/crates/scalar/src/byte_order_keys.rs	closed_bounds	verus	keep	r-w2-fold	A r
 rust/crates/scalar/src/byte_order_keys.rs	closed_mark_gate	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	closed_units	verus	keep	r-w1-core	Comparison laws for keys ordered by their byte sequences.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
+rust/crates/scalar/src/byte_order_keys.rs	compaction_step	verus	keep	r-w5-compaction	Byte comparison laws for database identities in rewrite accounting	inferred	active
 rust/crates/scalar/src/byte_order_keys.rs	conformance_vectors	verus	keep	r-w11-adapter	Vector builders preserve schema and lease inputs, select the exact fixture place and query shape, and retain each operation's expected answer. [rtdb-conformance]	design	active
 rust/crates/scalar/src/byte_order_keys.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.FileReach for the page tree: a range read of a page leaves out no row of a leaf and no child that can hold a key of the range	design	active
 rust/crates/scalar/src/byte_order_keys.rs	entity_handle	verus	keep	r-w1-core	Borrowed and owned entity handles carry the same tag and payload.	design	active
@@ -7549,6 +7550,7 @@ rust/crates/scalar/src/lex.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that 
 rust/crates/scalar/src/lex.rs	closed_mark_gate	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
 rust/crates/scalar/src/lex.rs	closed_units	verus	keep	r-w1-core	First differences and transitivity of the lexicographic order on database identity bytes.	design	active
 rust/crates/scalar/src/lex.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
+rust/crates/scalar/src/lex.rs	compaction_step	verus	keep	r-w5-compaction	Lexicographic order of database identity bytes for rewrite accounting	inferred	active
 rust/crates/scalar/src/lex.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
 rust/crates/scalar/src/lex.rs	conformance_vectors	verus	keep	r-w11-adapter	Vector builders preserve schema and lease inputs, select the exact fixture place and query shape, and retain each operation's expected answer. [rtdb-conformance]	design	active
 rust/crates/scalar/src/lex.rs	contributor_page	verus	keep	r-w4-query	RTDB.Read.Contributors.Cursor lexicographic byte comparison, trichotomy and transitivity before timestamp ties	design	active
@@ -8380,6 +8382,7 @@ rust/crates/scalar/src/byte_order_keys.rs	w37_c07_steps	verus	keep	r-w1-core	Com
 rust/crates/value/src/database/identity.rs	w37_c07_steps	verus	keep	r-w1-core	Database identities used by served records.	design	active
 rust/crates/value/src/database/order.rs	closed_mark_gate	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	closed_units	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
+rust/crates/value/src/database/order.rs	compaction_step	verus	keep	r-w5-compaction	Compare the database identities of accounted inputs and written outputs	inferred	active
 rust/crates/value/src/database/order.rs	erase_mark	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	ledger_marks	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	mark_register	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
@@ -11322,6 +11325,7 @@ rust/crates/scalar/src/lawful_keys.rs	adapter_submit_judge	verus	keep	r-w1-core	
 rust/crates/scalar/src/lawful_keys.rs	batch_key	verus	keep	r-w2-fold	Table references compare by schema and table name for batch placement and receipt identification	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/lawful_keys.rs	cold_skip	verus	keep	r-w2-fold	Lift signed microsecond ordering to timestamps for inherited file caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	decided_once	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for retry decisions	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	event_time	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for event time projection	design	active
 rust/crates/scalar/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
@@ -11362,6 +11366,7 @@ rust/crates/scalar/src/lawful_keys.rs	retry_identity	verus	keep	r-w1-core	Lift t
 rust/crates/scalar/src/lawful_keys.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/scalar/src/lawful_keys.rs	row_span	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for row lifetime bounds	design	active
 rust/crates/scalar/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/scalar/src/lawful_keys.rs	settled_values	verus	keep	r-w2-fold	Lift signed microsecond ordering to timestamps for inherited file caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	shown_fragments	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for visible version fragments	design	active
 rust/crates/scalar/src/lawful_keys.rs	system_time	verus	keep	r-w4-temporal	Lift the order of signed microseconds to timestamps for time grants and submission windows	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
@@ -11371,6 +11376,7 @@ rust/crates/scalar/src/lawful_keys.rs	time_search	verus	keep	r-w2-fold	Lift the 
 rust/crates/storage-encoding/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/scalar/src/lawful_keys.rs	timeline_scan	verus	keep	r-w1-core	Timeline instants compare by time and tie only when equal	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	timeline_tree	verus	keep	r-w1-core	Timeline instants compare by time and tie only when equal	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	told	verus	keep	r-w1-core	Lift signed microsecond ordering to timestamps for catalog retry floors	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/scalar/src/lawful_keys.rs	w28_c03_steps	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for bitemporal fork bounds	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	written_valid_time	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for written validity intervals	design	active
@@ -11894,6 +11900,7 @@ rust/crates/scalar/src/timestamp.rs	written_valid_time	verus	keep	r-w1-core	Shar
 rust/crates/scalar/src/timestamp_order.rs	adapter_submit_judge	verus	keep	r-w1-core	Compare timestamps by signed microseconds for submission windows	design	active
 rust/crates/scalar/src/timestamp_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/scalar/src/timestamp_order.rs	cold_skip	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	decided_once	verus	keep	r-w1-core	Compare timestamps by signed microseconds for retry decisions	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	event_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for event time projection	design	active
 rust/crates/scalar/src/timestamp_order.rs	history_floor	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for history retention floors	inferred	active
@@ -11911,10 +11918,12 @@ rust/crates/scalar/src/timestamp_order.rs	receipt_lifetime	verus	keep	r-w1-log-l
 rust/crates/scalar/src/timestamp_order.rs	replayed_witness	verus	keep	r-w1-log-link	Compare timestamps by signed microseconds for replayed head witnesses	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	retry_identity	verus	keep	r-w1-core	Compare timestamps by signed microseconds for persisted retry witnesses	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	row_span	verus	keep	r-w1-core	Compare timestamps by signed microseconds for row lifetime bounds	design	active
+rust/crates/scalar/src/timestamp_order.rs	settled_values	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	shown_fragments	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for visible version fragments	design	active
 rust/crates/scalar/src/timestamp_order.rs	system_time	verus	keep	r-w4-temporal	Compare timestamps by signed microseconds for time grants and submission windows	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	temporal_fields	verus	keep	r-w1-core	Compare timestamps by signed microseconds for temporal field admission	design	active
 rust/crates/scalar/src/timestamp_order.rs	time_search	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for surviving version searches	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	told	verus	keep	r-w1-core	Compare timestamps by signed microseconds for catalog retry floors	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	w28_c03_steps	verus	keep	r-w1-core	Compare timestamps by signed microseconds for bitemporal fork bounds	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	written_valid_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for written validity intervals	design	active
 rust/crates/storage-encoding/src/tree.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active

@@ -10,6 +10,10 @@ extern crate self as rtdb_storage_encoding;
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/scalar/src/lawful_keys.rs"]
+mod lawful_keys;
+#[path = "../../../rust/crates/scalar/src/timestamp_order.rs"]
+mod timestamp_order;
 #[path = "../../../rust/crates/catalog/src/fork_cap.rs"]
 mod fork_cap;
 pub use fork_cap::ForkCap;
