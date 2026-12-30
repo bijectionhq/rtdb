@@ -71,7 +71,7 @@ class InPlace(unittest.TestCase):
 
     def test_a_pass_is_recorded_and_counts_while_the_crate_keeps_its_interface(self):
         self.stamp()
-        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], 2)
+        self.assertEqual(in_place.json.loads(self.kept.read_text())["schema"], 3)
         self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset({(FILE, 3)}), 0)})
         (self.root / CRATE / "src/lib.rs").write_text("mod rule;\n")
         self.assertEqual(in_place.recorded(self.root, self.kept), {CRATE: (frozenset(), 1)})
@@ -156,7 +156,43 @@ class InPlace(unittest.TestCase):
         file.write_text("pub const fn f() { y() }")
         self.assertNotEqual(in_place.crate_interface_digest(self.root, CRATE), before)
 
-    def test_v2_digest_bytes_for_a_root_module(self):
+    def test_closed_spec_changes_only_the_defining_crate_interface(self):
+        with (self.root / CRATE / "Cargo.toml").open("a") as out:
+            out.write('[dependencies]\ndep = { path = "../../../dep" }\n')
+        (self.root / "dep/src").mkdir(parents=True)
+        (self.root / "dep/Cargo.toml").write_text('[package]\nname = "dep"\n')
+        file = self.root / "dep/src/lib.rs"
+        head = "#[opaque] pub(crate) closed spec fn f() -> int recommends true "
+        file.write_text(head + "{ if true { 1 } else { 2 } }")
+        expected = hashlib.sha256("\x1f".join(in_place.live_tokens(head + "{}")).encode()).hexdigest()
+        self.assertEqual(in_place.dep_interface_digest(file), expected)
+        own = in_place.crate_interface_digest(self.root, "dep")
+        client = in_place.crate_interface_digest(self.root, CRATE)
+        file.write_text(head + "{ 3 }")
+        self.assertNotEqual(in_place.crate_interface_digest(self.root, "dep"), own)
+        self.assertEqual(in_place.crate_interface_digest(self.root, CRATE), client)
+        file.write_text(head.replace("true", "false") + "{ 3 }")
+        self.assertNotEqual(in_place.crate_interface_digest(self.root, CRATE), client)
+
+    def test_dependency_keeps_other_specs_proofs_constants_and_macros(self):
+        file = self.root / FILE
+        for prefix in ("open spec", "spec", "proof", "const", "open closed spec", "#[verus_spec(closed)]"):
+            file.write_text(prefix + " fn f() { x() }")
+            self.assertEqual(in_place.dep_interface_digest(file), in_place.body_digest(file))
+        file.write_text("macro_rules! m { () => { closed spec fn f() { x() } } }")
+        self.assertEqual(in_place.dep_interface_digest(file), in_place.body_digest(file))
+
+    def test_only_a_v2_document_uses_the_old_interface(self):
+        self.stamp()
+        document = in_place.json.loads(self.kept.read_text())
+        document["crates"][CRATE]["interface"] = in_place.Snapshot(self.root, CRATE, schema=2).interface
+        self.kept.write_text(in_place.json.dumps(document))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], (set(), 1))
+        document["schema"] = 2
+        self.kept.write_text(in_place.json.dumps(document))
+        self.assertEqual(in_place.recorded(self.root, self.kept)[CRATE], ({(FILE, 3)}, 0))
+
+    def test_v3_digest_bytes_for_a_root_module(self):
         def digest(text):
             return hashlib.sha256(text.encode()).hexdigest()
 
@@ -167,7 +203,7 @@ class InPlace(unittest.TestCase):
         raw = digest((self.root / cargo).read_text())
         signature = digest("\x1f".join(["fn", "f", "(", ")", "{", "}"]))
         body = digest("\x1f".join(["fn", "f", "(", ")", "{", "1", "}"]))
-        interface = digest(f'[2,[["{cargo}","{raw}"],["{lib}","{signature}"]],[],[]]')
+        interface = digest(f'[3,[["{cargo}","{raw}"],["{lib}","{signature}"]],[],[]]')
         module = digest(f'[2,"",[["{lib}","{body}"]]]')
         current = in_place.Snapshot(self.root, CRATE)
         self.assertEqual(current.interface, interface)
@@ -320,6 +356,101 @@ impl From<u16> for Pair { fn from(n: u16) -> Self { Pair(n as u8) } }
     def failure(self, category, line):
         return (f"error: {category}\n  --> {FILE}:{line}:5\n   |\n{line} |     n < 9\n   |     ^^^^^ at the end of the function body\n\n"
                 + report(success=False))
+
+    def test_control_scopes_root_module_and_ambiguous_methods(self):
+        lib = f"{CRATE}/src/lib.rs"
+        with patch.object(in_place, "execute", return_value=(1, self.failure("postcondition not satisfied", 4))) as run:
+            def flags():
+                in_place.control(self.root, CRATE, self.entry, "wider", solver=in_place.Solver())
+                return run.call_args.args[run.call_args.args.index("5") + 1:]
+
+            self.assertEqual(flags(), ("--verify-only-module", "rule", "--verify-function", "small"))
+            (self.root / FILE).write_text(SOURCE + "struct X; impl X { fn small() {} }")
+            self.assertEqual(flags(), ("--verify-only-module", "rule"))
+            (self.root / lib).write_text(SOURCE)
+            self.entry["required"] = {"rtdb_small::small": lib}
+            self.entry["controls"]["wider"].update(file=lib, function="rtdb_small::small")
+            self.assertEqual(flags(), ("--verify-root", "--verify-function", "small"))
+
+    def test_unresolved_selector_retries_the_module(self):
+        outputs = [(1, "unknown --verify-function"), (1, self.failure("postcondition not satisfied", 4))]
+        with patch.object(in_place, "execute", side_effect=outputs) as run:
+            self.assertTrue(in_place.control(self.root, CRATE, self.entry, "wider", solver=in_place.Solver()))
+        self.assertEqual(run.call_args.args[-2:], ("--verify-only-module", "rule"))
+
+    def test_batch_cli_is_opt_in(self):
+        registry = self.root / "registry.json"
+        registry.write_text(in_place.json.dumps({"crates": {CRATE: self.entry}}))
+        for flags, size in (([], 1), (["--batch-controls"], 8), (["--batch-controls", "--batch-size", "3"], 3)):
+            argv = ["in_place.py", CRATE, "--controls", *flags]
+            with patch.object(sys, "argv", argv), patch.object(in_place, "REGISTRY", registry), \
+                    patch.object(in_place, "problems", return_value=[]), patch.object(in_place, "prove") as prove:
+                in_place.main()
+                self.assertEqual(prove.call_args.kwargs["batch_size"], size)
+
+    def test_malformed_and_duplicate_function_results_are_inconclusive(self):
+        name = "rtdb_small::rule::small"
+        document = in_place.json.loads(report(name, name, success=False))
+        rows = document["times-ms"]["smt"]["smt-run-module-times"][0]["function-breakdown"]
+        rows[0]["success"] = False
+        self.assertEqual(in_place.failed_functions(in_place.json.dumps(document)), set())
+        document["times-ms"] = None
+        self.assertEqual(in_place.failed_functions(in_place.json.dumps(document)), set())
+
+    def add_other(self):
+        source = SOURCE.replace("other() {}", "other() -> bool { true }")
+        (self.root / FILE).write_text(source)
+        name = "rtdb_small::rule::other"
+        self.entry["required"][name] = FILE
+        self.entry["controls"]["flip"] = {"file": FILE, "function": name, "find": "true", "replace": "false"}
+        return source
+
+    def test_batch_retries_only_the_failure_missing_from_json(self):
+        source = self.add_other()
+        seen = []
+
+        def execute(root, crate, entry, *flags, solver):
+            seen.append(((root / FILE).read_text(), flags))
+            if len(seen) == 1:
+                document = in_place.json.loads(report(*entry["required"], success=False))
+                rows = document["times-ms"]["smt"]["smt-run-module-times"][0]["function-breakdown"]
+                rows[0]["success"] = False
+                diagnostics = "".join(self.failure("postcondition not satisfied", line).split("{")[0]
+                                      for line in (4, 7))
+                return 1, diagnostics + in_place.json.dumps(document)
+            return 1, self.failure("postcondition not satisfied", 7)
+
+        with patch.object(in_place, "execute", side_effect=execute):
+            passed = in_place.run_controls(self.root, CRATE, self.entry, ["wider", "flip"], in_place.Solver(), 8)
+        self.assertEqual(passed, {"wider", "flip"})
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0][1][-4:], ("--multiple-errors", "100", "--verify-only-module", "rule"))
+        self.assertEqual(seen[1][1][-2:], ("--verify-function", "other"))
+        self.assertEqual(seen[1][0], source.replace("true", "false"))
+        self.assertEqual(seen[0][0], seen[1][0].replace("n < 8\n", "n < 9\n"))
+        self.assertEqual((self.root / FILE).read_text(), source)
+
+    def test_batch_restores_source_on_error_and_retries_missing_report(self):
+        source = self.add_other()
+        args = self.root, CRATE, self.entry, ["wider", "flip"], in_place.Solver(), 8
+        with patch.object(in_place, "execute", side_effect=OSError), self.assertRaises(OSError):
+            in_place.run_controls(*args)
+        self.assertEqual((self.root / FILE).read_text(), source)
+        with patch.object(in_place, "execute", return_value=(1, "compiler error")) as run:
+            self.assertEqual(in_place.run_controls(*args), set())
+            self.assertEqual(run.call_count, 3)
+
+    def test_batch_limit_and_disjoint_functions_and_lines(self):
+        self.add_other()
+        self.entry["controls"]["again"] = dict(self.entry["controls"]["wider"], replace="false")
+        targets = list(in_place.control_targets(self.root, CRATE, self.entry, ["wider", "again", "flip"]))
+        self.assertEqual([len(g) for g in in_place.control_batches(targets, 2)], [2, 1])
+        self.assertEqual([len(g) for g in in_place.control_batches(targets, 1)], [1, 1, 1])
+        (self.root / FILE).write_text("fn small() { a(); } fn other() { b(); }")
+        self.entry["controls"]["wider"]["find"] = "a();"
+        self.entry["controls"]["flip"]["find"] = "b();"
+        targets = in_place.control_targets(self.root, CRATE, self.entry, ["wider", "flip"])
+        self.assertEqual([len(g) for g in in_place.control_batches(targets, 8)], [1, 1])
 
     def test_only_a_broken_postcondition_of_the_named_function_counts(self):
         name = "rtdb_small::rule::small"

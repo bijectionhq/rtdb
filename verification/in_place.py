@@ -21,6 +21,7 @@ report of that run names every required function as verified. `require_verified_
     in_place.py CRATE --full             force a full proof
     in_place.py CRATE --plan             list dirty modules without starting Verus
     in_place.py CRATE --controls [NAME]  prove the crate, then run its controls
+    in_place.py CRATE --controls --batch-controls [--batch-size K]  group independent edits (default 8)
 
 BIJECTION_VERUS_TARGET_DIR selects a persistent build directory relative to the checkout.
 By default the workspace copy keeps its target/ and temporary Datum copies share target/verus-datum.
@@ -29,13 +30,15 @@ A pass writes `in_place_verified.json`: what the run named, and the digest of th
 function of a whole crate by that record alone, and only while the interface and the function's module body are current.
 
 Every run works in the copy of the workspace that `verus_workspace.py` makes, with what the checkout holds, committed
-or not. A crate comes after the crates below it: only their exported contracts reach it. A control proves the module of the
-function that must fail and no other. So it does not show what else its edit breaks.
+or not. A crate comes after the crates below it: only their exported contracts reach it.
+Controls focus on the functions or modules that must fail. They do not show what else an edit breaks.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
+from contextlib import ExitStack
 from dataclasses import dataclass
 import hashlib
 import json
@@ -227,15 +230,13 @@ def execute(root: Path, crate: str, entry: dict, *arguments: str, solver: Solver
 
 def report_of(output: str) -> dict | None:
     decoder = json.JSONDecoder()
-    at = output.find("\n{\n")
-    while at >= 0:
+    for start in re.finditer(r"^\{", output, re.MULTILINE):
         try:
-            document, _ = decoder.raw_decode(output, at + 1)
+            document, _ = decoder.raw_decode(output, start.start())
         except ValueError:
-            document = None
-        if isinstance(document, dict) and "verification-results" in document:
+            continue
+        if isinstance(document, dict) and isinstance(document.get("verification-results"), dict):
             return document
-        at = output.find("\n{\n", at + 1)
     return None
 
 
@@ -376,7 +377,22 @@ def plain_exec(tokens, pairs, fn):
     return True
 
 
-def interface_tokens(tokens: list[str]) -> list[str]:
+def closed_spec(tokens, pairs, fn):
+    qualifiers = set()
+    i = fn - 1
+    while i >= 0:
+        token = tokens[i]
+        if token in KEEP or token in QUALIFIERS or token.startswith('"'):
+            qualifiers.add(token)
+            i -= 1
+        elif token == ")" and pairs[i] and tokens[pairs[i] - 1] == "pub":
+            i = pairs[i] - 2
+        else:
+            break
+    return {"closed", "spec"} <= qualifiers and "open" not in qualifiers
+
+
+def interface_tokens(tokens: list[str], *, dependency=False) -> list[str]:
     pairs = brackets(tokens)
     if not pairs:
         return tokens
@@ -406,7 +422,7 @@ def interface_tokens(tokens: list[str]) -> list[str]:
                     "{", ",", ">", "<", "=", ".", ":", "+", "-", "*", "/", "%", "&", "|", "!", "as", "else",
                     "where", "requires", "ensures", "decreases", "recommends", "opens_invariants", "no_unwind"):
                 continue
-            if plain_exec(tokens, pairs, fn):
+            if plain_exec(tokens, pairs, fn) or (dependency and closed_spec(tokens, pairs, fn)):
                 result.extend(tokens[start:opening + 1])
                 start = i - 1
             break
@@ -421,12 +437,15 @@ def compact(value) -> str:
     return sha(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode())
 
 
-def file_digests(file: Path) -> tuple[str, str]:
+def file_digests(file: Path) -> tuple[str, str, str]:
+    """Body, defining crate interface and downstream interface, from one read."""
     data = file.read_bytes().replace(b"\r\n", b"\n")
     if file.name == "Cargo.toml" or (file.name == "build.rs" and (file.parent / "Cargo.toml").is_file()):
-        return sha(data), sha(data)
+        return (sha(data),) * 3
     live = live_tokens(data.decode())
-    return sha("\x1f".join(live).encode()), sha("\x1f".join(interface_tokens(live)).encode())
+    own = sha("\x1f".join(interface_tokens(live)).encode())
+    dep = sha("\x1f".join(interface_tokens(live, dependency=True)).encode()) if "closed" in live else own
+    return sha("\x1f".join(live).encode()), own, dep
 
 
 def body_digest(file: Path) -> str:
@@ -435,6 +454,10 @@ def body_digest(file: Path) -> str:
 
 def interface_digest(file: Path) -> str:
     return file_digests(file)[1]
+
+
+def dep_interface_digest(file: Path) -> str:
+    return file_digests(file)[2]
 
 
 def module_path_of(crate: str, file: str) -> str:
@@ -490,7 +513,7 @@ def module_body_digest(root: Path, crate: str, mod: str, files: list[str], *, bo
 class Snapshot:
     """One checkout read, sharing file digests across the census's overlapping dependency closures."""
 
-    def __init__(self, root: Path, crate: str, cache=None):
+    def __init__(self, root: Path, crate: str, cache=None, *, schema=3):
         cache = {} if cache is None else cache
 
         def inputs(folder):
@@ -498,12 +521,12 @@ class Snapshot:
                 cache[folder] = {file: file_digests(root / file) for file in visible_files(root, folder)}
             return cache[folder]
 
-        def interfaces(folder):
-            return [[file, pair[1]] for file, pair in inputs(folder).items()]
+        def interfaces(folder, index):
+            return [[file, digests[index]] for file, digests in inputs(folder).items()]
 
-        deps = [[dep, interfaces(dep)] for dep in dependencies(root, crate)]
-        self.interface = compact([2, interfaces(crate), deps, []])
-        self.bodies = {file: pair[0] for file, pair in inputs(crate).items()}
+        deps = [[dep, interfaces(dep, 2 if schema == 3 else 1)] for dep in dependencies(root, crate)]
+        self.interface = compact([schema, interfaces(crate, 1), deps, []])
+        self.bodies = {file: digests[0] for file, digests in inputs(crate).items()}
         groups = {}
         for file in self.bodies:
             if file.startswith((Path(crate) / "src").as_posix() + "/"):
@@ -569,8 +592,8 @@ def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int
     for crate, run in document["crates"].items():
         fresh = set()
         modules = run.get("modules")
-        if document.get("schema") == 2 and modules and (root / crate / "Cargo.toml").is_file():
-            current = Snapshot(root, crate, cache)
+        if document.get("schema") in (2, 3) and modules and (root / crate / "Cargo.toml").is_file():
+            current = Snapshot(root, crate, cache, schema=document["schema"])
             if run.get("interface") == current.interface:
                 for mod, item in modules.items():
                     if mod in current.modules and item.get("body") == current.modules[mod]:
@@ -582,7 +605,7 @@ def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int
 def records(path: Path) -> dict:
     if path.is_file():
         document = json.loads(path.read_text())
-        if document.get("schema") == 2:
+        if document.get("schema") in (2, 3):
             return document["crates"]
     return {}
 
@@ -610,7 +633,7 @@ def record(root: Path, crate: str, current: Snapshot, version: str, modules: dic
                      "controls": controls}
     document = {
         "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
-        "schema": 2, "crates": dict(sorted(crates.items()))}
+        "schema": 3, "crates": dict(sorted(crates.items()))}
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as out:
         json.dump(document, out, indent=2, ensure_ascii=False)
         out.write("\n")
@@ -621,14 +644,18 @@ def focus(module: str) -> tuple[str, ...]:
     return ("--verify-only-module", module) if module else ("--verify-root",)
 
 
+def proof_home(whole: in_place_gates.Crate, file: str, at: int) -> str:
+    inline = [mod for start, end, mod in whole.inline.get(file, ()) if start < at < end]
+    return "::".join(filter(None, [whole.module(file), *inline]))
+
+
 def proof_homes(whole: in_place_gates.Crate, file: str) -> dict[str, str]:
     """Resolve the defining module even for methods named after a type in another file."""
     homes = {}
     for function in whole.files[file].functions():
         name = whole.name(file, *whole.binding(function))
-        inline = [mod for start, end, mod in whole.inline.get(file, ()) if start < function.opening < end]
         if name:
-            homes[name] = "::".join(filter(None, [whole.module(file), *inline]))
+            homes[name] = proof_home(whole, file, function.opening)
     return homes
 
 
@@ -646,7 +673,7 @@ def dirty_modules(required: dict, current: Snapshot, before: dict, version: str 
 
 
 def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, controls=None, path=VERIFIED,
-          solver: Solver = Solver()) -> int:
+          solver: Solver = Solver(), batch_size=1) -> int:
     current = Snapshot(root, crate)
     before = records(path).get(crate, {})
     required = {}
@@ -694,14 +721,10 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
                                 "functions": {file: lines for file, lines in named.items() if file in files}}
             else:
                 modules[mod] = before["modules"][mod]
-        passed = True
-        for name in pending:
-            if control(tree, crate, entry, name, solver=solver):
-                cached[name] = keys[name]
-            else:
-                passed = False
+        passed = run_controls(tree, crate, entry, pending, solver, batch_size)
+        cached.update({name: keys[name] for name in passed})
         record(root, crate, current, version, modules, cached, path)
-        return 0 if passed else 1
+        return 0 if passed == set(pending) else 1
 
 
 def hidden_from_areas(root: Path) -> frozenset[tuple[str, int]]:
@@ -725,31 +748,167 @@ def hidden_from_areas(root: Path) -> frozenset[tuple[str, int]]:
 def judged(output: str, root: Path, function: str, file: str) -> bool:
     """Whether the postcondition of `function` in `file` failed. No other error counts."""
     answer = mutants.answered(output, root)
-    return any(category == "postcondition not satisfied" and where == file
-               and rust_function_at(root / where, line) == function.rpartition("::")[2]
-               for where, line, category, _ in answer.failures or [])
+    for where, line, category, _ in answer.failures:
+        if category != "postcondition not satisfied" or where != file:
+            continue
+        try:
+            if rust_function_at(root / where, line) == function.rpartition("::")[2]:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
-def control(root: Path, crate: str, entry: dict, name: str, *, solver: Solver) -> bool:
-    edit = entry["controls"][name]
-    file = entry["required"][edit["function"]]
-    # The module is that of the file (following any `#[path = "..."]` declaration): the name follows the type, which may
-    # stand elsewhere.
+@dataclass(frozen=True)
+class Control:
+    name: str
+    function: str
+    file: str
+    module: str
+    unique: bool
+    start: int
+    end: int
+    lines: range | None  # Only independent body edits can share a run.
+
+
+def control_targets(root, crate, entry, names):
     package = manifest(root, crate)["package"]["name"].replace("-", "_")
     whole = in_place_gates.Crate(root, crate, package, entry)
-    module = proof_homes(whole, file).get(edit["function"], whole.module(file))
-    path = root / edit["file"]
-    original = path.read_text()
-    path.write_text(original.replace(edit["find"], edit["replace"], 1))
-    try:
-        _, output = execute(root, crate, entry, "--output-json", "--multiple-errors", "5", *focus(module), solver=solver)
-        refused = judged(output, root, edit["function"], file)
-    finally:
-        path.write_text(original)
-    print(f"control {name}: " + (f"broke {edit['function']}, as it must" if refused else "NOT refused as declared"))
-    if not refused:
+    counts = Counter()
+    definitions = defaultdict(list)
+    for file, source in whole.files.items():
+        # Include proof functions and methods on other types, even when absent from the registry.
+        for at, word in enumerate(source.words):
+            if word == "fn":
+                counts[proof_home(whole, file, at), source.word(at + 1).removeprefix("r#")] += 1
+        for fn in source.functions():
+            full = whole.name(file, *whole.binding(fn))
+            definitions[file, full].append(fn)
+
+    for name in names:
+        edit = entry["controls"][name]
+        function = edit["function"]
+        file = entry["required"][function]
+        matches = definitions[file, function]
+        fn = matches[0] if len(matches) == 1 else None
+        module = module_path_of(crate, file)
+        if whole.homes or file in whole.inline:
+            module = proof_home(whole, file, fn.opening) if fn else whole.module(file)
+        leaf = function.rpartition("::")[2]
+        unique = counts[module, leaf] == 1
+        source = whole.files[edit["file"]]
+        start = source.text.index(edit["find"])
+        end = start + len(edit["find"])
+        lines = None
+        # A changed contract or const fn can affect another control's caller.
+        if fn and edit["file"] == file and "const" not in source.words[fn.first:fn.opening]:
+            opening = source.tokens[fn.opening].end
+            closing = source.tokens[fn.closing].start
+            if opening <= start < closing and (end <= closing or (
+                    end == closing + 1 and edit["replace"].endswith("}"))):
+                lines = range(source.line(start), source.line(end - 1) + 1)
+        yield Control(name, function, file, module, unique, start, end, lines)
+
+
+def control_batches(targets, size):
+    groups = []
+    for target in targets:
+        if size == 1 or target.lines is None:
+            yield [target]
+            continue
+        for group in groups:
+            if all(other.function != target.function and (
+                    other.file != target.file or other.lines.stop <= target.lines.start
+                    or target.lines.stop <= other.lines.start) for other in group):
+                group.append(target)
+                if len(group) == size:
+                    groups.remove(group)
+                    yield group
+                break
+        else:
+            groups.append([target])
+    yield from groups
+
+
+def failed_functions(output: str) -> set[str]:
+    report = report_of(output)
+    if not report or report["verification-results"].get("success") is not False:
+        return set()
+    outcomes = defaultdict(list)
+    for key in ("times-ms", "smt", "smt-run-module-times"):
+        if not isinstance(report, dict):
+            return set()
+        report = report.get(key)
+    if not isinstance(report, list):
+        return set()
+    for module in report:
+        if not isinstance(module, dict) or not isinstance(module.get("function-breakdown"), list):
+            return set()
+        for row in module["function-breakdown"]:
+            if not isinstance(row, dict):
+                return set()
+            name = row.get("function")
+            if isinstance(name, str):
+                owner, sep, leaf = name.rpartition("::")
+                outcomes[owner + sep + leaf.removeprefix("_VERUS_VERIFIED_")].append(row.get("success"))
+    return {name for name, results in outcomes.items() if len(results) == 1 and results[0] is False}
+
+
+def attempt_controls(root, crate, entry, group, solver):
+    edits = defaultdict(list)
+    for target in group:
+        edit = entry["controls"][target.name]
+        edits[root / edit["file"]].append((target.start, target.end, edit["replace"]))
+    flags = [flag for module in sorted({target.module for target in group}) for flag in focus(module)]
+    single = len(group) == 1
+    if single and group[0].unique:
+        flags.extend(["--verify-function", group[0].function.rpartition("::")[2]])
+    with ExitStack() as restore:
+        for path, changes in edits.items():
+            original = path.read_bytes()
+            text = original.decode().replace("\r\n", "\n").replace("\r", "\n")
+            for start, end, replacement in sorted(changes, reverse=True):
+                text = text[:start] + replacement + text[end:]
+            restore.callback(path.write_bytes, original)
+            path.write_text(text)
+        options = ("--output-json", "--time-expanded", "--multiple-errors", "5" if single else "100")
+        _, output = execute(root, crate, entry, *options, *flags, solver=solver)
+        if single and group[0].unique:
+            # Generated method names can differ from their source spelling.
+            results = mutants.summary(output)
+            if (not results and "--verify-function" in output) or (results and (
+                    results.get("encountered-vir-error") or results.get("verified") == results.get("errors") == 0)):
+                _, output = execute(root, crate, entry, *options, *focus(group[0].module), solver=solver)
+        failed = failed_functions(output)
+        passed = {target.name for target in group
+                  if (single and target.unique or target.function in failed)
+                  and judged(output, root, target.function, target.file)}
+    return passed, output
+
+
+def control(root: Path, crate: str, entry: dict, name: str, *, solver: Solver, target=None) -> bool:
+    target = target or next(control_targets(root, crate, entry, [name]))
+    passed, output = attempt_controls(root, crate, entry, [target], solver)
+    if not passed:
+        print(f"control {name}: NOT refused as declared")
         print(output, end="")
-    return refused
+    return bool(passed)
+
+
+def run_controls(root, crate, entry, names, solver, batch_size):
+    passed = set()
+    if not names:
+        return passed
+    targets = control_targets(root, crate, entry, dict.fromkeys(names))
+    for group in control_batches(targets, batch_size):
+        if len(group) > 1:
+            confirmed, _ = attempt_controls(root, crate, entry, group, solver)
+            passed.update(confirmed)
+        for target in group:
+            if target.name in passed or control(root, crate, entry, target.name, solver=solver, target=target):
+                passed.add(target.name)
+                print(f"control {target.name}: broke {target.function}, as it must")
+    return passed
 
 
 def check_datum(args, entry: dict) -> int:
@@ -790,7 +949,10 @@ def check_datum(args, entry: dict) -> int:
         solver = Solver(args.spinoff_all, args.num_threads)
         verify(tree, crate, entry, entry["required"], solver=solver)
         selected = args.controls or list(entry.get("controls", {}))
-        return 0 if args.verify or all([control(tree, crate, entry, name, solver=solver) for name in selected]) else 1
+        if args.verify:
+            return 0
+        passed = run_controls(tree, crate, entry, selected, solver, args.batch_size if args.batch_controls else 1)
+        return 0 if passed == set(selected) else 1
 
 
 def check_names(tree: Path, crate: str, entry: dict) -> int:
@@ -808,6 +970,8 @@ def main() -> int:
     mode.add_argument("--names", action="store_true")
     mode.add_argument("--verify", action="store_true")
     mode.add_argument("--controls", nargs="*", metavar="NAME")
+    parser.add_argument("--batch-controls", action="store_true", help="group independent negative controls")
+    parser.add_argument("--batch-size", type=int, default=8, metavar="K", help="maximum controls per batch (default 8)")
     mode.add_argument("--dirty-modules", "--plan", dest="plan", action="store_true",
                       help="show source changes without starting Verus or checking its installed version")
     parser.add_argument("--full", action="store_true", help="force a full crate proof")
@@ -816,6 +980,10 @@ def main() -> int:
     parser.add_argument("--num-threads", type=int, metavar="N",
                         help="Verus worker count (BIJECTION_VERUS_THREADS, default CPU count capped at 8)")
     args = parser.parse_args()
+    if args.batch_size < 1:
+        parser.error("--batch-size must be a positive integer")
+    if args.batch_controls and args.controls is None:
+        parser.error("--batch-controls requires --controls")
     if args.num_threads is not None and args.num_threads < 1:
         parser.error("--num-threads must be a positive integer")
     if args.full:
@@ -857,7 +1025,7 @@ def main() -> int:
             return check_names(tree, args.crate, entry)
     selected = None if args.verify else args.controls or list(entry["controls"])
     return prove(ROOT, args.crate, entry, full=args.full, controls=selected,
-                 solver=Solver(args.spinoff_all, args.num_threads))
+                 solver=Solver(args.spinoff_all, args.num_threads), batch_size=args.batch_size if args.batch_controls else 1)
 
 
 if __name__ == "__main__":
