@@ -83,9 +83,8 @@ The pack evidence names the segment it was kept for, and `Due` names the segment
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
 | `log_end::LogEnd` | `LogEnd::answered`, from a tip observation | permanent | `ReceiptsNow::of_log` |
-| `cursor::Opening` | `cursor::opening`, from the image and the oldest kept segment | permanent | `Claim::opens` |
-| `cursor::Claim` | `cursor::claimed` | permanent | `Claim::opens`, `cursor::kept` |
-| `cursor::Kept` | `Claim::opens`, `cursor::kept` | permanent | `Kept::serving` |
+| `cursor::Tip` | `Tip::read`, from the end that the log answered to its writer | permanent | `Tip::opens`, `Tip::recovers` |
+| `cursor::Kept` | `Tip::opens`, `Tip::recovers` | permanent | `Kept::serving` |
 | `rtdb_tx::replay::Replayed` | `Visited::replayed` | permanent | `Kept::serving` |
 | `cursor::Serving` | `Kept::serving` | permanent, held only by the seat's serving mode | `Serving::starts`, `WriterMode::serves_now` |
 | `seat::ServesNow` | `WriterMode::serves_now`, from the seat's mode | perishable: it borrows the mode, so it ends before the writer recovers or leaves the seat | `ReceiptsNow::of_owner` |

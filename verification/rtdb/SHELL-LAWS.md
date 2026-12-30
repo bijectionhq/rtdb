@@ -89,7 +89,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`complete-listing`](shells/complete-listing.json) | 7 | 3 | - | `blob`, `erasure`, `reclaim`, `store`, `unit-store` |
 | [`control-header-time-cross-stream`](shells/control-header-time-cross-stream.json) | 1 | 0 | - | `frame-evidence` |
 | [`control-stream-sites`](shells/control-stream-sites.json) | 1 | 0 | `frame_stream_matches` | `frame-evidence`, `tx` |
-| [`control-writer`](shells/control-writer.json) | 1 | 0 | - | `writer` |
 | [`copy-opening`](shells/copy-opening.json) | 10 | 0 | - | `pg-codec`, `pgwire` |
 | [`cross-fold`](shells/cross-fold.json) | 6 | 0 | - | `format-keys`, `tx` |
 | [`cursor-hold`](shells/cursor-hold.json) | 6 | 0 | - | `history`, `writer` |
@@ -4312,3 +4311,14 @@ The scoped log has no such mark: the restore record is in the log or it is not, 
 | Prior law | What enforces it now |
 | --- | --- |
 | `hold-private-rewind` · a restore that stays unfinished for an hour tells an operator with the last error | RETIRED with the due and its metric. `hold-private-rewind` holds that a due settles a committed restore before it reads the head. A settlement error fails that due, and `RtdbDueOverdue` tells an operator of a due that keeps failing. |
+
+## Recovery keeps the tip of its log
+
+The scoped log settles each claim itself, so a recovering writer no longer walks the resolution of a segment.
+It asks what became of its claims, reads the tip, and keeps that tip only where it holds what the writer acknowledged and what landed.
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `control-writer` · writer recovery consumes each exclusive operation before asking for the next | RETIRED with `Resolution` and its loop, and the shell with its only law. `group-commit` holds that recovery settles the opening writer before it adopts a generation, that a pending settlement blocks recovery, and that the seat removes a claim only after a decisive settlement. `append-witness` holds the whole order of the recovery, with the check of the seat before and after the replay. |
+| `funded-clock-range` · recovery keeps the fresh head against the acknowledged end and the recovered installation (Verus cursor::kept) | REBOUND to `Tip::recovers`, which takes the furthest landed claim in the place of the installation. The law now also holds that a tip below either end stops the writer for good. |
+| `funded-clock-range` · a replay resumes the sequencer above the decided versions and the next log position above both | REBOUND to the serving head that `serve_recovered` names once. |

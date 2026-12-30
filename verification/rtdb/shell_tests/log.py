@@ -285,13 +285,6 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_control_writer_laws(self):
-        for law, original, replacement in (
-            ("writer recovery consumes each exclusive operation before asking for the next",
-             "Resolution::Reseal(round) => round.reseal().await?,", "Resolution::Reseal(_) => return Ok(None),"),
-        ):
-            self.check_rejected_replacements("control-writer", law, original, (replacement,))
-
     def test_the_cell_quota_backstops_u_at_every_open(self):
         shell = "quota-backstop"
         writer = "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)"
