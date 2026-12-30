@@ -131,7 +131,8 @@
       "name": "lean-family-head-ignore-retired-through",
       "expect": {
         "failed_theorems": [
-          "admitted_binding_outlives_retired_floor"
+          "admitted_binding_outlives_retired_floor",
+          "target_outlives_both_bounds"
         ]
       },
       "mutations": [
@@ -147,7 +148,8 @@
       "name": "lean-family-head-expiry-equality",
       "expect": {
         "failed_theorems": [
-          "admitted_binding_outlives_keeper_bound"
+          "admitted_binding_outlives_keeper_bound",
+          "target_outlives_both_bounds"
         ]
       },
       "mutations": [

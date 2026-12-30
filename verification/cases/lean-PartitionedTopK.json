@@ -13,7 +13,7 @@
       "order": 303,
       "name": "lean-partitioned-top-k-baseline",
       "expect": {
-        "axiom_reports": 5
+        "axiom_reports": 13
       }
     },
     {
@@ -39,6 +39,7 @@
       "expect": {
         "failed_theorems": [
           "an_offset_keeps_the_following_row",
+          "fetch_alone_discards_a_requested_row",
           "ordered_page_survives_partition_pruning"
         ]
       },

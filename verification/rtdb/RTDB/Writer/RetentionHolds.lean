@@ -62,7 +62,7 @@ theorem the_first_instant_excludes_an_exact_predecessor (opening : Int) (next : 
     opening < openingInstant opening ∧
       ¬ tryPredecessor next (some (openingInstant opening)) (openingInstant opening) := by
   constructor
-  · rw [openingInstant, ite_eq_right (ne_of_lt room)]
+  · rw [openingInstant, ite_eq_right (Int.ne_of_lt room)]
     omega
   · exact fun candidate => candidate.2 rfl
 

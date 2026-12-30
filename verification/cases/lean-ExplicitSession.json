@@ -13,7 +13,7 @@
       "order": 119,
       "name": "lean-explicit-session-baseline",
       "expect": {
-        "axiom_reports": 16
+        "axiom_reports": 57
       }
     },
     {
@@ -55,6 +55,7 @@
       "name": "lean-explicit-session-submit-on-rollback",
       "expect": {
         "failed_theorems": [
+          "a_failed_transaction_can_end_but_cannot_submit",
           "rollback_and_close_discard_the_buffer_without_submission"
         ]
       },
@@ -133,6 +134,7 @@
       "name": "lean-explicit-session-forget-a-shown-basis-at-commit",
       "expect": {
         "failed_theorems": [
+          "a_confirmed_commit_carries_the_basis_that_blocks_retry",
           "a_shown_basis_persists_through_every_nonterminal_sequence",
           "the_commit_keeps_the_basis_that_was_shown"
         ]

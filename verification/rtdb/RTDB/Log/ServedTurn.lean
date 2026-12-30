@@ -77,7 +77,11 @@ theorem replay_agrees {h : List Event} {s : Option Tail} (r : Run h s) :
     | unchanged => exact ih
     | recover => rfl
     | cutClaim | cutSettlement => exact True.intro
-    | keep | settle =>
+    | keep =>
+      simp only [coherent, servedRun] at ih ⊢
+      rw [ih, List.foldl_append]
+      rfl
+    | settle =>
       simp only [coherent, servedRun] at ih ⊢
       rw [ih, List.foldl_append]
 

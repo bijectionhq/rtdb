@@ -173,7 +173,9 @@ def pairSplit (entered due chooseTimer : Bool) (fifo : List Nat) : List Nat × L
 theorem barrier_preserves_dispatch_order (e d t : Bool) (fifo : List Nat) :
     (pairSplit e d t fifo).1 ++ (pairSplit e d t fifo).2 = fifo := by
   unfold pairSplit
-  split <;> simp
+  split
+  · cases fifo <;> simp
+  · simp
 
 theorem timer_tie_keeps_head (x : Nat) (xs : List Nat) :
     pairSplit true true true (x :: xs) = ([], x :: xs) ∧
