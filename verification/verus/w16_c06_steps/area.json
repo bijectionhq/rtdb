@@ -57,6 +57,7 @@
     "proof::config_step::may_listen": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::may_advertise": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::collide": "rust/crates/deploy/src/config/config_step.rs",
+    "proof::config_step::nvme_target": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::part_names_probe": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::pgwire_stand": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::local_stand": "rust/crates/deploy/src/config/config_step.rs",
@@ -883,6 +884,23 @@
         {
           "file": "rust/crates/deploy/src/config/config_step.rs",
           "function": "collide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_config_nvme_target": {
+      "defect": "a follower is refused its local NVMe cache",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/config/config_step.rs",
+          "find": "NvmeRole::Follower(target) => Some(target),\n        NvmeRole::Ingress | NvmeRole::Control",
+          "replace": "NvmeRole::Follower(_) => None,\n        NvmeRole::Ingress | NvmeRole::Control"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/config/config_step.rs",
+          "function": "nvme_target",
           "category": "postcondition not satisfied"
         }
       ]

@@ -149,6 +149,33 @@ pub(super) fn short_drain(local: bool) -> Option<u64> {
     if local { Some(5) } else { None }
 }
 
+/// Only roles that read sealed units carry a cache destination.
+pub(super) enum NvmeRole<T> {
+    Node(T),
+    Worker(T),
+    Follower(T),
+    Ingress,
+    Control,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match role {
+        NvmeRole::Node(target) => Some(target),
+        NvmeRole::Worker(target) => Some(target),
+        NvmeRole::Follower(target) => Some(target),
+        NvmeRole::Ingress => None,
+        NvmeRole::Control => None,
+    },
+))]
+pub(super) fn nvme_target<T>(role: NvmeRole<T>) -> Option<T> {
+    match role {
+        NvmeRole::Node(target) => Some(target),
+        NvmeRole::Worker(target) => Some(target),
+        NvmeRole::Follower(target) => Some(target),
+        NvmeRole::Ingress | NvmeRole::Control => None,
+    }
+}
+
 /// Whether a worker takes the disk cache of the document. The settings of its engine go first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!configured && named),

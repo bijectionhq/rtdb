@@ -9561,6 +9561,7 @@ rust/crates/deploy-config/src/secret.rs	visit_mapping_secrets	shell	visits parse
 rust/crates/deploy/src/config.rs	agent	shell	copies settings over the defaults; config_step::chosen decides
 rust/crates/deploy/src/config.rs	configuration	shell	adds the disk cache where config_step::takes_cache says so
 rust/crates/deploy/src/config.rs	configure_metrics	shell	adds the sink of a cloud deployment
+rust/crates/deploy/src/config.rs	configure_nvme	shell	installs the cache at the configuration selected by config_step::nvme_target
 rust/crates/deploy/src/config.rs	decode	shell	passes the empty environment on
 rust/crates/deploy/src/config.rs	decode_with_environment	shell	orders the parse, the checks and the secrets of one document
 rust/crates/deploy/src/config.rs	is_local	shell	one match of the deployment

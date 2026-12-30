@@ -46960,6 +46960,7 @@
         "rtdb_deploy::config::config_step::local_stand": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::may_advertise": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::may_listen": "rust/crates/deploy/src/config/config_step.rs",
+        "rtdb_deploy::config::config_step::nvme_target": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::part_names_probe": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::pgwire_stand": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::short_drain": "rust/crates/deploy/src/config/config_step.rs",
@@ -47353,6 +47354,12 @@
           "file": "rust/crates/deploy/src/config/config_step.rs",
           "find": "    !local || loopback",
           "replace": "    local || loopback"
+        },
+        "w16_c06_config_nvme_target": {
+          "function": "rtdb_deploy::config::config_step::nvme_target",
+          "file": "rust/crates/deploy/src/config/config_step.rs",
+          "find": "NvmeRole::Follower(target) => Some(target),\n        NvmeRole::Ingress | NvmeRole::Control",
+          "replace": "NvmeRole::Follower(_) => None,\n        NvmeRole::Ingress | NvmeRole::Control"
         },
         "w16_c06_config_part_names_probe": {
           "function": "rtdb_deploy::config::config_step::part_names_probe",

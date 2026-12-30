@@ -26,7 +26,7 @@ use crate::secret::Environment;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod config_step;
-use config_step::{CombinedStand, LocalStand, PgwireStand, chosen};
+use config_step::{CombinedStand, LocalStand, NvmeRole, PgwireStand, chosen};
 
 use rtdb_deploy_config::{
     Config, ControlProcess, Fields, FollowerProcess, IngressProcess, LocalProcess, NodeProcess, Pgwire,
@@ -100,12 +100,15 @@ impl ResolvedConfig {
 
 /// The local cache belongs to the data process, including the node of a combined deployment.
 pub fn configure_nvme(spec: &mut ProcessSpec, directory: std::path::PathBuf, bytes: std::num::NonZeroU64) -> Result<()> {
-    let configuration = match &mut spec.role {
-        Role::Node(node) => &mut node.configuration,
-        Role::Worker(worker) => &mut worker.configuration,
-        Role::Follower(follower) => &mut follower.configuration,
-        Role::Ingress(_) | Role::Control(_) => return Err(invalid("This process does not read sealed units")),
+    let role = match &mut spec.role {
+        Role::Node(node) => NvmeRole::Node(&mut node.configuration),
+        Role::Worker(worker) => NvmeRole::Worker(&mut worker.configuration),
+        Role::Follower(follower) => NvmeRole::Follower(&mut follower.configuration),
+        Role::Ingress(_) => NvmeRole::Ingress,
+        Role::Control(_) => NvmeRole::Control,
     };
+    let configuration = config_step::nvme_target(role)
+        .ok_or_else(|| invalid("This process does not read sealed units"))?;
     configuration.nvme_cache = Some(std::sync::Arc::new(rtdb_host_config::config::NvmeCacheSettings { directory, bytes }));
     Ok(())
 }
