@@ -612,6 +612,7 @@ pub fn evict_last<K, T>(page: &mut PageHits<K, T>) -> Option<Evicted<K, T>> {
 
 /// Ends the page. The hits behind `stop`, up to which the read has looked, wait for the next page. The last hits also wait
 /// until the hits and the cursor fit in `room`.
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(40))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         total_later(later), ranks(before_of(later)), page.sound(before_of(later)),

@@ -21,7 +21,7 @@ pub(super) enum Preparation {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    flags.0 ==> out == Preparation::Marks { decorrelate },
+    flags.0 ==> out == (Preparation::Marks { decorrelate }),
     out is Marks <==> flags.0,
     out is Applies <==> (!flags.0 && decorrelate && flags.1),
     out is Conditions <==> (!flags.0 && decorrelate && !flags.1 && flags.2),
