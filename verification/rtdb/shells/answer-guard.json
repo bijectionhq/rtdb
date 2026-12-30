@@ -80,7 +80,39 @@
         "rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs"
       ],
       "require": {
-        "Sealed delivery validates the clock before bounding the page": "(?s)if !sealed\\.fleet_clock_bounds\\(\\)\\.is_valid\\(\\) \\{\\s*return Err.*?let page = typed_read_page.*?bounded_read_page\\(page, crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES as u64\\)"
+        "Sealed delivery validates the clock before bounding the page": "let reader = self\\.heads\\.sealed_changes_reader\\.as_ref\\(\\)\\.ok_or\\(Reason::Unavailable\\(Empty \\{\\}\\)\\)\\?;\\s+let sealed = self\\.heads\\.access\\.open_sealed_changes\\(reader, &pool, admitted\\)\\.await\\.map_err\\(sealed_error\\(\\)\\)\\?;\\s+let tokens = sealed\\.read_tokens\\(\\);\\s+let queries = crate::protocol::read_cursors::open_section_cursors\\(queries, &tokens\\)\\.await\\?;\\s+let at = request\\.at;\\s+let named = proto::Cut \\{ database_id: Bytes::copy_from_slice\\(&request\\.database\\.0\\), position: Some\\(at\\), time_micros: None \\};\\s+check_snapshot_cut\\(&sealed, at, &named\\)\\?;\\s+let page = async \\{\\s+let read = AdapterRows::read_typed_columnar_bounded\\(\\s+sealed\\.head\\(\\), &sealed\\.files\\(\\), &queries, Some\\(at\\), &scope, false, request\\.max_page_bytes, request\\.work\\.clone\\(\\),\\s+\\)\\.await\\.map_err\\(\\|error\\| \\{\\s+if error\\.has_detail\\(public::CUT_RETIRED\\) \\{\\s+Reason::CutRetired\\(proto::CutRetired \\{ cut: Some\\(named\\.clone\\(\\)\\) \\}\\)\\s+\\} else \\{\\s+refusal\\(&error\\)\\s+\\}\\s+\\}\\)\\?;\\s+let cut = crate::protocol::pages::read_cut\\(request\\.database, &read\\)\\?;\\s+let evidence = snapshot_evidence\\(&sealed, &cut\\)\\.await\\?;\\s+let page = typed_read_page\\(cut, &read, Some\\(evidence\\), Some\\(&\\[\\]\\), &tokens\\)\\.await\\?;\\s+crate::protocol::pages::bounded_read_page\\(page, crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES as u64\\)\\s+\\}\\.await;\\s+(?://[^\\n]*\\s+)*let current = async \\{\\s+self\\.heads\\.access\\.confirm_sealed_hold\\(reader, &pool, admitted\\)\\.await\\.map_err\\(sealed_error\\(\\)\\)\\?;\\s+self\\.confirm_reader\\(id, admitted, &pool, &scope\\)\\.await\\?;\\s+self\\.sealed_read_release\\(id\\)\\.await\\?;\\s+let page = sealed\\.clear_family\\(page\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s+Ok\\(page\\)\\s+\\}\\.await;\\s+let page = match current \\{\\s+Ok\\(current\\) => current,\\s+Err\\(refusal\\) => \\{\\s+request\\.work\\.discard\\(\\);\\s+return Err\\(refusal\\);\\s+\\}\\s+\\};\\s+page\\.transpose\\(\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "opening and confirming the sealed hold require fresh keeper time before expiry": "pub async fn confirm_sealed_hold\\(\\s+&self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase,\\s+\\) -> std::result::Result<SealedHold, SealedChangesError> \\{\\s+let database = database\\.uuid\\(\\);\\s+if reader\\.views\\.pool\\(\\)\\.as_str\\(\\) != pool \\{ return Err\\(StorageRefusal::Transient\\.anomaly\\(\\)\\.into\\(\\)\\); \\}\\s+let db = Db\\(database\\);\\s+self\\.require_unquarantined\\(db\\)\\.await\\?;\\s+if reader\\.views\\.opener\\(\\)\\.disposed\\(database\\)\\.await\\? \\{\\s+return Err\\(SealedChangesError::Disposed\\);\\s+\\}\\s+let log = self\\.logs\\.of\\(reader\\.views\\.pool\\(\\)\\)\\.await\\?;\\s+let observed = self\\.held_in_pool\\(reader\\.views\\.pool\\(\\), &log, db\\)\\.await\\?;\\s+self\\.require_sealed_end\\(&log, &observed\\)\\.await\\?;\\s+self\\.standing_hold\\(reader, &log, observed\\)\\.await\\s+\\}[\\s\\S]*?async fn standing_hold\\(\\s+&self, reader: &SealedChangesReader, log: &ScopedLog, observed: Observed,\\s+\\) -> std::result::Result<SealedHold, SealedChangesError> \\{\\s+let Some\\(EndingOrder::Successor\\(evidence\\)\\) = observed\\.record\\.value\\.end_order\\(\\) else \\{\\s+return Err\\(SealedChangesError::NotSealed\\);\\s+\\};\\s+let Some\\(retain_until\\) = evidence\\.retain_until_micros\\.map\\(Timestamp\\) else \\{\\s+return Err\\(SealedChangesError::HoldExpired\\);\\s+\\};\\s+let now = log\\.log\\.trusted_time\\(\\)\\.await\\?;\\s+if rtdb_domain::lapse::lapsed\\(retain_until, Some\\(now\\.into\\(\\)\\)\\) \\{\\s+return Err\\(SealedChangesError::HoldExpired\\);\\s+\\}\\s+if reader\\.views\\.opener\\(\\)\\.disposed\\(observed\\.db\\.0\\)\\.await\\? \\{\\s+return Err\\(SealedChangesError::Disposed\\);\\s+\\}\\s+let pinned_floor = recorded_floor\\(&observed\\);\\s+Ok\\(SealedHold::new\\(observed, pinned_floor\\)\\)\\s+\\}[\\s\\S]*?pub async fn open_sealed_changes\\(\\s+&self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase,\\s+\\) -> std::result::Result<SealedDatabase, SealedChangesError> \\{\\s+let hold = self\\.confirm_sealed_hold\\(reader, pool, database\\)\\.await\\?;\\s+let database = database\\.uuid\\(\\);\\s+let log = self\\.logs\\.of\\(reader\\.views\\.pool\\(\\)\\)\\.await\\?;\\s+let pinned = hold\\.pinned_floor;\\s+let view = reader\\.views\\.open_cut_view\\(DatabaseId::from\\(database\\), HeadSelector::Sealed\\(hold\\)\\)\\.await\\?;\\s+let head = view\\.admission\\(\\)\\.mask\\(&view\\.handle\\(\\)\\.applied_head\\(\\)\\.await\\?\\);\\s+let \\(position, time_micros\\) = head_evidence::cut_check_step::effective_floor\\(\\s+pinned\\.position, pinned\\.time_micros, view\\.admission\\(\\)\\.floor_in_force\\(\\),\\s+\\);\\s+let pinned_floor = RestorableFloor \\{ position, time_micros \\};\\s+Ok\\(SealedDatabase \\{ head, view, log, pinned_floor \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/lib.rs"
+      ],
+      "require": {
+        "the scoped log refuses an invalid keeper interval and propagates sample failure": "impl Adapter \\{\\s+async fn sample\\(&self\\) -> Result<TimeWindow, StorageRefusal> \\{\\s+let time = self\\.backend\\.trusted_time\\(\\)\\.await\\?;\\s+public_window\\(time\\)\\s+\\}\\s+\\}\\s+fn public_window\\(time: logkeeper::TrustedTime\\) -> Result<TimeWindow, StorageRefusal> \\{\\s+TimeWindow::from_bound\\(time\\.bound_us, time\\.skew_us\\)\\.ok_or\\(StorageRefusal::Invalid\\)\\s+\\}[\\s\\S]*?impl TimeOracle for Adapter \\{\\s+fn time_window\\(&self\\) -> futures::future::BoxFuture<'_, rtdb_value::error::Result<TimeWindow>> \\{\\s+Box::pin\\(async move \\{ self\\.sample\\(\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\) \\}\\)\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/domain/src/time.rs"
+      ],
+      "require": {
+        "trusted time takes the lower bound of a successful round": "fn trusted_time\\(&self\\) -> Pin<Box<dyn Future<Output = Result<TrustedTime>> \\+ Send \\+ '_>> \\{\\s+Box::pin\\(async move \\{ Ok\\(self\\.time_window\\(\\)\\.await\\?\\.lower\\(\\)\\) \\}\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/domain/src/time/window.rs"
+      ],
+      "require": {
+        "the keeper interval rejects overflow and the unbounded ceiling": "pub fn from_bound\\(bound_us: u64, skew_us: u64\\) -> Option<Self> \\{\\s+if bound_us > i64::MAX as u64 \\{ return None; \\}\\s+let bound_us = bound_us as i64;\\s+let upper = Timestamp\\(bound_us\\.checked_add_unsigned\\(skew_us\\)\\?\\);\\s+if upper\\.0 == i64::MAX \\{ return None; \\}\\s+Some\\(Self \\{ lower: TrustedTime \\{ bound_us, skew_us \\}, upper \\}\\)\\s+\\}[\\s\\S]*?pub fn lower\\(self\\) -> TrustedTime \\{ self\\.lower \\}"
       }
     },
     {

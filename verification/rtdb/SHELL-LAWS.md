@@ -4149,3 +4149,11 @@ Under the cold restore rule in `spec/history.allium`, a root publication or a be
 It requires `restore-receipt-coordinates` to follow that opening from the retained packet through the wire receipt and compare the successor's pool and cell and the record digest.
 The adapter checks strict physical order and a 32-byte root, then compares the signed versions and cap time with both cuts.
 The writer separately checks that the stored scoped receipt names the immediate predecessor of the marker as its source end.
+
+## Keeper time for sealed reads
+
+The scoped log replaced the fleet clock bounds that `answer-guard` checked before encoding a sealed page.
+Opening the sealed view now requires a fresh keeper sample from the reader's pool.
+The log converts that sample to a finite interval, rejecting overflow and the reserved upper endpoint.
+The lower bound determines whether the retention hold has expired.
+After bounding the encoded page, the adapter confirms the hold again before release and discards the work if confirmation fails.
