@@ -4360,3 +4360,9 @@ The laws on their callers follow them, and each function has a rule of its own.
 | Law | What became of it |
 | --- | --- |
 | `inherited-restore` · disposal never drops a forked genesis without a durable birth copy | REBOUND. The birth is the first record of its log, and the archive keeps its packet, so no step copies it apart any more. A trim of a parked log needs the archive's account of the whole history. The contract of `whole_through` (Verus area `seal_index`) says that an index that let nothing go gives that account only if its first pack holds the birth or starts at the first record. The trim of a running writer stops at the first record from the birth on that the archive lacks. The rule holds both, and `restore-chain` and `restorable-floor` hold that each trim asks. The birth pack leaves the archive only below a raised floor. The standing keeps the birth that its seat recorded, under the rule beside this one. |
+
+## Claims on a follower's cut views
+
+The cold follower law of `view-cache` follows the scoped pool log through both the seat and the cut views.
+It requires the follower to open the pool claim service before use and to pass that service and the cell's control records to the views.
+Three companion laws require recorded and live seats to ask for a claim and propagate a refusal for the database and tip they ask about.
