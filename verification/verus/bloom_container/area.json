@@ -9,6 +9,7 @@
     "rust/crates/format/src/bloom.rs"
   ],
   "required_functions": {
+    "proof::container::Stored::contains": "rust/crates/format/src/bloom/container.rs",
     "proof::container::of_list": "rust/crates/format/src/bloom/container.rs",
     "proof::container::of_bits": "rust/crates/format/src/bloom/container.rs",
     "proof::container::of_runs": "rust/crates/format/src/bloom/container.rs",

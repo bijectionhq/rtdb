@@ -11,6 +11,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_note::GroupsRead::the_first_left_is_owed": "rust/crates/query/src/sections/page_note.rs",
+    "proof::page_note::GroupsRead::note": "rust/crates/query/src/sections/page_note.rs",
+    "proof::page_note::LeavesRead::the_first_left_is_owed": "rust/crates/query/src/sections/page_note.rs",
+    "proof::page_note::LeavesRead::note": "rust/crates/query/src/sections/page_note.rs",
+    "proof::page_note::RunsRead::the_first_left_is_owed": "rust/crates/query/src/sections/page_note.rs",
+    "proof::page_note::RunsRead::note": "rust/crates/query/src/sections/page_note.rs",
     "proof::page_note::page_note_step::has_work": "rust/crates/query/src/sections/page_note_step.rs",
     "proof::page_note::page_note_step::boundary": "rust/crates/query/src/sections/page_note_step.rs",
     "proof::page_note::page_note_step::run_end": "rust/crates/query/src/sections/page_note_step.rs",

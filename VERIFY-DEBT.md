@@ -890,6 +890,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require 28 challenged trait bodies on named types (2026-12-30)** Central verification remains pending for the bindings gate and the baselines of `bloom_container`, `canonical_codec`, `conformance_vectors`, `filter_meaning`, `fold`, `idle_codec`, `page_note` and `plan_driver`.
+  Confirm solver evidence under each new name, which takes the type of the implementation as `Lent::step` and `Listed::commit` do.
+  Least certain are the names of the 16 proof functions, because every earlier entry of this form names executable code.
+  Left open: bodies on primitives, arrays, references, tuples and foreign types of `canonical_codec`, `interest_keys`, `keyed_index`, `section_fields` and `trie_node`, whose names need the solver's `impl&%N` numbers.
+  The in-place register numbers the `Field` implementations of `sections/fields.rs` from 0, but `section_fields` still numbers them from 5: check both against one report.
+
 - [ ] **test(bindings): require 36 timeline tree, byte and scan lemmas and challenge each (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `timeline_tree` and `timeline_scan`.
   Confirm solver evidence for the 36 newly required proof functions and the named postcondition failures for all 36 new controls.
   Least certain are the controls whose false claim also enters an induction hypothesis, such as `a_kept_tree_stops_every_other_change` and `a_longer_list_has_one_more_row`.

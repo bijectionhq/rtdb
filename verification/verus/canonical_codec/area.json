@@ -60,6 +60,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::codec::Pair::exact": "rust/crates/value/src/codec.rs",
+    "proof::codec::Pair::commit": "rust/crates/value/src/codec.rs",
+    "proof::codec::Pair::restore": "rust/crates/value/src/codec.rs",
     "proof::codec::appended": "rust/crates/value/src/codec.rs",
     "proof::codec::image_exact": "rust/crates/value/src/codec.rs",
     "proof::codec::tagged_first": "rust/crates/value/src/codec.rs",

@@ -19,6 +19,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::stored::Listed::exact": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Text::exact": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Rounds::exact": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
     "proof::stored::counted_exact": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
     "proof::stored::limit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
     "proof::stored::put_count": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",

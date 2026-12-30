@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::total::Overflow::default": "verification/verus/conformance_vectors/proof.rs",
+    "proof::model::Analyzer::default": "verification/verus/conformance_vectors/proof.rs",
+    "proof::query::Staged::default": "verification/verus/conformance_vectors/proof.rs",
     "proof::places_are_ordered": "verification/verus/conformance_vectors/proof.rs",
     "proof::builders::column": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::define": "rust/crates/conformance/src/vectors/builders.rs",

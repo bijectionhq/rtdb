@@ -11,6 +11,12 @@
     "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
   "required_functions": {
+    "proof::dropped::Change::starts": "verification/verus/plan_driver/dropped.rs",
+    "proof::dropped::Change::after_a_dropped_run": "verification/verus/plan_driver/dropped.rs",
+    "proof::dropped::Change::after_an_act": "verification/verus/plan_driver/dropped.rs",
+    "proof::dropped::Change::after_others": "verification/verus/plan_driver/dropped.rs",
+    "proof::dropped::Change::shows_the_same": "verification/verus/plan_driver/dropped.rs",
+    "proof::laws::Once::step": "verification/verus/plan_driver/laws.rs",
     "proof::driver::drive": "rust/crates/run-plan/src/driver.rs",
     "proof::laws::a_true_answer_reaches_the_caller": "verification/verus/plan_driver/laws.rs",
     "proof::dropped::same_end": "verification/verus/plan_driver/dropped.rs",

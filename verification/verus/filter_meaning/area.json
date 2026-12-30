@@ -39,6 +39,8 @@
     "rust/crates/read/src/filter/tuple_expr.rs"
   ],
   "required_functions": {
+    "proof::leaf::Scored::value": "verification/verus/filter_meaning/leaf.rs",
+    "proof::leaf::Scored::spatial": "verification/verus/filter_meaning/leaf.rs",
     "proof::meaning::or_rejects_id": "rust/crates/read/src/filter/meaning.rs",
     "proof::meaning::and_holds": "rust/crates/read/src/filter/meaning.rs",
     "proof::meaning::and_rejects_id": "rust/crates/read/src/filter/meaning.rs",

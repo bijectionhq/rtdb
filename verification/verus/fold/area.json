@@ -24,6 +24,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::foldable_log::ReceiptLog::checkpoint_sound": "verification/verus/fold/foldable_log.rs",
+    "proof::foldable_log::ReceiptLog::step_homomorphism": "verification/verus/fold/foldable_log.rs",
+    "proof::line_log::LineLog::checkpoint_sound": "verification/verus/fold/line_log.rs",
+    "proof::line_log::LineLog::step_homomorphism": "verification/verus/fold/line_log.rs",
     "proof::replay_order::admits_checkpoint": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::replay_order::admits_entry": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::replay_order::after_trim": "rust/crates/tx/src/replay/replay_order.rs",
