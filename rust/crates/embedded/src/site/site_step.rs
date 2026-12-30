@@ -43,20 +43,6 @@ pub(super) fn must_stop(expected: Option<bool>) -> bool {
     }
 }
 
-/// Whether the images in memory go to one writer. `exclusive` and `shared` count the live holders of each mark.
-#[cfg(any(test, feature = "sim"))]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> exclusive == 0 && shared == 0))]
-pub(super) fn may_take(exclusive: usize, shared: usize) -> bool {
-    exclusive == 0 && shared == 0
-}
-
-/// Whether one more reply shares the images in memory. Other replies never keep it out.
-#[cfg(any(test, feature = "sim"))]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> exclusive == 0))]
-pub(super) fn may_share(exclusive: usize) -> bool {
-    exclusive == 0
-}
-
 /// What keeps a site from being opened. `log` and `images` say which of its directories are there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

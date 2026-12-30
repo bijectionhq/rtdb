@@ -8,8 +8,6 @@
     "rust/crates/adapter-api/src/typed/read_admission/materialized.rs"
   ],
   "flags": [
-    "--cfg",
-    "feature=\"sim\"",
     "--edition",
     "2024",
     "--no-external-by-default",
@@ -57,7 +55,6 @@
     "proof::site_w40_step::markers": "rust/crates/embedded/src/site/site_w40_step.rs",
     "proof::site_w40_step::marker_for": "rust/crates/embedded/src/site/site_w40_step.rs",
     "proof::site_w40_step::marker": "rust/crates/embedded/src/site/site_w40_step.rs",
-    "proof::site_w40_step::is_unfinished": "rust/crates/embedded/src/site/site_w40_step.rs",
     "proof::site_w40_step::directory_named": "rust/crates/embedded/src/site/site_w40_step.rs",
     "proof::site_w40_step::file_named": "rust/crates/embedded/src/site/site_w40_step.rs"
   },
@@ -841,23 +838,6 @@
         {
           "file": "rust/crates/embedded/src/site/site_w40_step.rs",
           "function": "marker",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c03_local_log_is_unfinished": {
-      "defect": "Treats a ready marker as an unfinished creation.",
-      "mutate": [
-        {
-          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
-          "find": "matches!(marker(name), Some(Mark::Creating(_)))",
-          "replace": "matches!(marker(name), Some(Mark::Ready(_)))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/embedded/src/site/site_w40_step.rs",
-          "function": "is_unfinished",
           "category": "postcondition not satisfied"
         }
       ]

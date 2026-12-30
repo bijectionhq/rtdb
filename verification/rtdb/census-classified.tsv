@@ -10705,11 +10705,11 @@ rust/crates/embedded/src/site.rs	created	shell	finishes a directory or simulated
 rust/crates/embedded/src/site.rs	directory	shell	names the paths of a site
 rust/crates/embedded/src/site.rs	finish	shell	publishes a creation by a rename where site_w40_step::claiming still finds it its own
 rust/crates/embedded/src/site.rs	get	shell	reads one named file
-rust/crates/embedded/src/site.rs	guard	shell	shares the mark of the live replies where site_step::may_share allows it
+rust/crates/embedded/src/site.rs	guard	shell	shares the mark of the live replies where image_turn_step::may_share allows it
 rust/crates/embedded/src/site.rs	guard_images	shell	takes the shared lock of the images
 rust/crates/embedded/src/site.rs	holds	shell	searches the files in memory for some bytes
 rust/crates/embedded/src/site.rs	layout	shell	lists a directory; site_w40_step::observe and layout_of decide what it is
-rust/crates/embedded/src/site.rs	lock	shell	takes the lock of a file, or of the images in memory where site_step::may_take allows it
+rust/crates/embedded/src/site.rs	lock	shell	takes the lock of a file, or of the images in memory where image_turn_step::may_take allows it
 rust/crates/embedded/src/site.rs	lock_images	shell	takes the exclusive lock of the images
 rust/crates/embedded/src/site.rs	locked	shell	passes on what became of a lock
 rust/crates/embedded/src/site.rs	names	shell	lists the names of the files

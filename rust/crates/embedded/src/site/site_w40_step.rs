@@ -301,14 +301,6 @@ pub(super) fn marker(name: &str) -> Option<Mark> {
     marker_for(Profile::Attachment, name)
 }
 
-#[cfg(feature = "sim")]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (recognized(name@) matches Some(Mark::Creating(_))),
-))]
-pub(crate) fn is_unfinished(name: &str) -> bool {
-    matches!(marker(name), Some(Mark::Creating(_)))
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if name@ == "log"@ || name@ == "images"@ { Sighting::Contents } else { Sighting::Foreign },
 ))]

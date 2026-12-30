@@ -21,12 +21,12 @@ use bijection_effects::fs::{SyncPolicy, sync_directory};
 use bytes::Bytes;
 use rtdb_local_log::Medium;
 
+#[cfg(any(test, feature = "sim"))]
+mod image_turn_step;
 mod site_step;
 use site_step::Part;
 mod site_w40_step;
 use site_w40_step::{CACHE_LOCK, Claiming, IMAGE_LOCK, IMAGES, LOCK, LOG, Layout, Opening, Sighting, directory_named, file_named};
-#[cfg(feature = "sim")]
-pub(crate) use site_w40_step::is_unfinished;
 pub use site_w40_step::Kind;
 pub(crate) use site_w40_step::{Profile, markers, registered_profile};
 
@@ -356,7 +356,7 @@ struct Holders {
 impl ImageTurns {
     pub(crate) fn lock(&self) -> io::Result<Session> {
         let mut held = self.0.lock();
-        if !site_step::may_take(held.exclusive.strong_count(), held.shared.strong_count()) { return Err(AlreadyOpen.into()); }
+        if !image_turn_step::may_take(held.exclusive.strong_count(), held.shared.strong_count()) { return Err(AlreadyOpen.into()); }
         let turn = Arc::new(());
         held.exclusive = Arc::downgrade(&turn);
         Ok(turn)
@@ -364,7 +364,7 @@ impl ImageTurns {
 
     pub(crate) fn guard(&self) -> io::Result<Session> {
         let mut held = self.0.lock();
-        if !site_step::may_share(held.exclusive.strong_count()) { return Err(AlreadyOpen.into()); }
+        if !image_turn_step::may_share(held.exclusive.strong_count()) { return Err(AlreadyOpen.into()); }
         if let Some(turn) = held.shared.upgrade() { return Ok(turn); }
         let turn = Arc::new(());
         held.shared = Arc::downgrade(&turn);
@@ -517,11 +517,6 @@ mod tests {
             assert!(matches!(marker(ready), Some(Mark::Ready(owner)) if owner == profile));
             assert!(matches!(file_named(creating), Sighting::Marker(Mark::Creating(owner)) if owner == profile));
             assert!(matches!(file_named(ready), Sighting::Marker(Mark::Ready(owner)) if owner == profile));
-            #[cfg(feature = "sim")]
-            {
-                assert!(is_unfinished(creating));
-                assert!(!is_unfinished(ready));
-            }
         }
         assert!(marker("creating.unknown").is_none());
     }
