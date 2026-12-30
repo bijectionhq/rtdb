@@ -63,6 +63,7 @@
     "rust/crates/domain/src/retry_identity.rs"
   ],
   "required_functions": {
+    "proof::evidence_outlives_receipt": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::exact_clock_state": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::reopen_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -321,6 +322,11 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "evidence_ends_before_receipt": {
+      "defect": "A pack has already expired while its receipt can still answer a retry.",
+      "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(receipt is None ==> !(evidence is Ended));", "replace": "assert(receipt is None ==> evidence is Ended);"}],
+      "expect": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "function": "evidence_outlives_receipt", "category": "assertion failed"}]
+    },
     "equal_deadline_has_not_lapsed": {
       "defect": "Delay lapse until the witness strictly exceeds the deadline.",
       "mutate": [{"file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs", "find": "assert(candidate.0 > end.0 ==> !later);", "replace": "assert(candidate.0 >= end.0 ==> !later);"}],

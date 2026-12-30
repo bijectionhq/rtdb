@@ -29,6 +29,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_built_window_admits_a_time": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::bounds_come_back": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::scope::put_tag": "rust/crates/bounds/src/bound/scope.rs",
     "proof::coverage::columns_compare": "rust/crates/index/src/sum_coverage.rs",
     "proof::debits::same_verdict": "rust/crates/query/src/judge/bounds/debits.rs",
@@ -250,6 +252,16 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "upper_bound_opens_window": {
+      "defect": "The exclusive end is used as the first admissible instant.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "let at_start = window.judge(not_before);", "replace": "let at_start = window.judge(before);"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "a_built_window_admits_a_time", "category": "assertion failed"}]
+    },
+    "lower_bound_echoes_upper": {
+      "defect": "Reconstructing a window reports the upper bound as its lower bound.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "assert(lower(window) == micros(not_before));", "replace": "assert(lower(window) == micros(before));"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "bounds_come_back", "category": "assertion failed"}]
+    },
     "removed_value_counted_twice": {
       "defect": "Count the removed item twice when reconstructing the sum.",
       "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "    ensures rtdb_storage_encoding::algebra::fold::sum(values) == rtdb_storage_encoding::algebra::fold::sum(values.remove(i)) + values[i],", "replace": "    ensures rtdb_storage_encoding::algebra::fold::sum(values) == rtdb_storage_encoding::algebra::fold::sum(values.remove(i)) + values[i],\n        rtdb_storage_encoding::algebra::fold::sum(values) == rtdb_storage_encoding::algebra::fold::sum(values.remove(i)) + values[i] + values[i],"}],

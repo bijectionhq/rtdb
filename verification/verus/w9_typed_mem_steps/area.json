@@ -11,6 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::seek_prefix_and_count_invariants_hold": "verification/verus/w9_typed_mem_steps/laws.rs",
+    "proof::laws::query_witness_replay_and_tag_invariants_hold": "verification/verus/w9_typed_mem_steps/laws.rs",
+    "proof::laws::query_projection_and_counter_invariants_hold": "verification/verus/w9_typed_mem_steps/laws.rs",
+    "proof::laws::primary_window_and_release_invariants_hold": "verification/verus/w9_typed_mem_steps/laws.rs",
     "proof::query_step::complete_series_ids": "rust/crates/read/src/query/query_step.rs",
     "proof::laws::receipt_admission_respects_limits_and_domain": "verification/verus/w9_typed_mem_steps/laws.rs",
     "proof::seek_step::place_label_count_verdict": "rust/crates/query/src/sections/index_seek/seek_step.rs",
@@ -75,6 +79,26 @@
     "proof::query_witness_step::needs_table_erasure": "rust/crates/read/src/query_witness/query_witness_step.rs"
   },
   "controls": {
+    "unverified_place_count_passes": {
+      "defect": "An unverified ordered count is admitted for a place label.",
+      "mutate": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "find": "assert(plcv0 is Refused);", "replace": "assert(plcv0 is AdmittedPlaceCount);"}],
+      "expect": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "function": "seek_prefix_and_count_invariants_hold", "category": "assertion failed"}]
+    },
+    "live_summary_overrides_page": {
+      "defect": "A live summary overrides the aggregate page tag.",
+      "mutate": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "find": "assert(rbtk0 is AggregatePage);", "replace": "assert(rbtk0 is LiveAggregate);"}],
+      "expect": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "function": "query_witness_replay_and_tag_invariants_hold", "category": "assertion failed"}]
+    },
+    "expiry_keeps_ordinary_columns": {
+      "defect": "An expiry projection retains the requested column.",
+      "mutate": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "find": "assert(!pkc1);", "replace": "assert(pkc1);"}],
+      "expect": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "function": "query_projection_and_counter_invariants_hold", "category": "assertion failed"}]
+    },
+    "missing_system_time_costs_eight_bytes": {
+      "defect": "A primary row reserves eight bytes even when system time is omitted.",
+      "mutate": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "find": "assert(sfeb1 == 0usize);", "replace": "assert(sfeb1 == 8usize);"}],
+      "expect": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "function": "primary_window_and_release_invariants_hold", "category": "assertion failed"}]
+    },
     "law_receipt_forgets_duplicate": {
       "defect": "Append a duplicate alternative whenever the receipt has space.",
       "mutate": [{"file": "verification/verus/w9_typed_mem_steps/laws.rs", "find": "planning_step::receipt_push_admitted(count, duplicate)", "replace": "planning_step::receipt_push_admitted(count, false)"}],

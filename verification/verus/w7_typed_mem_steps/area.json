@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::model_validation_and_evolution_invariants_hold": "verification/verus/w7_typed_mem_steps/laws.rs",
+    "proof::laws::bound_mode_and_ledger_key_invariants_hold": "verification/verus/w7_typed_mem_steps/laws.rs",
+    "proof::laws::workspace_accounting_invariants_hold": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::model_step::valid_mode_from_i32": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::valid_mode_from_bool": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::geometry_bytes_within_limit": "rust/crates/schema/src/model/model_step.rs",
@@ -53,6 +56,21 @@
     "proof::model_step::primary_suffix_step": "rust/crates/schema/src/model/model_step.rs"
   },
   "controls": {
+    "full_row_exceeds_unit_limit": {
+      "defect": "The last permitted scope key is already over budget.",
+      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "assert(at_limit && !over_limit);", "replace": "assert(!at_limit && !over_limit);"}],
+      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "model_validation_and_evolution_invariants_hold", "category": "assertion failed"}]
+    },
+    "exact_mode_reads_lending_code": {
+      "defect": "The exact parent mode is reconstructed from the lending code.",
+      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "let exact_back = bound_step::parent_mode_from_i64(exact_raw);", "replace": "let exact_back = bound_step::parent_mode_from_i64(lending_raw);"}],
+      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "bound_mode_and_ledger_key_invariants_hold", "category": "assertion failed"}]
+    },
+    "hold_adjustment_reverses_balances": {
+      "defect": "The adjustment treats the desired balance as the current hold.",
+      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "match workspace_step::hold_set_action(actual, held) {", "replace": "match workspace_step::hold_set_action(held, actual) {"}],
+      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "workspace_accounting_invariants_hold", "category": "assertion failed"}]
+    },
     "w7_model_standing_bound_begins": {
       "defect": "Begins again a bound that already stands, so its ledger starts anew.",
       "mutate": [

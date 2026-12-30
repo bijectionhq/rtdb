@@ -7,6 +7,7 @@
   "--no-external-by-default"
  ],
  "required_functions": {
+  "proof::laws::refused_under": "verification/verus/image_answer/laws.rs",
   "proof::answer::same_digest": "rust/crates/erase-ledger/src/carried/answer.rs",
   "proof::answer::holds_at": "rust/crates/erase-ledger/src/carried/answer.rs",
   "proof::answer::masks_whole": "rust/crates/erase-ledger/src/carried/answer.rs",
@@ -20,6 +21,11 @@
   "proof::laws::a_resolved_erase_needs_its_own_closure": "verification/verus/image_answer/laws.rs"
  },
  "controls": {
+  "unmasked_erase_has_no_witness": {
+   "defect": "A closure that does not mask the only open erase leaves no refusal witness.",
+   "mutate": [{"file": "verification/verus/image_answer/laws.rs", "find": "assert(own@[0] == erase);\n    assert(closures@[0] == closure);\n    assert(out is Some);", "replace": "assert(own@[0] == erase);\n    assert(closures@[0] == closure);\n    assert(out is None);"}],
+   "expect": [{"file": "verification/verus/image_answer/laws.rs", "function": "refused_under", "category": "assertion failed"}]
+  },
   "an_image_names_an_erase_that_nobody_closed": {
    "defect": "The image has an open erase of its own.",
    "mutate": [

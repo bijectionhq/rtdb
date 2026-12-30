@@ -90,6 +90,41 @@
     "proof::laws::each_tree_record_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "versioned_form_rejects_own_tag": {
+      "defect": "A versioned record is rejected with its own tag.",
+      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "a_written_record_reads_back(versioned);", "replace": "let bytes = image(versioned);\n    let read = read_image::<Versioned>(bytes.as_slice());\n    assert(read is Err);"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "each_form_reads_back", "category": "assertion failed"}]
+    },
+    "posting_accepts_trailing_byte": {
+      "defect": "A posting suffix still reads as a complete record after a byte is appended.",
+      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "a_written_record_reads_back(posting);", "replace": "let mut bytes = image(posting);\n    bytes.push(0);\n    let read = read_image::<crate::posting_suffix::PostingSuffix>(bytes.as_slice());\n    assert(read is Ok);"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "each_record_reads_back", "category": "assertion failed"}]
+    },
+    "stage_expiry_rejects_own_image": {
+      "defect": "A stage expiry cannot be read from its own encoding.",
+      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "a_written_record_reads_back(stage);", "replace": "let bytes = image(stage);\n    let read = read_image::<StageExpiry>(bytes.as_slice());\n    assert(read is Err);"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "each_entry_reads_back", "category": "assertion failed"}]
+    },
+    "sealed_header_ignores_trailer": {
+      "defect": "A sealed header consumes an extra byte of the next record.",
+      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "a_written_record_reads_back(portable);", "replace": "let mut bytes = image(portable);\n    bytes.push(0);\n    let read = read_image::<SealedHeader>(bytes.as_slice());\n    assert(read is Ok);"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "each_register_and_token_reads_back", "category": "assertion failed"}]
+    },
+    "fork_birth_rejects_own_image": {
+      "defect": "A fork birth rejects the exact bytes stored for it.",
+      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "a_written_record_reads_back(fork);", "replace": "let bytes = image(fork);\n    let read = read_image::<ForkBirth>(bytes.as_slice());\n    assert(read is Err);"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "each_root_record_reads_back", "category": "assertion failed"}]
+    },
+    "directory_accepts_padding": {
+      "defect": "A directory commitment accepts a trailing padding byte.",
+      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "a_written_record_reads_back(directory);", "replace": "let mut bytes = image(directory);\n    bytes.push(0);\n    let read = read_image::<DirectoryCommitment>(bytes.as_slice());\n    assert(read is Ok);"}],
+      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "each_tree_record_reads_back", "category": "assertion failed"}]
+    },
+    "hidden_record_refuses_empty_list": {
+      "defect": "A private record rejects its own encoding when the list is empty.",
+      "mutate": [{"file": "verification/verus/canonical_codec/samples.rs", "find": "crate::laws::a_written_record_reads_back(&hidden);", "replace": "let bytes = crate::codec::image(&hidden);\n    let read = crate::codec::read_image::<Hidden>(bytes.as_slice());\n    ::vstd::prelude::proof! { assert(read is Err); }"}],
+      "expect": [{"file": "verification/verus/canonical_codec/samples.rs", "function": "a_hidden_record_reads_back", "category": "assertion failed"}]
+    },
     "an_appended_part_stands_first": {
       "defect": "Place an appended part in front as well.",
       "mutate": [{"file": "rust/crates/value/src/codec.rs", "find": "(after + rest) == before + (part + rest),", "replace": "(after + rest) == before + (part + rest), after == part + before,"}],

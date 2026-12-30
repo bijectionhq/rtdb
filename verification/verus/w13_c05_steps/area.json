@@ -17,6 +17,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::consumed_probe": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::selected_row_round_trip": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::range_partition_progress": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::page_height_round_trip": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::header_reuse_needs_exact_rows": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::laws::clipped_frame_fits_buffer": "verification/verus/w13_c05_steps/laws.rs",
     "proof::laws::every_published_page_has_a_map": "verification/verus/w13_c05_steps/laws.rs",
     "proof::laws::admitted_history_has_complete_headers": "verification/verus/w13_c05_steps/laws.rs",
     "proof::laws::only_branches_can_parent_pages": "verification/verus/w13_c05_steps/laws.rs",
@@ -98,6 +104,36 @@
     "proof::laws::physical_run_lookups_are_in_bounds": "verification/verus/w13_c05_steps/laws.rs"
   },
   "controls": {
+    "consumed_probe_restarts_bitmap": {
+      "defect": "A completed probe still reports the entire bitmap as unread.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "let result = bloom_step::probe_result(length - offset, marked);", "replace": "let result = bloom_step::probe_result(length, marked);"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "consumed_probe", "category": "assertion failed"}]
+    },
+    "selected_row_loses_offset": {
+      "defect": "The reader restores a relative row from zero instead of the selection offset.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "let original = statistics_step::absolute_row(offset, relative);", "replace": "let original = statistics_step::absolute_row(0, relative);"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "selected_row_round_trip", "category": "assertion failed"}]
+    },
+    "partition_forgets_previous_rows": {
+      "defect": "Writing a range resets the accumulated row count.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "let next = entity_history_step::written_length(first, end - first);", "replace": "let next = entity_history_step::written_length(0, end - first);"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "range_partition_progress", "category": "assertion failed"}]
+    },
+    "branch_uses_leaf_capacity": {
+      "defect": "The branch uses the leaf row limit as its fanout.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "let limit = cow_page_step::row_limit(parent, 2048, 64);", "replace": "let limit = cow_page_step::row_limit(parent, 2048, 2048);"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "page_height_round_trip", "category": "assertion failed"}]
+    },
+    "reuse_requires_an_extra_header": {
+      "defect": "Reuse requires a spare header beyond the row count.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "assert(headers == rows && layout);", "replace": "assert(headers > rows && layout);"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "header_reuse_needs_exact_rows", "category": "assertion failed"}]
+    },
+    "frame_must_leave_a_byte": {
+      "defect": "A clipped frame cannot fill the last byte of the buffer.",
+      "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "assert(fits && 0 < chunk && chunk <= remaining);", "replace": "assert(fits && 0 < chunk && chunk <= remaining && chunk < capacity);"}],
+      "expect": [{"file": "verification/verus/w13_c05_steps/laws.rs", "function": "clipped_frame_fits_buffer", "category": "assertion failed"}]
+    },
     "an_uncovered_page_has_a_map": {
       "defect": "Find a map for each page although the maps do not cover the pages.",
       "mutate": [{"file": "verification/verus/w13_c05_steps/laws.rs", "find": "        page_directory_step::covers(maps, pages),\n", "replace": ""}],

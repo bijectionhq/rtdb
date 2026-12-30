@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_live_head_has_a_following_replica": "verification/verus/w15_c08_steps/laws.rs",
     "proof::laws::a_kept_replica_still_follows": "verification/verus/w15_c08_steps/laws.rs",
     "proof::laws::a_cleared_region_holds_the_file": "verification/verus/w15_c08_steps/laws.rs",
     "proof::laws::a_mapping_has_one_extent": "verification/verus/w15_c08_steps/laws.rs",
@@ -77,6 +78,11 @@
     "proof::columnar_step::decimal_scale": "rust/crates/submit/src/submit/columnar/columnar_step.rs"
   },
   "controls": {
+    "live_head_is_always_faulted": {
+      "defect": "An unfaulted replica is stopped as though it had failed.",
+      "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "let stopped = followers_step::replica_ended(ended, false);", "replace": "let stopped = followers_step::replica_ended(ended, true);"}],
+      "expect": [{"file": "verification/verus/w15_c08_steps/laws.rs", "function": "a_live_head_has_a_following_replica", "category": "assertion failed"}]
+    },
     "a_superseded_replica_is_kept": {
       "defect": "Keep every live replica, also a superseded one.",
       "mutate": [{"file": "verification/verus/w15_c08_steps/laws.rs", "find": "is Kept <==> current && followers_step", "replace": "is Kept <==> followers_step"}],
