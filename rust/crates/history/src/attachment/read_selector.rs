@@ -18,8 +18,8 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_storage_encoding::coord::Version;
 
 /// The point a statement's [`ReadSelector`] asks the cell to resolve against its held head.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReadPoint {
     /// The node's current held head (`Latest` when `floor` is `None`, `AtLeast(p)` when `floor` is `Some(p)`).
@@ -34,8 +34,8 @@ pub enum ReadPoint {
 }
 
 /// Which cut a statement asks for.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReadSelector {
     pub floor: Option<Basis>,

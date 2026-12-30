@@ -10,8 +10,7 @@ use vstd::prelude::*;
 pub(super) mod prefix_step;
 
 /// The block of `2^suffix_bits` places from `start` on.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd))]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Prefix {
     pub(super) start: u32,

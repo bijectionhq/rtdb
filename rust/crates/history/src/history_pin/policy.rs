@@ -13,8 +13,8 @@ use vstd::prelude::*;
 
 /// The register class a pin is counted in (R45). The holder declares it on the request and the register records it with
 /// the pin, so a renewal, acknowledgement or replay counts the key in the class that admitted it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum PinClass {
     /// A hold owned by a live reader: a read's history hold, renewed while an owner lives, and every cursor enrollment.
@@ -112,8 +112,7 @@ impl PinClass {
 }
 
 /// The slots of each class of one database's pin register.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PinLimits {
     pub read: usize,
@@ -186,8 +185,8 @@ pub(super) fn first_to_hold(places: &[(u64, Timestamp)]) -> Option<usize> {
 /// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
 /// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
 /// feed cursor a feed hold was taken from, which a repeat must name exactly.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct HistoryPinState {
     pub time: Timestamp,
@@ -214,8 +213,8 @@ impl HistoryPinState {
 
 /// Which receipt of its settling request frees a pin. A placement taken for the append that records it frees when that
 /// append is refused; a recorded pin a later append releases frees when that append applies.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum SettlesOn {
     Refusal,
@@ -254,8 +253,8 @@ impl SettlesOn {
 /// once the folded keeper-witnessed lower bound reaches it, no grant can order the request (`TimeWindowFilledAtGrant`,
 /// with the writer refusing an armed request whose window outlasts the fence), so the register settles it as a definite
 /// refusal ([`super::past_fence`], `spec/history.allium` `PinFenceSettlement`). An armed pin is a waiting record, never a lapse.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct PinSettling {
     pub request: [u8; 32],
@@ -307,8 +306,8 @@ pub fn within_arm_fence(before: Option<Timestamp>, settling: PinSettling) -> boo
 /// register.
 /// A pin armed to be released by the very request the new pin is armed on is not charged against it: a replacement
 /// within one request takes the account's slot over rather than a second one.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash, Serialize, Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct PinAccount {
     pub id: [u8; 32],
@@ -525,8 +524,7 @@ fn acknowledges(held: HistoryPinState, pin: HistoryPinState) -> bool {
 }
 
 /// Why a register does not take a pin.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Refused {
     /// The name has a live pin that is another hold.
@@ -539,8 +537,7 @@ pub(super) enum Refused {
 }
 
 /// Whose slots are counted.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Payer {
     Class(PinClass),
@@ -705,8 +702,7 @@ pub(super) fn charged(pin: &HistoryPinState, asking: Option<PinSettling>, witnes
 }
 
 /// What a record of a cursor pin asks of the register.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CursorAsk {
     /// A new enrollment, first of its name or in the place of the live one.

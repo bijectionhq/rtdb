@@ -14,8 +14,7 @@ use super::{imported::{self, Imported}, statement::{AudienceDigest, BirthStateme
 use vstd::prelude::*;
 
 /// Where the first frame of a database stands on its version line, as the frame itself says it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LinePlace {
     /// Home's stream holds the frame.
@@ -35,16 +34,16 @@ impl LinePlace {
 
 } // verus!
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum Birth {
     Created { database: DatabaseId, writer_epoch: WriterEpoch, terms: BirthTerms },
     Forked(ForkedBirth),
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct ForkedBirth {
     start: ForkStart,
@@ -53,32 +52,32 @@ pub struct ForkedBirth {
 
 /// A checked import cannot acquire a second predecessor, lose its root,
 /// or be combined with a branch, empty loss or filtered cut.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 enum ForkStart {
     Ordinary { child: DatabaseId, origin: ForkOrigin },
     Imported(Imported),
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum ForkOrigin {
     Branch { from: Cut },
     SucceedsLoss { lost: DatabaseId, start: LossStart },
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum LossStart {
     Empty,
     At(ForkPoint),
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct ForkPoint {
     pub cut: TimedCut,
