@@ -197,11 +197,12 @@ The tree carries four `#[ignore]` tests besides the `rtdb-acceptance` launcher s
 
 ## 4. Static and proof gates
 
-At `33306831c7a` (2026-12-30), `python3 -B verification/preflight.py --all` exited 0 with no errors or advisories across 118 registered crates.
-The in-place check found no missing registrations or verification attributes.
-A separate source scan applied all 80,905 edits in 80,371 controls in memory, in order within each control.
-Each edit matched exactly once and changed the source.
-The Squarepoint binary was unavailable, and no proofs or negative controls ran.
+At `65520594ff7` (2026-12-30), `python3 -B verification/preflight.py --all --workers 3` exited 0 with no errors or advisories.
+The in-place check found no missing registrations or verification attributes across 118 crates with 26,557 required functions.
+The Squarepoint binary was unavailable, so a separate source scan checked 80,553 controls across 1,928 registers.
+The scan applied each control's edits in order in memory, reading the sources for 1,896 edits from Datum revision `9fa0c996b8c6` through `DATUM_OBJECTS`.
+All 81,087 edits matched exactly once and changed the source.
+No proofs or negative controls ran.
 
 - [ ] `dev/check-static.sh` and `python3 -B dev/test_check_static.py`.
   Evidence: passed at `55ada49984` (2026-12-14) and before every push since.
