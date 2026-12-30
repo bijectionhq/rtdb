@@ -16,8 +16,8 @@ pub(super) struct Wait {
     report_at: Tick,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(not(all(verus_keep_ghost, refused_files_model)), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, refused_files_model), verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Asked {
     pub(super) waits: bool,
     pub(super) report: bool,
@@ -62,8 +62,8 @@ impl Wait {
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(not(all(verus_keep_ghost, refused_files_model)), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, refused_files_model), verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Blame {
     /// Of the files themselves. They wait before they are tried again.
     Files,
