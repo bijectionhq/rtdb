@@ -156876,6 +156876,195 @@
           "replace": "    ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z), x == z,\n",
           "defect": "Require the first and last heads of an ordered triple to be identical."
         },
+        "refusal_rejects_the_previous_prefix": {
+          "function": "rtdb_storage_encoding::decimal_text::decimal_text_w29_step::a_refusal_stays",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
+          "find": "ensures read(bytes, count) is None,",
+          "replace": "ensures read(bytes, count - 1) is None,",
+          "defect": "Reject the valid prefix just before the first bad byte."
+        },
+        "signed_sum_loses_two_limbs": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::signed_value_is_written",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "ensures sum.signed_value() == written(sum.limbs@, 6),",
+          "replace": "ensures sum.signed_value() == written(sum.limbs@, 4),",
+          "defect": "Read the six-limb accumulator as a four-limb coefficient."
+        },
+        "high_part_skips_its_first_limb": {
+          "function": "rtdb_storage_encoding::exact_sum::decimal_words::high_reads_its_limbs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs",
+          "find": "ensures high(left, n) == high(right, n),",
+          "replace": "ensures high(left, n) == high(right, n + 1),",
+          "defect": "Skip the first shared limb on the right."
+        },
+        "split_places_the_high_part_one_limb_too_far": {
+          "function": "rtdb_storage_encoding::exact_sum::decimal_words::split",
+          "file": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs",
+          "find": "ensures whole(limbs) == low(limbs, n) + place(n) * high(limbs, n),",
+          "replace": "ensures whole(limbs) == low(limbs, n) + place(n + 1) * high(limbs, n),",
+          "defect": "Leave a limb of padding between the two parts of the magnitude."
+        },
+        "uuid_payload_counts_its_tag": {
+          "function": "rtdb_storage_encoding::id::handle::encoded_shape",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
+          "find": "tag(id) == 3 ==> payload(id).len() == 16,",
+          "replace": "tag(id) == 3 ==> payload(id).len() == 17,",
+          "defect": "Count the handle tag as a seventeenth UUID payload byte."
+        },
+        "cut_takes_the_right_subtree_size": {
+          "function": "rtdb_storage_encoding::merkle::opening::cut_is",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
+          "find": "ensures cut(n) == at,",
+          "replace": "ensures cut(n) == n - at,",
+          "defect": "Use the smaller right subtree to locate the cut of an uneven tree."
+        },
+        "adjacent_powers_more_than_double": {
+          "function": "rtdb_storage_encoding::merkle::opening::doubles",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
+          "find": "ensures 2 * power(j) <= power(k),",
+          "replace": "ensures 2 * power(j) < power(k),",
+          "defect": "Exclude adjacent exponents where the larger power is exactly twice the smaller."
+        },
+        "joined_run_starts_at_the_cut": {
+          "function": "rtdb_storage_encoding::merkle::opening::joins",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
+          "find": "ensures agrees(leaves, lo, run, first),",
+          "replace": "ensures agrees(leaves, lo + at, run, first),",
+          "defect": "Use the right subtree origin for the entire joined sequence."
+        },
+        "self_grouping_requires_a_head_decision": {
+          "function": "rtdb_storage_encoding::order::matching::a_group_is_reflexive",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures grouped(equals, ways, a, a),",
+          "replace": "ensures grouped(equals, ways, a, a), equals(a.head, a.head) == Some(Some(true)),",
+          "defect": "Require the head alone to decide equality even when it delegates to members."
+        },
+        "reverse_grouping_requires_identical_heads": {
+          "function": "rtdb_storage_encoding::order::matching::a_group_is_symmetric",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures grouped(equals, ways, b, a),",
+          "replace": "ensures grouped(equals, ways, b, a), b.head == a.head,",
+          "defect": "Require grouped heads to be identical when reversing the pair."
+        },
+        "group_chain_preserves_member_order": {
+          "function": "rtdb_storage_encoding::order::matching::a_group_is_transitive",
+          "file": "rust/crates/storage-encoding/src/order/matching.rs",
+          "find": "ensures grouped(equals, ways, a, c),",
+          "replace": "ensures grouped(equals, ways, a, c), a.members == c.members,",
+          "defect": "Require identical member sequences at the ends of a group chain even for unordered sets."
+        },
+        "second_integer_gets_double_weight": {
+          "function": "rtdb_storage_encoding::order::number::integers_go_by_height",
+          "file": "rust/crates/storage-encoding/src/order/number.rs",
+          "find": "ensures int_order(left, right) == heights((1, left, 1), (1, right, 1)),",
+          "replace": "ensures int_order(left, right) == heights((1, left, 1), (1, 2 * right, 1)),",
+          "defect": "Double the right integer before comparing heights."
+        },
+        "tied_pairs_skip_member_comparison": {
+          "function": "rtdb_storage_encoding::order::zeros::tied_heads",
+          "file": "rust/crates/storage-encoding/src/order/zeros.rs",
+          "find": "tied_rule(rest)(KeyHead::Pair, KeyHead::Pair) is None,",
+          "replace": "tied_rule(rest)(KeyHead::Pair, KeyHead::Pair) is Some,",
+          "defect": "Decide a pair tie at its head without consulting the two members."
+        },
+        "tied_keys_force_equal_zero_signs": {
+          "function": "rtdb_storage_encoding::order::zeros::keys_that_tie_match_shape",
+          "file": "rust/crates/storage-encoding/src/order/zeros.rs",
+          "find": "ensures one_shape(left, right, 0),\n",
+          "replace": "ensures one_shape(left, right, 0), listed_from(left, 0) == listed_from(right, 0),\n",
+          "defect": "Treat matching shapes as agreement on every negative-zero flag."
+        },
+        "tree_decoding_counts_only_direct_members": {
+          "function": "rtdb_storage_encoding::same_value::heads_name_a_tree",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
+          "find": "ensures a == b, x == y,",
+          "replace": "ensures a == b, x == y, heads(a).len() == 1 + a.members.len(),",
+          "defect": "Count just one head per immediate member and lose nested descendants."
+        },
+        "matching_member_suffix_requires_a_trailer": {
+          "function": "rtdb_storage_encoding::same_value::heads_name_members",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
+          "find": "forall|i: int| at <= i < a.len() ==> #[trigger] a[i] == b[i],",
+          "replace": "forall|i: int| at <= i < a.len() ==> #[trigger] a[i] == b[i], x.len() > 0,",
+          "defect": "Require trailing data even when the last member ends at the end of the input."
+        },
+        "flattening_omits_the_root": {
+          "function": "rtdb_storage_encoding::same_value::all_heads_fit",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
+          "find": "ensures forall|i: int| 0 <= i < heads(tree).len() ==> fits(#[trigger] heads(tree)[i]),",
+          "replace": "ensures heads(tree) == heads_from(tree.members, 0), forall|i: int| 0 <= i < heads(tree).len() ==> fits(#[trigger] heads(tree)[i]),",
+          "defect": "Drop the root head from the flattened tree."
+        },
+        "member_suffix_includes_skipped_heads": {
+          "function": "rtdb_storage_encoding::same_value::member_heads_fit",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
+          "find": "ensures forall|i: int| 0 <= i < heads_from(members, at).len() ==> fits(#[trigger] heads_from(members, at)[i]),",
+          "replace": "ensures heads_from(members, at) == heads_from(members, 0), forall|i: int| 0 <= i < heads_from(members, at).len() ==> fits(#[trigger] heads_from(members, at)[i]),",
+          "defect": "Include already consumed members when flattening a suffix."
+        },
+        "joined_codes_repeat_the_left_input": {
+          "function": "rtdb_storage_encoding::same_value::codes_join",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
+          "find": "ensures codes(a + b) == codes(a) + codes(b),",
+          "replace": "ensures codes(a + b) == codes(a) + codes(a),",
+          "defect": "Append the left encoding twice and discard the right encoding."
+        },
+        "prefix_rank_counts_the_appended_value": {
+          "function": "rtdb_storage_encoding::sequence::rank_of_prefix",
+          "file": "rust/crates/storage-encoding/src/sequence.rs",
+          "find": "ensures rank(items.push(next), item, count) == rank(items, item, count),",
+          "replace": "ensures rank(items.push(next), item, count) == rank(items, item, count) + (if next == item { 1nat } else { 0nat }),",
+          "defect": "Count a matching appended item inside the unchanged prefix."
+        },
+        "tree_parent_is_smaller_than_its_child": {
+          "function": "rtdb_storage_encoding::tree::member_decreases",
+          "file": "rust/crates/storage-encoding/src/tree.rs",
+          "find": "ensures is_smaller_than(parent.members[at], parent),",
+          "replace": "ensures is_smaller_than(parent, parent.members[at]),",
+          "defect": "Reverse the structural descent from parent to member."
+        },
+        "exchange_restarts_the_member_comparison": {
+          "function": "rtdb_storage_encoding::tree::members_reverse",
+          "file": "rust/crates/storage-encoding/src/tree.rs",
+          "find": "ensures order_from(rule, b, a, at) == reverse_order(order_from(rule, a, b, at)),",
+          "replace": "ensures order_from(rule, b, a, 0) == reverse_order(order_from(rule, a, b, at)),",
+          "defect": "Restart the swapped comparison at the first member even when the suffix starts later."
+        },
+        "member_chain_excludes_equal_endpoints": {
+          "function": "rtdb_storage_encoding::tree::members_are_transitive",
+          "file": "rust/crates/storage-encoding/src/tree.rs",
+          "find": "order_from(rule, a, c, at) != Order::Greater,",
+          "replace": "order_from(rule, a, c, at) == Order::Less,",
+          "defect": "Demand strict increase across two nondecreasing comparisons."
+        },
+        "ascending_spans_cannot_have_a_gap": {
+          "function": "rtdb_storage_encoding::valid_coverage::ascend",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "ensures spans[i].0 <= spans[j].0, spans[i].1 <= spans[j].1,",
+          "replace": "ensures spans[i].0 <= spans[j].0, spans[j].0 <= spans[i].1,",
+          "defect": "Require a later span to start before or at the earlier end."
+        },
+        "pushed_span_replaces_existing_coverage": {
+          "function": "rtdb_storage_encoding::valid_coverage::pushed",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "held(spans.push(span), at) == (held(spans, at) || inside(span, at)),",
+          "replace": "held(spans.push(span), at) == inside(span, at),",
+          "defect": "Discard coverage outside the newly appended span."
+        },
+        "gap_includes_the_next_start": {
+          "function": "rtdb_storage_encoding::valid_coverage::gap",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "next == spans.len() || at < spans[next].0 ==> !held(spans, at),",
+          "replace": "next == spans.len() || at <= spans[next].0 ==> !held(spans, at),",
+          "defect": "Treat the first instant of the next span as uncovered."
+        },
+        "joined_spans_keep_only_the_overlap": {
+          "function": "rtdb_storage_encoding::valid_coverage::join",
+          "file": "rust/crates/storage-encoding/src/valid_coverage.rs",
+          "find": "held(joined, at) == (held(before, at) || inside(own, at)),",
+          "replace": "held(joined, at) == (held(before, at) && inside(own, at)),",
+          "defect": "Intersect the old coverage with the incoming span when joining them."
+        },
         "the_lowest_coefficient_is_not_negative": {
           "function": "rtdb_storage_encoding::exact_sum::coefficient_step::the_top_bit_is_the_sign",
           "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
