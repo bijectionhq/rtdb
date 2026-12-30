@@ -197,6 +197,12 @@ The tree carries four `#[ignore]` tests besides the `rtdb-acceptance` launcher s
 
 ## 4. Static and proof gates
 
+Lean 4.35.0 verified 119 distinct RTDB modules across four targeted builds at `42f97cbb4e8` with Logkeeper `7adab900279a`.
+The proof cache recorded `RTDB.Writer.Sequencer` (`3a5e2de645c0`), `RTDB.Writer.Session` (`24bfa6fc6b51`), `RTDB.System.Multi.Record` (`19327be41fa0`) and `RTDB.Query.All` (`6da080c6925e`).
+The last build covered 46 Query modules, including `SearchVisibility` and `ScalarTrace`.
+The next two builds verified 16 additional RTDB modules on the same inputs.
+The cache recorded `RTDB.System.Multi.RetirementA` (`19a508a1f756`) and `RTDB.Writer.Safety` (`b489b4f94517`).
+
 At `8a84ee273693` (2026-12-30), `python3 -B verification/preflight.py --all --workers 3` exited 0 with no errors or advisories.
 The in-place check found no missing registrations or verification attributes across 119 crates with 26,586 required functions.
 `squarepoint controls` reported zero drifted edits out of 81,734 across 81,199 controls in 1,928 registers.
@@ -225,9 +231,6 @@ No proofs or negative controls ran.
   Cargo feature resolution and the resolved graph remain unverified until `cargo metadata --locked --format-version 1` and `python3 -I -B tools/crate-graph/ideal.py --check` run.
 - [ ] `lake build` in `verification/rtdb`, with `RTDB.Trust.ReceiptScope`, and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
-  Lean 4.35.0 verified 119 distinct RTDB modules across four targeted builds at `42f97cbb4e8` with Logkeeper `7adab900279a`.
-  The proof cache recorded `RTDB.Writer.Sequencer` (`3a5e2de645c0`), `RTDB.Writer.Session` (`24bfa6fc6b51`), `RTDB.System.Multi.Record` (`19327be41fa0`) and `RTDB.Query.All` (`6da080c6925e`).
-  The last build covered 46 Query modules, including `SearchVisibility` and `ScalarTrace`.
   Already passed on these inputs: `lean/RTDB`, `lean/RTDB.Trust.ReceiptScope`.
 - [x] `squarepoint audit --only bindings` reported clean at `9658be6ce0c` and `python3 -B verification/rtdb/check_verus_bindings.py` exited 0 at `12bdd4126bc` (2026-12-30).
   The audit covered 1,580 areas, 38,530 required function entries and 46,087 controls.
