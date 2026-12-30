@@ -18,6 +18,9 @@ import sys
 import tempfile
 import unittest
 
+# The landing gate uses -I, which omits the script directory from sys.path.
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import datum_sources
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -155,6 +158,17 @@ class BindingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root, _, _ = self.fixture(directory)
             self.assertEqual(check(root), [])
+
+    def test_isolated_landing_command_reports_a_stale_binding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, source = self.fixture(directory)
+            source.write_text(source.read_text().replace("x > 1", "x >= 1"))
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--root", str(root)],
+                cwd=root, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stdout.strip(), f"sample: control flip find matches 0 times in {self.SOURCE}: 'x > 1'")
 
     def test_datum_mount_reads_the_locked_commit_and_follows_nested_paths(self):
         with tempfile.TemporaryDirectory() as directory:
