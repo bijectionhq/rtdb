@@ -40,6 +40,14 @@ fn follower_candidates(width: usize, ticket: u64) -> (usize, u64) {
 }
 
 #[test]
+fn writer_lookup_distinguishes_explicit_demand_from_a_seat_probe() {
+    let lookup = |wake| step::writer_wake_step(wake, WakeKind::Demand, "not held", "not seat");
+    assert!(matches!(lookup(None), (WakeKind::Demand, "not seat")));
+    assert!(matches!(lookup(Some(WakeKind::Demand)), (WakeKind::Demand, "not held")));
+    assert!(matches!(lookup(Some(WakeKind::Erasure)), (WakeKind::Erasure, "not held")));
+}
+
+#[test]
 fn a_single_placement_keeps_its_primary_and_has_one_dial_backup() {
     assert_eq!(follower_candidates(1, 7), (2, 0));
     assert_eq!(follower_candidates(4, 7), (4, 7));
@@ -189,12 +197,10 @@ impl Mover {
     pub async fn adapter_writer(
         &self, db_id: DatabaseId, origin: AdapterOrigin, wake: Option<WakeKind>,
     ) -> Result<AdapterWriter> {
-        let unavailable = || match wake {
-            Some(_) => not_held(),
-            None => rtdb_writer::adapter_submit::not_seat(),
-        };
-        let local = || Ok::<_, Anomaly>(self.residency.use_holding_for(db_id, wake.unwrap_or(WakeKind::Demand))?.map(|hold| local_writer(db_id, hold)));
-        if let Some(target) = local()? { return Ok(target); }
+        let (kind, unavailable) = step::writer_wake_step::<_, fn() -> Anomaly>(
+            wake, WakeKind::Demand, not_held, rtdb_writer::adapter_submit::not_seat,
+        );
+        if let Some(hold) = self.residency.use_holding_for(db_id, kind)? { return Ok(local_writer(db_id, hold)); }
         let client = origin.client().ok_or_else(unavailable)?;
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let db = Db(db_id.uuid());
@@ -202,10 +208,7 @@ impl Mover {
         let Some(wake) = wake else { return Err(unavailable()); };
         let (verdict, hold) = self.residency.wake_until(db_id, wake, budget).await?;
         match verdict {
-            Verdict::Accept { .. } => Ok(AdapterWriter::Local {
-                catalog: catalog_name(db_id),
-                hold: hold.ok_or_else(unavailable)?,
-            }),
+            Verdict::Accept { .. } => Ok(local_writer(db_id, hold.ok_or_else(unavailable)?)),
             elsewhere => self.lead_on(db, elsewhere, client, budget).await,
         }
     }

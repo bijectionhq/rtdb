@@ -88,6 +88,7 @@
     "proof::images_step::replaces_model_root": "rust/crates/erasure/src/passes/erasure/images_step.rs",
     "proof::images_step::unregistered": "rust/crates/erasure/src/passes/erasure/images_step.rs",
     "proof::images_step::closure_exceeds": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+    "proof::mover_step::writer_wake_step": "rust/crates/cell/src/agent/mover_step.rs",
     "proof::mover_step::follower_window": "rust/crates/cell/src/agent/mover_step.rs",
     "proof::mover_step::drain_rate": "rust/crates/cell/src/agent/mover_step.rs",
     "proof::mover_step::last_candidate": "rust/crates/cell/src/agent/mover_step.rs",
@@ -1262,6 +1263,40 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
           "function": "closure_exceeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_erasure_checks_demand": {
+      "defect": "An explicit erasure wake probes the demand hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/mover_step.rs",
+          "find": "Some(kind) => (kind, not_held),",
+          "replace": "Some(_) => (demand, not_held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/mover_step.rs",
+          "function": "writer_wake_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_no_wake_refuses_as_not_held": {
+      "defect": "A lookup without wake permission loses the seat refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/mover_step.rs",
+          "find": "None => (demand, not_seat),",
+          "replace": "None => (demand, not_held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/mover_step.rs",
+          "function": "writer_wake_step",
           "category": "postcondition not satisfied"
         }
       ]

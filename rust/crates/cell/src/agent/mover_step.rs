@@ -1,4 +1,4 @@
-//! Pacing, order and report rules for a node that moves its databases away.
+//! Writer lookup, pacing, order and report rules for a node that moves its databases away.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -12,6 +12,19 @@ verus! {
 pub open spec fn precedes(bytes: u64, id: u128, other_bytes: u64, other: u128) -> bool {
     bytes > other_bytes || (bytes == other_bytes && id < other)
 }
+}
+
+/// A lookup without permission to wake still checks a local demand hold.
+/// Its caller needs the seat refusal on a miss, even when that hold used the same kind as an explicit wake.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match wake {
+    Some(kind) => out == (kind, not_held),
+    None => out == (demand, not_seat),
+}))]
+pub(super) fn writer_wake_step<W, F>(wake: Option<W>, demand: W, not_held: F, not_seat: F) -> (W, F) {
+    match wake {
+        Some(kind) => (kind, not_held),
+        None => (demand, not_seat),
+    }
 }
 
 /// The ranked followers that a read may try, and the rotation among them. A single placement keeps its primary and has

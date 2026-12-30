@@ -21695,6 +21695,7 @@
         "rtdb_cell::agent::key_watch::key_watch_step::test_count": "rust/crates/cell/src/agent/key_watch_step.rs",
         "rtdb_cell::agent::key_watch::key_watch_step::within_window": "rust/crates/cell/src/agent/key_watch_step.rs",
         "rtdb_cell::agent::mover::mover_step::drain_rate": "rust/crates/cell/src/agent/mover_step.rs",
+        "rtdb_cell::agent::mover::mover_step::writer_wake_step": "rust/crates/cell/src/agent/mover_step.rs",
         "rtdb_cell::agent::mover::mover_step::follower_window": "rust/crates/cell/src/agent/mover_step.rs",
         "rtdb_cell::agent::mover::mover_step::has_room": "rust/crates/cell/src/agent/mover_step.rs",
         "rtdb_cell::agent::mover::mover_step::last_candidate": "rust/crates/cell/src/agent/mover_step.rs",
@@ -26955,6 +26956,20 @@
           "file": "rust/crates/cell/src/agent/mover_step.rs",
           "find": "if rate == 0 { 1 } else { rate }",
           "replace": "if rate == 1 { 0 } else { rate }"
+        },
+        "writer_erasure_checks_demand": {
+          "function": "rtdb_cell::agent::mover::mover_step::writer_wake_step",
+          "file": "rust/crates/cell/src/agent/mover_step.rs",
+          "find": "Some(kind) => (kind, not_held),",
+          "replace": "Some(_) => (demand, not_held),",
+          "defect": "An explicit erasure wake probes the demand hold."
+        },
+        "writer_no_wake_refuses_as_not_held": {
+          "function": "rtdb_cell::agent::mover::mover_step::writer_wake_step",
+          "file": "rust/crates/cell/src/agent/mover_step.rs",
+          "find": "None => (demand, not_seat),",
+          "replace": "None => (demand, not_held),",
+          "defect": "A lookup without wake permission loses the seat refusal."
         },
         "w14_c01_mover_follower_window": {
           "function": "rtdb_cell::agent::mover::mover_step::follower_window",

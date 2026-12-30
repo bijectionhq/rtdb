@@ -4984,7 +4984,7 @@ rust/crates/cell/src/agent/key_watch.rs	retain_moves	shell	Retains move timestam
 rust/crates/cell/src/agent/key_watch.rs	test_due	shell	passes seat equality, elapsed microseconds and the configured intervals to seat_due
 rust/crates/cell/src/agent/key_watch.rs	wait_after	shell	converts the move_wait result to a Duration
 rust/crates/cell/src/agent/key_watch.rs	watch_segment_keys	shell	runs the key watch as a job until it is stopped; open callees: stopped_by (cell/src/passes.rs)
-rust/crates/cell/src/agent/mover.rs	adapter_writer	shell	asks this node, the known writer and a wake in this order
+rust/crates/cell/src/agent/mover.rs	adapter_writer	shell	Uses writer_wake_step for the local hold kind and refusal, then asks this node, the known writer and an authorized wake in order.
 rust/crates/cell/src/agent/mover.rs	certified_follower	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
 rust/crates/cell/src/agent/mover.rs	client	shell	gives the connection of a client, and none for a relay
 rust/crates/cell/src/agent/mover.rs	dial_read_follower	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
