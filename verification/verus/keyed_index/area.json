@@ -1032,6 +1032,8 @@
     "proof::keyed::set_probe": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::set_enter": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::probe_named": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::holds_named": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::leave_named": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::lookup_named": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::enter_named": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::replace_named": "rust/crates/storage-encoding/src/keyed.rs",
@@ -1430,6 +1432,91 @@
       "defect": "Return success when the callback refused the edit.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "            return out;\n        }\n    };", "replace": "            return Ok(());\n        }\n    };"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "change_one", "category": "postcondition not satisfied"}]
+    },
+    "keyed_holds_named_inverted": {
+      "defect": "Inverts the answer for the borrowed item.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    set_probe(set, name)\n}",
+          "replace": "    !set_probe(set, name)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "holds_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_holds_named_wrong_item_answer": {
+      "defect": "Claims a faithful loan gives the opposite answer for the original item.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "==> out == set.has(*_item),",
+          "replace": "==> out != set.has(*_item),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "holds_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_leave_named_checks_after_removal": {
+      "defect": "Reports membership after removal instead of whether the item was present before removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    let removed = set_leave(set, name);",
+          "replace": "    let _ = set_leave(set, name);\n    let removed = set_probe(set, name);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "leave_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_leave_named_inverted": {
+      "defect": "Inverts the change bit after removing a borrowed item.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    removed\n}",
+          "replace": "    !removed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "leave_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_leave_named_loses_siblings": {
+      "defect": "Claims removing one item clears every other member.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "final(set).has(other) == edited_member(other == *_item, old(set).has(other), true)",
+          "replace": "final(set).has(other) == false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "leave_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_named_probe_is_inverted": {
       "defect": "A question or removal under a lent name reports the opposite of the library's answer.",

@@ -168976,6 +168976,8 @@
         "rtdb_storage_encoding::keyed::conversion::impl&%2::T::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::conversion::impl&%2::T::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::probe_named": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::holds_named": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::leave_named": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::lookup_named": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::enter_named": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::enter_persistent": "rust/crates/storage-encoding/src/keyed.rs",
@@ -187374,6 +187376,41 @@
           "find": "    match hit { Some((time, _)) => Some(*time), None => None }",
           "replace": "    match hit { Some((_, _)) => None, None => None }",
           "defect": "Drops the timestamp of a successful search."
+        },
+        "keyed_holds_named_inverted": {
+          "function": "rtdb_storage_encoding::keyed::holds_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    set_probe(set, name)\n}",
+          "replace": "    !set_probe(set, name)\n}",
+          "defect": "Inverts the answer for the borrowed item."
+        },
+        "keyed_holds_named_wrong_item_answer": {
+          "function": "rtdb_storage_encoding::keyed::holds_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "==> out == set.has(*_item),",
+          "replace": "==> out != set.has(*_item),",
+          "defect": "Claims a faithful loan gives the opposite answer for the original item."
+        },
+        "keyed_leave_named_checks_after_removal": {
+          "function": "rtdb_storage_encoding::keyed::leave_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    let removed = set_leave(set, name);",
+          "replace": "    let _ = set_leave(set, name);\n    let removed = set_probe(set, name);",
+          "defect": "Reports membership after removal instead of whether the item was present before removal."
+        },
+        "keyed_leave_named_inverted": {
+          "function": "rtdb_storage_encoding::keyed::leave_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    removed\n}",
+          "replace": "    !removed\n}",
+          "defect": "Inverts the change bit after removing a borrowed item."
+        },
+        "keyed_leave_named_loses_siblings": {
+          "function": "rtdb_storage_encoding::keyed::leave_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "final(set).has(other) == edited_member(other == *_item, old(set).has(other), true)",
+          "replace": "final(set).has(other) == false",
+          "defect": "Claims removing one item clears every other member."
         },
         "keyed_probe_named_inverted": {
           "function": "rtdb_storage_encoding::keyed::probe_named",

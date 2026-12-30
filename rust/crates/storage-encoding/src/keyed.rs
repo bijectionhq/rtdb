@@ -606,6 +606,45 @@ fn probe_named<S, T: KeyOf<S>, F: FnOnce(&S) -> bool>(item: &T, operation: F) ->
     item.with_ref(operation)
 }
 
+/// A faithful loan lets the caller read membership under its original item.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        btree_set_contains_ensures(set, name, out),
+        <T as Lent<S>>::lent(*_item, *name) && faithful_name::<S, T>(*_item)
+            && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(set)
+            ==> out == set.has(*_item),
+))]
+fn holds_named<S: Ord, T: KeyOf<S>>(set: &BTreeSet<S>, _item: &T, name: &S) -> bool {
+    set_probe(set, name)
+}
+
+/// Removing a faithful loan preserves every other caller-visible member, even on a miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        btree_set_remove_ensures(old(set), final(set), name, out),
+        <T as Lent<S>>::lent(*_item, *name) && faithful_name::<S, T>(*_item)
+            && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
+            &&& btree_set_inv(final(set))
+            &&& out == old(set).has(*_item)
+            &&& membership_transition(old(set).has(*_item), true, out, final(set).has(*_item))
+            &&& forall|other: T| #[trigger] final(set).has(other) == edited_member(other == *_item, old(set).has(other), true)
+        },
+))]
+fn leave_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, _item: &T, name: &S) -> bool {
+    let removed = set_leave(set, name);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if <T as Lent<S>>::lent(*_item, *name) && faithful_name::<S, T>(*_item)
+            && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
+            assert(*name == <T as Stored<S>>::stored(*_item));
+            assert forall|other: T| #[trigger] set.has(other) == edited_member(other == *_item, old(set).has(other), true) by {
+                <T as Stored<S>>::same_name(*_item, other);
+            }
+        }
+    }
+    removed
+}
+
 /// Lookup and removal both return the entry at the borrowed name, including absence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|name: &S| #[trigger] call_requires(lookup, (name,)),
@@ -736,13 +775,13 @@ mod believed {
 
     impl<S, T> Asked<T> for BTreeSet<S>
     where S: Ord, T: KeyOf<S> {
-        fn holds(&self, item: &T) -> bool { super::probe_named(item, |k| super::set_probe(self, k)) }
+        fn holds(&self, item: &T) -> bool { super::probe_named(item, |k| super::holds_named(self, item, k)) }
     }
 
     impl<S, T> Members<T> for BTreeSet<S>
     where S: Ord, T: KeyOf<S> {
         fn enter(&mut self, item: T) -> bool { super::enter_named(self, item) }
-        fn leave(&mut self, item: &T) -> bool { super::probe_named(item, |k| super::set_leave(self, k)) }
+        fn leave(&mut self, item: &T) -> bool { super::probe_named(item, |k| super::leave_named(self, item, k)) }
     }
 
     impl<S, T> Members<T> for imbl::OrdSet<S>
