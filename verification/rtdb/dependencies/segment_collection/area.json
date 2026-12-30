@@ -138,6 +138,8 @@
     "proof::recovery_residual": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::search::inclusion": "rust/crates/reclaim-ledger/src/root_history/search.rs",
     "proof::search::rank": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+    "proof::search::digest_eq_spec": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+    "proof::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::register::RootRegister::resume_seals": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::resume_input": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::resume_result": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -303,6 +305,57 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "last_byte_alone_names_a_root": {
+      "defect": "Refuse a root digest whose last byte is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "{ *digest != NO_ROOT }",
+          "replace": "{ digest[31] != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "names_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_digest_names_a_root": {
+      "defect": "Take the digest that stands for no image as one that names a root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "{ *digest != NO_ROOT }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "names_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_digests_end_with_zero": {
+      "defect": "Claim that equal digests end with zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+          "find": "ensures left == right,",
+          "replace": "ensures left == right, left@[31] == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+          "function": "digest_eq_spec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "word_starts_with_its_low_byte": {
       "defect": "Claim that the first byte of an eight-byte word is the least significant one.",
       "mutate": [

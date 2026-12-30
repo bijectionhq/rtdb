@@ -15033,3 +15033,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `TRACE.md` also gets the current control count of `receipt_lifetime`, which that batch left at 301.
   A text search found each edit once, in the proof that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for `own_cut`, `restore_pages` and `segment_collection`.
+- **test(bindings): require 3 mounted functions in `receipt_lifetime` and `segment_collection` (2026-12-30, by reading).** The areas mount `opening_length`, `names_root` and `digest_eq_spec` with contracts, but their manifests did not require them, so an area run could pass without solver evidence for them. `in_place.json` required all three already.
+  Five controls challenge them: 4 edit a body and one adds a false conclusion to `digest_eq_spec`.
+  A text search found each edit once in its source. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for the two areas.

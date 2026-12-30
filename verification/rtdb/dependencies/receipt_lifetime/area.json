@@ -136,6 +136,7 @@
     "proof::width::lower_bound": "verification/verus/restore_spans/width.rs",
     "proof::restore_address::at_position": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
     "proof::restore_address::at_version": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+    "proof::restore_address::opening_length": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
     "proof::restore_address::publication_slot": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
     "proof::opening::indexed": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
     "proof::opening::prefix": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
@@ -322,6 +323,40 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "restore_opening_is_told_as_empty": {
+      "defect": "Report a length of zero for every restore opening that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "else { Some(length as u32) }",
+          "replace": "else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "function": "opening_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "longest_restore_opening_is_refused": {
+      "defect": "Refuse a restore opening of the greatest length that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "if length as u64 > u32::MAX as u64",
+          "replace": "if length as u64 >= u32::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "function": "opening_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "partition_drops_first_cap": {
       "defect": "Discard the first positive cap below the marker when the retained prefix is empty.",
       "mutate": [
