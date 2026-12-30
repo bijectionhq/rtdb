@@ -474,7 +474,7 @@ impl ExpressionBinder<'_, '_> {
                 let low = self.expr_bound(low, input, replacements)?;
                 let high = self.expr_bound(high, input, replacements)?;
                 let target = temporal_literal_target(&expr);
-                let bound_target = temporal_literal_target(&low).or_else(|| temporal_literal_target(&high));
+                let bound_target = bound_target_step(temporal_literal_target(&low), || temporal_literal_target(&high));
                 let predicate = between(
                     cast_comparison_literal(expr, bound_target.as_ref()),
                     cast_comparison_literal(low, target.as_ref()),
@@ -1512,17 +1512,77 @@ pub(crate) fn references_unqualified_names(expr: &ast::Expr, names: &std::collec
 fn temporal_literal_target(expr: &Expr) -> Option<CastTarget> {
     let mut present = expr.data_type().legs().into_iter().filter(|leg| *leg != LogicalType::Null);
     let Some(LogicalType::Scalar(target)) = present.next() else { return None };
-    if present.next().is_some() || !rtdb_lang::is_temporal_scalar(&target) {
-        return None;
+    temporal_target_step(target, present.next().is_some(), rtdb_lang::is_temporal_scalar)
+        .map(|scalar| CastTarget::fixed(LogicalType::Scalar(scalar)))
+}
+
+/// A second non-null leg makes the comparison target ambiguous.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !more ==> call_requires(temporal, (&first,)),
+    ensures match out {
+        Some(target) => !more && target == first && call_ensures(temporal, (&first,), true),
+        None => more || call_ensures(temporal, (&first,), false),
+    },
+))]
+fn temporal_target_step<T, F: FnOnce(&T) -> bool>(first: T, more: bool, temporal: F) -> Option<T> {
+    if !more && temporal(&first) { Some(first) } else { None }
+}
+
+/// BETWEEN takes the first available target in written order.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires low is None ==> call_requires(high, ()),
+    ensures match low {
+        Some(target) => out == Some(target),
+        None => call_ensures(high, (), out),
+    },
+))]
+fn bound_target_step<T, F: FnOnce() -> Option<T>>(low: Option<T>, high: F) -> Option<T> {
+    match low {
+        Some(target) => Some(target),
+        None => high(),
     }
-    Some(CastTarget::fixed(LogicalType::Scalar(target)))
 }
 
 fn cast_comparison_literal(expr: Expr, target: Option<&CastTarget>) -> Expr {
-    match (expr, target) {
-        (literal @ Expr::Literal(Value::Utf8(_)), Some(target)) => Expr::cast_target(literal, target.clone()),
-        (expr, _) => expr,
+    let text = matches!(&expr, Expr::Literal(Value::Utf8(_)));
+    cast_literal_step(expr, text, target, |literal, ty| Expr::cast_target(literal, ty.clone()))
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires target matches Some(ty) ==> (text ==> call_requires(cast, (expr, ty))),
+    ensures match target {
+        Some(ty) => if text { call_ensures(cast, (expr, ty), out) } else { out == expr },
+        None => out == expr,
+    },
+))]
+fn cast_literal_step<T, C, F: FnOnce(T, C) -> T>(expr: T, text: bool, target: Option<C>, cast: F) -> T {
+    match target {
+        Some(ty) if text => cast(expr, ty),
+        _ => expr,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn comparison_casts_only_text_literals_beside_one_temporal_leg() {
+    let date = LogicalType::Scalar(ScalarType::DateDay);
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let column = |ty| Expr::column(rtdb_plan::ColumnId(1), ty);
+    let literal = || Expr::Literal(Value::Utf8("2026-01-01".into()));
+    let (left, right) = comparison_operands(literal(), column(date.clone().maybe()));
+    assert!(matches!(left, Expr::Cast { .. }));
+    assert!(matches!(right, Expr::Column { .. }));
+    let (left, right) = comparison_operands(column(date.clone()), column(text.clone()));
+    assert!(matches!((left, right), (Expr::Column { .. }, Expr::Column { .. })));
+    let mixed = LogicalType::from_legs([date, text]);
+    assert!(matches!(comparison_operands(column(mixed), literal()).1, Expr::Literal(Value::Utf8(_))));
+    assert!(temporal_target_step(1, true, |_| panic!()).is_none());
+    assert_eq!(bound_target_step(Some(1), || panic!()), Some(1));
+    assert_eq!(bound_target_step(None, || Some(2)), Some(2));
+    assert_eq!(bound_target_step(None::<u8>, || None), None);
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

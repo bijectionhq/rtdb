@@ -165417,6 +165417,9 @@
     },
     "rust/crates/sql": {
       "required": {
+        "rtdb_sql::expression::cast_literal_step": "rust/crates/sql/src/expression.rs",
+        "rtdb_sql::expression::bound_target_step": "rust/crates/sql/src/expression.rs",
+        "rtdb_sql::expression::temporal_target_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::bind_step::create_table_column_verdict": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::explain_is_plan_only": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::insert_schema_width_matches": "rust/crates/sql/src/bind_step.rs",
@@ -165644,6 +165647,27 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
+        "sql_skips_temporal_literal_cast": {
+          "function": "rtdb_sql::expression::cast_literal_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "Some(ty) if text => cast(expr, ty),",
+          "replace": "Some(_) if text => expr,",
+          "defect": "Leave a text literal unconverted beside a temporal operand."
+        },
+        "sql_between_discards_lower_target": {
+          "function": "rtdb_sql::expression::bound_target_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "Some(target) => Some(target),\n        None => high(),",
+          "replace": "Some(_) => None,\n        None => high(),",
+          "defect": "Discard a temporal lower bound when coercing the BETWEEN subject."
+        },
+        "sql_mixed_temporal_comparison_target": {
+          "function": "rtdb_sql::expression::temporal_target_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "if !more && temporal(&first) { Some(first) }",
+          "replace": "if more || temporal(&first) { Some(first) }",
+          "defect": "Cast text to the first scalar even when the operand has several non-null legs."
+        },
         "sql_uuid_shares_keyword_mask": {
           "function": "rtdb_sql::expression::byte_kind_step",
           "file": "rust/crates/sql/src/expression.rs",

@@ -27876,7 +27876,7 @@ rust/crates/sql/src/expression.rs	builtin	shell	thin SQL planner/AST shell deleg
 rust/crates/sql/src/expression.rs	builtin_value	shell	Dispatches builtin_form to plan constructors and validated calls. Maps SQL string coercion over CONCAT parts, passes MOD operands through arithmetic_operands and supplies the period accessors to range_arguments before the optional origin.
 rust/crates/sql/src/expression.rs	call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	case_value	shell	Binds guards through case_guard_step, threads case_arm reachability to case_else_step and passes the operand, branches and fallback to case_form_step.
-rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	Supplies literal text membership and the optional comparison target to cast_literal_step.
 rust/crates/sql/src/expression.rs	cast_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	catalog_arguments	shell	Projects wildcard and single column syntax for constant_written
 rust/crates/sql/src/expression.rs	catalog_constant	shell	Dispatches the catalog_step identity and argument facts through constant_written
@@ -27924,7 +27924,7 @@ rust/crates/sql/src/expression.rs	predicate_value	shell	Uses truth_step, distinc
 rust/crates/sql/src/expression.rs	projected_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	query_or_scalar	shell	Binds query results through query_value and quantified_subquery before scalar syntax
 rust/crates/sql/src/expression.rs	range_bins_value	shell	Extracts both period endpoints before range_arguments inserts the optional origin
-rust/crates/sql/src/expression.rs	range_predicate	shell	Binds BETWEEN operands in order and IN needles under null-only demand before predicate negation
+rust/crates/sql/src/expression.rs	range_predicate	shell	Uses bound_target_step for BETWEEN target precedence and binds IN needles under null-only demand before predicate negation.
 rust/crates/sql/src/expression.rs	references_unqualified_names	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	regexp_replace_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	reject_ambiguous_columns	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -27946,7 +27946,7 @@ rust/crates/sql/src/expression.rs	string_value	shell	Binds string operands in so
 rust/crates/sql/src/expression.rs	substring_value	shell	Requires the start position before binding the target, start and optional length
 rust/crates/sql/src/expression.rs	sum_inputs	shell	Folds include_scalar and scalar promotion over non-null legs before cast_shape
 rust/crates/sql/src/expression.rs	sum_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	temporal_literal_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	temporal_literal_target	shell	Supplies the first non-null scalar, presence of another leg and temporal classifier to temporal_target_step.
 rust/crates/sql/src/expression.rs	temporal_value	shell	Binds cast, timezone, extraction and period operands in syntax order
 rust/crates/sql/src/expression.rs	trim_value	shell	Binds the target before the optional character set and applies the indicated trim side
 rust/crates/sql/src/expression.rs	trunc_field	shell	Folds the written field to uppercase and passes literal or identifier syntax to trunc_field_step
