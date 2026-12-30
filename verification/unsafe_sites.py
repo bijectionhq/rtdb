@@ -13,14 +13,15 @@ and refuses
 - a site without its invariant: a `SAFETY:` comment on it, or a `# Safety`
   section on a function or a trait. Foreign functions may share one
   `//! # Safety` section at the head of their file. Their blocks still need
-  local justification. Each site needs its own marker, even when sites
+  local justification. Each marker needs an explanation in the comment
+  or its continuation. Each site needs its own marker, even when sites
   nest or share a line. A comment above each export must justify the symbol
   or section independently of the caller's obligations,
 - a crate root that does not refuse unsafe code. It says `forbid`, or `deny`
   when a file of its package has a row. A root that is itself a foreign table
   may say `allow`, and then each file without a row says `forbid`,
 - an `allow`, `expect` or `warn` for `unsafe_code` in a file without a row,
-  and a row whose file has no explicit allowance.
+  and a row whose file has no direct allowance attribute.
 
 Verus writes `assume_specification` and `spec const` out as unsafe code. A crate
 with one of them says so under `not(verus_keep_ghost)`, which is every build
@@ -72,7 +73,7 @@ DENY = re.compile(LINT + r"deny\(\s*unsafe_code\b")
 # Even a target-specific deny requires explicit allowances where it applies.
 ANY_DENY = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bdeny\(\s*unsafe_code\b")
 OPEN = re.compile(r"#!\[\s*allow\(\s*unsafe_code\b")
-ALLOW = re.compile(r"\ballow\([^)]*\bunsafe_code\b")
+ALLOW = re.compile(r"#!?\[\s*allow\([^)]*\bunsafe_code\b")
 DOWNGRADE = re.compile(r"\b(?:allow|expect|warn)\s*\([^)]*\bunsafe_code\b")
 SAFETY = re.compile(r"\bSAFETY\b[^:\n]{0,40}:")
 STATED = re.compile(SAFETY.pattern + r"|#\s*Safety\b")
@@ -138,6 +139,29 @@ def shipped(blanked):
     return blanked
 
 
+def explained(parts, offset, lines, line):
+    """A heading alone cannot justify a site or borrow the next site's marker."""
+    part = parts[offset]
+    found = STATED.search(part)
+    if not found:
+        return False
+    if re.search(r"\w", part[found.end():]):
+        return True
+    if parts[0].startswith("//"):
+        prefix = part[:3] if part.startswith(("///", "//!")) else "//"
+        following, first = lines, line + 1
+    else:
+        prefix = ""
+        following, first = parts, offset + 1
+    for index in range(first, len(following)):
+        text = following[index].lstrip()
+        if not text.startswith(prefix) or STATED.search(text):
+            return False
+        if re.search(r"\w", text):
+            return True
+    return False
+
+
 def stated(lines, blanked, comments, claimed, line, kind, column, previous, following):
     """Whether the invariant stands on the site's statement or first in its block."""
     marker = STATED if kind in ("fn", "trait") else SAFETY
@@ -193,11 +217,16 @@ def sites(text):
     for start, end in spans:
         comment = text[start:end]
         first = bisect.bisect_right(starts, start) - 1
-        if start == starts[first] and SHARED.match(comment) and not source[:start].strip():
-            shared = True
-        for offset, part in enumerate(comment.split("\n")):
+        parts = comment.split("\n")
+        for offset, part in enumerate(parts):
             line = first + offset
             column = 0 if offset else start - starts[first]
+            if not explained(parts, offset, lines, line):
+                continue
+            if offset == 0 and SHARED.match(part):
+                if start == starts[first] and not source[:start].strip():
+                    shared = True
+                continue
             comments[line].append((column, part))
     foreign, located = [], []
     for found in UNSAFE.finditer(blanked):
@@ -368,6 +397,10 @@ def self_test():
         "a stricter platform lint beside deny": ({"a/src/lib.rs": deny + "#![cfg_attr(unix, forbid(unsafe_code))]\n",
                                                   "a/src/os.rs": body}, row),
         "a registered site": ({"a/src/lib.rs": deny + "mod os;\n", "a/src/os.rs": body}, row),
+        "a continued invariant": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, "    // SAFETY:\n    // The pointer is live.\n")}, row),
+        "a multiline block invariant": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, "    /* SAFETY:\n     * The pointer is live. */\n")}, row),
         "a comment inside the block": ({"a/src/lib.rs": deny, "a/src/os.rs":
             body.replace(said, "").replace("unsafe { *p }", "unsafe {\n" + said + "        *p\n    }")}, row),
         "separate invariants on one line": ({"a/src/lib.rs": deny, "a/src/os.rs":
@@ -404,6 +437,17 @@ def self_test():
         "a site more than its row": ({"a/src/lib.rs": deny, "a/src/os.rs": body + body}, row),
         "a row without a site": ({"a/src/lib.rs": deny, "a/src/os.rs": allow}, row),
         "a site without its invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "")}, row),
+        "an empty safety comment": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, "    // SAFETY:\n")}, row),
+        "an empty block comment": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(said, "    /* SAFETY: */\n")}, row),
+        "an empty shared contract": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            foreign.replace("//! The caller keeps p live.\n", "")}, foreign_row),
+        "a shared contract on a Rust function": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            foreign.replace('extern "C" ', '')}, foreign_row),
+        "an empty caller contract before a symbol invariant": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            "/// # Safety\n" + exported_fn}, exported_row),
+        "an empty symbol invariant": ({"a/src/lib.rs": export.replace(symbol, "// SAFETY:\n")}, export_row),
         "the next block's invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": pair}, pair_row),
         "one invariant for nested blocks": ({"a/src/lib.rs": deny, "a/src/os.rs": nested}, pair_row),
         "an export invariant alone on an unsafe function": (
@@ -428,6 +472,10 @@ def self_test():
             'mod other {\n//! # Safety\n//! The caller keeps p live.\n}\n' + foreign_without_contract}, foreign_row),
         "the invariant of the statement before": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, said + "    one();\n")}, row),
         "a row without its allowance": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(allow, "")}, row),
+        "a conditional test allowance": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(allow, "#[cfg_attr(test, allow(unsafe_code))]\n")}, row),
+        "an allowance in macro arguments": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(allow, "note!(allow(unsafe_code));\n")}, row),
         "an allowance only on a test": ({"a/src/lib.rs": deny, "a/src/os.rs": "#[cfg(test)]\n" + allow
                                          + "fn test() {}\n" + body.replace(allow, "")}, row),
         "an expectation without a row": ({"a/src/lib.rs": deny, "a/src/os.rs": body,
