@@ -15475,3 +15475,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Each edits the body, never the contract.
   A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
   - [ ] Run the 48 new controls of these twelve crates centrally and confirm that each breaks a postcondition, loop invariant or assertion of its function.
+- **fix(verification): unblock in-place proofs through Logkeeper and the NVMe cache (2026-12-31).**
+  Cargo and Lake now select Logkeeper `2cc64072db88`, which fixes the two struct literal contracts and makes `terminal` visible to its callers.
+  The linked contract and the keeper fleet remain on version 38.
+  The visibility of the two NVMe limits now matches the contracts of `accepts_fill` and `can_slice`.
+  `cargo metadata --locked --offline --format-version 1`, `python3 -I -B dev/check-logkeeper-pin.py` and three release tests for the linked revision, fleet and proof contract passed.
+  - [ ] Recheck the Lean consumers of the new Logkeeper revision, starting with `cd verification/rtdb && lake build RTDB.Log.Contract`.
+  - [ ] Recheck the dependency areas with `python3 -B verification/rtdb/run_area.py --logkeeper-objects "$LOGKEEPER_OBJECTS" --jobs 1 own_cut packet_cover receipt_lifetime relay_witness restore_pages segment_collection` after the contract port above.

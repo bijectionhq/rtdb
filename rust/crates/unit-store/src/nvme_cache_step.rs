@@ -84,8 +84,8 @@ pub(crate) fn second_chance(freq: u8) -> Option<u8> {
     if freq == 0 { None } else { Some(freq - 1) }
 }
 
-const MAX_FILL_BYTES: usize = 4 << 20;
-const MAX_SLICE_SOURCE: usize = 256 << 10;
+pub(crate) const MAX_FILL_BYTES: usize = 4 << 20;
+pub(crate) const MAX_SLICE_SOURCE: usize = 256 << 10;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!bypass && 0 < len && len <= MAX_FILL_BYTES && len as int <= capacity as int
