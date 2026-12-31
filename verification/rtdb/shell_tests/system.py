@@ -452,6 +452,28 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("value-wide", law, original, (mutant,))
 
+    def test_each_keyed_adapter_inherits_the_module_gate(self):
+        law = "the collection adapters share one module gate and only the views are ghost gated"
+        for method in (
+            "fn get(&self, key: &K) -> Option<&V> { super::map_probe(self, key) }",
+            "fn first_where<'a, T: Fn(&K, &V) -> bool>(&'a self, after: Option<&K>, through: Option<&K>, test: T) -> Option<(&'a K, &'a V)> {",
+            "fn get(&self, key: &K) -> Option<&V> { super::lookup_named::<S, _, _, _>(key, |k| imbl::OrdMap::get(self, k)) }",
+            "fn set(&mut self, key: K, made: V) { super::replace_named(key, made, |name, value| self.insert(name, value)); }",
+            "fn take(&mut self, key: &K) -> Option<V> {",
+            "fn holds(&self, item: &T) -> bool { super::probe_named(item, |k| super::holds_named(self, item, k)) }",
+            "fn enter(&mut self, item: T) -> bool { super::enter_named(self, item) }",
+            "fn leave(&mut self, item: &T) -> bool { super::probe_named(item, |k| super::leave_named(self, item, k)) }",
+            "fn enter(&mut self, item: T) -> bool { super::enter_persistent(item, |name| self.insert(name)) }",
+            "fn leave(&mut self, item: &T) -> bool { super::leave_persistent(item, |name| self.remove(name)) }",
+            "fn none() -> Self { imbl::OrdSet::new() }",
+            "fn is_none(&self) -> bool { self.is_empty() }",
+        ):
+            with self.subTest(method=method):
+                self.check_rejected_replacements("keyed-adapters", law, method, (
+                    f"#[cfg(not(verus_keep_ghost))]\n        {method}",
+                    f"#[cfg(verus_keep_ghost)]\n        {method}",
+                ))
+
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
             ("map lookup returns the held value at the requested key",
@@ -492,9 +514,6 @@ class SystemShellTests(ShellCase):
             ("the collection adapters share one module gate and only the views are ghost gated",
              'impl<K: Ord, V> Tables<K, V> for BTreeMap<K, V> {',
              '#[cfg(verus_keep_ghost)]\n    impl<K: Ord, V> Tables<K, V> for BTreeMap<K, V> {'),
-            ("the collection adapters share one module gate and only the views are ghost gated",
-             'fn is_none(&self) -> bool { self.is_empty() }',
-             '#[cfg(not(verus_keep_ghost))]\n        fn is_none(&self) -> bool { self.is_empty() }'),
             ("the collection adapters share one module gate and only the views are ghost gated",
              'fn is_none(&self) -> bool { self.is_empty() }\n    }',
              'fn is_none(&self) -> bool { self.is_empty() }\n    }\n    use crate::other as imbl;'),
