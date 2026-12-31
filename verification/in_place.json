@@ -106037,7 +106037,7 @@
           "function": "rtdb_identity::renewal::jitter_step::mix_first",
           "file": "rust/crates/identity/src/jitter_step.rs",
           "find": "    (value ^ (value >> 30u64)).wrapping_mul(0xBF58_476D_1CE4_E5B9u64)\n",
-          "replace": "    (value ^ (value >> 30u64)).wrapping_mul(0xBF58_476D_1CE4_E5B8u64)\n"
+          "replace": "    0u64\n"
         },
         "w19_c17_jitter_mix_second": {
           "function": "rtdb_identity::renewal::jitter_step::mix_second",
@@ -106061,7 +106061,7 @@
           "function": "rtdb_identity::renewal::jitter_step::salted",
           "file": "rust/crates/identity/src/jitter_step.rs",
           "find": "    seed ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15u64)\n",
-          "replace": "    seed ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C14u64)\n"
+          "replace": "    0u64\n"
         },
         "w19_c17_jitter_should_alarm": {
           "function": "rtdb_identity::renewal::jitter_step::should_alarm",
@@ -173695,9 +173695,9 @@
         "a_shorter_word_is_compared_past_its_end": {
           "function": "rtdb_sql_syntax::ident::lexicon::same_spelling",
           "file": "rust/crates/sql-syntax/src/ident/lexicon.rs",
-          "find": "if a.len() != b.len() {",
-          "replace": "if a.len() < b.len() {",
-          "defect": "A word is compared with a shorter one instead of being told apart by its length."
+          "find": "    #[cfg(verus_keep_ghost)]\n    proof! { assert(a@ =~= b@); }\n    true\n}",
+          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! { assert(a@ =~= b@); }\n    false\n}",
+          "defect": "Identical spellings are refused as distinct."
         },
         "a_keyword_stops_at_its_first_right_letter": {
           "function": "rtdb_sql_syntax::ident::lexicon::spells_keyword",
