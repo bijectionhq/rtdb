@@ -89,7 +89,7 @@ impl DbHead {
 
     /// Like [`Self::settle_pins`], returning `meta` unchanged without cloning when no pin or fence is affected.
     pub fn settle_pins_arc(meta: std::sync::Arc<Self>, transaction_key: &[u8], committed: bool) -> Result<std::sync::Arc<Self>> {
-        if meta.index.retention.pins.is_empty() && meta.index.retention.refused.is_empty() {
+        if register_step::settles_nothing(meta.index.retention.pins.is_empty(), meta.index.retention.refused.is_empty()) {
             return Ok(meta);
         }
         let request = settling_key(transaction_key);

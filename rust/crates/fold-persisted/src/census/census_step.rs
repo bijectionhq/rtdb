@@ -76,3 +76,19 @@ pub(crate) fn key_weight(length: u64) -> u64 {
 pub(crate) fn counts_table(time_map: bool, group_counts: bool) -> bool {
     !time_map && !group_counts
 }
+
+/// Whether a field counts into the value of a row. Its id weighs as the key, and its written basis is no part of the document.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !id && !written_basis,
+))]
+pub(crate) fn weighs_as_value(id: bool, written_basis: bool) -> bool {
+    !id && !written_basis
+}
+
+/// Whether a row of a table with these indexes has entries to weigh.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ordered + side > 0,
+))]
+pub(crate) fn has_indexes(ordered: usize, side: usize) -> bool {
+    ordered > 0 || side > 0
+}

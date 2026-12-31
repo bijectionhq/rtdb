@@ -2324,7 +2324,7 @@ async fn retain_selected_membership(
 
 fn sorted_keys_meet(keys: &[[u8; 16]], lower: &[u8; 16], upper: &[u8; 16]) -> bool {
     let at = keys.partition_point(|key| key < lower);
-    keys.get(at).is_some_and(|key| key <= upper)
+    reader_step::block_meets(keys.get(at).map(|key| key <= upper))
 }
 
 fn membership_keys_match_selection(keys: &[[u8; 16]], selected: super::read_set::EventSelection<'_>) -> bool {

@@ -116,19 +116,11 @@ impl TableIdentity {
         if !snap.is_clean_committed() {
             return false;
         }
-        match &self.erased {
-            None => {
-                if !snap.visible.erased.is_empty() {
-                    return false;
-                }
-            }
-            Some(erased) => {
-                if erased.strong_count() == 0
-                    || erased.as_ptr() != Arc::as_ptr(&snap.visible.erased)
-                {
-                    return false;
-                }
-            }
+        let held = self.erased.as_ref().map(|erased| {
+            snapshot_step::same_object(erased.strong_count(), erased.as_ptr() == Arc::as_ptr(&snap.visible.erased))
+        });
+        if !snapshot_step::same_erasures(held, snap.visible.erased.is_empty()) {
+            return false;
         }
         let current_tries = snap.visible.trie_catalog.current_tries(table);
         if self.tries.len() != current_tries.len() {
@@ -142,7 +134,7 @@ impl TableIdentity {
         let mut iter = snap.visible.applied_segments(table);
         for weak in &self.segments {
             let Some(seg) = iter.next() else { return false };
-            if weak.strong_count() == 0 || weak.as_ptr() != Arc::as_ptr(seg) {
+            if !snapshot_step::same_object(weak.strong_count(), weak.as_ptr() == Arc::as_ptr(seg)) {
                 return false;
             }
         }
@@ -152,15 +144,14 @@ impl TableIdentity {
 
 impl Snapshot {
     fn is_clean_committed(&self) -> bool {
-        let uncapped_time = self.visible.caps.time.is_none_or(|cap| {
-            self.visible.basis.is_some_and(|basis| cap >= basis.system_time)
-        });
-        self.visible.layered.is_empty()
-            && self.visible.caps.position.is_none()
-            && uncapped_time
-            && self.visible.read_floor == Timestamp::MIN
-            && self.visible.admitted.is_none()
-            && self.visible.drops.is_none()
+        let visible = &self.visible;
+        let time_open = snapshot_step::cap_hides_nothing(
+            visible.caps.time.map(|cap| cap.0), visible.basis.map(|basis| basis.system_time.0),
+        );
+        snapshot_step::shows_committed(
+            !visible.layered.is_empty(), visible.caps.position.is_some(), time_open, visible.read_floor.0,
+            visible.admitted.is_some(), visible.drops.is_some(),
+        )
     }
 
     /// Captures the exact immutable live-segment and erasure identity for `table`

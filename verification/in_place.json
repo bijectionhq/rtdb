@@ -66023,6 +66023,23 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::typed_definition::envelope::fingerprint": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "rtdb_fold_persisted::typed_definition::envelope::starts_over": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "rtdb_fold_persisted::snapshot::snapshot_step::cap_hides_nothing": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+        "rtdb_fold_persisted::snapshot::snapshot_step::shows_committed": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+        "rtdb_fold_persisted::snapshot::snapshot_step::same_object": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+        "rtdb_fold_persisted::snapshot::snapshot_step::same_erasures": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+        "rtdb_fold_persisted::persisted::visible::scan::covers": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+        "rtdb_fold_persisted::persisted::read_set::prefetch_step::answers_cut": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::prefetch_step::stays_kept": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::prefetch_step::makes_room": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+        "rtdb_fold_persisted::persisted::page_reader::reader_step::block_meets": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::single_iid": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::has_width": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::written_as_declared": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+        "rtdb_fold_persisted::history::pins::register_step::settles_nothing": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+        "rtdb_fold_persisted::census::census_step::weighs_as_value": "rust/crates/fold-persisted/src/census/census_step.rs",
+        "rtdb_fold_persisted::census::census_step::has_indexes": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::restated::total_covered_projects": "rust/crates/fold-persisted/src/census/restated.rs",
         "rtdb_fold_persisted::census::restated::total_restate_projects": "rust/crates/fold-persisted/src/census/restated.rs",
         "rtdb_fold_persisted::history::group_counts::name_parts::a_part_fits": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
@@ -68065,6 +68082,125 @@
         "rtdb_fold_persisted::witness::reopened": "rust/crates/fold-persisted/src/witness.rs"
       },
       "controls": {
+        "typed_cache_fingerprint_0": {
+          "function": "rtdb_fold_persisted::typed_definition::envelope::fingerprint",
+          "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+          "find": "hash = (hash ^ (bytes[at] as u64)).wrapping_mul(0x100000001b3u64);",
+          "replace": "hash = hash.wrapping_mul(0x100000001b3u64) ^ (bytes[at] as u64);",
+          "defect": "Multiply before the byte is mixed in, as FNV-1 does."
+        },
+        "typed_cache_starts_over_1": {
+          "function": "rtdb_fold_persisted::typed_definition::envelope::starts_over",
+          "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+          "find": "    held >= capacity\n",
+          "replace": "    held > capacity\n",
+          "defect": "Keep one definition past the capacity."
+        },
+        "identity_cap_hides_nothing_0": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::cap_hides_nothing",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "(Some(cap), Some(basis)) => cap >= basis,",
+          "replace": "(Some(_), Some(_)) => true,",
+          "defect": "Pass over a cap that lies before the basis."
+        },
+        "identity_shows_committed_1": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::shows_committed",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "floor == i64::MIN && !admitted && !drops\n",
+          "replace": "floor == i64::MIN && !admitted\n",
+          "defect": "Take a snapshot with dropped tables for the committed rows."
+        },
+        "identity_same_object_2": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::same_object",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "holders > 0 && same_address\n",
+          "replace": "same_address\n",
+          "defect": "Take a new object at a freed address for the old one."
+        },
+        "identity_same_erasures_3": {
+          "function": "rtdb_fold_persisted::snapshot::snapshot_step::same_erasures",
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "None => none_now,\n",
+          "replace": "None => true,\n",
+          "defect": "Pass over erasures that came after the identity."
+        },
+        "visible_single_covers_0": {
+          "function": "rtdb_fold_persisted::persisted::visible::scan::covers",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+          "find": "\n    from < to && (erase || lower <= from && to <= upper)\n",
+          "replace": "\n    from < to && (erase || lower <= from)\n",
+          "defect": "Settle a window by a version that ends inside it."
+        },
+        "prefetch_kept_answers_cut_0": {
+          "function": "rtdb_fold_persisted::persisted::read_set::prefetch_step::answers_cut",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "find": "\n    position >= read_position && time >= read_time\n",
+          "replace": "\n    position >= read_position\n",
+          "defect": "Answer a read before the time of the kept range."
+        },
+        "prefetch_kept_stays_kept_1": {
+          "function": "rtdb_fold_persisted::persisted::read_set::prefetch_step::stays_kept",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "find": "\n    live && !(same_database && same_store)\n",
+          "replace": "\n    live && !same_database\n",
+          "defect": "Drop the entry of one database in another store."
+        },
+        "prefetch_kept_makes_room_2": {
+          "function": "rtdb_fold_persisted::persisted::read_set::prefetch_step::makes_room",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "find": "\n    held >= capacity\n",
+          "replace": "\n    held > capacity\n",
+          "defect": "Keep one entry past the capacity."
+        },
+        "reader_block_block_meets_0": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::block_meets",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "Some(within) => within, None => false }",
+          "replace": "Some(within) => within, None => true }",
+          "defect": "Read a page whose keys all lie below the interval."
+        },
+        "table_batch_single_iid_0": {
+          "function": "rtdb_fold_persisted::live::state::table_step::single_iid",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "\n    if count == 1 { first } else { None }\n",
+          "replace": "\n    first\n",
+          "defect": "Locate only the first of several IIDs of a leaf."
+        },
+        "rows_declared_has_width_0": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::has_width",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "declared >= 0 && declared as usize == length",
+          "replace": "declared >= 0 && declared as usize >= length",
+          "defect": "Take a binary cell that is shorter than its declared width."
+        },
+        "rows_declared_written_as_declared_1": {
+          "function": "rtdb_fold_persisted::live::rows::rows_step::written_as_declared",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "\n    declared > 0 && puts > 0\n",
+          "replace": "\n    declared > 0\n",
+          "defect": "Write events without a put under a declared document."
+        },
+        "pins_settle_settles_nothing_0": {
+          "function": "rtdb_fold_persisted::history::pins::register_step::settles_nothing",
+          "file": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
+          "find": "\n    no_pins && no_fences\n",
+          "replace": "\n    no_pins\n",
+          "defect": "Pass over the fence of a refused request where no pin is left."
+        },
+        "census_direct_weighs_as_value_0": {
+          "function": "rtdb_fold_persisted::census::census_step::weighs_as_value",
+          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
+          "find": "!id && !written_basis\n",
+          "replace": "!id\n",
+          "defect": "Count the written basis into the value of a row."
+        },
+        "census_direct_has_indexes_1": {
+          "function": "rtdb_fold_persisted::census::census_step::has_indexes",
+          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
+          "find": "ordered > 0 || side > 0",
+          "replace": "ordered > 0",
+          "defect": "Give a row with side indexes alone no entries."
+        },
         "the_home_range_misses_home": {
           "function": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::holds",
           "file": "rust/crates/fold-persisted/src/history/placement_values/range.rs",

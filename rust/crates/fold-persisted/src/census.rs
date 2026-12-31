@@ -300,8 +300,9 @@ fn arrow_cell_canonical_size(
             if list.is_null(offset) { return Ok(Some(None)); }
             let Some(values) = list.values().as_any().downcast_ref::<BinaryArray>() else { return Ok(None); };
             let offsets = list.value_offsets();
-            let start = usize::try_from(offsets[offset]).map_err(|_| unmeasurable())?;
-            let end = usize::try_from(offsets[offset + 1]).map_err(|_| unmeasurable())?;
+            let (start, end) = offsets.get(offset).zip(offsets.get(offset + 1)).ok_or_else(unmeasurable)?;
+            let start = usize::try_from(*start).map_err(|_| unmeasurable())?;
+            let end = usize::try_from(*end).map_err(|_| unmeasurable())?;
             let size = binary_list_bytes((start..end).map(|idx| (!values.is_null(idx)).then(|| values.value(idx).len())))?;
             Ok(Some(Some(size)))
         }
@@ -337,7 +338,7 @@ pub fn measure_event_batch_put(
         census_step::key_weight(key.len() as u64)
     };
 
-    let has_indexes = definition.is_some_and(|d| !d.indexes.is_empty() || !d.side_indexes.is_empty());
+    let has_indexes = definition.is_some_and(|d| census_step::has_indexes(d.indexes.len(), d.side_indexes.len()));
     let index_bytes = if !has_indexes {
         0
     } else {
@@ -349,7 +350,7 @@ pub fn measure_event_batch_put(
     let written_basis_name = SystemColumn::WrittenBasis.name();
     for ((field, array), ty) in put.fields().iter().zip(put.columns()).zip(put_field_types) {
         let name = field.name().as_str();
-        if name == "_id" || name == written_basis_name {
+        if !census_step::weighs_as_value(name == "_id", name == written_basis_name) {
             continue;
         }
         let cell_size = match arrow_cell_canonical_size(ty, array.as_ref(), offset)? {

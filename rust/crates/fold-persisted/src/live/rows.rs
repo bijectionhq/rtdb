@@ -379,7 +379,7 @@ impl IndexBatch {
             | (Value::I64(_), LogicalType::Scalar(ScalarType::I64))
             | (Value::F64(_), LogicalType::Scalar(ScalarType::F64)) => true,
             (Value::FixedSizeBinary(bytes), LogicalType::Scalar(ScalarType::FixedSizeBinary(w))) => {
-                usize::try_from(*w).is_ok_and(|w| bytes.len() == w)
+                rows_step::has_width(*w, bytes.len())
             }
             (Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. }, LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone })) => {
                 tz == timezone
@@ -397,21 +397,17 @@ impl IndexBatch {
     }
 
     fn puts_match_declared(events: &[StoredEvent], declared: &StructFields<LogicalType>) -> bool {
-        if declared.is_empty() {
-            return false;
-        }
-        let mut saw_put = false;
+        let mut puts = 0usize;
         for event in events {
             let StoredOperation::Put(doc) = &event.operation else { continue; };
-            saw_put = true;
-            if doc.len() != declared.len() {
-                return false;
-            }
-            if !doc.iter().zip(declared.iter()).all(|((k, v), (dk, dt))| k == dk && Self::value_absorbed_by_declared(v, dt)) {
+            puts = puts.saturating_add(1);
+            if doc.len() != declared.len()
+                || !doc.iter().zip(declared.iter()).all(|((k, v), (dk, dt))| k == dk && Self::value_absorbed_by_declared(v, dt))
+            {
                 return false;
             }
         }
-        saw_put
+        rows_step::written_as_declared(declared.len(), puts)
     }
 
     fn build_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, mode: EventBuild, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {

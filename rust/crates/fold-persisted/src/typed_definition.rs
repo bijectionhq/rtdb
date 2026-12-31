@@ -20,15 +20,6 @@ fn definition_cache() -> &'static RwLock<BTreeMap<u64, (Arc<[u8]>, Arc<Defined>)
     CACHE.get_or_init(|| RwLock::new(BTreeMap::new()))
 }
 
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
-}
-
 pub fn definitions() -> TableRef { TableRef::new("rtdb", "_tables") }
 
 pub fn definition_id(table: &TableName) -> Vec<u8> {
@@ -61,7 +52,7 @@ pub fn decode_definition_bytes_shared(body: Option<&[u8]>) -> Result<Arc<Defined
         envelope::Invalid::Missing => invalid("The typed registry row lacks a binary definition"),
         envelope::Invalid::Format => invalid("Unknown typed definition format"),
     })?;
-    let key = fnv1a_64(body);
+    let key = envelope::fingerprint(body);
     if let Ok(cache) = definition_cache().read()
         && let Some((raw, parsed)) = cache.get(&key)
         && raw.as_ref() == body
@@ -70,7 +61,7 @@ pub fn decode_definition_bytes_shared(body: Option<&[u8]>) -> Result<Arc<Defined
     }
     let parsed: Arc<Defined> = Arc::new(serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))?);
     if let Ok(mut cache) = definition_cache().write() {
-        if cache.len() >= DEFINITION_CACHE_CAP {
+        if envelope::starts_over(cache.len(), DEFINITION_CACHE_CAP) {
             cache.clear();
         }
         cache.insert(key, (Arc::<[u8]>::from(body), Arc::clone(&parsed)));

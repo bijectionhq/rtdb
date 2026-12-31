@@ -66,6 +66,14 @@ impl Scan {
     }
 }
 
+/// Whether one version alone settles the window from `from` up to `to`: an erase does, and so does a version valid over all of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> from < to && (erase || lower <= from && to <= upper),
+))]
+pub(super) fn covers(from: i64, to: i64, erase: bool, lower: i64, upper: i64) -> bool {
+    from < to && (erase || lower <= from && to <= upper)
+}
+
 #[cfg(test)]
 mod tests {
     use super::Scan;

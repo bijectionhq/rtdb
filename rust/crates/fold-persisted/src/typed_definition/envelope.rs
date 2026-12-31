@@ -17,6 +17,14 @@ verus! {
     pub(super) open spec fn payload_spec(front: Seq<u8>, bytes: Seq<u8>, body: Seq<u8>) -> bool {
         bytes == front + body
     }
+
+    /// The 64-bit FNV-1a hash.
+    pub(super) open spec fn fingerprint_of(bytes: Seq<u8>) -> u64
+        decreases bytes.len(),
+    {
+        if bytes.len() == 0 { 0xcbf29ce484222325u64 }
+        else { (fingerprint_of(bytes.drop_last()) ^ (bytes.last() as u64)).wrapping_mul(0x100000001b3u64) }
+    }
 }
 
 /// The binary entity id of the definition row.
@@ -89,4 +97,39 @@ mod tests {
             bytes[i] ^= 1;
         }
     }
+}
+
+/// Where a definition is looked up among those decoded. Two bodies may share it, so a hit still compares the bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fingerprint_of(bytes@)))]
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the index.")]
+pub(super) fn fingerprint(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= bytes@.len(),
+            hash == fingerprint_of(bytes@.take(at as int)),
+        decreases bytes@.len() - at,
+    ))]
+    while at < bytes.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = bytes@.take(at + 1);
+            assert(next.drop_last() =~= bytes@.take(at as int));
+            assert(next.last() == bytes@[at as int]);
+        }
+        hash = (hash ^ (bytes[at] as u64)).wrapping_mul(0x100000001b3u64);
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.take(at as int) =~= bytes@); }
+    hash
+}
+
+/// Whether the decoded definitions start over before one more is kept.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> held >= capacity,
+))]
+pub(super) fn starts_over(held: usize, capacity: usize) -> bool {
+    held >= capacity
 }

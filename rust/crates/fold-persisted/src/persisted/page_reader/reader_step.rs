@@ -502,3 +502,11 @@ pub fn unique_buffer_size(capacity: usize, len: usize) -> usize {
 pub fn requires_page_directory(has_metadata_size: bool, is_parquet: bool) -> bool {
     has_metadata_size && !is_parquet
 }
+
+/// Whether a sorted block meets an interval. `within` judges its first key at or above the lower end, and is none where every key lies below it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> within == Some(true),
+))]
+pub(super) fn block_meets(within: Option<bool>) -> bool {
+    match within { Some(within) => within, None => false }
+}

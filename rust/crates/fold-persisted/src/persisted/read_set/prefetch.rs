@@ -320,6 +320,9 @@ struct CachedDefinitionsRange {
     charged_bytes: usize,
 }
 
+/// How many ranges of definitions stay in memory for the whole process.
+const CACHED_DEFINITION_RANGES: usize = 16;
+
 fn definitions_range_cache() -> &'static parking_lot::Mutex<Vec<CachedDefinitionsRange>> {
     static CACHE: std::sync::OnceLock<parking_lot::Mutex<Vec<CachedDefinitionsRange>>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| parking_lot::Mutex::new(Vec::new()))
@@ -340,8 +343,7 @@ fn lookup_cached_definitions_range(
         entry.database_id == database_id
             && entry.storage.strong_count() > 0
             && entry.storage.as_ptr() == storage_ptr
-            && position >= entry.min_position
-            && cut.system_time >= entry.min_system_time
+            && prefetch_step::answers_cut(entry.min_position, entry.min_system_time.0, position, cut.system_time.0)
             && entry.identity.matches(snap, table)
             && entry.trie_keys.len() == tries.len()
             && entry.trie_keys.iter().zip(tries.iter()).all(|((m, d), trie)| {
@@ -366,10 +368,11 @@ fn store_cached_definitions_range(
     let storage_ptr = Arc::as_ptr(storage);
     let mut cache = definitions_range_cache().lock();
     cache.retain(|entry| {
-        entry.storage.strong_count() > 0
-            && !(entry.database_id == database_id && entry.storage.as_ptr() == storage_ptr)
+        prefetch_step::stays_kept(
+            entry.storage.strong_count() > 0, entry.database_id == database_id, entry.storage.as_ptr() == storage_ptr,
+        )
     });
-    if cache.len() >= 16 {
+    if prefetch_step::makes_room(cache.len(), CACHED_DEFINITION_RANGES) {
         cache.remove(0);
     }
     cache.push(CachedDefinitionsRange {

@@ -110,9 +110,7 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     /// `VisibleHistory` is settled and wants no older version.
     pub(super) fn single_header_settles(&self, header: &EventHeader) -> bool {
         let (from, to) = self.window.bounds();
-        from < to
-            && (header.op == EventOp::Erase
-                || (header.valid_time.lower().0 <= from && to <= header.valid_time.upper().0))
+        scan::covers(from, to, header.op == EventOp::Erase, header.valid_time.lower().0, header.valid_time.upper().0)
     }
 
     /// The positions, in `headers` (newest first, every one admitted at the cut), of the versions a read over this

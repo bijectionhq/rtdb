@@ -123,3 +123,19 @@ pub(crate) fn time_span(first: i64, last: i64, low: i64, high: i64) -> (i64, i64
     let end = if last > high { last } else { high };
     (start, end)
 }
+
+/// Whether binary cells of `length` bytes have the declared width. No cell has a negative width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> declared == length,
+))]
+pub(crate) fn has_width(declared: i32, length: usize) -> bool {
+    declared >= 0 && declared as usize == length
+}
+
+/// Whether events whose puts all match the declared types are written under those alone: there is a type and a put.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> declared > 0 && puts > 0,
+))]
+pub(crate) fn written_as_declared(declared: usize, puts: usize) -> bool {
+    declared > 0 && puts > 0
+}

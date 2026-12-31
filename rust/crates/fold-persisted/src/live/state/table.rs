@@ -349,11 +349,10 @@ impl LiveTable {
         &self, iids: &[Iid], memory: &Arc<MemoryBudget>,
     ) -> Result<Vec<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)>> {
         let prepaid = memory.is_prepaid().then_some(memory);
-        if iids.is_empty() {
-            return Ok(Vec::new());
-        }
-        if iids.len() == 1 {
-            return Ok(vec![self.iid_rows(iids[0], prepaid)?]);
+        match iids {
+            [] => return Ok(Vec::new()),
+            [iid] => return Ok(vec![self.iid_rows(*iid, prepaid)?]),
+            _ => {}
         }
         let mut leaves: Vec<Option<&rtdb_format::trie::Leaf>> = Vec::with_capacity(iids.len());
         let mut by_leaf: BTreeMap<usize, (&rtdb_format::trie::Leaf, std::collections::BTreeSet<Iid>)> = BTreeMap::new();
@@ -371,8 +370,7 @@ impl LiveTable {
                 Some(self.located_rows_of(leaf, &leaf_iids, memory)?)
             } else if let Some(rows) = self.cached_located_rows(leaf)? {
                 Some(rows)
-            } else if leaf_iids.len() == 1 {
-                let only = *leaf_iids.iter().next().expect("non-empty leaf_iids");
+            } else if let Some(only) = table_step::single_iid(leaf_iids.len(), leaf_iids.first().copied()) {
                 self.locate_single_iid_rows(leaf, only, self.shared_located_budget())?
             } else {
                 Some(self.located_rows(leaf)?)

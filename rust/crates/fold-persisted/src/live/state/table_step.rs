@@ -271,3 +271,11 @@ pub fn put_leg_copy_blocked(
 ) -> bool {
     (remap && !source_eq_target) || target_has_run_end || source_nulls != 0 || any_uncopyable
 }
+
+/// The IID of a leaf that is asked for a single one. Several are read with the whole leaf.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if count == 1 { first } else { None }),
+))]
+pub(super) fn single_iid<T>(count: usize, first: Option<T>) -> Option<T> {
+    if count == 1 { first } else { None }
+}

@@ -112,3 +112,11 @@ pub(super) fn closes_name(live: Option<bool>) -> bool {
         None => true,
     }
 }
+
+/// Whether a receipt can settle nothing: the register holds neither a pin nor the fence of a refused request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> no_pins && no_fences,
+))]
+pub(super) fn settles_nothing(no_pins: bool, no_fences: bool) -> bool {
+    no_pins && no_fences
+}

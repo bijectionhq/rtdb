@@ -80,3 +80,27 @@ pub(super) fn within_cut(requested: u64, through: u64) -> u64 {
 pub(super) fn coverage_bytes(entry: usize, schema: usize, table: usize) -> usize {
     entry.saturating_mul(2).saturating_add(schema).saturating_add(table)
 }
+
+/// Whether a kept range also answers a read at this cut: neither coordinate lies before the one it was read at.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> position >= read_position && time >= read_time,
+))]
+pub(super) fn answers_cut(read_position: u64, read_time: i64, position: u64, time: i64) -> bool {
+    position >= read_position && time >= read_time
+}
+
+/// Whether an entry stays beside a new one. An entry of a closed store goes, and so does the one that the new entry replaces.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> live && !(same_database && same_store),
+))]
+pub(super) fn stays_kept(live: bool, same_database: bool, same_store: bool) -> bool {
+    live && !(same_database && same_store)
+}
+
+/// Whether the oldest entry must go before one more is kept.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> held >= capacity,
+))]
+pub(super) fn makes_room(held: usize, capacity: usize) -> bool {
+    held >= capacity
+}

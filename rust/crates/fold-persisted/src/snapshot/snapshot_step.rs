@@ -238,3 +238,42 @@ pub fn transaction_time_visible(tx_time: Option<i64>, cap_time: Option<i64>) -> 
         _ => false,
     }
 }
+
+/// Whether a cap on system time hides no committed version: there is none, or it does not lie before the basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> cap is None || (basis is Some && cap->0 >= basis->0),
+))]
+pub fn cap_hides_nothing(cap: Option<i64>, basis: Option<i64>) -> bool {
+    match (cap, basis) {
+        (None, _) => true,
+        (Some(cap), Some(basis)) => cap >= basis,
+        (Some(_), None) => false,
+    }
+}
+
+/// Whether a snapshot shows the committed rows and nothing else: no overlay, no cap, no floor, no admitted masks and no drops.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !overlays && !position_cap && time_open && floor == i64::MIN && !admitted && !drops,
+))]
+pub fn shows_committed(overlays: bool, position_cap: bool, time_open: bool, floor: i64, admitted: bool, drops: bool) -> bool {
+    !overlays && !position_cap && time_open && floor == i64::MIN && !admitted && !drops
+}
+
+/// Whether a weak handle still names the object at the same address. A freed address may hold another object.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> holders > 0 && same_address,
+))]
+pub fn same_object(holders: usize, same_address: bool) -> bool {
+    holders > 0 && same_address
+}
+
+/// Whether the erasures are those that an identity was taken under. `held` is none where there were none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (if held is Some { held == Some(true) } else { none_now }),
+))]
+pub fn same_erasures(held: Option<bool>, none_now: bool) -> bool {
+    match held {
+        Some(same) => same,
+        None => none_now,
+    }
+}
