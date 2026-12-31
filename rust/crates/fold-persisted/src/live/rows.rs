@@ -454,12 +454,9 @@ impl IndexBatch {
                 tz == timezone
             }
             (Value::List(list), LogicalType::List { kind: ListKind::List, element }) => {
-                if list.is_empty() {
-                    *element.as_ref() == LogicalType::Nothing
-                } else {
-                    *element.as_ref() == LogicalType::Scalar(ScalarType::Binary)
-                        && (0..list.len()).all(|i| list.view().binary(i).is_some())
-                }
+                let element = element.as_ref();
+                let (nothing, binary) = (*element == LogicalType::Nothing, *element == LogicalType::Scalar(ScalarType::Binary));
+                rows_step::exact_items(list.len(), nothing, binary) && (0..list.len()).all(|i| list.view().binary(i).is_some())
             }
             _ => false,
         }
@@ -515,7 +512,7 @@ impl IndexBatch {
         let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let copy = !matches!(mode, EventBuild::Write);
-        if !captured && declared.is_empty() && let Some(prev) = hint && Self::puts_match_exact_types(events, prev.put_types()) {
+        if rows_step::may_take_hint(captured, declared.len()) && let Some(prev) = hint && Self::puts_match_exact_types(events, prev.put_types()) {
             let funded = owned_event_batch_ref(events, Some(prev.put_types()), copy, budget)?;
             return Self::from_written_headers_with_hint(funded, events.iter().map(StoredEvent::header).collect(), prev, budget);
         }

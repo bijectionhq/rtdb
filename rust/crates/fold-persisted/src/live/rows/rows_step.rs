@@ -139,3 +139,21 @@ pub(crate) fn has_width(declared: i32, length: usize) -> bool {
 pub(crate) fn written_as_declared(declared: usize, puts: usize) -> bool {
     declared > 0 && puts > 0
 }
+
+/// Whether a batch may take the put types of an earlier one: its schema is neither captured nor declared.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !captured && declared == 0,
+))]
+pub(crate) fn may_take_hint(captured: bool, declared: usize) -> bool {
+    !captured && declared == 0
+}
+
+/// Whether the item type of a list column is the one inferred from a list of `items` binary items. No item gives the type of nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        items == 0 ==> out == nothing,
+        items > 0 ==> out == binary,
+))]
+pub(crate) fn exact_items(items: usize, nothing: bool, binary: bool) -> bool {
+    if items == 0 { nothing } else { binary }
+}

@@ -588,6 +588,35 @@ fn secondary_index_tables_of_typed_tables_keep_ordered_binary_keys() {
 }
 
 #[test]
+fn a_hinted_copy_gives_the_batch_that_inference_gives() {
+    let memory = MemoryBudget::new(1 << 24);
+    let put = |value: &Value| StoredEvent {
+        position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(1), ordinal: 0 }),
+        origin: None, entity_key: None, commit_position: 0, iid: Iid([1; 16]), system_from: Timestamp(10),
+        valid_time: Interval::new(Timestamp(12), Timestamp(19)).unwrap(), recency: None,
+        operation: StoredOperation::Put(StructFields::from([("v".into(), value.clone())])),
+    };
+    let values = [
+        Value::I64(7),
+        Value::Binary(b"a".to_vec()),
+        Value::list(Vec::new()),
+        Value::list(vec![Value::Binary(b"a".to_vec())]),
+        Value::list(vec![Value::I64(7)]),
+    ];
+    for earlier in &values {
+        let hint = IndexBatch::copy_events(&[put(earlier)], &StructFields::new(), &memory).unwrap();
+        for value in &values {
+            let events = [put(value)];
+            let inferred = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+            let hinted = IndexBatch::copy_events_with_hint(&events, &StructFields::new(), Some(&hint), &memory).unwrap();
+            assert_eq!(hinted.put_types(), inferred.put_types());
+            assert_eq!(hinted.put_field_types(), inferred.put_field_types());
+            assert_eq!(hinted.arrow(), inferred.arrow());
+        }
+    }
+}
+
+#[test]
 fn a_borrowed_binary_key_orders_as_the_owned_one() {
     let keys = [
         BinaryKey(b"".as_slice().into(), Iid([9; 16])),

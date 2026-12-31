@@ -13518,6 +13518,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	write_pages	shell	t
 rust/crates/fold-persisted/src/catalog_image/placed.rs	placed	shell	Asks selects_placed about each admitted family, including the inherited admissions of a head.
 rust/crates/fold-persisted/src/catalog/retirement.rs	cold_archive_objects	shell	Reads and decodes each manifest and collects its key and the objects of each run.
 rust/crates/fold-persisted/src/catalog/retirement.rs	collect_run_objects	shell	Resolves the physical keys or inserts the standalone pair selected by retirement_step::run_objects.
+rust/crates/fold-persisted/src/catalog/retirement.rs	identity	shell	hands the parts of the reference to step::identity
 rust/crates/fold-persisted/src/catalog/retirement.rs	image_changes	shell	Resolves published keys and seals, then extends both sets with cold archive and staging graph differences.
 rust/crates/fold-persisted/src/catalog/retirement.rs	published	shell	gives back what `new`, `published_object_key` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/retirement.rs	root_changes	shell	Resolves the optional retired root and mandatory added root after applying image changes.
@@ -13534,6 +13535,7 @@ rust/crates/fold-persisted/src/catalog/roots.rs	fork_stream	shell	Checks the nex
 rust/crates/fold-persisted/src/catalog/roots.rs	install	shell	installs a root under the codec and the charge of the database
 rust/crates/fold-persisted/src/catalog/roots.rs	install_failed	shell	hands the category of a refusal to `is_told`
 rust/crates/fold-persisted/src/catalog/roots.rs	install_refused	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog/roots.rs	may_skip_name	shell	reads which of two codes the refusal carries; roots_step::may_skip_name decides
 rust/crates/fold-persisted/src/catalog/roots.rs	open	shell	reads a root and refuses it where `names_publication`, the catalog or `covered_head` do not agree
 rust/crates/fold-persisted/src/catalog/roots.rs	open_cold_head	shell	Dispatches the root variant to its opener and checks depth and frame alignment through the respective helpers.
 rust/crates/fold-persisted/src/catalog/roots.rs	open_fork	shell	reads the image of a registered root and opens the child on it
@@ -14016,6 +14018,8 @@ rust/crates/fold-persisted/src/head/sketches.rs	too_long	shell	puts one fixed er
 rust/crates/fold-persisted/src/catalog_image/head_extension.rs	checkpoint	shell	refuses an inventory that cannot read the head and writes its base sections
 rust/crates/fold-persisted/src/catalog_image/head_extension.rs	inventory	shell	gives back what `base_inventory` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog_image/head_extension.rs	open	shell	refuses a section that `placed` names and opens the checkpoint
+rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs	step	shell	contracted by the Law of the plan in this file; the area absorbed_sketches requires it and plants its defects
+rust/crates/fold-persisted/src/catalog_image/pages/publication_view.rs	reclaims_below	shell	reads the retry floor of the record; permits_reclaim decides
 rust/crates/fold-persisted/src/history.rs	address_coverage	shell	gives back what `coverage`, `signed_from`, `last_reflection` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	admit_schemas	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	admits_row_addresses	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
@@ -15940,6 +15944,66 @@ rust/crates/fold-persisted/src/read/capture.rs	unloaded	shell	opens the read of 
 rust/crates/fold-persisted/src/read/capture.rs	with_system_time_cap	shell	2 functions of this name, each: passes the cap to the read and keeps the other fields
 rust/crates/fold-persisted/src/read/partition_share.rs	require_extension	shell	extension_step judges the restores and the end of the staged writes
 rust/crates/fold-persisted/src/catalog_image/placed.rs	require_single_log_meta	shell	refuses a placed database
+rust/crates/fold-persisted/src/census/register.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/domain_reclaim.rs	from	shell	attests the database of the ended one
+rust/crates/fold-persisted/src/durable_roots.rs	birth_address	shell	asks the line for the address of position one
+rust/crates/fold-persisted/src/durable_roots.rs	line	shell	lines the frames up from position zero at the frontier; FrameCoordinates::aligned_at refuses
+rust/crates/fold-persisted/src/durable_roots.rs	malformed	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/durable_roots.rs	object_format	shell	puts the fixed error code and the unknown format together; its caller has already refused
+rust/crates/fold-persisted/src/durable_roots.rs	stored_terms	shell	copies the bytes of both digests into the stored form
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	unavailable	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/durable_roots/publication/files.rs	key_of	shell	copies the sequence beside the words that files_step::space_words gives
+rust/crates/fold-persisted/src/errors.rs	is_collected_root_page	shell	lists the three codes under which a page of a collected root is missing
+rust/crates/fold-persisted/src/expiry_entries.rs	corrupt	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/expiry_entries.rs	row_range	shell	makes a binary range of the two bounds that row_point gives
+rust/crates/fold-persisted/src/head.rs	erase_head	shell	pairs the basis of the cut with the last restore marker
+rust/crates/fold-persisted/src/head.rs	replacing_meta	shell	installs the head and rebases the read basis on its version
+rust/crates/fold-persisted/src/history.rs	inherited_cap	shell	asks the lineage with its own arguments
+rust/crates/fold-persisted/src/history.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history.rs	last_restore_marker	shell	asks the lineage with its own arguments
+rust/crates/fold-persisted/src/history.rs	witnessed_lower	shell	wraps the persisted bound of the witness, if there is one
+rust/crates/fold-persisted/src/history/definition.rs	line	shell	copies the position, time, generation and drop mark of the definition
+rust/crates/fold-persisted/src/history/definitions.rs	lines	shell	takes the line of each definition in order
+rust/crates/fold-persisted/src/history/expiry_carries.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/fork_child.rs	cap_coordinates	shell	unwraps the four coordinates of the cap
+rust/crates/fold-persisted/src/history/group_counts.rs	id	shell	wraps the bytes of id_bytes as a binary ID
+rust/crates/fold-persisted/src/history/group_counts.rs	id_bytes	shell	hands the names, group and epoch to name_parts::count_id
+rust/crates/fold-persisted/src/history/lineage.rs	file_cap	shell	hands the caps, births and survival to ForkCap::of_file, which decides
+rust/crates/fold-persisted/src/history/lineage.rs	inherited_cap	shell	hands all caps and the version to ForkCap::tightest, which decides
+rust/crates/fold-persisted/src/history/lineage_mask.rs	listed	shell	needed::whole decides; names the lineage mask in its refusal
+rust/crates/fold-persisted/src/history/lineage_mask.rs	masked_subject_to_proto	shell	copies the subject and its marks into the message, field by field
+rust/crates/fold-persisted/src/history/principal_revocations.rs	get	shell	one lookup, without the version
+rust/crates/fold-persisted/src/history/principal_revocations.rs	receipt	shell	one lookup, with the version
+rust/crates/fold-persisted/src/history/reservation.rs	grant	shell	copies the sequence, lapse and lease into a grant of one ticket
+rust/crates/fold-persisted/src/history/reservation.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/restore.rs	check_feed_resume	shell	restore_step::resume decides; names the mark in the refusal
+rust/crates/fold-persisted/src/history/restore.rs	database_incarnation	shell	pairs the database of the cut with the newest incarnation
+rust/crates/fold-persisted/src/history/restore.rs	feed_bound	shell	refuses what check_feed_resume refuses and names the answer of feed_page::page
+rust/crates/fold-persisted/src/history/restore.rs	feed_restored	shell	puts the fixed error code and the parts of the mark together; its caller has already refused
+rust/crates/fold-persisted/src/history/restore.rs	heritable_restore	shell	restore_step::preferred_restore decides between the newest restore that reaches the cut and the inherited one
+rust/crates/fold-persisted/src/history/restore.rs	last_restore_marker	shell	2 functions of this name: one gives the marker of what newest finds, the other asks the lineage and wraps the version
+rust/crates/fold-persisted/src/history/restore.rs	last_undo	shell	hands the evicted, kept and inherited restores to lookup::last_undo, which decides
+rust/crates/fold-persisted/src/history/restore.rs	link	shell	links the mark of the restore to its marker commit
+rust/crates/fold-persisted/src/history/restore.rs	mark	shell	hands the position, cap, time and cut time of the restore to restored_at::restored
+rust/crates/fold-persisted/src/history/restore.rs	named	shell	pairs the previous marker with the link
+rust/crates/fold-persisted/src/history/restore.rs	newest	shell	hands the evicted and the kept restores to lookup::newest, which decides
+rust/crates/fold-persisted/src/history/restore.rs	newest_incarnation	shell	2 functions of this name: one hands the last marker to restore_step::incarnation, the other asks the lineage
+rust/crates/fold-persisted/src/history/restore.rs	of	shell	keeps the link and the previous marker of a whole restore
+rust/crates/fold-persisted/src/history/restore.rs	receipt_undone	shell	asks was_restored whether the position is undone
+rust/crates/fold-persisted/src/history/restore.rs	record_restore	shell	chain::keep decides which restore is evicted
+rust/crates/fold-persisted/src/history/restore.rs	restored_after	shell	2 functions of this name: one asks newest for a restore marked after the position, the other asks the lineage
+rust/crates/fold-persisted/src/history/restore.rs	undone_restore	shell	2 functions of this name: one gives the mark of what newest finds for the undone position, the other asks the lineage
+rust/crates/fold-persisted/src/history/restore.rs	was_restored	shell	hands the evicted, kept and inherited restores to lookup::done, which decides
+rust/crates/fold-persisted/src/history/scoped_hold.rs	cut	shell	reads the database and the position of the basis as numbers
+rust/crates/fold-persisted/src/history/snapshots.rs	listed	shell	needed::whole decides; names the register snapshot in its refusal
+rust/crates/fold-persisted/src/history/staging/body.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/index/sql.rs	version	shell	asks version_of for the version of the event
+rust/crates/fold-persisted/src/live/rows.rs	arrow	shell	borrows the record batch
+rust/crates/fold-persisted/src/live/rows.rs	copy_events_with_hint	shell	builds an owned event batch and passes the hint on to build_events
+rust/crates/fold-persisted/src/live/rows.rs	from_written_headers_with_hint	shell	headers_match decides; shares the put types of the hint where each one round-trips, or reads them from the Arrow fields
+rust/crates/fold-persisted/src/live/rows.rs	header_charge	shell	reads the size of the header reservation
+rust/crates/fold-persisted/src/live/rows.rs	puts_match_exact_types	shell	compares each put with the expected names and types in order; rows_step::written_as_declared decides
+rust/crates/fold-persisted/src/live/rows.rs	value_matches_exact_type	shell	compares the kind of a value with the column type; rows_step::has_width judges a fixed width and rows_step::exact_items a list
 rust/crates/fold-persisted/src/reclaim_dues.rs	derive_from_reclaim	shell	assembles keyed duties and delegates duplicate reduction to the join rule
 rust/crates/fold-persisted/src/router_rows.rs	admitted_models	shell	collects the newest row of each model
 rust/crates/fold-persisted/src/router_rows.rs	calibrated_places	shell	collects the scopes that change_counts admits
@@ -16417,6 +16481,88 @@ rust/crates/fold-persisted/src/unread_cell.rs	placed	shell	states the file, row 
 rust/crates/fold-persisted/src/unread_cell.rs	told	shell	logs the table and cell location and returns the original result
 rust/crates/fold-persisted/src/unread_cell.rs	told_by	shell	attaches the serialized cell location to the original refusal when serialization succeeds
 rust/crates/fold-persisted/src/live/rows.rs	whole_row	shell	forwards the source and identity judgement to judged_row and reports the result through told
+rust/crates/fold-persisted/src/live/transaction.rs	iids	shell	looks the keys of the table up in those of the base
+rust/crates/fold-persisted/src/live/transaction.rs	live_batch_hint	shell	the default for a base that holds no live batch: no hint
+rust/crates/fold-persisted/src/live/transaction/pending.rs	copy_since_with_hint	shell	joins the runs that compatible_runs_since finds, or assembles the batch from the rows
+rust/crates/fold-persisted/src/meta/fold_meta.rs	check_feed_resume	shell	asks the lineage with its own arguments
+rust/crates/fold-persisted/src/meta/fold_meta.rs	feed_bound	shell	asks the lineage with its own arguments
+rust/crates/fold-persisted/src/meta/fold_meta.rs	inherited_cap	shell	asks the lineage with its own arguments
+rust/crates/fold-persisted/src/meta/fold_meta.rs	last_undo	shell	asks the lineage and wraps the version
+rust/crates/fold-persisted/src/meta/fold_meta.rs	receipt_undone	shell	asks the lineage with its own arguments
+rust/crates/fold-persisted/src/meta/fold_meta.rs	shared_ancestor_through	shell	hands the ancestors and the issuer to Ancestor::shared_through, which decides
+rust/crates/fold-persisted/src/meta/fold_meta.rs	witnessed_lower	shell	asks the index
+rust/crates/fold-persisted/src/page_names.rs	from	shell	2 functions of this name: one makes a page reference of its three parts, the other takes it apart
+rust/crates/fold-persisted/src/persisted/cold_manifests.rs	entry_matches_window	shell	hands the bounds of the window and the cap to matches_time_range_with_cap, which decides
+rust/crates/fold-persisted/src/persisted/page_reader.rs	page_seen	shell	copies the bounds of the page; page_choice::current_until decides how long it is current
+rust/crates/fold-persisted/src/persisted/page_reader.rs	zone_map_salt	shell	asks the directory, where there is one
+rust/crates/fold-persisted/src/persisted/read_set.rs	cmp	shell	4 functions of this name, one for each kind of borrowed key: compares the parts in field order, as the derived order of the owned key does
+rust/crates/fold-persisted/src/persisted/read_set.rs	eq	shell	4 functions of this name, one for each kind of borrowed key: compares all parts
+rust/crates/fold-persisted/src/persisted/read_set.rs	partial_cmp	shell	4 functions of this name, each: wraps the answer of cmp
+rust/crates/fold-persisted/src/persisted/read_set.rs	try_believed	shell	held_from decides whether the believed versions answer, or else visible::believed cuts the whole history; the check of the cells may refuse the row
+rust/crates/fold-persisted/src/persisted/read_set.rs	try_keys	shell	one lookup
+rust/crates/fold-persisted/src/persisted/read_set.rs	try_point	shell	one lookup; the check of the cells may refuse the row
+rust/crates/fold-persisted/src/persisted/read_set.rs	try_range	shell	one lookup
+rust/crates/fold-persisted/src/persisted/read_set.rs	try_seek	shell	one lookup
+rust/crates/fold-persisted/src/persisted/read_set.rs	try_since	shell	one lookup of the slice, or else visible::changed_since cuts the whole history and the check of its cells may refuse the row
+rust/crates/fold-persisted/src/persisted/read_set.rs	try_standing	shell	held_from decides whether the believed versions answer, or else visible::believed cuts the whole history
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	name	shell	hands the time, transaction and ordinal of the header to aside_step::version_name
+rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	version_at	shell	copies the time, transaction and ordinal of the header
+rust/crates/fold-persisted/src/persisted/read_set/cells.rs	unordered_id	shell	puts the fixed error code and the table together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	has_room_for	shell	asks path_contains whether the part of the file covers the IID
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	on_page	shell	copies the row, precedence and valid time of the header
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	recorded	shell	reads the bounds of the recorded IID prefixes, if there are any
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	stands_past	shell	asks may_hold_at about the floor
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	binary_payload	shell	hands the bounds of the range and the tag of a binary ID to key_bound::payload, which decides
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	examine_history_header	shell	charges one header of history; step::over_after_charge decides
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	retain	shell	charges one kept entry; step::over_after_charge decides
+rust/crates/fold-persisted/src/persisted/read_set/sources.rs	unaccounted	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/section_read.rs	complete	shell	asks the counts
+rust/crates/fold-persisted/src/persisted/section_read.rs	derive	shell	refuses every key, since the domain declares no index
+rust/crates/fold-persisted/src/persisted/section_read.rs	read	shell	2 functions of this name: one borrows the sections, cut and mask for a read, the other forwards the trait to it
+rust/crates/fold-persisted/src/persisted/section_read.rs	section_missing	shell	puts the fixed error code and the table together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	piece	shell	pairs the version of the event with the start of its valid time
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	span	shell	reads both bounds of the interval
+rust/crates/fold-persisted/src/persisted/section_read/derive.rs	version_of	shell	hands the time, place and commit position of the event to derive_step::version_fields and adds the IID
+rust/crates/fold-persisted/src/persisted/visible.rs	enter_closure	shell	hands the bounds of the window to Scan::persisted, which decides
+rust/crates/fold-persisted/src/persisted/visible.rs	file_reaches	shell	reads both positions; gather::file_may_add decides
+rust/crates/fold-persisted/src/persisted/visible.rs	header	shell	gives the header of the event through the trait
+rust/crates/fold-persisted/src/persisted/visible.rs	is_narrow	shell	hands the bounds of the window to scan::narrow, which decides
+rust/crates/fold-persisted/src/persisted/visible.rs	valid_time	shell	copies both bounds of the interval into the stored form
+rust/crates/fold-persisted/src/persisted/visible.rs	window_bounds	shell	reads both bounds of the window
+rust/crates/fold-persisted/src/persisted/visible/believed.rs	order	shell	unwraps the precedence of the header
+rust/crates/fold-persisted/src/persisted/visible/believed.rs	position	shell	reads the transaction of the header; step::commit_position decides
+rust/crates/fold-persisted/src/point_routes.rs	of	shell	pairs the digests of the data and metadata objects, if the file has both
+rust/crates/fold-persisted/src/read.rs	erase_head	shell	asks the head
+rust/crates/fold-persisted/src/read.rs	missing_page	shell	puts the fixed error code and the table together; its caller has already refused
+rust/crates/fold-persisted/src/read/capture.rs	erase_head	shell	asks the head
+rust/crates/fold-persisted/src/read/capture.rs	erase_masks	shell	asks the head
+rust/crates/fold-persisted/src/read/capture.rs	stats_seed	shell	asks the snapshot
+rust/crates/fold-persisted/src/read/capture.rs	system_limit	shell	2 functions of this name, each: hands the limit that tighter_limit picks to the basis
+rust/crates/fold-persisted/src/root_ref.rs	root	shell	names the root of the database at the position and copies its digest
+rust/crates/fold-persisted/src/sections.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/sections/catalog.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/sections/catalog.rs	opened_base	shell	encoder::base decides; names both encoders in the refusal
+rust/crates/fold-persisted/src/sections/rows.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/snapshot/mod.rs	history_window	shell	puts the fixed error code and the floor together; its caller has already refused
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	iids	shell	looks up the keys of the table
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	live_batch_hint	shell	gives the last batch of the live table, if it has one; the copy checks the types itself
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	readable_system_time	shell	from_floor decides; refuses with the floor where nothing of the window is left
+rust/crates/fold-persisted/src/snapshot/snapshot.rs	stats_seed	shell	asks the lineage keys
+rust/crates/fold-persisted/src/snapshot_refusal.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/snapshot_refusal.rs	malformed	shell	passes the text of the decode error to invalid
+rust/crates/fold-persisted/src/table_schema.rs	schema_type	shell	puts the fixed error code and the column together; its caller has already refused
+rust/crates/fold-persisted/src/table_schema.rs	undeclared	shell	puts the fixed error code and the column together; its caller has already refused
+rust/crates/fold-persisted/src/timeseries_store.rs	admit_cut	shell	admitted_cut::admit decides; names the cut and the floor in the refusal
+rust/crates/fold-persisted/src/timeseries_store.rs	check_retained_version	shell	hands the retained floor and the cut to admit_cut
+rust/crates/fold-persisted/src/timeseries_store.rs	corrupt	shell	puts the fixed error code, the text and the block together; its caller has already refused
+rust/crates/fold-persisted/src/timeseries_store.rs	malformed	shell	puts the fixed error code and the decode error together; its caller has already refused
+rust/crates/fold-persisted/src/timeseries_store/budget.rs	table_bytes	shell	hands the size of both names to budget_w43_step::routed
+rust/crates/fold-persisted/src/timeseries_store/series_masks.rs	base	shell	borrows the base of the retractions
+rust/crates/fold-persisted/src/timeseries_store/series_masks.rs	deltas	shell	borrows the deltas of the retractions
+rust/crates/fold-persisted/src/timeseries_store/series_masks.rs	rewind	shell	rewinds the retractions to the cut
+rust/crates/fold-persisted/src/typed_cell.rs	timestamp	shell	makes a UTC instant of the microseconds
+rust/crates/fold-persisted/src/typed_definition.rs	definition_id	shell	hands the bytes of both names to envelope::registry_key
+rust/crates/fold-persisted/src/typed_definition.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/format/src/alp.rs	aggregate	shell	merges each run of a range
 rust/crates/format/src/alp.rs	aggregate_range	shell	one call with the ordered sum
 rust/crates/format/src/alp.rs	aggregate_range_scaled	shell	one call with the scaled sum
