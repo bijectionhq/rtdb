@@ -60,8 +60,8 @@
       "mutate": [
         {
           "file": "verification/verus/audit_verdict/laws.rs",
-          "find": "let admitted = budget.admit();",
-          "replace": "let admitted = !budget.admit();"
+          "find": "let admitted = Budget::admit(&mut budget);",
+          "replace": "let admitted = !Budget::admit(&mut budget);"
         }
       ],
       "expect": [

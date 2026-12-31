@@ -1134,7 +1134,7 @@ impl WriteCall {
 
         let basis_generation = order.basis;
         let expected_versions = order.versions;
-        let admit = || -> Outcome<_> {
+        let bind_authorized = || -> Outcome<_> {
             let transaction = order.transaction.map_err(DataSubmitError::reason)?;
             self.authorize_submit(crate::protocol::submit_rights(&transaction))?;
             let visibility = self.principal.decision_visibility(self.database.name());
@@ -1149,7 +1149,7 @@ impl WriteCall {
             Ok((visibility, expected_incarnation, submit, span))
         };
         // The writer has not compared the key's receipt, so these refusals settle neither the key nor its armed pins.
-        let (visibility, expected_incarnation, submit, span) = match admit() {
+        let (visibility, expected_incarnation, submit, span) = match bind_authorized() {
             Ok(admitted) => admitted,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };

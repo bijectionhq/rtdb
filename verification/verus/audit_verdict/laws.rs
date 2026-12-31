@@ -8,10 +8,10 @@ fn an_unread_object_fails_the_pass(budget: Budget, audit: EraseAudit, pages: usi
     requires budget.remaining == 0,
 {
     let mut budget = budget;
-    let admitted = budget.admit();
+    let admitted = Budget::admit(&mut budget);
     assert(!admitted);
     budget.spend(pages);
-    let _ = budget.admit();
+    let _ = Budget::admit(&mut budget);
     let audit = budget.conclude(audit);
     let passed = audit.passed();
     assert(!passed);
@@ -21,7 +21,7 @@ fn an_unread_object_fails_the_pass(budget: Budget, audit: EraseAudit, pages: usi
 fn unreadable_units_block_a_pass(budget: Budget, audit: EraseAudit, pages: usize, later: usize) {
     let mut budget = budget;
     budget.leave_unread(pages);
-    if budget.admit() { budget.spend(later); }
+    if Budget::admit(&mut budget) { budget.spend(later); }
     let audit = budget.conclude(audit);
     let passed = audit.passed();
     assert(!passed);
