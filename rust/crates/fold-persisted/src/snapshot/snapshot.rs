@@ -97,6 +97,76 @@ struct RemaskHandle {
 /// How many entries of a ledger one question reads at a time.
 const LEDGER_READS: usize = 16;
 
+/// Identity of one table's immutable committed storage state on a clean snapshot
+/// (no overlays, read caps, read floor, admitted masks, or table drops).
+/// Holds `Weak` handles so allocation addresses cannot be ABA-reused while held.
+#[derive(Clone)]
+pub struct TableIdentity {
+    segments: Vec<std::sync::Weak<LiveTable>>,
+    /// `None` when the snapshot had no lineage erasures; `Some(weak)` otherwise.
+    erased: Option<std::sync::Weak<LineageErasures>>,
+}
+
+impl TableIdentity {
+    /// Whether `snap` still holds the exact same live segments and lineage-erasure
+    /// state for `table` with no overlays, caps, read floor, admitted masks, or drops.
+    pub fn matches(&self, snap: &Snapshot, table: &TableRef) -> bool {
+        if !snap.is_clean_committed() {
+            return false;
+        }
+        match &self.erased {
+            None => {
+                if !snap.visible.erased.is_empty() {
+                    return false;
+                }
+            }
+            Some(erased) => {
+                if erased.strong_count() == 0
+                    || erased.as_ptr() != Arc::as_ptr(&snap.visible.erased)
+                {
+                    return false;
+                }
+            }
+        }
+        let mut iter = snap.visible.applied_segments(table);
+        for weak in &self.segments {
+            let Some(seg) = iter.next() else { return false };
+            if weak.strong_count() == 0 || weak.as_ptr() != Arc::as_ptr(seg) {
+                return false;
+            }
+        }
+        iter.next().is_none()
+    }
+}
+
+impl Snapshot {
+    fn is_clean_committed(&self) -> bool {
+        let uncapped_time = self.visible.caps.time.is_none_or(|cap| {
+            self.visible.basis.is_some_and(|basis| cap >= basis.system_time)
+        });
+        self.visible.layered.is_empty()
+            && self.visible.caps.position.is_none()
+            && uncapped_time
+            && self.visible.read_floor == Timestamp::MIN
+            && self.visible.admitted.is_none()
+            && self.visible.drops.is_none()
+    }
+
+    /// Captures the exact immutable live-segment and erasure identity for `table`
+    /// when this snapshot has no overlays, caps, read floor, admitted masks, or drops.
+    pub fn table_identity(&self, table: &TableRef) -> Option<TableIdentity> {
+        if !self.is_clean_committed() {
+            return None;
+        }
+        let erased = (!self.visible.erased.is_empty())
+            .then(|| Arc::downgrade(&self.visible.erased));
+        Some(TableIdentity {
+            segments: self.visible.applied_segments(table).map(Arc::downgrade).collect(),
+            erased,
+        })
+    }
+}
+
 /// Rows of old erases that one question read from the ledger ([`Snapshot::left_rows`]).
 #[derive(Debug)]
 pub struct LeftRows {

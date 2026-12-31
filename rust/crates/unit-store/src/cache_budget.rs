@@ -2,6 +2,8 @@
 //!
 //! A buffer pool's lease ([`crate::cache::CacheLease`]) is charged to the [`CacheBudget`] until it drops.
 
+use std::any::{Any, TypeId};
+use std::collections::BTreeMap;
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -35,6 +37,8 @@ pub struct CacheBudget {
     page_decodes: AtomicU64,
     /// Actual persisted index section decodes performed on cache misses.
     section_decodes: AtomicU64,
+    /// Passive per-database memos cleared on decoded-cache reset or unit invalidation.
+    memos: parking_lot::Mutex<BTreeMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
 impl CacheBudget {
@@ -63,6 +67,7 @@ impl CacheBudget {
             record_batch_requests: AtomicU64::new(0),
             page_decodes: AtomicU64::new(0),
             section_decodes: AtomicU64::new(0),
+            memos: parking_lot::Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -197,10 +202,24 @@ impl CacheBudget {
         if keeps(Brought { live: live(), unrevoked: current.count() == generation, vacant: true }) { publish(); }
     }
 
+    /// Returns the passive memo of type `T` scoped to this database's cache budget.
+    pub fn memo<T: Any + Send + Sync>(&self, create: impl FnOnce() -> T) -> Arc<T> {
+        let mut memos = self.memos.lock();
+        if let Some(existing) = memos.get(&TypeId::of::<T>())
+            && let Ok(typed) = Arc::clone(existing).downcast::<T>()
+        {
+            return typed;
+        }
+        let created = Arc::new(create());
+        memos.insert(TypeId::of::<T>(), Arc::clone(&created) as Arc<dyn Any + Send + Sync>);
+        created
+    }
+
     /// Immediately purges every cached decoded page belonging to `unit`, of every pool, and releases its memory credit.
     pub fn invalidate_decoded_unit(&self, unit: &ObjectKey) -> usize {
         let mut erases = self.fills.write();
         erases.another();
+        self.memos.lock().clear();
         self.decoded_batches.invalidate_unit(unit)
     }
 
@@ -208,6 +227,7 @@ impl CacheBudget {
     pub fn clear_decoded_cache(&self) -> usize {
         let mut erases = self.fills.write();
         erases.another();
+        self.memos.lock().clear();
         self.decoded_batches.clear()
     }
 

@@ -10,7 +10,7 @@ pub(crate) mod snapshot_step;
 pub(crate) use drops::TableDrops;
 pub use drops::ShownRows;
 pub use hold::SnapshotMemos;
-pub use snapshot::{LeftRows, Snapshot};
+pub use snapshot::{LeftRows, Snapshot, TableIdentity};
 pub(crate) use snapshot::SnapshotMasks;
 pub use basis::ReadBasis;
 

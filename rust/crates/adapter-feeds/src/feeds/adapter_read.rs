@@ -518,6 +518,104 @@ fn lookup_cached_definitions(
     })
 }
 
+#[derive(Clone)]
+struct CrossCommitDefinitionsEntry {
+    database_id: [u8; 16],
+    identity: rtdb_fold_persisted::snapshot::TableIdentity,
+    trie_keys: Vec<(rtdb_unit_contract::ObjectKey, rtdb_unit_contract::ObjectKey)>,
+    min_position: u64,
+    valid_floor: Timestamp,
+    valid_ceil: Timestamp,
+    cached: CachedTypedDefinitions,
+}
+
+/// Per-database passive memo of decoded `sys.definitions` shared across commits
+/// to unrelated tables whenever `sys.definitions`'s exact live segments, flushed
+/// trie object keys, decoded leases, and lineage-erasure state are unchanged.
+#[derive(Default)]
+struct CrossCommitDefinitionsMemo {
+    entries: parking_lot::Mutex<Vec<CrossCommitDefinitionsEntry>>,
+}
+
+fn defs_trie_keys(
+    tries: &[&rtdb_catalog::CatalogTrie],
+) -> Vec<(rtdb_unit_contract::ObjectKey, rtdb_unit_contract::ObjectKey)> {
+    tries.iter().map(|trie| (trie.metadata_key(), trie.data_key())).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lookup_cross_commit_definitions(
+    snap: &rtdb_fold_persisted::snapshot::Snapshot,
+    pool: &rtdb_unit_store::cache::BufferPool,
+    defs_table: &TableRef,
+    defs_tries: &[&rtdb_catalog::CatalogTrie],
+    cut: Cut,
+    memoizable: bool,
+) -> Option<CachedTypedDefinitions> {
+    if !adapter_read_step::definitions_cache_admitted(memoizable, rtdb_buggify::buggify!("database::definitions_cache_miss")) {
+        return None;
+    }
+    let memo = pool.budget().memo(CrossCommitDefinitionsMemo::default);
+    let entries = memo.entries.lock();
+    let hit = entries.iter().find(|entry| {
+        if entry.database_id != cut.basis.database_id()
+            || cut.basis.position() < entry.min_position
+            || cut.system_time < entry.valid_floor
+            || cut.system_time >= entry.valid_ceil
+            || entry.trie_keys.len() != defs_tries.len()
+            || !entry.identity.matches(snap, defs_table)
+        {
+            return false;
+        }
+        let tries_match = entry.trie_keys.iter().zip(defs_tries.iter()).all(|((meta, data), trie)| {
+            *meta == trie.metadata_key() && *data == trie.data_key()
+        });
+        if !tries_match {
+            return false;
+        }
+        let leases_valid = pool.budget().fill_generation() == entry.cached.fill_generation
+            && entry.cached.leases.iter().all(|(key, lease)| lease.admits(pool, key));
+        adapter_read_step::cached_defs_entry_valid(
+            defs_tries.is_empty(),
+            entry.cached.leases.is_empty(),
+            leases_valid,
+            leases_valid,
+        )
+    })?;
+    Some(hit.cached.clone())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn store_cross_commit_definitions(
+    snap: &rtdb_fold_persisted::snapshot::Snapshot,
+    pool: &rtdb_unit_store::cache::BufferPool,
+    defs_table: &TableRef,
+    defs_tries: &[&rtdb_catalog::CatalogTrie],
+    database_id: [u8; 16],
+    min_position: u64,
+    valid_floor: Timestamp,
+    valid_ceil: Timestamp,
+    cached: CachedTypedDefinitions,
+) {
+    let Some(identity) = snap.table_identity(defs_table) else { return };
+    let trie_keys = defs_trie_keys(defs_tries);
+    let memo = pool.budget().memo(CrossCommitDefinitionsMemo::default);
+    let mut entries = memo.entries.lock();
+    entries.retain(|entry| entry.database_id != database_id);
+    if entries.len() >= 8 {
+        entries.remove(0);
+    }
+    entries.push(CrossCommitDefinitionsEntry {
+        database_id,
+        identity,
+        trie_keys,
+        min_position,
+        valid_floor,
+        valid_ceil,
+        cached,
+    });
+}
+
 fn store_cached_definitions(
     snap: &rtdb_fold_persisted::snapshot::Snapshot,
     pool: &rtdb_unit_store::cache::BufferPool,
@@ -525,7 +623,7 @@ fn store_cached_definitions(
     cut_key: ([u8; 16], u64, i64),
     definitions: &Arc<BTreeMap<TableName, Defined>>,
     charge_bytes: u64,
-) -> Result<()> {
+) -> Result<Option<CachedTypedDefinitions>> {
     let defs_tries = snap.trie_entries(defs_table)?;
     let lease_state = if defs_tries.is_empty() {
         Some((0, Vec::new()))
@@ -537,21 +635,23 @@ fn store_cached_definitions(
         None => (false, true),
     };
     if !adapter_read_step::memo_leases_admitted(defs_tries.is_empty(), has_resident, leases_empty) {
-        return Ok(());
+        return Ok(None);
     }
     if let Some((fill_generation, leases)) = lease_state {
+        let entry = CachedTypedDefinitions {
+            definitions: Arc::clone(definitions),
+            charge_bytes,
+            fill_generation,
+            leases,
+        };
         let memo = snap.memo(TypedDefinitionsMemo::default);
         let mut map = memo.by_cut.lock();
         if adapter_read_step::definitions_memo_has_room(map.len(), map.contains_key(&cut_key), 8) {
-            map.insert(cut_key, CachedTypedDefinitions {
-                definitions: Arc::clone(definitions),
-                charge_bytes,
-                fill_generation,
-                leases,
-            });
+            map.insert(cut_key, entry.clone());
         }
+        return Ok(Some(entry));
     }
-    Ok(())
+    Ok(None)
 }
 
 async fn open_typed_sections<'a>(
@@ -572,15 +672,37 @@ async fn open_typed_sections<'a>(
     let cut_key = (cut.basis.database_id(), cut.basis.position(), cut.system_time.0);
     let defs_tries = snap.trie_entries(&defs_table)?;
     let memoizable_defs = head.fold().unresident([&defs_table]).is_empty() && snap.cold_archive(&defs_table).is_none();
-    let definitions = if let Some(entry) = lookup_cached_definitions(snap, pool, cut_key, defs_tries.is_empty(), memoizable_defs) {
+    let cached = lookup_cached_definitions(snap, pool, cut_key, defs_tries.is_empty(), memoizable_defs)
+        .or_else(|| {
+            let hit = lookup_cross_commit_definitions(snap, pool, &defs_table, &defs_tries, cut, memoizable_defs)?;
+            let memo = snap.memo(TypedDefinitionsMemo::default);
+            let mut map = memo.by_cut.lock();
+            if adapter_read_step::definitions_memo_has_room(map.len(), map.contains_key(&cut_key), 8) {
+                map.insert(cut_key, hit.clone());
+            }
+            Some(hit)
+        });
+    let definitions = if let Some(entry) = cached {
         admission.charge(entry.charge_bytes)?;
         entry.definitions
     } else {
         let charged_before = rtdb_budget::admission::Admission::charged(admission);
-        let definitions = Arc::new(registered(&captured, admission).await?);
+        let (defs, min_position, valid_floor, valid_ceil) = registered_with_bounds(&captured, admission).await?;
+        let definitions = Arc::new(defs);
         if memoizable_defs {
             let charged_delta = rtdb_budget::admission::Admission::charged(admission).saturating_sub(charged_before);
-            store_cached_definitions(snap, pool, &defs_table, cut_key, &definitions, charged_delta)?;
+            if let Some(entry) = store_cached_definitions(snap, pool, &defs_table, cut_key, &definitions, charged_delta)? {
+                let head_cut = head.fold().cut();
+                if cut.basis.database_id() == head_cut.basis.database_id()
+                    && cut.basis.position() >= head_cut.basis.position()
+                    && cut.system_time >= head_cut.system_time
+                {
+                    store_cross_commit_definitions(
+                        snap, pool, &defs_table, &defs_tries, cut.basis.database_id(),
+                        min_position, valid_floor, valid_ceil, entry,
+                    );
+                }
+            }
         }
         definitions
     };
@@ -1339,18 +1461,35 @@ fn timeline_edit(header: EventHeader, shows: bool) -> Edit {
 }
 
 /// The typed tables defined at the captured cut.
-async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, Defined>> {
+async fn registered_with_bounds(
+    captured: &OrderedRanges<'_>, admission: &mut ReadBudget,
+) -> Result<(BTreeMap<TableName, Defined>, u64, Timestamp, Timestamp)> {
     let registry = cells::definitions();
     let all = whole()?;
     let mut definitions = BTreeMap::new();
+    let mut min_position = 0u64;
+    let mut valid_floor = Timestamp::MIN;
+    let mut valid_ceil = Timestamp::MAX;
     let seek = captured.seek(&registry, &[OrderedSeek { range: &all, reverse: false, wanted: None }], admission).await?;
     for (_, events) in seek.into_iter().next().unwrap_or_default() {
+        for event in &events {
+            if let Some(pos) = event.position.and_then(|p| u64::try_from(p.transaction.0).ok()) {
+                min_position = min_position.max(pos);
+            }
+            min_position = min_position.max(u64::from(event.commit_position));
+            valid_floor = valid_floor.max(event.system_from).max(event.valid_time.lower());
+            valid_ceil = valid_ceil.min(event.valid_time.upper());
+        }
         let Some(version) = captured.visible(&registry, &events) else { continue };
         let StoredOperation::Put(stored) = &version.operation else { continue };
         let defined = cells::decode_definition(stored)?;
         definitions.insert(defined.def.table.clone(), defined);
     }
-    Ok(definitions)
+    Ok((definitions, min_position, valid_floor, valid_ceil))
+}
+
+async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, Defined>> {
+    Ok(registered_with_bounds(captured, admission).await?.0)
 }
 
 /// The defined `table` at the head, under which the typed change feed reads its rows.
@@ -6617,5 +6756,167 @@ mod covering_scan_tests {
                 assert_eq!(read.columnar_answers[&0], cold.columnar_answers[&0]);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn cross_commit_definitions_memo_survives_unrelated_commits_and_invalidates_on_redefine() {
+        use rtdb_fold_persisted::live::{IndexBatch, StagedWrite, TableWrite};
+        use rtdb_schema::model::{ColumnDef, ColumnType, TableDef};
+        use rtdb_storage_encoding::ordered::StructFields;
+        use rtdb_value::{time::Interval, timestamp::Timestamp};
+
+        let db_id = [0x55; 16];
+        let lineage = rtdb_keys::lineage::LineageKeys::derive(&[0x56; 32]).unwrap();
+        let memory = MemoryBudget::new(8 << 20);
+        let store_backend = rtdb_unit_store::memory::writer();
+        let storage_pool = Arc::new(BufferPool::new(
+            Arc::clone(&store_backend),
+            16 << 20,
+            rtdb_effects::system::monotonic(),
+        ));
+        let files: DatabaseFiles = Arc::clone(&storage_pool).into();
+
+        let make_def = |name: &str| TableDef {
+            table: TableName::new("app", name).unwrap(),
+            columns: vec![ColumnDef { name: "v".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
+            indexes: vec![],
+            valid_mode: false.into(),
+            expires: false,
+            primary_key: vec!["_id".into()],
+            partition_by: None,
+        };
+        let defs_table = cells::definitions();
+        let items_def = Defined::fresh(make_def("items"));
+        let items_table = items_def.def.table.table_ref();
+
+        let def_write = |defined: &Defined, pos: u64, ts: i64, prev: Option<TransactionKey>| {
+            let def_key = cells::definition_id(&defined.def.table);
+            let def_val = cells::encode_definition(defined).unwrap();
+            let def_iid = lineage.table(&defs_table).of(&EntityId::Binary(def_key.clone()));
+            let fields = StructFields::from([
+                ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+                (cells::DEFINITION_CELL.into(), def_val.logical_type()),
+            ]);
+            let event = StoredEvent {
+                position: Some(EventPosition { transaction: TxId(pos as i64), ordinal: 0 }),
+                origin: None,
+                commit_position: 0,
+                entity_key: None,
+                iid: def_iid,
+                system_from: Timestamp(ts),
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([
+                    ("_id".into(), Value::Binary(def_key)),
+                    (cells::DEFINITION_CELL.into(), def_val),
+                ])),
+                recency: None,
+            };
+            let batch = IndexBatch::copy_events(&[event], &fields, &memory).unwrap();
+            StagedWrite::new(
+                TransactionKey { tx_id: TxId(pos as i64), system_time: Timestamp(ts) },
+                prev,
+                BTreeMap::from([(defs_table.clone(), TableWrite::new(fields, Some(batch)))]),
+            )
+            .unwrap()
+        };
+
+        let empty = HeadState::empty(
+            SpaceId([0x55; 32]),
+            DbHead::genesis(db_id),
+            &store_backend,
+            PageCache::new(MemoryBudget::new(8 << 20)),
+            TrieConfig::default(),
+            lineage.clone(),
+        );
+        // Commit 1: define `app.items`.
+        let tx1 = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let cut1 = Cut { basis: Basis::new(db_id, 1), system_time: Timestamp(10) };
+        let live1 = empty.live().apply(&def_write(&items_def, 1, 10, None)).unwrap();
+        let meta1 = Arc::new(empty.meta.advance(cut1).unwrap());
+        let state1 = HeadState::from_parts(empty.catalog().as_ref().clone(), meta1, live1, lineage.clone()).unwrap();
+        let head1 = CapturedHead::from(state1.clone());
+
+        let mut admission1 = files.read_budget().unwrap();
+        let (_, defs1) = open_typed_sections(
+            &head1.read_at(cut1), &files, &ScopeFilter::Database, &BTreeSet::from([items_def.def.table.clone()]), Timestamp(10), &mut admission1,
+        ).await.unwrap();
+        assert!(defs1.contains_key(&items_def.def.table));
+
+        // Commit 2: write an unrelated row to `app.items` (leaving `sys.definitions` untouched).
+        let cut2 = Cut { basis: Basis::new(db_id, 2), system_time: Timestamp(20) };
+        let item_key = b"p\0\x01k1".to_vec();
+        let item_iid = lineage.table(&items_table).of(&EntityId::Binary(item_key.clone()));
+        let item_ev = StoredEvent {
+            position: Some(EventPosition { transaction: TxId(2), ordinal: 0 }),
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: item_iid,
+            system_from: Timestamp(20),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(item_key)),
+                ("v".into(), Value::I64(7)),
+            ])),
+            recency: None,
+        };
+        let item_fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("v".into(), Value::I64(0).logical_type()),
+        ]);
+        let item_batch = IndexBatch::copy_events(&[item_ev], &item_fields, &memory).unwrap();
+        let tx2 = TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) };
+        let item_staged = StagedWrite::new(
+            tx2,
+            Some(tx1),
+            BTreeMap::from([(items_table.clone(), TableWrite::new(item_fields, Some(item_batch)))]),
+        )
+        .unwrap();
+        let live2 = state1.live().apply(&item_staged).unwrap();
+        let meta2 = Arc::new(state1.meta.advance(cut2).unwrap());
+        let state2 = HeadState::from_parts(state1.catalog().as_ref().clone(), meta2, live2, lineage.clone()).unwrap();
+        let head2 = CapturedHead::from(state2.clone());
+
+        let mut admission2 = files.read_budget().unwrap();
+        let (_, defs2) = open_typed_sections(
+            &head2.read_at(cut2), &files, &ScopeFilter::Database, &BTreeSet::from([items_def.def.table.clone()]), Timestamp(20), &mut admission2,
+        ).await.unwrap();
+        assert!(
+            Arc::ptr_eq(&defs1, &defs2),
+            "unrelated table commit must hit CrossCommitDefinitionsMemo and reuse Arc<BTreeMap<TableName, Defined>>"
+        );
+
+        // Commit 3: add `app.extra` to `sys.definitions` — must miss and return the new definition.
+        let cut3 = Cut { basis: Basis::new(db_id, 3), system_time: Timestamp(30) };
+        let extra_def = Defined::fresh(make_def("extra"));
+        let live3 = state2.live().apply(&def_write(&extra_def, 3, 30, Some(tx2))).unwrap();
+        let meta3 = Arc::new(state2.meta.advance(cut3).unwrap());
+        let state3 = HeadState::from_parts(state2.catalog().as_ref().clone(), meta3, live3, lineage).unwrap();
+        let head3 = CapturedHead::from(state3);
+
+        let mut admission3 = files.read_budget().unwrap();
+        let (_, defs3) = open_typed_sections(
+            &head3.read_at(cut3), &files, &ScopeFilter::Database, &BTreeSet::from([extra_def.def.table.clone()]), Timestamp(30), &mut admission3,
+        ).await.unwrap();
+        assert!(!Arc::ptr_eq(&defs2, &defs3));
+        assert!(defs3.contains_key(&extra_def.def.table));
+
+        // Clearing decoded cache invalidates the cross-commit memo immediately so a fresh snapshot misses.
+        storage_pool.budget().clear_decoded_cache();
+        let cut4 = Cut { basis: Basis::new(db_id, 4), system_time: Timestamp(40) };
+        let meta4 = Arc::new(head3.fold().meta.advance(cut4).unwrap());
+        let state4 = HeadState::from_parts(
+            head3.fold().catalog().as_ref().clone(),
+            meta4,
+            head3.fold().live().clone(),
+            head3.fold().snapshot().lineage_keys().clone(),
+        ).unwrap();
+        let head4 = CapturedHead::from(state4);
+        let mut admission4 = files.read_budget().unwrap();
+        let (_, defs4) = open_typed_sections(
+            &head4.read_at(cut4), &files, &ScopeFilter::Database, &BTreeSet::from([extra_def.def.table.clone()]), Timestamp(40), &mut admission4,
+        ).await.unwrap();
+        assert!(!Arc::ptr_eq(&defs3, &defs4));
+        assert!(defs4.contains_key(&extra_def.def.table));
     }
 }
