@@ -20,7 +20,7 @@ use rtdb_index::projection::VersionId;
 use {
     rtdb_storage_encoding::{coord::{DatabaseId, Version}, position::{TransactionKey, TxId}, id::{Iid, IidReader, TableIids}, time::{EventHeader, EventOp, EventPosition, RowVersion}},
     rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
-    rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::LogicalType, value::Value},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::{ListKind, LogicalType, ScalarType}, value::Value},
 };
 
 use rtdb_storage_encoding::byte_sum::ByteSum;
@@ -55,6 +55,7 @@ mod time_step;
 mod tests;
 
 pub use self::{index::*, staged::*, table::*};
+use self::layout_step::{Absorption, Layout};
 
 fn position(key: TransactionKey) -> Result<u64> {
     key.version().map(|version| version.0).ok_or_else(|| invalid("A live batch has a negative position"))
@@ -71,45 +72,35 @@ pub(crate) fn absorbs_column_types(table: &StructFields<LogicalType>, appended: 
         })
 }
 
-/// Zero-allocation check for `identical_type(&ty.join(other), ty)` on common logical types,
-/// falling back to `ty.join(other)` only for unions, run-end encodings, or non-canonical wrappers.
-fn type_absorbs(ty: &LogicalType, other: &LogicalType) -> bool {
-    if matches!(other, LogicalType::Nothing) {
-        return ty.is_unencoded();
+type LayoutOf<'a> = layout_step::Layout<&'a ScalarType, (&'a ListKind, &'a LogicalType), &'a StructFields<LogicalType>, &'a LogicalType>;
+
+fn layout_of(ty: &LogicalType) -> LayoutOf<'_> {
+    match ty {
+        LogicalType::Nothing => Layout::Nothing,
+        LogicalType::Null => Layout::Null,
+        LogicalType::Scalar(scalar) => Layout::Scalar(scalar),
+        LogicalType::List { kind, element } => Layout::List((kind, element.as_ref())),
+        LogicalType::Struct(fields) => Layout::Struct(fields),
+        LogicalType::Maybe(value) => Layout::Optional {
+            value: value.as_ref(),
+            plain: matches!(value.as_ref(), LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)),
+        },
+        LogicalType::Union(_) | LogicalType::RunEndEncoded { .. } => Layout::Mixed,
     }
-    match (ty, other) {
-        (LogicalType::Scalar(a), LogicalType::Scalar(b)) => a == b,
-        (LogicalType::Null, LogicalType::Null) | (LogicalType::Nothing, LogicalType::Nothing) => true,
-        (LogicalType::Maybe(inner), LogicalType::Null)
-            if matches!(inner.as_ref(), LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) =>
-        {
-            inner.is_unencoded()
-        }
-        (LogicalType::Maybe(inner), LogicalType::Maybe(other_inner))
-            if matches!(inner.as_ref(), LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) =>
-        {
-            type_absorbs(inner, other_inner)
-        }
-        (LogicalType::Maybe(inner), other)
-            if matches!(inner.as_ref(), LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_))
-                && matches!(other, LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) =>
-        {
-            type_absorbs(inner, other)
-        }
-        (LogicalType::List { kind: left_kind, element: left }, LogicalType::List { kind: right_kind, element: right }) => {
-            left_kind == right_kind && type_absorbs(left, right)
-        }
-        (LogicalType::Struct(left), LogicalType::Struct(right)) => {
-            right.keys().all(|name| left.contains_key(name))
-                && left.iter().all(|(name, left_ty)| {
-                    let right_ty = right.get(name).unwrap_or(&LogicalType::Null);
-                    type_absorbs(left_ty, right_ty)
-                })
-        }
-        (LogicalType::Union(_) | LogicalType::RunEndEncoded { .. }, _)
-        | (_, LogicalType::Union(_) | LogicalType::RunEndEncoded { .. })
-        | (LogicalType::Maybe(_), _) => identical_type(&ty.join(other), ty),
-        _ => false,
+}
+
+/// Whether `identical_type(&ty.join(other), ty)`, building the join only where [`layout_step::absorption`] asks for it.
+fn type_absorbs(ty: &LogicalType, other: &LogicalType) -> bool {
+    match layout_step::absorption(layout_of(ty), layout_of(other), other) {
+        Absorption::Always => true,
+        Absorption::Never => false,
+        Absorption::IfUnencoded => ty.is_unencoded(),
+        Absorption::Scalars(left, right) => left == right,
+        Absorption::Lists((left_kind, left), (right_kind, right)) => left_kind == right_kind && type_absorbs(left, right),
+        Absorption::Structs(left, right) => right.keys().all(|name| left.contains_key(name))
+            && left.iter().all(|(name, ty)| type_absorbs(ty, right.get(name).unwrap_or(&LogicalType::Null))),
+        Absorption::Values(value, other) => type_absorbs(value, other),
+        Absorption::Joined => identical_type(&ty.join(other), ty),
     }
 }
 

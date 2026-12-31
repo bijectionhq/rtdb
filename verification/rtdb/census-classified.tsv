@@ -14789,7 +14789,9 @@ rust/crates/fold-persisted/src/live/state.rs	identical_type	shell	dispatches on 
 rust/crates/fold-persisted/src/live/state.rs	identical_types	shell	checks same_arity and zips fields in insertion order, comparing name bytes with same_name and recursing through identical_type
 rust/crates/fold-persisted/src/live/state.rs	identical_wrapper	shell	compares the kind or width of a wrapper and recurses into the type it wraps
 rust/crates/fold-persisted/src/live/state.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/live/state.rs	layout_of	shell	names the outside of each type variant and borrows what it holds
 rust/crates/fold-persisted/src/live/state.rs	position	shell	projects the version from TransactionKey::version and maps a negative position to INVALID_LIVE_INDEX
+rust/crates/fold-persisted/src/live/state.rs	type_absorbs	shell	layout_step::absorption decides; recurses into the types it names, compares scalars and list kinds, or builds the join where only that tells
 rust/crates/fold-persisted/src/live/state/index.rs	absorb	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	apply	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	apply_group	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
@@ -14939,6 +14941,7 @@ rust/crates/fold-persisted/src/live/state/table.rs	carries_delete_units	shell	th
 rust/crates/fold-persisted/src/live/state/table.rs	chunk	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	clear_masked_horizon	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	clone	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
+rust/crates/fold-persisted/src/live/state/table.rs	cmp	shell	compares the key bytes and the IIDs; table_step::entry_order decides which of the two counts
 rust/crates/fold-persisted/src/live/state/table.rs	collect_fast_keys	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	collect_slow_keys	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	copy	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
@@ -14948,6 +14951,7 @@ rust/crates/fold-persisted/src/live/state/table.rs	copy_located_rows	shell	thin 
 rust/crates/fold-persisted/src/live/state/table.rs	copy_operations	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	copy_relayout	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	copy_via_event_refs	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
+rust/crates/fold-persisted/src/live/state/table.rs	eq	shell	holds where cmp answers Equal
 rust/crates/fold-persisted/src/live/state/table.rs	erases	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	extend_block_schema	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	fast_put_id_column	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
@@ -14980,6 +14984,7 @@ rust/crates/fold-persisted/src/live/state/table.rs	named_by_an_erase	shell	Looks
 rust/crates/fold-persisted/src/live/state/table.rs	new	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	ordered_events	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	ordered_events_in	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
+rust/crates/fold-persisted/src/live/state/table.rs	partial_cmp	shell	wraps the answer of cmp
 rust/crates/fold-persisted/src/live/state/table.rs	prepare_event_horizon	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	put_leg_blocked	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	range	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step

@@ -588,8 +588,26 @@ fn secondary_index_tables_of_typed_tables_keep_ordered_binary_keys() {
 }
 
 #[test]
+fn a_borrowed_binary_key_orders_as_the_owned_one() {
+    let keys = [
+        BinaryKey(b"".as_slice().into(), Iid([9; 16])),
+        BinaryKey(b"a".as_slice().into(), Iid([1; 16])),
+        BinaryKey(b"a".as_slice().into(), Iid([2; 16])),
+        BinaryKey(b"ab".as_slice().into(), Iid([0; 16])),
+        BinaryKey(b"b".as_slice().into(), Iid([1; 16])),
+    ];
+    for left in &keys {
+        for right in &keys {
+            let (borrowed, other): (&dyn BinaryKeyLike, &dyn BinaryKeyLike) = (left, right);
+            assert_eq!(borrowed.cmp(other), left.cmp(right));
+            assert_eq!(borrowed == other, left == right);
+        }
+    }
+}
+
+#[test]
 fn type_absorbs_matches_logical_join_across_type_shapes() {
-    use rtdb_storage_encoding::logical::{ListKind, ScalarType};
+    use rtdb_storage_encoding::logical::{ListKind, RunEndWidth, ScalarType};
     use rtdb_storage_encoding::ordered::OrderedSet;
 
     let binary = LogicalType::Scalar(ScalarType::Binary);
@@ -605,6 +623,9 @@ fn type_absorbs_matches_logical_join_across_type_shapes() {
     ]));
     let struct_partial = LogicalType::Struct(StructFields::from([("b".into(), binary.clone())]));
     let union_ty = LogicalType::Union(OrderedSet::from([binary.clone(), i64_ty.clone()]));
+    let maybe_struct_full = LogicalType::Maybe(Box::new(struct_full.clone()));
+    let run_ends = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(binary.clone()) };
+    let list_run_ends = LogicalType::List { kind: ListKind::List, element: Box::new(run_ends.clone()) };
 
     let samples = [
         LogicalType::Nothing,
@@ -619,6 +640,9 @@ fn type_absorbs_matches_logical_join_across_type_shapes() {
         struct_full,
         struct_partial,
         union_ty,
+        maybe_struct_full,
+        run_ends,
+        list_run_ends,
     ];
     for left in &samples {
         for right in &samples {

@@ -66175,6 +66175,8 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::live::state::layout_step::absorption": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::entry_order": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::typed_definition::envelope::fingerprint": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
         "rtdb_fold_persisted::typed_definition::envelope::starts_over": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::cap_hides_nothing": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
@@ -68234,6 +68236,62 @@
         "rtdb_fold_persisted::witness::reopened": "rust/crates/fold-persisted/src/witness.rs"
       },
       "controls": {
+        "column_absorption_nothing": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::absorption",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "(_, Layout::Nothing) => Absorption::IfUnencoded,",
+          "replace": "(_, Layout::Nothing) => Absorption::Always,",
+          "defect": "Keep an encoded column type that the join would decode."
+        },
+        "column_absorption_mixed": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::absorption",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "(Layout::Mixed, _) | (_, Layout::Mixed) | (Layout::Optional { plain: false, .. }, _) => Absorption::Joined,",
+          "replace": "(Layout::Mixed, _) | (_, Layout::Mixed) | (Layout::Optional { plain: false, .. }, _) => Absorption::Never,",
+          "defect": "Never absorb into a union, so each append widens the table again."
+        },
+        "column_absorption_optional_null": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::absorption",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "(Layout::Optional { .. }, Layout::Null) => Absorption::IfUnencoded,",
+          "replace": "(Layout::Optional { .. }, Layout::Null) => Absorption::Always,",
+          "defect": "Absorb a null into an optional type without asking whether it is encoded."
+        },
+        "column_absorption_optional_value": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::absorption",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "Layout::Optional { value: right, .. }) => Absorption::Values(value, right),",
+          "replace": "Layout::Optional { .. }) => Absorption::Values(value, other),",
+          "defect": "Compare the wrapped type with the optional one instead of with what that wraps."
+        },
+        "column_absorption_mismatch": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::absorption",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "Layout::List(_) | Layout::Struct(_), _) => Absorption::Never,",
+          "replace": "Layout::List(_) | Layout::Struct(_), _) => Absorption::Always,",
+          "defect": "Absorb a type of another variant, so its values lose their column."
+        },
+        "column_absorption_swaps_structs": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::absorption",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "Absorption::Structs(left, right),",
+          "replace": "Absorption::Structs(right, left),",
+          "defect": "Ask whether the appended struct absorbs that of the table."
+        },
+        "binary_entry_order_ignores_iid": {
+          "function": "rtdb_fold_persisted::live::state::table_step::entry_order",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "        Ordering::Equal => iid,",
+          "replace": "        Ordering::Equal => key,",
+          "defect": "Take two entities with the same key bytes for one entry."
+        },
+        "binary_entry_order_iid_first": {
+          "function": "rtdb_fold_persisted::live::state::table_step::entry_order",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "        Ordering::Less | Ordering::Greater => key,",
+          "replace": "        Ordering::Less | Ordering::Greater => iid,",
+          "defect": "Order entries with different key bytes by their IID."
+        },
         "typed_cache_fingerprint_0": {
           "function": "rtdb_fold_persisted::typed_definition::envelope::fingerprint",
           "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",

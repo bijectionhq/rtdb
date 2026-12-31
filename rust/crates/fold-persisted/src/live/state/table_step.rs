@@ -9,6 +9,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -26,6 +27,18 @@ pub fn binary_keys_eligible(is_typed: bool, is_receipts: bool) -> bool {
 ))]
 pub fn binary_keys_should_sort(entries_empty: bool, pending_len: usize) -> bool {
     entries_empty && pending_len > 1
+}
+
+/// How two entries of the binary-key directory compare. The IID only orders entries with the same key bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    key != Ordering::Equal ==> out == key,
+    key == Ordering::Equal ==> out == iid,
+))]
+pub(super) fn entry_order(key: Ordering, iid: Ordering) -> Ordering {
+    match key {
+        Ordering::Equal => iid,
+        Ordering::Less | Ordering::Greater => key,
+    }
 }
 
 /// Saturating accumulation of reserved bytes for one newly inserted binary key (`key_len + 128`).

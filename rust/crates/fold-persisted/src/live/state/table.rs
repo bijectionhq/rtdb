@@ -24,12 +24,12 @@ pub struct LiveTable {
     pub(super) located: LocatedLeaves,
 }
 
-trait BinaryKeyLike {
+pub(super) trait BinaryKeyLike {
     fn key_parts(&self) -> (&[u8], Iid);
 }
 
 impl PartialEq for dyn BinaryKeyLike + '_ {
-    fn eq(&self, other: &Self) -> bool { self.key_parts() == other.key_parts() }
+    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
 }
 
 impl Eq for dyn BinaryKeyLike + '_ {}
@@ -39,7 +39,10 @@ impl PartialOrd for dyn BinaryKeyLike + '_ {
 }
 
 impl Ord for dyn BinaryKeyLike + '_ {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.key_parts().cmp(&other.key_parts()) }
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let ((key, iid), (other_key, other_iid)) = (self.key_parts(), other.key_parts());
+        table_step::entry_order(key.cmp(other_key), iid.cmp(&other_iid))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
