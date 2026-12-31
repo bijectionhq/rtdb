@@ -187409,6 +187409,90 @@
           "replace": "let (owned, _, retained, owned_saved) = inspect();\n    let empty = (owned, owned, retained, owned_saved);",
           "defect": "Overwrite the borrowed emptiness result with the owned result before checking agreement."
         },
+        "keyed_oracle_tree_get_call_reject_miss": {
+          "function": "rtdb_storage_encoding::keyed::oracle::tree_get_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "found == slot_value(rows, key) && size == slot_count(rows)",
+          "replace": "found.is_some() && found == slot_value(rows, key) && size == slot_count(rows)",
+          "defect": "Reject a correct tree miss even when the reported extent agrees."
+        },
+        "keyed_oracle_shared_get_call_reject_snapshot_difference": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_get_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "hits.0 == slot_value(rows, key) && hits.1 == hits.0",
+          "replace": "hits.0 == hits.2 && hits.0 == slot_value(rows, key) && hits.1 == hits.0",
+          "defect": "Require the saved map to reflect a later live edit."
+        },
+        "keyed_oracle_first_where_call_reject_filtered_miss": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_where_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "found == first_slot(a, b, c) && visits == examined_rows(rows, after, through, found)",
+          "replace": "(found.is_some() || visits == 0) && found == first_slot(a, b, c) && visits == examined_rows(rows, after, through, found)",
+          "defect": "Reject an exhausted scan that examined rows but found no passing payload."
+        },
+        "keyed_oracle_shared_set_call_reject_replacement": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_map_sample(next, versions.0) && matches_map_sample(saved, versions.1.0)",
+          "replace": "slot_value(rows, key).is_none() && matches_map_sample(next, versions.0) && matches_map_sample(saved, versions.1.0)",
+          "defect": "Accept writes only to absent keys, rejecting a valid replacement."
+        },
+        "keyed_oracle_shared_take_call_reject_miss": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "taken.0 == slot_value(rows, key) && matches_map_sample(next, taken.1)",
+          "replace": "taken.0.is_some() && taken.0 == slot_value(rows, key) && matches_map_sample(next, taken.1)",
+          "defect": "Reject removal of an absent key even when both observations preserve the map."
+        },
+        "keyed_oracle_holds_call_reject_absence": {
+          "function": "rtdb_storage_encoding::keyed::oracle::holds_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "held.0 == slot_present(rows, item) && held.1 == held.0",
+          "replace": "held.0 && held.0 == slot_present(rows, item) && held.1 == held.0",
+          "defect": "Reject agreement between owned and borrowed probes on an absent member."
+        },
+        "keyed_oracle_enter_call_reject_local_duplicate": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_member_sample(rows, item, false, entered.0)",
+          "replace": "entered.0.0 && matches_member_sample(rows, item, false, entered.0)",
+          "defect": "Require the standard set to report a change for an existing member."
+        },
+        "keyed_oracle_enter_call_reject_shared_fresh": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_member_sample(rows, item, false, entered.1)",
+          "replace": "!entered.1.0 && matches_member_sample(rows, item, false, entered.1)",
+          "defect": "Reject a fresh insertion into the persistent set."
+        },
+        "keyed_oracle_leave_call_reject_local_miss": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_member_sample(rows, item, true, left.0)",
+          "replace": "left.0.0 && matches_member_sample(rows, item, true, left.0)",
+          "defect": "Require the standard set to report displacement on a miss."
+        },
+        "keyed_oracle_leave_call_reject_shared_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_member_sample(rows, item, true, left.1)",
+          "replace": "!left.1.0 && matches_member_sample(rows, item, true, left.1)",
+          "defect": "Reject successful removal of a present persistent member."
+        },
+        "keyed_oracle_none_call_reject_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::none_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_group_sample((None, None, None), fresh) && borrowed == fresh",
+          "replace": "fresh.1 != 0 && matches_group_sample((None, None, None), fresh) && borrowed == fresh",
+          "defect": "Require a nonzero extent for a newly created empty group."
+        },
+        "keyed_oracle_is_none_call_reject_divergence": {
+          "function": "rtdb_storage_encoding::keyed::oracle::is_none_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "empty.0 == (slot_count(rows) == 0) && empty.1 == empty.0",
+          "replace": "empty.0 == empty.2 && empty.0 == (slot_count(rows) == 0) && empty.1 == empty.0",
+          "defect": "Require the live group and its snapshot to become empty together."
+        },
         "keyed_oracle_snapshot_scan_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::snapshot_scan",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
