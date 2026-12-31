@@ -213545,7 +213545,7 @@
       }
     },
     "rust/crates/cell-ingress": {
-      "revision": "a895ae64c741ab1f8af79c7ec28df016d03a581e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "1bc510bbfe2d8d4eeb432bb04e363d4b46ec3d68d7d4ee6f1b6c0860b637a0e0",
       "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
@@ -213652,7 +213652,134 @@
           "25": "rtdb_cell_ingress::pool_connections::pool_connections_step::slot_action"
         }
       },
-      "controls": {},
+      "controls": {
+        "w23_c17_ingress_label_separator": {
+          "digest": "14faca9b4e3fb66724b51e3c7923fc39ceaf144cd63b1f42a4c4cdbc33ab2e0b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "w23_c17_ingress_vacant": {
+          "digest": "87932466f8e3d99cbe287425dcafaae5ee5c819e504c1e74d7ee866c33bd6aa8",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "w28_c19_front_required": {
+          "digest": "0972aa4931bdd34ca1c7c788cce9940cd30ddecff9772a1eb42dc8fe9dc6e872",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "body": "aa0cf80abbbdad054659b2b01f98807be1112262f351329b8fad1b09f06829a1"
+        },
+        "w28_c19_front_admitted": {
+          "digest": "07d722258f548138380ace3309bc3ed2cb7e88afbea9a7a4c8c2a0d5e17bab69",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "body": "aa0cf80abbbdad054659b2b01f98807be1112262f351329b8fad1b09f06829a1"
+        },
+        "an_answered_offer_is_empty": {
+          "digest": "c9bca37d29429c4a43f1da747ca32a0ddb6bbdfeb7021f174a357ab1559b1e31",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "an_opening_without_candidates_is_admissible": {
+          "digest": "a11b94e303108e2cca242cf50f08e57cb630a19adf40bc1b06b7fd5986397346",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "body": "75116a40a1df0ccf12bf176e37af5d583dcf3f378f7c1966b5f6095aa84b33f7"
+        },
+        "w23_c17_ingress_node_deadline": {
+          "digest": "f74196ba226fa13c70a6b971683ab2ef08f4ffd0a46a1874412a531012656d17",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "w23_c17_ingress_answered": {
+          "digest": "da353cd84cfcd18e596d5aca2a56084d51558568066c8e011a75563a4eef2931",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "cell_unoffered_grpc_selected": {
+          "digest": "6e0767dac0874d8e78c1f5528120bce2b4082dc076e847fd05f210071ca3e92e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "body": "75116a40a1df0ccf12bf176e37af5d583dcf3f378f7c1966b5f6095aa84b33f7"
+        },
+        "w23_c17_ingress_offer_result": {
+          "digest": "cea38a138346678e62377be7be6cf9575ceb64209623e1511a0f56c0e5e4a761",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "w23_c17_ingress_offer_failure": {
+          "digest": "3c3eb8143149c78de7a29f4d7c28a638179095fd3f756b62003668bbad6daafa",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "w28_c19_front_names_pool": {
+          "digest": "c2c1e0f486f83afa74fa2e94ff3a76b2fbfbb1a61e8a40ef67d4cf7a154ec53e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "body": "aa0cf80abbbdad054659b2b01f98807be1112262f351329b8fad1b09f06829a1"
+        },
+        "w23_c17_ingress_released": {
+          "digest": "54bd163db0b9ab2bbf91d71993ad0ffa4271af34d0bfdf231efbf584c1613beb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "cell_full_pool_admits_another_connection": {
+          "digest": "56a6c871d5aa103870e566e8aaeff3927c8b73641a4b1168eda3209056e3f1d0",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "body": "75116a40a1df0ccf12bf176e37af5d583dcf3f378f7c1966b5f6095aa84b33f7"
+        },
+        "w23_c17_ingress_label_end": {
+          "digest": "8032807e5929231077ad0181441b283f06b071b0d0ba045eebe4b91cfbcf9e78",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "body": "144ef2dc6abe649c9d5bc0866b925eb7aa1f682316941ba86eac810e886e155d"
+        },
+        "cell_ingress_exceeds_permits": {
+          "digest": "f532174f92f4fef95edf07ffa6cffa47a65ce524edc4449af1f38e4a46c8a4ac",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "body": "75116a40a1df0ccf12bf176e37af5d583dcf3f378f7c1966b5f6095aa84b33f7"
+        },
+        "cell_pgwire_loses_to_grpc": {
+          "digest": "69a7c31ad3c05dc35d446d1ac7dc9bd399ebc47cbec3931d11c9f004dfb67390",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "body": "75116a40a1df0ccf12bf176e37af5d583dcf3f378f7c1966b5f6095aa84b33f7"
+        },
+        "closed_channel_reused": {
+          "digest": "ece0c7cfedd53598a14b2505753a18c4415ce46a1f3749f52f40e2b929920815",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "8bfea28c8d390e10a56ecdf20ba92678eb1d669da592e33cb408c0a6e4dd9084",
+          "file": "rust/crates/cell-ingress/src/pool_connections_step.rs",
+          "body": "d1c60185554386b275cd1b5ea5567b24c961606d288de242065f8df11f83561f"
+        }
+      },
       "used_deps": {
         "rust/crates/buggify": [
           "BuggifySweepStats",
@@ -342574,7 +342701,7 @@
       }
     },
     "rust/crates/clock": {
-      "revision": "a895ae64c741ab1f8af79c7ec28df016d03a581e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "b7774b3bc08c9b9797fc87c6c4c959e0376a8b26d0f71afd0227f1a3c51479f6",
       "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
@@ -342641,7 +342768,106 @@
           "115": "rtdb_clock::held::held_step::elapsed_parts"
         }
       },
-      "controls": {},
+      "controls": {
+        "an_uncounted_time_reads_as_zero": {
+          "digest": "66c0cf6ecda06ec2ebf12eec5463ddb6b9d59c8d9d2f675d3e963872a0db5ba9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "w24_c16_effects_expiry": {
+          "digest": "2b5eb55d0dd99648ac9e0cc0268545c99e1c2f556ee7735bd5b58b4e50c24ff8",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/certificate_end_step.rs",
+          "body": "073d7c8f5c89790d8e2344c9f4ab8402ad5f6a412310f3e10f5daf484764bfc3"
+        },
+        "an_equal_count_bounds_nothing": {
+          "digest": "5b01078547b2f36370a5c9cd5f6df0eab5ccdb95f8ecd0df082415e928d386f4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "w19_c02_lapse_nanoseconds": {
+          "digest": "aa0fbe8226fbbb9493d3a58d2b5ba9631d5ee1285b7fcf4fd63481b974bf8d3a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "an_unmeasured_hold_spans_nothing": {
+          "digest": "0735c07ca09adb49fa392b12f3ad4e589fed9af4c80f2c75d3eca1f48448c4ef",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "w19_c02_lapse_held_span": {
+          "digest": "d7f3f5fd1da5216aa2d845b3cf431ebb6566ac978ffb4f6e4fb65d5402375d25",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "w25_c09_certificate_end_earlier": {
+          "digest": "4ffd8b2ffc5ce2a4e7312071249eb6a588fcdaee91922b31a39cf3e72a62716e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/certificate_end_step.rs",
+          "body": "073d7c8f5c89790d8e2344c9f4ab8402ad5f6a412310f3e10f5daf484764bfc3"
+        },
+        "clock_held_duration_parts": {
+          "digest": "d07ce730e22025980e4559f9ccdc0065b3d8d63418b04fcad7b576baa0501389",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "w19_c02_lapse_count_nanoseconds": {
+          "digest": "67cc7ab3ed703f6cdbc9b4424ebe6b0c8cc03b716cba3b0b599aa6269cac6bfb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "clock_held_awake_window": {
+          "digest": "294138ba13d4c887a94eadf3313cbbe84572a2e8c65450915dc5a9c9e6adc910",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "clock_held_elapsed_parts": {
+          "digest": "802bd6abac9e2e567444110f374b23b702619a61051b6d6b8174c947b6234b29",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "clock_held_elapsed_nanos": {
+          "digest": "de06e8523412e0f0b524b93c617b26ccedbebdb8fa5484f2bfff1b35e962365c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "elapsed_nanoseconds_read_as_seconds": {
+          "digest": "c352b9d178f1e34324e28af9503b28b98af7cb703bf45b7a80011c56c7a284ea",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        },
+        "w19_c02_lapse_held_nanoseconds": {
+          "digest": "aae2854fbc493626ddfcfb1597294a129b2ddf21177b4dcc4b6d5360e85f15f9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9e9f2f791fb548ba0b727c9754b0cda916e63fa7ca44d7bf404209f2bab0ecbf",
+          "file": "rust/crates/clock/src/held_step.rs",
+          "body": "3b17d4b4de200c780522432be84539bcdb89f05216d47d87a86e10d738f391ef"
+        }
+      },
       "used_deps": {
         "rust/crates/codec-derive": [
           "Attribute",
@@ -670050,7 +670276,7 @@
       "_legacy_schema": 0
     },
     "rust/crates/fold-contract": {
-      "revision": "a895ae64c741ab1f8af79c7ec28df016d03a581e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "9b697b2bf0e7285284347262c2188c1ab059349cd34144b791f5d2a7d924fb1e",
       "interface": "769a948d6c582e795c2bf84416fdb163cac1e9c50bb996b212cd1b3c3f647b93",
@@ -670097,7 +670323,43 @@
           "42": "rtdb_fold_contract::obligations::disposal_step::attested"
         }
       },
-      "controls": {},
+      "controls": {
+        "w33_c04_due_sooner": {
+          "digest": "47c824c054008d9d5e64ba3e8688d20dc738cdf4fc276ab0e3ad76a8269d9eb2",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "769a948d6c582e795c2bf84416fdb163cac1e9c50bb996b212cd1b3c3f647b93",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+          "body": "248a908cdc6b8b62a51d053c746eedcffc7c13a7387f639c739a266a2d3bf7de"
+        },
+        "an_unborn_claim_is_never_attested": {
+          "digest": "d6974165694a558b1aa9f876fade566ee5cc731427d425da143a79b39f02bae4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "769a948d6c582e795c2bf84416fdb163cac1e9c50bb996b212cd1b3c3f647b93",
+          "file": "rust/crates/fold-contract/src/obligations/disposal_step.rs",
+          "body": "3b432c0fbbfa2730a33e73bee3954292dced9fedfd1ff258b6e5344656778b3c"
+        },
+        "A closed log at a different position authorizes disposal.": {
+          "digest": "e7ddb877d548e9580057c9848a7b8a94857ff48ad8898c87b4d866dae5d1aacb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "769a948d6c582e795c2bf84416fdb163cac1e9c50bb996b212cd1b3c3f647b93",
+          "file": "rust/crates/fold-contract/src/obligations/disposal_step.rs",
+          "body": "3b432c0fbbfa2730a33e73bee3954292dced9fedfd1ff258b6e5344656778b3c"
+        },
+        "w33_c04_due_owed": {
+          "digest": "e659991f499f9f239cf213077b2e677f77b6a4112ca9f4fd443ed8e9e5997d3c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "769a948d6c582e795c2bf84416fdb163cac1e9c50bb996b212cd1b3c3f647b93",
+          "file": "rust/crates/fold-contract/src/obligations/derive_step.rs",
+          "body": "248a908cdc6b8b62a51d053c746eedcffc7c13a7387f639c739a266a2d3bf7de"
+        },
+        "w35_c06_due_disposal_time": {
+          "digest": "bfc8cfd534da9e14f52cb8c220884d8c9137fa01356deb5662ae87dc2ec71407",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "769a948d6c582e795c2bf84416fdb163cac1e9c50bb996b212cd1b3c3f647b93",
+          "file": "rust/crates/fold-contract/src/obligations/disposal_step.rs",
+          "body": "3b432c0fbbfa2730a33e73bee3954292dced9fedfd1ff258b6e5344656778b3c"
+        }
+      },
       "used_deps": {
         "rust/crates/codec-derive": [
           "Arms",
@@ -761219,7 +761481,7 @@
       "_legacy_schema": 0
     },
     "rust/crates/grpc-transport": {
-      "revision": "a895ae64c741ab1f8af79c7ec28df016d03a581e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "b40d9218cc5f91439d011695a5ec8ccf7f3e032343a93270589c7304526fdc81",
       "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
@@ -761343,7 +761605,197 @@
           "60": "rtdb_grpc_transport::router::path_step::service_bounds"
         }
       },
-      "controls": {},
+      "controls": {
+        "grpc_after_fragment": {
+          "digest": "2b3b9b461569db6b17f9d6aaf495eea3afff4e054836a0372083b8cba3c98be4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_empty_starts_call": {
+          "digest": "d4dc91396bd747fa8fe1f53f377445d4419007c9dd605c035ed6c5eed5037cc1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_large_message": {
+          "digest": "c32ca79290555b996f11bba2f0b0e057680b40ae599c595f06ea92ea5c71dd59",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "a_whole_quantum_is_no_progress": {
+          "digest": "c6f6529b6b693c14a36ae1d28a44747fc6fa469749500f3c254a20ff3557bd8c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_body_left": {
+          "digest": "371dea33591f62dac9c3d9e499cef4cf24350d3f5efc1a992587f9f446089535",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_frame_take": {
+          "digest": "b931deaede171716e91b11c0e178016cb801ec71407b73c8e351c5c413427b9e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_prefix_ready": {
+          "digest": "c2447e51a94d394058cd2513cab23a420e2e8509ce139771f59d1e4c6758985d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "a_large_body_reserves_as_a_small_one": {
+          "digest": "d51fd608ff4294ab9f9e58133d55868ee92b90b229281dee000cce13b931da0f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w22_c07_router_service_end": {
+          "digest": "3e507e746d0d494db9d5a3cc68e2fec448adfd482a7a048f17679c38777b6ff9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "body": "f3c72a57a4081ff3a4129c048cbda2b5742d865ad6324551c9eaa9bb3aca47c6"
+        },
+        "grpc_client_ignores_close": {
+          "digest": "fb9efeeb571dc1b8685a5307ae3cebaad52b1fcd624b9cb11219c61c68aa8d12",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/client/stream_step.rs",
+          "body": "c2d4aad575d4676903ba945ac9004401f204c70a72521f262d63d11a0f26b038"
+        },
+        "grpc_frame_forgets_completion": {
+          "digest": "36c1d3a5931f2f4ca5ad167274877b2acf029aa88acc9a9f9e1b43bbaebe0604",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_large_budget": {
+          "digest": "707c94b0ca6318ab9bc14369bf80521ae16713fb39c407fa000270c1d6ead003",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_small_budget": {
+          "digest": "6f5163777adb50b42df13f6f9a62b7561ae98f63f18d1e30990539bee3d39e77",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w22_c07_router_fresh_registration": {
+          "digest": "6d89ed66b0097f8031c3bcdccc438c7b5e000af08adaded935fdb5925e873807",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "body": "f3c72a57a4081ff3a4129c048cbda2b5742d865ad6324551c9eaa9bb3aca47c6"
+        },
+        "grpc_client_skips_handoff": {
+          "digest": "903ddbe31a7f6a4e9b7495f83a41ee92c027325f8e3aaa0c2cd808db1ec373ce",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/client/stream_step.rs",
+          "body": "c2d4aad575d4676903ba945ac9004401f204c70a72521f262d63d11a0f26b038"
+        },
+        "grpc_framing_starts_mid_prefix": {
+          "digest": "c9df9931135b5d1c369f21e6e9d508c60151f6dc56141ed2cb1c955dc1a2f396",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_fragment": {
+          "digest": "9081452007f4cf0ab344a74b4ffa8d4b13779a38dbbe37af37676f97ba659b9a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_payload_includes_compression": {
+          "digest": "cbecf097f4fd8a609e1324937c04c31a723f09c0be7b9641bfb03bbc328936ae",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "only_a_closed_stream_is_kept": {
+          "digest": "0b925dabd7ac6b96ff540bf87f93b491f27e225bf96c5ce5ccbdf45d65ec02d1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/client/stream_step.rs",
+          "body": "c2d4aad575d4676903ba945ac9004401f204c70a72521f262d63d11a0f26b038"
+        },
+        "w20_c13_request_body_reset_timer": {
+          "digest": "bae052a034c778ea9efe6fd56ea504f2450f6dce47ca0b69b35cafb1c41da18b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_with_frame": {
+          "digest": "762416db76d0c9c0ce7cea803e08ceda689176f7232fa05ea8ced6f05f371119",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_charge_for": {
+          "digest": "265116aa4f39167ebc64832d125750ca25207614cf6f20c0ae6d5bb35e2e4ce2",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "grpc_prefix_loses_new_bytes": {
+          "digest": "cf2693db69c9775dac4b55a6f870305bbba28b5982c5357e0b6ad795d700ca12",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w20_c13_request_body_needs_timer": {
+          "digest": "f01d8aab05f152585fec1f55557e9d62f712c5902ae6c27e066e8431e3fa4b95",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        },
+        "w22_c07_router_service_bounds": {
+          "digest": "b27e8434e4da11b69f55f89b21ef2d5061ea0fa6dec9fd8c53a307a56417c5eb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/router/path_step.rs",
+          "body": "f3c72a57a4081ff3a4129c048cbda2b5742d865ad6324551c9eaa9bb3aca47c6"
+        },
+        "a_taken_stream_stays": {
+          "digest": "3014ab6b5aecc2bbb8d24e956c08bb6469a32d87e7aebbeb55e3ae715c954d42",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/client/stream_step.rs",
+          "body": "c2d4aad575d4676903ba945ac9004401f204c70a72521f262d63d11a0f26b038"
+        },
+        "w20_c13_request_body_message_complete": {
+          "digest": "fdd41d4a69db95499ed316f68218dc0a185b217e07bf1845fba47a83cf595f25",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "7c894e174ab1ffe433fd79a8bf462f81bf236767145670f2796baa4bf7612769",
+          "file": "rust/crates/grpc-transport/src/request_body_step.rs",
+          "body": "bf6ead30df0086604a42b2dfa431dd9afbc464b8a15ac19e936c4abd1e1fa9bd"
+        }
+      },
       "used_deps": {
         "rust/crates/budget": [
           "AbsorbCheck",
@@ -903114,7 +903566,7 @@
       }
     },
     "rust/crates/identity-aws": {
-      "revision": "3983753b5182218634d44ad4d54a24f4b2b9b0fe",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "afd793893d9b8cc990abad731b86fc7db5294223798d86ee011b6f3bb5f4f79f",
       "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
@@ -903220,7 +903672,183 @@
           "27": "rtdb_identity_aws::registers::registers_step::arrived_len"
         }
       },
-      "controls": {},
+      "controls": {
+        "aws_register_unread_403_reads_as_absent": {
+          "digest": "4344efeb8fab3cb0f3601c4d76ed42cfa4399cc3385a39447f364e0a5c62de10",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_task_node_len_accepts_longer": {
+          "digest": "dcd96568a4b16b5661df6153f5a99680938a4f3aa3c5ccc01ac046dbe83db05d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "a_function_url_may_name_a_user": {
+          "digest": "7ff304763db9cd8c1e27df96ffca2c3feb46e25f51d446476d46f305f28a5eba",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_register_size_allows_zero_bytes": {
+          "digest": "b5c2690f7561d89bb77511748c28b3b31a16009489b84c5663c4cd2d012923cd",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_container_uri_allows_protocol_relative": {
+          "digest": "f6f75ddeb914a9a31dc3b3cfb9cc816391f437d19db4a295327849e1c94b1ad5",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_operator_caller_allows_slash_in_session": {
+          "digest": "3ee12333057e3107721e4e5f06acd73c7d00ecbbf9dfadf1c0c9adb5d8b6ac1c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "w37_c04_registers_arrived_len": {
+          "digest": "aecd2cb0d6239d49d2370705fc4c147d852b4f5f616602cfdb7cb8b48858e2ec",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/registers_step.rs",
+          "body": "f848f434c0019cfdf0b2744527ec45e06de2bcf60d1c480b43bbb51c7c336b2e"
+        },
+        "a_role_name_has_no_underscore": {
+          "digest": "a00da2d15c6adf3f76436f5f9ce95b14d7276a74872cf3a0c900593a8ca6ad2c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_member_pool_owner_ignores_owner_match": {
+          "digest": "e9c2b62774f31c5e8f899123e12be6a2edef2bcc1af5d3bfc447c3fad14f27ba",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_metadata_document_ignores_token": {
+          "digest": "f744488994c869dd498bba5fd3eb699a3b3514b149e91e9646d1130354c87561",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_cert_parts_allows_missing_chain": {
+          "digest": "c69bfb7555e967b6b4303e0f2e854f3afb95fbeb17a355d0ab81b716400ff3ec",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_task_role_allows_control_for_member_account": {
+          "digest": "d2c4a013ebf24402008dc4cd1d39cf18b9d87c40c2fbf00d91c8f3c01b8397e4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "a_missing_leaf_is_a_missing_chain": {
+          "digest": "556d76ecc2f0a0d7af72e05022fd9940ce4c0fec3a5298d1ab08dba5aa29cf4c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_member_account_admitted_always_true": {
+          "digest": "d45a70254dceb795b875289cea8c27e4a87741854faa862bf0e4f3e8bf7ba18d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "a_missing_register_is_unavailable": {
+          "digest": "d0df27b627c963dd83134a30ce525e541a0402bacde693fe1d6f815a0de61c6c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_host_under_prefix_allows_equal_len": {
+          "digest": "ee007641fb29c934d8fe14d90302b6da9a5ac0b3016cc6fa25acb4f6589d6550",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "a_redirect_is_a_success": {
+          "digest": "2e04aa553e7b65d97b7c4c9df57bedaf8c3d79ccf0e5c88978dc51e7c716dcb8",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_function_response_treats_403_as_unavailable": {
+          "digest": "e392be5aa73010858efcf674d4ca7e5ecb86e5d7f82ec936270144edc6e2c8da",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "w44-a01-accounts-is-account-number": {
+          "digest": "0fdfabc750a359779bee8da419aaeae10ae149a354417275430017aa05ba5190",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/accounts_w44_step.rs",
+          "body": "05acd13d1e5a84b9bb3f6acd2d6615055769499130b8cc164abdfefa9048a817"
+        },
+        "w37_c04_registers_declared_len": {
+          "digest": "bdae48e9b8026578720ab003e3aac899dc0f16202cff7ab6d3f0b7071646e969",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/registers_step.rs",
+          "body": "f848f434c0019cfdf0b2744527ec45e06de2bcf60d1c480b43bbb51c7c336b2e"
+        },
+        "aws_function_url_allows_http": {
+          "digest": "6b5cb39cbc7a3e92ea80a72c0d0367f6bae8b95199667dff4bb6e9fa52bcb215",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_ecs_source_allows_full_uri": {
+          "digest": "59d2f29e3b058e7d475990e7d356f8bfb6c8a09ea01ec210f5d07603e57a016e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_https_origin_allows_query": {
+          "digest": "d2212495c574964f7a6d4da8dfed88836761d8b7fedccefe9b17a72dc6b219e3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_imds_role_char_allows_slash": {
+          "digest": "fa4c932f8f2c1154132ee8bf0df426ebc912266144781debfa6033e9e456d1a1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        },
+        "aws_issuance_http_status_turns_forbidden_into_503": {
+          "digest": "4e069b8b3e01b8b3f10f1da3696691547c274447e2f2916a11450073a015c684",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d5d246955aef235e8dc06d0da65274a550a0a11151e8c902e87525bece41de97",
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "body": "9623f014a46bec89856354cde8dc3d07151e708909dc23f930302c8759045aad"
+        }
+      },
       "used_deps": {
         "rust/crates/blob": [
           "Abandoned",
@@ -909453,7 +910081,7 @@
       }
     },
     "rust/crates/identity-issuer": {
-      "revision": "3983753b5182218634d44ad4d54a24f4b2b9b0fe",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "d7b6d5e1c818864e43ed5c7b21ae2979493a1b9268a3c4bfe17dcf9f99f83fb1",
       "interface": "a0969a8d352718a7326a34931979772fd074949c0a4e4c07afd7a4ee4e59229f",
@@ -909483,7 +910111,50 @@
           "55": "rtdb_identity_issuer::issuer_step::runtime_status_ok"
         }
       },
-      "controls": {},
+      "controls": {
+        "issuer_cell_name_valid_inverted": {
+          "digest": "f20373849884cf58718555543db8b4d2f2630b0586a87b1ecdd7748fcde9cf63",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "a0969a8d352718a7326a34931979772fd074949c0a4e4c07afd7a4ee4e59229f",
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "body": "74bcd1b1a2d128204d17be5f16fea873243e1d438e41cd9e5b6b157220e84a98"
+        },
+        "issuer_runtime_accepts_redirects": {
+          "digest": "92cfbe23cc3b23e8849a207058684169541d55b3cf0123dbc3196950a4dd29d7",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "a0969a8d352718a7326a34931979772fd074949c0a4e4c07afd7a4ee4e59229f",
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "body": "74bcd1b1a2d128204d17be5f16fea873243e1d438e41cd9e5b6b157220e84a98"
+        },
+        "status_200_is_a_failure": {
+          "digest": "9fb2b76e90f238c3eb38e7082f1e523a06eda81269d0bbe7023dbf1c4588d1b8",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "a0969a8d352718a7326a34931979772fd074949c0a4e4c07afd7a4ee4e59229f",
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "body": "74bcd1b1a2d128204d17be5f16fea873243e1d438e41cd9e5b6b157220e84a98"
+        },
+        "a_present_domain_is_rejected": {
+          "digest": "c500bdb14db176f9380c6dbd13dfcb380045567935005137c7a5e622733ab49d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "a0969a8d352718a7326a34931979772fd074949c0a4e4c07afd7a4ee4e59229f",
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "body": "74bcd1b1a2d128204d17be5f16fea873243e1d438e41cd9e5b6b157220e84a98"
+        },
+        "a_missing_client_domain_is_used": {
+          "digest": "951006a62aa7a00eaa6de4092d1bf2c2b39f87a297eac2de623fd50fd5c1ea6b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "a0969a8d352718a7326a34931979772fd074949c0a4e4c07afd7a4ee4e59229f",
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "body": "74bcd1b1a2d128204d17be5f16fea873243e1d438e41cd9e5b6b157220e84a98"
+        },
+        "issuer_client_domain_invalid_treated_as_absent": {
+          "digest": "f7194309af94998b6ea1d194f1d0dd4d26a40c742c1b98a8b0cf5181f9a750fe",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "a0969a8d352718a7326a34931979772fd074949c0a4e4c07afd7a4ee4e59229f",
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "body": "74bcd1b1a2d128204d17be5f16fea873243e1d438e41cd9e5b6b157220e84a98"
+        }
+      },
       "used_deps": {
         "rust/crates/blob": [
           "Abandoned",
@@ -948359,7 +949030,7 @@
       }
     },
     "rust/crates/keys-fs": {
-      "revision": "3983753b5182218634d44ad4d54a24f4b2b9b0fe",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "c5038ef51bbd266e2b60c5a2be37eb3df116e48ec958ee8ab5a08ee7b77b92ae",
       "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
@@ -948409,7 +949080,71 @@
           "79": "rtdb_keys_fs::file_step::is_left_over"
         }
       },
-      "controls": {},
+      "controls": {
+        "w17_c01_file_read_bound": {
+          "digest": "143e8f00f582eb64e959825af036b81dc694956f894aed2197192743b5faf350",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        },
+        "w17_c01_file_is_left_over": {
+          "digest": "c3a3401b05bcff40ff438f418769db189841967e55f71adcbf6e2243184ebf25",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        },
+        "w17_c01_file_is_whole_key": {
+          "digest": "60884e9fcf75d3b56f6e9ddef8f54bbe5d8d7c9ca36fba9e38f015072810bb8b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        },
+        "w17_c01_file_is_plain_name": {
+          "digest": "854266b6e0d0f7384a82c5c30cc82e16b29f14f56fc4ae4c8de5e3bf16831a04",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        },
+        "w17_c01_file_ends_walk": {
+          "digest": "4cc974094ff7c2ab3a3f7680019abd531ce906c6e6bfb157e8df5e2700392668",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        },
+        "w17_c01_file_adopts_other": {
+          "digest": "913c774c221713df18a9855e566595a2332d9bf68a236802eb4fc2398b904d1a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        },
+        "w17_c01_file_is_removed": {
+          "digest": "288f4cbb9c50d1805ef87b448dd5d483bba06f1da72201dde843db6ca16f5e10",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        },
+        "w17_c01_file_is_missing": {
+          "digest": "1dba961aef5ed983a8c40d3bdce67aea6f39efa7bd9ebccb709d18ed06c57338",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        },
+        "w17_c01_file_others_may_use": {
+          "digest": "9cd3d04e4baf240e9b479e879fbc0d0b36830abf0c9716db1fbfe23538780aee",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "cc2cbdba551a99b36352834cf5d2a906112a28d7431ade6fdce1472041303014",
+          "file": "rust/crates/keys-fs/src/file_step.rs",
+          "body": "93b177f094c0463f6bf0cfbc53b455bf3a3bdd68a20375fde95cb7334136ceb5"
+        }
+      },
       "used_deps": {
         "rust/crates/blob": [
           "Abandoned",
@@ -1050271,7 +1051006,7 @@
       }
     },
     "rust/crates/observe": {
-      "revision": "a895ae64c741ab1f8af79c7ec28df016d03a581e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "d238078d8eee62f2a31aa792bf819af9e39466f938e943aa3a20d9584d1f67ef",
       "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
@@ -1050332,7 +1051067,127 @@
           "162": "rtdb_observe::observe_step::nonempty_database_tag"
         }
       },
-      "controls": {},
+      "controls": {
+        "observe_span_queue_accepts_when_full": {
+          "digest": "326cb6c731ecedb0c739923a34e434d7ab0d95a2bda16623f895b63209ff6762",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_metric_byte_drops_underscore": {
+          "digest": "9061154a2beee1e498048b81b16045e08018eb0016037524f25efdce2df4f488",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_unsigned_attr_skips_clamp": {
+          "digest": "b6a05d8c16330270e94a124298132d82a028dfae9eed0831810aaadde01e85e7",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_hex_pair_reversed": {
+          "digest": "c04d17b5561adc68c35b0dfed9d80687ab38392e8f06a37b4fc415aa1db096d3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "a_metric_of_a_malformed_owner_is_valid": {
+          "digest": "ff6809855b8ff92a49ab1b76039752cc10a874573f4bd3d85e3604063e1f9799",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_next_sequence_wraps_to_zero": {
+          "digest": "5de5f09042ad6c41a22668faeb5ca1e7fb8c6607ad9b4b182dcbe0aa95df7ff6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "the_letter_g_is_a_digit": {
+          "digest": "b8085d9f38f626f516f56091c9e5ce7603b2a5ed6785fe193ad66e7681785f40",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_traceparent_allows_zero_span_id": {
+          "digest": "d9147b71ea61f883fccab59f175566f453092e6ca4394eb680e7d92c6935239d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_metric_name_allows_two_segments": {
+          "digest": "42d03bb2557b0a71fde2cc7419e339ff254efa53005b414522c052bfb1b2dae3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_metric_first_byte_allows_digit": {
+          "digest": "0c7474a98dfaa0604b89e261b9f0df8dbb9587364c42821231d36fed33b4714e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "a_header_without_a_version_is_valid": {
+          "digest": "0111dd333264382bc6c3ed903001e68d4446845b0f8c78c748eed07d1dd793e9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_traceparent_allows_invalid_flags": {
+          "digest": "59c34663b903af2f69b66ea6ed3f83fa078e42fb48665923b87b706a89283286",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_sample_step_allows_cumulative": {
+          "digest": "7dccee63345459bc7c9e23fa8d17c76b0763681fdb6ad7cb437846ac71b4f86f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_traceparent_allows_ff_version": {
+          "digest": "f3508fad0281343361786722a2f0bc0f1f685300a82ddca40816bcf2a1b80689",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_trace_capacity_allows_zero": {
+          "digest": "a1be59ab503c39d79f9da3c30d87f1dfb18c61e527513c97e11d32b1cf32c617",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_database_tag_accepts_empty": {
+          "digest": "26f1d312f5e9a00a518632edc1717f2544318caa9aa8d27d04af1b21d591adb1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        },
+        "observe_hex_nibble_wrong_upper_offset": {
+          "digest": "0b8838917cf1e1e029da1963a6eb1bbe28cbf2248f686d9f49074a82a7f7eb69",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4234605c7843b7989608223a3daff95a1108ea05666117d77bdc76a3bd500db2",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "body": "b6eb4d4b3cb4b7ef5b598150860472a01c838e9cc7a111aa56ca3d150962d7e8"
+        }
+      },
       "used_deps": {
         "rust/crates/codec-derive": [
           "Attribute",
@@ -1213917,7 +1214772,7 @@
       }
     },
     "rust/crates/read-token": {
-      "revision": "a895ae64c741ab1f8af79c7ec28df016d03a581e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "01b4be64bd70b3cc676deccb8d7a0d3d63dd46a2765e86ad396f83792f1f3cc2",
       "interface": "0701e0d3f680f110a9fe3c545d7cec4f5dd27d3f994c603525e921293c7437ce",
@@ -1213956,7 +1214811,50 @@
           "120": "rtdb_read_token::token_place::of_reader"
         }
       },
-      "controls": {},
+      "controls": {
+        "a_token_of_another_place_has_no_rest": {
+          "digest": "018c191338d74fee1fb2c3f1e64f8e73d2cbfdc45577b614ca720d998d3d8926",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0701e0d3f680f110a9fe3c545d7cec4f5dd27d3f994c603525e921293c7437ce",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "body": "3d2b8e32f19745a4007a89f3132f9bd7a0c5881dfc22af56099bf3dc8571bd7a"
+        },
+        "the_reader_it_was_sealed_for_is_its_reader": {
+          "digest": "8efc0c3b23ccb8e780e777fe846749a68bd9e2c8e6b8ad67c60880e2632c22e4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0701e0d3f680f110a9fe3c545d7cec4f5dd27d3f994c603525e921293c7437ce",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "body": "3d2b8e32f19745a4007a89f3132f9bd7a0c5881dfc22af56099bf3dc8571bd7a"
+        },
+        "a_token_reads_its_generation": {
+          "digest": "4226dae1dbb8203dd4fcb58506b1570984a8ed0c99245fa651e12e42c01ae0a7",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0701e0d3f680f110a9fe3c545d7cec4f5dd27d3f994c603525e921293c7437ce",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "body": "3d2b8e32f19745a4007a89f3132f9bd7a0c5881dfc22af56099bf3dc8571bd7a"
+        },
+        "a_page_lasts_until_its_end_and_at_it": {
+          "digest": "fbce24876ffed6d9fb973a3cebf950958b7751577870960f24cd42e5a1ccbbab",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0701e0d3f680f110a9fe3c545d7cec4f5dd27d3f994c603525e921293c7437ce",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "body": "3d2b8e32f19745a4007a89f3132f9bd7a0c5881dfc22af56099bf3dc8571bd7a"
+        },
+        "a_written_token_holds_its_parts": {
+          "digest": "db99cf42389b827d2abd584554b522a7af7fde4d9a23d01390857d7239cadf59",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0701e0d3f680f110a9fe3c545d7cec4f5dd27d3f994c603525e921293c7437ce",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "body": "3d2b8e32f19745a4007a89f3132f9bd7a0c5881dfc22af56099bf3dc8571bd7a"
+        },
+        "read_token_empty_record_has_a_byte": {
+          "digest": "8c3635662e316aaac834e2547fd8f8117c4c0b1ea376a5a0c62df5ab4815eb22",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "0701e0d3f680f110a9fe3c545d7cec4f5dd27d3f994c603525e921293c7437ce",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "body": "3d2b8e32f19745a4007a89f3132f9bd7a0c5881dfc22af56099bf3dc8571bd7a"
+        }
+      },
       "used_deps": {
         "rust/crates/buggify": [
           "BuggifySweepStats",
@@ -1283418,7 +1284316,7 @@
       }
     },
     "rust/crates/run-plan": {
-      "revision": "77d4aa1ce5fe1a693230c4a299db4c953060359e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "2071bc550cbcaf32336fa5db6104eeee00c339839ea9227558e46c660c3075bd",
       "interface": "4283ce22b64493d59834f296ff271a529ca89e29ecf0b2e51d85d27a75306843",
@@ -1283475,6 +1284373,13 @@
           "file": "rust/crates/run-plan/src/lent.rs",
           "body": "ae9785936d08c43979667a81df28cf1ef9c438e1078bfa9faa77a47bf02b7827"
         },
+        "a_plan_that_is_done_goes_on": {
+          "digest": "284142e0073ea6d2c8b4935b9f840b75cab43c74163d3ee1acef523f6ad1c730",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "4283ce22b64493d59834f296ff271a529ca89e29ecf0b2e51d85d27a75306843",
+          "file": "rust/crates/run-plan/src/lent.rs",
+          "body": "ae9785936d08c43979667a81df28cf1ef9c438e1078bfa9faa77a47bf02b7827"
+        },
         "an_untrue_port_is_believed": {
           "digest": "3d9d5ed18e5d8806d021267e34185bc744fa60b19f9bbc31e7454721bbeed2fe",
           "verus": "0.2026.11.20.9da409b",
@@ -1283482,8 +1284387,8 @@
           "file": "rust/crates/run-plan/src/driver.rs",
           "body": "4a2ce86f6ab78f61e6b7cc9d3dd6fd0abc8ffafac9eba042bbff48b5e5e6ef8d"
         },
-        "a_plan_that_is_done_goes_on": {
-          "digest": "284142e0073ea6d2c8b4935b9f840b75cab43c74163d3ee1acef523f6ad1c730",
+        "a_lent_plan_has_other_turns_left": {
+          "digest": "c54227f5964808cd7265c2deb8f86616c13714be21e4ec9439a3624cc2302820",
           "verus": "0.2026.11.20.9da409b",
           "interface": "4283ce22b64493d59834f296ff271a529ca89e29ecf0b2e51d85d27a75306843",
           "file": "rust/crates/run-plan/src/lent.rs",
@@ -1283492,7 +1284397,7 @@
       }
     },
     "rust/crates/s3": {
-      "revision": "3983753b5182218634d44ad4d54a24f4b2b9b0fe",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "cb1f6413756a045c91e2a854f73656369427560db2aef526b79d2cddcea0d078",
       "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
@@ -1283578,7 +1284483,141 @@
           "60": "rtdb_s3::registers::registers_w44_step::extended_size"
         }
       },
-      "controls": {},
+      "controls": {
+        "w47-a04-open-path-style": {
+          "digest": "3f0134ecead043863914a0dbbc94dc8933c43c53024ccbebfa9b020e2bd9a648",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "any_missing_answer_is_an_absent_register": {
+          "digest": "031fa796d343c2384e9ab034a1b9364ad0cf3e7b6c75eddfeb4f7f2d0fc2d9fb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "body": "c51d659f09a3ad2bdc14c2f746163b00911ee23ba0e3d9ab5b4cf1eb80731537"
+        },
+        "w47-a04-open-valid-endpoint": {
+          "digest": "2f1c159d1b51bb0584194e8d767659c57c41da963ed520b9ca28a97e73b23c95",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "w47-a04-open-tag-byte": {
+          "digest": "8a342f4b5e002527b19855ab672bb71eff77186a1a39289f25ef135db5a04f09",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "s3-selects-all": {
+          "digest": "d447576b06ecc97beaa6352aa3a602588036492f70fe16b28f94669c37ece86c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "zero_days_have_an_age": {
+          "digest": "413a1c99ccae5af9539f9200b5ff0cf15daafdd34b4d78a9acb40338dde78211",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "s3-read-failure": {
+          "digest": "49d101c83fdca3b15555e8b8c560c25f48de48570f8b3bb022bed699f2b6da1b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "body": "c51d659f09a3ad2bdc14c2f746163b00911ee23ba0e3d9ab5b4cf1eb80731537"
+        },
+        "s3-rule-covers": {
+          "digest": "9640400d7c12378c4759c3e6d58d33e9c0a0afae72f18ec7df511116a7c8b572",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "w47-a04-open-abort-days": {
+          "digest": "d9faeb6eb53705c97da768daf1a784343df626d8becb65aa9c11b5a61ecc428a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "s3-prefix-leads": {
+          "digest": "333c3d4fbd4d2fa4e9d5cbbe1236a05b7625f40261bc9bcb81216cb826443e72",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "a_space_is_a_tag_byte": {
+          "digest": "cf9a3ad1b96e2a94b7f313f5a2ef86babd5ee4347791741dc481a9b16e5d8909",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "w47-a04-open-abort-seconds": {
+          "digest": "8d98d852adf72551fe0c00f532bdca2f398c4debedd33ef06693aa1ef0b8094e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "w44-a08-registers-extended-size": {
+          "digest": "14b4eeb398dc052daaaca40d84edb24e415357758f67a9521590ee193abfdc0f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "body": "c51d659f09a3ad2bdc14c2f746163b00911ee23ba0e3d9ab5b4cf1eb80731537"
+        },
+        "s3-check-location": {
+          "digest": "f9ae07fcc79fc93fcb63ba51f1c2298946ab1dd6a18064b476b01893efe004a0",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "w47-a04-open-is-null-version": {
+          "digest": "c104f9cf5d2fbe07df018703988fe8602465458c890dc819fa44a617533816ec",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "s3-complete-length": {
+          "digest": "b2f95ed476efe4d0b3237e1d0c423fb76a663ff2b0c97bd271c3f70329db1e63",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "body": "c51d659f09a3ad2bdc14c2f746163b00911ee23ba0e3d9ab5b4cf1eb80731537"
+        },
+        "s3-lock-policy": {
+          "digest": "b411300c795040b789642c9af4351fd604da78adcfbc7b21e137fa1e5a49833e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "a_narrow_rule_covers_every_key": {
+          "digest": "9d61ddf6e52436a7b4e097ef4d59e6c4133816068e2f3559bbf70ebd72debcb5",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        },
+        "w47-a04-open-strong-etag": {
+          "digest": "eda0e620a7e202e38cacb704b5a18b066bff72cb80db4efe2e0d331bbe29cf19",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "f4789f9adf9edc1bb867603a4c376eca7145792303036d31b5d5f4810ea553c6",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "body": "a386b39815e345759ce5402e718989fb24b37eb00844a4bfb01f45b179e92b5a"
+        }
+      },
       "used_deps": {
         "rust/crates/blob": [
           "Abandoned",
@@ -1297990,7 +1299029,7 @@
       }
     },
     "rust/crates/scratch": {
-      "revision": "a895ae64c741ab1f8af79c7ec28df016d03a581e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "653ce0b695e4255f16bd6c7c38807cad2ed217de0bb14bff5e34cfa277a83a4a",
       "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
@@ -1298047,7 +1299086,99 @@
           "219": "rtdb_scratch::scratch_step::remove_error_ignored"
         }
       },
-      "controls": {},
+      "controls": {
+        "scratch_remove_error_ignored_always_true": {
+          "digest": "151080064094528aa51d698a811dcb4fac0462ad90dbae2ef48477f6718756b5",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_abandoned_error_drops_permission_denied": {
+          "digest": "3de39b4ee0aecab7b0411743342e9051a4f35c795c539d15e7f8d83db31df88a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_seek_target_off_by_one_negative": {
+          "digest": "7d2d8eb9dd0b2da42ea95f702fe4685378e6a5055c88d37c878121b6329a423e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "a_seek_never_reaches_the_start": {
+          "digest": "bc31f0552ae48d2a1c0efa1544d894085a7ec76b899a41f47d4479d28f6bb639",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_abandoned_entry_skips_mark": {
+          "digest": "706e3964fd427a7a8f16e2da4e37c7bc6c3044473a76cd1cb9572efeb5d1e2fa",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_growth_delta_returns_zero": {
+          "digest": "9c2a8f505007188c35d7d6b69d925e3e702532ea84ffadac88cf5205efe59589",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_write_chunk_take_returns_zero": {
+          "digest": "39c99de56ffb6ebcd950fab54b294cd7f0e1588a989f476bc4c25041fe06647f",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_opened_block_matches_allows_short": {
+          "digest": "538c6ce48fd002631bfe4bd89e44c02bf0e745dd955cfd936d1e6d1a06937b9b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_extent_matches_allows_extended": {
+          "digest": "92efe42b3f3c6c349ebd2bac4d8f1c1cee923d77409f4f04e9e27823e742fe11",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_block_slice_len_ignores_block_cap": {
+          "digest": "92b56e7b38800d0a52b7f73c4f9b8d3b6716df3a5e00df165550f1bc4b9cfb0c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_quota_admitted_ignores_limit": {
+          "digest": "91a75f8d912336046346d3d4e537885d3c152ee5d3aa3cf1b70f20a8ef80bb62",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_retire_ignores_not_found": {
+          "digest": "9aeaab0cc5557362a0b4eea700eda389710fb12d911cb9c26c600bba2645ed01",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        },
+        "scratch_sealed_size_drops_tail_overhead": {
+          "digest": "5f4f25e3510d5a19d87cf5fe37c01837ebc04a998782b6c95e4e9a00897be3ac",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "9056de8df55f2308f9d7bf02e8d53447ed1d831f09e4a73645b2dab503b19709",
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "body": "98bf832b7fa9e6c12dff6d4ff51dff2a03bbe3b50d14168377d302753596c049"
+        }
+      },
       "used_deps": {
         "rust/crates/buggify": [
           "BuggifySweepStats",
@@ -1301055,7 +1302186,7 @@
       }
     },
     "rust/crates/seal": {
-      "revision": "a895ae64c741ab1f8af79c7ec28df016d03a581e",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "de137a5f87f8ab61ef6d1d5fc84713c8a155900f96259b50384342ec5a0489d5",
       "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
@@ -1301165,7 +1302296,169 @@
           "76": "rtdb_seal::place::chunk_place"
         }
       },
-      "controls": {},
+      "controls": {
+        "record_header_len_ignores_format": {
+          "digest": "f8cf7a0286a4043da822b09c17f6dfc40118c9b2e8d1994f5ef2d45b4512fdb6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "chunk_nonce_draw_skips_limit": {
+          "digest": "ef6e9041ab4370889a0fc186d9c2246473fcb3bd895c939141660f4d47bbe411",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "body": "d197ad06a01cb8406d20eedea62a8c046aa7566154b12e28c86ff9be6886ef4e"
+        },
+        "a_stored_object_has_no_tags": {
+          "digest": "1207fced72aa983b5870796250de8a92bd6746ec3f97153d9d9ede0271e3f9a2",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "a_derived_record_has_the_nonce": {
+          "digest": "4142cba5398a26cb2bc8a0c4588d63ad9c9078e196aa3ee30bada7cf920f76bb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "a_nonce_ends_with_its_ordinal": {
+          "digest": "d3101e9d4524ef89ded7cb1040426dda809b6d63866e048d7286ac48b9702f7c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "body": "d197ad06a01cb8406d20eedea62a8c046aa7566154b12e28c86ff9be6886ef4e"
+        },
+        "the_last_page_is_the_count": {
+          "digest": "4a6aea96a05ca23c511e8fd77d5928c46c6946467eee8b816c33154f9d53cd23",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "the_last_column_has_no_code": {
+          "digest": "2e998230b5651b737c9007bde6a212965e7291c49961d52c69750cfc980138dd",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "a_derived_payload_counts_its_tag": {
+          "digest": "3c2dcb3b80238c689c3527b146b827854736772404ded93a55d332f644c6289c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "the_first_column_is_a_page": {
+          "digest": "99e5c185dcd9a569f879b8455822b9f902ecb485d13253e96c12aab37067f293",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "the_first_entry_page_is_one": {
+          "digest": "094fe4bb49595713753d998da6800eff56e3dcfae30b27797ea3b4e0a8e54c79",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "a_layout_without_pages_is_valid": {
+          "digest": "235fbf38d56d6210396d7edbddecce024f8e3ccd31dc3d96ef05d7e08c40af88",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "a_chunk_is_sealed_at_its_place": {
+          "digest": "8fa512a8a8b2ad3c8844889e910335b4bb3487f01a801483cdff28fa14dbde05",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/place.rs",
+          "body": "50de2ea972f1883740b2996f0278ab2227b5275e5af7d3898f578e281230a821"
+        },
+        "an_empty_plaintext_range_is_refused": {
+          "digest": "c7a8865b62fd3f0d5959d9dd8a19afbd913a37ba11dbe7518117b96b7f72788d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "the_nonces_start_at_their_end": {
+          "digest": "b66cd1109fc3b12c62a36e3495c55a4b948cffb38b9cd90d6f89b40e2fa7ac78",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "body": "d197ad06a01cb8406d20eedea62a8c046aa7566154b12e28c86ff9be6886ef4e"
+        },
+        "an_unknown_page_mark_stays_on_its_page": {
+          "digest": "2d0dee43ed735b3c50ed756b28c730850708ef39ceab1e112c60b8091055efce",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "a_table_that_ends_short_tiles": {
+          "digest": "4f9284fa5c294c03ad7cc8e0276590d7643dfeb1ef3de094e397b5975582c967",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "frame_counts_allows_fewer_chunks": {
+          "digest": "cffb6fb1bce53dcc732f1448d5fef2ffda86bd1cd03398514dc2aba72b54bd9a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "a_part_ends_where_its_length_says": {
+          "digest": "f9ef2ea3c43ce9aec77954208a24a401debf07e3ef2dc2a8ac8a7a58e53eb576",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/place.rs",
+          "body": "50de2ea972f1883740b2996f0278ab2227b5275e5af7d3898f578e281230a821"
+        },
+        "place_as_bytes_returns_empty": {
+          "digest": "7a30169331b30541a44e81526aa42e1bf3a93c9cc5187057c4013ef333d545d6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/place.rs",
+          "body": "50de2ea972f1883740b2996f0278ab2227b5275e5af7d3898f578e281230a821"
+        },
+        "a_chunk_range_stops_before_the_last": {
+          "digest": "4b3f478a14156752b335cc6c943244b77172555e865d4d938bbc49edaf759fbb",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "place_of_skips_purpose": {
+          "digest": "b2b8a74a86bf86143b101db894f23aea12361b417454b4066a1a4f9f5c0d7ed9",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/place.rs",
+          "body": "50de2ea972f1883740b2996f0278ab2227b5275e5af7d3898f578e281230a821"
+        },
+        "a_frame_without_pages_is_valid": {
+          "digest": "8639930c5929dac542946622fd5d724ca6bb913caa6c93c8df56e554b05056d1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        },
+        "a_table_entry_is_one_byte": {
+          "digest": "646b2fc7757cb364ab216556058653d9da4f43f4a5ebc3fd0184e59a617c48ee",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "d21fe8d68be06498030c6fbeabe61a0bc402132f09b9453cbdbed655019e3737",
+          "file": "rust/crates/seal/src/frame_step.rs",
+          "body": "c4ece2599c4fd09a505497eaba0a239e281f0f6fb096d58e241231c074f9cee3"
+        }
+      },
       "used_deps": {
         "rust/crates/buggify": [
           "BuggifySweepStats",
@@ -1434865,7 +1436158,7 @@
       }
     },
     "rust/crates/token-issuer": {
-      "revision": "3983753b5182218634d44ad4d54a24f4b2b9b0fe",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "ebf25f6959889a26379b1b0d8fe2a57913141f9476ad06077e4b5ede7f1c640a",
       "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
@@ -1434915,7 +1436208,78 @@
           "128": "rtdb_token_issuer::tokens_step::page_width"
         }
       },
-      "controls": {},
+      "controls": {
+        "w15_c10_tokens_step_page_width": {
+          "digest": "afd81d7ab077db0290aec21b3ed4687155a92021a4fdc3648210457dc7e8fbcf",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_enveloped": {
+          "digest": "99a0adfe3c1a6c1611ce00e9c1e1bb9fa77d45acd7d3bbeac76a2538de948733",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_behind": {
+          "digest": "95b7387bb5a80bcf5065ec90789265934ed85cbabf97752afce0a85962d697e4",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_room_for": {
+          "digest": "ad5eca8be6f68367581336a3d2b02ad1f144e294662e30638e1946172e53bae3",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_export_width": {
+          "digest": "40cf61273aff1b1bcf342587867857fcf49c393234b5cc4b62fff39f9a2ed348",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_payload_fits": {
+          "digest": "b1ecb30f710d769965e02b8c2f037110e8b52486d7749be413ef520a975d5001",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_joined": {
+          "digest": "2c8a248d269a00cf55769f98960eb8bce91ec6f65bc5fe9a64600a7fbc7bef03",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_reading_identity": {
+          "digest": "6e2a3ee4c48b0648fd6c750d13bd85a434cddc8ff26053e4060f52323d545d1d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_erasure_width": {
+          "digest": "0c32498db15d926e816b5bb59cc3cdfdd1802655dee705331e6331fe5297c62b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        },
+        "w15_c10_tokens_step_wrapped_fits": {
+          "digest": "24a4cf42b40e652188e1e433ba83b758fb100060a9fc4d5cdb2e574e1a5e9a2a",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "e63d8990819b8f0f96dfa452015f3e42234c580103399fe8bc16fbcc7ac68454",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "body": "fb5a076775ef582a2b36870dabd22d3015af6a6e5aa219195280e71152380143"
+        }
+      },
       "used_deps": {
         "rust/crates/blob": [
           "Abandoned",
@@ -1524365,7 +1525729,7 @@
       }
     },
     "rust/crates/typed-index": {
-      "revision": "3983753b5182218634d44ad4d54a24f4b2b9b0fe",
+      "revision": "cb39fef239ce69199921a517e547891d65ea2961",
       "verus": "0.2026.11.20.9da409b",
       "source": "69da349703c32fd73af6255140227e6eccfeeda98dc28e4a32aa15bff562585c",
       "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
@@ -1524454,7 +1525818,134 @@
           "96": "rtdb_typed_index::seek::keys::row_point"
         }
       },
-      "controls": {},
+      "controls": {
+        "entry_row_rejects_empty_id": {
+          "digest": "1e7fee4625225c42ac66eaebbae95046f0e3374b457be00ab6220c2fab9f47b1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        },
+        "w13_c06_needs_slices": {
+          "digest": "83d3e56be9379ea2582686da3d9036274294fd1c06c4e44dfa459218ca834638",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "row_point_includes_no_row": {
+          "digest": "4a4d6b4f8a593242724f621b95a1addbf3c25ee18f5375d064e0ac59a8063656",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        },
+        "w13_c06_hash_backfills": {
+          "digest": "4200b84a8895562d0ccfc0e2dbacc401bb4c05ba2488add71751075cadad18c6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "w13_c06_retain_measure": {
+          "digest": "eeab1712ac5ab93845e3e40b01f71b21c4a97bbbdec238db8e60d9dd415dba72",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "w13_c06_grouped_residue": {
+          "digest": "c8c40796fc5c659016a3bb84ed615f39b697611996975584fc7b456b80d1a611",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "w13_c06_sample_count": {
+          "digest": "2759e2aa6da33346c5c030f611435a66b9f5d012539e254c772b17394e7dc518",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "posting_omits_unit_digest": {
+          "digest": "108f5c4315d9949a176220f459b17e78a99130a18b3aa189e816f90b1020f2b5",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        },
+        "w13_c06_float_recipe": {
+          "digest": "9ea434198aaa110f7e2be7d96c13b330c6eb3bf82fbda6b612cc0894a168c05d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "places_key_drops_escaping": {
+          "digest": "566eb2e6c0e72d6bf1756d6efb43319469fffe6aaaec9cc40bbd1e410fcd7ccd",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        },
+        "w13_c06_keep_erasure": {
+          "digest": "ff9c53baf9c95588f4ff8a8e2da2af675c478e4fdedbfb9832d78cb260735401",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "expiry_loses_the_instant": {
+          "digest": "544d7e77176e6ad37520b7e5b6b66ce9934938f9b109c412c0cac2cb31e0b86b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        },
+        "unit_row_retains_digest": {
+          "digest": "1c92876030652114ef6f8da670ca195942d65dae764d5be70b6e934c99dcec32",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        },
+        "entry_row_loses_place": {
+          "digest": "1462e45040be751f29ba2a8972d184f2cb6e77c550b6960f0b28fddaba27542b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        },
+        "w13_c06_omit_group": {
+          "digest": "e41db960fa20c3d36fe6214b0f3060f24c4badaf4d4ade43c9ff890565a06590",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "whole_range_stops_at_zero": {
+          "digest": "38bacfb48664565480baa809c7465a9a7555bf5f9e56c6c50235345b83b33d86",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        },
+        "w13_c06_sample_suffix": {
+          "digest": "186200144bc77765846315b6127a4d59dd1df76d341a0601009edfd23b6087bd",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/index_projection/projection_step.rs",
+          "body": "6c015a78fb1e537dd6bb7b98f9ac4f6ca8bdabb644fde478bafc1a7786cd97f0"
+        },
+        "expiry_discards_complete_entries": {
+          "digest": "d5bc5f81c433fc11385eb630f3f0481972e55f020f6e7ca095dabf4fc92d5226",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "1b5153246147a45bb6e24812df785f47e1672928a53a525ee4099a572312b165",
+          "file": "rust/crates/typed-index/src/seek/keys.rs",
+          "body": "e8361636f37a3c9252847e331d2c1cd8171a36c4486eef37dd09db9eb2cffac8"
+        }
+      },
       "used_deps": {
         "rust/crates/codec-derive": [
           "Arms",
