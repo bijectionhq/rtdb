@@ -86,7 +86,7 @@ impl WriterChangeCursor {
     /// The last receipt that the cursor covers. No receipt of a commit follows the one of all ones.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures 
         self.taken() matches Some(receipt) ==> out == receipt,
-        self.taken() is None ==> out@ == [u8::MAX; 32usize]@,
+        self.taken() is None ==> out@ == Seq::new(32, |_i: int| u8::MAX),
     ))]
     pub(super) fn last_receipt(self) -> [u8; 32] {
         match self.end {
@@ -94,7 +94,7 @@ impl WriterChangeCursor {
             WriterCommitEnd::Complete => {
                 let last = [u8::MAX; 32];
                 #[cfg(verus_keep_ghost)]
-                proof! { assert(last@ =~= [u8::MAX; 32usize]@); }
+                proof! { assert(last@ =~= Seq::new(32, |_i: int| u8::MAX)); }
                 last
             }
         }
