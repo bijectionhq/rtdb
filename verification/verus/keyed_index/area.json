@@ -5623,9 +5623,19 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": " && versions.2 == versions.0, versions", "replace": ", versions"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_set_call", "category": "postcondition not satisfied"}]
     },
+    "shared_set_call_snapshot_after_fault": {
+      "defect": "Ignore saved snapshot damage after replay of the set operation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": " && versions.1.1 == versions.1.0", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_set_call", "category": "postcondition not satisfied"}]
+    },
+    "shared_set_call_snapshot_before_fault": {
+      "defect": "Ignore saved snapshot damage before replay of the set operation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_map_sample(saved, versions.1.0) && versions.1.1 == versions.1.0", "replace": "matches_map_sample(saved, versions.1.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_set_call", "category": "postcondition not satisfied"}]
+    },
     "shared_set_call_fault": {
       "defect": "Require the saved map to change with the write.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_map_sample(next, versions.0) && matches_map_sample(saved, versions.1)", "replace": "matches_map_sample(next, versions.0) && matches_map_sample(next, versions.1)"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_map_sample(next, versions.0) && matches_map_sample(saved, versions.1.0)", "replace": "matches_map_sample(next, versions.0) && matches_map_sample(next, versions.1.0)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_set_call", "category": "postcondition not satisfied"}]
     },
     "shared_take_call_replay_fault": {
@@ -5636,6 +5646,16 @@
     "shared_take_call_frame_fault": {
       "defect": "Allow a repeated removal to change the map.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": " && taken.4 == taken.1, taken", "replace": ", taken"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_take_call", "category": "postcondition not satisfied"}]
+    },
+    "shared_take_call_snapshot_after_fault": {
+      "defect": "Ignore saved snapshot damage after replay of the take operation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": " && taken.2.1 == taken.2.0", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_take_call", "category": "postcondition not satisfied"}]
+    },
+    "shared_take_call_snapshot_before_fault": {
+      "defect": "Ignore saved snapshot damage before replay of the take operation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_map_sample(saved, taken.2.0) && taken.2.1 == taken.2.0", "replace": "matches_map_sample(saved, taken.2.1)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_take_call", "category": "postcondition not satisfied"}]
     },
     "shared_take_call_fault": {
@@ -5668,6 +5688,16 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "entered.3 == (true, true)", "replace": "entered.3.0 == true"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "enter_call", "category": "postcondition not satisfied"}]
     },
+    "enter_call_snapshot_after_fault": {
+      "defect": "Ignore saved snapshot damage after replay of the enter operation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": " && entered.2.1 == entered.2.0", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "enter_call", "category": "postcondition not satisfied"}]
+    },
+    "enter_call_snapshot_before_fault": {
+      "defect": "Ignore saved snapshot damage before replay of the enter operation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_group_sample(saved, entered.2.0) && entered.2.1 == entered.2.0", "replace": "matches_group_sample(saved, entered.2.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "enter_call", "category": "postcondition not satisfied"}]
+    },
     "enter_call_fault": {
       "defect": "Ignore the standard set insertion and check the persistent result twice.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_member_sample(rows, item, false, entered.0)", "replace": "matches_member_sample(rows, item, false, entered.1)"}],
@@ -5686,6 +5716,16 @@
     "leave_call_shared_probe_fault": {
       "defect": "Ignore the shared membership probe after replay.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "left.3 == (false, false)", "replace": "left.3.0 == false"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "leave_call", "category": "postcondition not satisfied"}]
+    },
+    "leave_call_snapshot_after_fault": {
+      "defect": "Ignore saved snapshot damage after replay of the leave operation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": " && left.2.1 == left.2.0", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "leave_call", "category": "postcondition not satisfied"}]
+    },
+    "leave_call_snapshot_before_fault": {
+      "defect": "Ignore saved snapshot damage before replay of the leave operation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_group_sample(saved, left.2.0) && left.2.1 == left.2.0", "replace": "matches_group_sample(saved, left.2.1)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "leave_call", "category": "postcondition not satisfied"}]
     },
     "leave_call_fault": {

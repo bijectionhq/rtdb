@@ -13262,12 +13262,13 @@ pub(super) fn first_where_call<F: FnOnce(Option<u32>, Option<u32>, bool) -> (Slo
     (found == first_slot(a, b, c) && visits == examined_rows(rows, after, through, found), (found, visits))
 }
 
-type MapVersions = (MapSample, MapSample, MapSample);
+type MapVersions = (MapSample, (MapSample, MapSample), MapSample);
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires key == 0 || key == 1 || key == u32::MAX, call_requires(write, (key, value)),
     ensures call_ensures(write, (key, value), out.1),
-        out.0 == (map_sample(edited_prefix_slots(rows, key, Some(value)), out.1.0) && map_sample(saved, out.1.1)
+        out.0 == (map_sample(edited_prefix_slots(rows, key, Some(value)), out.1.0)
+            && map_sample(saved, out.1.1.0) && out.1.1.1 == out.1.1.0
             && out.1.2 == out.1.0),
 ))]
 pub(super) fn shared_set_call<F: FnOnce(u32, u32) -> MapVersions>(
@@ -13275,24 +13276,25 @@ pub(super) fn shared_set_call<F: FnOnce(u32, u32) -> MapVersions>(
 ) -> (bool, MapVersions) {
     let versions = write(key, value);
     let next = slot_edit(rows, key, Some(value));
-    (matches_map_sample(next, versions.0) && matches_map_sample(saved, versions.1)
+    (matches_map_sample(next, versions.0) && matches_map_sample(saved, versions.1.0) && versions.1.1 == versions.1.0
         && versions.2 == versions.0, versions)
 }
 
-type Taken = (Option<u32>, MapSample, MapSample, Option<u32>, MapSample);
+type Taken = (Option<u32>, MapSample, (MapSample, MapSample), Option<u32>, MapSample);
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires call_requires(take, (key,)),
     ensures call_ensures(take, (key,), out.1),
         out.0 == (out.1.0 == slot_at_key(rows, key) && map_sample(edited_prefix_slots(rows, key, None), out.1.1)
-            && map_sample(saved, out.1.2) && out.1.3 is None && out.1.4 == out.1.1),
+            && map_sample(saved, out.1.2.0) && out.1.2.1 == out.1.2.0 && out.1.3 is None && out.1.4 == out.1.1),
 ))]
 pub(super) fn shared_take_call<F: FnOnce(u32) -> Taken>(
     rows: Slots, saved: Slots, key: u32, take: F,
 ) -> (bool, Taken) {
     let taken = take(key);
     let next = slot_edit(rows, key, None);
-    (taken.0 == slot_value(rows, key) && matches_map_sample(next, taken.1) && matches_map_sample(saved, taken.2)
+    (taken.0 == slot_value(rows, key) && matches_map_sample(next, taken.1)
+        && matches_map_sample(saved, taken.2.0) && taken.2.1 == taken.2.0
         && taken.3.is_none() && taken.4 == taken.1, taken)
 }
 
@@ -13319,34 +13321,34 @@ fn matches_member_sample(rows: Slots, item: u32, removing: bool, sample: MemberS
     sample.0 == changed && matches_group_sample(next, sample.1) && !sample.2 && sample.3 == sample.1
 }
 
-type GroupVersions = (MemberSample, MemberSample, GroupSample, (bool, bool));
+type GroupVersions = (MemberSample, MemberSample, (GroupSample, GroupSample), (bool, bool));
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires item == 0 || item == 1 || item == u32::MAX, call_requires(enter, (item,)),
     ensures call_ensures(enter, (item,), out.1),
         out.0 == (member_sample(rows, item, false, out.1.0) && member_sample(rows, item, false, out.1.1)
-            && group_sample(saved, out.1.2) && out.1.3 == (true, true)),
+            && group_sample(saved, out.1.2.0) && out.1.2.1 == out.1.2.0 && out.1.3 == (true, true)),
 ))]
 pub(super) fn enter_call<F: FnOnce(u32) -> GroupVersions>(
     rows: Slots, saved: Slots, item: u32, enter: F,
 ) -> (bool, GroupVersions) {
     let entered = enter(item);
     (matches_member_sample(rows, item, false, entered.0) && matches_member_sample(rows, item, false, entered.1)
-        && matches_group_sample(saved, entered.2) && entered.3 == (true, true), entered)
+        && matches_group_sample(saved, entered.2.0) && entered.2.1 == entered.2.0 && entered.3 == (true, true), entered)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires item == 0 || item == 1 || item == u32::MAX, call_requires(leave, (item,)),
     ensures call_ensures(leave, (item,), out.1),
         out.0 == (member_sample(rows, item, true, out.1.0) && member_sample(rows, item, true, out.1.1)
-            && group_sample(saved, out.1.2) && out.1.3 == (false, false)),
+            && group_sample(saved, out.1.2.0) && out.1.2.1 == out.1.2.0 && out.1.3 == (false, false)),
 ))]
 pub(super) fn leave_call<F: FnOnce(u32) -> GroupVersions>(
     rows: Slots, saved: Slots, item: u32, leave: F,
 ) -> (bool, GroupVersions) {
     let left = leave(item);
     (matches_member_sample(rows, item, true, left.0) && matches_member_sample(rows, item, true, left.1)
-        && matches_group_sample(saved, left.2) && left.3 == (false, false), left)
+        && matches_group_sample(saved, left.2.0) && left.2.1 == left.2.0 && left.3 == (false, false), left)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

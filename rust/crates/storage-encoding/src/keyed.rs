@@ -3592,16 +3592,18 @@ mod tests {
                         assert!(oracle::shared_set_call(rows, original, key, v, |k, made| {
                             Edited::set(&mut live, &k, made);
                             let first = sample(&live);
+                            let checkpoint = sample(&saved);
                             Edited::set(&mut live, k, made);
-                            (first, sample(&saved), sample(&live))
+                            (first, (checkpoint, sample(&saved)), sample(&live))
                         }).0);
                         tree.insert(key, v);
                     } else {
                         assert!(oracle::shared_take_call(rows, original, key, |k| {
                             let taken = Rows::take(&mut live, &k);
                             let first = sample(&live);
+                            let checkpoint = sample(&saved);
                             let replay = Rows::take(&mut live, &k);
-                            (taken, first, sample(&saved), replay, sample(&live))
+                            (taken, first, (checkpoint, sample(&saved)), replay, sample(&live))
                         }).0);
                         tree.remove(&key);
                     }
@@ -3655,17 +3657,25 @@ mod tests {
             for item in oracle::slot_keys() {
                 for removing in [true, false, true] {
                     if removing {
-                        assert!(oracle::leave_call(rows, original, item, |k| (
-                            (local.leave(&&k), tree_sample(&local), local.leave(&k), tree_sample(&local)),
-                            (live.leave(&&k), sample(&live), live.leave(&k), sample(&live)),
-                            sample(&saved), (local.holds(&k), live.contains(&k)),
-                        )).0);
+                        assert!(oracle::leave_call(rows, original, item, |k| {
+                            let first = (live.leave(&&k), sample(&live));
+                            let checkpoint = sample(&saved);
+                            (
+                                (local.leave(&&k), tree_sample(&local), local.leave(&k), tree_sample(&local)),
+                                (first.0, first.1, live.leave(&k), sample(&live)),
+                                (checkpoint, sample(&saved)), (local.holds(&k), live.contains(&k)),
+                            )
+                        }).0);
                     } else {
-                        assert!(oracle::enter_call(rows, original, item, |k| (
-                            (local.enter(&k), tree_sample(&local), local.enter(k), tree_sample(&local)),
-                            (live.enter(&k), sample(&live), live.enter(k), sample(&live)),
-                            sample(&saved), (local.holds(&k), live.contains(&k)),
-                        )).0);
+                        assert!(oracle::enter_call(rows, original, item, |k| {
+                            let first = (live.enter(&k), sample(&live));
+                            let checkpoint = sample(&saved);
+                            (
+                                (local.enter(&k), tree_sample(&local), local.enter(k), tree_sample(&local)),
+                                (first.0, first.1, live.enter(k), sample(&live)),
+                                (checkpoint, sample(&saved)), (local.holds(&k), live.contains(&k)),
+                            )
+                        }).0);
                     }
                     rows = oracle::slot_member_plan(rows, item, removing).0;
                     for probe in [0, 1, 2, u32::MAX] {
@@ -3689,27 +3699,35 @@ mod tests {
         assert!(!oracle::tree_get_call(one, 0, |_| (Some(8), 1)).0);
         assert!(!oracle::shared_get_call(empty, one, 0, |_| (None, None, None, None)).0);
         assert!(!oracle::first_where_call(one, Some(0), None, false, |_, _, _| (Some((0, 7)), 1)).0);
-        assert!(!oracle::shared_set_call(empty, empty, 0, 7, |_, _| ((one, 1), (one, 1), (one, 1))).0);
-        assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 1), (one, 1), None, (empty, 1))).0);
+        assert!(!oracle::shared_set_call(empty, empty, 0, 7, |_, _| ((one, 1), ((one, 1), (one, 1)), (one, 1))).0);
+        assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 1), ((one, 1), (one, 1)), None, (empty, 1))).0);
         assert!(!oracle::holds_call(one, 0, |_| (true, false, 1)).0);
         let added = (true, present, false, present);
         let removed = (true, absent, false, absent);
-        assert!(!oracle::enter_call(empty, empty, 0, |_| (added, (true, present, true, present), absent, (true, true))).0);
-        assert!(!oracle::enter_call(empty, empty, 0, |_| ((true, absent, false, present), added, absent, (true, true))).0);
-        assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, absent, (false, false))).0);
-        assert!(!oracle::leave_call(one, one, 0, |_| (removed, (true, absent, false, present), present, (false, false))).0);
+        for snapshots in [((one, 1), (empty, 0)), ((empty, 0), (one, 1))] {
+            assert!(!oracle::shared_set_call(empty, empty, 0, 7, |_, _| ((one, 1), snapshots, (one, 1))).0);
+            assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 0), snapshots, None, (empty, 0))).0);
+        }
+        for snapshots in [(absent, present), (present, absent)] {
+            assert!(!oracle::enter_call(empty, empty, 0, |_| (added, added, snapshots, (true, true))).0);
+            assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, snapshots, (false, false))).0);
+        }
+        assert!(!oracle::enter_call(empty, empty, 0, |_| (added, (true, present, true, present), (absent, absent), (true, true))).0);
+        assert!(!oracle::enter_call(empty, empty, 0, |_| ((true, absent, false, present), added, (absent, absent), (true, true))).0);
+        assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, (absent, absent), (false, false))).0);
+        assert!(!oracle::leave_call(one, one, 0, |_| (removed, (true, absent, false, present), (present, present), (false, false))).0);
         assert!(!oracle::none_call(|| (((false, false, false), 1), ((false, false, false), 1))).0);
         assert!(!oracle::is_none_call(empty, one, || (true, true, true, true)).0);
         assert!(!oracle::tree_get_call(one, 0, |_| (Some(7), 2)).0);
         assert!(!oracle::shared_get_call(empty, one, 0, |_| (None, None, Some(7), None)).0);
         assert!(!oracle::first_where_call(one, None, None, false, |_, _, _| (Some((0, 7)), 2)).0);
-        assert!(!oracle::shared_set_call(empty, empty, 0, 7, |_, _| ((one, 1), (empty, 0), (empty, 0))).0);
-        assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 0), (one, 1), Some(7), (empty, 0))).0);
-        assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 0), (one, 1), None, (one, 1))).0);
+        assert!(!oracle::shared_set_call(empty, empty, 0, 7, |_, _| ((one, 1), ((empty, 0), (empty, 0)), (empty, 0))).0);
+        assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 0), ((one, 1), (one, 1)), Some(7), (empty, 0))).0);
+        assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 0), ((one, 1), (one, 1)), None, (one, 1))).0);
         assert!(!oracle::holds_call(one, 0, |_| (true, true, 0)).0);
         for disagreement in [(false, true), (true, false)] {
-            assert!(!oracle::enter_call(empty, empty, 0, |_| (added, added, absent, disagreement)).0);
-            assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, present, disagreement)).0);
+            assert!(!oracle::enter_call(empty, empty, 0, |_| (added, added, (absent, absent), disagreement)).0);
+            assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, (present, present), disagreement)).0);
         }
         assert!(!oracle::none_call(|| (absent, present)).0);
         assert!(!oracle::is_none_call(empty, one, || (true, true, false, true)).0);

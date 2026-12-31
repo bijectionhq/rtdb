@@ -186842,11 +186842,25 @@
           "replace": ", versions",
           "defect": "Ignore damage from replaying a borrowed write under its owned key."
         },
+        "keyed_oracle_shared_set_call_snapshot_after_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": " && versions.1.1 == versions.1.0",
+          "replace": "",
+          "defect": "Ignore saved snapshot damage after replay of the set operation."
+        },
+        "keyed_oracle_shared_set_call_snapshot_before_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_map_sample(saved, versions.1.0) && versions.1.1 == versions.1.0",
+          "replace": "matches_map_sample(saved, versions.1.1)",
+          "defect": "Ignore saved snapshot damage before replay of the set operation."
+        },
         "keyed_oracle_shared_set_call_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "matches_map_sample(next, versions.0) && matches_map_sample(saved, versions.1)",
-          "replace": "matches_map_sample(next, versions.0) && matches_map_sample(next, versions.1)",
+          "find": "matches_map_sample(next, versions.0) && matches_map_sample(saved, versions.1.0)",
+          "replace": "matches_map_sample(next, versions.0) && matches_map_sample(next, versions.1.0)",
           "defect": "Require the saved map to change with the write."
         },
         "keyed_oracle_shared_take_call_replay_fault": {
@@ -186862,6 +186876,20 @@
           "find": " && taken.4 == taken.1, taken",
           "replace": ", taken",
           "defect": "Allow a repeated removal to change the map."
+        },
+        "keyed_oracle_shared_take_call_snapshot_after_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": " && taken.2.1 == taken.2.0",
+          "replace": "",
+          "defect": "Ignore saved snapshot damage after replay of the take operation."
+        },
+        "keyed_oracle_shared_take_call_snapshot_before_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_map_sample(saved, taken.2.0) && taken.2.1 == taken.2.0",
+          "replace": "matches_map_sample(saved, taken.2.1)",
+          "defect": "Ignore saved snapshot damage before replay of the take operation."
         },
         "keyed_oracle_shared_take_call_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
@@ -186905,6 +186933,20 @@
           "replace": "entered.3.0 == true",
           "defect": "Ignore the shared membership probe after replay."
         },
+        "keyed_oracle_enter_call_snapshot_after_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": " && entered.2.1 == entered.2.0",
+          "replace": "",
+          "defect": "Ignore saved snapshot damage after replay of the enter operation."
+        },
+        "keyed_oracle_enter_call_snapshot_before_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_group_sample(saved, entered.2.0) && entered.2.1 == entered.2.0",
+          "replace": "matches_group_sample(saved, entered.2.1)",
+          "defect": "Ignore saved snapshot damage before replay of the enter operation."
+        },
         "keyed_oracle_enter_call_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -186932,6 +186974,20 @@
           "find": "left.3 == (false, false)",
           "replace": "left.3.0 == false",
           "defect": "Ignore the shared membership probe after replay."
+        },
+        "keyed_oracle_leave_call_snapshot_after_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": " && left.2.1 == left.2.0",
+          "replace": "",
+          "defect": "Ignore saved snapshot damage after replay of the leave operation."
+        },
+        "keyed_oracle_leave_call_snapshot_before_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_group_sample(saved, left.2.0) && left.2.1 == left.2.0",
+          "replace": "matches_group_sample(saved, left.2.1)",
+          "defect": "Ignore saved snapshot damage before replay of the leave operation."
         },
         "keyed_oracle_leave_call_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
