@@ -179057,8 +179057,8 @@
         "encoding_near_arrange_loses_singleton": {
           "function": "rtdb_storage_encoding::near_list::arrange",
           "file": "rust/crates/storage-encoding/src/near_list.rs",
-          "find": "return items;",
-          "replace": "return Vec::new();",
+          "find": "all.contains(#[trigger] all[i]) by {}\n        }\n        return items;",
+          "replace": "all.contains(#[trigger] all[i]) by {}\n        }\n        return Vec::new();",
           "defect": "Drop the sole item in a singleton input."
         },
         "encoding_near_take_exceeds_count": {
