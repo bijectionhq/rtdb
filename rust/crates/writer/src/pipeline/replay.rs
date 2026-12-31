@@ -162,14 +162,21 @@ impl WriterCore {
     /// keys of the database, and rows that a reader already opened would outlive them. The end keeps the position of the log,
     /// so only its state tells. A writer that has the log knows that it has not ended.
     pub(super) async fn refresh_for_delivery(&mut self) -> Result<()> {
-        if self.seat.phase.serves_now().is_some()
-            && self.db_log.seat().and_then(|seat| seat.led()).is_some()
-        {
-            // While the serving writer's hold lease stands, no successor can have written and
-            // the log has not ended, so the applied prefix is already current.
-            self.require_locally_clear()?;
-            self.erasure_work().refresh_ledgers_now().await?;
-            return Ok(());
+        if self.seat.phase.serves_now().is_some() {
+            match self.db_log.led_now().await {
+                Ok(_) => {
+                    // While the serving writer's hold stands (either under its local lease or
+                    // confirmed live in the head register), no successor can have written and
+                    // the log has not ended, so the applied prefix is already current.
+                    self.require_locally_clear()?;
+                    self.erasure_work().refresh_ledgers_now().await?;
+                    return Ok(());
+                }
+                Err(refused) if refused.code == rtdb_log::errors::no_writer().code => {
+                    // Writer was fenced or log ended; fall through to refresh/withdraw via fresh_end.
+                }
+                Err(refused) => return Err(refused),
+            }
         }
         let end = self.db_log.fresh_end().await?;
         if self.seat.phase.recovering() { return Err(rtdb_log::errors::no_writer()); }
