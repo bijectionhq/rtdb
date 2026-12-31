@@ -418,7 +418,7 @@ fn unicode_string(start: usize) -> ParseError {
 fn lone_dollar(start: usize) -> ParseError {
     SyntaxError::with_detail(
         Span::new(start, start + 1),
-        Found::Token("$".into()),
+        Found::Lexeme("$".into()),
         "Unexpected '$' outside positional parameter or dollar-quoted string",
     )
     .into()

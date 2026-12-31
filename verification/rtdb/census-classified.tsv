@@ -27623,6 +27623,7 @@ rust/crates/sql-syntax/src/diagnostic.rs	into_anomaly	shell	Forwards the budget 
 rust/crates/sql-syntax/src/diagnostic.rs	merge_with	shell	Takes the pending report, forwards failure_choice's winner and supplies Vec membership and tied payloads to extend_expectations and tied_detail
 rust/crates/sql-syntax/src/diagnostic.rs	record	shell	Stores the report returned by merge_with
 rust/crates/sql-syntax/src/diagnostic.rs	slice	shell	Borrows the byte range through str::get and renders an unavailable span as empty text
+rust/crates/sql-syntax/src/diagnostic.rs	with_detail	shell	Builds a syntax error from its span, what was found and the text that Wording gives the detail, with no expectation.
 rust/crates/sql-syntax/src/lexer.rs	describe	shell	one text for each kind of token
 rust/crates/sql-syntax/src/lexer.rs	dollar_opened	shell	splits a tag that `is_tag` admits from the text behind it
 rust/crates/sql-syntax/src/lexer.rs	lex_dollar	shell	reads a parameter or a string as `lead` says, and refuses a dollar sign alone
@@ -27635,6 +27636,7 @@ rust/crates/sql-syntax/src/lexer.rs	lex_quoted_ident	shell	keeps each character 
 rust/crates/sql-syntax/src/lexer.rs	lex_single_quoted_string	shell	keeps each character until `quoted` closes the string, and refuses a line feed
 rust/crates/sql-syntax/src/lexer.rs	lex_symbol	shell	reads the longest symbol, and refuses a character that begins none
 rust/crates/sql-syntax/src/lexer.rs	lex_word	shell	moves to the end that `word_end` answers and looks the word up
+rust/crates/sql-syntax/src/lexer.rs	line_feed	shell	puts one refusal together; its caller has already refused
 rust/crates/sql-syntax/src/lexer.rs	lone_dollar	shell	puts one refusal together; its caller has already refused
 rust/crates/sql-syntax/src/lexer.rs	next_char	shell	reads one character and moves past it
 rust/crates/sql-syntax/src/lexer.rs	next_token_kind	shell	hands the next three bytes to the proved `lead`
@@ -27645,11 +27647,13 @@ rust/crates/sql-syntax/src/lexer.rs	rest	shell	slices the text from its own posi
 rust/crates/sql-syntax/src/lexer.rs	since	shell	slices the text up to its own position
 rust/crates/sql-syntax/src/lexer.rs	skip_comment	shell	asks `pair_at` which comment begins and moves to the end that `line_end` or `comment_end` answers
 rust/crates/sql-syntax/src/lexer.rs	skip_trivia	shell	moves to the end that `space_end` answers until no comment follows
+rust/crates/sql-syntax/src/lexer.rs	slash_in_name	shell	puts one refusal together; its caller has already refused
 rust/crates/sql-syntax/src/lexer.rs	token_spans	shell	keeps the span of each lexeme until the text ends
 rust/crates/sql-syntax/src/lexer.rs	tokenize	shell	charges and keeps each lexeme until the text ends
 rust/crates/sql-syntax/src/lexer.rs	try_lex_dollar_quoted_string	shell	splits the text at the second delimiter
 rust/crates/sql-syntax/src/lexer.rs	try_lex_punct	shell	takes the first symbol of the table that the text begins with
 rust/crates/sql-syntax/src/lexer.rs	unicode_string	shell	puts one refusal together; its caller has already refused
+rust/crates/sql-syntax/src/lexer.rs	unterminated	shell	puts one refusal together; its caller has already refused
 rust/crates/sql-syntax/src/parser.rs	adjacent_substring_number	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	advance	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	canonical_kw	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step

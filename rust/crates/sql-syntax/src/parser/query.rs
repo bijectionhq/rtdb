@@ -343,7 +343,7 @@ impl Parser<'_> {
         let item = self.parse_select_item()?;
         let wildcard = matches!(&item, SelectItem::Wildcard { qualifier: None, .. });
         if clause::late_wildcard(first, wildcard, self.is_punct(Punct::Comma)) {
-            return Err(self.unexpected(Expected::Token("end of projection")));
+            return Err(self.unexpected(Expected::Lexeme("end of projection")));
         }
         Ok(item)
     }

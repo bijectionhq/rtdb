@@ -43,7 +43,7 @@ pub fn parse_tokens_statement(tokens: Vec<Token>, budget: &mut ParseBudget) -> R
     let mut parser = Parser::new(tokens, budget);
     let stmt = parser.parse_spanned_statement()?;
     if !parser.is_eof() {
-        return Err(parser.unexpected(Expected::Token("end of input")));
+        return Err(parser.unexpected(Expected::Lexeme("end of input")));
     }
     Ok(stmt)
 }
@@ -54,7 +54,7 @@ pub fn parse_expr(source: &str, budget: &mut ParseBudget) -> Result<Expr, ParseE
     let mut parser = Parser::new(tokens, budget);
     let expr = parser.parse_expr_bp(0)?;
     if !parser.is_eof() {
-        return Err(parser.unexpected(Expected::Token("end of input")));
+        return Err(parser.unexpected(Expected::Lexeme("end of input")));
     }
     Ok(expr)
 }
@@ -157,7 +157,7 @@ impl<'b> Parser<'b> {
         if self.is_punct(p) {
             Ok(self.advance().span)
         } else {
-            Err(self.unexpected(Expected::Token(p.as_str())))
+            Err(self.unexpected(Expected::Lexeme(p.as_str())))
         }
     }
 
@@ -165,7 +165,7 @@ impl<'b> Parser<'b> {
         let tok = self.current().clone();
         let found = match &tok.kind {
             TokenKind::Eof => Found::EndOfInput,
-            other => Found::Token(other.describe()),
+            other => Found::Lexeme(other.describe()),
         };
         let err = SyntaxError::new(tok.span, vec![expected], found);
         ParseError::Syntax(self.furthest.merge_with(err))
@@ -175,7 +175,7 @@ impl<'b> Parser<'b> {
         let tok = self.current().clone();
         let found = match &tok.kind {
             TokenKind::Eof => Found::EndOfInput,
-            other => Found::Token(other.describe()),
+            other => Found::Lexeme(other.describe()),
         };
         ParseError::Syntax(SyntaxError::with_detail(span, found, msg))
     }
@@ -207,7 +207,7 @@ impl<'b> Parser<'b> {
             let saw_semi = self.eat_punct(Punct::Semi);
             let at_eof = self.is_eof();
             if !step::script_statement_separated(saw_semi, at_eof) {
-                return Err(self.unexpected(Expected::Token(";")));
+                return Err(self.unexpected(Expected::Lexeme(";")));
             }
             if at_eof { break; }
             if self.is_punct(Punct::Semi) {
@@ -531,7 +531,7 @@ impl<'b> Parser<'b> {
 
     fn expect_set_separator(&mut self) -> Result<(), ParseError> {
         if !self.eat_punct(Punct::Equal) && !self.eat_kw("TO") {
-            return Err(self.unexpected(Expected::Token("=")));
+            return Err(self.unexpected(Expected::Lexeme("=")));
         }
         Ok(())
     }
@@ -1965,7 +1965,7 @@ impl<'b> Parser<'b> {
             ParseError::Budget(limit) if limit.code == crate::errors::PARSE_WORK_LIMIT => {
                 ParseError::PositionWorkLimit(SyntaxError::with_detail(
                     position,
-                    Found::Token("POSITION".to_owned()),
+                    Found::Lexeme("POSITION".to_owned()),
                     "POSITION cumulative parsing work limit exceeded",
                 ))
             }
@@ -2038,7 +2038,7 @@ impl<'b> Parser<'b> {
         if step::position_candidate_matched(needle_eof, self.reader.place(), close) {
             return Ok(Ok((needle, haystack, units)));
         }
-        Ok(Err(self.unexpected(Expected::Token(")"))))
+        Ok(Err(self.unexpected(Expected::Lexeme(")"))))
     }
 
     fn parse_position_needle(&mut self, tokens: Vec<Token>) -> Result<Result<(Expr, bool), ParseError>, ParseError> {
@@ -2523,7 +2523,7 @@ impl<'b> Parser<'b> {
     fn parse_u64_literal(&mut self) -> Result<u64, ParseError> {
         if let TokenKind::Number(n) = &self.current().kind {
             let val = n.parse::<u64>().map_err(|_| {
-                SyntaxError::with_detail(self.current().span, Found::Token(n.clone()), "Expected unsigned integer")
+                SyntaxError::with_detail(self.current().span, Found::Lexeme(n.clone()), "Expected unsigned integer")
             })?;
             self.advance();
             Ok(val)
@@ -2537,7 +2537,7 @@ impl<'b> Parser<'b> {
         if let TokenKind::Number(n) = &self.current().kind {
             let text = if neg { format!("-{n}") } else { n.clone() };
             let val = text.parse::<i64>().map_err(|_| {
-                SyntaxError::with_detail(self.current().span, Found::Token(text), "Expected signed integer")
+                SyntaxError::with_detail(self.current().span, Found::Lexeme(text), "Expected signed integer")
             })?;
             self.advance();
             Ok(val)

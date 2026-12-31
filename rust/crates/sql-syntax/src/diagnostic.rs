@@ -37,7 +37,7 @@ impl Span {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Expected {
     Keyword(&'static str),
-    Token(&'static str),
+    Lexeme(&'static str),
     Rule(&'static str),
 }
 
@@ -45,7 +45,7 @@ impl fmt::Display for Expected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Keyword(kw) => write!(f, "keyword {kw}"),
-            Self::Token(tok) => write!(f, "'{tok}'"),
+            Self::Lexeme(lexeme) => write!(f, "'{lexeme}'"),
             Self::Rule(rule) => f.write_str(rule),
         }
     }
@@ -55,7 +55,7 @@ impl fmt::Display for Expected {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
     EndOfInput,
-    Token(String),
+    Lexeme(String),
     InvalidLexeme(String),
 }
 
@@ -63,7 +63,7 @@ impl fmt::Display for Found {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EndOfInput => f.write_str("end of input"),
-            Self::Token(text) => write!(f, "'{text}'"),
+            Self::Lexeme(text) => write!(f, "'{text}'"),
             Self::InvalidLexeme(msg) => f.write_str(msg),
         }
     }
@@ -212,10 +212,10 @@ fn only_tied_failures_extend_the_furthest_expectations() {
 #[cfg(test)]
 #[test]
 fn a_tie_keeps_the_first_token_and_appends_only_new_expectations() {
-    let first = SyntaxError::new(Span::new(3, 5), vec![Expected::Token("+")], Found::Token("ab".into()));
+    let first = SyntaxError::new(Span::new(3, 5), vec![Expected::Lexeme("+")], Found::Lexeme("ab".into()));
     let second = SyntaxError::new(
         Span::new(3, 6),
-        vec![Expected::Rule("value"), Expected::Token("+"), Expected::Rule("value")],
+        vec![Expected::Rule("value"), Expected::Lexeme("+"), Expected::Rule("value")],
         Found::EndOfInput,
     );
     let mut failures = FurthestError::default();
@@ -223,7 +223,7 @@ fn a_tie_keeps_the_first_token_and_appends_only_new_expectations() {
     let merged = failures.merge_with(second);
     assert_eq!(merged.span, first.span);
     assert_eq!(merged.found, first.found);
-    assert_eq!(merged.expected, vec![Expected::Token("+"), Expected::Rule("value")]);
+    assert_eq!(merged.expected, vec![Expected::Lexeme("+"), Expected::Rule("value")]);
     let earlier = SyntaxError::new(Span::empty(0), vec![], Found::EndOfInput);
     assert_eq!(failures.merge_with(earlier.clone()), earlier);
 }
