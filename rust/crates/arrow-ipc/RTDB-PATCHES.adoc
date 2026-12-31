@@ -68,3 +68,5 @@ The crate forbids unsafe code.
 The vector length counts structs and includes no padding between elements.
 Tensor builders write the inline buffer length first and record the slot at its offset word.
 FlatBuffers 26.12.11 aligns 64-bit scalars to eight bytes on the wire even on targets with narrower native alignment.
+The crate root names each generated item it re-exports.
+It omits the deprecated `ENUM_MIN_*`, `ENUM_MAX_*` and `ENUM_VALUES_*` constants, which stay in their generated modules.

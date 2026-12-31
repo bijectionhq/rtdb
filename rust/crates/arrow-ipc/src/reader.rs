@@ -29,7 +29,7 @@
 
 mod counts;
 mod stream;
-pub use stream::*;
+pub use stream::StreamDecoder;
 
 use arrow_select::concat;
 
