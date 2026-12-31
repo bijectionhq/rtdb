@@ -29,8 +29,11 @@ use crate::{engine::{Engine, invalid}, erased::Erased, fold_step, limits_step::{
 pub(crate) struct ImageBound {
     pub bytes: u64,
     registers_without_addresses: u64,
-    streams: imbl::OrdMap<TableRef, StreamBound>,
+    /// A change copies the map's node. The names in it are shared, so that costs no copy of theirs.
+    streams: Streams,
 }
+
+type Streams = imbl::OrdMap<Arc<TableRef>, StreamBound>;
 
 #[derive(Clone)]
 struct StreamBound {
@@ -364,7 +367,7 @@ impl Image {
         Self::capture_into(db, tip, &mut Default::default())
     }
 
-    fn capture_into(db: &Engine, tip: Tip, streams: &mut imbl::OrdMap<TableRef, StreamBound>) -> Result<Self> {
+    fn capture_into(db: &Engine, tip: Tip, streams: &mut Streams) -> Result<Self> {
         let head = db.head();
         if !fold_step::matches_cut(true, head.cut().basis.position(), tip.version.0) { return Err(invalid()); }
         let registers = BaseHead.checkpoint(&head.meta, &BaseHead.inventory()?)?.encode()?;
@@ -484,7 +487,7 @@ fn put_id(event: &PageEvent, table: &LiveTable) -> Result<Option<Vec<u8>>> {
 impl Table {
     fn capture(
         name: &TableRef, table: &LiveTable, unnamed: &Unnamed, placement: PlacementClass, memory: &Arc<MemoryBudget>,
-        streams: &mut imbl::OrdMap<TableRef, StreamBound>,
+        streams: &mut Streams,
     ) -> Result<(Self, bool)> {
         // A table's physical batches can have different schemas. Unify their cells using the fold's own copier.
         let mut events = Vec::new();
@@ -498,7 +501,7 @@ impl Table {
             None
         } else {
             let rows = IndexBatch::copy_page_events(&events, table.column_types(), memory)?;
-            if let Some(bound) = StreamBound::layout(&rows) { streams.insert(name.clone(), bound); }
+            if let Some(bound) = StreamBound::layout(&rows) { streams.insert(Arc::new(name.clone()), bound); }
             let mut bytes = vec![];
             {
                 let mut writer = StreamWriter::try_new(&mut bytes, &rows.arrow().schema()).map_err(|_| invalid())?;
@@ -515,7 +518,7 @@ impl Table {
 
 fn capture_frozen(
     frozen: &FrozenLive, db: &Engine, unnamed: &Unnamed, batches: &mut BTreeMap<u64, Batch>,
-    tables: &mut BTreeMap<TableRef, Table>, streams: &mut imbl::OrdMap<TableRef, StreamBound>,
+    tables: &mut BTreeMap<TableRef, Table>, streams: &mut Streams,
 ) -> Result<()> {
     let snapshot = db.head().snapshot();
     let memory = db.state.memory();
