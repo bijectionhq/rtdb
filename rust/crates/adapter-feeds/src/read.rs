@@ -35,6 +35,11 @@ impl ReadAdmission {
     }
 
 
+    /// An admission backed by a freshly confirmed writer head whose lineage masks were already
+    /// refreshed with `AncestorMarks::Fresh` after the head was captured.
+    #[cfg(feature = "writer")]
+    pub fn from_confirmed(floor: u64, masks: Arc<LineageErasures>) -> Self { Self { floor, masks } }
+
     /// An admission of `floor` and the committed `masks`, as a test reads them.
     #[cfg(any(test, feature = "test-support"))]
     pub fn committed(floor: u64, masks: Arc<LineageErasures>) -> Self { Self { floor, masks } }

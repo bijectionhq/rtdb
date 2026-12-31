@@ -60,7 +60,14 @@ pub(super) enum WriterControl {
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     EraseInflight {
         held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-        reply: Reply<(Arc<DbHead>, Option<Timestamp>, Arc<dyn RtdbLog>)>,
+        reply: Reply<(
+            Arc<DbHead>,
+            Option<Timestamp>,
+            Arc<dyn RtdbLog>,
+            Arc<rtdb_fold_core::erasure::LineageErasures>,
+            Option<Option<u64>>,
+            Vec<(uuid::Uuid, Option<Option<u64>>)>,
+        )>,
     },
     TimeSource(Reply<Arc<dyn RtdbLog>>),
     AdapterWriter(Reply<AdapterWriter>),
@@ -346,7 +353,14 @@ impl WriterControl {
 
     async fn exec_erase_inflight(
         db: &mut WriterCore, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Arc<dyn RtdbLog>)> {
+    ) -> Result<(
+        Arc<DbHead>,
+        Option<Timestamp>,
+        Arc<dyn RtdbLog>,
+        Arc<rtdb_fold_core::erasure::LineageErasures>,
+        Option<Option<u64>>,
+        Vec<(uuid::Uuid, Option<Option<u64>>)>,
+    )> {
         db.refresh_for_delivery().await?;
         let head = db.applied_head()?;
         let own = head.erases_since(held, restore)?;
@@ -356,7 +370,13 @@ impl WriterControl {
             let deadline = erasure.recorded_deadline(position, admitted).await?;
             earliest = Some(earliest.map_or(deadline, |held| held.min(deadline)));
         }
-        Ok((Arc::clone(&head.meta), earliest, Arc::clone(db.log())))
+        let masks = Arc::clone(db.erasure_reader.require_reading()?.erasures());
+        let own_retired = db.erasure_reader.retired_through(db.options.database);
+        let ancestor_retired = head.meta.ancestors().iter().map(|ancestor| {
+            let id = uuid::Uuid::from_bytes(ancestor.database_id);
+            (id, db.erasure_reader.retired_through(id))
+        }).collect();
+        Ok((Arc::clone(&head.meta), earliest, Arc::clone(db.log()), masks, own_retired, ancestor_retired))
     }
 
     async fn exec_follower_and_erase(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
@@ -910,7 +930,14 @@ impl WriterHandle {
 
     pub async fn erase_inflight(
         &self, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Arc<dyn RtdbLog>)> {
+    ) -> Result<(
+        Arc<DbHead>,
+        Option<Timestamp>,
+        Arc<dyn RtdbLog>,
+        Arc<rtdb_fold_core::erasure::LineageErasures>,
+        Option<Option<u64>>,
+        Vec<(uuid::Uuid, Option<Option<u64>>)>,
+    )> {
         self.call_control(|reply| WriterControl::EraseInflight { held, restore, reply }).await
     }
 

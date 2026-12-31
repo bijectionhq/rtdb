@@ -179,6 +179,14 @@ pub async fn require_basis(store: &UnitStore, domain: &str, issuer: Uuid, basis:
     Ok(())
 }
 
+/// Checks an already-observed retirement frontier against `basis` without re-reading the register.
+pub fn require_observed_basis(retired: Option<u64>, basis: u64) -> Result<()> {
+    if retired.is_some_and(|last| basis <= last) {
+        return Err(erase_retired());
+    }
+    Ok(())
+}
+
 /// Checks a historical basis on its own and every source line it can reach.
 pub async fn require_lineage_basis(store: &UnitStore, domain: &str, database: Uuid, basis: u64) -> Result<()> {
     require_basis(store, domain, database, basis).await?;

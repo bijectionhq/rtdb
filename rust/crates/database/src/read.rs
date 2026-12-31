@@ -40,7 +40,7 @@ impl MinCut {
 }
 
 /// The floor that a read was let in above, before it took its head.
-pub(crate) struct ReadFloor(u64);
+pub(crate) struct ReadFloor(pub(crate) u64);
 
 impl DatabaseHandle {
     /// Refuses an answer that no mask check precedes, in a cell that another region replaced or may have replaced.
