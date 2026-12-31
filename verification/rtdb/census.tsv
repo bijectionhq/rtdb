@@ -2985,7 +2985,7 @@ rust/crates/gc/src/withdrawal.rs	rust/crates/gc	kernel+test	12	4	3	0	0	0	0	0	4	1
 rust/crates/geometry/src/errors.rs	rust/crates/geometry	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/geometry/src/spatial_read.rs	rust/crates/geometry	kernel+test	6	0	0	1	0	0	0	4	1	0	0	0	-
 rust/crates/grpc-transport/src/client.rs	rust/crates/grpc-transport	kernel+test	3	0	0	0	0	0	0	1	2	0	0	0	-
-rust/crates/grpc-transport/src/client/stream_step.rs	rust/crates/grpc-transport	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
+rust/crates/grpc-transport/src/client/stream_step.rs	rust/crates/grpc-transport	kernel	2	2	0	0	0	0	0	0	0	0	2	0	cargo-verus rust/crates/grpc-transport
 rust/crates/grpc-transport/src/request_body.rs	rust/crates/grpc-transport	kernel+test	30	0	0	3	0	0	2	13	12	0	0	0	-
 rust/crates/grpc-transport/src/request_body_step.rs	rust/crates/grpc-transport	kernel+test	22	18	0	0	0	0	0	0	2	2	18	0	w20_c13_steps
 rust/crates/grpc-transport/src/router.rs	rust/crates/grpc-transport	kernel+test	6	0	0	1	0	0	0	2	3	0	0	0	-

@@ -14387,7 +14387,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Compile the changed crates and their consumers with the locked graph, including provider, test-support and listener features.
   - [ ] Exercise query page lowering, deployment witness lost replies, S3 signed probes, cell peer authentication and cached channel replacement.
   - [ ] Run the gRPC transport framing and route tests, admission and Flight deadline tests, and host wire tests.
-  - [ ] Replay plan_properties, w20_c13_steps and w22_c07_steps, the affected shell mutation controls and in-place verification.
+  - [x] At `f6a81884e0c` on 2026-12-31, Verus verified all 23 required functions in `grpc-transport` with the client feature, including `initial_stream` and `take_stream`.
+    All 27 planted errors broke their declared contracts, including `a_large_body_reserves_as_a_small_one` in `charge_for`.
+  - [ ] Replay plan_properties, w20_c13_steps and w22_c07_steps, the affected shell mutation controls and in-place verification for the other crates.
 
 - [ ] Pass 28B, scalar timestamps for the journal and lineage (unverified)
   - [ ] Check the locked scalar leaf with and without Serde, the journal and lineage consumers, and value and storage-encoding tests for timestamp limits, ordering, serialization and typed errors.

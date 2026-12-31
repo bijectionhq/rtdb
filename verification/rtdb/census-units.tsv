@@ -58,7 +58,7 @@ rust/crates/frame-evidence	kernel	719	290	8	20	0	0	0	188	168	45	62.85	292	57.71	
 rust/crates/gc	kernel	344	199	23	9	0	0	0	24	52	37	90.59	221	86.67	0
 rust/crates/geometry	kernel	7	0	0	1	0	0	0	5	1	0	16.67	0	0.00	0
 rust/crates/grpc	kernel	456	95	0	33	0	0	13	154	141	20	43.39	95	32.20	0
-rust/crates/grpc-transport	kernel	66	21	0	4	0	2	2	16	19	2	55.56	21	46.67	0
+rust/crates/grpc-transport	kernel	66	23	0	4	0	0	2	16	19	2	60.00	23	51.11	0
 rust/crates/guidance	kernel	141	20	0	16	0	0	0	82	18	5	30.51	20	16.95	0
 rust/crates/history	kernel	867	287	46	57	0	9	0	253	137	78	59.82	333	51.07	0
 rust/crates/host	kernel+out-of-scope	3168	164	0	58	0	0	21	239	2656	30	46.06	164	34.02	0
@@ -135,6 +135,6 @@ rust/crates/writer	kernel	5625	951	124	265	0	0	29	1870	2117	269	41.37	1058	32.66
 rust/crates/writer-index	kernel	135	44	0	6	0	0	0	58	22	5	46.30	44	40.74	0
 rust/crates/writer-retention	kernel	106	17	16	22	0	0	0	29	16	6	65.48	33	39.29	0
 rust/crates/xtql	kernel	700	83	0	5	0	0	0	310	273	29	22.11	83	20.85	0
-TOTAL	-	104783	23134	2351	6052	825	288	384	39518	26682	5549	43.47	25361	34.96	12
+TOTAL	-	104783	23136	2351	6052	825	286	384	39518	26682	5549	43.47	25363	34.96	12
 # RTDB: covered 31536/72552 in scope = 43.47% [contract with a planted error 25360/72552 = 34.95%; decisions covered 31536/33034 = 95.47%; shells reviewed 39518/72552 = 54.47%] (verified 23133, linked 2351, glue 6052; trusted 825, open 289, schedule 384, reviewed shell 39518; out of scope 26682; types 5549); kernel tier 31536/71727 = 43.97%; Verus-only twins 0; unused links 0; order and time 384 (modelled 350, only tested 34, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 277, named by a run of older source 23600; contracts only assumed 0; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 262 functions, covered 117, open 0
 # trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 0, in 0 files; assumed contracts of library functions 0
