@@ -47,7 +47,7 @@
         "rust/crates/database/src/lib.rs"
       ],
       "require": {
-        "a cut view and a seat's current head hold the replayed head unopened": "let head = Self::replayed\\(&writes\\)\\.await\\?;\\s*Ok\\(Self::assembled\\(writes, scope, Source::Viewed\\(head\\)\\)\\)[\\s\\S]*?async fn replayed\\(writes: &WriterHandle\\) -> Result<UnopenedHead>[\\s\\S]*?pub async fn applied_head\\(&self\\) -> Result<UnopenedHead>"
+        "a cut view and a seat's current head hold the replayed head unopened": "let \\(version, head\\) = writes\\.replayed_head\\(\\)\\.await\\?;\\s*Ok\\(Self::assembled\\(writes, scope, Source::Viewed\\(Viewed \\{ version, head: UnopenedHead::from\\(head\\) \\}\\)\\)\\)[\\s\\S]*?pub\\(crate\\) async fn replayed\\(writes: &WriterHandle\\) -> Result<UnopenedHead>[\\s\\S]*?pub async fn applied_head\\(&self\\) -> Result<UnopenedHead>"
       }
     },
     {

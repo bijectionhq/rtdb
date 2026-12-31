@@ -40,7 +40,7 @@ DECL_RE = re.compile(
 )
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z_0-9']*")
 SORRY_RE = re.compile(r"(?<!\.)\bsorry\b|(?:^[ \t]*|(?:by|·|;)\s+)admit\b", re.M)
-EXTERNAL_PREFIXES = ("Logkeeper.Contract.", "Ordering.", "Nat.", "Int.", "Bool.", "Option.", "List.")
+EXTERNAL_PREFIXES = ("Datum.", "Logkeeper.Contract.", "Ordering.", "Nat.", "Int.", "Bool.", "Option.", "List.")
 
 
 def strip_lean_comments(text: str) -> str:
