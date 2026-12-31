@@ -51,8 +51,16 @@ mod explain_step;
 pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
 pub use backfill::{BackfilledColumn, DroppedTable};
 pub use can_fail::{decides, infallible, tested_in_order};
-pub use catalog::*;
-pub use expr::*;
+pub use catalog::{
+    Binder, Catalog, CatalogLookups, ColumnQualifier, Field, Identifier, NamesOnce, QualifiedTable,
+    RecordingCatalog, Schema, StatementCatalog, SystemCatalog, SystemRelationFamily, SystemRelationId,
+    SystemRelationSpec, TableBinding, TableSource, Unresolved, UserColumnName, key_side_of, reaches_the_same,
+    resolve_table, system_instant_type, table_not_found,
+};
+pub use expr::{
+    BinaryOp, ColumnId, Expr, SourceSpan, SubscriptBase, UnaryOp, bind_clock_timezone, call_analyzer, conjuncts,
+    field_type, validate_equality_expression,
+};
 pub use rtdb_lang::{
     CastPlan, CastTarget, CastTimezone, ComputeDispatch, EffectDispatch, IntervalField,
     IntervalQualifier, ScalarId, Volatility, analyzer_index, default_decimal_type,
@@ -60,15 +68,24 @@ pub use rtdb_lang::{
     validate_equality_types,
 };
 pub use rtdb_text::Analyzer;
-pub use relation::*;
+pub use relation::{
+    AggregateExpr, AggregateFunction, AggregateOp, ApplyKind, JoinKind, LiteralArrowPages, LiteralPageSource,
+    MaterializedBinding, NamedExpr, OrdinalityScope, PercentileFraction, PercentileKind, Relation, RelationNode,
+    Scan, ScanAccess, SetOperator, SortExpr, TemporalFilter, WindowExpr, WindowFunction, unnest_element_type,
+};
 pub use access_step::{PlaceDemand, ScanPath};
 pub use physical::{
     EmissionMode, PhysicalNode, PhysicalOperator, WindowInputOrder, WindowKeyLayout,
 };
 pub use physical_step::{SchemaAppend, SchemaDependent, SchemaMap, SchemaPair, SchemaRule, SchemaSource, schema_step};
 pub use physical_step::{WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit};
-pub use statement::*;
-pub use control::*;
+pub use statement::{
+    Ddl, Dml, PreparedStatement, QuerySettings, RecordFields, Returning, SettingValue, SqlNotice, Statement,
+};
+pub use control::{
+    ControlAccessOptions, ControlStatement, ControlValue, ReadOnlyOptions, ReadWriteOptions, ResetTarget,
+    TransactionOptions,
+};
 pub use embedded::{EmbeddedLanguage, EmbeddedQuery, EmbeddedScope};
 pub use patch::{PatchDateTime, PatchEndpoint};
 pub use parameters::{BoundParameters, Fixed, ParameterIndex, ParameterSlot};
