@@ -7,10 +7,10 @@
    "type": "git",
    "subDir": "verification/lean",
    "scope": "",
-   "rev": "2cc64072db885d29c04fe322e912ac000e7553d5",
+   "rev": "713f819f14c97b9c332999ce665079bda07146d3",
    "name": "logkeeper",
    "manifestFile": "lake-manifest.json",
-   "inputRev": "2cc64072db885d29c04fe322e912ac000e7553d5",
+   "inputRev": "713f819f14c97b9c332999ce665079bda07146d3",
    "inherited": false,
    "configFile": "lakefile.toml"
   },
