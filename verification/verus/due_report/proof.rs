@@ -5,7 +5,7 @@ extern crate self as rtdb_value;
 extern crate self as uuid;
 
 // Due keys derive their comparisons over the UUID's sixteen bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy)]
 pub struct Uuid([u8; 16]);
 
 #[path = "../../../rust/crates/scalar/src/timestamp.rs"]

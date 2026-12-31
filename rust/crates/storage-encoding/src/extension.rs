@@ -20,6 +20,8 @@ pub(crate) mod extension_w43_step;
 
 pub use extension_type::ExtensionType;
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl ExtensionType {
     pub const ALL: &'static [Self] = &[
         Self::Uuid,

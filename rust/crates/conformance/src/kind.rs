@@ -129,6 +129,7 @@ impl RefusalKind {
     }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl From<&Refusal> for RefusalKind {
     fn from(refusal: &Refusal) -> Self {
         Self::classify(refusal)

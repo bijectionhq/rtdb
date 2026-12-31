@@ -12,7 +12,12 @@ verus! {
 #[derive(Clone, Copy)]
 pub struct F64(pub u64, pub f64);
 
+/// The float that these bits are.
+pub uninterp spec fn float_of(bits: u64) -> f64;
+
 impl F64 {
+    pub open spec fn from_bits(bits: u64) -> Self { F64(bits, float_of(bits)) }
+
     pub open spec fn raw(self) -> u64 { self.0 }
 
     pub open spec fn word(self) -> u64 { crate::float_bits::key_of(self.0) }

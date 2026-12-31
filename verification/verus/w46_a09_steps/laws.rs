@@ -15,12 +15,12 @@ proof fn selected_detail_is_reported(detail: Option<Detail>, asked: Detail, kind
 /// The details that name a caller action fix that action even across different kinds.
 proof fn the_public_detail_is_independent_of_kind(detail: Detail, left: &Kind, right: &Kind)
     requires
-        detail == public::ASSERT_FAILED || detail == public::INVALID_READ_WITNESS
-        || detail == public::DUPLICATE || detail == public::CAPACITY_EXCEEDED
-        || detail == public::NAME_TAKEN || detail == public::ID_TAKEN
-        || detail == public::WRITER_EPOCH_STALE || detail == public::CUT_RETIRED
-        || detail == public::INCOMPLETE_HISTORY || detail == public::GENERATION_BELOW_FLOOR
-        || detail == public::UNIT_ERASED_SINCE_DECISION || detail == public::OUTCOME_UNKNOWN,
+        detail == Detail::of_wire(24) || detail == Detail::of_wire(126)
+        || detail == Detail::of_wire(136) || detail == Detail::of_wire(129)
+        || detail == Detail::of_wire(63) || detail == Detail::of_wire(198)
+        || detail == Detail::of_wire(61) || detail == Detail::of_wire(55)
+        || detail == Detail::of_wire(57) || detail == Detail::of_wire(142)
+        || detail == Detail::of_wire(137) || detail == Detail::of_wire(72),
     ensures caller_action(Some(detail), left) == caller_action(Some(detail), right),
 {
 }

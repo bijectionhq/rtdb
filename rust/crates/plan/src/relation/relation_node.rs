@@ -12,7 +12,7 @@ use vstd::prelude::*;
 
 /// Only the planner can pair a schema with an operator. The walk is independent of every payload.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
-#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct Relation<
     Schema, Expr, Field, PageRows, OrdinalityScope, Scan, NamedExpr, JoinKind, ApplyKind,
@@ -27,13 +27,13 @@ pub struct Relation<
 
 /// An immutable lexical binding; references retain this definition and are opened within its `Let` scope.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
-#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub struct MaterializedBinding<Relation> { pub name: String, pub relation: Arc<Relation> }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
-#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
 #[cfg_attr(verus_keep_ghost, verifier::accept_recursive_types(Relation))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]

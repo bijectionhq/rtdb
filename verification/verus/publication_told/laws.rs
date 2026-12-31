@@ -18,7 +18,8 @@ fn a_lookup_without_a_release_leaves_the_key_open(kind: &Kind, detail: Option<cr
 fn a_replaced_writer_leaves_the_key_open(kind: &Kind, detail: Option<crate::public::Detail>, rechecked: bool)
 {
     let effect = after_order(kind, detail, rechecked).effect();
-    assert(*kind matches Kind::Conflict(conflict) && (conflict is Fenced || (conflict is Conflict && detail == Some(crate::public::WRITER_EPOCH_STALE))) ==> effect is MayHaveApplied);
+    let stale = crate::public::WRITER_EPOCH_STALE;
+    assert(*kind matches Kind::Conflict(conflict) && (conflict is Fenced || (conflict is Conflict && detail == Some(stale))) ==> effect is MayHaveApplied);
     assert(rechecked ==> effect is MayHaveApplied);
 }
 

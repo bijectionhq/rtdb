@@ -18,11 +18,11 @@ pub(crate) struct Caps {
 #[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
 impl Caps {
-    pub(crate) closed spec fn restored(self) -> Seq<ForkCap> { self.all@.take(self.restores as int) }
+    pub closed spec fn restored(self) -> Seq<ForkCap> { self.all@.take(self.restores as int) }
 
-    pub(crate) closed spec fn born(self) -> Seq<ForkCap> { self.all@.skip(self.restores as int) }
+    pub closed spec fn born(self) -> Seq<ForkCap> { self.all@.skip(self.restores as int) }
 
-    pub(crate) closed spec fn is_split(self) -> bool { self.restores <= self.all@.len() }
+    pub closed spec fn is_split(self) -> bool { self.restores <= self.all@.len() }
 }
 
 /// The caps that still hold once every file admitted through `at` was rewritten.

@@ -17,6 +17,7 @@
 //! It is exact under any order, batching and retraction, and a surface narrows
 //! its [`Total`] once, at the end, never per addition.
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[path = "exact_sum/answer.rs"]
 mod answer;
 #[path = "exact_sum/coefficient.rs"]
@@ -49,6 +50,7 @@ mod nearest;
 #[path = "exact_sum/product.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod product;
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[path = "exact_sum/ratio.rs"]
 mod ratio;
 #[path = "exact_sum/state.rs"]
@@ -59,6 +61,7 @@ mod state;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sum_step;
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[path = "exact_sum/wide.rs"]
 mod wide;
 
@@ -66,6 +69,7 @@ pub use coefficients::CoefficientSum;
 pub use state::{ExactSum, LinearSum};
 #[cfg(verus_keep_ghost)]
 pub use state::{Tally, a_state_counts_its_rows};
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use answer::Chosen;
 use magnitude::negated;
 use state::{LIMBS, UNIT};
@@ -74,6 +78,7 @@ use sum_step::SpecialText;
 
 use std::borrow::Cow;
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use num_bigint::BigUint;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -103,6 +108,7 @@ impl Default for LinearSum {
     fn default() -> Self { LinearSum::empty() }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl ExactSum {
     /// Add `value` with a signed multiplicity. A negative weight retracts.
     pub fn add_float(&mut self, value: f64, weight: i64) {
@@ -131,6 +137,7 @@ impl ExactSum {
     }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 fn special_name(special: f64) -> &'static str {
     match sum_step::special_text(special.is_nan(), special > 0.0) {
         SpecialText::Nan => "nan",
@@ -152,6 +159,7 @@ pub enum Total {
     Float(f64),
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl LinearSum {
     /// Add a floating contributor with a signed multiplicity.
     pub fn add_float(&mut self, value: f64, weight: i64) {
@@ -653,6 +661,7 @@ impl DecimalSum {
     pub fn fits_scale(&self, scale: u8) -> bool { self.at_scale(scale).is_some() }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl DecimalSum {
     /// Add one 38-digit decimal (`scale <= 38`).
     pub fn add_decimal(&mut self, unscaled: i128, scale: u8) {
@@ -666,6 +675,7 @@ impl DecimalSum {
     pub fn unscaled_at(&self, scale: u8) -> Option<i128> { self.at_scale(scale)?.integer() }
 
     /// Round the exact mean once, even when the sum exceeds the decimal output width.
+    #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
     pub fn average(&self) -> Option<f64> {
         if self.is_empty() { return None; }
         let Some((negative, size)) = signed_size(self.total.limbs) else { return Some(0.0); };
@@ -697,6 +707,7 @@ impl DecimalSum {
     pub fn is_empty(&self) -> bool { sum_step::no_contributors(self.contributors) }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl DecimalSum {
     /// Canonical exact base-10 text prefixed with `"d:"` (`"d:0"`, `"d:1.5"`,
     /// `"d:-0.005"`), `None` when empty. Unbounded by 38 digits so panes compose

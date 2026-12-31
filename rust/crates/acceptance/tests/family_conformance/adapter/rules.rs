@@ -308,7 +308,13 @@ pub(super) fn coverage(pending: usize, now: i64, until: i64) -> Coverage {
         out matches Some(micros) ==> micros == if target - now > i64::MAX { i64::MAX as int } else { target - now },
 ))]
 pub(super) fn delay(target: i64, now: i64) -> Option<u64> {
-    let remaining = target.saturating_sub(now);
+    let remaining = if now < 0 && target > i64::MAX + now {
+        i64::MAX
+    } else if now > 0 && target < i64::MIN + now {
+        i64::MIN
+    } else {
+        target - now
+    };
     if remaining < 0 { None } else { Some(remaining as u64) }
 }
 

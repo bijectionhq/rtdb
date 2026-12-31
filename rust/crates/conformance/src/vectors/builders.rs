@@ -367,7 +367,7 @@ fn frame_selector(moving: bool, live_at: i64) -> ValidSelect {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires match requested {
         Shape::Total { index, group, frame } => index@ == "total"@ && group@.len() == 0
-            && frame matches Some(f) && f.live_at == live_at && f.moving_valid_time == moving,
+            && (frame matches Some(f) && f.live_at == live_at && f.moving_valid_time == moving),
         _ => false,
     },
     ensures
@@ -376,7 +376,7 @@ fn frame_selector(moving: bool, live_at: i64) -> ValidSelect {
         match out.shape {
             Shape::Total { index, group, frame } =>
                 index@ == "total"@ && group@.len() == 0
-                && frame matches Some(f) && f.live_at == live_at && f.moving_valid_time == moving,
+                && (frame matches Some(f) && f.live_at == live_at && f.moving_valid_time == moving),
             _ => false,
         },
 ))]

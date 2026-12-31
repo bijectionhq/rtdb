@@ -18,10 +18,12 @@ fn a_page_reads_an_owed_database_or_leaves_it_owed(ring: ring_step::Ring, next: 
 {
     let read = ring_step::takes(ring, db);
     let left = ring_step::taken(ring, next);
-    if ring_step::paged(ring, next, db) {
-        assert(read);
-    } else {
-        assert(ring_step::still_owes(left, db));
+    proof {
+        if ring_step::paged(ring, next, db) {
+            assert(read);
+        } else {
+            assert(ring_step::still_owes(left, db));
+        }
     }
 }
 

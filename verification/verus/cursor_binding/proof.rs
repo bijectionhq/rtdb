@@ -20,7 +20,7 @@ pub mod ordered;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/component.rs"]
 pub mod component;
 pub mod index_key {
-    pub use crate::component::{component_read_back, split_ordered_component};
+    pub use crate::component::{component_is_its_form, component_of, component_read_back, split_ordered_component};
     pub use crate::ordered::{ordered_bytes, ordered_spec};
 }
 

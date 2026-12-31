@@ -4,7 +4,7 @@ extern crate self as rtdb_history;
 
 // The same two enums as the history and client crates. stand_ins.py checks both definitions.
 pub mod archive {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Clone, Copy)]
     pub enum Refusal {
         /// Fresh release authority could not be established. Retain the prior
         /// checkpoint. This carries no evidence of collection or invalidation.
@@ -28,7 +28,7 @@ pub mod archive {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
 pub enum ArchiveError {
     /// The right to release could not be established now. It says nothing about what was collected or erased.
     AuthorityUnavailable,

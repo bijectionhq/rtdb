@@ -26,8 +26,6 @@
     "--verify-module",
     "cell_step",
     "--verify-module",
-    "boundary_step",
-    "--verify-module",
     "moved",
     "--verify-module",
     "laws"

@@ -131,7 +131,8 @@ fn a_full_log_that_stays_full_says_so(refused: &Kind, detail: Option<crate::publ
 {
     let explained = hears_of_space(true, refused, detail);
     let stopped = hears_why(true, refused);
-    assert((*refused matches Kind::Busy(busy) && busy is Busy && detail == Some(crate::public::FLUSH_PRESSURE)) ==> explained);
+    let pressure = crate::public::FLUSH_PRESSURE;
+    assert((*refused matches Kind::Busy(busy) && busy is Busy && detail == Some(pressure)) ==> explained);
     assert(!(explained && stopped));
 }
 
