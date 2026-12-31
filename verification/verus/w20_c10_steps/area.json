@@ -476,12 +476,12 @@
       ]
     },
     "w20_c10_decimals_small_width": {
-      "defect": "Uses four bytes for precision one.",
+      "defect": "Uses eight bytes for precision one.",
       "mutate": [
         {
           "file": "rust/crates/format/src/parquet/decimals_step.rs",
-          "find": "    if precision >= 2 && precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }\n",
-          "replace": "    if precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }\n"
+          "find": "    if precision >= 1 && precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }\n",
+          "replace": "    if precision >= 2 && precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }\n"
         }
       ],
       "expect": [

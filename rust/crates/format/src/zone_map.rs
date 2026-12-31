@@ -1066,9 +1066,10 @@ mod tests {
         let same_place = ZoneMapQuery::unrestricted().with_places([b"place-a".to_vec()]);
         assert_eq!(same_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
 
-        // Scope-label query conservatively admits a place-indexed page (zero false negatives).
-        let vis_query = ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, [b"secret".to_vec()]);
-        assert_eq!(vis_query.evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
+        // Labels of any domain speak of a place-indexed page too.
+        let any = |label: &[u8]| ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, [label.to_vec()]);
+        assert_eq!(any(b"secret").evaluate_page(&zm_place, &salt), ZoneMapDecision::SkipOutOfScope);
+        assert_eq!(any(b"place-a").evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
 
         // Conversely, a place query conservatively admits a scope-label-indexed page.
         let zm_vis = PageZoneMap::from_stored_events(&[put_event(1, (100, 200), Some(b"secret"), &[])], &salt, Some("label"));

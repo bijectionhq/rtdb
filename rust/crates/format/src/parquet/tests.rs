@@ -403,7 +403,7 @@ fn amount_batch(ty: LogicalType, value: Value) -> RecordBatch {
 #[test]
 fn a_coefficient_that_parquet_would_cut_is_refused() {
     for (bit_width, precision, bits) in
-        [(64_u16, 5, 32_u32), (128, 5, 32), (128, 18, 64), (128, 20, 72), (256, 1, 64), (256, 40, 136)]
+        [(64_u16, 5, 32_u32), (128, 5, 32), (128, 18, 64), (128, 20, 72), (64, 1, 32), (128, 1, 32), (256, 1, 32), (256, 40, 136)]
     {
         let ty = LogicalType::Scalar(ScalarType::Decimal { precision, scale: 0, bit_width });
         let limit = arrow_buffer::i256::from_i128(2).wrapping_pow(bits - 1);
@@ -435,7 +435,7 @@ fn a_coefficient_that_parquet_would_cut_is_refused() {
 fn a_decimal_that_parquet_can_declare_stays_a_parquet_decimal() {
     use parquet::basic::Type;
     for (precision, scale, stored) in [
-        (1, 0, Type::INT64),
+        (1, 0, Type::INT32),
         (9, 2, Type::INT32),
         (18, 18, Type::INT64),
         (38, 0, Type::FIXED_LEN_BYTE_ARRAY),

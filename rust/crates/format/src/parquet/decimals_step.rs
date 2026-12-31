@@ -21,7 +21,7 @@ pub open spec fn binary_width_rule(precision_ok: bool, scale_ok: bool, annotated
 }
 
 pub open spec fn small_width_rule(precision: u8) -> Option<usize> {
-    if 2 <= precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }
+    if 1 <= precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }
 }
 
 pub open spec fn holds_digits_rule(bytes: usize, precision: u8) -> bool {
@@ -70,7 +70,7 @@ pub(crate) fn binary_width(precision_ok: bool, scale_ok: bool, annotated: bool, 
     ensures out == small_width_rule(precision),
 ))]
 pub(crate) fn small_width(precision: u8) -> Option<usize> {
-    if precision >= 2 && precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }
+    if precision >= 1 && precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
