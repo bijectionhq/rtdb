@@ -1059,6 +1059,14 @@ impl Committed {
             return Ok(None);
         }
         let head = log.tip(codec.database_id()).await.map_err(StorageRefusal::anomaly)?;
+        self.verify_unchanged_head_at(log, codec, head).await
+    }
+
+    /// Certify an unchanged complete prefix against a freshly read log tip `head` without querying `log.tip()` again.
+    pub async fn verify_unchanged_head_at(&self, log: &dyn RtdbLog, codec: &RecordCodec, head: Lsn) -> Result<Option<Lsn>> {
+        if self.tail.is_none() {
+            return Ok(None);
+        }
         match replay_order::resume(self.head.0, head.0, false) {
             replay_order::Resume::Regressed => return Err(rtdb_log::errors::tip_regressed(head, self.head)),
             replay_order::Resume::Current => (),

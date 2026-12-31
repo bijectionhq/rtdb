@@ -162,8 +162,52 @@ impl WriterCore {
     /// keys of the database, and rows that a reader already opened would outlive them. The end keeps the position of the log,
     /// so only its state tells. A writer that has the log knows that it has not ended.
     pub(super) async fn refresh_for_delivery(&mut self) -> Result<()> {
-        if self.db_log.seat().and_then(|seat| seat.led()).is_none() { self.db_log.fresh_end().await?; }
-        self.refresh_current().await
+        if self.seat.phase.serves_now().is_some()
+            && self.db_log.seat().and_then(|seat| seat.led()).is_some()
+        {
+            // While the serving writer's hold lease stands, no successor can have written and
+            // the log has not ended, so the applied prefix is already current.
+            self.require_locally_clear()?;
+            self.erasure_work().refresh_ledgers().await?;
+            return Ok(());
+        }
+        let end = self.db_log.fresh_end().await?;
+        self.refresh_current_at(end).await
+    }
+
+    async fn refresh_current_at(&mut self, end: Lsn) -> Result<()> {
+        if self.seat.phase.recovering() { return Err(rtdb_log::errors::no_writer()); }
+        if self.seat.phase.writer().is_none() { return self.current_receipts().await.map(drop); }
+        self.refresh_log_at(end).await.map(drop)
+    }
+
+    async fn refresh_log_at(&mut self, known_end: Lsn) -> Result<ReceiptsNow> {
+        Box::pin(async move {
+            let end = self.replay_with_known_tip(known_end).await?;
+            self.erasure_work().refresh_ledgers().await?;
+            let state = self.require_prefix()?;
+            let (epoch, prefix) = (state.epoch, self.prefix_at(state.head));
+            let own = self.seat.phase.writer().and(self.db_log.seat()).map(|seat| seat.generation().epoch().0);
+            if evidence_step::is_deposed(epoch.0, own) { self.writes().withdraw_writer(); }
+            end.and_then(|end| ReceiptsNow::of_log(&end, prefix)).ok_or_else(rtdb_log::errors::no_writer)
+        }).await
+    }
+
+    async fn replay_with_known_tip(&mut self, known_end: Lsn) -> Result<Option<LogEnd>> {
+        Box::pin(async move {
+            self.require_locally_clear()?;
+            if self.seat.phase.serving().is_some()
+                && let Some(state) = self.seat.phase.prefix()
+            {
+                match state.verify_unchanged_head_at(self.db_log.log().as_ref(), self.db_log.codec(), known_end).await {
+                    Ok(Some(end)) => return Ok(Some(LogEnd::answered(self.db_log.database_id(), end))),
+                    Ok(None) => (),
+                    Err(error) => return Err(self.refused_tip(error)),
+                }
+            }
+            let (previous, occupant) = self.seat.phase.take_prefix();
+            self.replay_from(None, previous, occupant).await
+        }).await
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {
