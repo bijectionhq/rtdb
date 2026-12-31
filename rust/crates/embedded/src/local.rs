@@ -263,6 +263,11 @@ impl Local {
     /// of each erased row until an image whose floor has reached the erase.
     pub fn checkpoint_due(&self) -> io::Result<bool> {
         let _guard = self.guard()?;
+        self.checkpoint_due_local()
+    }
+
+    /// Local compaction check used before a write or sweep that will itself commit or guard against the log.
+    pub(crate) fn checkpoint_due_local(&self) -> io::Result<bool> {
         let unwritten = self.last_erase().is_some_and(|last| fold_step::advances(last, self.db.imaged.0));
         Ok(self.log.compaction_due() || unwritten || self.owed_floor()?.is_some())
     }
@@ -375,12 +380,18 @@ impl Local {
         }
     }
 
-    fn control(&mut self, entry: Entry) -> io::Result<Result<(), Anomaly>> {
+    fn control_inner(&mut self, entry: Entry, guard_after: bool) -> io::Result<Result<(), Anomaly>> {
         let mut next = self.db.clone();
         if let Err(error) = entry.apply(&mut next) { return Ok(Err(error)); }
         self.publish(entry, next, true, None).map_err(io::Error::other)?;
-        let _guard = self.guard()?;
+        if guard_after {
+            let _guard = self.guard()?;
+        }
         Ok(Ok(()))
+    }
+
+    fn control(&mut self, entry: Entry) -> io::Result<Result<(), Anomaly>> {
+        self.control_inner(entry, true)
     }
 
     fn section(&mut self, now: Option<Timestamp>, section: Result<Framed, Anomaly>) -> io::Result<Result<(), Anomaly>> {
@@ -400,10 +411,17 @@ impl Local {
         Ok(())
     }
 
+    fn witness_time_before_submit(&mut self, now: Timestamp) -> io::Result<()> {
+        if let Some(at) = fold_step::clock_move(self.db.storage_witness().map(|held| held.0), now.0) {
+            self.control_inner(Entry::Witness(at), false)?.map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
+
     pub fn submit_witnessed(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<WitnessedSubmission, SubmitError> {
-        self.witness_time(now).map_err(SubmitError::Storage)?;
+        self.witness_time_before_submit(now).map_err(SubmitError::Storage)?;
         self.submit(request, principal, scope, now)
     }
 
@@ -411,21 +429,30 @@ impl Local {
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<WitnessedSubmission, SubmitError> {
         let decided = self.decide(request, principal, scope, now)?;
-        self.activate_indexes(now);
-        match self.guard() {
-            Ok(_) => Ok(decided),
-            Err(delivery) => Err(SubmitError::Withheld { held: decided.held, delivery, interrupted: None }),
+        let activated = self.activate_indexes(now);
+        // When `decide` just committed a fresh append through the log barrier and no
+        // follow-up index activation ran, the committed append already proved this
+        // writer's generation was unfenced. Only guard when returning a cached answer
+        // or after index activation.
+        if decided.held.is_none() || activated {
+            if let Err(delivery) = self.guard() {
+                return Err(SubmitError::Withheld { held: decided.held, delivery, interrupted: None });
+            }
         }
+        Ok(decided)
     }
 
     /// Activates the indexes that a definition declared, whose sections are built already. The decision before it stands
     /// whatever becomes of this, and an index without an activation stays staged until the next definition or opening.
-    fn activate_indexes(&mut self, now: Timestamp) {
-        if !std::mem::take(&mut self.declared) { return; }
+    fn activate_indexes(&mut self, now: Timestamp) -> bool {
+        if !std::mem::take(&mut self.declared) { return false; }
+        let mut ran = false;
         for request in fold_step::activation_batch(inline(self.db.activations())) {
-            if self.stopped { return; }
+            if self.stopped { return ran; }
+            ran = true;
             let _ = self.decide(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now);
         }
+        ran
     }
 
     fn decide(

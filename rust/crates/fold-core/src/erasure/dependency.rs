@@ -70,8 +70,14 @@ impl Dependencies {
 
     /// A row the decision read, counted or looked for.
     pub fn row(&mut self, table: &TableRef, iid: Iid) {
-        if attachment::insert_row(self.rows.get(table).map(|rows| rows.contains(&iid))) {
-            self.rows.entry(table.clone()).or_default().insert(iid);
+        if let Some(rows) = self.rows.get_mut(table) {
+            if attachment::insert_row(Some(rows.contains(&iid))) {
+                rows.insert(iid);
+            }
+        } else if attachment::insert_row(None) {
+            let mut rows = BTreeSet::new();
+            rows.insert(iid);
+            self.rows.insert(table.clone(), rows);
         }
     }
 

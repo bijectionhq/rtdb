@@ -255,7 +255,7 @@ fn read_row(
         None => ValidTime::ALWAYS,
     };
     let columns = read_columns(defined, written, selected, admit_default, value)?;
-    Ok(Row { key: rtdb_schema::model::PrimaryKey { prefix: keyed.to_vec(), suffix: id.to_vec() }, units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
+    Ok(Row { key: rtdb_schema::model::PrimaryKey { prefix: keyed, suffix: id.to_vec() }, units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
 }
 
 /// The declared columns that `selected` names, all where it is none. A default costs its demand before it is copied.
@@ -316,9 +316,17 @@ pub fn visible_versions<'e>(
 
 /// [`visible_versions`], each put read by `read` over the valid time that it shows.
 pub fn visible_versions_as<'e>(
-    defined: &Defined, events: impl Iterator<Item = &'e StoredEvent>, admits: impl Fn(&StructFields<Stored>) -> bool,
+    defined: &Defined, mut events: impl Iterator<Item = &'e StoredEvent>, admits: impl Fn(&StructFields<Stored>) -> bool,
     mut read: impl FnMut(&StoredEvent, Interval, &StructFields<Stored>) -> Result<Row>,
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
+    if !defined.def.valid_time() {
+        let Some(event) = events.next() else { return Ok(Vec::new()); };
+        let StoredOperation::Put(stored) = &event.operation else { return Ok(Vec::new()); };
+        if !admits(stored) { return Ok(Vec::new()); }
+        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
+        if lo >= hi { return Ok(Vec::new()); }
+        return Ok(vec![(event, read(event, Interval::from_micros(lo, hi)?, stored)?)]);
+    }
     let mut timeline = Timeline::new();
     let mut rows = Vec::new();
     for event in events {

@@ -832,9 +832,9 @@ impl IndexHead {
         Ok(())
     }
 
-    fn push_optional_snapshots_c(&self, sections: &mut Vec<Section>) -> Result<()> {
+    fn push_optional_snapshots_c(&self, sections: &mut Vec<Section>, include_table_versions: bool) -> Result<()> {
         let Self { table_versions, decided_through, index_rows, cold_index, instant_series, .. } = self;
-        if *table_versions != TableVersionHistory::default() {
+        if include_table_versions && *table_versions != TableVersionHistory::default() {
             sections.push(Framed::encode(table_versions)?);
         }
         if decided_through.is_known() {
@@ -855,12 +855,12 @@ impl IndexHead {
     /// Every register but the limits, which are this process's. A replay is compared with a writer by these sections, so a
     /// register that is missing here would differ unseen.
     fn snapshots(&self) -> Result<Vec<Section>> {
-        let mut sections = self.snapshots_without_definitions(true)?;
+        let mut sections = self.snapshots_without_definitions(true, true)?;
         sections.insert(4, self.definitions.framed_section()?.clone());
         Ok(sections)
     }
 
-    fn snapshots_without_definitions(&self, include_row_addresses: bool) -> Result<Vec<Section>> {
+    fn snapshots_without_definitions(&self, include_row_addresses: bool, include_table_versions: bool) -> Result<Vec<Section>> {
         let Self {
             cut, witness, lineage, definitions: _, retention, admitted, erasure, grouped_expiry_carries: _, text_epochs,
             row_addresses: _, staging: _, catalog, global_generations: _, owner_counters: _,
@@ -883,7 +883,7 @@ impl IndexHead {
         ];
         self.push_optional_snapshots_a(&mut sections, include_row_addresses)?;
         self.push_optional_snapshots_b(&mut sections)?;
-        self.push_optional_snapshots_c(&mut sections)?;
+        self.push_optional_snapshots_c(&mut sections, include_table_versions)?;
         Ok(sections)
     }
 
@@ -1118,7 +1118,10 @@ impl Head<HostRegisters> {
     pub fn checkpoint_bytes_without_addresses(&self) -> Result<u64> {
         let defs = self.index.definitions.framed_section()?;
         let mut total = Entry::section_encoded_len(defs.family().len(), defs.bytes().len());
-        for section in self.index.snapshots_without_definitions(false)? {
+        if let Some(payload_len) = self.index.table_versions.encoded_payload_len() {
+            total += Entry::section_encoded_len(TableVersionHistory::NAME.len(), payload_len);
+        }
+        for section in self.index.snapshots_without_definitions(false, false)? {
             total += Entry::section_encoded_len(section.family().len(), section.bytes().len());
         }
         for section in self.rest.base_snapshots(&self.index)? {

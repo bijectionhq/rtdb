@@ -452,6 +452,9 @@ impl LiveIndex {
     }
 
     fn apply_section_deltas(&self, next: &mut Self, placed: &[(&StagedWrite, u64)]) {
+        if self.active.sections.is_empty() && placed.iter().all(|&(staged, _)| staged.index.is_empty()) {
+            return;
+        }
         let deltas = collect_section_deltas(placed);
         let keys: std::collections::BTreeSet<_> = self.active.sections.keys().chain(deltas.keys().copied()).collect();
         for key in keys {

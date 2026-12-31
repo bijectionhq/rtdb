@@ -246,6 +246,21 @@ pub(super) fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: 
     proof_decl! { let ghost view = view_of(project); }
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { total_project_reads(project); }
+    if let Some(first) = events.first() {
+        let offer = project(first);
+        if offer.erases || (offer.lo <= from && to <= offer.hi) || from >= to {
+            #[cfg(all(verus_keep_ghost, typed_area))]
+            proof! {
+                let held = events@.map_values(view);
+                assert(held[0] == offer);
+                assert forall|at: int| from <= at < to
+                    implies #[trigger] defined(held, 1int, at) by {
+                    assert(held[0].defines(at));
+                }
+            }
+            return Some(1);
+        }
+    }
     let mut timeline = Timeline::new();
     let mut count: usize = 0;
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
@@ -323,6 +338,21 @@ pub(super) fn gather<E, Project: Fn(&E) -> Offer + Copy>(
     proof_decl! { let ghost held = events@.map_values(view); }
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(offer == view(event)); }
+    if events.is_empty() && (offer.erases || (offer.lo <= from && to <= offer.hi) || from >= to) {
+        events.reserve_exact(1);
+        events.push(event);
+        #[cfg(all(verus_keep_ghost, typed_area))]
+        proof! {
+            let next = events@.map_values(view);
+            assert(next.len() == 1 && next[0] == offer);
+            assert(descends(next));
+            assert forall|at: int| from <= at < to implies #[trigger] defined(next, 1int, at) by {
+                assert(next[0].defines(at));
+            }
+            assert(covers(next, from as int, to as int));
+        }
+        return true;
+    }
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof_with! { Ghost(view) }
     let at = place(events.as_slice(), offer, project);

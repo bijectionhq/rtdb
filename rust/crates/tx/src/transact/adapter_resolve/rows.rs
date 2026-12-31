@@ -218,10 +218,10 @@ pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predi
     let changes = Index::Changes.of(table);
     // Every range is requested before any refuses, so one round fetches what each lacks.
     let entries = seeks(view, &changes, PartitionSeeks::of(predicate).change_ranges(since.0))?;
+    let through = view.cut.basis.position();
     let mut keys = BTreeSet::new();
     for (key, events) in entries.into_iter().flatten() {
-        let (position, row) = change_address(key, view.cut.basis.position())?;
-        if !rows_step::in_suffix(position, since.0) { continue; }
+        let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
         if !events.iter().any(|event| witnesses_change(event, position, &row)) {
             return Err(invalid_record());
         }
@@ -240,14 +240,33 @@ fn witnesses_change(event: &StoredEvent, position: u64, row: &[u8]) -> bool {
     rows_step::index_witness(address, row)
 }
 
-fn change_address(key: &[u8], through: u64) -> Result<(u64, Vec<u8>)> {
-    let (place, position, id) = rtdb_query::sections::seek::split_changes_key(key).ok_or_else(invalid_record)?;
-    if !rows_step::change_valid(position, through, place.len(), id.len())
-        || index::changes_key(&place, position, id) != key
-    {
+/// Validates a `changes` index key (`ordered_component(place) || position_be8 || id`) without
+/// re-encoding `changes_key`, and materializes the row key only when `position` falls in the
+/// requested suffix (`position > since`).
+///
+/// Soundness relies on `rtdb_storage_encoding::index_key::component_is_its_form`: any key for which
+/// `split_ordered_component_cow` succeeds equals `ordered_component(place) || rest`, so the encoded
+/// place prefix in `key` is already the canonical leading component of `row_key(place, id)`.
+fn change_address_after(key: &[u8], through: u64, since: u64) -> Result<Option<(u64, Vec<u8>)>> {
+    let (place, rest) = rtdb_storage_encoding::index_key::split_ordered_component_cow(key).ok_or_else(invalid_record)?;
+    let (position_bytes, id) = rest.split_first_chunk::<8>().ok_or_else(invalid_record)?;
+    let position = u64::from_be_bytes(*position_bytes);
+    if !rows_step::change_valid(position, through, place.len(), id.len()) {
         return Err(invalid_record());
     }
-    Ok((position, rtdb_storage_encoding::row_key::row_key(&place, id)))
+    if !rows_step::in_suffix(position, since) {
+        return Ok(None);
+    }
+    let ordered_prefix = &key[..key.len() - rest.len()];
+    let mut row = Vec::with_capacity(ordered_prefix.len() + id.len());
+    row.extend_from_slice(ordered_prefix);
+    row.extend_from_slice(id);
+    Ok(Some((position, row)))
+}
+
+#[cfg(test)]
+fn change_address(key: &[u8], through: u64) -> Result<(u64, Vec<u8>)> {
+    change_address_after(key, through, 0)?.ok_or_else(invalid_record)
 }
 
 #[test]

@@ -267,6 +267,29 @@ impl Client {
         rtdb_log::Adapter::bind(self.log.clone())
     }
 
+    pub fn adapter(&self) -> rtdb_log::Adapter {
+        rtdb_log::Adapter::bind(self.log.clone())
+    }
+
+    pub fn check_state(&self, probe: &rtdb_log::StateProbe) -> io::Result<Result<Option<rtdb_log::State>, rtdb_log::StorageRefusal>> {
+        let probe = probe.clone();
+        self.worker.run(move || async move { probe.state().await })
+    }
+
+    pub fn clock_and_state(
+        &self, probe: &rtdb_log::StateProbe,
+    ) -> io::Result<(ClockReading, Result<Option<rtdb_log::State>, rtdb_log::StorageRefusal>)> {
+        let probe = probe.clone();
+        let (time, withheld, state) = self.run(move |log| async move {
+            let time = log.trusted_time().await;
+            let withheld = log.withheld_clock();
+            let state = probe.state().await;
+            (time, withheld, state)
+        })?;
+        let now = i64::try_from(time.map_err(io::Error::other)?.bound_us).map_err(io::Error::other)?;
+        Ok((ClockReading { now: Timestamp(now), withheld: withheld.map(|at| Timestamp(at.as_micros())) }, state))
+    }
+
     pub fn execute<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
         &self, work: impl FnOnce(rtdb_log::Adapter) -> F + Send + 'static,
     ) -> io::Result<T> {

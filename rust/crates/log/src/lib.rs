@@ -76,6 +76,33 @@ pub trait RtdbLog: TimeOracle {
 /// The scoped backend supplies already bounded time, including the round trip.
 pub struct Adapter {
     backend: Arc<dyn LogBackend>,
+    reader: logkeeper::LogReader,
+}
+
+/// Reusable state probe bound to one database's [`logkeeper::LogReader`] and [`logkeeper::LogRef`].
+/// Avoids rebuilding a reader handle and cloning cluster/owner identifiers on every state check.
+#[derive(Clone)]
+pub struct StateProbe {
+    reader: logkeeper::LogReader,
+    address: Arc<logkeeper::LogRef>,
+}
+
+fn translate_state(observed: Option<logkeeper::LogState>, expected_owner: &logkeeper::GroupId) -> Option<State> {
+    let state = observed?;
+    if state.owner != *expected_owner { return None; }
+    Some(match state.phase {
+        logkeeper::Phase::Open { generation } => State::Writing(Generation::observed(generation.seen_at().0, generation.bytes())),
+        logkeeper::Phase::Sealed { through, root } => State::Parked { through: Lsn(through.0), digest: root },
+        logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Close { .. }, .. } => State::Closed { through: Lsn(through.0) },
+        logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Loss, .. } => State::Lost { through: Lsn(through.0) },
+    })
+}
+
+impl StateProbe {
+    pub async fn state(&self) -> Result<Option<State>, StorageRefusal> {
+        let observed = self.reader.state(self.address.as_ref()).await?;
+        Ok(translate_state(observed, &self.address.owner))
+    }
 }
 
 impl Adapter {
@@ -89,7 +116,12 @@ impl Adapter {
     }
 
     pub fn bind(backend: impl LogBackend + 'static) -> Self {
-        Self { backend: Arc::new(backend) }
+        let reader = backend.reader();
+        Self { backend: Arc::new(backend), reader }
+    }
+
+    pub fn state_probe(&self, database: DatabaseId) -> StateProbe {
+        StateProbe { reader: self.reader.clone(), address: Arc::new(self.address(database)) }
     }
 
     fn address(&self, database: DatabaseId) -> logkeeper::LogRef {
@@ -100,7 +132,7 @@ impl Adapter {
 #[async_trait::async_trait]
 impl RtdbLog for Adapter {
     async fn readiness(&self) -> WriteReadiness {
-        let result = self.backend.reader().health_probe().await;
+        let result = self.reader.health_probe().await;
         WriteReadiness {
             keepers: result.keepers.map_err(Into::into),
             heads: result.heads.map_err(Into::into),
@@ -122,19 +154,13 @@ impl RtdbLog for Adapter {
     }
 
     async fn state(&self, database: DatabaseId) -> Result<Option<State>, StorageRefusal> {
-        let observed = self.backend.reader().state(&self.address(database)).await?;
-        let Some(state) = observed else { return Ok(None) };
-        if state.owner != self.address(database).owner { return Ok(None); }
-        Ok(Some(match state.phase {
-            logkeeper::Phase::Open { generation } => State::Writing(Generation::observed(generation.seen_at().0, generation.bytes())),
-            logkeeper::Phase::Sealed { through, root } => State::Parked { through: Lsn(through.0), digest: root },
-            logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Close { .. }, .. } => State::Closed { through: Lsn(through.0) },
-            logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Loss, .. } => State::Lost { through: Lsn(through.0) },
-        }))
+        let address = self.address(database);
+        let observed = self.reader.state(&address).await?;
+        Ok(translate_state(observed, &address.owner))
     }
 
     async fn tip(&self, database: DatabaseId) -> Result<Lsn, StorageRefusal> {
-        Ok(Lsn(self.backend.reader().tip(&self.address(database)).await?.0))
+        Ok(Lsn(self.reader.tip(&self.address(database)).await?.0))
     }
 
     async fn durable_root(&self, database: DatabaseId) -> Result<Option<DurableRoot>, StorageRefusal> {
@@ -142,13 +168,13 @@ impl RtdbLog for Adapter {
     }
 
     async fn settle(&self, claim: &Claim) -> Result<Settlement, StorageRefusal> {
-        Ok(self.backend.reader().settle(&claim.0).await?.into())
+        Ok(self.reader.settle(&claim.0).await?.into())
     }
 
     fn read(&self, database: DatabaseId, first: Lsn, through: Lsn) -> Result<Frames, StorageRefusal> {
         if !adapter_step::readable(first.0, through.0) { return Err(StorageRefusal::Invalid); }
         let end = logkeeper::Lsn(through.0);
-        let records = self.backend.reader().read_range(
+        let records = self.reader.read_range(
             &self.address(database), logkeeper::Lsn(first.0)..=end, ReadConsistency::AtLeast(end),
         );
         Ok(records.map(move |item| {

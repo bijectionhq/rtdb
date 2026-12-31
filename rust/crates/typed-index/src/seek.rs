@@ -34,7 +34,14 @@ impl Index {
     }
 
     /// The ordinary table holding this index of `table`. A declared name never holds `$`, so no typed table collides.
-    pub fn of(self, table: &TableName) -> TableRef { TableRef::new(&table.schema, &format!("{}${}", table.name, self.suffix())) }
+    pub fn of(self, table: &TableName) -> TableRef {
+        let suffix = self.suffix();
+        let mut name = String::with_capacity(table.name.len() + 1 + suffix.len());
+        name.push_str(&table.name);
+        name.push('$');
+        name.push_str(suffix);
+        TableRef { schema: table.schema.clone(), table: name }
+    }
 
     /// The index that `table` holds and the typed table it indexes, the inverse of [`Self::of`]. `None` for any other table.
     pub fn named(table: &TableRef) -> Option<(Self, TableName)> {

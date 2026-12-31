@@ -422,7 +422,7 @@ pub struct PageEvent {
 }
 
 pub(crate) struct EventPage {
-    pub(crate) put: Option<(StructArray, Vec<LogicalType>)>,
+    pub(crate) put: Option<(StructArray, Arc<[LogicalType]>)>,
     pub(crate) keys: Option<BinaryArray>,
     pub(crate) units: Option<BinaryArray>,
 }

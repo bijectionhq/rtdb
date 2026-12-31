@@ -54,6 +54,7 @@ pub struct Opened {
 struct Projection {
     client: Client,
     database: DatabaseId,
+    state_probe: rtdb_log::StateProbe,
     images: Images,
     root: Root,
     basis: DurableRoot,
@@ -142,7 +143,8 @@ impl Prepared {
             Basis::Checkpoint(basis.digest())
         };
         let (root, root_tip, image) = images.read(&selected)?;
-        Ok(Self { projection: Projection { client, database, images, root, basis, root_tip, image }, site })
+        let state_probe = client.adapter().state_probe(database);
+        Ok(Self { projection: Projection { client, database, state_probe, images, root, basis, root_tip, image }, site })
     }
 
     pub fn client(&self) -> &Client { &self.projection.client }
@@ -243,8 +245,7 @@ impl EmbeddedLog {
 
     fn require_current(&self) -> io::Result<Arc<Writer>> {
         let writer = self.active()?;
-        let db = self.projection.database;
-        let state = self.projection.client.execute(move |log| async move { log.state(db).await })?.map_err(storage)?;
+        let state = self.projection.client.check_state(&self.projection.state_probe)?.map_err(storage)?;
         if state != Some(State::Writing(writer.generation())) { return Err(stopped()); }
         Ok(writer)
     }
@@ -395,10 +396,7 @@ impl DecisionLog for EmbeddedLog {
     fn guarded_clock(&self) -> io::Result<Option<rtdb_local_log::ClockReading>> {
         let _delivery = self.projection.images.guard()?;
         let writer = self.active()?;
-        let db = self.projection.database;
-        let (reading, state) = self.projection.client.clock_with(move |log| async move {
-            log.state(db).await
-        })?;
+        let (reading, state) = self.projection.client.clock_and_state(&self.projection.state_probe)?;
         if state.map_err(storage)? != Some(State::Writing(writer.generation())) {
             return Err(stopped());
         }

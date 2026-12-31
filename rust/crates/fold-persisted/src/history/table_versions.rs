@@ -147,6 +147,41 @@ impl TableVersionHistory {
     fn is_genesis(&self) -> bool {
         table_versions_step::genesis(self.0.changes == SteppedLine::new(), *self.0.base == TableVersions::default())
     }
+
+    /// Exact protobuf payload byte length produced by `<Self as Schema>::encode`, without allocating.
+    /// Returns `None` at genesis (when the section is omitted from checkpoints).
+    pub(crate) fn encoded_payload_len(&self) -> Option<usize> {
+        if self.is_genesis() {
+            return None;
+        }
+        use prost::encoding::{bool as proto_bool, encoded_len_varint, key_len, uint64};
+        let str_len = |tag: u32, value: &str| -> usize {
+            if value.is_empty() { 0 } else { key_len(tag) + encoded_len_varint(value.len() as u64) + value.len() }
+        };
+        let msg_len = |tag: u32, body: usize| -> usize {
+            key_len(tag) + encoded_len_varint(body as u64) + body
+        };
+        let line = &self.0;
+        let mut total = uint64::encoded_len(1, &line.changes.first_cut().0);
+        let mut base_len = uint64::encoded_len(1, &line.base.catalog)
+            + uint64::encoded_len(2, &line.base.erasure);
+        for (table, version) in line.base.tables() {
+            let entry_len = str_len(1, &table.schema) + str_len(2, &table.table) + uint64::encoded_len(3, &version);
+            base_len += msg_len(3, entry_len);
+        }
+        total += msg_len(2, base_len);
+        for (at, mask) in line.changes.changes() {
+            let mut change_len = uint64::encoded_len(1, &at.0)
+                + proto_bool::encoded_len(2, &mask.catalog())
+                + proto_bool::encoded_len(3, &mask.erasure());
+            for table in mask.tables() {
+                let entry_len = str_len(1, &table.schema) + str_len(2, &table.table);
+                change_len += msg_len(4, entry_len);
+            }
+            total += msg_len(3, change_len);
+        }
+        Some(total)
+    }
 }
 
 fn versions_wire(versions: &TableVersions) -> wire::Versions {
@@ -306,6 +341,8 @@ mod tests {
 
         let reopened: TableVersionHistory = Framed::encode(&history)?.decode()?;
         assert_eq!(reopened, history);
+        assert_eq!(history.encoded_payload_len(), Some(Framed::encode(&history)?.bytes().len()));
+        assert_eq!(TableVersionHistory::default().encoded_payload_len(), None);
         assert!(Framed::encode(&TableVersionHistory::default()).is_err());
         Ok(())
     }

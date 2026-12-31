@@ -450,19 +450,27 @@ impl Standalone {
             now = Timestamp(cut.system_time.0.saturating_add(1));
         }
         let WitnessedSubmission { outcome, held } = local.submit_witnessed(request, principal, visibility, now)?;
+        let mut ran_erase = false;
         let interrupted = match &outcome {
             Ok(Evidence::Applied { head, erasures, .. }) => self.owes(erasures).and_then(|pending| {
-                if pending { self.erase_through(head.cut.through) } else { Ok(()) }
+                if pending {
+                    ran_erase = true;
+                    self.erase_through(head.cut.through)
+                } else {
+                    Ok(())
+                }
             }).err(),
             _ => None,
         };
-        // The erasure is still owed if its physical part stopped the engine, and the answer needs an engine that runs.
-        if let Err(delivery) = self.resume() { return Err(SubmitError::Withheld { held, delivery, interrupted }); }
-        // Erase maintenance may have replaced the writer since submission.
-        let _delivery = match self.guard_cut() {
-            Ok(guard) => guard,
-            Err(delivery) => return Err(SubmitError::Withheld { held, delivery, interrupted }),
-        };
+        if ran_erase || interrupted.is_some() {
+            // The erasure is still owed if its physical part stopped the engine, and the answer needs an engine that runs.
+            if let Err(delivery) = self.resume() { return Err(SubmitError::Withheld { held, delivery, interrupted }); }
+            // Erase maintenance may have replaced the writer since submission.
+            let _delivery = match self.guard_cut() {
+                Ok(guard) => guard,
+                Err(delivery) => return Err(SubmitError::Withheld { held, delivery, interrupted }),
+            };
+        }
         Ok(Decided {
             outcome,
             #[cfg(test)]
@@ -486,7 +494,7 @@ impl Standalone {
 
     /// Runs a checkpoint that is due, unless an answer is still being delivered.
     fn compact(&mut self) -> io::Result<()> {
-        if !self.resumed()?.local.checkpoint_due()? { return Ok(()); }
+        if !self.resumed()?.local.checkpoint_due_local()? { return Ok(()); }
         let done = self.checkpoint();
         let busy = done.as_ref().err().map(|error| error.kind() == io::ErrorKind::ResourceBusy);
         if database_w33_step::stops_the_call(busy) { done } else { Ok(()) }

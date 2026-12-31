@@ -120,7 +120,11 @@ pub fn discharged(by: Sought, needs: &Needs<'_>, keyed: bool) -> bool {
     ensures forall|row: spec_fn(Column) -> Value| #[trigger] all_true(out@, row) == (truth(*filter, row) == Some(true)),
 ))]
 pub fn conjuncts(filter: &Filter) -> Vec<&Filter> {
-    let mut out = Vec::new();
+    let cap = match filter {
+        Filter::And(terms) => terms.len(),
+        _ => 1,
+    };
+    let mut out = Vec::with_capacity(cap);
     take_apart(filter, &mut out);
     out
 }

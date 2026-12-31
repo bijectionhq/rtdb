@@ -157,8 +157,19 @@ pub fn join<T, F: Fn(&T, &T) -> bool + Copy>(list: &mut Vec<T>, other: Vec<T>, t
         let ghost second = other@;
     }
     let mut other = other;
+    if list.is_empty() {
+        *list = other;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < list@.len() implies first.contains(#[trigger] list@[i]) || second.contains(list@[i]) by {
+                assert(second[i] == list@[i]);
+            }
+            assert forall|item: T| #[trigger] held(first, ahead, item) implies held(list@, ahead, item) by {}
+        }
+        return;
+    }
     // The items that come before all that is left of the two, in their order.
-    let mut near: Vec<T> = Vec::new();
+    let mut near: Vec<T> = Vec::with_capacity(other.len());
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             orders(ahead), tells(test, ahead), is_near(list@, ahead), is_near(other@, ahead), walks(near@, ahead),

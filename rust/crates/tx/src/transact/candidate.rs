@@ -219,8 +219,12 @@ impl<'a> Candidate<'a> {
     }
 
     /// `table`'s placement class: the one this arm declared, else the head's.
+    fn placement_ref(&self, table: &TableRef) -> &rtdb_storage_encoding::id::PlacementClass {
+        self.placements.get(table).unwrap_or_else(|| self.view.head.snapshot().placement(table))
+    }
+
     fn placement(&self, table: &TableRef) -> rtdb_storage_encoding::id::PlacementClass {
-        self.placements.get(table).cloned().unwrap_or_else(|| self.view.head.snapshot().placement(table).clone())
+        self.placement_ref(table).clone()
     }
 
     /// Keys `id`'s row of a placed `table` at the place of its locality value, which `cells` holds for a put, so that
@@ -333,8 +337,28 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {
-        self.own.entry(table.clone()).or_default().entry(id.clone()).or_default()
+    fn with_own(&mut self, table: &TableRef, id: &EntityId, f: impl FnOnce(&mut Own)) {
+        if let Some(by_id) = self.own.get_mut(table) {
+            if let Some(own) = by_id.get_mut(id) {
+                f(own);
+            } else {
+                let mut own = Own::default();
+                f(&mut own);
+                by_id.insert(id.clone(), own);
+            }
+        } else {
+            let mut own = Own::default();
+            f(&mut own);
+            let mut by_id = BTreeMap::new();
+            by_id.insert(id.clone(), own);
+            self.own.insert(table.clone(), by_id);
+        }
+    }
+
+    fn touch(&mut self, table: &TableRef) {
+        if !self.touched.contains(table) {
+            self.touched.insert(table.clone());
+        }
     }
 
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
@@ -726,10 +750,10 @@ impl<'a> Candidate<'a> {
                 carried
             }
         };
-        let by_column = self.placement(table).column().is_some_and(|column| column != "_id");
+        let by_column = self.placement_ref(table).column().is_some_and(|column| column != "_id");
         for (valid, cells) in writes.into_iter().flatten() {
             let put = cells.as_ref().map(|_| self.effects.len());
-            self.own(table, &id).versions.push(LocalVersion { valid, put });
+            self.with_own(table, &id, |own| own.versions.push(LocalVersion { valid, put }));
             self.effects.push(match cells {
                 Some(cells) => Effect::Put { table: table.clone(), valid, cells },
                 // A TTL delete follows the put at the iid the decision keyed it at.
@@ -737,7 +761,7 @@ impl<'a> Candidate<'a> {
                 None => Effect::Delete { table: table.clone(), id: id.clone(), valid, units: units.clone() },
             });
         }
-        self.touched.insert(table.clone());
+        self.touch(table);
         Ok(())
     }
 
@@ -747,9 +771,9 @@ impl<'a> Candidate<'a> {
         &mut self, table: &TableRef, id: EntityId, iid: rtdb_storage_encoding::id::Iid, valid: Interval, units: &BTreeSet<Vec<u8>>,
     ) -> Result<()> {
         self.remember(table, &id)?;
-        self.own(table, &id).versions.push(LocalVersion { valid, put: None });
+        self.with_own(table, &id, |own| own.versions.push(LocalVersion { valid, put: None }));
         self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid, units: units.clone() });
-        self.touched.insert(table.clone());
+        self.touch(table);
         Ok(())
     }
 
@@ -773,15 +797,16 @@ impl<'a> Candidate<'a> {
     /// it at, since staging cannot take its place from `_id` alone; every other row by its `_id`.
     fn erase(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
         self.remember_erased(table, id)?;
-        let own = self.own(table, id);
-        own.erased = true;
-        own.versions.clear();
-        let effect = match self.placement(table).column() {
+        self.with_own(table, id, |own| {
+            own.erased = true;
+            own.versions.clear();
+        });
+        let effect = match self.placement_ref(table).column() {
             Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, id)? },
             _ => Effect::Erase { table: table.clone(), id: id.clone() },
         };
         self.effects.push(effect);
-        self.touched.insert(table.clone());
+        self.touch(table);
         Ok(())
     }
 

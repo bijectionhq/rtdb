@@ -412,6 +412,12 @@ where C: Copy + From<(usize, usize)> + Into<Cell> {
 
 fn copy_flat_cells(arrays: &[&dyn Array], cells: Selection<'_>) -> Result<ArrayRef> {
     if let Selection::Picks(picks) = cells && picks_visible(arrays, picks) {
+        if let Some((&(source, 0), rest)) = picks.split_first()
+            && picks.len() == arrays[source].len()
+            && rest.iter().enumerate().all(|(i, &(src, row))| src == source && row == i + 1)
+        {
+            return Ok(arrays[source].slice(0, picks.len()));
+        }
         return arrow_select::interleave::interleave(arrays, picks).map_err(invalid);
     }
     if let Selection::Ranges(ranges) = cells

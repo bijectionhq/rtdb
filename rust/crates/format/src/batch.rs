@@ -102,6 +102,8 @@ pub struct EventBatch {
     layout: EventLayout,
     /// The put leg's logical type, derived from its field on the first put read.
     put_type: std::sync::Arc<std::sync::OnceLock<LogicalType>>,
+    /// Ordered field logical types for the put leg, derived once from `put_type`.
+    put_field_types: std::sync::Arc<std::sync::OnceLock<Arc<[LogicalType]>>>,
 }
 
 fn leg_op(leg: Leg) -> EventOp {
@@ -144,16 +146,21 @@ fn optional_column_place(schema: &Schema, name: &str) -> usize {
 impl EventBatch {
     pub fn new(batch: RecordBatch) -> Result<Self> {
         let layout = EventLayout::of(batch.schema_ref())?;
-        Self::admit(batch, layout, Arc::default())
+        Self::admit(batch, layout, Arc::default(), Arc::default())
     }
 
     /// Checks the values of a page whose schema has `layout`.
-    fn admit(batch: RecordBatch, layout: EventLayout, put_type: Arc<std::sync::OnceLock<LogicalType>>) -> Result<Self> {
+    fn admit(
+        batch: RecordBatch,
+        layout: EventLayout,
+        put_type: Arc<std::sync::OnceLock<LogicalType>>,
+        put_field_types: Arc<std::sync::OnceLock<Arc<[LogicalType]>>>,
+    ) -> Result<Self> {
         let schema = batch.schema();
         IidView::new(batch.column(layout.iid).as_ref())?;
         Self::validate_mixed_positions(&batch, &schema, layout)?;
         Self::validate_filled_columns(&batch, &schema, layout)?;
-        let view = Self { batch, layout, put_type };
+        let view = Self { batch, layout, put_type, put_field_types };
         view.validate_delete_units()?;
         Ok(view)
     }
@@ -203,7 +210,7 @@ impl EventBatch {
     /// A page of `batch`, which takes the layout of this one where both have the same `SchemaRef`.
     pub fn with_same_schema(&self, batch: RecordBatch) -> Result<Self> {
         if !Arc::ptr_eq(self.batch.schema_ref(), batch.schema_ref()) { return Self::new(batch); }
-        Self::admit(batch, self.layout, Arc::clone(&self.put_type))
+        Self::admit(batch, self.layout, Arc::clone(&self.put_type), Arc::clone(&self.put_field_types))
     }
 
     pub fn arrow(&self) -> &RecordBatch { &self.batch }
@@ -247,14 +254,19 @@ impl EventBatch {
         result
     }
 
-    fn prepare_put_page_info(union: &UnionArray, fields: &UnionFields) -> Result<Option<(StructArray, Vec<LogicalType>)>> {
+    fn prepare_put_page_info(&self, union: &UnionArray, fields: &UnionFields) -> Result<Option<(StructArray, Arc<[LogicalType]>)>> {
         let Some((id, leg)) = fields.iter().find(|(_, leg)| leg.name() == "put") else { return Ok(None); };
         let array = union.child(id).as_any().downcast_ref::<StructArray>()
             .ok_or_else(|| invalid("Put operations must contain document structs"))?.clone();
-        let LogicalType::Struct(types) = rtdb_columnar::from_field(leg)? else {
+        if let Some(types) = self.put_field_types.get() {
+            return Ok(Some((array, Arc::clone(types))));
+        }
+        let LogicalType::Struct(types) = self.put_layout(leg)? else {
             return Err(invalid("A put operation must contain a document struct"));
         };
-        Ok(Some((array, types.into_iter().map(|(_, ty)| ty).collect())))
+        let ordered: Arc<[LogicalType]> = types.values().cloned().collect::<Vec<_>>().into();
+        let cached = self.put_field_types.get_or_init(|| ordered);
+        Ok(Some((array, Arc::clone(cached))))
     }
 
     fn build_op_lookup(fields: &UnionFields, has_put: bool) -> [Option<EventOp>; 128] {
@@ -282,7 +294,7 @@ impl EventBatch {
     pub fn prepare_page_events(&self) -> Result<impl Fn(usize) -> Result<PageEvent> + '_> {
         let union = self.operations()?;
         let DataType::Union(fields, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
-        let put = Self::prepare_put_page_info(union, fields)?;
+        let put = self.prepare_put_page_info(union, fields)?;
         let page = Arc::new(EventPage { put, keys: self.keys().cloned(), units: self.units().cloned() });
         let ops = Self::build_op_lookup(fields, self.layout.has_put);
         let iids = IidView::new(self.batch.column(self.layout.iid).as_ref())?;

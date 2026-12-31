@@ -145,7 +145,15 @@ impl AnswerErasure {
     #[cfg(feature = "execution")]
     /// Record a signed version when its table has no attached units.
     pub fn add_version_id(&mut self, table: &TableRef, version: VersionId, budget: &mut impl Admission) -> Result<()> {
-        if self.versions.entry(table.clone()).or_default().insert(version) {
+        let inserted = if let Some(versions) = self.versions.get_mut(table) {
+            versions.insert(version)
+        } else {
+            let mut versions = BTreeSet::new();
+            versions.insert(version);
+            self.versions.insert(table.clone(), versions);
+            true
+        };
+        if inserted {
             budget.charge(std::mem::size_of::<VersionId>() as u64)?;
         }
         Ok(())
