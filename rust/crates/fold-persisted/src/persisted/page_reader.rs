@@ -1485,27 +1485,43 @@ impl MembershipReader {
     async fn admits_points(
         &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize, keys: &[Iid],
     ) -> Result<bool> {
+        self.admits_keys(storage, memory, page, |block_keys| rtdb_format::intersects_iids(block_keys, keys)).await
+    }
+
+    async fn admits_keys(
+        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
+        mut matches: impl FnMut(&[[u8; 16]]) -> bool,
+    ) -> Result<bool> {
         let block = self.block(page)?;
         let range = block.range();
-        if range.is_empty() { return Ok(block.verify(&[])?.intersects(keys)); }
-        if let Some(digest) = self.meta_digest {
-            return self.admits_cached_points(storage, memory, page, keys, block, range, digest).await;
+        if range.is_empty() {
+            let _ = block.verify(&[])?;
+            return Ok(matches(&[]));
         }
-        self.admits(storage, memory, page, |membership| membership.intersects(keys)).await
+        if let Some(digest) = self.meta_digest {
+            return self.admits_cached_keys(storage, memory, page, block, range, digest, matches).await;
+        }
+        let lease = self.read_membership_range(storage, range, memory).await?;
+        let _ = block.verify(lease.as_slice())?;
+        let (chunks, _) = lease.as_slice().as_chunks::<16>();
+        Ok(matches(chunks))
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn admits_cached_points(
-        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize, keys: &[Iid],
+    async fn admits_cached_keys(
+        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
         block: &rtdb_format::run_index::IidBlock, range: std::ops::Range<u64>, digest: [u8; 32],
+        mut matches: impl FnMut(&[[u8; 16]]) -> bool,
     ) -> Result<bool> {
         let fp = membership_cache_fingerprint(&digest, page, &range);
-        if let Some(hit) = self.lookup_cached_membership(storage, memory, page, keys, &range, digest, fp)? {
-            return Ok(hit);
+        if let Some(cached) = self.lookup_cached_membership_block(storage, memory, page, &range, digest, fp)? {
+            return Ok(matches(&cached.keys));
         }
         let lease = self.read_membership_range(storage, range.clone(), memory).await?;
         let decoded_lease = lease.decoded_lease().cloned();
-        let hit = block.verify(lease.as_slice())?.intersects(keys);
+        let _ = block.verify(lease.as_slice())?;
+        let (chunks, _) = lease.as_slice().as_chunks::<16>();
+        let hit = matches(chunks);
         if let Some(decoded_lease) = decoded_lease {
             self.publish_membership_block(storage, page, fp, range, digest, lease, decoded_lease);
         }
@@ -1513,10 +1529,10 @@ impl MembershipReader {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn lookup_cached_membership(
-        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize, keys: &[Iid],
+    fn lookup_cached_membership_block(
+        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
         range: &std::ops::Range<u64>, digest: [u8; 32], fp: u64,
-    ) -> Result<Option<bool>> {
+    ) -> Result<Option<Arc<ResidentMembershipBlock>>> {
         let Some(cached) = storage.get_decoded::<ResidentMembershipBlock>(&self.key, page, fp, |cached| {
             reader_step::membership_hit(
                 cached.lease.admits(storage, &self.key), cached.object_digest == digest,
@@ -1527,7 +1543,7 @@ impl MembershipReader {
         };
         storage.record_decoded_hit();
         let _charge = memory.reserve(reader_step::membership_bytes(cached.keys.len()))?;
-        Ok(Some(cached.intersects(keys)))
+        Ok(Some(cached))
     }
 
     async fn read_membership_range(
@@ -1620,6 +1636,21 @@ impl RoutedPages {
         check()
     }
 
+    /// Cached variant of [`Self::retain_matching`] backed by [`ResidentMembershipBlock`].
+    async fn retain_matching_keys(
+        &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
+        mut matches: impl FnMut(&[[u8; 16]]) -> bool,
+    ) -> Result<()> {
+        let Some(reader) = &self.membership else { return Ok(()); };
+        for (page, bounds) in std::mem::take(&mut self.pages) {
+            check()?;
+            if reader.admits_keys(self.file.storage(), memory, page, &mut matches).await? {
+                self.pages.insert(page, bounds);
+            }
+        }
+        check()
+    }
+
     /// Leaves the pages that may hold a row of `iids`, which `learning` observes. A file without membership blocks keeps its
     /// pages and teaches nothing here.
     pub(super) async fn retain_points(
@@ -1628,9 +1659,9 @@ impl RoutedPages {
     ) -> Result<Option<super::point_routes::Learning>> {
         if self.membership.is_none() { return Ok(None); }
         let mut learning = learning;
-        self.retain_matching(memory, check, |block| {
-            if let Some(route) = &mut learning { route.observe_block(block); }
-            block.intersects(iids)
+        self.retain_matching_keys(memory, check, |keys| {
+            if let Some(route) = &mut learning { route.observe_keys(keys); }
+            rtdb_format::intersects_iids(keys, iids)
         }).await?;
         Ok(learning)
     }
@@ -2285,18 +2316,23 @@ async fn retain_selected_membership(
     selected: super::read_set::EventSelection<'_>, mut evidence: Option<&mut super::point_routes::Learning>,
 ) -> Result<()> {
     let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
-    routed.retain_matching(memory, check, |block| {
-        if let Some(route) = &mut evidence { route.observe_block(block); }
-        membership_matches_selection(block, selected)
+    routed.retain_matching_keys(memory, check, |keys| {
+        if let Some(route) = &mut evidence { route.observe_keys(keys); }
+        membership_keys_match_selection(keys, selected)
     }).await
 }
 
-fn membership_matches_selection(block: &Membership<'_>, selected: super::read_set::EventSelection<'_>) -> bool {
+fn sorted_keys_meet(keys: &[[u8; 16]], lower: &[u8; 16], upper: &[u8; 16]) -> bool {
+    let at = keys.partition_point(|key| key < lower);
+    keys.get(at).is_some_and(|key| key <= upper)
+}
+
+fn membership_keys_match_selection(keys: &[[u8; 16]], selected: super::read_set::EventSelection<'_>) -> bool {
     use super::read_set::EventSelection;
     match selected {
-        EventSelection::Span(lo, hi) => block.meets(lo, hi),
-        EventSelection::Selected(keys) => block.intersects(keys),
-        EventSelection::Intervals { iids, .. } => iids.iter().any(|&(lo, hi)| block.meets(lo, hi)),
+        EventSelection::Span(lo, hi) => sorted_keys_meet(keys, &lo.0, &hi.0),
+        EventSelection::Selected(iids) => rtdb_format::intersects_iids(keys, iids),
+        EventSelection::Intervals { iids, .. } => iids.iter().any(|&(lo, hi)| sorted_keys_meet(keys, &lo.0, &hi.0)),
     }
 }
 

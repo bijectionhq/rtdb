@@ -101,6 +101,10 @@ impl Learning {
         for fingerprint in block.fingerprints() { self.fingerprints.add(fingerprint); }
     }
 
+    pub(super) fn observe_keys(&mut self, keys: &[[u8; 16]]) {
+        for &key in keys { self.fingerprints.add(route_fingerprint(Iid(key))); }
+    }
+
     pub(super) fn observe(&mut self, iid: Iid) { self.fingerprints.add(route_fingerprint(iid)); }
 }
 

@@ -387,7 +387,14 @@ impl Standalone {
         clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<Page, ReadRefusal>> {
         let Running { local, client } = self.resumed()?;
-        let now = client.clock()?.now;
+        // `now` is only consumed when sealing inline witnesses (`Engine::seal_answers`).
+        // Skipping `client.clock()` for `Unasked` and `Recorded` reads avoids an
+        // unnecessary cross-runtime hop and Logkeeper Ed25519 witness round per read.
+        let now = if matches!(options.witness, rtdb_query::sections::read::AnswerWitness::Inline) {
+            client.clock()?.now
+        } else {
+            Timestamp(0)
+        };
         local.read_with_options(queries, at, scope, budget, options, now, clock).await
     }
 
