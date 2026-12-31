@@ -63,6 +63,8 @@ pub trait TransactionBase: Clone {
         &self,
         changes: &[((TableRef, String), Option<rtdb_schema_vocab::index_declaration::IndexDeclaration>)],
     ) -> Result<Self>;
+    /// Optional most-recent live batch for `table` so staging can reuse its exact put schema without re-inferring.
+    fn live_batch_hint(&self, _table: &TableRef) -> Option<Arc<IndexBatch>> { None }
 }
 
 pub struct TransactionBuffer<S> {
@@ -571,7 +573,8 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if let Ok(segments) = self.segments.get_mut() { segments.clear(); }
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let tables = self.tables.into_iter().map(|(table, pending)| {
-            let batch = pending.copy_since(WritePosition::default(), &self.budget)?;
+            let hint = self.base.live_batch_hint(&table);
+            let batch = pending.copy_since_with_hint(WritePosition::default(), hint.as_deref(), &self.budget)?;
             let batch = if table == receipts {
                 batch.with_receipt_retry_horizons(&self.budget)?
             } else {

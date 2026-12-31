@@ -372,7 +372,7 @@ impl<'a> FeedReader<'a> {
         let histories = self.page_histories(&iids).await?;
         for (iid, events) in iids.into_iter().zip(histories) {
             self.charge.hold(256 + self.table.schema.len() + self.table.table.len())?;
-            set.points.insert((self.table.clone(), iid), events);
+            set.points.insert(TableIidKey(self.table.clone(), iid), events);
         }
         set.account.charge(std::mem::take(&mut self.charge.bytes));
         Ok(set)

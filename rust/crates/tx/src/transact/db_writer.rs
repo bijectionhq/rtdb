@@ -86,7 +86,7 @@ pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
     if !typed_data_table(table) {
         return from;
     }
-    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_bounds::bound::is_bound_table(&name));
+    let bound = table.schema == rtdb_schema::model::OWN && rtdb_schema::model::is_own_table(&table.table);
     if writer_step::reads_all_valid_time(true, bound) { Timestamp::MIN } else { from }
 }
 
@@ -340,12 +340,16 @@ impl<'a> Reads<'a> {
 
     /// The iid the decision keyed `id`'s row of placed `table` at, if it keyed it: after a move, its new place's.
     pub(crate) fn placed_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
-        self.placed.borrow().get(&(table.clone(), id.clone())).map(|row| row.iid)
+        let placed = self.placed.borrow();
+        if placed.is_empty() { return None; }
+        placed.get(&(table.clone(), id.clone())).map(|row| row.iid)
     }
 
     /// The iid `id`'s row of placed `table` was deleted at where the decision moved it to another place.
     pub(crate) fn vacated_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
-        self.placed.borrow().get(&(table.clone(), id.clone())).and_then(|row| row.vacated)
+        let placed = self.placed.borrow();
+        if placed.is_empty() { return None; }
+        placed.get(&(table.clone(), id.clone())).and_then(|row| row.vacated)
     }
 
     /// The iid `id`'s row of `table` is read under: the one the decision keyed it at, else its iid at `Home`, at the
@@ -374,14 +378,21 @@ impl<'a> Reads<'a> {
 
     /// Every event of the row `iid`, newest first ([`history_read`]).
     pub(crate) fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-        self.held(history_read(table, iid))?;
-        self.set.point(table, iid)
+        if let Some(found) = self.set.try_point(table, iid) {
+            return found;
+        }
+        self.misses.borrow_mut().insert(history_read(table, iid));
+        Err(need_reads())
     }
 
     /// The events of the row `iid` that stand at the cut from `from` on, newest first ([`row_read`]).
     pub(crate) fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
-        self.held(row_read(table, iid, from))?;
-        self.set.believed(table, iid, least_read(table, from))
+        let least = least_read(table, from);
+        if let Some(found) = self.set.try_believed(table, iid, least) {
+            return found;
+        }
+        self.misses.borrow_mut().insert(ReadKey::Believed { table: table.clone(), iid, from: least });
+        Err(need_reads())
     }
 
     /// The columns that the versions of [`Self::believed`] lack, because no reader decodes their cells. An erase of the row goes on
@@ -401,8 +412,11 @@ impl<'a> Reads<'a> {
     /// The events of the row `iid` after the position `since`, and those that stood there, newest first and as they are stored
     /// ([`changes_read`]).
     pub(crate) fn since(&self, table: &TableRef, iid: Iid, since: u64) -> Result<&[StoredEvent]> {
-        self.held(changes_read(table, iid, since))?;
-        self.set.since(table, iid, since)
+        if let Some(found) = self.set.try_since(table, iid, since) {
+            return found;
+        }
+        self.misses.borrow_mut().insert(changes_read(table, iid, since));
+        Err(need_reads())
     }
 
     /// What the versions of a row ever showed in the columns of `read`.
@@ -419,19 +433,28 @@ impl<'a> Reads<'a> {
 
     /// The keys that [`Self::seek`] of the same bounds finds.
     pub(crate) fn keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[Vec<u8>]> {
-        self.held(ReadKey::Keys { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
-        self.set.keys(table, lo, hi)
+        if let Some(found) = self.set.try_keys(table, lo, hi) {
+            return Ok(found);
+        }
+        self.misses.borrow_mut().insert(ReadKey::Keys { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
+        Err(need_reads())
     }
 
     pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        self.held(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
-        self.set.range(table, lo, hi)
+        if let Some(found) = self.set.try_range(table, lo, hi) {
+            return Ok(found);
+        }
+        self.misses.borrow_mut().insert(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
+        Err(need_reads())
     }
 
     /// The entities of `table` with a visible put whose binary key lies in `[lo, hi)`, sought through the key index.
     pub(crate) fn seek(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        self.held(ReadKey::Seek { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
-        self.set.seek(table, lo, hi)
+        if let Some(found) = self.set.try_seek(table, lo, hi) {
+            return Ok(found);
+        }
+        self.misses.borrow_mut().insert(ReadKey::Seek { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
+        Err(need_reads())
     }
 
     pub(super) fn events(&self, table: &TableRef, id: &EntityId) -> Result<&[StoredEvent]> {

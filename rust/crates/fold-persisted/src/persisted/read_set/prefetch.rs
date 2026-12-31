@@ -130,7 +130,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         }
         let histories = reader.point_histories(table, &iids, &mut set.aside, &mut |event| charge.event(event)).await?;
         for (iid, events) in iids.into_iter().zip(histories) {
-            set.points.insert((table.clone(), iid), events);
+            set.points.insert(TableIidKey(table.clone(), iid), events);
         }
         Ok(())
     }
@@ -147,7 +147,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         let histories = reader.standing_histories(table, &rows, &mut |event| charge.event(event)).await?;
         for ((iid, from), (events, aside)) in rows.into_iter().zip(histories) {
             for (header, columns) in aside { set.aside.note(table, iid, &header, columns); }
-            set.hold_standing((table.clone(), iid), Standing { from, events });
+            set.hold_standing(TableIidKey(table.clone(), iid), Standing { from, events });
         }
         Ok(())
     }
@@ -162,10 +162,10 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             let ((iid, _), events) = (numbered(&rows, row, miss)?, numbered(&histories, row, miss)?);
             let events = visible::changed_since(events, since);
             for event in events { charge.event(event)?; }
-            set.since.insert((table.clone(), *iid, since), events.to_vec());
+            set.since.insert(TableSinceKey(table.clone(), *iid, since), events.to_vec());
         }
         for ((iid, since), events) in rows.into_iter().zip(histories) {
-            set.since.insert((table.clone(), iid, since), events);
+            set.since.insert(TableSinceKey(table.clone(), iid, since), events);
         }
         Ok(())
     }
@@ -194,7 +194,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         }
         let found = reader.keys(table, &bounds, charge).await?;
         for ((lo, hi), found) in bounds.into_iter().zip(found) {
-            set.keys.insert((table.clone(), lo.to_vec(), hi.to_vec()), found);
+            set.keys.insert(TableSpanKey(table.clone(), lo.to_vec(), hi.to_vec()), found);
         }
         Ok(())
     }
@@ -224,7 +224,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             && let Some((entries, charged_bytes)) = lookup_cached_definitions_range(self.reader.storage, &self.reader.snapshot, self.reader.cut, table)
         {
             self.charge.hold(charged_bytes)?;
-            self.set.ranges.insert((table.clone(), Vec::new(), Vec::new()), entries);
+            self.set.ranges.insert(TableSpanKey(table.clone(), Vec::new(), Vec::new()), entries);
             return Ok(());
         }
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
@@ -236,7 +236,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             if cacheable_defs {
                 store_cached_definitions_range(reader.storage, &reader.snapshot, reader.cut, table, Arc::clone(&entries), charged_bytes);
             }
-            set.ranges.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
+            set.ranges.insert(TableSpanKey(table.clone(), lo.to_vec(), hi.to_vec()), entries);
         }
         Ok(())
     }
@@ -257,7 +257,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, versions, None, &mut |event| charge.event(event)).await?;
         for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
             let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
-            set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), Arc::new(entries));
+            set.seeks.insert(TableSpanKey(table.clone(), lo.to_vec(), hi.to_vec()), Arc::new(entries));
         }
         Ok(())
     }
@@ -304,7 +304,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
         }
         let coverage = crate::persisted::section_read::section_coverage(&reader.snapshot, &section, at.basis.position());
-        set.coverages.insert((table.clone(), identity, generation), coverage);
+        set.coverages.insert(TableCovKey(table.clone(), identity, generation), coverage);
         Ok(())
     }
 }

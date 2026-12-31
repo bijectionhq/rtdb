@@ -472,6 +472,7 @@ impl<'a> Candidate<'a> {
                 LoweredOp::Put { table, .. } => self.tallied(table),
                 _ => true,
             });
+        self.effects.reserve(ops.len());
         let cut = self.terms();
         for op in ops {
             match op {
@@ -490,7 +491,7 @@ impl<'a> Candidate<'a> {
                             rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                         }
                     }
-                    self.write(&table, id, valid, Written::Put(cells, expires_at))?;
+                    self.write_owned_put(table, id, valid, cells, expires_at)?;
                 }
                 LoweredOp::CloseUnits(units) => {
                     for unit in units {
@@ -765,6 +766,29 @@ impl<'a> Candidate<'a> {
         let expires_at = definition.ttl_micros.map(|ttl| expiry(self.cut.system_time, ttl)).transpose()?;
         self.authorize_write(table, id, valid, definition, Some(cells))?;
         Ok(expires_at)
+    }
+
+    /// Owned-table fast path of [`Self::write`] for adapter puts, avoiding redundant `TableRef` clones.
+    fn write_owned_put(
+        &mut self, table: TableRef, id: EntityId, valid: Interval, mut cells: StructFields<Value>, expires_at: Option<Timestamp>,
+    ) -> Result<()> {
+        if expires_at.is_some() {
+            return self.write(&table, id, valid, Written::Put(cells, expires_at));
+        }
+        self.remember(&table, &id)?;
+        cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
+        let (live, _expired) = put_intervals(valid, None)?;
+        let Some(valid) = live else {
+            self.touch(&table);
+            return Ok(());
+        };
+        if self.track_own {
+            let put = Some(self.effects.len());
+            self.with_own(&table, &id, |own| own.versions.push(LocalVersion { valid, put }));
+        }
+        self.touch(&table);
+        self.effects.push(Effect::Put { table, valid, cells });
+        Ok(())
     }
 
     /// A put that expires inside its valid interval is a put up to the expiry and a delete after it.

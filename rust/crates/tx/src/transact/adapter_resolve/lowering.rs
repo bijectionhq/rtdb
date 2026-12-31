@@ -287,23 +287,22 @@ pub(super) fn lowered(batch: TypedBatch) -> Result<Lowered> {
     batch.into_steps().into_iter().map(|step| match step {
         index::Step::Row(row, edit, note) => {
             let (table, key) = row.into_parts();
-            Ok(row_op(&table, &key, edit, note.placed))
+            Ok(row_op(&table, key, edit, note.placed))
         }
         index::Step::Entry(entry, note) => entry_op(entry, note),
         index::Step::Other(op) => Ok(engine_op(op)),
     }).collect::<Result<Vec<_>>>().map(Lowered)
 }
 
-fn row_op(table: &TableName, key: &[u8], edit: RowEdit, is_placed: bool) -> LoweredOp {
+fn row_op(table: &TableName, key: Vec<u8>, edit: RowEdit, is_placed: bool) -> LoweredOp {
     match edit {
-        RowEdit::Put { valid, cells } => LoweredOp::Put { table: table.table_ref(), id: entity_id(key), valid, cells },
-        RowEdit::Delete { valid, units } => LoweredOp::Delete {
-            table: table.table_ref(), id: entity_id(key),
-            locality: rtdb_storage_encoding::row_key::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(&place)),
-            valid, units,
-        },
+        RowEdit::Put { valid, cells } => LoweredOp::Put { table: table.table_ref(), id: EntityId::Binary(key), valid, cells },
+        RowEdit::Delete { valid, units } => {
+            let locality = rtdb_storage_encoding::row_key::split_key(&key).filter(|_| is_placed).map(|(place, _)| EntityId::Binary(place));
+            LoweredOp::Delete { table: table.table_ref(), id: EntityId::Binary(key), locality, valid, units }
+        }
         RowEdit::Erase { versions, ends_visible } =>
-            LoweredOp::EraseVersions { table: table.table_ref(), id: entity_id(key), versions, ends_visible },
+            LoweredOp::EraseVersions { table: table.table_ref(), id: EntityId::Binary(key), versions, ends_visible },
     }
 }
 
@@ -311,10 +310,10 @@ fn engine_op(op: EngineOp) -> LoweredOp {
     match op {
         EngineOp::Catalog(effect) => LoweredOp::Catalog(effect),
         EngineOp::TypedStorage { table, columns } => LoweredOp::TypedStorage { table, columns },
-        EngineOp::Define { id, cells } => LoweredOp::Put { table: cells::definitions(), id: entity_id(&id), valid: None, cells },
+        EngineOp::Define { id, cells } => LoweredOp::Put { table: cells::definitions(), id: EntityId::Binary(id), valid: None, cells },
         EngineOp::Undefine { id } =>
-            LoweredOp::Row(RowEffect::Delete { table: cells::definitions(), ids: vec![entity_id(&id)], valid: None }),
-        EngineOp::Bound { row, edit, placed } => row_op(&row.table, &row.key, edit, placed),
+            LoweredOp::Row(RowEffect::Delete { table: cells::definitions(), ids: vec![EntityId::Binary(id)], valid: None }),
+        EngineOp::Bound { row, edit, placed } => row_op(&row.table, row.key, edit, placed),
         EngineOp::CloseUnits(units) => LoweredOp::CloseUnits(units),
         EngineOp::FoldExpired { table, place, projection, events } => LoweredOp::FoldExpired { table, place, projection, events },
     }
@@ -324,25 +323,25 @@ fn engine_op(op: EngineOp) -> LoweredOp {
 fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> Result<LoweredOp> {
     let Placing { placed } = note;
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
-    let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
+    let located = |id: Vec<u8>, place: Vec<u8>| PlacedEntity { id: EntityId::Binary(id), locality: EntityId::Binary(place) };
     let put_entry = |index, key: Vec<u8>, row, place| {
         let mut cells = StructFields::with_capacity(if placed { 4 } else { 3 });
         cells.insert(index::ROW_CELL.to_owned(), Value::Binary(row));
         if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }
-        Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })
+        Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: EntityId::Binary(key), valid: None, cells })
     };
     let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
-        LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)] })
+        LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(key, place)] })
     } else {
-        LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)] })
+        LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![EntityId::Binary(key)] })
     };
     let end = |index, key: Vec<u8>, place: Vec<u8>| if placed {
         LoweredOp::Row(RowEffect::DeletePlaced {
-            table: index, rows: vec![located(&key, &place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+            table: index, rows: vec![located(key, place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
         })
     } else {
         LoweredOp::Row(RowEffect::Delete {
-            table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+            table: index, ids: vec![EntityId::Binary(key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
         })
     };
     entry.lower(put_entry, erase, end)

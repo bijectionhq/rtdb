@@ -662,7 +662,7 @@ impl LiveTable {
             return Err(invalid("Live table system time moved backwards"));
         }
         *prev_time = Some(system_time);
-        if !absorbs_column_types(column_types, &write.column_types) {
+        if !Arc::ptr_eq(column_types, &write.column_types) && !absorbs_column_types(column_types, &write.column_types) {
             *column_types = Arc::new(merge_column_types(column_types, &write.column_types));
         }
         if !write.declared_columns.is_empty() {

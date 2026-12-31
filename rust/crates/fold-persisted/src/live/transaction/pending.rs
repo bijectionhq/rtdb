@@ -64,10 +64,16 @@ impl PendingTable {
     }
 
     pub(super) fn copy_since(&self, written: WritePosition, budget: &Arc<MemoryBudget>) -> Result<Arc<IndexBatch>> {
+        self.copy_since_with_hint(written, None, budget)
+    }
+
+    pub(super) fn copy_since_with_hint(
+        &self, written: WritePosition, hint: Option<&IndexBatch>, budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<IndexBatch>> {
         if let Some(runs) = self.compatible_runs_since(written) {
             return Self::concat_runs(runs, budget);
         }
-        self.assemble_since(written, budget)
+        self.assemble_since(written, hint, budget)
     }
 
     pub(super) fn append_since(
@@ -80,12 +86,12 @@ impl PendingTable {
         segment.append(&TableWrite::new(self.declared.clone(), batch), system_time)
     }
 
-    pub(super) fn assemble_since(&self, written: WritePosition, budget: &Arc<MemoryBudget>) -> Result<Arc<IndexBatch>> {
+    pub(super) fn assemble_since(&self, written: WritePosition, hint: Option<&IndexBatch>, budget: &Arc<MemoryBudget>) -> Result<Arc<IndexBatch>> {
         let unwritten = || invalid("A write position is past the rows of its table");
         let events = self.events.get(written.events..).ok_or_else(unwritten)?;
         let batches = self.batches.get(written.batches..).ok_or_else(unwritten)?;
         if pending_step::events_only(batches.len()) {
-            return IndexBatch::copy_events(events, &self.declared, budget);
+            return IndexBatch::copy_events_with_hint(events, &self.declared, hint, budget);
         }
         if let Some(batch) = self.reusable_batch(batches, written) { return Ok(batch); }
         let (event_count, _scratch) = Self::reserve_assembly(events, batches, budget)?;

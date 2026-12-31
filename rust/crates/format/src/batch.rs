@@ -1659,20 +1659,47 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
     mut charge: Arc<MemoryReservation>, metadata: usize,
 ) -> Result<FundedBatch> {
     let rows = events.len();
-    let mut puts = Vec::new();
     let put_fields = put_fields.filter(|fields| !fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));
-    let (placed, headers) = place_events(events, put_fields.is_some(), positions, &mut puts)?;
+    let all_puts = put_fields.is_some()
+        && rows <= i32::MAX as usize
+        && events.iter().all(|event| event.header().op == EventOp::Put);
+    let mut puts: Vec<&E>;
+    let headers: Vec<EventHeader>;
+    let (placed_cols, deletes, erases, redacted);
+    if all_puts {
+        headers = events.iter().map(EncodedEvent::header).collect();
+        if positions == Some(EventPositionLayout::Mixed) {
+            for (event, header) in events.iter().zip(&headers) {
+                if !page_rules::is_identified(header.position.is_some(), event.origin().is_some()) {
+                    return Err(invalid("A missing event position in a mixed page requires an event origin"));
+                }
+            }
+        }
+        puts = events.iter().collect();
+        (placed_cols, deletes, erases, redacted) = (None, 0, 0, 0);
+    } else {
+        puts = Vec::new();
+        let (placed, placed_headers) = place_events(events, put_fields.is_some(), positions, &mut puts)?;
+        let (ids, offsets, d, e, r) = placed.columns();
+        headers = placed_headers;
+        (placed_cols, deletes, erases, redacted) = (Some((ids, offsets)), d, e, r);
+    }
     let recencies = collect_event_recencies(events)?;
     let empty_recency = batch_step::needs_empty_recency_column(recency, rows == 0);
-    let (ids, offsets, deletes, erases, redacted) = placed.columns();
     let (layout, has_keys, has_origins, pos_layout) = funded_slab_layout(events, &headers, positions)?;
-    let delete_units_bytes = delete_unit_bytes(events)?;
+    let delete_units_bytes = if all_puts { 0 } else { delete_unit_bytes(events)? };
     let has_retry_horizons = events.iter().any(|event| event.retry_horizon().is_some());
     let mut slab = layout.allocate(rows, true, recencies.is_some());
-    let spans = slab.pack_headers(
-        &headers, recencies.as_deref(), ids.into_iter(), offsets.into_iter(),
-        &layout, events.iter().filter_map(EncodedEvent::origin),
-    );
+    let spans = match placed_cols {
+        Some((ids, offsets)) => slab.pack_headers(
+            &headers, recencies.as_deref(), ids.into_iter(), offsets.into_iter(),
+            &layout, events.iter().filter_map(EncodedEvent::origin),
+        ),
+        None => slab.pack_headers(
+            &headers, recencies.as_deref(), std::iter::repeat_n(2i8, rows), 0..rows as i32,
+            &layout, events.iter().filter_map(EncodedEvent::origin),
+        ),
+    };
     let slab_budget = charge.bytes().saturating_sub(metadata);
     let packed_put = put_fields
         .map(|fields| pack_put_columns_in_slab(&mut slab, &puts, fields, copy, memory, slab_budget))
@@ -2383,11 +2410,14 @@ fn event_fields(iid: DataType, op: DataType, recency: bool) -> Vec<Field> {
 
 fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
     static ID_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static ID_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
     static ROW_BIN: OnceLock<FieldRef> = OnceLock::new();
     static ROW_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
     static KEY_PREFIX_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static KEY_PREFIX_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
     static WRITTEN_BASIS_BIN: OnceLock<FieldRef> = OnceLock::new();
     static WRITTEN_BASIS_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static DEF_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_LIST_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_MAYBE_LIST_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_LIST_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
@@ -2404,6 +2434,9 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
         ("_id", LogicalType::Scalar(ScalarType::Binary)) => {
             return Ok(Arc::clone(ID_BIN.get_or_init(|| Arc::new(Field::new("_id", DataType::Binary, false)))));
         }
+        ("_id", LogicalType::Maybe(inner)) if matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(ID_MAYBE_BIN.get_or_init(|| Arc::new(Field::new("_id", DataType::Binary, true)))));
+        }
         ("row", LogicalType::Scalar(ScalarType::Binary)) => {
             return Ok(Arc::clone(ROW_BIN.get_or_init(|| Arc::new(Field::new("row", DataType::Binary, false)))));
         }
@@ -2412,6 +2445,12 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
         }
         ("_key_prefix", LogicalType::Scalar(ScalarType::Binary)) => {
             return Ok(Arc::clone(KEY_PREFIX_BIN.get_or_init(|| Arc::new(Field::new("_key_prefix", DataType::Binary, false)))));
+        }
+        ("_key_prefix", LogicalType::Maybe(inner)) if matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(KEY_PREFIX_MAYBE_BIN.get_or_init(|| Arc::new(Field::new("_key_prefix", DataType::Binary, true)))));
+        }
+        ("def", LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(DEF_BIN.get_or_init(|| Arc::new(Field::new("def", DataType::Binary, false)))));
         }
         ("_written_basis", LogicalType::Scalar(ScalarType::Binary)) => {
             return Ok(Arc::clone(WRITTEN_BASIS_BIN.get_or_init(|| Arc::new(Field::new("_written_basis", DataType::Binary, false)))));

@@ -12,7 +12,7 @@ fn a_row_with_an_unread_cell_is_refused_to_all_but_an_erase() {
     for (iid, unread) in [(1, vec!["during".to_owned()]), (2, Vec::new())] {
         let events = vec![put(iid, 1, (0, 9), StructFields::from([("_id".into(), Value::I64(1))]))];
         reads.aside.note(&table, Iid([iid; 16]), &events[0].header(), unread);
-        reads.hold_standing((table.clone(), Iid([iid; 16])), Standing { from: Timestamp::MIN, events });
+        reads.hold_standing(TableIidKey(table.clone(), Iid([iid; 16])), Standing { from: Timestamp::MIN, events });
     }
     let refused = reads.believed(&table, Iid([1; 16]), Timestamp::MIN).unwrap_err();
     assert_eq!(refused.code, rtdb_catalog::errors::INVALID_ROW);
@@ -284,7 +284,7 @@ fn footprint(position: u64, table: &TableRef, rows: &[(u8, Option<&[u8]>)]) -> R
 
 fn coverage_read(position: u64, coverage: crate::index::SectionCoverage) -> ReadSet {
     let mut set = read_at(position);
-    set.coverages.insert((TableRef::new("app", "parts"), [7; 32], 3), coverage);
+    set.coverages.insert(TableCovKey(TableRef::new("app", "parts"), [7; 32], 3), coverage);
     set
 }
 
@@ -339,10 +339,10 @@ fn a_read_set_is_touched_only_where_a_later_write_meets_its_keys() {
     let other = TableRef::new("public", "other");
     let row = |iid: u8, key: &[u8]| (key.to_vec(), vec![put(iid, 1, (0, i64::MAX), StructFields::from([("_id".into(), Value::Binary(key.to_vec()))]))]);
     let mut set = read_at(4);
-    set.points.insert((table.clone(), Iid([1; 16])), Vec::new());
-    set.points.insert((table.clone(), Iid([2; 16])), Vec::new());
-    set.seeks.insert((table.clone(), b"p1/".to_vec(), b"p10".to_vec()), Arc::new(vec![row(7, b"p1/a")]));
-    set.ranges.insert((table.clone(), b"q".to_vec(), Vec::new()), Arc::new(Vec::new()));
+    set.points.insert(TableIidKey(table.clone(), Iid([1; 16])), Vec::new());
+    set.points.insert(TableIidKey(table.clone(), Iid([2; 16])), Vec::new());
+    set.seeks.insert(TableSpanKey(table.clone(), b"p1/".to_vec(), b"p10".to_vec()), Arc::new(vec![row(7, b"p1/a")]));
+    set.ranges.insert(TableSpanKey(table.clone(), b"q".to_vec(), Vec::new()), Arc::new(Vec::new()));
     set.counts.insert((other.clone(), CountRange::Present { columns: vec!["v".into()], valid_at: Some(Timestamp(3)) }), 3);
     set.batch_times.insert(4, None);
     set.batch_times.insert(5, None);
@@ -386,7 +386,7 @@ fn retained_range_and_seek_histories_accept_new_keys_only_with_their_base_point(
     let mut charge = Charge { admission: &mut admission, bytes: 0 };
     let row = put(1, 5, (i64::MIN, i64::MAX), StructFields::from([("_id".into(), Value::Binary(b"b".to_vec()))]));
     let tombstone = StoredEvent { operation: StoredOperation::DELETE, ..put(1, 4, (i64::MIN, i64::MAX), StructFields::new()) };
-    let points = BTreeMap::from([((table.clone(), row.iid), vec![row.clone(), tombstone])]);
+    let points = BTreeMap::from([(TableIidKey(table.clone(), row.iid), vec![row.clone(), tombstone])]);
     let mut range = Vec::new();
     assert!(!bring_forward_range(&mut range, std::slice::from_ref(&row), (&BTreeMap::new(), &Default::default()), &table, b"a", b"c", None, &mut charge).unwrap());
     assert!(range.is_empty());
@@ -394,13 +394,13 @@ fn retained_range_and_seek_histories_accept_new_keys_only_with_their_base_point(
         let mut range = Vec::new();
         assert!(bring_forward_range(&mut range, std::slice::from_ref(&row), (&points, &Default::default()), &table, b"a", b"c", is_seek.then_some(SeekVersions::Visible), &mut charge).unwrap());
         // The put covers the delete under it, so a seek at the cut holds the put alone.
-        let mut held = points[&(table.clone(), row.iid)].clone();
+        let mut held = points[&TableIidKey(table.clone(), row.iid)].clone();
         if is_seek { held.truncate(1); }
         assert_eq!(range, [(b"b".to_vec(), held)]);
 
         // A later write of a row that is held already.
         let written = StoredEvent { operation: StoredOperation::DELETE, ..put(1, 6, (i64::MIN, i64::MAX), StructFields::new()) };
-        let mut whole = points[&(table.clone(), row.iid)].clone();
+        let mut whole = points[&TableIidKey(table.clone(), row.iid)].clone();
         whole.insert(0, written.clone());
         assert!(bring_forward_range(&mut range, std::slice::from_ref(&written), (&points, &Default::default()), &table, b"a", b"c", is_seek.then_some(SeekVersions::Visible), &mut charge).unwrap());
         let held = if is_seek { visible::seen(whole, SeekVersions::Visible.window()) } else { whole };
@@ -502,10 +502,10 @@ fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
 fn a_rebased_read_set_takes_its_touched_keys_from_the_later_cut() {
     let table = TableRef::new("public", "notes");
     let mut set = read_at(4);
-    set.points.insert((table.clone(), Iid([1; 16])), Vec::new());
-    set.points.insert((table.clone(), Iid([2; 16])), Vec::new());
+    set.points.insert(TableIidKey(table.clone(), Iid([1; 16])), Vec::new());
+    set.points.insert(TableIidKey(table.clone(), Iid([2; 16])), Vec::new());
     let mut fresh = read_at(6);
-    fresh.points.insert((table.clone(), Iid([2; 16])), vec![put(2, 6, (0, i64::MAX), StructFields::new())]);
+    fresh.points.insert(TableIidKey(table.clone(), Iid([2; 16])), vec![put(2, 6, (0, i64::MAX), StructFields::new())]);
     assert_eq!(read_at(4).rebase(read_at(6).cut(), read_at(5)).unwrap_err().code, crate::errors::READ_SET_CUT);
 
     let rebased = set.rebase(fresh.cut(), fresh).unwrap();
@@ -588,9 +588,9 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
     let table = TableRef::new("public", "seats");
     let bare = put(1, 1, (0, i64::MAX), StructFields::default());
     let mut set = read_at(4);
-    set.points.insert((table.clone(), bare.iid), vec![bare.clone()]);
+    set.points.insert(TableIidKey(table.clone(), bare.iid), vec![bare.clone()]);
     let absent = Iid([9; 16]);
-    set.points.insert((table.clone(), absent), Vec::new());
+    set.points.insert(TableIidKey(table.clone(), absent), Vec::new());
     let mut rows = Dependencies::default();
     rows.row(&table, bare.iid);
     rows.row(&table, absent);
@@ -600,7 +600,7 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
 
     let fold = |fold: &TableRef, cells: Option<StructFields<Value>>| {
         let mut read = set.clone();
-        read.points.insert((fold.clone(), Iid([3; 16])), cells.into_iter().map(|cells| put(3, 1, (0, i64::MAX), cells)).collect());
+        read.points.insert(TableIidKey(fold.clone(), Iid([3; 16])), cells.into_iter().map(|cells| put(3, 1, (0, i64::MAX), cells)).collect());
         read.dependencies()
     };
     let bounds = rtdb_bounds::bound::bounds_table().table.table_ref();
@@ -675,7 +675,7 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
 
     // Disjoint point read + own receipt: both indexed and linear agree only receipt is touched.
     let mut disjoint = read_at(1);
-    disjoint.points.insert((table.clone(), Iid([99; 16])), Vec::new());
+    disjoint.points.insert(TableIidKey(table.clone(), Iid([99; 16])), Vec::new());
     disjoint.receipts.insert(
         (rtdb_storage_encoding::id::Place::Home, None, b"k-fresh".to_vec()),
         ReceiptRead { iid: Iid([199; 16]), events: Vec::new(), at: Timestamp(10) },
@@ -693,7 +693,7 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
 
     // Overlapping point read: both indexed and linear return None, and reads_disjoint_after is false.
     let mut conflict = read_at(1);
-    conflict.points.insert((table.clone(), Iid([20; 16])), Vec::new());
+    conflict.points.insert(TableIidKey(table.clone(), Iid([20; 16])), Vec::new());
     assert_eq!(
         conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_storage_encoding::id::Place::Home, None, b"k-conflict"),
         linear(&conflict),
@@ -706,7 +706,7 @@ fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
 
     // A point read of a receipt row conflicts with the decision that wrote it, as in the linear check.
     let mut ledger = read_at(1);
-    ledger.points.insert((receipts.clone(), Iid([102; 16])), Vec::new());
+    ledger.points.insert(TableIidKey(receipts.clone(), Iid([102; 16])), Vec::new());
     assert_eq!(
         ledger.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_storage_encoding::id::Place::Home, None, b"k-ledger"),
         linear(&ledger),

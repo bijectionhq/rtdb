@@ -269,17 +269,24 @@ impl IndexBatch {
     }
     #[cfg(test)]
     pub fn from_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::build_events(events, declared, EventBuild::Write, budget)
+        Self::build_events(events, declared, None, EventBuild::Write, budget)
     }
     /// Copies typed event cells, joining their exact types with declarations without numeric coercion.
     /// Raw decimal coefficients retain their parameters; returned arrays retain their reservation independently.
     pub fn copy_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::build_events(events, declared, EventBuild::CopyInferred, budget)
+        Self::build_events(events, declared, None, EventBuild::CopyInferred, budget)
+    }
+    /// As [`Self::copy_events`], reusing `hint`'s precomputed `put_types` and `put_field_types` when `declared` is empty
+    /// and every put row matches `hint`'s exact column types.
+    pub(crate) fn copy_events_with_hint(
+        events: &[StoredEvent], declared: &StructFields<LogicalType>, hint: Option<&IndexBatch>, budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        Self::build_events(events, declared, hint, EventBuild::CopyInferred, budget)
     }
     /// Reconstructs stored event rows with the captured put schema and unchanged decimal parameters and coefficients.
     /// The returned arrays retain their reservation independently of this index batch.
     pub fn copy_events_with_put_schema(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::build_events(events, declared, EventBuild::CopyCaptured, budget)
+        Self::build_events(events, declared, None, EventBuild::CopyCaptured, budget)
     }
     /// Copies the rows of pages as they lie, with their admissions, delete units and retry horizons. No cell is decoded.
     pub fn copy_page_events(events: &[PageEvent], put_fields: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
@@ -431,10 +438,87 @@ impl IndexBatch {
         rows_step::written_as_declared(declared.len(), puts)
     }
 
-    fn build_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, mode: EventBuild, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+    fn value_matches_exact_type(value: &Value, expected: &LogicalType) -> bool {
+        use rtdb_storage_encoding::logical::{ListKind, ScalarType, TimeUnit};
+        match (value, expected) {
+            (Value::Null, LogicalType::Null)
+            | (Value::Binary(_), LogicalType::Scalar(ScalarType::Binary))
+            | (Value::Utf8(_), LogicalType::Scalar(ScalarType::Utf8))
+            | (Value::Bool(_), LogicalType::Scalar(ScalarType::Bool))
+            | (Value::I64(_), LogicalType::Scalar(ScalarType::I64))
+            | (Value::F64(_), LogicalType::Scalar(ScalarType::F64)) => true,
+            (Value::FixedSizeBinary(bytes), LogicalType::Scalar(ScalarType::FixedSizeBinary(w))) => {
+                rows_step::has_width(*w, bytes.len())
+            }
+            (Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. }, LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone })) => {
+                tz == timezone
+            }
+            (Value::List(list), LogicalType::List { kind: ListKind::List, element }) => {
+                if list.is_empty() {
+                    *element.as_ref() == LogicalType::Nothing
+                } else {
+                    *element.as_ref() == LogicalType::Scalar(ScalarType::Binary)
+                        && (0..list.len()).all(|i| list.view().binary(i).is_some())
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn puts_match_exact_types(events: &[StoredEvent], expected: &StructFields<LogicalType>) -> bool {
+        let mut puts = 0usize;
+        for event in events {
+            let StoredOperation::Put(doc) = &event.operation else { continue; };
+            puts = puts.saturating_add(1);
+            if doc.len() != expected.len()
+                || !doc.iter().zip(expected.iter()).all(|((k, v), (ek, et))| k == ek && Self::value_matches_exact_type(v, et))
+            {
+                return false;
+            }
+        }
+        rows_step::written_as_declared(expected.len(), puts)
+    }
+
+    fn from_written_headers_with_hint(
+        funded: FundedBatch,
+        headers: Vec<EventHeader>,
+        hint: &IndexBatch,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        if !hint.put_types.values().all(Self::is_direct_roundtrip_type) {
+            return Self::from_written_headers(funded, headers, budget);
+        }
+        if !rows_step::headers_match(headers.len(), funded.num_rows()) {
+            return Err(invalid("Event headers and rows disagree"));
+        }
+        let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
+        let events = EventBatch::new(funded.as_record_batch().clone())?;
+        let system_times = header_times(&headers);
+        let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
+        Ok(Arc::new(Self {
+            funded,
+            events,
+            put_types: Arc::clone(&hint.put_types),
+            put_field_types: Arc::clone(&hint.put_field_types),
+            system_times,
+            retained_bytes,
+            canonical_iids: OnceLock::new(),
+            text: OnceLock::new(),
+            packing_level: 0,
+            headers: (headers.into_boxed_slice(), header_reservation),
+        }))
+    }
+
+    fn build_events(
+        events: &[StoredEvent], declared: &StructFields<LogicalType>, hint: Option<&IndexBatch>, mode: EventBuild, budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
         let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let copy = !matches!(mode, EventBuild::Write);
+        if !captured && declared.is_empty() && let Some(prev) = hint && Self::puts_match_exact_types(events, prev.put_types()) {
+            let funded = owned_event_batch_ref(events, Some(prev.put_types()), copy, budget)?;
+            return Self::from_written_headers_with_hint(funded, events.iter().map(StoredEvent::header).collect(), prev, budget);
+        }
         if !captured && Self::puts_match_declared(events, declared) {
             let funded = owned_event_batch_ref(events, Some(declared), copy, budget)?;
             return Self::from_written_headers_with_known_types(
