@@ -483,6 +483,11 @@
         {
           "file": "verification/verus/budget_level/laws.rs",
           "function": "live_across_uses",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "live_across_uses",
           "category": "precondition not satisfied"
         }
       ]
