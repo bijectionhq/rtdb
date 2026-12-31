@@ -249,10 +249,22 @@ impl LiveTable {
     pub(super) fn copy_located_rows(&self, rows: &[u32], _reservation: Option<Arc<MemoryReservation>>) -> Result<Arc<LocatedRows>> {
         let mut located = Vec::with_capacity(rows.len());
         let mut headers = Vec::with_capacity(rows.len());
-        for row in rows.iter() {
-            let at = self.locate(*row)?;
-            headers.push(self.header_at(at)?);
-            located.push(at);
+        let mut cached_chunk: Option<(u32, u32, u32, &Arc<IndexBatch>)> = None;
+        for &row in rows {
+            let (chunk, offset, batch) = match cached_chunk {
+                Some((c, start, end, b)) if row >= start && row < end => (c, row - start, b),
+                _ => {
+                    let (c, off) = self.locate(row)?;
+                    let (start, b) = self.relation.get(c as usize)
+                        .ok_or_else(|| invalid("Live table chunk is absent"))?;
+                    let len = u32::try_from(b.headers().len()).unwrap_or(u32::MAX);
+                    let end = start.saturating_add(len);
+                    cached_chunk = Some((c, *start, end, b));
+                    (c, off, b)
+                }
+            };
+            headers.push(batch.header(offset as usize)?);
+            located.push((chunk, offset));
         }
         Ok(Arc::new(LocatedRows { located, headers, _reservation }))
     }
