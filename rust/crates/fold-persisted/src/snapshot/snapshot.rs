@@ -1075,7 +1075,7 @@ impl TransactionBase for Snapshot {
     }
 
     fn live_batch_hint(&self, table: &TableRef) -> Option<Arc<crate::live::IndexBatch>> {
-        self.live().tables().get(table).and_then(|live| live.relation().iter().next_back().map(|(_, batch)| Arc::clone(batch)))
+        self.live().tables().get(table)?.latest_batch().cloned()
     }
 }
 

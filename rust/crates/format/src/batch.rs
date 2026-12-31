@@ -28,7 +28,7 @@ use arrow_array::{
     cast::AsArray,
 };
 use arrow_buffer::{BooleanBuffer, Buffer, MutableBuffer, NullBuffer, OffsetBuffer, ScalarBuffer};
-use arrow_schema::{DataType, Field, FieldRef, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
+use arrow_schema::{DataType, Field, FieldRef, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::{
     FundedAllocation, FundedBatch, FundedColumn, FundedColumnBuilder,
@@ -838,7 +838,53 @@ pub fn owned_event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<Struc
 /// As [`owned_event_batch`], borrowing `put_fields` so the caller can retain it without cloning.
 pub fn owned_event_batch_ref<E: EncodedEvent>(events: &[E], put_fields: Option<&StructFields<LogicalType>>, copy: bool, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let (header_charge, metadata) = event_charges(events.len(), put_fields, memory)?;
-    funded_event_batch_with_recency(events, put_fields, false, copy, memory, false, None, header_charge, metadata)
+    funded_event_batch_with_recency(events, put_fields, false, copy, memory, false, None, header_charge, metadata, None)
+}
+
+/// The Arrow schema of a live page with the charge for it, which the later pages of its table share.
+/// Only [`owned_event_batch_sharing`] makes one, so its fields are the ones that builder writes for `put`.
+#[derive(Debug)]
+pub struct EventSchema {
+    put: Arc<StructFields<LogicalType>>,
+    columns: Fields,
+    operations: UnionFields,
+    schema: SchemaRef,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl EventSchema {
+    pub fn put_fields(&self) -> &Arc<StructFields<LogicalType>> { &self.put }
+    pub fn schema(&self) -> &SchemaRef { &self.schema }
+    pub fn reservation(&self) -> &Arc<MemoryReservation> { &self.reservation }
+
+    fn of(put: &Arc<StructFields<LogicalType>>, schema: &SchemaRef, reservation: Arc<MemoryReservation>) -> Option<Self> {
+        let DataType::Union(operations, _) = find_field(schema, "op").and_then(|at| schema.fields().get(at))?.data_type() else { return None };
+        let (_, document) = operations.iter().find(|(_, leg)| leg.name() == page_rules::leg_spelling(Leg::Put))?;
+        let DataType::Struct(columns) = document.data_type() else { return None };
+        Some(Self { put: Arc::clone(put), columns: columns.clone(), operations: operations.clone(), schema: Arc::clone(schema), reservation })
+    }
+}
+
+/// As [`owned_event_batch_ref`], under the schema of an earlier page of the table where it is the same one. The page holds
+/// `earlier` then, and pays for its rows alone. Otherwise it pays for a schema that later pages can share.
+pub fn owned_event_batch_sharing<E: EncodedEvent>(
+    events: &[E], put_fields: &Arc<StructFields<LogicalType>>, copy: bool, earlier: Option<&Arc<EventSchema>>, memory: &Arc<MemoryBudget>,
+) -> Result<(FundedBatch, Option<Arc<EventSchema>>)> {
+    let earlier = earlier.filter(|schema| Arc::ptr_eq(&schema.put, put_fields) || schema.put == *put_fields);
+    let charge = memory.reserve(batch_step::event_charges_bound(events.len(), 0).ok_or_else(event_size)?)?;
+    let fresh = if earlier.is_none() { Some(memory.reserve(event_schema_bytes(Some(put_fields))?)?) } else { None };
+    let batch = funded_event_batch_with_recency(
+        events, Some(put_fields), false, copy, memory, false, None, charge, 0, earlier.map(Arc::as_ref),
+    )?;
+    if let Some(schema) = earlier && Arc::ptr_eq(&schema.schema, batch.schema()) {
+        return Ok((batch.with_schema_reservation(Arc::clone(&schema.reservation)), Some(Arc::clone(schema))));
+    }
+    let reservation = match fresh {
+        Some(reservation) => reservation,
+        None => memory.reserve(event_schema_bytes(Some(put_fields))?)?,
+    };
+    let schema = EventSchema::of(put_fields, batch.schema(), Arc::clone(&reservation)).map(Arc::new);
+    Ok((batch.with_schema_reservation(reservation), schema))
 }
 
 /// Packs fixed-width event header columns into a single 64-byte aligned Arrow buffer owned by one `FundedAllocation`.
@@ -1575,7 +1621,7 @@ fn materialize_slab_put_column(col: SlabPutColumn, buf: &Buffer, rows: usize) ->
 }
 
 struct PackedPutSpec {
-    fields: Vec<FieldRef>,
+    fields: Fields,
     columns: Vec<SlabPutColumn>,
 }
 
@@ -1586,14 +1632,18 @@ fn pack_put_columns_in_slab<E: EncodedEvent>(
     copy: bool,
     memory: &Arc<MemoryBudget>,
     slab_budget: usize,
+    shared: Option<&Fields>,
 ) -> Result<PackedPutSpec> {
     if documents.iter().any(|doc| !doc.put_within(fields)) {
         return Err(Anomaly::from_code(rtdb_columnar::errors::COLUMN_TYPE_MISMATCH, "Document has a field outside its declared layout"));
     }
     let mut schema = Vec::with_capacity(fields.len());
     let mut columns = Vec::with_capacity(fields.len());
-    for (name, ty) in fields {
-        let field = put_column_field(name, ty)?;
+    for (at, (name, ty)) in fields.iter().enumerate() {
+        let field = match shared.and_then(|shared| shared.get(at)) {
+            Some(field) => Arc::clone(field),
+            None => put_column_field(name, ty)?,
+        };
         let col = match try_pack_put_column_in_slab(slab, documents, name, ty, slab_budget)? {
             Some(packed) => packed,
             None => SlabPutColumn::Ready(build_single_put_column(documents, name, &field, ty, copy, Some(memory))?),
@@ -1601,7 +1651,7 @@ fn pack_put_columns_in_slab<E: EncodedEvent>(
         schema.push(field);
         columns.push(col);
     }
-    Ok(PackedPutSpec { fields: schema, columns })
+    Ok(PackedPutSpec { fields: shared.cloned().unwrap_or_else(|| schema.into()), columns })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1609,7 +1659,7 @@ fn finish_funded_op_children(
     packed_put: Option<PackedPutSpec>,
     put_len: usize,
     buf: &Buffer,
-    deletes: i32, erases: i32, redacted: i32, redacted_leg: bool,
+    deletes: i32, erases: i32, redacted: i32, redacted_leg: bool, shared: Option<&EventSchema>,
 ) -> Result<(UnionFields, Vec<FundedColumn>)> {
     let nulls = |count: i32| {
         if count == 0 {
@@ -1624,7 +1674,7 @@ fn finish_funded_op_children(
         let arrays = spec.columns.into_iter()
             .map(|col| materialize_slab_put_column(col, buf, put_len))
             .collect::<Result<Vec<_>>>()?;
-        let documents = build_struct_array(spec.fields.into(), &arrays, put_len, None)?;
+        let documents = build_struct_array(spec.fields, &arrays, put_len, None)?;
         let data_type = documents.data_type().clone();
         op_children.push(FundedColumn::from_funded_copies(documents, []));
         Ok(data_type)
@@ -1633,7 +1683,10 @@ fn finish_funded_op_children(
     if include_redacted {
         op_children.push(nulls(redacted)?);
     }
-    let op_fields = operation_fields(put_type, include_redacted);
+    let op_fields = match shared {
+        Some(schema) if put_type.is_some() && !include_redacted => schema.operations.clone(),
+        _ => operation_fields(put_type, include_redacted),
+    };
     Ok((op_fields, op_children))
 }
 
@@ -1656,7 +1709,7 @@ fn funded_slab_layout<E: EncodedEvent>(
 fn funded_event_batch_with_recency<E: EncodedEvent>(
     events: &[E], put_fields: Option<&StructFields<LogicalType>>, recency: bool, copy: bool,
     memory: &Arc<MemoryBudget>, redacted_leg: bool, positions: Option<EventPositionLayout>,
-    mut charge: Arc<MemoryReservation>, metadata: usize,
+    mut charge: Arc<MemoryReservation>, metadata: usize, shared: Option<&EventSchema>,
 ) -> Result<FundedBatch> {
     let rows = events.len();
     let put_fields = put_fields.filter(|fields| !fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));
@@ -1702,7 +1755,7 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
     };
     let slab_budget = charge.bytes().saturating_sub(metadata);
     let packed_put = put_fields
-        .map(|fields| pack_put_columns_in_slab(&mut slab, &puts, fields, copy, memory, slab_budget))
+        .map(|fields| pack_put_columns_in_slab(&mut slab, &puts, fields, copy, memory, slab_budget, shared.map(|schema| &schema.columns)))
         .transpose()?;
     let slab_keys = if has_keys { slab.try_pack_entity_keys(events, slab_budget) } else { None };
     let slab_bytes = metadata.checked_add(slab.len()).ok_or_else(event_size)?;
@@ -1710,7 +1763,7 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
     let (buf, owner) = slab.finish(charge);
     let shared_owners = slab_owners(&owner);
     let (op_fields, op_children) = finish_funded_op_children(
-        packed_put, puts.len(), &buf, deletes, erases, redacted, redacted_leg,
+        packed_put, puts.len(), &buf, deletes, erases, redacted, redacted_leg, shared,
     )?;
     let mut batch = FundedHeaders::from_slab(buf, shared_owners, &spans, rows, op_fields, op_children, empty_recency)?;
     if let Some((offsets, data)) = slab_keys {
@@ -1721,7 +1774,11 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
     batch.append_commits(&spans, rows);
     batch.append_coordinates(events, &headers, &spans, has_origins, pos_layout, memory)?;
     batch.append_evidence(events, delete_units_bytes, has_retry_horizons, memory)?;
-    FundedBatch::from_columns(Arc::new(Schema::new(batch.fields)), batch.columns, rows)
+    let schema = match shared {
+        Some(shared) if shared.schema.fields().iter().eq(&batch.fields) => Arc::clone(&shared.schema),
+        _ => Arc::new(Schema::new(batch.fields)),
+    };
+    FundedBatch::from_columns(schema, batch.columns, rows)
 }
 
 fn event_charges(rows: usize, put_fields: Option<&StructFields<LogicalType>>, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, usize)> {
@@ -2722,7 +2779,7 @@ pub fn copy_compaction_batch<E: EncodedEvent>(
         if events.iter().any(|event| event.recency().is_some() != recency) {
             return Err(invalid("Event recency does not match the declared schema"));
         }
-        return funded_event_batch_with_recency(events, put_fields.as_ref(), recency, true, memory, redacted_leg, positions, charge, metadata);
+        return funded_event_batch_with_recency(events, put_fields.as_ref(), recency, true, memory, redacted_leg, positions, charge, metadata, None);
     }
     let batch = event_batch_with_recency(events, put_fields, iid_encoding, recency, true, Some(memory), redacted_leg, positions)?;
     finish_event_batch(batch, charge, metadata, memory)

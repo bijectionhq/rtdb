@@ -215,6 +215,7 @@ impl LiveTable {
         self.batches().all(|batch| batch.has_canonical_iids(iids).unwrap_or(false))
     }
     pub fn batches(&self) -> impl Iterator<Item = &Arc<IndexBatch>> { self.relation.iter().map(|(_, batch)| batch) }
+    pub fn latest_batch(&self) -> Option<&Arc<IndexBatch>> { self.relation.iter().next_back().map(|(_, batch)| batch) }
 
     /// The unconsumed batches and the prefix to skip in the first one.
     /// A live table's growing relation preserves row addresses across appends.

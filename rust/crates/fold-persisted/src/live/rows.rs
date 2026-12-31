@@ -10,7 +10,7 @@ use crate::unread_cell::{judged_row, told};
 use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
-use rtdb_format::batch::{EventBatch, owned_event_batch, owned_event_batch_ref};
+use rtdb_format::batch::{EventBatch, EventSchema, owned_event_batch, owned_event_batch_ref, owned_event_batch_sharing};
 use rtdb_storage_encoding::{id::{TableIids, TableRef}, time::{EventHeader, EventOp}};
 use {rtdb_value::{
     error::{Anomaly, Result},
@@ -50,6 +50,8 @@ pub struct IndexBatch {
     put_types: Arc<StructFields<LogicalType>>,
     /// The exact logical type of each put struct child, in field order, for reading cells without re-deriving it.
     put_field_types: Arc<[LogicalType]>,
+    /// The schema that this batch shares with the others of its table, with the charge for it.
+    schema: Option<Arc<EventSchema>>,
     system_times: Option<(Timestamp, Timestamp)>,
     retained_bytes: u64,
     /// The first canonical-iid proof made, with the iids it was made under.
@@ -199,8 +201,10 @@ impl IndexBatch {
         let events = original.events.with_same_schema(funded.as_record_batch().clone())?;
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
+        let (funded, schema) = original.share_schema(funded);
         Ok(Arc::new(Self {
             funded,
+            schema,
             events,
             put_types: Arc::clone(&original.put_types),
             put_field_types: Arc::clone(&original.put_field_types),
@@ -222,6 +226,7 @@ impl IndexBatch {
         let share = u128::from(self.retained_bytes) * headers.len() as u128 / self.len().max(1) as u128;
         Ok(Arc::new(Self {
             funded,
+            schema: self.schema.clone(),
             events,
             put_types: Arc::clone(&self.put_types),
             put_field_types: Arc::clone(&self.put_field_types),
@@ -241,7 +246,7 @@ impl IndexBatch {
         let (put_types, put_field_types) = extract_put_types(schema.field(index))?;
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
-        Ok(Arc::new(Self { funded, events, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
+        Ok(Arc::new(Self { funded, schema: None, events, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
     }
     /// As `from_funded`, for `funded` holding the rows of `parts` in order with their event columns unchanged, such as their
     /// concatenation or a copy with a column added: the parts' decoded headers and put types are taken rather than derived again.
@@ -262,14 +267,28 @@ impl IndexBatch {
             }
         }
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
+        let (funded, schema) = first.share_schema(funded);
         Ok(Arc::new(Self {
-            funded, events, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
+            funded, schema, events, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
             retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
         }))
     }
     #[cfg(test)]
     pub fn from_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         Self::build_events(events, declared, None, EventBuild::Write, budget)
+    }
+    /// `funded` with the charge for its schema where that is the shared one of this batch.
+    fn share_schema(&self, funded: FundedBatch) -> (FundedBatch, Option<Arc<EventSchema>>) {
+        match &self.schema {
+            Some(schema) if Arc::ptr_eq(schema.schema(), funded.schema()) => {
+                (funded.with_schema_reservation(Arc::clone(schema.reservation())), Some(Arc::clone(schema)))
+            }
+            // The columns still hold the fields of this batch.
+            _ => match self.funded.schema_reservation() {
+                Some(charge) if !funded.owns_schema() => (funded.with_schema_reservation(Arc::clone(charge)), None),
+                _ => (funded, None),
+            },
+        }
     }
     /// Copies typed event cells, joining their exact types with declarations without numeric coercion.
     /// Raw decimal coefficients retain their parameters; returned arrays retain their reservation independently.
@@ -380,6 +399,7 @@ impl IndexBatch {
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
             funded,
+            schema: None,
             events,
             put_types,
             put_field_types,
@@ -494,6 +514,7 @@ impl IndexBatch {
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
             funded,
+            schema: None,
             events,
             put_types: Arc::clone(&hint.put_types),
             put_field_types: Arc::clone(&hint.put_field_types),
@@ -513,17 +534,10 @@ impl IndexBatch {
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let copy = !matches!(mode, EventBuild::Write);
         if rows_step::may_take_hint(captured, declared.len()) && let Some(prev) = hint && Self::puts_match_exact_types(events, prev.put_types()) {
-            let funded = owned_event_batch_ref(events, Some(prev.put_types()), copy, budget)?;
-            return Self::from_written_headers_with_hint(funded, events.iter().map(StoredEvent::header).collect(), prev, budget);
+            return Self::write_events(events, &prev.put_types, copy, hint, budget);
         }
         if !captured && Self::puts_match_declared(events, declared) {
-            let funded = owned_event_batch_ref(events, Some(declared), copy, budget)?;
-            return Self::from_written_headers_with_known_types(
-                funded,
-                events.iter().map(StoredEvent::header).collect(),
-                Some(declared.clone()),
-                budget,
-            );
+            return Self::write_events(events, &Arc::new(declared.clone()), copy, hint, budget);
         }
         let rows = if captured { None } else { Self::inferred_event_put_types(events) };
         let has_put = rows_step::include_put(captured, rows.is_some(), !declared.is_empty());
@@ -532,10 +546,26 @@ impl IndexBatch {
             Some(rows) => declare_column_types_into(rows, declared),
             None => declared.clone(),
         };
-        let put_fields = has_put.then_some(fields);
-        let funded = owned_event_batch_ref(events, put_fields.as_ref(), copy, budget)?;
-        let known = put_fields.filter(|f| !f.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));
-        Self::from_written_headers_with_known_types(funded, events.iter().map(StoredEvent::header).collect(), known, budget)
+        if has_put && (!fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put)) {
+            return Self::write_events(events, &Arc::new(fields), copy, hint, budget);
+        }
+        let funded = owned_event_batch_ref(events, None, copy, budget)?;
+        Self::from_written_headers(funded, events.iter().map(StoredEvent::header).collect(), budget)
+    }
+
+    /// Writes `events` with the put columns `fields`, under the schema of `hint` where that has the same ones.
+    fn write_events(
+        events: &[StoredEvent], fields: &Arc<StructFields<LogicalType>>, copy: bool, hint: Option<&Self>, budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        let headers = events.iter().map(StoredEvent::header).collect();
+        let (funded, schema) = owned_event_batch_sharing(events, fields, copy, hint.and_then(|batch| batch.schema.as_ref()), budget)?;
+        let mut batch = match hint {
+            Some(hint) if Arc::ptr_eq(funded.schema(), hint.arrow().schema_ref()) => return Self::from_rebound(hint, funded, headers, budget),
+            Some(hint) if Arc::ptr_eq(fields, &hint.put_types) => Self::from_written_headers_with_hint(funded, headers, hint, budget)?,
+            _ => Self::from_written_headers_with_known_types(funded, headers, Some((**fields).clone()), budget)?,
+        };
+        Arc::get_mut(&mut batch).ok_or_else(|| invalid("A new event batch is shared"))?.schema = schema;
+        Ok(batch)
     }
     pub fn has_system_time(&self, system_time: Timestamp) -> bool {
         self.system_times.is_none_or(|(first, last)| rows_step::uniform_time(first.0, last.0, system_time.0))
@@ -719,6 +749,16 @@ struct Batches {
     retained_bytes: u64,
 }
 
+impl Batches {
+    /// What `batch` adds as the last one: its own bytes, and the schema where the batch before it does not share that.
+    fn added_by(&self, batch: &IndexBatch) -> u64 {
+        let schema = batch.funded.schema_reservation();
+        let shared = self.held.back().and_then(|(_, before)| before.funded.schema_reservation())
+            .is_some_and(|before| schema.is_some_and(|schema| Arc::ptr_eq(before, schema)));
+        batch.retained_bytes() + if shared { 0 } else { schema.map_or(0, |schema| schema.bytes() as u64) }
+    }
+}
+
 #[allow(clippy::indexing_slicing, reason = "The contract of `BatchStore` requires an index below `len`.")]
 fn batch_store() -> BatchStore<
     impl Copy + Fn(&Batches) -> usize,
@@ -738,12 +778,12 @@ fn batch_store() -> BatchStore<
             (*start, Arc::clone(batch))
         },
         push: |mut b: Batches, item: (u32, Arc<IndexBatch>)| {
-            b.retained_bytes += item.1.retained_bytes();
+            b.retained_bytes += b.added_by(&item.1);
             b.held.push_back(item);
             b
         },
         pop: |mut b: Batches| {
-            if let Some((_, batch)) = b.held.pop_back() { b.retained_bytes -= batch.retained_bytes(); }
+            if let Some((_, batch)) = b.held.pop_back() { b.retained_bytes -= b.added_by(&batch); }
             b
         },
     }

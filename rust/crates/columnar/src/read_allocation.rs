@@ -11,6 +11,15 @@ use allocation_step::{CellAdmission, CellCharge, Runs};
 
 const CELL_BYTES: usize = 256 + 2 * std::mem::size_of::<Value>();
 
+/// What an Arrow copy writes for a cell beside its payload, with room to spare: an offset, a validity bit, a union tag with
+/// its offset, and the place of the cell among those selected.
+const COPY_CELL_BYTES: usize = 32;
+
+/// The place of one cell. A copy makes no value, so it takes the width of the cell and no more.
+fn cell_bytes(ty: &DataType, copy: Option<Padding>) -> usize {
+    if copy.is_some() { COPY_CELL_BYTES + ty.primitive_width().unwrap_or(0) } else { CELL_BYTES }
+}
+
 /// Bounds `read_value`'s temporary schema construction and owned result without allocating.
 /// Only the selected cell, active union leg, and selected list offsets contribute value bytes.
 /// Existing Arrow buffers retain their own reservations; sum this bound before reading multiple cells.
@@ -48,12 +57,12 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
         CellAdmission::Inspect => {}
     }
     if let Some(held) = crate::parts::held(field, array, row)? {
-        return add(CELL_BYTES, estimate_cell_bytes(held.field, held.array, held.row, copy)?);
+        return add(cell_bytes(&DataType::Null, copy), estimate_cell_bytes(held.field, held.array, held.row, copy)?);
     }
     match allocation_step::cell_charge(array.is_null(row), copy) {
         CellCharge::Null => Ok(CELL_BYTES),
         CellCharge::Pad(padding) => null_copy_bytes(field, padding),
-        CellCharge::Payload => add(CELL_BYTES, value_bytes(field, array, row, copy)?),
+        CellCharge::Payload => add(cell_bytes(field.data_type(), copy), value_bytes(field, array, row, copy)?),
     }
 }
 
@@ -64,7 +73,7 @@ fn reads_nothing(field: &Field, copy: Option<Padding>) -> bool {
 /// What a cell that is not null takes beside its own place.
 fn value_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
     match field.data_type() {
-        DataType::Timestamp(_, timezone) => Ok(zone_bytes(timezone.as_deref())),
+        DataType::Timestamp(_, timezone) => Ok(if copy.is_some() { 0 } else { zone_bytes(timezone.as_deref()) }),
         DataType::Struct(fields) => struct_bytes(fields, array, row, copy),
         DataType::List(child) | DataType::FixedSizeList(child, _) => {
             let (values, span) = crate::parts::children(array, row)?;
@@ -72,7 +81,8 @@ fn value_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<Paddin
         }
         DataType::Map(child, _) => {
             let (entries, span) = crate::parts::children(array, row)?;
-            add(range(child, entries, span.start, span.end, copy)?, mul(span.len(), mul(std::mem::size_of::<Value>(), 4)?)?)
+            let cells = range(child, entries, span.start, span.end, copy)?;
+            if copy.is_some() { Ok(cells) } else { add(cells, mul(span.len(), mul(std::mem::size_of::<Value>(), 4)?)?) }
         }
         _ => raw_bytes(array, row, copy),
     }
@@ -83,7 +93,8 @@ fn zone_bytes(timezone: Option<&str>) -> usize { timezone.map_or(0, str::len) }
 fn struct_bytes(fields: &Fields, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
     let values = cast::<StructArray>(array)?;
     fields.iter().enumerate().try_fold(0, |bytes, (index, child)| {
-        let named = allocation_step::field_bytes(map_node()?, child.name().len()).ok_or_else(overflow)?;
+        // Only a read makes a map with the names of the fields.
+        let named = if copy.is_some() { 0 } else { allocation_step::field_bytes(map_node()?, child.name().len()).ok_or_else(overflow)? };
         add(add(bytes, named)?, field_value_bytes(child, values.column(index).as_ref(), row, copy)?)
     })
 }
@@ -116,7 +127,7 @@ pub fn estimate_event_null_cell_bytes(field: &Field) -> Result<usize> {
 }
 
 pub(crate) fn null_copy_bytes(field: &Field, padding: Padding) -> Result<usize> {
-    let base = CELL_BYTES;
+    let base = COPY_CELL_BYTES + field.data_type().primitive_width().unwrap_or(0);
     let children = match field.data_type() {
         DataType::Struct(fields) => fields.iter().try_fold(0, |bytes, field| add(bytes, null_copy_bytes(field, padding.under_null_parent())?))?,
         DataType::FixedSizeList(child, count) => mul(allocation_step::count_of(*count).ok_or_else(layout)?, null_copy_bytes(child, padding.under_null_parent())?)?,
@@ -133,20 +144,23 @@ pub(crate) fn null_copy_bytes(field: &Field, padding: Padding) -> Result<usize> 
 
 fn range(field: &Field, values: &dyn Array, start: usize, end: usize, copy: Option<Padding>) -> Result<usize> {
     let length = allocation_step::span_length(start, end, values.len()).ok_or_else(layout)?;
-    let places = allocation_step::listed_bytes(length, 2 * std::mem::size_of::<Value>()).ok_or_else(overflow)?;
+    // The cells of a copy already count their places. A read lists values.
+    let places = if copy.is_some() { 0 } else {
+        allocation_step::listed_bytes(length, 2 * std::mem::size_of::<Value>()).ok_or_else(overflow)?
+    };
     if length == 0 { return Ok(places); }
     if field.data_type() != values.data_type() { return Err(layout()); }
     if field.data_type().primitive_width().is_some() || field.data_type() == &DataType::Boolean {
-        return add(places, fixed_range_bytes(field.data_type(), values, start, length)?);
+        return add(places, fixed_range_bytes(field.data_type(), values, start, length, copy)?);
     }
     (start..end).try_fold(places, |bytes, row| add(bytes, estimate_cell_bytes(field, values, row, copy)?))
 }
 
 /// The cells of a type with one width. Only those that are there have a zone or a coefficient.
-fn fixed_range_bytes(ty: &DataType, values: &dyn Array, start: usize, length: usize) -> Result<usize> {
-    let cells = mul(length, CELL_BYTES)?;
+fn fixed_range_bytes(ty: &DataType, values: &dyn Array, start: usize, length: usize, copy: Option<Padding>) -> Result<usize> {
+    let cells = mul(length, cell_bytes(ty, copy))?;
     let payload = match ty {
-        DataType::Timestamp(_, zone) => zone_bytes(zone.as_deref()),
+        DataType::Timestamp(_, zone) if copy.is_none() => zone_bytes(zone.as_deref()),
         DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) => 64,
         _ => 0,
     };
@@ -249,7 +263,7 @@ fn hot_expression_list_bounds_match_component_charges() {
             for padding in [None, Some(Padding::Null), Some(Padding::Event)] {
                 for start in 0..=array.len() {
                     let end = array.len();
-                    let overhead = 256 + (end - start) * 2 * std::mem::size_of::<Value>();
+                    let overhead = if padding.is_some() { 0 } else { 256 + (end - start) * 2 * std::mem::size_of::<Value>() };
                     let component_bytes: usize = (start..end).map(|row| {
                         estimate_cell_bytes(&field, array.as_ref(), row, padding).unwrap()
                     }).sum();
@@ -278,4 +292,21 @@ fn copying_a_null_fixed_list_skips_its_hidden_child_payload() {
     let child = cast::<StringArray>(copied.values().as_ref()).unwrap();
     assert!(child.is_null(0));
     assert!(child.value_data().is_empty());
+}
+
+#[test]
+fn a_copied_list_of_short_texts_is_charged_near_what_it_takes() {
+    use arrow_array::{Array, builder::{BinaryBuilder, ListBuilder}};
+
+    let mut lists = ListBuilder::new(BinaryBuilder::new());
+    for list in 0..100u8 {
+        for item in 0..200u8 { lists.values().append_value([[list; 16], [item; 16]].concat()); }
+        lists.append(true);
+    }
+    let array = lists.finish();
+    let field = Field::new("units", array.data_type().clone(), true);
+    let bound: usize = (0..array.len()).map(|row| estimate_copy_cell_bytes(&field, &array, row).unwrap()).sum();
+    let cells = (0..array.len()).map(|row| (0, row)).collect::<Vec<_>>();
+    let copied = crate::copy_selected_cells(&[&array], &cells).unwrap().get_array_memory_size();
+    assert!(copied <= bound && bound <= 3 * copied, "{copied} bytes were charged {bound}");
 }

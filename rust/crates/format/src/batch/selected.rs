@@ -1429,7 +1429,7 @@ mod tests {
             (to_field("v", &logical).unwrap(), copy_array(&logical, std::slice::from_ref(value)).unwrap())
         }).collect::<Vec<_>>();
         let events = sources.iter().map(|(field, array)| ArrowOnly(PutColumn::Stored(field, array.as_ref(), 0))).collect::<Vec<_>>();
-        let memory = MemoryBudget::new(768 << 10);
+        let memory = MemoryBudget::new(512 << 10);
         let (charge, _) = super::super::event_charges(events.len(), fields.as_ref(), &memory).unwrap();
         let refs = events.iter().collect::<Vec<_>>();
         assert!(super::super::columns::gather_column(&refs, &field, &target, Some(&memory)).unwrap().is_none());

@@ -63,10 +63,6 @@ impl PendingTable {
         IndexBatch::concat_rows_of(runs.iter().map(|run| run.batch.as_ref()), budget)
     }
 
-    pub(super) fn copy_since(&self, written: WritePosition, budget: &Arc<MemoryBudget>) -> Result<Arc<IndexBatch>> {
-        self.copy_since_with_hint(written, None, budget)
-    }
-
     pub(super) fn copy_since_with_hint(
         &self, written: WritePosition, hint: Option<&IndexBatch>, budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<IndexBatch>> {
@@ -81,7 +77,7 @@ impl PendingTable {
     ) -> Result<LiveTable> {
         let now = self.position();
         let batch = if pending_step::changed(now.events, now.batches, written.events, written.batches) {
-            Some(self.copy_since(written, budget)?)
+            Some(self.copy_since_with_hint(written, segment.latest_batch().map(Arc::as_ref), budget)?)
         } else { None };
         segment.append(&TableWrite::new(self.declared.clone(), batch), system_time)
     }

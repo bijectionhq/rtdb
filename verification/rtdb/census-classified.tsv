@@ -8647,6 +8647,7 @@ rust/crates/columnar/src/raw_cell.rs	visit	shell	forwards the row sequence and c
 rust/crates/columnar/src/raw_cell.rs	visit_rows	shell	selects the page reader once before iteration
 rust/crates/columnar/src/read_allocation.rs	add	shell	ByteSum decides
 rust/crates/columnar/src/read_allocation.rs	cast	shell	refuses an array of another type
+rust/crates/columnar/src/read_allocation.rs	cell_bytes	shell	takes the width of a copied cell beside its place, or the size of a read value
 rust/crates/columnar/src/read_allocation.rs	encoded_schema	shell	runs_stand decides; refuses an encoded leg of a union
 rust/crates/columnar/src/read_allocation.rs	estimate_cell_bytes	shell	Maps admit_cell refusals, follows the Arrow location selected by held and applies the padding or payload charge chosen by cell_charge.
 rust/crates/columnar/src/read_allocation.rs	estimate_copy_cell_bytes	shell	passes the cell on to estimate_cell_bytes
@@ -14754,6 +14755,7 @@ rust/crates/fold-persisted/src/index/sql.rs	router_target	shell	looks up the tar
 rust/crates/fold-persisted/src/index/sql.rs	spatial	shell	names the spatial image of each value variant
 rust/crates/fold-persisted/src/index/sql.rs	sql_vector	shell	names the vector of each value variant
 rust/crates/fold-persisted/src/index/sql.rs	write_entries	shell	passes the events of a write to derive_events
+rust/crates/fold-persisted/src/live/rows.rs	added_by	shell	adds the schema of a batch to its bytes where the batch before it does not share that
 rust/crates/fold-persisted/src/live/rows.rs	append	shell	passes the owned batch store through the relation append operation
 rust/crates/fold-persisted/src/live/rows.rs	batch_store	shell	binds persistent batch storage to the relation packing callbacks
 rust/crates/fold-persisted/src/live/rows.rs	build_events	shell	builds an owned event batch using the selected put schema
@@ -14804,6 +14806,7 @@ rust/crates/fold-persisted/src/live/rows.rs	reserve_iid	shell	charges the checke
 rust/crates/fold-persisted/src/live/rows.rs	row_column_types	shell	reads document fields and joins the inferred logical types
 rust/crates/fold-persisted/src/live/rows.rs	same_operation_layout	shell	compares operation fields across the input schemas
 rust/crates/fold-persisted/src/live/rows.rs	schema_charge	shell	totals the retained schema and put document scratch charge
+rust/crates/fold-persisted/src/live/rows.rs	share_schema	shell	attaches the charge of the shared schema by pointer equality
 rust/crates/fold-persisted/src/live/rows.rs	slice	shell	Slices the funded batch and its headers, charges the headers and takes a proportional share of the retained bytes.
 rust/crates/fold-persisted/src/live/rows.rs	text_input	shell	borrows an eligible UTF-8 column for compression
 rust/crates/fold-persisted/src/live/rows.rs	train_column	shell	looks up or trains the charged text accelerator for an eligible column
@@ -14997,6 +15000,7 @@ rust/crates/fold-persisted/src/live/state/table.rs	iid_sources	shell	thin live-t
 rust/crates/fold-persisted/src/live/state/table.rs	iid_span	shell	partitions the sorted headers at the IID; table_step::iid_span_step decides the range
 rust/crates/fold-persisted/src/live/state/table.rs	insert_pending_keys	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	is_optional_evidence_field	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
+rust/crates/fold-persisted/src/live/state/table.rs	latest_batch	shell	returns the last batch of the relation
 rust/crates/fold-persisted/src/live/state/table.rs	leaf_for_iid	shell	base4_bucket decides each branch; walks to the leaf, and refuses a branch without the bucket
 rust/crates/fold-persisted/src/live/state/table.rs	locate	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
 rust/crates/fold-persisted/src/live/state/table.rs	locate_iid_rows	shell	thin live-table wrapper delegating pure binary-key, bounds, masking, block-page, and relayout decisions to table_step/masked_row/time_step
@@ -15080,7 +15084,6 @@ rust/crates/fold-persisted/src/live/transaction/pending.rs	assemble_since	shell	
 rust/crates/fold-persisted/src/live/transaction/pending.rs	charge	shell	extends the reservation of the table where it alone holds it, or reserves anew
 rust/crates/fold-persisted/src/live/transaction/pending.rs	compatible_runs_since	shell	checks the declarations and schemas of candidate runs
 rust/crates/fold-persisted/src/live/transaction/pending.rs	concat_runs	shell	gives back what `concat_rows_of` answers for its own arguments and fields
-rust/crates/fold-persisted/src/live/transaction/pending.rs	copy_since	shell	concatenates compatible runs or assembles the ordered pieces
 rust/crates/fold-persisted/src/live/transaction/pending.rs	fields_for	shell	merges inferred and declared field types for the selected pieces
 rust/crates/fold-persisted/src/live/transaction/pending.rs	last_batch	shell	borrows the final batch when write_order identifies it as the tail
 rust/crates/fold-persisted/src/live/transaction/pending.rs	reserve_assembly	shell	reserves scratch for the checked row count and retained values
@@ -16507,6 +16510,7 @@ rust/crates/fold-persisted/src/unread_cell.rs	placed	shell	states the file, row 
 rust/crates/fold-persisted/src/unread_cell.rs	told	shell	logs the table and cell location and returns the original result
 rust/crates/fold-persisted/src/unread_cell.rs	told_by	shell	attaches the serialized cell location to the original refusal when serialization succeeds
 rust/crates/fold-persisted/src/live/rows.rs	whole_row	shell	forwards the source and identity judgement to judged_row and reports the result through told
+rust/crates/fold-persisted/src/live/rows.rs	write_events	shell	builds the batch under the schema of the hint with equal put columns
 rust/crates/fold-persisted/src/live/transaction.rs	iids	shell	looks the keys of the table up in those of the base
 rust/crates/fold-persisted/src/live/transaction.rs	live_batch_hint	shell	the default for a base that holds no live batch: no hint
 rust/crates/fold-persisted/src/live/transaction/pending.rs	copy_since_with_hint	shell	joins the runs that compatible_runs_since finds, or assembles the batch from the rows
@@ -16706,6 +16710,7 @@ rust/crates/format/src/batch.rs	map_unplaced_error	shell	batch_step decides
 rust/crates/format/src/batch.rs	materialize_slab_put_column	shell	wraps the spans of each packed form as its Arrow array
 rust/crates/format/src/batch.rs	measure_put_compaction_bytes	shell	batch_step decides
 rust/crates/format/src/batch.rs	new	shell	batch_step decides
+rust/crates/format/src/batch.rs	of	shell	takes the put columns and the operation legs out of a schema that the builder wrote
 rust/crates/format/src/batch.rs	op_leg	shell	batch_step decides
 rust/crates/format/src/batch.rs	operation	shell	batch_step decides
 rust/crates/format/src/batch.rs	operation_fields	shell	builds the union in tag order from leg_spelling with null payloads and an optional put document
@@ -16716,6 +16721,7 @@ rust/crates/format/src/batch.rs	origin_array	shell	batch_step decides
 rust/crates/format/src/batch.rs	origins	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_event_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_event_batch_ref	shell	reserves by event_charges and builds a live page without recency or a redacted leg
+rust/crates/format/src/batch.rs	owned_event_batch_sharing	shell	builds a page under an earlier schema of equal put columns, or reserves for a new one
 rust/crates/format/src/batch.rs	owned_live_event_schema	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_put_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_tombstone_batch	shell	batch_step decides
@@ -16741,6 +16747,7 @@ rust/crates/format/src/batch.rs	put_column_field	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_document	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_field_cell	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_fields	shell	returns the put columns of a shared schema
 rust/crates/format/src/batch.rs	put_layout	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_struct_row	shell	row_in_bounds and selected_put_leg decide; borrows the put document and its row, and refuses a null document
 rust/crates/format/src/batch.rs	read	shell	batch_step decides
@@ -16755,11 +16762,13 @@ rust/crates/format/src/batch.rs	recency_field	shell	batch_step decides
 rust/crates/format/src/batch.rs	reject_retired_event_fields	shell	batch_step decides
 rust/crates/format/src/batch.rs	require_event_layout	shell	batch_step decides
 rust/crates/format/src/batch.rs	require_redacted_position	shell	batch_step decides
+rust/crates/format/src/batch.rs	reservation	shell	returns the charge of a shared schema
 rust/crates/format/src/batch.rs	reserve_event_read	shell	batch_step decides
 rust/crates/format/src/batch.rs	reserve_put_column_scratch	shell	batch_step decides
 rust/crates/format/src/batch.rs	resolve_event_put_fields	shell	batch_step decides
 rust/crates/format/src/batch.rs	retry_horizon	shell	batch_step decides
 rust/crates/format/src/batch.rs	retry_horizons	shell	batch_step decides
+rust/crates/format/src/batch.rs	schema	shell	returns the shared schema
 rust/crates/format/src/batch.rs	settle_or_reserve_put	shell	batch_step decides
 rust/crates/format/src/batch.rs	slab_fixed_binary	shell	Wraps a slab_span slice as a typed Arrow column with the shared allocation owners.
 rust/crates/format/src/batch.rs	slab_null_buffer	shell	wraps the span of a null map, none for a column without one

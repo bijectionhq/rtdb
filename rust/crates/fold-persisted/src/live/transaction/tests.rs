@@ -923,3 +923,41 @@ fn a_transaction_s_writes_layer_over_another_base_as_over_its_own() {
     assert!(Arc::ptr_eq(&own.segments[&docs], &over.segments[&docs]), "both layer the one segment the transaction wrote");
     assert!(!other.contains_table(&docs), "the base it layers over is left as it was");
 }
+
+#[test]
+fn a_batch_after_another_of_its_table_pays_for_its_rows_alone() {
+    let memory = MemoryBudget::new(16 << 20);
+    let table = TableRef::new("public", "docs");
+    let event = |id: i64, extra: Option<&str>| {
+        let mut doc = StructFields::from([("_id".to_string(), Value::I64(id))]);
+        for key in 0..12 { doc.insert(format!("field_{key:02}"), Value::Utf8(format!("{id}-{key}"))); }
+        if let Some(name) = extra { doc.insert(name.to_string(), Value::I64(id)); }
+        StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: test_iid(&table, &EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(doc), recency: None,
+        }
+    };
+    let none = StructFields::new();
+    let first = IndexBatch::copy_events(&[event(1, None)], &none, &memory).unwrap();
+    let after_first = memory.used_bytes();
+    let second = IndexBatch::copy_events_with_hint(&[event(2, None)], &none, Some(&first), &memory).unwrap();
+    assert!(Arc::ptr_eq(first.arrow().schema_ref(), second.arrow().schema_ref()));
+    let rows = memory.used_bytes() - after_first;
+    assert!(rows < 4096 && rows * 4 < after_first, "one row was charged {rows} bytes after {after_first}");
+
+    // The same rows without an earlier batch are the same batch.
+    let alone = IndexBatch::copy_events(&[event(2, None)], &none, &memory).unwrap();
+    assert_eq!(alone.arrow(), second.arrow());
+    assert_eq!((alone.put_types(), alone.put_field_types()), (second.put_types(), second.put_field_types()));
+
+    // Other columns take a schema of their own, and the charge for the shared one stays until its last batch goes.
+    let wider = IndexBatch::copy_events_with_hint(&[event(3, Some("more"))], &none, Some(&second), &memory).unwrap();
+    assert_ne!(wider.arrow().schema_ref(), second.arrow().schema_ref());
+    drop((alone, wider));
+    let held = memory.used_bytes();
+    drop(first);
+    assert!(held - memory.used_bytes() < 4096);
+    drop(second);
+    assert_eq!(memory.used_bytes(), 0);
+}
