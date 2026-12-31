@@ -8364,6 +8364,7 @@ rust/crates/columnar/src/funded.rs	from_union_with_owners	shell	keeps_shared_own
 rust/crates/columnar/src/funded.rs	from_vec	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	from_vec_with_custody	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	is_empty	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
+rust/crates/columnar/src/funded.rs	kept_bytes	shell	Visits each buffer of each array and keys its capacity by allocation; relayout_descriptors_bytes, relayout_max_capacity and add_new_capacity decide the sum.
 rust/crates/columnar/src/funded.rs	list_values	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	num_rows	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	partition_relayout_buffers	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks

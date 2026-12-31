@@ -837,3 +837,17 @@ fn a_sweep_that_starts_over_finds_the_next_expiry_behind_a_full_page_of_passed_r
     let next = local.next_after_passing(Timestamp(START + MINUTE + page - 1), Timestamp(START + 2 * MINUTE)).unwrap();
     assert_eq!(next, Some(Timestamp(START + HOUR)));
 }
+
+#[test]
+fn a_log_that_reaches_its_byte_limit_is_compacted_by_the_next_write() {
+    let parent = tempfile::tempdir().unwrap();
+    let mut database = Standalone::open_local(parent.path().join("db"), config()).unwrap();
+    decide(&mut database, &request(1, vec![define()]));
+    let mut compacted = 0;
+    for tag in 2..=200 {
+        let due = database.checkpoint_due().unwrap();
+        decide(&mut database, &request(tag, vec![put_of(1, &format!("{tag}{}", "x".repeat(400_000)), b"one")]));
+        if due { compacted += 1; }
+    }
+    assert!(compacted >= 1);
+}

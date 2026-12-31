@@ -506,9 +506,9 @@ impl FundedColumn {
         ))
     }
 
-    /// Admits a newly constructed raw Arrow array by reserving its Arrow memory size from `budget`.
+    /// Admits a newly constructed raw Arrow array by reserving the memory it keeps from `budget` ([`kept_bytes`]).
     pub fn admit_raw(array: ArrayRef, budget: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = budget.reserve(array.get_array_memory_size())?;
+        let reservation = budget.reserve(kept_bytes(std::slice::from_ref(&array))?)?;
         Self::admit_transport(array, reservation, None)
     }
 
@@ -800,9 +800,9 @@ impl FundedBatch {
         Self::from_columns(schema, Vec::new(), row_count)
     }
 
-    /// Admits a raw [`RecordBatch`] by charging its Arrow memory size to `budget`.
+    /// Admits a raw [`RecordBatch`] by charging the memory its columns keep to `budget` ([`kept_bytes`]).
     pub fn admit_raw(batch: RecordBatch, budget: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = budget.reserve(batch.get_array_memory_size())?;
+        let reservation = budget.reserve(kept_bytes(batch.columns())?)?;
         Self::admit_transport(batch, reservation, None)
     }
 
@@ -1007,6 +1007,24 @@ fn covers_buffer(source: &ArrayData, view: &Buffer) -> bool {
         || source.child_data().iter().any(|child| covers_buffer(child, view))
 }
 
+/// The memory that `arrays` keep: their descriptors and each allocation once. The columns of a decoded IPC message are
+/// slices of its one body, and each of them reports the capacity of that whole body.
+fn kept_bytes(arrays: &[ArrayRef]) -> Result<usize> {
+    let mut descriptors = 0usize;
+    let mut allocations: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    for array in arrays {
+        let own = funded_step::relayout_descriptors_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
+        descriptors = funded_step::add_new_capacity(descriptors, own).ok_or_else(builder_overflow)?;
+        visit_data_buffers(&array.to_data(), &mut |buffer| {
+            if funded_step::buffer_has_backing(buffer.capacity()) {
+                let held = allocations.entry(buffer.data_ptr().as_ptr() as usize).or_insert(0);
+                *held = funded_step::relayout_max_capacity(*held, buffer.capacity());
+            }
+        });
+    }
+    allocations.into_values().try_fold(descriptors, funded_step::add_new_capacity).ok_or_else(builder_overflow)
+}
+
 pub(crate) fn visit_data_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buffer)) {
     for buffer in data.buffers() {
         visit(buffer);
@@ -1190,5 +1208,38 @@ mod aligned_block_tests {
     fn a_prefix_cannot_extend_past_the_borrowed_blocks() {
         let mut blocks = [AlignedBlock64([0; 64]); 2];
         let _ = AlignedBlock64::prefix_mut(&mut blocks[..1], 65);
+    }
+}
+
+#[cfg(test)]
+mod shared_allocation_tests {
+    use super::*;
+    use arrow_array::Int64Array;
+
+    fn int64s(buffer: &Buffer, offset: usize) -> ArrayRef {
+        Arc::new(Int64Array::new(ScalarBuffer::new(buffer.clone(), offset, 4), None))
+    }
+
+    /// As the columns of a decoded IPC message, which are slices of its body.
+    #[test]
+    fn a_raw_batch_pays_once_for_the_allocation_that_its_columns_share() {
+        let body = Buffer::from_vec(vec![7i64; 1024]);
+        let columns: Vec<_> = (0..8).map(|column| int64s(&body, column * 4)).collect();
+        let descriptors: usize = columns.iter().map(|c| c.get_array_memory_size() - c.get_buffer_memory_size()).sum();
+        let fields: Vec<_> = (0..8).map(|column| Field::new(format!("c{column}"), DataType::Int64, false)).collect();
+        let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
+        assert!(batch.get_array_memory_size() >= 8 * body.capacity());
+
+        let budget = MemoryBudget::new(body.capacity() + descriptors);
+        let funded = FundedBatch::admit_raw(batch.clone(), &budget).unwrap();
+        assert_eq!(funded.retained_bytes(), body.capacity() + descriptors);
+        assert!(FundedBatch::admit_raw(batch, &MemoryBudget::new(body.capacity() + descriptors - 1)).is_err());
+    }
+
+    #[test]
+    fn raw_columns_with_their_own_allocations_pay_for_each() {
+        let columns = [int64s(&Buffer::from_vec(vec![1i64; 4]), 0), int64s(&Buffer::from_vec(vec![2i64; 4]), 0)];
+        let each: usize = columns.iter().map(|column| column.get_array_memory_size()).sum();
+        assert_eq!(kept_bytes(&columns).unwrap(), each);
     }
 }
