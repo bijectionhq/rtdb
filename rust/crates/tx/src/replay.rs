@@ -2933,7 +2933,7 @@ mod schema_admission_tests {
         let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
         let admission = SchemaAdmitted::from_single("rtdb.history.RestoreCause", rtdb_storage_encoding::schema::SchemaId([0x83; 32]));
-        let entry = Entry {
+        let entry: Entry<_> = Entry {
             record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::aligned(17),
             sections: rtdb_history::Entry::single(&admission).unwrap(), fork: None, witnessed: Vec::new(),
         };
@@ -3121,7 +3121,7 @@ mod schema_admission_tests {
         let head = HeadState::from_parts(empty.catalog().as_ref().clone(), Arc::new(meta), live, catalogs.lineage_keys.clone())?;
         let mut state = Committed::over(head, &catalogs, window, Lsn(2), None).await?;
         state.chain = Some(published_chain(&publish));
-        let entry = Entry {
+        let entry: Entry<_> = Entry {
             record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
             sections: rtdb_history::Entry::single(&Publication(publish))?, fork: None, witnessed: Vec::new(),
         };
@@ -3164,7 +3164,7 @@ mod schema_admission_tests {
             };
             let mut state = Committed::from_root_object(db, &catalogs, meta.readable_window(), publish).await?;
             assert_eq!(state.transactions.head().meta.effective_retry_floor(), floor);
-            let entry = Entry {
+            let entry: Entry<_> = Entry {
                 record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
                 sections: rtdb_history::Entry::single(&CatalogPublish(merge.clone()))?, fork: None, witnessed: Vec::new(),
             };
@@ -3462,7 +3462,7 @@ mod stage_2_tests {
             sequence: 2,
             event: rtdb_format_keys::log_record::reservation::ReservationEvent::Lapsed,
         });
-        let entry = Entry {
+        let entry: Entry<_> = Entry {
             record: reservation, epoch: WriterEpoch(1), fork: None, sections: Default::default(),
             witnessed: Vec::new(), coordinates: Default::default(),
         };

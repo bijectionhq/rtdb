@@ -1044,7 +1044,7 @@ mod tests {
             issuer: rtdb_storage_encoding::coord::DatabaseId([1; 16]), erase: Version(3),
         });
         assert!(sections_masking(&punctured_entry.sections).unwrap(), "a puncture is masking");
-        let lineage_mask = Entry {
+        let lineage_mask: Entry<_> = Entry {
             epoch: WriterEpoch(1),
             record: Record::Beacon,
             witnessed: Vec::new(),

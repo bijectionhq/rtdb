@@ -644,6 +644,7 @@ fn gate_error(error: Anomaly) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lineage::owed_erase::{self, OwedErase};
 
     const FAMILY: Uuid = Uuid::from_u128(1);
     const STREAM: Uuid = Uuid::from_u128(3);
@@ -743,10 +744,10 @@ mod tests {
         assert!(!opens().await, "the mark is open, so a late publisher can still raise it");
         marks.0.store(true, Ordering::SeqCst);
         assert!(!opens().await, "nobody told the member of the erase");
-        OwedErase {
+        owed_erase::record(&store, &OwedErase {
             database: FAMILY, end: 9, erased_through: Some(4), last_masking: 7, unreadable: Vec::new(), named: Vec::new(),
             refusal: "declared-loss".into(), relatives: BTreeSet::from([member]),
-        }.record(&store).await.unwrap();
+        }).await.unwrap();
         assert!(opens().await);
     }
 
@@ -771,10 +772,10 @@ mod tests {
     async fn a_publication_that_a_lost_issuer_adds_after_its_mark_closed_gates_nobody() {
         let store = Arc::new(crate::memory::units());
         UnconfirmedHolds::open(&store, FAMILY, true).await.unwrap();
-        OwedErase {
+        owed_erase::record(&store, &OwedErase {
             database: FAMILY, end: 9, erased_through: Some(4), last_masking: 7, unreadable: Vec::new(), named: Vec::new(),
             refusal: "declared-loss".into(), relatives: BTreeSet::from([Uuid::from_u128(2)]),
-        }.record(&store).await.unwrap();
+        }).await.unwrap();
         let gate = gate_after_a_loss(&store);
         assert!(renewed(&gate).await.is_open());
         ForkFence::publication(FAMILY, FAMILY, 7).open_publication(&store, Vec::new()).await.unwrap();
@@ -825,10 +826,10 @@ mod tests {
             UnconfirmedHolds::open(&store, FAMILY, true).await.unwrap();
             let gate = gate_after_a_loss(&store);
             assert_eq!(renewed(&gate).await.all, published, "nobody told the member of the erase at 9");
-            OwedErase {
+            owed_erase::record(&store, &OwedErase {
                 database: FAMILY, end: 9, erased_through: Some(4), last_masking: 9, unreadable: Vec::new(), named: Vec::new(),
                 refusal: "declared-loss".into(), relatives: BTreeSet::from([Uuid::from_u128(2)]),
-            }.record(&store).await.unwrap();
+            }).await.unwrap();
             let kept = Gating { all: false, units: units.clone() };
             assert_eq!(renewed(&gate).await, kept);
             let record = ForkFence::release_ended(&store, FAMILY, FAMILY).await.unwrap();
