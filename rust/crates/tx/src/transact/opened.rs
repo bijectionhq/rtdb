@@ -19,7 +19,7 @@ use super::{Recorded, ResolvedTransact};
 use crate::{adapter::SubmitFrame, errors::invalid_record};
 
 /// The submit frame and the request a record carries, each decoded at most once.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub(super) struct Opened {
     frame: OnceLock<Arc<SubmitFrame>>,
     request: OnceLock<Arc<Recorded>>,
@@ -29,6 +29,18 @@ pub(super) struct Opened {
     left: Option<Arc<super::left_counts::LeftCounts>>,
 }
 
+impl Clone for Opened {
+    fn clone(&self) -> Self {
+        // Clones may mutate `request` or `adapter_frame` (e.g. tampering tests), so reset cached decodes.
+        Self {
+            frame: OnceLock::new(),
+            request: OnceLock::new(),
+            requested: self.requested,
+            left: self.left.clone(),
+        }
+    }
+}
+
 impl Opened {
     pub(super) fn requested(canonical: &super::CanonicalRequest) -> Self {
         Self::requested_len(canonical.as_bytes().len())
@@ -36,6 +48,14 @@ impl Opened {
 
     pub(super) fn requested_len(bytes: usize) -> Self {
         Self { requested: Some(bytes), ..Self::default() }
+    }
+
+    pub(super) fn preopened(bytes: usize, frame: SubmitFrame, request: Recorded) -> Self {
+        let frame_slot = OnceLock::new();
+        let _ = frame_slot.set(Arc::new(frame));
+        let request_slot = OnceLock::new();
+        let _ = request_slot.set(Arc::new(request));
+        Self { frame: frame_slot, request: request_slot, requested: Some(bytes), left: None }
     }
 
     pub(super) fn leaving(self, left: super::left_counts::LeftCounts) -> Self {

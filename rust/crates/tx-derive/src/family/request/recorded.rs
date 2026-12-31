@@ -604,6 +604,15 @@ impl RecordedRequest {
         Ok(Recorded::of(request, None, answered, commitments)?.encode())
     }
 
+    /// As [`Self::of_adapter_with_commitments`], returning both the wire bytes and the constructed [`Recorded`]
+    /// so the authoring path can pre-populate its decoded slot without immediately decoding what it just encoded.
+    pub fn of_adapter_with_commitments_opened<Work, Replay>(
+        request: &GuardedWrite<Work, Replay>, answered: Answered, commitments: Option<&Commitments>,
+    ) -> Result<(Self, Recorded)> {
+        let decoded = Recorded::of(request, None, answered, commitments)?;
+        Ok((decoded.encode(), decoded))
+    }
+
     /// An order of the database's own, which names its subject and carries nothing a client wrote.
     pub fn order(payload: Vec<u8>) -> Self { Self(payload) }
 

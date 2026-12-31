@@ -41,7 +41,8 @@ impl PendingTable {
         }
         let first = &runs.first()?.batch;
         let schema = first.arrow().schema_ref();
-        (first.put_types() == &self.declared && runs.iter().all(|run| {
+        let matches_declared = self.declared.iter().all(|(name, ty)| first.put_types().get(name) == Some(ty));
+        (matches_declared && runs.iter().all(|run| {
             pending_step::compatible(run.can_concat, run.batch.arrow().schema_ref() == schema)
         })).then_some(runs)
     }

@@ -301,6 +301,15 @@ impl Client {
     pub fn clock_and_state(
         &self, probe: &rtdb_log::StateProbe,
     ) -> io::Result<(ClockReading, Result<Option<rtdb_log::State>, rtdb_log::StorageRefusal>)> {
+        if let Some((time, withheld, state)) = self.worker.try_run_inline(|| async {
+            let time = self.log.trusted_time().await;
+            let withheld = self.log.withheld_clock();
+            let state = probe.state().await;
+            (time, withheld, state)
+        }) {
+            let now = i64::try_from(time.map_err(io::Error::other)?.bound_us).map_err(io::Error::other)?;
+            return Ok((ClockReading { now: Timestamp(now), withheld: withheld.map(|at| Timestamp(at.as_micros())) }, state));
+        }
         let probe = probe.clone();
         let (time, withheld, state) = self.run(move |log| async move {
             let time = log.trusted_time().await;
@@ -319,6 +328,12 @@ impl Client {
     }
 
     pub fn clock(&self) -> io::Result<ClockReading> {
+        if let Some((time, withheld)) = self.worker.try_run_inline(|| async {
+            (self.log.trusted_time().await, self.log.withheld_clock())
+        }) {
+            let now = i64::try_from(time.map_err(io::Error::other)?.bound_us).map_err(io::Error::other)?;
+            return Ok(ClockReading { now: Timestamp(now), withheld: withheld.map(|at| Timestamp(at.as_micros())) });
+        }
         let (time, withheld) = self.run(|log| async move { (log.trusted_time().await, log.withheld_clock()) })?;
         let now = i64::try_from(time.map_err(io::Error::other)?.bound_us).map_err(io::Error::other)?;
         Ok(ClockReading { now: Timestamp(now), withheld: withheld.map(|at| Timestamp(at.as_micros())) })
