@@ -615,7 +615,7 @@ impl ReadSet {
             return Ok(false);
         };
         let seek = is_seek.then(|| SeekVersions::decided_on(table, at.system_time));
-        bring_forward_range(entries, written, (&self.points, &self.aside), table, lo, hi, seek, charge)
+        bring_forward_range(Arc::make_mut(entries), written, (&self.points, &self.aside), table, lo, hi, seek, charge)
     }
 
     fn forward_receipt(

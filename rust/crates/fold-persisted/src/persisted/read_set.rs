@@ -90,9 +90,9 @@ pub struct ReadSet {
     since: BTreeMap<(TableRef, Iid, u64), Vec<StoredEvent>>,
     carriers: BTreeMap<CarrierRead, Carriers>,
     shown: BTreeMap<ShownRead, Shown>,
-    ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
+    ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Arc<RangeEntries>>,
     keys: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<Vec<u8>>>,
-    seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
+    seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Arc<RangeEntries>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
     /// The rows each count counted ([`Self::dependencies`]).
     counted: BTreeMap<(TableRef, CountRange), Counted>,
@@ -379,7 +379,7 @@ impl ReadSet {
         let believed = self.believed.iter_mut().map(|(row, held)| (row, &mut held.events));
         let points = self.points.iter_mut().chain(believed).map(|((table, _), events)| (table, events));
         let ranges = self.ranges.iter_mut()
-            .flat_map(|((table, ..), keys)| keys.iter_mut().map(move |(_, events)| (table, events)));
+            .flat_map(|((table, ..), keys)| Arc::make_mut(keys).iter_mut().map(move |(_, events)| (table, events)));
         for (table, events) in points.chain(ranges) {
             let shown_from = shown_from(table);
             events.retain(|event| !crate::census::hidden_by_drop(event.header(), shown_from));
@@ -399,13 +399,13 @@ impl ReadSet {
 
     /// Every key in `[lo, hi)` of `table` with its events newest first, ascending by key; an empty `hi` is unbounded.
     pub fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        self.ranges.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
+        self.ranges.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(|entries| entries.as_slice()).ok_or_else(miss)
     }
 
     /// The [`ReadKey::Seek`] of `[lo, hi)` of `table`: every key with a put there that no erase hides, with the events that a
     /// read at the cut sees newest first, ascending by key.
     pub fn seek(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        self.seeks.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
+        self.seeks.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(|entries| entries.as_slice()).ok_or_else(miss)
     }
 }
 

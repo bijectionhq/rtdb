@@ -40,6 +40,11 @@ pub(crate) struct DefinitionHistory {
     pub(crate) tables: BTreeMap<TableRef, Vec<DefinedVersion>>,
 }
 
-/// The definition history read last under one line of definitions.
+/// The definition history read last under one line of definitions, together with the
+/// cached encoded [`rtdb_history::Section`] for those definitions. Reset whenever
+/// `Definitions` is mutated, restored or forked.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct DefinitionMemo(pub(crate) Arc<parking_lot::Mutex<Option<Arc<DefinitionHistory>>>>);
+pub(crate) struct DefinitionMemo(
+    pub(crate) Arc<parking_lot::Mutex<Option<Arc<DefinitionHistory>>>>,
+    pub(crate) Arc<OnceLock<rtdb_history::Section>>,
+);

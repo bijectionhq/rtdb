@@ -202,7 +202,6 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
     async fn fetch_ranges<'k>(
         &mut self, keys: &mut Pending<'k>, table: &TableRef, lo: &'k [u8], hi: &'k [u8],
     ) -> Result<()> {
-        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
         // Range keys are ordered by table, so one identity scan can
         // nominate each range at this cut.
         let mut bounds = vec![(lo, hi)];
@@ -211,8 +210,32 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             bounds.push((lo.as_slice(), hi.as_slice()));
             keys.next();
         }
+        let cacheable_defs = bounds.len() == 1
+            && bounds[0].0.is_empty()
+            && bounds[0].1.is_empty()
+            && *table == crate::typed_definition::definitions()
+            && self.reader.at_head
+            && self.reader.cold_window.is_none()
+            && self.reader.shown_from == 0
+            && self.valid_from == Timestamp::MIN
+            && self.head.unresident([table]).is_empty()
+            && self.reader.snapshot.cold_archive(table).is_none();
+        if cacheable_defs
+            && let Some((entries, charged_bytes)) = lookup_cached_definitions_range(self.reader.storage, &self.reader.snapshot, self.reader.cut, table)
+        {
+            self.charge.hold(charged_bytes)?;
+            self.set.ranges.insert((table.clone(), Vec::new(), Vec::new()), entries);
+            return Ok(());
+        }
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        let before = charge.bytes;
         let results = reader.ranges(table, &bounds, &mut |event| charge.event(event)).await?;
+        let charged_bytes = charge.bytes.saturating_sub(before);
         for ((lo, hi), entries) in bounds.into_iter().zip(results) {
+            let entries = Arc::new(entries);
+            if cacheable_defs {
+                store_cached_definitions_range(reader.storage, &reader.snapshot, reader.cut, table, Arc::clone(&entries), charged_bytes);
+            }
             set.ranges.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
         }
         Ok(())
@@ -234,7 +257,7 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, versions, None, &mut |event| charge.event(event)).await?;
         for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
             let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
-            set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
+            set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), Arc::new(entries));
         }
         Ok(())
     }
@@ -284,6 +307,81 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         set.coverages.insert((table.clone(), identity, generation), coverage);
         Ok(())
     }
+}
+
+struct CachedDefinitionsRange {
+    database_id: [u8; 16],
+    storage: std::sync::Weak<BufferPool>,
+    min_position: u64,
+    min_system_time: Timestamp,
+    identity: crate::snapshot::TableIdentity,
+    trie_keys: Vec<(rtdb_unit_contract::key::ObjectKey, rtdb_unit_contract::key::ObjectKey)>,
+    entries: Arc<RangeEntries>,
+    charged_bytes: usize,
+}
+
+fn definitions_range_cache() -> &'static parking_lot::Mutex<Vec<CachedDefinitionsRange>> {
+    static CACHE: std::sync::OnceLock<parking_lot::Mutex<Vec<CachedDefinitionsRange>>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| parking_lot::Mutex::new(Vec::new()))
+}
+
+fn lookup_cached_definitions_range(
+    storage: &Arc<BufferPool>,
+    snap: &Snapshot,
+    cut: Cut,
+    table: &TableRef,
+) -> Option<(Arc<RangeEntries>, usize)> {
+    let database_id = cut.basis.database_id();
+    let position = cut.basis.position();
+    let storage_ptr = Arc::as_ptr(storage);
+    let tries = snap.trie_entries(table).ok()?;
+    let cache = definitions_range_cache().lock();
+    let entry = cache.iter().find(|entry| {
+        entry.database_id == database_id
+            && entry.storage.strong_count() > 0
+            && entry.storage.as_ptr() == storage_ptr
+            && position >= entry.min_position
+            && cut.system_time >= entry.min_system_time
+            && entry.identity.matches(snap, table)
+            && entry.trie_keys.len() == tries.len()
+            && entry.trie_keys.iter().zip(tries.iter()).all(|((m, d), trie)| {
+                *m == trie.metadata_key() && *d == trie.data_key()
+            })
+    })?;
+    Some((Arc::clone(&entry.entries), entry.charged_bytes))
+}
+
+fn store_cached_definitions_range(
+    storage: &Arc<BufferPool>,
+    snap: &Snapshot,
+    cut: Cut,
+    table: &TableRef,
+    entries: Arc<RangeEntries>,
+    charged_bytes: usize,
+) {
+    let Some(identity) = snap.table_identity(table) else { return };
+    let Ok(tries) = snap.trie_entries(table) else { return };
+    let trie_keys = tries.iter().map(|trie| (trie.metadata_key(), trie.data_key())).collect();
+    let database_id = cut.basis.database_id();
+    let storage_ptr = Arc::as_ptr(storage);
+    let mut cache = definitions_range_cache().lock();
+    cache.retain(|entry| {
+        entry.storage.strong_count() > 0
+            && !(entry.database_id == database_id && entry.storage.as_ptr() == storage_ptr)
+    });
+    if cache.len() >= 16 {
+        cache.remove(0);
+    }
+    cache.push(CachedDefinitionsRange {
+        database_id,
+        storage: Arc::downgrade(storage),
+        min_position: cut.basis.position(),
+        min_system_time: cut.system_time,
+        identity,
+        trie_keys,
+        entries,
+        charged_bytes,
+    });
 }
 
 fn collect_since(keys: &mut Pending<'_>, table: &TableRef, rows: &mut Vec<(Iid, u64)>) -> Vec<(usize, u64)> {

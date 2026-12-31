@@ -104,7 +104,7 @@ pub(super) struct Reader<'a> {
     pub(super) valid_from: Timestamp,
     /// The first version whose rows a serving read shows: an earlier put is of a dropped table and is not admitted. 0 for a
     /// reader of the whole history, which a resolve, an erasure and a census judge themselves.
-    shown_from: u64,
+    pub(super) shown_from: u64,
     /// The seeks of a page of rows: a key without a version that the read shows may be left out.
     pub(super) standing: bool,
 }

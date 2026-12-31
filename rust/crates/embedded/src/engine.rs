@@ -332,6 +332,15 @@ impl Engine {
         now: Timestamp, report: &ReadReport,
     ) -> Result<Page> {
         let cut = self.stamp(at.map(Version).unwrap_or(self.cut().basis.version())).await?;
+        if queries.is_empty() && matches!(options.witness, AnswerWitness::Unasked) && at.is_none() {
+            return Ok(Page {
+                cut,
+                result: ReadResult { answers: Vec::new(), fuse_inputs: BTreeMap::new(), work: Default::default() },
+                witnesses: Vec::new(),
+                query_dependencies: Vec::new(),
+                holds: Vec::new(),
+            });
+        }
         let head = self.capture(cut)?;
         let files = self.read_files(budget);
         let tokens = &self.storage.tokens;

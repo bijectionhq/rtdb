@@ -341,8 +341,8 @@ fn a_read_set_is_touched_only_where_a_later_write_meets_its_keys() {
     let mut set = read_at(4);
     set.points.insert((table.clone(), Iid([1; 16])), Vec::new());
     set.points.insert((table.clone(), Iid([2; 16])), Vec::new());
-    set.seeks.insert((table.clone(), b"p1/".to_vec(), b"p10".to_vec()), vec![row(7, b"p1/a")]);
-    set.ranges.insert((table.clone(), b"q".to_vec(), Vec::new()), Vec::new());
+    set.seeks.insert((table.clone(), b"p1/".to_vec(), b"p10".to_vec()), Arc::new(vec![row(7, b"p1/a")]));
+    set.ranges.insert((table.clone(), b"q".to_vec(), Vec::new()), Arc::new(Vec::new()));
     set.counts.insert((other.clone(), CountRange::Present { columns: vec!["v".into()], valid_at: Some(Timestamp(3)) }), 3);
     set.batch_times.insert(4, None);
     set.batch_times.insert(5, None);
