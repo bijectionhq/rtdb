@@ -38,7 +38,7 @@ pub(crate) mod transaction_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_order;
 
-pub use self::placement::*;
+pub use self::placement::{row_iid, sql_cell, sql_place, sql_place_key, sql_placed};
 use self::pending::*;
 use self::placing_step::{Placing, placing};
 use self::write_order::WritePosition;

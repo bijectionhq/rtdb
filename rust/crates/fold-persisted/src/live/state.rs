@@ -54,7 +54,12 @@ mod time_step;
 #[cfg(test)]
 mod tests;
 
-pub use self::{index::*, staged::*, table::*};
+pub use self::index::{FrozenLive, LiveBatch, LiveIndex};
+pub use self::staged::{SqlIndexEdit, SqlTable, StagedWrite, TableWrite};
+pub use self::table::{BlockPages, LiveTable, LocatedRows};
+pub(super) use self::table::ErasedPut;
+#[cfg(test)]
+use self::table::{BinaryKey, BinaryKeyLike};
 use self::layout_step::{Absorption, Layout};
 
 fn position(key: TransactionKey) -> Result<u64> {

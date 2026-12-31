@@ -76,7 +76,28 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
-pub use self::{carriers::{CarrierRead, Carriers, Told}, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, shown::{Shown, ShownRead}, sources::AccountedRows};
+pub use self::{carriers::{CarrierRead, Carriers, Told}, shown::{Shown, ShownRead}, sources::AccountedRows};
+pub use self::feed::{FeedRanges, FeedReader, FeedWindow, PageRows, ReadsPut, feed_iid_bounds, feed_put_key};
+pub use self::footprint::{FootprintIndex, ReadFootprint};
+pub use self::histories::{
+    entities_ever, label_index_versions, located_entities_ever, retained_table_history, stored_expiry,
+};
+pub use self::keys::{CountRange, ReadKey};
+pub use self::prefetch::{prefetch, prefetch_from};
+pub use self::scan::{
+    EventSelection, SectionRows, count_rows_erased_after, file_row_groups, output_section_rows, rebuild_census,
+    retained_histories, unmasked_row_keys, whole_rows_at_cut,
+};
+pub use self::seek::{
+    IidWindow, KeySeek, OrderedWork, ProjectedEvent, RangeSeek, RowWindowAllowance, batch_label,
+    seek_iid_window, seek_iids_projected_with_zone_map, seek_iids_projected_with_zone_map_prefetch,
+    seek_projected_with_zone_map, seek_projected_with_zone_map_prefetch, seek_ranges, seek_row_window,
+};
+pub(crate) use self::scan::live_section_rows;
+pub(super) use self::prefetch::batch_coordinate;
+use self::{keys::ReceiptRead, seek::{SEEK_HISTORY_BATCH, SPENT_WINDOW_KEYS, files_at, row_window_exhausted, view_at}};
+#[cfg(test)]
+use self::footprint::{RowKey, TableTouch, bring_forward_range};
 use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, read_set_step::Role, reader::*, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
 
 pub(super) trait TableIidLike {

@@ -35,6 +35,24 @@ pub use cold_manifests::{ColdReadStats, ColdReadWindow, cold_run_trie, cold_sect
 pub use open_basis::{BasisRequest, batch_time, batch_written_at, first_surviving_version_at_or_after, open_basis, retention_version_at, surviving_data_time, trailing_data_time};
 mod read_demand;
 pub use read_demand::{basis_ahead, read_admission, read_with_limit, replay_admission};
-pub use page_reader::*;
-pub use read_set::*;
+pub use page_reader::{
+    CachedLayout, DataProjection, ErasedPages, HeldVersions, OpenedLayout, OpenedTrieMetadata, PageReader,
+    PrefetchConfig, RoutedPages, UnreadRow, ZoneMapPruningStats, DEFAULT_PREFETCH_LOOKAHEAD_PAGES,
+    DEFAULT_PREFETCH_MAX_IN_FLIGHT_BYTES, data_told, emptied_versions_of, erased_pages_of, first_refused_row,
+    held_versions_of, metadata_told, page_buffer, point_cancelled, read_metadata, read_point_directory,
+    refuse_uncleared, resident_trie_leases, route_pages, trie_events_in, unique_batch_memory_size,
+    visit_full_trie_events,
+};
+pub use read_set::{
+    AccountedRows, CarrierRead, Carriers, CountRange, EventSelection, FeedRanges, FeedReader, FeedWindow,
+    FootprintIndex, IidWindow, KeySeek, OrderedWork, PageRows, ProjectedEvent, RangeSeek, ReadFootprint,
+    ReadKey, ReadSet, ReadsPut, ReceiptVersion, RowWindowAllowance, SectionRows, Shown, ShownRead, Told,
+    batch_label, count_rows_erased_after, entities_ever, feed_iid_bounds, feed_put_key, file_row_groups,
+    label_index_versions, located_entities_ever, output_section_rows, prefetch, prefetch_from, rebuild_census,
+    retained_histories, retained_table_history, seek_iid_window, seek_iids_projected_with_zone_map,
+    seek_iids_projected_with_zone_map_prefetch, seek_projected_with_zone_map,
+    seek_projected_with_zone_map_prefetch, seek_ranges, seek_row_window, stored_expiry, unmasked_row_keys,
+    whole_rows_at_cut,
+};
+pub(crate) use read_set::live_section_rows;
 pub use visible::{file_reaches, page_reaches, selected_event};
