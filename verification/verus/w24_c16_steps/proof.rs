@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_domain;
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_value;
 
@@ -19,7 +20,7 @@ pub mod ordered;
 pub mod component;
 pub mod index_key {
     pub use crate::bound::*;
-    pub use crate::component::{component_read_back, split_ordered_component};
+    pub use crate::component::{component_is_its_form, component_of, component_read_back, split_ordered_component};
     pub use crate::ordered::{ordered_bytes, ordered_spec};
 }
 
@@ -32,7 +33,7 @@ mod range;
 #[path = "../../../rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs"]
 mod founder_authority_step;
 #[path = "../../../rust/crates/domain/src/stale_work.rs"]
-mod stale_work;
+pub mod stale_work;
 #[path = "../../../rust/crates/effects/src/effects_step.rs"]
 mod effects_step;
 #[path = "../../../rust/crates/lang/src/context/wall_step.rs"]

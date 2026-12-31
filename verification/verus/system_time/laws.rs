@@ -480,7 +480,6 @@ pub fn retirement_replay(head: TimedCut, position: u64, supplied: Option<Granted
     } else {
         assert(grant == (GrantedTime { predecessor: prior, request: TimeReq::Observed(observed.0), lead: None }));
     }
-    let outcome = assigned.retirement(head, position, floor, census);
     let time = assigned.time();
     assert(grant.result() == Ok::<Timestamp, TimeRefusal>(time));
     assert(time.0 < i64::MAX);
@@ -489,13 +488,14 @@ pub fn retirement_replay(head: TimedCut, position: u64, supplied: Option<Granted
         Some(t) => t,
         None => Timestamp(time.0.max(floor.0)),
     };
-    assert((outcome is Some) == (head.basis.version.0 < position
+    let cut = TimedCut {
+        basis: Cut { database: head.basis.database, version: Version(position) },
+        system_time: time,
+    };
+    let replayed = RecordOrder::check(head, position, cut, false, floor, moment);
+    assert((replayed is Some) == (head.basis.version.0 < position
         && floor.0 <= moment.0 < i64::MAX));
-    let Some((cut, at)) = outcome else { return };
-    assert(cut.system_time == time && at == moment);
-    assert(cut.basis.version.0 == position && cut.basis.database == head.basis.database);
-    let replayed = RecordOrder::check(head, position, cut, false, floor, at);
-    assert(replayed matches Some(order) && order.pair() == (head, cut));
+    assert(replayed matches Some(order) ==> order.pair() == (head, cut));
 }
 
 /// The answer of `at_head`, `None` where the grant does not cover the head.

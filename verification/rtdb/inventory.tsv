@@ -5878,6 +5878,7 @@ rust/crates/lang/src/bits.rs	bits	verus	keep	r-w4-query	Missing operands suppres
 rust/crates/lang/src/calendar_fields.rs	calendar_fields	verus	keep	r-w4-query	EXTRACT and DATE_TRUNC recognize the same field names and subsecond plurals. The selected field reads the calendar and clock (calendar_fields).	design	active
 rust/crates/lang/src/call_id.rs	sql_calls	verus	keep	r-w4-query	The SQL binder receives the scalar, aggregate, window or table identity returned by the shared catalog (sql_calls).	design	active
 rust/crates/lang/src/call_id.rs	w7_query_plan_steps	verus	keep	r-w4-query	The catalog identities of array and vector aggregates determine the result of a missing key (w7_query_plan_steps).	design	active
+rust/crates/lang/src/call_id.rs	w13_c07_steps	verus	keep	r-w1-core	Aggregate identities mounted for aggregate_step collection classification (w13_c07_steps).	design	active
 rust/crates/lang/src/cast.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
 rust/crates/lang/src/cast.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/cast.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
@@ -6042,6 +6043,7 @@ rust/crates/lang/src/scalar_id.rs	sql_calls	verus	keep	r-w4-query	Session-sensit
 rust/crates/lang/src/scalar_id.rs	w42_a14_steps	verus	keep	r-w1-core	W42-A14: The binder and constant folder agree on each binary kernel and leave conjunction and disjunction to short-circuit evaluation. (w42_a14_steps)	design	active
 rust/crates/lang/src/scalar_id.rs	w43_a19_steps	verus	keep	r-w1-core	W43-A19: Spatial result nullability, ascending expiry order and the comparison domains of typed values. (w43_a19_steps)	design	active
 rust/crates/lang/src/scalar_id.rs	w7_query_plan_steps	verus	keep	r-w4-query	The catalog distinguishes extensions from built-in collecting aggregates during decorrelation (w7_query_plan_steps).	design	active
+rust/crates/lang/src/scalar_id.rs	w13_c07_steps	verus	keep	r-w1-core	Extension function identities shared with call_id for aggregate_step (w13_c07_steps).	design	active
 rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/series.rs	date_shift	verus	keep	r-w4-query	Series use the finest unit, retain exact endpoint instants and refuse out-of-range timestamp ticks (date_shift)	design	active
 rust/crates/lang/src/series.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
@@ -8565,6 +8567,7 @@ rust/crates/value/src/database/order.rs	mark_register	verus	keep	r-w1-core	Datab
 rust/crates/value/src/database/order.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	root_cover	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	section_fields	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
+rust/crates/value/src/database/order.rs	tenant_share	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	w37_c07_steps	verus	keep	r-w1-core	DatabaseId comparison and databases_are_ordered for the served ledger index.	design	active
 rust/crates/value/src/database/identity.rs	w42_a13_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	witness_line	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active

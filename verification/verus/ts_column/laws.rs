@@ -107,18 +107,24 @@ proof fn stored_columns_read_back(columns: Seq<Column>, tail: Seq<u8>)
     ensures columns_in(written_columns(columns, tail), columns.len()) == Some((columns, tail)),
     decreases columns.len(),
 {
-    reveal(columns_in);
-    reveal(written_columns);
     if columns.len() == 0 {
         assert(columns =~= Seq::empty());
+        assert(written_columns(columns, tail) == tail) by { reveal(written_columns); }
+        assert(columns_in(tail, 0) == Some((Seq::<Column>::empty(), tail))) by { reveal(columns_in); }
     } else {
         let more = columns.skip(1);
         assert forall|i: int| 0 <= i < more.len() implies proper(#[trigger] more[i]) by {
             assert(more[i] == columns[i + 1]);
         }
         stored_columns_read_back(more, tail);
+        let rest_bytes = written_columns(more, tail);
+        let all_bytes = written_columns(columns, tail);
         assert(proper(columns[0]));
-        a_stored_column_reads_back(columns[0], written_columns(more, tail));
+        assert(all_bytes == written(columns[0], rest_bytes)) by { reveal(written_columns); }
+        a_stored_column_reads_back(columns[0], rest_bytes);
+        assert(columns_in(all_bytes, columns.len()) == Some((seq![columns[0]] + more, tail))) by {
+            reveal(columns_in);
+        }
         assert(seq![columns[0]] + more =~= columns);
     }
 }
@@ -132,8 +138,9 @@ proof fn columns_have_one_stored_form(input: Seq<u8>, count: nat)
     decreases count,
 {
     reveal(columns_in);
-    reveal(written_columns);
-    if count > 0 {
+    if count == 0 {
+        assert(written_columns(Seq::empty(), input) == input) by { reveal(written_columns); }
+    } else {
         if let Some((columns, tail)) = columns_in(input, count) {
             let (first, rest) = read(input)->0;
             let (more, _) = columns_in(rest, (count - 1) as nat)->0;
@@ -144,6 +151,7 @@ proof fn columns_have_one_stored_form(input: Seq<u8>, count: nat)
             assert forall|i: int| 0 <= i < columns.len() implies proper(#[trigger] columns[i]) by {
                 if i > 0 { assert(columns[i] == more[i - 1]); }
             }
+            assert(written_columns(columns, tail) == input) by { reveal(written_columns); }
         }
     }
 }

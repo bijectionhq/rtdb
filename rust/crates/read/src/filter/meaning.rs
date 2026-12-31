@@ -30,7 +30,6 @@ verus! {
 pub open spec fn null(value: Value) -> bool { value is Null }
 
 /// Place selection depends on the presence of a KeyIn node, regardless of the truth of any row test.
-#[verifier::opaque]
 pub open spec fn selects_places(filter: Filter) -> bool
     decreases filter, 0nat,
 {
@@ -42,7 +41,6 @@ pub open spec fn selects_places(filter: Filter) -> bool
     }
 }
 
-#[verifier::opaque]
 pub open spec fn keyed_prefix(terms: Vec<Filter>, n: nat) -> bool
     decreases terms, n,
 {
@@ -151,7 +149,6 @@ pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<
 }
 
 /// The conjunction of the first `n` terms.
-#[verifier::opaque]
 pub open spec fn all_of(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: nat) -> Option<bool>
     decreases terms, n,
 {
@@ -163,7 +160,6 @@ pub open spec fn all_of(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: na
 }
 
 /// The disjunction of the first `n` terms.
-#[verifier::opaque]
 pub open spec fn any_of(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: nat) -> Option<bool>
     decreases terms, n,
 {

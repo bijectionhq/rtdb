@@ -1,9 +1,10 @@
 // What a plan and a page rely on.
 
 use crate::{
+    arithmetic::Arithmetic,
     common_type::Number, coercion::{Refusal, Width, fits}, declared_leg::{bits, restored}, logical::ScalarType,
     operator_row::{agrees, column_of, kind_shown, planned, width_of},
-    held::{Held, Shown}, operator_type::{Arithmetic, Kind}, scalar_table::plain,
+    held::{Held, Shown}, operator_type::Kind, scalar_table::plain,
 };
 use vstd::prelude::*;
 

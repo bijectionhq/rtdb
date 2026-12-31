@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 // The mounted sources name the crates that own the filter, the bits of a word and the comparison of digests.
+extern crate self as rtdb_blob;
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_format_keys;
 extern crate self as rtdb_unit_store;

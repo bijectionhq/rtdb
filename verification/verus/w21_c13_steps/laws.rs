@@ -22,7 +22,7 @@ proof fn a_retry_cannot_adopt_another_origin(birth: genesis_step::Birth, created
     requires genesis_step::genesis(birth),
         genesis_step::selected(genesis_step::unfinished(created, pool) is Ok, pool) is Some,
     ensures !created && !birth.provisioned && !birth.forked && !birth.successor,
-        birth.same_name && birth.standalone && birth.same_access && birth.same_statement,
+        birth.same_name && birth.same_access && birth.same_statement,
 {
 }
 

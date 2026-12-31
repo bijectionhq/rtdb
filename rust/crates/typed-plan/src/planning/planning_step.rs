@@ -76,6 +76,7 @@ fn strategy_names_distinguish_rank_modes_and_index_scans() {
 }
 
 /// Maximum rejected alternatives in a `PlanReceipt` (matches `planning::MAX_REJECTED_ALTERNATIVES`).
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const MAX_REJECTED_ALTERNATIVES: usize = 8;
 /// Checks whether `PlanReceipt::push_rejected` should append a candidate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

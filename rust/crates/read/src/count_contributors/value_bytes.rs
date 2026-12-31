@@ -120,7 +120,6 @@ pub open spec fn numbers_code(numbers: Seq<u32>, upto: nat) -> Seq<u8>
 }
 
 /// The bytes of the first `upto` values of a list.
-#[verifier::opaque]
 pub open spec fn list_code(parts: Seq<Said>, upto: nat) -> Seq<u8>
     decreases parts, upto,
 {
@@ -129,7 +128,6 @@ pub open spec fn list_code(parts: Seq<Said>, upto: nat) -> Seq<u8>
 }
 
 /// The bytes of the first `upto` named values.
-#[verifier::opaque]
 pub open spec fn fields_code(parts: Seq<(Seq<u8>, Said)>, upto: nat) -> Seq<u8>
     decreases parts, upto,
 {

@@ -60,7 +60,7 @@ proof fn only_a_selected_invalid_address_refuses(admitted: Option<bool>, place: 
 fn selected_expiry_keeps_its_address_or_refuses<P, I>(place: P, id: I, bytes: usize, width: usize) {
     let plan = expiry_step::entry_plan(Some(true), bytes, width);
     let taken = expiry_step::take_address(plan, place, id);
-    assert(taken is Err <==> (bytes > u16::MAX || width == 0));
+    assert(taken is Err <==> (bytes == 0 || width == 0));
     assert(taken is Ok ==> taken == Ok(Some((place, id))));
 }
 

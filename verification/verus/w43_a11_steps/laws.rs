@@ -25,7 +25,8 @@ proof fn skipped_and_completed_scans(observation: Option<bool>)
 {
     match observation {
         None => {},
-        Some(_) => {},
+        Some(true) => {},
+        Some(false) => {},
     }
 }
 

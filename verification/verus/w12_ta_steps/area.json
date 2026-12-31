@@ -51,8 +51,8 @@
       "expect": [{"file": "verification/verus/w12_ta_steps/laws.rs", "function": "admitted_floor_is_canonical", "category": "assertion failed"}]
     },
     "short_digest_fits": {
-      "defect": "Accept a 31-byte frame digest as full width.",
-      "mutate": [{"file": "verification/verus/w12_ta_steps/laws.rs", "find": "!(31usize == FRAME_DIGEST_BYTES)", "replace": "31usize == FRAME_DIGEST_BYTES"}],
+      "defect": "Accept a zero writer epoch for a created birth.",
+      "mutate": [{"file": "verification/verus/w12_ta_steps/laws.rs", "find": "!(0u64 > 0u64)", "replace": "0u64 > 0u64"}],
       "expect": [{"file": "verification/verus/w12_ta_steps/laws.rs", "function": "seal_evidence_bounds_and_birth_sound", "category": "postcondition not satisfied"}]
     },
     "tx_floor_swaps_positions": {

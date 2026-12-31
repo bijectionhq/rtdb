@@ -115,7 +115,7 @@
     },
     "skip_uses_middle_time": {
       "defect": "Pair the final key with the intermediate timestamp when skipping a page.",
-      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"advances(a, c, x, z)","replace":"advances(a, c, x, y)"}],
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"advances(a, c, x, z)","replace":"advances(a, c, z, x)"}],
       "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"skip_page","category":"assertion failed"}]
     },
     "primary_rows_loses_protocol_fault": {

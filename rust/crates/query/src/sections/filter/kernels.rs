@@ -9,7 +9,7 @@
 
 use rtdb_read::filter::{byte_match, leaf, meaning::is_null, Column, Compare};
 use rtdb_read::filter::term::holds;
-use rtdb_schema::model::{F64, Value};
+use rtdb_schema::model::Value;
 use super::cells::{self, Cells, Units};
 
 pub(super) use super::cells::{Mask, Page, Result, both, either, filled, flipped, settled, unsupported};
@@ -148,7 +148,7 @@ fn number(cells: &Cells<'_>, at: usize) -> Value {
             Some(unscaled) => Value::Decimal { scale: *scale, unscaled },
             None => Value::Null,
         },
-        Cells::Floats(own) => match cells::read(*own, at) { Some(float) => Value::Float64(F64(float)), None => Value::Null },
+        Cells::Floats(own) => match cells::float(*own, at) { Some(float) => Value::Float64(float), None => Value::Null },
         Cells::Starts(own) => match cells::read(*own, at) {
             Some(start) => Value::Timestamp(start),
             None => Value::Timestamp(i64::MIN),

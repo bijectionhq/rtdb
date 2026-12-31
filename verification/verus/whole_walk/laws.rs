@@ -27,7 +27,8 @@ fn disorder_identifies_a_nonadvancing_key(walk: &KeyPage) -> (out: Option<Disord
     let next = walk.asks();
     match &next {
         Some(Err(reason)) => Some(*reason),
-        _ => None,
+        Some(Ok(_)) => None,
+        None => None,
     }
 }
 

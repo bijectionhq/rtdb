@@ -76,6 +76,7 @@ impl<'a> KeyPage<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.valid(),
         ensures
+            0 <= self.taken() <= self.keys().len(),
             out is None <==> self.taken() == self.keys().len(),
             out matches Some(Ok(key)) ==> key@ == self.keys()[self.taken()]@ && self.follows(key@),
             out matches Some(Err(_)) ==> !self.follows(self.keys()[self.taken()]@),

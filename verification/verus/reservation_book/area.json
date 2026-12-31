@@ -448,8 +448,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/reservation/book.rs",
-          "find": "if conflict.incarnation != incarnation {",
-          "replace": "if conflict.incarnation > incarnation {"
+          "find": "if conflict_incarnation != incarnation {",
+          "replace": "if conflict_incarnation > incarnation {"
         }
       ],
       "expect": [
@@ -465,8 +465,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/reservation/book.rs",
-          "find": "Some(fence) if conflict.incarnation < incarnation => Refusal::Restored { database, fence },",
-          "replace": "Some(fence) if conflict.incarnation > incarnation => Refusal::Restored { database, fence },"
+          "find": "Some(fence) if conflict_incarnation < incarnation => Refusal::Restored { database, fence },",
+          "replace": "Some(fence) if conflict_incarnation > incarnation => Refusal::Restored { database, fence },"
         }
       ],
       "expect": [
@@ -482,7 +482,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/reservation/book.rs",
-          "find": "        if !same(&conflict.database, &database) { return Err(self.foreign(database, conflict.database)); }\n",
+          "find": "        if !same(&conflict_db, &database) { return Err(self.foreign(database, conflict_db)); }\n",
           "replace": ""
         }
       ],

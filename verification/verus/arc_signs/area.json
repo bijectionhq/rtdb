@@ -8,7 +8,9 @@
     "2024",
     "--no-external-by-default",
     "--triggers-mode",
-    "silent"
+    "silent",
+    "-V",
+    "spinoff-all"
   ],
   "required_functions": {
     "proof::point::Point::vertex": "datum/geometry/src/arcs/point.rs",

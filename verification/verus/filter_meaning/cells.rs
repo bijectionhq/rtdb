@@ -88,7 +88,7 @@ pub enum Cells<'a> {
     Flags(&'a Vec<Option<bool>>),
     Integers(&'a Vec<Option<i64>>),
     Decimals { own: &'a Vec<Option<i128>>, precision: u8, scale: u8 },
-    Floats(&'a Vec<Option<u64>>),
+    Floats(&'a Vec<Option<F64>>),
     Texts(&'a Vec<Option<String>>),
     Bytes(&'a Vec<Option<Vec<u8>>>),
     Ids(&'a Vec<Option<Vec<u8>>>),
@@ -118,7 +118,7 @@ impl<'a> Cells<'a> {
             Cells::Integers(own) => match own@[i] { Some(number) => Value::Int64(number), None => Value::Null },
             Cells::Decimals { own, scale, .. } =>
                 match own@[i] { Some(unscaled) => Value::Decimal { scale, unscaled }, None => Value::Null },
-            Cells::Floats(own) => match own@[i] { Some(bits) => Value::Float64(F64::from_bits(bits)), None => Value::Null },
+            Cells::Floats(own) => match own@[i] { Some(float) => Value::Float64(float), None => Value::Null },
             Cells::Texts(own) => match own@[i] { Some(text) => Value::Utf8(text), None => Value::Null },
             Cells::Bytes(own) => match own@[i] { Some(bytes) => Value::Binary(bytes), None => Value::Null },
             Cells::Ids(own) => match own@[i] { Some(id) => Value::Id(id), None => Value::Null },
@@ -432,6 +432,13 @@ pub fn valid(page: &Page<'_>, column: &Column) -> (out: Option<Mask>)
 pub fn read<T: Copy>(cells: &Vec<Option<T>>, at: usize) -> (out: Option<T>)
     requires at < cells@.len(),
     ensures out == cells@[at as int],
+{
+    cells[at]
+}
+
+pub fn float(cells: &Vec<Option<F64>>, at: usize) -> (out: Option<F64>)
+    requires at < cells@.len(),
+    ensures out == (cells@[at as int]),
 {
     cells[at]
 }

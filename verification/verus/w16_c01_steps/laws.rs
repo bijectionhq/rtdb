@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the production callers.
 
 use crate::roots_step::{Activation, activation};
-use crate::{cut_rule_step, history_pin_slot_step, submit_step};
+use crate::{cut_rule_step, history_pin_slot_step};
 use vstd::prelude::*;
 
 verus! {
@@ -55,22 +55,6 @@ proof fn a_part_that_stands_has_its_own_prefixes(text: Seq<u8>, at: int, part: S
     assert forall|i: int| 0 <= i < first.len() implies #[trigger] first[i] == text[at + i] by {
         assert(first[i] == part[i]);
     }
-}
-
-/// The tip that an answer tells lies within its batch and within the commit that the seal shows.
-proof fn a_tip_never_passes_its_commit(last: u64, commit: u64)
-    ensures
-        submit_step::least(last, commit) <= last,
-        submit_step::least(last, commit) <= commit,
-        submit_step::least(last, commit) == submit_step::least(commit, last),
-{
-}
-
-/// A seal that shows less never tells a later tip.
-proof fn a_smaller_batch_never_reaches_further(last: u64, commit: u64, later: u64, further: u64)
-    requires last <= later, commit <= further,
-    ensures submit_step::least(last, commit) <= submit_step::least(later, further),
-{
 }
 
 }

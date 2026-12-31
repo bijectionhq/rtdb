@@ -73,7 +73,11 @@ fn only_a_single_digit_can_start_with_zero(input: &[u8]) -> (out: Option<u64>)
             the_first_digit_is_zero_only_for_zero(value);
             assert(folded(input@)[1] == digits(value, size(value))[0]);
             assert(value == 0 && size(value) == 1) by { reveal(size); }
+            reveal(digits);
+            assert(digits(0, 1).len() == 1);
+            assert(text(0).len() == 2);
             assert(folded(input@)[0] == 48);
+            assert(input@.len() == 2 && input@[0] == 48);
         }
     }
     proof {

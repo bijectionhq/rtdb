@@ -116,7 +116,7 @@
     },
     "skip_image_slice": {
       "defect": "Start the next write two slots ahead.",
-      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "== root_w39_step::slice(slot + 1, bytes as int, width as int).0,", "replace": "== root_w39_step::slice(slot + 2, bytes as int, width as int).0,"}],
+      "mutate": [{"file": "verification/verus/w39_c10_steps/laws.rs", "find": "== root_w39_step::slice(slot as int + 1, bytes as int, width as int).0,", "replace": "== root_w39_step::slice(slot as int + 2, bytes as int, width as int).0,"}],
       "expect": [{"file": "verification/verus/w39_c10_steps/laws.rs", "function": "slices_follow_each_other", "category": "postcondition not satisfied"}]
     },
     "truncate_last_slice": {

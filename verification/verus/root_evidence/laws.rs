@@ -1,17 +1,10 @@
 //! What the evidence of a stored root gives a database that starts from it, over the production steps `root_evidence`.
 
 use crate::root_evidence::{Identity, Listed, Read, borrows, is_kept, listed, ordered};
-use crate::root_evidence::{Borrows, Files, filtered_birth, in_order, staged_image, staged_opening, staged_puncture};
+use crate::root_evidence::{Borrows, Files, in_order, staged_opening, staged_puncture};
 use vstd::prelude::*;
 
 verus! {
-
-/// Exact ownership and nonempty ciphertext are both necessary to name a staged selection.
-fn staged_for<T>(recorded: u128, parent: u128, owner: u128, child: u128, bytes: usize, value: T) -> (out: Option<T>)
-    ensures out == if recorded == parent && owner == child && bytes > 0 { Some(value) } else { None },
-{
-    staged_image(filtered_birth(recorded, parent, child, Some((owner, (bytes, value)))))
-}
 
 /// A failed request keeps its original error for both operations unless the unit is already gone.
 fn staged_failures<E>(gone: bool, read: E, drop_error: E) -> (out: (Result<bool, E>, Result<(), E>))

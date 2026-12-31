@@ -7,7 +7,9 @@
     "rust/crates/read/src/filter/tuple_expr.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--rlimit",
+    "200"
   ],
   "required_functions": {
     "proof::declared_leg::list_leg_step": "rust/crates/lang/src/declared_integers/leg.rs",

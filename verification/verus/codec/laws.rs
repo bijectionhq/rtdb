@@ -112,6 +112,7 @@ fn imported_identity(
     source: [u8; 16], version: u64, time: i64,
 ) {
     let checked = imported::checked(digest, child, lost, source, version, time);
+    assert([0u8; 32usize]@ =~= Seq::new(32, |_i: int| 0u8));
     assert((checked is Ok) == (
         digest@ != [0u8; 32usize]@ &&
         source@ == lost@ && version > 0 && child@ != lost@

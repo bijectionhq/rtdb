@@ -12,6 +12,10 @@
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
+    "-V",
+    "spinoff-all",
+    "--rlimit",
+    "40",
     "--verify-module",
     "point_ids",
     "--verify-module",
@@ -43,12 +47,18 @@
     "id_bound_excludes_last_match": {
       "defect": "Makes the inclusive ID bound strict and drops the row at the boundary.",
       "mutate": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "find": "}, row) == Some(true)) == !leads(descending, id@, held@),", "replace": "}, row) == Some(true)) == leads(descending, held@, id@),"}],
-      "expect": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "the_bound_holds_what_was_met", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "the_bound_holds_what_was_met", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "through", "category": "assertion failed"}
+      ]
     },
     "either_term_satisfies_conjunction": {
       "defect": "Lets a row pass when only one side of the extended conjunction is true.",
       "mutate": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "find": "== (truth(Filter::And(terms), row) == Some(true) && truth(term, row) == Some(true)),", "replace": "== (truth(Filter::And(terms), row) == Some(true) || truth(term, row) == Some(true)),"}],
-      "expect": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "a_term_joins", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "a_term_joins", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "function": "through", "category": "assertion failed"}
+      ]
     },
     "a_value_that_is_no_id_is_skipped": {
       "defect": "A list with a value that is no id is taken for the ids that are left of it.",

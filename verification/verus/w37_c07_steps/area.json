@@ -10,7 +10,19 @@
     "2024",
     "--no-external-by-default",
     "--triggers-mode",
-    "silent"
+    "silent",
+    "--verify-module",
+    "rows",
+    "--verify-module",
+    "rows::index_order",
+    "--verify-module",
+    "codec",
+    "--verify-module",
+    "answers_step",
+    "--verify-module",
+    "idempotency_step",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
     "proof::rows::index_order::index_obeys_cmp": "rust/crates/served/src/served/ledger/rows.rs",
@@ -384,7 +396,7 @@
         {
           "file": "rust/crates/served/src/served/ledger/rows.rs",
           "find": "        Self { tails: BTreeMap::new(), incidents: Vec::new() }",
-          "replace": "        let mut tails = BTreeMap::new();\n        tails.insert(([0u8; 16], 0u64), Row::BeforeClaim(Lsn(0)));\n        Self { tails, incidents: Vec::new() }"
+          "replace": "        let mut tails = BTreeMap::new();\n        tails.insert((DatabaseId([0u8; 16]), 0u64), Row::BeforeClaim(Lsn(0)));\n        Self { tails, incidents: Vec::new() }"
         }
       ],
       "expect": [

@@ -8,6 +8,7 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs",
         "rust/crates/erase-ledger/src/mark_age.rs",
         "rust/crates/writer/src/pipeline/erasure.rs",
+        "rust/crates/writer/src/pipeline/replay.rs",
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "forbid": {

@@ -151,6 +151,10 @@ pub(super) fn readback<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: 
     let bytes = if top { installed_bytes(original.as_slice(), original.len()).0 } else { original };
     proof {
         let raw = wire::bodies(frames@);
+        reveal(crate::submessage::rows);
+        if frames@.len() > 0 {
+            assert(crate::submessage::bytes(10, raw.last()).len() >= 1);
+        }
         assert((bytes@.len() == 0) == (frames@.len() == 0));
         assert forall|i: int| 0 <= i < raw.len() implies #[trigger] wire::refusal(raw[i]) == None by {
             assert(wire::parse(raw[i]) == Some(wire::fields(&frames@[i])));

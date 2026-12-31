@@ -55,7 +55,10 @@ pub fn bits(n: &Wide) -> (out: u64)
         at -= 1;
         let digit = n.held[at] as u64;
         if digit == 0 {
-            assert(low_halves(n.held@, at as nat + 1) == low_halves(n.held@, at as nat)) by { reveal(low_halves); }
+            assert(low_halves(n.held@, at as nat + 1) == low_halves(n.held@, at as nat)) by {
+                reveal(low_halves);
+                assert(0u32 * pow2(32 * at as nat) == 0) by (nonlinear_arith);
+            }
             continue;
         }
         let ghost pos = 32 * at as nat;
@@ -271,7 +274,7 @@ fn split(n: &Wide, by: &Wide) -> (out: (u64, Wide))
     ensures
         number(*n) == number(*by) * out.0 + number(out.1),
         number(out.1) < number(*by),
-    decreases number(*n) - number(*by),
+    decreases if number(*n) >= number(*by) { (number(*n) - number(*by) + 1) as nat } else { 0nat },
 {
     if !at_least(n, by) {
         return (0, of_halves(n.held.as_slice()));
@@ -344,6 +347,13 @@ pub fn of(n: u128) -> (out: Wide)
         lemma2_to64_rest();
         lemma_pow2_adds(64, 32);
         reveal_with_fuel(low_halves, 5);
+        assert(low_halves(digits@, 4) == crate::wide_step::written(digits@[0], digits@[1], digits@[2], digits@[3])) by (nonlinear_arith)
+            requires
+                low_halves(digits@, 4) == digits@[0] * pow2(0) + digits@[1] * pow2(32) + digits@[2] * pow2(64) + digits@[3] * pow2(96),
+                pow2(0) == 1,
+                pow2(32) == 0x1_0000_0000,
+                pow2(64) == 0x1_0000_0000 * 0x1_0000_0000,
+                pow2(96) == pow2(64) * pow2(32);
         assert(low_halves(digits@, 4) == n);
     }
     of_halves(&digits)

@@ -1,11 +1,13 @@
 // What the callers of a guarded write rely on.
 use crate::{
-    adapter::AppendMark, admission_step::{agree_incarnation, strongest}, effects::{CatalogEffect, Effects, RowEffect}, id::{EntityId, TableRef},
-    looked_up::OwnAnswers, model::Declaration,
+    adapter::AppendMark, admission_step::{agree_incarnation, strongest}, effects::CatalogEffect, id::{EntityId, TableRef},
+    looked_up::OwnAnswers, model::{Declaration, PlacedEntity, Row},
     reservation::Turn, submit::{DatabaseIncarnation, SubmitWork, decision::Binding}, timestamp::Timestamp,
 };
 use std::sync::Arc;
 
+type Effects = crate::effects::Effects<Row, PlacedEntity, Declaration>;
+type RowEffect = crate::effects::RowEffect<Row, PlacedEntity>;
 type GuardedWrite = crate::submission::GuardedWrite<SubmitWork, crate::query_witness::QueryReplay>;
 use vstd::prelude::*;
 

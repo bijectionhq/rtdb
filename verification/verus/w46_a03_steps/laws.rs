@@ -7,8 +7,8 @@ verus! {
 
 proof fn birth_batch(first: bool, indexes: bool, expiring: bool, stages: nat, built: nat)
     requires
-        built == (if newborn_timers(first, indexes, expiring, stages).0 { 1 } else { 0 })
-            + (if newborn_timers(first, indexes, expiring, stages).1 { stages } else { 0 }),
+        built == (if newborn_timers(first, indexes, expiring, stages).0 { 1nat } else { 0nat })
+            + (if newborn_timers(first, indexes, expiring, stages).1 { stages } else { 0nat }),
     ensures
         has_work(built) <==> ((first && expiring) || (indexes && stages > 0)),
         indexes ==> stages <= built <= stages + 1,

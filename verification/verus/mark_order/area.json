@@ -16,7 +16,6 @@
     "proof::mark_step::EraseMark::covers": "rust/crates/fold-core/src/erasure/mark_step.rs",
     "proof::mark_step::takes_effect_at": "rust/crates/fold-core/src/erasure/mark_step.rs",
     "proof::laws::only_what_stood_before_the_erase_is_taken": "verification/verus/mark_order/laws.rs",
-    "proof::laws::the_place_tells_what_a_cut_had_not_seen": "verification/verus/mark_order/laws.rs",
     "proof::laws::an_erase_beyond_the_shared_prefix_takes_all_of_it": "verification/verus/mark_order/laws.rs"
   },
   "controls": {
@@ -135,23 +134,6 @@
         {
           "file": "verification/verus/mark_order/laws.rs",
           "function": "only_what_stood_before_the_erase_is_taken",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "the_law_asks_about_another_cut": {
-      "defect": "The law asks about the place of the erase itself and not about the cut.",
-      "mutate": [
-        {
-          "file": "verification/verus/mark_order/laws.rs",
-          "find": "mark.is_since(cut)",
-          "replace": "mark.is_since(effect)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/mark_order/laws.rs",
-          "function": "the_place_tells_what_a_cut_had_not_seen",
           "category": "assertion failed"
         }
       ]

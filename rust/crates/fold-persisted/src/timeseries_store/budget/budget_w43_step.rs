@@ -8,6 +8,7 @@ use vstd::prelude::*;
 
 // A radix leaf introduces at most one fork. Both directions of the
 // prefix/name index reserve room for partially filled persistent map nodes.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub(super) const ROUTE: usize = 2 * 2 * 3 * 112;
 
 #[cfg(verus_keep_ghost)]

@@ -280,7 +280,10 @@
     "unit_counted_as_an_id": {
       "defect": "Looks for an ID value where the row stores a binary unit.",
       "mutate": [{"file": "rust/crates/query/src/sections/filter/kernels.rs", "find": "units.holds(at, unit@) == holds_value(items, Value::Binary(unit)),", "replace": "units.holds(at, unit@) == holds_value(items, Value::Id(unit)),"}],
-      "expect": [{"file": "rust/crates/query/src/sections/filter/kernels.rs", "function": "a_row_holds_what_it_lists", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/query/src/sections/filter/kernels.rs", "function": "a_row_holds_what_it_lists", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/query/src/sections/filter/kernels.rs", "function": "contains", "category": "assertion failed"}
+      ]
     },
     "membership_needs_two_matches": {
       "defect": "Requires a match both before and at the newly examined value.",

@@ -163,8 +163,8 @@
       "mutate": [
         {
           "file": "verification/verus/w26_c13_steps/laws.rs",
-          "find": "assert(taken is Err <==> (bytes > u16::MAX || width == 0));",
-          "replace": "assert(taken is Err <==> (bytes >= u16::MAX || width == 0));"
+          "find": "assert(taken is Err <==> (bytes == 0 || width == 0));",
+          "replace": "assert(taken is Err <==> (bytes <= 1 || width == 0));"
         }
       ],
       "expect": [

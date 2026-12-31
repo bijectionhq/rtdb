@@ -14,6 +14,8 @@
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
+    "-V",
+    "spinoff-all",
     "--verify-module",
     "state",
     "--verify-module",
@@ -317,7 +319,10 @@
     "upper_half_shifted_short": {
       "defect": "Shift the upper half of a limb by only 31 bits.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "find": "upper * pow2(64 * n + 32)) by { reveal(low_halves); }", "replace": "upper * pow2(64 * n + 31)) by { reveal(low_halves); }"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "function": "one_more_limb_in_halves", "category": "assertion failed"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "function": "one_more_limb_in_halves", "category": "assertion failed"},
+        {"file": "rust/crates/storage-encoding/src/exact_sum/ratio.rs", "function": "one_more_limb_in_halves", "category": "postcondition not satisfied"}
+      ]
     },
     "lose_ratio_scale": {
       "defect": "Apply the original remainder to a rescaled quotient.",

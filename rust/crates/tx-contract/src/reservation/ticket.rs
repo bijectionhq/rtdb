@@ -141,6 +141,10 @@ impl AfterConflict {
     /// The incarnation of the database the attempt ran under.
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == self.under()))]
     pub fn incarnation(&self) -> u64 { self.incarnation }
+
+    /// The guard footprint of the conflicting attempt, or the refusal explaining why it has none.
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == self.over()))]
+    pub fn into_footprint(self) -> Result<Vec<Footprint>, Refusal> { self.footprint }
 }
 
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]

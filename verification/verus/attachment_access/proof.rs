@@ -41,7 +41,8 @@ pub mod tenant { pub use crate::carried::{KeyGrants, TenantMember, DatabaseAudie
 pub mod lineage { pub use crate::carried::Audience; }
 
 #[path = "../../../rust/crates/history/src/attachment/tenant_access.rs"]
-mod tenant_access;
+pub mod tenant_access;
+pub mod attachment { pub use crate::tenant_access; }
 #[path = "../../../rust/crates/history/src/attachment/access.rs"]
 mod access;
 #[path = "../../../rust/crates/database/src/serving/role.rs"]

@@ -10,7 +10,9 @@
     "typed_area",
     "--edition",
     "2024",
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "-V",
+    "spinoff-all"
   ],
   "required_functions": {
     "proof::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",

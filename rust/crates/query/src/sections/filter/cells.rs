@@ -6,7 +6,7 @@
 //! specification of the same functions.
 
 use rtdb_read::filter::{Column, Compare};
-use rtdb_schema::model::{ColumnType, EXPIRES, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
+use rtdb_schema::model::{ColumnType, EXPIRES, F64, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 use arrow_array::{
     Array, ArrayAccessor, ArrayRef, BinaryArray, BooleanArray, Datum, Decimal128Array, Float64Array, Int64Array, ListArray,
     RecordBatch, Scalar, StringArray, TimestampMicrosecondArray,
@@ -134,6 +134,8 @@ pub(super) fn valid(page: &Page<'_>, column: &Column) -> Option<Mask> {
 pub(super) fn read<A: ArrayAccessor>(cells: A, at: usize) -> Option<A::Item> {
     if cells.is_null(at) { None } else { Some(cells.value(at)) }
 }
+
+pub(super) fn float(cells: &Float64Array, at: usize) -> Option<F64> { read(cells, at).map(F64) }
 
 pub(super) fn text(cells: &StringArray, at: usize) -> Option<&str> { read(cells, at) }
 

@@ -62,7 +62,7 @@ pub(crate) fn what_was_added_is_found<T, O: Order<T>>(
 pub(crate) fn what_was_removed_is_gone<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: Entry<T>) -> (out: Tree<T>)
     requires lawful::<T, O>(*by), sound(*by, tree),
     ensures
-        !has(out, entry),
+        !(has(out, entry)),
         forall|e: Entry<T>| #[trigger] has(out, e) == (has(tree, e) && !level(*by, e, entry)),
 {
     proof {

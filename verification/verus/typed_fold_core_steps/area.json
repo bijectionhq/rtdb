@@ -141,8 +141,8 @@
       "mutate": [
         {
           "file": "verification/verus/typed_fold_core_steps/laws.rs",
-          "find": "let missed = erased_since_exact(source, admitted, cut);",
-          "replace": "let missed = erased_since_exact(source, source, cut);"
+          "find": "let later = boundary_erased_above(true, admitted, cut);",
+          "replace": "let later = boundary_erased_above(true, source, cut);"
         }
       ],
       "expect": [

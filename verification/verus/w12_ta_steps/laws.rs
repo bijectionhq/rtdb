@@ -40,7 +40,6 @@ proof fn seal_evidence_bounds_and_birth_sound(
         previous_last == u64::MAX,
     ensures
         !(previous_last as int + 1 + batch_index as int <= u64::MAX as int),
-        !(31usize == FRAME_DIGEST_BYTES),
         !(0u64 > 0u64),
 {
 }

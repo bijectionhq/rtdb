@@ -775,6 +775,11 @@
       "expect": [
         {
           "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "planned_delay",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
           "function": "send_gate",
           "category": "postcondition not satisfied"
         },

@@ -27,6 +27,11 @@ fn changed_rows_keep_every_version(changed: bool, budget: u64, each: u64) -> (li
         !changed && budget < each ==> limit == 1,
 {
     let probe = crate::part_room::history_probe(budget, each);
+    proof {
+        if !changed && budget < each {
+            assert(budget / each == 0) by (nonlinear_arith) requires 0 <= budget < each;
+        }
+    }
     crate::part_room::history_limit(changed, probe)
 }
 

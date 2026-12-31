@@ -5,6 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub(super) const SINGLE_SLICE: u32 = 1;
 
 pub(super) struct Routing<T> {

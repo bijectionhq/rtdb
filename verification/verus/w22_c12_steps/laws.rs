@@ -50,7 +50,6 @@ proof fn only_a_write_can_bound_the_first_read<W, R, C>(source: decide_step::Sou
         decide_step::Source::Write(_) => {},
         decide_step::Source::Publication => {},
         decide_step::Source::Resolution => {},
-        decide_step::Source::HeldCopies => {},
         decide_step::Source::Router(_) => {},
         decide_step::Source::Calibration(_) => {},
     }

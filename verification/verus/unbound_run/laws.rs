@@ -8,8 +8,8 @@ use vstd::prelude::*;
 
 verus! {
 
-pub type Request = Act<(), (), (), ()>;
-pub type Answer = Told<(), (), (), (), ()>;
+pub type Request = Act<(), (), ()>;
+pub type Answer = Told<(), (), (), ()>;
 pub type Run = UnboundRun<(), ()>;
 
 /// What a run has heard since it last read the birth record.
@@ -103,7 +103,7 @@ pub fn a_timer_ends_only_what_nothing_stands_on(answers: Vec<Answer>) -> (out: (
 {
     let mut left = answers;
     let ghost mut heard = nothing();
-    let mut turn: Turn<(), (), (), (), ()> = begin();
+    let mut turn: Turn<(), (), (), ()> = begin();
     loop
         invariant turn matches Next::Ask(act, run) ==> sound(run, act, heard) && may_end(act, heard),
         decreases left@.len(),
@@ -123,30 +123,30 @@ pub fn a_timer_ends_only_what_nothing_stands_on(answers: Vec<Answer>) -> (out: (
 
 /// **An id is kept for its caller until a verified time.** While the pool takes births and the lower bound of the keepers'
 /// time has not reached the end of the wait, nothing is asked for and the caller keeps the id. After it the id is fenced.
-fn an_id_is_kept_until_a_verified_time<R, D, N, V, F>(again: u8, name: N, until: i64, lo: i64) -> (out: Turn<R, D, N, V, F>)
+fn an_id_is_kept_until_a_verified_time<R, N, V, F>(again: u8, name: N, until: i64, lo: i64) -> (out: Turn<R, N, V, F>)
     ensures
-        lo < until ==> out == ends::<R, D, N, V, F>(Ok(End::Kept(name))),
-        until <= lo ==> out == next::<R, D, N, V, F>(Act::Fence, again, Stage::Fencing { gone: None }),
+        lo < until ==> out == ends::<R, N, V, F>(Ok(End::Kept(name))),
+        until <= lo ==> out == next::<R, N, V, F>(Act::Fence, again, Stage::Fencing { gone: None }),
 {
     let run: UnboundRun<N, F> = UnboundRun { again, stage: Stage::Timing { pending: false, name, until } };
     run.on(Told::Time(Some(lo)))
 }
 
 /// **A loss that can still be sealed ends nothing.** The successor stays, born or unborn, and its timer comes again.
-fn a_pending_loss_ends_nothing<R, D, N, V, F>(again: u8, recorded: bool, born: Option<V>) -> (out: Turn<R, D, N, V, F>)
-    ensures out == ends::<R, D, N, V, F>(Err(Unfinished::LossPending)),
+fn a_pending_loss_ends_nothing<R, N, V, F>(again: u8, recorded: bool, born: Option<V>) -> (out: Turn<R, N, V, F>)
+    ensures out == ends::<R, N, V, F>(Err(Unfinished::LossPending)),
 {
     let run: UnboundRun<N, F> = UnboundRun { again, stage: Stage::Heading { pending: true, recorded, waits: None } };
     run.on(Told::Head(match born { Some(head) => Found::Unpublished(head), None => Found::Unborn }))
 }
 
 /// **An id under which nothing was written stays free.** The attempt stopped before its first record, so a later one may take it.
-fn an_id_without_a_record_stays_free<R, D, N, V, F>(again: u8) -> (out: Turn<R, D, N, V, F>)
-    ensures out == ends::<R, D, N, V, F>(Ok(End::Settled)),
+fn an_id_without_a_record_stays_free<R, N, V, F>(again: u8) -> (out: Turn<R, N, V, F>)
+    ensures out == ends::<R, N, V, F>(Ok(End::Settled)),
 {
     let run: UnboundRun<N, F> =
         UnboundRun { again, stage: Stage::Heading { pending: false, recorded: false, waits: None } };
-    let asked: Turn<R, D, N, V, F> = run.on(Told::Head(Found::Unborn));
+    let asked: Turn<R, N, V, F> = run.on(Told::Head(Found::Unborn));
     match asked {
         Next::Ask(_, run) => run.on(Told::Began(false)),
         other => other,
@@ -155,18 +155,18 @@ fn an_id_without_a_record_stays_free<R, D, N, V, F>(again: u8) -> (out: Turn<R, 
 
 /// **A birth that wins against the fence is judged from the start.** It keeps its slot. The second one ends the run, and the
 /// timer comes again.
-fn a_birth_that_wins_is_judged_again<R, D, N, V, F>(again: u8) -> (out: Turn<R, D, N, V, F>)
+fn a_birth_that_wins_is_judged_again<R, N, V, F>(again: u8) -> (out: Turn<R, N, V, F>)
     ensures
-        again > 0 ==> out == next::<R, D, N, V, F>(Act::Record, (again - 1) as u8, Stage::Recording),
-        again == 0 ==> out == ends::<R, D, N, V, F>(Err(Unfinished::Moving)),
+        again > 0 ==> out == next::<R, N, V, F>(Act::Record, (again - 1) as u8, Stage::Recording),
+        again == 0 ==> out == ends::<R, N, V, F>(Err(Unfinished::Moving)),
 {
     let run: UnboundRun<N, F> = UnboundRun { again, stage: Stage::Fencing { gone: None } };
     run.on(Told::Occupied)
 }
 
 /// **An unknown answer is never taken as an end.** The caller hears the failure as it came.
-fn a_failure_is_told_as_it_came<R, D, N, V, F>(run: UnboundRun<N, F>, why: F) -> (out: Turn<R, D, N, V, F>)
-    ensures out == ends::<R, D, N, V, F>(Err(Unfinished::Failed(why))),
+fn a_failure_is_told_as_it_came<R, N, V, F>(run: UnboundRun<N, F>, why: F) -> (out: Turn<R, N, V, F>)
+    ensures out == ends::<R, N, V, F>(Err(Unfinished::Failed(why))),
 {
     run.on(Told::Failed(why))
 }

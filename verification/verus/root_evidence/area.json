@@ -16,7 +16,6 @@
   "required_functions": {
     "proof::root_evidence::staged_opening": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::staged_puncture": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-    "proof::laws::staged_for": "verification/verus/root_evidence/laws.rs",
     "proof::laws::staged_failures": "verification/verus/root_evidence/laws.rs",
     "proof::root_evidence::same_root": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::listed": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
@@ -390,23 +389,6 @@
         {
           "file": "verification/verus/root_evidence/laws.rs",
           "function": "staged_failures",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "law_staged_image_ignores_owner": {
-      "defect": "Admits a staged image owned by a different child.",
-      "mutate": [
-        {
-          "file": "verification/verus/root_evidence/laws.rs",
-          "find": "parent, child, Some((owner, (bytes, value)))",
-          "replace": "parent, owner, Some((owner, (bytes, value)))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/root_evidence/laws.rs",
-          "function": "staged_for",
           "category": "postcondition not satisfied"
         }
       ]

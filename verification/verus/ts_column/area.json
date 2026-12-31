@@ -4,7 +4,11 @@
     "rust/crates/format/src/timeseries.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "-V",
+    "spinoff-all",
+    "--rlimit",
+    "40"
   ],
   "required_functions": {
     "proof::block_shape::ascends": "rust/crates/format/src/timeseries/block_shape.rs",
@@ -52,7 +56,10 @@
     "column_consumes_tail": {
       "defect": "Let a single column consume the bytes following its payload.",
       "mutate": [{"file": "verification/verus/ts_column/laws.rs", "find": "read(written(column, tail)) == Some((column, tail))", "replace": "read(written(column, tail)) == Some((column, Seq::empty()))"}],
-      "expect": [{"file": "verification/verus/ts_column/laws.rs", "function": "a_stored_column_reads_back", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/ts_column/laws.rs", "function": "a_stored_column_reads_back", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/ts_column/laws.rs", "function": "stored_columns_read_back", "category": "assertion failed"}
+      ]
     },
     "column_requires_packing": {
       "defect": "Require an unpacked length even for a raw column.",
@@ -67,12 +74,18 @@
     "empty_columns_drop_suffix": {
       "defect": "Discard the suffix when the caller requests zero columns.",
       "mutate": [{"file": "verification/verus/ts_column/laws.rs", "find": "columns_in(written_columns(columns, tail), columns.len()) == Some((columns, tail))", "replace": "columns_in(written_columns(columns, tail), columns.len()) == Some((columns, if columns.len() == 0 { Seq::empty() } else { tail }))"}],
-      "expect": [{"file": "verification/verus/ts_column/laws.rs", "function": "stored_columns_read_back", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/ts_column/laws.rs", "function": "stored_columns_read_back", "category": "assertion failed"},
+        {"file": "verification/verus/ts_column/laws.rs", "function": "stored_columns_read_back", "category": "postcondition not satisfied"}
+      ]
     },
     "column_count_includes_timestamp": {
       "defect": "Count the timestamp stream as an extra decoded column.",
       "mutate": [{"file": "verification/verus/ts_column/laws.rs", "find": "&&& columns.len() == count", "replace": "&&& columns.len() == count + 1"}],
-      "expect": [{"file": "verification/verus/ts_column/laws.rs", "function": "columns_have_one_stored_form", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/ts_column/laws.rs", "function": "columns_have_one_stored_form", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/ts_column/laws.rs", "function": "a_block_has_one_stored_form", "category": "postcondition not satisfied"}
+      ]
     },
     "block_needs_two_columns": {
       "defect": "Exclude single-column blocks from the round trip.",

@@ -200,7 +200,10 @@
     "push_only_seen_ids": {
       "defect": "Require every pushed successor to have been visited already.",
       "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "&& !visited.contains(pushed_ids(successors, visited, upto)[k]),", "replace": "&& visited.contains(pushed_ids(successors, visited, upto)[k]),"}],
-      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "lemma_pushed_ids", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "lemma_pushed_ids", "category": "assertion failed"},
+        {"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "lemma_pushed_ids", "category": "postcondition not satisfied"}
+      ]
     },
     "push_overwrites_retained_id": {
       "defect": "Assume the appended ID overwrites the slot holding an earlier ID.",
@@ -220,7 +223,10 @@
     "start_requires_self_edge": {
       "defect": "Require a self edge to reach the starting ID in zero visits.",
       "mutate": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "find": "assert(within(visit, start, start, 0));", "replace": "assert(points(visit, start, start));"}],
-      "expect": [{"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "the_start_is_within", "category": "assertion failed"}]
+      "expect": [
+        {"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "the_start_is_within", "category": "assertion failed"},
+        {"file": "rust/crates/reclaim/src/reach_walk.rs", "function": "the_start_is_within", "category": "postcondition not satisfied"}
+      ]
     },
     "free_successor_hop": {
       "defect": "Reach the next successor without allowing an additional hop.",

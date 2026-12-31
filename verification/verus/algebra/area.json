@@ -78,7 +78,10 @@
     "filter_keeps_the_suffix": {
       "defect": "Filtering returns the rejected suffix instead of the passing prefix.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "ensures items.filter(passes) == items.take(at),", "replace": "ensures items.filter(passes) == items.skip(at),"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "pages_filter", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "pages_filter", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "pages_join", "category": "postcondition not satisfied"}
+      ]
     },
     "pages_in_reverse_order": {
       "defect": "The suffix precedes the prefix when the pages are reassembled.",
@@ -93,7 +96,11 @@
     "swap_adds_a_copy": {
       "defect": "Swapping two heads adds another occurrence of the left head.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(),", "replace": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset().insert(heads[left]),"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "swap_keeps_occurrences", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "swap_keeps_occurrences", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "sift", "category": "invariant not satisfied at end of loop body"},
+        {"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "replace_least", "category": "assertion failed"}
+      ]
     },
     "hole_stays_at_the_parent": {
       "defect": "After a swap the old hole still excuses the parent instead of the child.",
@@ -108,7 +115,10 @@
     "last_head_is_least": {
       "defect": "The last head is always a minimum.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "find": "ensures least(order, heads[0], heads),", "replace": "ensures least(order, heads.last(), heads),"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_least", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "root_is_least", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/heap.rs", "function": "replace_least", "category": "assertion failed"}
+      ]
     },
     "permutation_preserves_positions": {
       "defect": "Preserving head multiplicities also preserves their positions.",
@@ -118,17 +128,29 @@
     "mark_misses_itself": {
       "defect": "A mark cannot cover itself.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "ensures covers(on, a, a),", "replace": "ensures !covers(on, a, a),"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "covers_itself", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "covers_itself", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raises_cover", "category": "postcondition not satisfied"}
+      ]
     },
     "chain_runs_backwards": {
       "defect": "Coverage transfers backwards along the chain.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "ensures covers(on, a, c),", "replace": "ensures covers(on, c, a),"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "covers_through", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "covers_through", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "join_rises", "category": "precondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raises_cover", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raises_cover", "category": "assertion failed"}
+      ]
     },
     "join_exceeds_every_bound": {
       "defect": "The join covers every common upper bound.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "ensures covers(on, high, join(on, a, b)),", "replace": "ensures covers(on, join(on, a, b), high),"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "join_is_least", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "join_is_least", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "join_rises", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raises_are_least", "category": "postcondition not satisfied"}
+      ]
     },
     "exchange_repeats_the_right_operand": {
       "defect": "Exchanging operands drops the left one.",
@@ -193,7 +215,10 @@
     "sum_counts_the_left_part_twice": {
       "defect": "The sum substitutes a second copy of the left part for the right part.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "find": "ensures sum(left + right) == sum(left) + sum(right),", "replace": "ensures sum(left + right) == sum(left) + sum(left),"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "sums_join", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "sums_join", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/storage-encoding/src/algebra/fold.rs", "function": "sum_from_the_front", "category": "postcondition not satisfied"}
+      ]
     },
     "sum_skips_the_head": {
       "defect": "Summing from the front discards the first amount.",

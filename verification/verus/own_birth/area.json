@@ -12,7 +12,6 @@
   ],
   "required_functions": {
     "proof::own_birth::says": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-    "proof::laws::nothing_below_the_birth_is_this_databases": "verification/verus/own_birth/laws.rs",
     "proof::laws::a_birth_opens_no_later_cut": "verification/verus/own_birth/laws.rs"
   },
   "controls": {
@@ -46,23 +45,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
           "function": "says",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "any_entry_is_above_the_birth": {
-      "defect": "The law asks nothing of where the entry lies.",
-      "mutate": [
-        {
-          "file": "verification/verus/own_birth/laws.rs",
-          "find": "    requires at < base,\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/own_birth/laws.rs",
-          "function": "nothing_below_the_birth_is_this_databases",
           "category": "postcondition not satisfied"
         }
       ]

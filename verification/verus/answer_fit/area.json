@@ -111,7 +111,10 @@
         {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Short <==> comparison == Some(Some(true)),", "replace": "!(out is Short),"},
         {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Reaches <==> comparison == Some(Some(false)),", "replace": "out is Reaches <==> comparison == Some(Some(false)) || comparison == Some(Some(true)),"}
       ],
-      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "events_decide_progress_at_one_commit", "category": "assertion failed"}]
+      "expect": [
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "function": "event_reach", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/answer_fit/laws.rs", "function": "events_decide_progress_at_one_commit", "category": "assertion failed"}
+      ]
     },
     "later_event_regresses": {
       "defect": "A later event in the same commit is rejected as a regression.",
@@ -120,7 +123,10 @@
         {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Reaches <==> comparison == Some(Some(false)),", "replace": "!(out is Reaches),"},
         {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "out is Short <==> comparison == Some(Some(true)),", "replace": "out is Short <==> comparison == Some(Some(true)) || comparison == Some(Some(false)),"}
       ],
-      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "events_decide_progress_at_one_commit", "category": "assertion failed"}]
+      "expect": [
+        {"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "function": "event_reach", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/answer_fit/laws.rs", "function": "events_decide_progress_at_one_commit", "category": "assertion failed"}
+      ]
     },
     "partial_reopens_completed_commit": {
       "defect": "A page resumes inside a commit the reader has already completed.",

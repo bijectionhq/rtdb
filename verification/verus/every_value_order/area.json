@@ -45,7 +45,10 @@
     "one_byte_tie_equalizes_chain": {
       "defect": "Treat one adjacent tie as equality of both endpoints.",
       "mutate": [{"file": "verification/verus/every_value_order/laws.rs", "find": "(by_bytes(a, b) == Ordering::Equal && by_bytes(b, c) == Ordering::Equal),", "replace": "(by_bytes(a, b) == Ordering::Equal || by_bytes(b, c) == Ordering::Equal),"}],
-      "expect": [{"file": "verification/verus/every_value_order/laws.rs", "function": "three_by_their_bytes", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/every_value_order/laws.rs", "function": "three_by_their_bytes", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/every_value_order/laws.rs", "function": "three_values", "category": "postcondition not satisfied"}
+      ]
     },
     "byte_order_is_symmetric": {
       "defect": "Keep the byte comparison unchanged when the operands trade places.",

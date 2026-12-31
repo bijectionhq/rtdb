@@ -9,6 +9,8 @@ verus! {
 proof fn install_manifest(entries: usize)
     ensures revised(routes(entries, false), 0, ROUTE) == Some(routes(entries, true)),
 {
+    assert((entries as int + 1) * (ROUTE as int) == (entries as int) * (ROUTE as int) + (ROUTE as int))
+        by (nonlinear_arith);
 }
 
 /// Replacing all old routes preserves the rest of the catalog when the old charge was exact.

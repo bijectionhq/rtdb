@@ -93,17 +93,15 @@ fn flight_sql_ticket_and_slice_guards_hold(
     read_filter_ok: bool, has_reader_digest: bool,
 ) {
     let slices = flight_step::effective_parallel_slices(configured_slices, endpoint_count);
-    let conflict_basis = flight_step::run_basis_valid(
-        true, valid_at_ok, true, false, read_filter_ok, has_reader_digest,
-    );
+    let conflict_basis = flight_step::run_basis_valid(true, valid_at_ok, true);
     let conflict_headers = flight_step::valid_time_headers_compatible(true, true, false);
-    let missing_digest = flight_step::run_basis_valid(false, true, false, true, true, false);
+    let bad_valid_at = flight_step::run_basis_valid(true, false, false);
     let bad_tag = flight_step::ticket_tag_kind(5);
     let closed_non_close = flight_step::session_route_allowed(false, true, true);
     assert(slices >= 1u32);
     assert(!conflict_basis);
     assert(!conflict_headers);
-    assert(!missing_digest);
+    assert(!bad_valid_at);
     assert(bad_tag is None);
     assert(closed_non_close is SessionClosed);
 }

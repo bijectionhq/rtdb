@@ -207,7 +207,7 @@ fn standing_step_invariants_hold(ms: i64, service_retired: u64, comp_ver: u64, h
 fn terminal_step_invariants_hold(epoch: u64, retired: u64) {
     let decl_bad = terminal_step::declaration_matches_order(true, true, true, true, false);
     let out_seal = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::Sealed);
-    let out_over = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::DroppedOrLost);
+    let out_over = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::Unsealed);
     let left_mv = terminal_step::left_this_pool_error(false, false, false, true);
     let left_no = terminal_step::left_this_pool_error(false, false, false, false);
     let drop_bad = terminal_step::drop_outcome_valid(true, false);

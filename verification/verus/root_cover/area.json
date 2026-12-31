@@ -123,7 +123,10 @@
     "replay_ignores_record_identity": {
       "defect": "Compare two stagings without requiring the same record.",
       "mutate": [{"file": "verification/verus/root_cover/written.rs", "find": "requires staged_from(left, a), staged_from(right, b), said(left) == said(right),", "replace": "requires staged_from(left, a), staged_from(right, b),"}],
-      "expect": [{"file": "verification/verus/root_cover/written.rs", "function": "equal_records_give_equal_rows", "category": "assertion failed"}]
+      "expect": [
+        {"file": "verification/verus/root_cover/written.rs", "function": "equal_records_give_equal_rows", "category": "assertion failed"},
+        {"file": "verification/verus/root_cover/written.rs", "function": "equal_records_give_equal_rows", "category": "postcondition not satisfied"}
+      ]
     },
     "missing_row_ignores_write_set": {
       "defect": "Reject staging when a table the record never writes has no rows.",
@@ -138,7 +141,10 @@
     "later_includes_cut": {
       "defect": "Treat a decision at the cut as too late to add a live row.",
       "mutate": [{"file": "verification/verus/root_cover/written.rs", "find": "requires folds(h, next, one, at, names), cut < at,", "replace": "requires folds(h, next, one, at, names), cut <= at,"}],
-      "expect": [{"file": "verification/verus/root_cover/written.rs", "function": "a_later_record_adds_no_row", "category": "assertion failed"}]
+      "expect": [
+        {"file": "verification/verus/root_cover/written.rs", "function": "a_later_record_adds_no_row", "category": "assertion failed"},
+        {"file": "verification/verus/root_cover/written.rs", "function": "a_later_record_adds_no_row", "category": "postcondition not satisfied"}
+      ]
     },
     "a_row_of_the_table_is_not_listed": {
       "defect": "Take the last row for one of another table.",
@@ -300,7 +306,10 @@
     "replay_requires_matching_membership": {
       "defect": "Require live and filed membership to agree for each written version.",
       "mutate": [{"file": "verification/verus/root_cover/laws.rs", "find": "run[k].head.tables[i].live.contains(p) != run[k].head.tables[i].held.contains(p),", "replace": "run[k].head.tables[i].live.contains(p) == run[k].head.tables[i].held.contains(p),"}],
-      "expect": [{"file": "verification/verus/root_cover/laws.rs", "function": "every_version_counts_once", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/root_cover/laws.rs", "function": "a_later_head_shows_the_same_rows", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/root_cover/laws.rs", "function": "every_version_counts_once", "category": "postcondition not satisfied"}
+      ]
     },
     "premature_removal_preserves_coverage": {
       "defect": "Claim coverage after dropping a written row absent from every file.",

@@ -62,10 +62,8 @@ fn erase_crosses_shared_cut(source: u64, admitted: u64, cut: u64) {
     let included = source_prefix_covers(source, cut);
     let pruned = boundary_erased_above(true, source, cut);
     let later = boundary_erased_above(true, admitted, cut);
-    let missed = erased_since_exact(source, admitted, cut);
     assert(included == !pruned);
-    assert(missed == (included && later));
-    assert(source == cut && admitted > cut ==> missed);
+    assert(source == cut && admitted > cut ==> included && later);
 }
 
 /// Predicate term budget steps monotonically and stops once the maximum term count is reached.

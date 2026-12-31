@@ -9,6 +9,7 @@
 use vstd::prelude::*;
 
 /// The bytes of a full page. Only the last page of a value is shorter.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub(super) const PAGE: u64 = 262_144;
 
 #[cfg(verus_keep_ghost)]

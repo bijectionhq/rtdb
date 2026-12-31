@@ -32,7 +32,7 @@
     },
     "miss_overturns_completion": {
       "defect": "Report an earlier miss after the plan completes.",
-      "mutate": [{"file": "verification/verus/w42_a10_steps/laws.rs", "find": "assert(result == Ok(Ok(())));", "replace": "assert(result is Err);"}],
+      "mutate": [{"file": "verification/verus/w42_a10_steps/laws.rs", "find": "assert(result == Ok::<Result<(), S>, E>(Ok(())));", "replace": "assert(result is Err);"}],
       "expect": [{"file": "verification/verus/w42_a10_steps/laws.rs", "function": "completed_after_miss", "category": "assertion failed"}]
     },
     "unread_assignment": {

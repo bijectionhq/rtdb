@@ -17,6 +17,7 @@ pub struct GrantedTime {
     pub lead: Option<u64>,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl GrantedTime {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.result(),
@@ -62,6 +63,7 @@ pub struct FrameOrder {
 
 /// SubmitFrame fields 2–6 and the four optional clock inputs. Absence of
 /// a grant is distinct from an observed grant without a predecessor.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy)]
 pub struct OrderFields {
     pub(crate) predecessor_position: Option<u64>,
@@ -126,7 +128,7 @@ verus! {
     }
 
     impl FrameOrder {
-        pub closed spec fn spec_new(
+        pub open(crate) spec fn spec_new(
             predecessor_position: Version,
             predecessor_time: Option<Timestamp>,
             position: Version,
@@ -148,7 +150,7 @@ verus! {
             }
         }
 
-        pub closed spec fn wire(self) -> OrderFields {
+        pub open(crate) spec fn wire(self) -> OrderFields {
             let g = self.assignment;
             OrderFields {
                 predecessor_position: Some(self.predecessor_position.0),
@@ -272,6 +274,7 @@ impl AssignedTime {
     pub fn grant(self) -> GrantedTime { self.grant }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FrameOrder {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.wire()))]
     pub fn fields(self) -> OrderFields {
@@ -298,6 +301,7 @@ impl FrameOrder {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl OrderFields {
     /// Time refusals without an explicit assignment replay the observed
     /// clock. Ungranted writes and other refusals permit tied batch times.

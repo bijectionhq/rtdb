@@ -135,7 +135,10 @@
     "one_has_zero_leading_digit": {
       "defect": "Allow a leading zero for the value one.",
       "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "[0] == 48) == (value == 0)", "replace": "[0] == 48) == (value <= 1)"}],
-      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "the_first_digit_is_zero_only_for_zero", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/w25_c11_steps/laws.rs", "function": "the_first_digit_is_zero_only_for_zero", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/w25_c11_steps/laws.rs", "function": "only_a_single_digit_can_start_with_zero", "category": "assertion failed"}
+      ]
     },
     "retry_at_deadline": {
       "defect": "Retry a silent request at the exact patience deadline.",

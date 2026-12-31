@@ -104,6 +104,7 @@ verification/verus/filter_meaning/cells.rs	cells::compared	model	law	One call of
 verification/verus/filter_meaning/cells.rs	cells::either	model	law	`|` of `BooleanBuffer` joins bit by bit
 verification/verus/filter_meaning/cells.rs	cells::filled	model	law	The buffer has one bit of that value for each row
 verification/verus/filter_meaning/cells.rs	cells::flipped	model	law	`!` of `BooleanBuffer` turns each bit
+verification/verus/filter_meaning/cells.rs	cells::float	model	law	`value` and `is_null` of an Arrow array read one float cell
 verification/verus/filter_meaning/cells.rs	cells::marked	model	law	`collect_bool` keeps for each row what the test answers
 verification/verus/filter_meaning/cells.rs	cells::member	model	law	`value` and `is_null` of an Arrow array read one cell
 verification/verus/filter_meaning/cells.rs	cells::of	model	law	The array of a column under its declared type holds the values of the rows, as the wire schema of the page says

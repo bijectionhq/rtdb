@@ -2277,7 +2277,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "function": "next",
+          "function": "take_grant",
           "category": "assertion failed"
         }
       ]
@@ -2294,7 +2294,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "function": "next",
+          "function": "take_grant",
           "category": "assertion failed"
         }
       ]

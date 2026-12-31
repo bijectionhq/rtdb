@@ -40,7 +40,10 @@
     "other_takes_extra_step": {
       "defect": "Compare identical prefixes after settling one extra step on the right.",
       "mutate": [{"file": "verification/verus/filter_shape/laws.rs", "find": "ensures settled(one, len) == settled(other, len),", "replace": "ensures settled(one, len) == settled(other, len + 1),"}],
-      "expect": [{"file": "verification/verus/filter_shape/laws.rs", "function": "alike_steps_settle_alike", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "verification/verus/filter_shape/laws.rs", "function": "alike_steps_settle_alike", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/filter_shape/laws.rs", "function": "a_row_stands_where_its_position_does", "category": "postcondition not satisfied"}
+      ]
     },
     "position_disagrees_with_row": {
       "defect": "Require the index position and the row to disagree at the same bound.",

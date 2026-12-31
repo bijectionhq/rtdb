@@ -37,7 +37,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "the receipt row stores the decision binding of the encoded receipt": "(?s)fn row\\(&self, units: &BTreeSet<Vec<u8>>\\) -> Result<ReceiptRow> \\{\\s*let receipt: &Receipt = self\\.receipt\\.borrow\\(\\);\\s*Ok\\(ReceiptRow \\{[^}]*encoded: self\\.encode\\(\\)\\?,[^}]*decision: receipt\\.decision,\\s*\\}\\)",
+        "the receipt row stores the decision binding of the encoded receipt": "(?s)fn row<'a>\\(&'a self, units: &'a BTreeSet<Vec<u8>>\\) -> Result<ReceiptRow<'a>> \\{\\s*let receipt: &Receipt = self\\.receipt\\.borrow\\(\\);\\s*Ok\\(ReceiptRow \\{[^}]*encoded: self\\.encode\\(\\)\\?,[^}]*decision: receipt\\.decision,\\s*\\}\\)",
         "the selected row restores its decision binding on the decoded receipt": "(?s)fn receipt_row_at\\([^\\n]*\\{.*?retained::selected_row\\(reads\\.cut\\(\\) == reads\\.head\\(\\)\\.cut\\(\\), lagging, read, \\|\\(\\(body, decision\\), position, system_time\\)\\| \\{\\s*let mut stored = StoredReceipt::decode\\(body, anchor\\)\\?;\\s*stored\\.receipt\\.decision = decision;"
       }
     },

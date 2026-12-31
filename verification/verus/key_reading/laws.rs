@@ -70,9 +70,10 @@ pub proof fn a_cut_key_is_refused(key: Key, end: int)
     let (whole, none) = (code(key), Seq::<u8>::empty());
     let cut = whole.take(end);
     field_is_its_code(cut);
-    if field_of(cut) is Some {
-        let (other, rest) = field_of(cut).unwrap();
+    if let Some((other, rest)) = field_of(cut) {
+        assert(cut == code(other) + rest);
         let more = rest + whole.skip(end);
+        assert(whole =~= cut + whole.skip(end));
         assert(whole =~= code(other) + more);
         field_read_back(other, more);
         assert(whole + none =~= whole);

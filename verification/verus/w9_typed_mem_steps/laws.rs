@@ -27,7 +27,7 @@ fn seek_prefix_and_count_invariants_hold(
     let hcb = seek_step::histories_cover_batch(3usize, 2usize);
     assert(!hcb);
     if let Some(next) = seek_step::prefix_product_step(product, set_len) {
-        assert(next <= crate::prefix::MAX_ORDERED_PREFIXES);
+        assert(next <= seek_step::MAX_ORDERED_PREFIXES);
     }
     if let Some(prefix) = crate::prefix::consumed(key, rest) {
         assert(prefix@.len() <= key@.len());
@@ -58,7 +58,7 @@ fn query_witness_replay_and_tag_invariants_hold(
     assert(!derived);
     let places = query_witness_step::ranked_capture_refused(true, true);
     assert(places);
-    let crce = query_witness_step::can_reuse_count_erasure(true, true, true, true, true, true);
+    let crce = query_witness_step::can_reuse_count_erasure(true, true, true, true, false);
     assert(!crce);
     let rbtk0 = query_witness_step::recorded_body_tag_kind(true, true);
     assert(rbtk0 is AggregatePage);

@@ -23,9 +23,10 @@ fn two_refusals<S, E>(stays: S, first: E, next: E, blocked: bool) {
 fn completed_after_miss<S, E>(end: Result<(), S>, prior: Option<E>, miss: E)
     requires end is Ok,
 {
+    proof { assert(end == Ok::<(), S>(end->Ok_0)); assert(end->Ok_0 == ()); assert(end == Ok::<(), S>(())); }
     let failure = crate::ended_nodes_step::remember(prior, miss, false);
     let result = crate::ended_nodes_step::settled(end, Some(failure));
-    assert(result == Ok(Ok(())));
+    assert(result == Ok::<Result<(), S>, E>(Ok(())));
 }
 
 }

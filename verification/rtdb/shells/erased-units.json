@@ -120,7 +120,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_schema::model::UNITS\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
+        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*if let Some\\(unit_cell\\) = cells\\.get\\(rtdb_schema::model::UNITS\\) \\{[\\s\\S]*?rtdb_query::erase::check_units\\(&\\*self, \\(0\\.\\.list\\.len\\(\\)\\)\\.filter_map\\(\\|i\\| view\\.binary\\(i\\)\\)\\)\\?;\\s*\\} else \\{\\s*let units = erased_units::row_units\\(Some\\(unit_cell\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
         "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_storage_encoding::key_id::KeyId::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*self\\.view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if\\s+matches!\\(in_family,\\s*Ok\\(true\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?is_closed\\(in_family, marked\\)",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(&unit\\)\\?;\\s*\\}\\s*\\}"
       }
@@ -229,7 +229,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)": "if\\s+\\*table\\s*==\\s*crate::erased_units::marker_table\\(\\)\\s*\\{\\s*meta\\s*=\\s*meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?;\\s*\\}"
+        "a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)": "if\\s+crate::erased_units::is_marker_table\\(table\\)\\s*\\{\\s*meta\\s*=\\s*meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?;\\s*\\}"
       }
     },
     {

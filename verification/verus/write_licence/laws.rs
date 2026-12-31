@@ -75,7 +75,7 @@ fn the_judge_s_own_change_stays_in_its_own_tables(owner: Owner, change: Change, 
     let put = may_touch(Caller::Typed, owner, Act::Put);
     let remove = may_touch(Caller::Typed, owner, Act::Remove);
     let own = licensed(By::Batch, owner, change, false, bare);
-    assert(own is Given && !(change is Declare) ==> !put && !remove && (owner is Bounds || owner is Bindings));
+    assert(own is Given && !(change is Declare) ==> !put && !remove && owner is Bounds);
     assert(own is Given && !(change is Put) && !(change is Declare) ==> bare);
 }
 
@@ -141,11 +141,6 @@ fn an_end_of_the_judge_is_appended(ended: Ended, owner: Owner) {
             let refusal = ruling(before, licensed(By::Refusal, Owner::Bounds, change, false, true));
             assert(batch is Pass && sweep is Pass && refusal is Pass);
         }
-        // `BindingRef::end_attachment` makes it from the binding that takes its place, and the check looks for that binding.
-        Ended::Attachment => {
-            let batch = ruling(before, licensed(By::Batch, OwnTable::Attachments.owner(), change, true, true));
-            assert(batch is Pass);
-        }
         Ended::Swept => {
             let row = ruling(before, licensed(By::Sweep, owner, change, false, true));
             let postings = ruling(before, licensed(By::Sweep, owner, Change::EndExpiries, false, true));
@@ -176,7 +171,7 @@ spec fn replayed_before(change: Change, named: bool, bare: bool) -> bool {
 /// A record that the log holds passes wherever that build replayed it, and nowhere else.
 fn a_recorded_change_replays_as_before(owner: Owner, change: Change, named: bool, bare: bool) {
     let now = ruling(Occasion::Recorded, licensed(By::Batch, owner, change, named, bare));
-    assert(!((owner is Bindings || owner is Bounds) && change is RemoveAlways) ==> (!(now is Refuse) <==> replayed_before(change, named, bare)));
+    assert(!(owner is Bounds && change is RemoveAlways) ==> (!(now is Refuse) <==> replayed_before(change, named, bare)));
 }
 
 /// What passes without a report in a log passes before an append, and only that.

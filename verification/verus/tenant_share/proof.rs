@@ -7,7 +7,13 @@ extern crate self as rtdb_scalar;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
-pub mod database;
+pub mod database_identity;
+#[path = "../../../rust/crates/value/src/database/order.rs"]
+pub mod database_order;
+pub mod database {
+    pub use crate::database_identity::*;
+    pub use crate::database_order as order;
+}
 #[path = "../../../rust/crates/storage-encoding/src/identity_order.rs"]
 pub mod identity_order;
 

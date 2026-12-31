@@ -18,6 +18,13 @@ fn a_cut_requires_the_seated_writer(writer: u64, seat: u64, generation: u64, ask
     let held = root_step::holds_prefix(writer, seat, generation, generation);
     if held {
         let cut = root_step::may_cut(Some(writer), asked);
+        proof {
+            match cut {
+                Some(true) => {},
+                Some(false) => {},
+                None => {},
+            }
+        }
         assert(seat == writer && cut == (if asked == seat { Some(true) } else { None }));
     }
 }

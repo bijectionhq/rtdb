@@ -99,7 +99,10 @@
     "terminate_embedded_zero": {
       "defect": "Encode an embedded zero with the end marker.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "find": "            assert(ordered_spec(component) + rest =~= seq![0u8, 255u8] + (ordered_spec(less) + rest));\n", "replace": "            assert(ordered_spec(component) + rest =~= seq![0u8, 1u8] + (ordered_spec(less) + rest));\n"}],
-      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "component_read_back", "category": "assertion failed"}]
+      "expect": [
+        {"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "component_read_back", "category": "assertion failed"},
+        {"file": "rust/crates/storage-encoding/src/index_key/component.rs", "function": "component_read_back", "category": "postcondition not satisfied"}
+      ]
     },
     "zero_literal_head": {
       "defect": "Decode a literal nonzero leading byte as zero.",

@@ -66,8 +66,10 @@ pub(super) enum ImageEntry { Root, Image, Staged, Unexpected }
 pub(super) enum RootCheck { InvalidHeader, Birth, VerifyDigest }
 
 // Logkeeper payload header, id, salt and tag.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub(super) const PAYLOAD_OVERHEAD: usize = 9 + 16 + 48;
 // A sealed RTDB root carries the fixed 68-byte manifest.
+#[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub(super) const ROOT_SIZE: usize = PAYLOAD_OVERHEAD + 68;
 
 pub(super) enum FileKind {

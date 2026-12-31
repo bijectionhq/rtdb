@@ -6,7 +6,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "an ordinary write checks every unit it lands, including the units of a held row": "let units = erased_units::row_units\\(cells\\.get\\(rtdb_schema::model::UNITS\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;"
+        "an ordinary write checks every unit it lands, including the units of a held row": "if let Some\\(unit_cell\\) = cells\\.get\\(rtdb_schema::model::UNITS\\) \\{[\\s\\S]*?rtdb_query::erase::check_units\\(&\\*self, \\(0\\.\\.list\\.len\\(\\)\\)\\.filter_map\\(\\|i\\| view\\.binary\\(i\\)\\)\\)\\?;\\s*\\} else \\{\\s*let units = erased_units::row_units\\(Some\\(unit_cell\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;"
       },
       "forbid": {
         "no subject erase masks, purges or refuses a held copy: no decision exempts a held copy's units by its own erase (R75)": "fn erases_now\\b|is_held_row\\(table\\)\\s*\\|\\|\\s*!self\\.|filter\\(\\|unit\\| !self\\.closing\\.contains"
@@ -26,7 +26,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other put registers at its table's own row cell (K3)": "row_cell\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, &self\\.placement\\(table\\), id, Some\\(cells\\)\\)\\s*\\}"
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: every other put registers at its table's own row cell (K3)": "row_cell\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, self\\.placement_ref\\(table\\), id, Some\\(cells\\)\\)\\s*\\}"
       }
     },
     {

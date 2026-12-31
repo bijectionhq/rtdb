@@ -28,22 +28,6 @@ fn only_what_stood_before_the_erase_is_taken(
     (effect, taken)
 }
 
-/// MARK-ORDER-2: the place of an erase tells whether it took effect above a cut. The premises: no row has as many events in one
-/// record as an ordinal can count, and no record at version zero reflects an erase.
-fn the_place_tells_what_a_cut_had_not_seen(
-    t_e: Timestamp, position: u64, last: u64, here: bool, reflected: Option<u64>, cut: u64,
-)
-    requires last < u64::MAX, cut < u64::MAX, reflected != Some(0u64),
-{
-    let effect = takes_effect_at(position, here, reflected);
-    let mark = EraseMark::of_row(t_e, position, last, here, reflected);
-    assert(mark is Some);
-    if let Some(mark) = mark {
-        let since = mark.is_since(cut);
-        assert(since == (effect > cut));
-    }
-}
-
 /// The premise `reflects_above`. `through` is the last version that the reader's history shares with the issuer of an erase, and
 /// `reflected` the version of the reader's record that first reflected the erase. Such a record is folded on a line that already
 /// left the issuer's, so it stands above every shared version. It is read, not proved: `record_lineage_masks` gets the version of

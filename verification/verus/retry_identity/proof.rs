@@ -3,6 +3,7 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
+extern crate self as rtdb_tx_derive;
 extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
@@ -27,9 +28,9 @@ use ledger as retry_identity;
 mod key_admission;
 
 #[path = "../../../rust/crates/tx-derive/src/publication/address.rs"]
-mod address;
+pub mod address;
 
-use address as publication;
+pub use address as publication;
 
 #[path = "../../../rust/crates/writer-index/src/publication/stock.rs"]
 mod stock;

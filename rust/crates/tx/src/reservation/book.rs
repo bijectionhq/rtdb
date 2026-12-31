@@ -265,15 +265,18 @@ impl Book {
         &mut self, database: [u8; 16], incarnation: u64, conflict: AfterConflict,
         now: Timestamp, deadline: Timestamp, limits: Limits,
     ) -> Result<Grant, Refusal> {
-        if !same(&conflict.database, &database) { return Err(self.foreign(database, conflict.database)); }
-        if conflict.incarnation != incarnation {
+        let conflict_db = conflict.database();
+        if !same(&conflict_db, &database) { return Err(self.foreign(database, conflict_db)); }
+        let conflict_incarnation = conflict.incarnation();
+        if conflict_incarnation != incarnation {
             // A conflict of an earlier incarnation was ended by a restore (SHARD-v2 R60 §3): refused naming its marker.
             return Err(match self.fence {
-                Some(fence) if conflict.incarnation < incarnation => Refusal::Restored { database, fence },
+                Some(fence) if conflict_incarnation < incarnation => Refusal::Restored { database, fence },
                 _ => Refusal::InvalidTicket,
             });
         }
-        let footprint = match conflict.footprint {
+        let principal = conflict.principal();
+        let footprint = match conflict.into_footprint() {
             Ok(footprint) => footprint,
             Err(refusal) => return Err(refusal),
         };
@@ -289,7 +292,7 @@ impl Book {
         proof_decl! { let ghost standing = self.entries@; }
         let sequence = self.sequence + 1;
         self.sequence = sequence;
-        self.entries.insert(sequence, Reservation { principal: conflict.principal, footprint, lapse });
+        self.entries.insert(sequence, Reservation { principal, footprint, lapse });
         #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert(!standing.contains_key(sequence));

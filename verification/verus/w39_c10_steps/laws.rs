@@ -77,7 +77,7 @@ fn an_unseen_order_has_a_hidden_key(primary: bool, hidden: bool) -> (order: mate
 proof fn slices_follow_each_other(slot: nat, bytes: nat, width: nat)
     ensures
         root_w39_step::slice(slot as int, bytes as int, width as int).1
-            == root_w39_step::slice(slot + 1, bytes as int, width as int).0,
+            == root_w39_step::slice(slot as int + 1, bytes as int, width as int).0,
 {
     assert((slot + 1) * width == slot * width + width) by (nonlinear_arith);
 }
