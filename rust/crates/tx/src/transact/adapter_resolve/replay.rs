@@ -518,36 +518,38 @@ fn check_index_entry_put(
     actual: Option<&Effect>, view: &HeadState, basis: Basis, table: &TableName, index: Index,
     from_commit: Interval, expected_id: &[u8], expected_row: &[u8], place: &[u8], is_placed: bool,
     basis_bytes: &[u8],
-) -> Result<Option<()>> {
+) -> bool {
     let Some(Effect::Put { table: put, valid, cells: stored }) = actual else {
-        return Err(invalid_record());
+        return false;
     };
     if view.meta.definition(put, basis).is_some_and(|d| d.ttl_micros.is_some()) {
-        return Ok(None);
+        return false;
     }
     if !table_matches_index(put, table, index) || *valid != from_commit {
-        return Err(invalid_record());
+        return false;
     }
     let written_basis = SystemColumn::WrittenBasis.name();
     let expected_len = 3 + usize::from(is_placed);
-    if stored.len() != expected_len { return Err(invalid_record()); }
+    if stored.len() != expected_len { return false; }
     if !matches!(stored.get("_id"), Some(Value::Binary(b)) if b.as_slice() == expected_id) {
-        return Err(invalid_record());
+        return false;
     }
     if !matches!(stored.get(written_basis), Some(Value::Binary(b)) if b.as_slice() == basis_bytes) {
-        return Err(invalid_record());
+        return false;
     }
     if !matches!(stored.get(index::ROW_CELL), Some(Value::Binary(b)) if b.as_slice() == expected_row) {
-        return Err(invalid_record());
+        return false;
     }
     if is_placed && !matches!(stored.get(typed::KEY_PREFIX), Some(Value::Binary(b)) if b.as_slice() == place) {
-        return Err(invalid_record());
+        return false;
     }
-    Ok(Some(()))
+    true
 }
 
 /// Zero-allocation streaming verification for pure non-bound `Write::Put` batches without TTLs.
-/// Returns `Ok(true)` if completely verified, `Ok(false)` to fall back to the general `lower` path.
+/// Returns `Ok(true)` only when every effect is proven identical to the `lower` path;
+/// returns `Ok(false)` on any discrepancy or non-plain shape so the caller always falls back
+/// to the authoritative `lower` verifier (never false-rejects).
 fn check_plain_puts_fast(
     tx: &ResolvedTransact, view: &HeadState, writes: &[adapter::Write],
     cut: Cut, from_commit: Interval, position: u64,
@@ -561,7 +563,6 @@ fn check_plain_puts_fast(
                     return Ok(false);
                 }
             }
-            adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
             _ => return Ok(false),
         }
     }
@@ -572,15 +573,15 @@ fn check_plain_puts_fast(
     let mut entry_buf = Vec::new();
     let mut cached_table: Option<(&TableName, bool)> = None;
     for write in writes {
-        let adapter::Write::Put { table, row } = write else { continue };
+        let adapter::Write::Put { table, row } = write else { return Ok(false) };
         let Some(Effect::Put { table: put, valid, cells: stored }) = rows.next() else {
-            return Err(invalid_record());
+            return Ok(false);
         };
         if view.meta.definition(put, cut.basis).is_some_and(|d| d.ttl_micros.is_some()) {
             return Ok(false);
         }
         if put.schema != table.schema || put.table != table.name {
-            return Err(invalid_record());
+            return Ok(false);
         }
         let is_placed = match cached_table {
             Some((t, p)) if t == table => p,
@@ -590,23 +591,25 @@ fn check_plain_puts_fast(
                 p
             }
         };
-        let expected_valid = Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?;
+        let Ok(expected_valid) = Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX)) else {
+            return Ok(false);
+        };
         if expected_valid.is_empty() || *valid != expected_valid {
-            return Err(invalid_record());
+            return Ok(false);
         }
         key_buf.clear();
         rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut key_buf);
         key_buf.extend_from_slice(&row.key.suffix);
-        if !same_row_put_direct(stored, row, &key_buf, &basis_bytes)? {
-            return Err(invalid_record());
+        if same_row_put_direct(stored, row, &key_buf, &basis_bytes).ok() != Some(true) {
+            return Ok(false);
         }
         // 1. Places index entry
         entry_buf.clear();
         rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
-        if check_index_entry_put(
+        if !check_index_entry_put(
             rows.next(), view, cut.basis, table, Index::Places, from_commit,
             &entry_buf, &entry_buf, &row.key.prefix, is_placed, &basis_bytes,
-        )?.is_none() {
+        ) {
             return Ok(false);
         }
         // 2. Changes index entry
@@ -614,10 +617,10 @@ fn check_plain_puts_fast(
         rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
         entry_buf.extend_from_slice(&position.to_be_bytes());
         entry_buf.extend_from_slice(&row.key.suffix);
-        if check_index_entry_put(
+        if !check_index_entry_put(
             rows.next(), view, cut.basis, table, Index::Changes, from_commit,
             &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
-        )?.is_none() {
+        ) {
             return Ok(false);
         }
         // 3. Units index entries
@@ -626,10 +629,10 @@ fn check_plain_puts_fast(
             entry_buf.clear();
             entry_buf.extend_from_slice(&digest);
             entry_buf.extend_from_slice(&key_buf);
-            if check_index_entry_put(
+            if !check_index_entry_put(
                 rows.next(), view, cut.basis, table, Index::Units, from_commit,
                 &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
-            )?.is_none() {
+            ) {
                 return Ok(false);
             }
         }
@@ -639,20 +642,23 @@ fn check_plain_puts_fast(
             rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
             entry_buf.extend_from_slice(&rtdb_storage_encoding::signed_word::ordered_instant(at));
             entry_buf.extend_from_slice(&row.key.suffix);
-            if check_index_entry_put(
+            if !check_index_entry_put(
                 rows.next(), view, cut.basis, table, Index::Expires, from_commit,
                 &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
-            )?.is_none() {
+            ) {
                 return Ok(false);
             }
         }
     }
     if rows.next().is_some() {
-        return Err(invalid_record());
+        return Ok(false);
     }
     let empty_closed = BTreeSet::new();
-    check_remainders(tx, writes, &empty_closed)?;
-    check_applied_folds(tx, writes, &BTreeMap::new())?;
+    if check_remainders(tx, writes, &empty_closed).is_err()
+        || check_applied_folds(tx, writes, &BTreeMap::new()).is_err()
+    {
+        return Ok(false);
+    }
     Ok(true)
 }
 
