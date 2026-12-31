@@ -329,6 +329,8 @@ pub fn arrange<T, F: Fn(&T, &T) -> bool + Copy>(mut items: Vec<T>, test: F) -> V
                     implies leads(ahead, #[trigger] items@.take((idx + 1) as int)[j], #[trigger] items@.take((idx + 1) as int)[i]) by {
                     if j == idx as int {
                         if i < (idx - 1) as int {
+                            assert(items@.take(idx as int)[(idx - 1) as int] == items@[(idx - 1) as int]);
+                            assert(items@.take(idx as int)[i] == items@[i]);
                             assert(leads(ahead, items@[(idx - 1) as int], items@[i]));
                             through(ahead, items@[idx as int], items@[(idx - 1) as int], items@[i]);
                         }
@@ -343,6 +345,8 @@ pub fn arrange<T, F: Fn(&T, &T) -> bool + Copy>(mut items: Vec<T>, test: F) -> V
                     implies leads(ahead, #[trigger] items@.take((idx + 1) as int)[i], #[trigger] items@.take((idx + 1) as int)[j]) by {
                     if j == idx as int {
                         if i < (idx - 1) as int {
+                            assert(items@.take(idx as int)[i] == items@[i]);
+                            assert(items@.take(idx as int)[(idx - 1) as int] == items@[(idx - 1) as int]);
                             assert(leads(ahead, items@[i], items@[(idx - 1) as int]));
                             through(ahead, items@[i], items@[(idx - 1) as int], items@[idx as int]);
                         }
@@ -369,10 +373,12 @@ pub fn arrange<T, F: Fn(&T, &T) -> bool + Copy>(mut items: Vec<T>, test: F) -> V
         let mut lo: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                half_len == len / 2,
                 lo <= half_len,
                 items@.len() == len,
                 len == all.len(),
-                forall|k: int| 0 <= k < lo ==> items@[k] == all[len - 1 - k] && items@[len - 1 - k] == all[k],
+                forall|k: int| 0 <= k < lo ==> #[trigger] items@[k] == all[len - 1 - k],
+                forall|k: int| 0 <= k < lo ==> items@[len - 1 - k] == #[trigger] all[k],
                 forall|k: int| lo <= k < len - lo ==> items@[k] == all[k],
             decreases half_len - lo,
         ))]
