@@ -9,7 +9,10 @@ use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_format_keys::table_keys::TableSlug;
 use rtdb_fold_persisted::live::RowSource;
 use rtdb_unit_contract::key::ObjectKey;
-use rtdb_unit_store::cache::{BufferPool, CacheLease};
+use rtdb_unit_store::{
+    cache::{BufferPool, CacheLease},
+    decoded_page::{ResidentHistoryDirectory, ResidentHistoryPage},
+};
 use {rtdb_storage_encoding::{id::Iid, time::EventHeader}, rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use super::{LocatedHistoryEvent, PointRowLocation, ResolvedPointRow, ScanRequest, primary_point_events};
@@ -22,17 +25,28 @@ use entity_history_step as step;
 pub(crate) struct HistoryObject<'a> {
     storage: &'a BufferPool,
     key: ObjectKey,
+    file_size: u64,
+    root_stats: Option<[u8; 44]>,
     memory: &'a Arc<MemoryBudget>,
 }
 
 impl<'a> HistoryObject<'a> {
-    pub(crate) fn open(request: &ScanRequest<'a>, key: ObjectKey) -> Self {
-        Self { storage: request.storage.as_ref(), key, memory: request.memory }
+    pub(crate) fn open(request: &ScanRequest<'a>, key: ObjectKey, file_size: u64, root_stats: Option<[u8; 44]>) -> Self {
+        Self { storage: request.storage.as_ref(), key, file_size, root_stats, memory: request.memory }
     }
 
     pub(crate) async fn read(&self, range: Range<u64>) -> Result<CacheLease> {
-        Ok(self.storage.scan_range(&self.key, range, self.memory).await?)
+        Ok(self.storage.scan_known_range(&self.key, self.file_size, range, self.memory).await?)
     }
+}
+
+fn history_cache_fingerprint(tag: u64, root_stats: &[u8; 44], range: &Range<u64>) -> u64 {
+    let mut h = tag ^ range.start.rotate_left(17) ^ range.end.rotate_left(41);
+    for chunk in root_stats.chunks_exact(8) {
+        let word = u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8]));
+        h = h.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ word;
+    }
+    h
 }
 
 #[cfg(test)]
@@ -266,7 +280,7 @@ async fn read_file(
 struct ListedRanges<'a> {
     file: HistoryObject<'a>,
     ranges: Vec<HistoryRange>,
-    _directory: (CacheLease, Arc<MemoryReservation>),
+    _directory: (Option<CacheLease>, Arc<MemoryReservation>),
 }
 
 /// None where the file has no entity history, or where a row takes several of its ranges. The directory records no times, so
@@ -276,12 +290,61 @@ async fn listed_ranges<'a>(
 ) -> Result<Option<ListedRanges<'a>>> {
     let Some((record, object)) = trie.intrinsic_artefact(rtdb_catalog::derived::entity_history::DESCRIPTOR) else { return Ok(None); };
     let root = HistoryRoot::decode(record.stats(), record.file_size())?;
-    let file = HistoryObject::open(request, object.key.clone());
-    let directory = file.read(root.range()).await?;
-    let reservation = request.memory.reserve(step::directory_charge(directory.as_slice().len()))?;
-    let ranges = entity_history::ranges(directory.as_slice(), root, entity_history::owner(slug, &trie.key), Some(open))?;
+    let Ok(file_size) = u64::try_from(record.file_size()) else { return Ok(None); };
+    let root_stats: Option<[u8; 44]> = record.stats().try_into().ok();
+    let file = HistoryObject::open(request, object.key.clone(), file_size, root_stats);
+    let owner = entity_history::owner(slug, &trie.key);
+    let root_range = root.range();
+    let (ranges, directory_lease, reservation) = if let Some(stats) = root_stats {
+        let fp = history_cache_fingerprint(0x4844_4952, &stats, &root_range);
+        if let Some(cached) = file.storage.get_decoded::<ResidentHistoryDirectory>(&file.key, usize::MAX, fp, |cached| {
+            cached.lease.admits(file.storage, &file.key)
+                && cached.owner == owner
+                && cached.root_stats == stats
+                && cached.range == root_range
+        }) {
+            file.storage.record_decoded_hit();
+            let reservation = request.memory.reserve(step::directory_charge(cached.bytes_len))?;
+            let matched = cached.ranges.iter().copied()
+                .filter(|r| open.range(r.first..=r.last).next().is_some())
+                .collect();
+            (matched, None, reservation)
+        } else {
+            let directory = file.read(root_range.clone()).await?;
+            let bytes_len = directory.as_slice().len();
+            let reservation = request.memory.reserve(step::directory_charge(bytes_len))?;
+            let all_ranges = entity_history::ranges(directory.as_slice(), root, owner, None)?;
+            let matched = all_ranges.iter().copied()
+                .filter(|r| open.range(r.first..=r.last).next().is_some())
+                .collect();
+            if let Some(decoded_lease) = directory.decoded_lease().cloned() {
+                let owned: Arc<[HistoryRange]> = Arc::from(all_ranges);
+                let size_bytes = owned.len().saturating_mul(std::mem::size_of::<HistoryRange>())
+                    .saturating_add(std::mem::size_of::<ResidentHistoryDirectory>());
+                let key = file.key.clone();
+                let storage = file.storage;
+                decoded_lease.publish(storage, &key, || {
+                    let resident = Arc::new(ResidentHistoryDirectory {
+                        ranges: Arc::clone(&owned),
+                        owner,
+                        root_stats: stats,
+                        range: root_range.clone(),
+                        lease: decoded_lease.clone(),
+                        bytes_len,
+                    });
+                    storage.insert_decoded(key.clone(), usize::MAX, fp, resident, size_bytes);
+                });
+            }
+            (matched, Some(directory), reservation)
+        }
+    } else {
+        let directory = file.read(root_range).await?;
+        let reservation = request.memory.reserve(step::directory_charge(directory.as_slice().len()))?;
+        let matched = entity_history::ranges(directory.as_slice(), root, owner, Some(open))?;
+        (matched, Some(directory), reservation)
+    };
     if ranges_share_a_row(&ranges, open) { return Ok(None); }
-    Ok(Some(ListedRanges { file, ranges, _directory: (directory, reservation) }))
+    Ok(Some(ListedRanges { file, ranges, _directory: (directory_lease, reservation) }))
 }
 
 async fn read_ranges(
@@ -289,9 +352,53 @@ async fn read_ranges(
 ) -> Result<()> {
     for range in &listed.ranges {
         if request.cancellation.is_cancelled() { return Err(cancelled()); }
-        let bytes = listed.file.read(range.range()).await?;
-        let _decoded = request.memory.reserve(step::page_charge(bytes.as_slice().len()))?;
-        let page = range.read(arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes)))?;
+        let byte_range = range.range();
+        let (page, _decoded): (Arc<entity_history::HistoryPage>, Arc<MemoryReservation>) = if let Some(stats) = listed.file.root_stats {
+            let fp = history_cache_fingerprint(0x4850_4147, &stats, &byte_range);
+            if let Some(cached) = listed.file.storage.get_decoded::<ResidentHistoryPage>(&listed.file.key, range.page as usize, fp, |cached| {
+                cached.lease.admits(listed.file.storage, &listed.file.key)
+                    && cached.root_stats == stats
+                    && cached.range == byte_range
+            }) {
+                listed.file.storage.record_decoded_hit();
+                let decoded = request.memory.reserve(step::page_charge(cached.bytes_len))?;
+                (Arc::clone(&cached.page), decoded)
+            } else {
+                let bytes = listed.file.read(byte_range.clone()).await?;
+                let bytes_len = bytes.as_slice().len();
+                let decoded = request.memory.reserve(step::page_charge(bytes_len))?;
+                let decoded_lease = bytes.decoded_lease().cloned();
+                let owned_buf = if decoded_lease.is_some() {
+                    let buf = arrow_buffer::Buffer::from_slice_ref(bytes.as_slice());
+                    drop(bytes);
+                    buf
+                } else {
+                    arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes))
+                };
+                let page = Arc::new(range.read(owned_buf)?);
+                if let Some(decoded_lease) = decoded_lease {
+                    let size_bytes = bytes_len.saturating_add(std::mem::size_of::<ResidentHistoryPage>());
+                    let key = listed.file.key.clone();
+                    let storage = listed.file.storage;
+                    decoded_lease.publish(storage, &key, || {
+                        let resident = Arc::new(ResidentHistoryPage {
+                            page: Arc::clone(&page),
+                            root_stats: stats,
+                            range: byte_range.clone(),
+                            lease: decoded_lease.clone(),
+                            bytes_len,
+                        });
+                        storage.insert_decoded(key.clone(), range.page as usize, fp, resident, size_bytes);
+                    });
+                }
+                (page, decoded)
+            }
+        } else {
+            let bytes = listed.file.read(byte_range).await?;
+            let decoded = request.memory.reserve(step::page_charge(bytes.as_slice().len()))?;
+            let page = Arc::new(range.read(arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes)))?);
+            (page, decoded)
+        };
         for row in page.rows(open) {
             let (header, origin) = page.event(row)?;
             let Some(header) = trie.clip_header(header) else { continue; };
