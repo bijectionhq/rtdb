@@ -48114,6 +48114,7 @@
         "rtdb_database::head_choice::retained_cut": "rust/crates/database/src/head_choice.rs",
         "rtdb_database::head_choice::same_masks": "rust/crates/database/src/head_choice.rs",
         "rtdb_database::head_source::Source::followed": "rust/crates/database/src/head_source.rs",
+        "rtdb_database::head_source::Source::replayed_version": "rust/crates/database/src/head_source.rs",
         "rtdb_database::head_source::Source::follows": "rust/crates/database/src/head_source.rs",
         "rtdb_database::head_source::Source::is_seat": "rust/crates/database/src/head_source.rs",
         "rtdb_database::held_read::local_cut_step::local_head": "rust/crates/database/src/local_cut_step.rs",
@@ -48212,6 +48213,13 @@
           "find": "RelayWitness::capped(floor, ceiling, 30_000_000)",
           "replace": "RelayWitness::capped(floor, ceiling, 60_000_000)",
           "defect": "Give the origin twice its 30 seconds."
+        },
+        "database_zero_replayed_version": {
+          "function": "rtdb_database::head_source::Source::replayed_version",
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "Self::Viewed(viewed) => Some(viewed.version),",
+          "replace": "Self::Viewed(_) => Some(Version(0)),",
+          "defect": "Reports version zero for every cut view."
         },
         "database_followed": {
           "function": "rtdb_database::head_source::Source::followed",

@@ -6,6 +6,12 @@
 use vstd::prelude::*;
 
 use crate::{Followed, UnopenedHead};
+use rtdb_storage_encoding::coord::Version;
+
+pub(super) struct Viewed<U> {
+    pub(super) version: Version,
+    pub(super) head: U,
+}
 
 /// Where a [`crate::DatabaseHandle`]'s reads take their head from. Each admits through the same floor in force and family
 /// masks ([`rtdb_adapter_feeds::read::ReadAdmission`], `CutView` CV1 and CV5); they differ only in whether, and how, the head advances.
@@ -16,11 +22,22 @@ pub(crate) enum Source<F = Followed, U = UnopenedHead> {
     Followed(F),
     /// A cut view: the head a read-only seat captured once at the head-register version it was opened at. It never
     /// advances and no task follows the log for it (`CutView` CV2).
-    Viewed(U),
+    Viewed(Viewed<U>),
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F, U> Source<F, U> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+        Source::Viewed(viewed) => out == Some(viewed.version),
+        Source::Seat | Source::Followed(_) => out is None,
+    }))]
+    pub(crate) fn replayed_version(&self) -> Option<Version> {
+        match self {
+            Self::Viewed(viewed) => Some(viewed.version),
+            Self::Seat | Self::Followed(_) => None,
+        }
+    }
+
     /// Whether the handle reads its own seat: neither a followed replica nor a cut view, whose heads may lag the writer's.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Seat)))]
     pub(crate) fn is_seat(&self) -> bool { matches!(self, Self::Seat) }

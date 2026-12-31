@@ -20,6 +20,7 @@
     "proof::head_source::Source::is_seat": "rust/crates/database/src/head_source.rs",
     "proof::head_source::Source::follows": "rust/crates/database/src/head_source.rs",
     "proof::head_source::Source::followed": "rust/crates/database/src/head_source.rs",
+    "proof::head_source::Source::replayed_version": "rust/crates/database/src/head_source.rs",
     "proof::open_limit::placed_opens_for": "rust/crates/database/src/attached/open_limit.rs",
     "proof::placement::AttachmentGeneration::continues": "rust/crates/history/src/attachment/placement.rs",
     "proof::read_selector::ReadSelector::latest": "rust/crates/history/src/attachment/read_selector.rs",
@@ -437,6 +438,23 @@
         {
           "file": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
           "function": "of_issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "source_drops_replayed_version": {
+      "defect": "Drops the stream version of a cut view.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "Self::Viewed(viewed) => Some(viewed.version),",
+          "replace": "Self::Viewed(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "function": "replayed_version",
           "category": "postcondition not satisfied"
         }
       ]

@@ -48,7 +48,7 @@ use rtdb_writer::{Role, WriterHandle, runtime::{BaseCapabilities, RuntimeBundle,
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use self::{confirmed_head::ConfirmedHead, handle_step::SeatHead, head_choice::{Health, health, retained_cut}, head_source::Source, read_progress::{AppliedProgress, MirrorEvidence}, view_cache::FreshViewCoalescer};
+use self::{confirmed_head::ConfirmedHead, handle_step::SeatHead, head_choice::{Health, health, retained_cut}, head_source::{Source, Viewed}, read_progress::{AppliedProgress, MirrorEvidence}, view_cache::FreshViewCoalescer};
 use rtdb_adapter_feeds::read_capture::UnopenedHead;
 use rtdb_history::attachment::read_selector::ReadSelector;
 
@@ -89,12 +89,7 @@ pub struct DatabaseHandle {
     writes: Arc<WriterHandle>,
     reader: Option<Arc<dyn ScopeFilter>>,
     /// Where this handle's reads take their head from.
-    source: Source<Followed, Viewed>,
-}
-
-struct Viewed {
-    version: rtdb_storage_encoding::coord::Version,
-    head: UnopenedHead,
+    source: Source,
 }
 
 #[derive(Default)]
@@ -165,10 +160,7 @@ impl DatabaseHandle {
 
     /// The stream version a cut view replayed to, including any non-transaction frames at the parked head.
     pub fn replayed_version(&self) -> Option<rtdb_storage_encoding::coord::Version> {
-        match &self.source {
-            Source::Viewed(viewed) => Some(viewed.version),
-            Source::Seat | Source::Followed(_) => None,
-        }
+        self.source.replayed_version()
     }
 
     /// The replayed head of a seat that writes nothing, closed until a read admission opens it.
@@ -205,7 +197,7 @@ impl DatabaseHandle {
     }
 
 
-    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ScopeFilter>>, source: Source<Followed, Viewed>) -> Self {
+    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ScopeFilter>>, source: Source) -> Self {
         let database_id = writes.database_id();
         let lineage_keys = writes.lineage_keys().clone();
         let monotonic = writes.monotonic();
