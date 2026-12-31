@@ -29,6 +29,7 @@
     "proof::charge_step::packed_floats": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::starts_span_run": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
+    "proof::funded_step::keeps_shared_owners": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::allocation_bytes": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::retained_total": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::next_buffer_count": "rust/crates/columnar/src/funded_step.rs",
@@ -103,6 +104,11 @@
     "proof::laws::a_selection_reopens_at_the_same_named_cut": "verification/verus/w22_c09_steps/laws.rs"
   },
   "controls": {
+    "a_union_drops_the_owner_of_a_child": {
+      "defect": "Leaves out the owner that one child brings.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    child_owners == 0\n", "replace": "    child_owners <= 1\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "keeps_shared_owners", "category": "postcondition not satisfied"}]
+    },
     "oversized_alignment": {
       "defect": "Accept 128-byte alignment from a 64-byte block.",
       "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "32 | 64) }", "replace": "32 | 64 | 128) }"}],

@@ -419,7 +419,7 @@ impl FundedColumn {
     ) -> Result<Self> {
         let extra_owners: usize = children.iter().map(|child| child.owners.len()).sum();
         let mut arrays = Vec::with_capacity(children.len());
-        if extra_owners == 0 {
+        if funded_step::keeps_shared_owners(extra_owners) {
             for child in children {
                 arrays.push(child.array);
             }

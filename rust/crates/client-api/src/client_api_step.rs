@@ -59,3 +59,13 @@ pub(super) fn commit_cursor(previous: u64, at: u64, end: u64, events: usize) -> 
     if at <= previous || at > end || events == 0 { return None; }
     Some(at)
 }
+
+/// The upper bound of the time around a head: the latest of what was witnessed before it, its cut, and what was witnessed after.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= before && out >= cut && out >= after,
+    out == before || out == cut || out == after,
+))]
+pub(super) fn latest_of(before: i64, cut: i64, after: i64) -> i64 {
+    let later = if cut > before { cut } else { before };
+    if after > later { after } else { later }
+}

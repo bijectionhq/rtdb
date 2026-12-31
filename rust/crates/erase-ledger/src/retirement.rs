@@ -181,7 +181,7 @@ pub async fn require_basis(store: &UnitStore, domain: &str, issuer: Uuid, basis:
 
 /// Checks an already-observed retirement frontier against `basis` without re-reading the register.
 pub fn require_observed_basis(retired: Option<u64>, basis: u64) -> Result<()> {
-    if retired.is_some_and(|last| basis <= last) {
+    if head_step::passed(retired, basis) {
         return Err(erase_retired());
     }
     Ok(())

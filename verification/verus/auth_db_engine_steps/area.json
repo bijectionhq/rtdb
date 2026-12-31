@@ -97,6 +97,10 @@
     "proof::keyrings_step::split_successors": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::leaf_puncture_merge_is_whole": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::publication_publish_active": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::adapter_read_step::cross_commit_defs_cover": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::definitions_memo_evicts": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::covering_position": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::narrowed_window": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::definitions_cache_admitted": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::cached_defs_entry_valid": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::definitions_memo_has_room": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
@@ -130,6 +134,41 @@
     "proof::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs"
   },
   "controls": {
+    "definitions_answer_below_their_events": {
+      "defect": "Answers a cut below an event that the definitions rest on.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "find": "position >= min_position && time >= floor", "replace": "time >= floor"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "function": "cross_commit_defs_cover", "category": "postcondition not satisfied"}]
+    },
+    "definitions_answer_at_the_end_of_their_window": {
+      "defect": "Answers at the time when one of the definitions ends.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "find": "time >= floor && time < ceil", "replace": "time >= floor && time <= ceil"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "function": "cross_commit_defs_cover", "category": "postcondition not satisfied"}]
+    },
+    "a_full_shared_memo_keeps_its_oldest": {
+      "defect": "Holds one database more than the shared memo may.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "find": "    held >= most\n", "replace": "    held > most\n"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "function": "definitions_memo_evicts", "category": "postcondition not satisfied"}]
+    },
+    "definitions_forget_a_stated_position": {
+      "defect": "Leaves out the position that an event states.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "find": "if position > reached { position } else { reached }", "replace": "reached"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "function": "covering_position", "category": "postcondition not satisfied"}]
+    },
+    "definitions_forget_the_held_position": {
+      "defect": "Falls back to the commit of the last event.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "find": "if commit > held { commit } else { held }", "replace": "commit"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "function": "covering_position", "category": "postcondition not satisfied"}]
+    },
+    "definitions_hold_before_their_commit": {
+      "defect": "Lets definitions answer before an event of theirs was committed.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "find": "if committed > floor { committed } else { floor }", "replace": "floor"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "function": "narrowed_window", "category": "postcondition not satisfied"}]
+    },
+    "definitions_hold_past_an_end": {
+      "defect": "Lets definitions answer past the end of an event of theirs.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "find": "if to < ceil { to } else { ceil }", "replace": "ceil"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs", "function": "narrowed_window", "category": "postcondition not satisfied"}]
+    },
     "busy_is_integrity": {
       "defect": "Classify Busy as both transient and an integrity failure.",
       "mutate": [{"file": "verification/verus/auth_db_engine_steps/laws.rs", "find": "&& (tag is Integrity)),", "replace": "&& (tag is Integrity || tag is Busy)),"}],

@@ -518,24 +518,15 @@ fn build_packed_bytes<T: arrow_array::types::ByteArrayType<Offset = i32>>(
     for value in values.iter().map(Borrow::borrow) {
         match bytes_of(value) {
             Some(bytes) => {
-                data_len = data_len
-                    .checked_add(bytes.len())
-                    .filter(|&total| total <= i32::MAX as usize)
-                    .ok_or_else(crate::funded::builder_overflow)?;
+                data_len = step::text_bytes(data_len, bytes.len()).ok_or_else(crate::funded::builder_overflow)?;
             }
             None => has_nulls = true,
         }
     }
-    if data_len > PACKED_BYTES_SLAB_MAX {
+    if !step::shares_slab(data_len, PACKED_BYTES_SLAB_MAX) {
         return build_separate_bytes::<T>(values, credit, data_len, has_nulls, bytes_of);
     }
-    let offset_count = len
-        .checked_add(1)
-        .ok_or_else(crate::funded::builder_overflow)?;
-    let data_words = data_len.div_ceil(std::mem::size_of::<i32>());
-    let total_words = offset_count
-        .checked_add(data_words)
-        .ok_or_else(crate::funded::builder_overflow)?;
+    let (offset_count, total_words) = step::slab_words(len, data_len).ok_or_else(crate::funded::builder_overflow)?;
     let mut slab: FundedVec<i32> = try_funded_vec_with_capacity(total_words, credit.allocator())?;
     slab.resize(total_words, 0);
 
@@ -589,9 +580,7 @@ fn build_separate_bytes<T: arrow_array::types::ByteArrayType<Offset = i32>>(
     use arrow_buffer::ScalarBuffer;
 
     let len = values.len();
-    let offset_count = len
-        .checked_add(1)
-        .ok_or_else(crate::funded::builder_overflow)?;
+    let offset_count = step::summed(len, 1).ok_or_else(crate::funded::builder_overflow)?;
     let mut offsets: FundedVec<i32> = try_funded_vec_with_capacity(offset_count, credit.allocator())?;
     let mut data: FundedVec<u8> = try_funded_vec_with_capacity(data_len, credit.allocator())?;
     offsets.push(0);

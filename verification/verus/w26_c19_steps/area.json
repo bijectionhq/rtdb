@@ -17,6 +17,9 @@
   "required_functions": {
     "proof::seat_step::maintenance": "rust/crates/cell/src/seat_step.rs",
     "proof::seat_step::binding": "rust/crates/cell/src/seat_step.rs",
+    "proof::values_funded_step::text_bytes": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::shares_slab": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::slab_words": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::list_slots": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::summed": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::cloudwatch_step::publisher_bytes": "rust/crates/telemetry/src/metric_export/cloudwatch_step.rs",
@@ -53,6 +56,26 @@
     "proof::laws::secondary_registration_order": "verification/verus/w26_c19_steps/laws.rs"
   },
   "controls": {
+    "texts_pass_the_last_offset": {
+      "defect": "Takes one byte more than a 32-bit offset can name.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "if sum <= i32::MAX as usize { Some(sum) }", "replace": "if sum <= i32::MAX as usize + 1 { Some(sum) }"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "text_bytes", "category": "postcondition not satisfied"}]
+    },
+    "a_full_slab_is_split": {
+      "defect": "Splits a column whose bytes fill the slab exactly.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "    bytes <= most\n", "replace": "    bytes < most\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "shares_slab", "category": "postcondition not satisfied"}]
+    },
+    "a_slab_drops_its_last_bytes": {
+      "defect": "Leaves no room for the bytes behind the last whole word.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "if bytes % 4 == 0 { whole } else { whole + 1 }", "replace": "whole"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "slab_words", "category": "postcondition not satisfied"}]
+    },
+    "a_slab_has_no_first_offset": {
+      "defect": "Leaves out the offset before the first value.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "match summed(rows, 1)", "replace": "match summed(rows, 0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "function": "slab_words", "category": "postcondition not satisfied"}]
+    },
     "lose_fixed_children": {
       "defect": "Ignore the fixed child count when the list supplies none.",
       "mutate": [{"file": "rust/crates/columnar/src/values_funded/values_funded_step.rs", "find": "(None, Some(children)) => children,", "replace": "(None, Some(_)) => 0,"}],

@@ -28,6 +28,7 @@
     "proof::list_value_step::admits_float_union": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::numeric_push_step": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::list_value_step::read_float": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::funded_step::keeps_shared_owners": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::allocation_bytes": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::retained_total": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::next_buffer_count": "rust/crates/columnar/src/funded_step.rs",
@@ -137,6 +138,11 @@
     "proof::table_step::probe_erased_key": "rust/crates/fold-persisted/src/live/state/table_step.rs"
   },
   "controls": {
+    "a_union_drops_the_owner_of_a_child": {
+      "defect": "Leaves out the owner that one child brings.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    child_owners == 0\n", "replace": "    child_owners <= 1\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "keeps_shared_owners", "category": "postcondition not satisfied"}]
+    },
     "law_sort_one_key_short": {
       "defect": "Count only one of two binary keys when deciding to sort.",
       "mutate": [{"file": "verification/verus/w9_ffcb_steps/laws.rs", "find": "    let bks2 = table_step::binary_keys_should_sort(true, 2);\n", "replace": "    let bks2 = table_step::binary_keys_should_sort(true, 1);\n"}],

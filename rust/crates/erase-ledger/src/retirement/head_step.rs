@@ -63,6 +63,12 @@ pub(crate) fn reached(head: Option<Retirement>, position: u64) -> bool {
     join::reaches(through(head), Some(position))
 }
 
+/// Whether a frontier that was read before retires `position`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reached_spec(boundary, position)))]
+pub(crate) fn passed(boundary: Option<u64>, position: u64) -> bool {
+    join::reaches(boundary, Some(position))
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Outside <==> !is_retired(head, position),
     out is Earlier <==> needs_journal(frontier_of(head), position),

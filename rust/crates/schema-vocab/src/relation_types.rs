@@ -60,10 +60,11 @@ pub fn declare_column_types(rows: &StructFields<LogicalType>, declared: &StructF
 pub fn declare_column_types_into(mut types: StructFields<LogicalType>, declared: &StructFields<LogicalType>) -> StructFields<LogicalType> {
     let absent = absent_type(&types);
     for (name, ty) in declared {
-        if let Some(existing) = types.get_mut(name) {
-            *existing = existing.join(ty);
+        let joined = step::given(types.get(name), &absent).join(ty);
+        if let Some(held) = types.get_mut(name) {
+            *held = joined;
         } else {
-            types.insert(name.clone(), absent.join(ty));
+            types.insert(name.clone(), joined);
         }
     }
     types

@@ -5832,6 +5832,10 @@
         "rtdb_adapter_feeds::feeds::adapter_read_step::consume_slice_budget": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::definitions_cache_admitted": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::definitions_memo_has_room": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::cross_commit_defs_cover": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::definitions_memo_evicts": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::covering_position": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::narrowed_window": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::hll_distinct_gate": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::memo_leases_admitted": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read_step::place_window_complete": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
@@ -5987,6 +5991,55 @@
         "rtdb_adapter_feeds::retained_batches::batch_step::told_restore": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs"
       },
       "controls": {
+        "definitions_answer_below_their_events": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::cross_commit_defs_cover",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "position >= min_position && time >= floor",
+          "replace": "time >= floor",
+          "defect": "Answers a cut below an event that the definitions rest on."
+        },
+        "definitions_answer_at_the_end_of_their_window": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::cross_commit_defs_cover",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "time >= floor && time < ceil",
+          "replace": "time >= floor && time <= ceil",
+          "defect": "Answers at the time when one of the definitions ends."
+        },
+        "a_full_shared_memo_keeps_its_oldest": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::definitions_memo_evicts",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    held >= most\n",
+          "replace": "    held > most\n",
+          "defect": "Holds one database more than the shared memo may."
+        },
+        "definitions_forget_a_stated_position": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::covering_position",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "if position > reached { position } else { reached }",
+          "replace": "reached",
+          "defect": "Leaves out the position that an event states."
+        },
+        "definitions_forget_the_held_position": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::covering_position",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "if commit > held { commit } else { held }",
+          "replace": "commit",
+          "defect": "Falls back to the commit of the last event."
+        },
+        "definitions_hold_before_their_commit": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::narrowed_window",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "if committed > floor { committed } else { floor }",
+          "replace": "floor",
+          "defect": "Lets definitions answer before an event of theirs was committed."
+        },
+        "definitions_hold_past_an_end": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::narrowed_window",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "if to < ceil { to } else { ceil }",
+          "replace": "ceil",
+          "defect": "Lets definitions answer past the end of an event of theirs."
+        },
         "versions_tie_across_revisions": {
           "function": "rtdb_adapter_feeds::feeds::noted_erases::versions_are_ordered",
           "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
@@ -41169,6 +41222,7 @@
       "required": {
         "rtdb_client_api::client_api_step::commit_cursor": "rust/crates/client-api/src/client_api_step.rs",
         "rtdb_client_api::client_api_step::page_start": "rust/crates/client-api/src/client_api_step.rs",
+        "rtdb_client_api::client_api_step::latest_of": "rust/crates/client-api/src/client_api_step.rs",
         "rtdb_client_api::client_api_step::same_log": "rust/crates/client-api/src/client_api_step.rs",
         "rtdb_client_api::decision::decision_step::closes": "rust/crates/client-api/src/decision/decision_step.rs",
         "rtdb_client_api::decision::decision_step::recovery": "rust/crates/client-api/src/decision/decision_step.rs",
@@ -41190,6 +41244,20 @@
         "rtdb_client_api::view::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs"
       },
       "controls": {
+        "a_head_ends_before_its_cut": {
+          "function": "rtdb_client_api::client_api_step::latest_of",
+          "file": "rust/crates/client-api/src/client_api_step.rs",
+          "find": "if cut > before { cut } else { before }",
+          "replace": "before",
+          "defect": "Gives an upper bound below the cut that it bounds."
+        },
+        "a_head_ends_before_the_last_witness": {
+          "function": "rtdb_client_api::client_api_step::latest_of",
+          "file": "rust/crates/client-api/src/client_api_step.rs",
+          "find": "if after > later { after } else { later }",
+          "replace": "later",
+          "defect": "Leaves out the time that was witnessed after the head."
+        },
         "retry_as_outage": {
           "function": "rtdb_client_api::decision::decision_w50_step::report",
           "file": "rust/crates/client-api/src/decision/decision_w50_step.rs",
@@ -41601,6 +41669,7 @@
         "rtdb_columnar::bit_run::set_run": "rust/crates/columnar/src/bit_run.rs",
         "rtdb_columnar::builders::builder_step::bitmap_clear_count": "rust/crates/columnar/src/builders/builder_step.rs",
         "rtdb_columnar::builders::builder_step::bitmap_growth_needed": "rust/crates/columnar/src/builders/builder_step.rs",
+        "rtdb_columnar::builders::builder_step::lazy_reach": "rust/crates/columnar/src/builders/builder_step.rs",
         "rtdb_columnar::builders::builder_step::bitmap_needs_byte": "rust/crates/columnar/src/builders/builder_step.rs",
         "rtdb_columnar::builders::builder_step::bitmap_null_buffer_omitted": "rust/crates/columnar/src/builders/builder_step.rs",
         "rtdb_columnar::builders::builder_step::buffer_new_len": "rust/crates/columnar/src/builders/builder_step.rs",
@@ -41792,6 +41861,7 @@
         "rtdb_columnar::funded_step::next_buffer_count": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::add_new_capacity": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::transport_has_backing": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::funded_step::keeps_shared_owners": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::aligned_block_bytes_valid": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::aligned_prefix_len": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::freeze_charge": "rust/crates/columnar/src/funded_step.rs",
@@ -42147,6 +42217,9 @@
         "rtdb_columnar::values_funded::values_funded_step::offset_room": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::padding": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::summed": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::text_bytes": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::shares_slab": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::slab_words": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::time32": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_w29_step::keeps_layout": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
         "rtdb_columnar::values_funded::values_funded_w29_step::needs_cells": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
@@ -42169,6 +42242,55 @@
         "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
       },
       "controls": {
+        "texts_pass_the_last_offset": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::text_bytes",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "if sum <= i32::MAX as usize { Some(sum) }",
+          "replace": "if sum <= i32::MAX as usize + 1 { Some(sum) }",
+          "defect": "Takes one byte more than a 32-bit offset can name."
+        },
+        "a_full_slab_is_split": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::shares_slab",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "    bytes <= most\n",
+          "replace": "    bytes < most\n",
+          "defect": "Splits a column whose bytes fill the slab exactly."
+        },
+        "a_slab_drops_its_last_bytes": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::slab_words",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "if bytes % 4 == 0 { whole } else { whole + 1 }",
+          "replace": "whole",
+          "defect": "Leaves no room for the bytes behind the last whole word."
+        },
+        "a_slab_has_no_first_offset": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::slab_words",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "match summed(rows, 1)",
+          "replace": "match summed(rows, 0)",
+          "defect": "Leaves out the offset before the first value."
+        },
+        "a_union_drops_the_owner_of_a_child": {
+          "function": "rtdb_columnar::funded_step::keeps_shared_owners",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "    child_owners == 0\n",
+          "replace": "    child_owners <= 1\n",
+          "defect": "Leaves out the owner that one child brings."
+        },
+        "a_lazy_bitmap_drops_its_filled_bits": {
+          "function": "rtdb_columnar::builders::builder_step::lazy_reach",
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    } else if bits > filled {\n",
+          "replace": "    } else if true {\n",
+          "defect": "Writes out fewer bits than the all-valid bitmap has filled."
+        },
+        "a_written_bitmap_is_written_out_again": {
+          "function": "rtdb_columnar::builders::builder_step::lazy_reach",
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    if !lazy {\n        None",
+          "replace": "    if !lazy {\n        Some(filled)",
+          "defect": "Sets every bit of a bitmap that already holds nulls."
+        },
         "columnar_bit_run_marked_byte": {
           "function": "rtdb_columnar::bit_run::marked_byte",
           "file": "rust/crates/columnar/src/bit_run.rs",
@@ -56364,6 +56486,7 @@
         "rtdb_erase_ledger::retirement::head_step::advances": "rust/crates/erase-ledger/src/retirement/head_step.rs",
         "rtdb_erase_ledger::retirement::head_step::locate": "rust/crates/erase-ledger/src/retirement/head_step.rs",
         "rtdb_erase_ledger::retirement::head_step::reached": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+        "rtdb_erase_ledger::retirement::head_step::passed": "rust/crates/erase-ledger/src/retirement/head_step.rs",
         "rtdb_erase_ledger::retirement::head_step::record_floor_valid": "rust/crates/erase-ledger/src/retirement/head_step.rs",
         "rtdb_erase_ledger::retirement::head_step::router_evidence_matches": "rust/crates/erase-ledger/src/retirement/head_step.rs",
         "rtdb_erase_ledger::retirement::head_step::settled_mask_admitted": "rust/crates/erase-ledger/src/retirement/head_step.rs",
@@ -56424,6 +56547,13 @@
         "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
       },
       "controls": {
+        "an_observed_frontier_retires_only_what_follows": {
+          "function": "rtdb_erase_ledger::retirement::head_step::passed",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "join::reaches(boundary, Some(position))",
+          "replace": "join::reaches(Some(position), boundary)",
+          "defect": "Takes a position past the observed frontier for one that is retired."
+        },
         "an_erase_past_the_cut_is_included": {
           "function": "rtdb_erase_ledger::carried::naming::should_include_position",
           "file": "rust/crates/erase-ledger/src/carried/naming.rs",

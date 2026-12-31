@@ -12,6 +12,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A time in the half-open window `from..to`.
+pub open spec fn in_window(time: i64, from: i64, to: i64) -> bool { from <= time && time < to }
+
+}
+
 /// Fast-path classification before scanning per-trie unit filters for active erasures.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +76,62 @@ pub fn cached_defs_entry_valid(
 ))]
 pub fn definitions_memo_has_room(map_len: usize, contains_key: bool, max_entries: usize) -> bool {
     map_len < max_entries || contains_key
+}
+
+/// Whether definitions decoded at another commit cover a cut: of the same database, at or past every event that they rest
+/// on, inside the valid window of all of them, and over as many flushed tries.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (same_database && min_position <= position && floor <= time && time < ceil && same_trie_count),
+))]
+pub fn cross_commit_defs_cover(
+    same_database: bool,
+    position: u64,
+    min_position: u64,
+    time: i64,
+    floor: i64,
+    ceil: i64,
+    same_trie_count: bool,
+) -> bool {
+    same_database && position >= min_position && time >= floor && time < ceil && same_trie_count
+}
+
+/// Whether the shared definitions memo gives up its oldest database before it takes another.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> held >= most,
+))]
+pub fn definitions_memo_evicts(held: usize, most: usize) -> bool {
+    held >= most
+}
+
+/// The least position that covers `held` and an event, by the position that the event states and the commit it came with.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= held,
+        out >= commit,
+        stated matches Some(position) ==> out >= position,
+        out == held || out == commit || stated == Some(out),
+))]
+pub fn covering_position(held: u64, stated: Option<u64>, commit: u64) -> u64 {
+    let reached = if commit > held { commit } else { held };
+    match stated {
+        Some(position) => if position > reached { position } else { reached },
+        None => reached,
+    }
+}
+
+/// The times in the window `floor..ceil` at which an event is also committed and valid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        forall|t: i64| (#[trigger] in_window(t, out.0, out.1))
+            <==> (in_window(t, floor, ceil) && committed <= t && in_window(t, from, to)),
+))]
+pub fn narrowed_window(floor: i64, ceil: i64, committed: i64, from: i64, to: i64) -> (i64, i64) {
+    let start = if committed > floor { committed } else { floor };
+    let start = if from > start { from } else { start };
+    let end = if to < ceil { to } else { ceil };
+    (start, end)
 }
 
 /// Whether a table's scope label column is stable enough for zone-map label pruning.

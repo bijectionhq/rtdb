@@ -154,11 +154,11 @@ impl FundedBitmapBuilder {
     }
 
     fn materialize_lazy(&mut self, bits: usize) -> Result<()> {
-        if !self.lazy_true {
-            return Ok(());
-        }
         let prev = self.filled.len();
-        let needed = bit_run::bytes_for(bits.max(prev));
+        let Some(reach) = builder_step::lazy_reach(self.lazy_true, prev, bits) else {
+            return Ok(());
+        };
+        let needed = bit_run::bytes_for(reach);
         if builder_step::bitmap_growth_needed(self.bytes.len(), needed) {
             try_resize(&mut self.bytes, needed, 0)?;
         }

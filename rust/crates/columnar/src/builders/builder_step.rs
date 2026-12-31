@@ -58,6 +58,23 @@ pub fn bitmap_growth_needed(current_bytes: usize, required_bytes: usize) -> bool
     required_bytes > current_bytes
 }
 
+/// The bits that a bitmap must hold once it leaves its all-valid form: those asked for, and never fewer than it has filled.
+/// `None` where the bitmap is written out already.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> lazy,
+        out matches Some(reach) ==> reach >= filled && reach >= bits && (reach == filled || reach == bits),
+))]
+pub fn lazy_reach(lazy: bool, filled: usize, bits: usize) -> Option<usize> {
+    if !lazy {
+        None
+    } else if bits > filled {
+        Some(bits)
+    } else {
+        Some(filled)
+    }
+}
+
 /// Whether a validity bitmap can be omitted as `None` because every slot is valid.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (false_count == 0usize),

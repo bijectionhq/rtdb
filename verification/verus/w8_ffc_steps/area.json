@@ -20,6 +20,7 @@
     "proof::snapshot_step::usable_sketches": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::head_step::compaction_plan": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::names_every_table": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::builder_step::lazy_reach": "rust/crates/columnar/src/builders/builder_step.rs",
     "proof::builder_step::bitmap_clear_count": "rust/crates/columnar/src/builders/builder_step.rs",
     "proof::builder_step::bitmap_growth_needed": "rust/crates/columnar/src/builders/builder_step.rs",
     "proof::builder_step::bitmap_needs_byte": "rust/crates/columnar/src/builders/builder_step.rs",
@@ -133,6 +134,16 @@
     "proof::store_step::sample_unit_charge": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs"
   },
   "controls": {
+    "a_lazy_bitmap_drops_its_filled_bits": {
+      "defect": "Writes out fewer bits than the all-valid bitmap has filled.",
+      "mutate": [{"file": "rust/crates/columnar/src/builders/builder_step.rs", "find": "    } else if bits > filled {\n", "replace": "    } else if true {\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/builders/builder_step.rs", "function": "lazy_reach", "category": "postcondition not satisfied"}]
+    },
+    "a_written_bitmap_is_written_out_again": {
+      "defect": "Sets every bit of a bitmap that already holds nulls.",
+      "mutate": [{"file": "rust/crates/columnar/src/builders/builder_step.rs", "find": "    if !lazy {\n        None", "replace": "    if !lazy {\n        Some(filled)"}],
+      "expect": [{"file": "rust/crates/columnar/src/builders/builder_step.rs", "function": "lazy_reach", "category": "postcondition not satisfied"}]
+    },
     "law_omit_only_null": {
       "defect": "Drop the sole null when deciding whether to omit the bitmap.",
       "mutate": [{"file": "verification/verus/w8_ffc_steps/laws.rs", "find": "    let bm1 = builder_step::bitmap_null_buffer_omitted(1);\n", "replace": "    let bm1 = builder_step::bitmap_null_buffer_omitted(0);\n"}],

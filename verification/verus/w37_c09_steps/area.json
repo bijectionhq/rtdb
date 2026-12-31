@@ -27,6 +27,7 @@
     "proof::feed_step::goes_on": "rust/crates/client/src/feed/feed_step.rs",
     "proof::feed_step::shown": "rust/crates/client/src/feed/feed_step.rs",
     "proof::feed_step::asked": "rust/crates/client/src/feed/feed_step.rs",
+    "proof::client_api_step::latest_of": "rust/crates/client-api/src/client_api_step.rs",
     "proof::client_api_step::same_log": "rust/crates/client-api/src/client_api_step.rs",
     "proof::laws::every_lane_has_a_connection": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_second_copy_takes_another_connection": "verification/verus/w37_c09_steps/laws.rs",
@@ -45,6 +46,16 @@
     "proof::retry_step::pin_effect": "rust/crates/client-api/src/retry_key/retry_step.rs"
   },
   "controls": {
+    "a_head_ends_before_its_cut": {
+      "defect": "Gives an upper bound below the cut that it bounds.",
+      "mutate": [{"file": "rust/crates/client-api/src/client_api_step.rs", "find": "if cut > before { cut } else { before }", "replace": "before"}],
+      "expect": [{"file": "rust/crates/client-api/src/client_api_step.rs", "function": "latest_of", "category": "postcondition not satisfied"}]
+    },
+    "a_head_ends_before_the_last_witness": {
+      "defect": "Leaves out the time that was witnessed after the head.",
+      "mutate": [{"file": "rust/crates/client-api/src/client_api_step.rs", "find": "if after > later { after } else { later }", "replace": "later"}],
+      "expect": [{"file": "rust/crates/client-api/src/client_api_step.rs", "function": "latest_of", "category": "postcondition not satisfied"}]
+    },
     "lane_outside_pool": {
       "defect": "Place a selected connection beyond the last valid index.",
       "mutate": [{"file": "verification/verus/w37_c09_steps/laws.rs", "find": "Some(at) ==> at < beyond_first(count)", "replace": "Some(at) ==> at >= beyond_first(count)"}],

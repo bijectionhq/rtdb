@@ -56,6 +56,14 @@ pub fn transport_has_backing(before: usize, after: usize) -> bool {
     after > before
 }
 
+/// A union keeps the owners of its own buffers as they are only where no child brings another.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> child_owners == 0,
+))]
+pub fn keeps_shared_owners(child_owners: usize) -> bool {
+    child_owners == 0
+}
+
 /// Whether a frozen allocation has zero logical or charged bytes and therefore needs no owner.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (byte_len == 0usize || charged_bytes == 0usize),

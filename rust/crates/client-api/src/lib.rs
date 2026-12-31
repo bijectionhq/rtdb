@@ -165,7 +165,7 @@ pub trait Database: Send + Sync {
         let lower = self.witnessed_time().await?;
         let page = self.read(&ReadRequest::default()).await?;
         let after = self.witnessed_time().await?;
-        let upper = Timestamp(page.cut.timestamp.0.max(after.0).max(lower.0));
+        let upper = Timestamp(client_api_step::latest_of(lower.0, page.cut.timestamp.0, after.0));
         Ok((page.cut, lower, upper))
     }
 

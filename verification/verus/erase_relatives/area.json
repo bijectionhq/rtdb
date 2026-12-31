@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::head_step::passed": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::head_step::locate": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::laws::a_new_head_cannot_answer_for_an_older_record": "verification/verus/erase_relatives/laws.rs",
     "proof::head_step::reached": "rust/crates/erase-ledger/src/retirement/head_step.rs",
@@ -30,6 +31,11 @@
     "proof::laws::an_end_keeps_it": "verification/verus/erase_relatives/laws.rs"
   },
   "controls": {
+    "an_observed_frontier_retires_only_what_follows": {
+      "defect": "Takes a position past the observed frontier for one that is retired.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/retirement/head_step.rs", "find": "join::reaches(boundary, Some(position))", "replace": "join::reaches(Some(position), boundary)"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/retirement/head_step.rs", "function": "passed", "category": "postcondition not satisfied"}]
+    },
     "older_record_uses_new_head": {
       "defect": "Look up the new head when asked for the older retirement.",
       "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "let source = locate(Some(next), old.through);", "replace": "let source = locate(Some(next), next.through);"}],

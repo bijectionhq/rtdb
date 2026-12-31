@@ -57,6 +57,46 @@ pub(crate) fn summed(total: usize, more: usize) -> Option<usize> {
     if more > usize::MAX - total { None } else { Some(total + more) }
 }
 
+/// The bytes of a column of texts after another value. `None` where a 32-bit offset does not reach that far.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> total + more <= i32::MAX,
+        out matches Some(sum) ==> sum == total + more,
+))]
+pub(super) fn text_bytes(total: usize, more: usize) -> Option<usize> {
+    match summed(total, more) {
+        Some(sum) => if sum <= i32::MAX as usize { Some(sum) } else { None },
+        None => None,
+    }
+}
+
+/// Whether the offsets and the bytes of a column share one allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> bytes <= most,
+))]
+pub(super) fn shares_slab(bytes: usize, most: usize) -> bool {
+    bytes <= most
+}
+
+/// The offsets of `rows` values, and the 32-bit words that hold them with `bytes` bytes behind. `None` where no index
+/// reaches that far.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> rows + 1 + (bytes + 3) / 4 <= usize::MAX,
+        out matches Some(room) ==> room.0 == rows + 1 && room.1 == rows + 1 + (bytes + 3) / 4,
+))]
+pub(super) fn slab_words(rows: usize, bytes: usize) -> Option<(usize, usize)> {
+    let whole = bytes / 4;
+    let words = if bytes % 4 == 0 { whole } else { whole + 1 };
+    match summed(rows, 1) {
+        Some(offsets) => match summed(offsets, words) {
+            Some(total) => Some((offsets, total)),
+            None => None,
+        },
+        None => None,
+    }
+}
+
 /// Whether a list of this fixed `width` has no child, so that no packed child array is built for it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (width is Some && width->Some_0 <= 0),

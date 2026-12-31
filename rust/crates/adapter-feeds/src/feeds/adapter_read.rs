@@ -563,13 +563,16 @@ fn lookup_cross_commit_definitions(
     let memo = pool.budget().memo(CrossCommitDefinitionsMemo::default);
     let entries = memo.entries.lock();
     let hit = entries.iter().find(|entry| {
-        if entry.database_id != cut.basis.database_id()
-            || cut.basis.position() < entry.min_position
-            || cut.system_time < entry.valid_floor
-            || cut.system_time >= entry.valid_ceil
-            || entry.trie_keys.len() != defs_tries.len()
-            || !entry.identity.matches(snap, defs_table)
-        {
+        let covers = adapter_read_step::cross_commit_defs_cover(
+            entry.database_id == cut.basis.database_id(),
+            cut.basis.position(),
+            entry.min_position,
+            cut.system_time.0,
+            entry.valid_floor.0,
+            entry.valid_ceil.0,
+            entry.trie_keys.len() == defs_tries.len(),
+        );
+        if !covers || !entry.identity.matches(snap, defs_table) {
             return false;
         }
         let tries_match = entry.trie_keys.iter().zip(defs_tries.iter()).all(|((meta, data), trie)| {
@@ -607,7 +610,7 @@ fn store_cross_commit_definitions(
     let memo = pool.budget().memo(CrossCommitDefinitionsMemo::default);
     let mut entries = memo.entries.lock();
     entries.retain(|entry| entry.database_id != database_id);
-    if entries.len() >= 8 {
+    if adapter_read_step::definitions_memo_evicts(entries.len(), 8) {
         entries.remove(0);
     }
     entries.push(CrossCommitDefinitionsEntry {
@@ -1487,12 +1490,12 @@ async fn registered_with_bounds(
     let seek = captured.seek(&registry, &[OrderedSeek { range: &all, reverse: false, wanted: None }], admission).await?;
     for (_, events) in seek.into_iter().next().unwrap_or_default() {
         for event in &events {
-            if let Some(pos) = event.position.and_then(|p| u64::try_from(p.transaction.0).ok()) {
-                min_position = min_position.max(pos);
-            }
-            min_position = min_position.max(u64::from(event.commit_position));
-            valid_floor = valid_floor.max(event.system_from).max(event.valid_time.lower());
-            valid_ceil = valid_ceil.min(event.valid_time.upper());
+            let stated = event.position.and_then(|p| u64::try_from(p.transaction.0).ok());
+            min_position = adapter_read_step::covering_position(min_position, stated, u64::from(event.commit_position));
+            let (floor, ceil) = adapter_read_step::narrowed_window(
+                valid_floor.0, valid_ceil.0, event.system_from.0, event.valid_time.lower().0, event.valid_time.upper().0,
+            );
+            (valid_floor, valid_ceil) = (Timestamp(floor), Timestamp(ceil));
         }
         let Some(version) = captured.visible(&registry, &events) else { continue };
         let StoredOperation::Put(stored) = &version.operation else { continue };
