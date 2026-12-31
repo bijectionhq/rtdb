@@ -14436,6 +14436,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   At `6dad345e1d5` on 2026-12-30 Verus verified all 134 required functions of `rtdb-index-section` in place, including the version and valid-time slice contracts.
   The `section_layout` area proved all four required functions and rejected all four planted errors in their respective modules.
   On 2026-12-30 Verus rejected all 151 in-place controls for `rtdb-index-section`, 29 at `af5da8f7cb2` and 122 at `af7ba07e0ff`, covering every required function.
+  At `f6a81884e0c` on 2026-12-31 Verus verified all 134 required functions across 20 modules and rejected 113 of the 152 in-place controls.
+  These include `a_lone_right_instant_is_lost`, which drops the only timestamp when it is on the right of `earliest`.
 
 - [ ] Pass 29B, persisted fold boundaries (unverified)
   - [ ] Compile fold-persisted and writer with default, parquet and test-support features and check all series consumers.
@@ -15055,7 +15057,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 14 crates: `adapter-api`, `domain`, `fold-persisted`, `frame-evidence`, `history`, `index-section`, `local-log`, `log`, `plan`, `reclaim-ledger`, `session`, `tx-derive`, `value` and `wire`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   At `6c0bb7a6834` on 2026-12-30, Verus rejected the `value` control `a_canonical_nan_is_infinite`.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 13 crates.
+  - [x] At `f6a81884e0c`, Verus rejected all 7 `index-section` controls from `439181de6fa`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 12 crates.
 - **test(bindings): 46 planted errors, one in each of 46 contracted functions (2026-12-30, by reading).** Each function had exactly one control over `verification/in_place.json` and the area registers, and the new edit breaks a decision that this control leaves alone, or breaks it in another way.
   A text search found no contracted function with a body that is required and lacks a control.
   They cover 8 crates: `cell`, `domain`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `session`, `sql` and `text`.
@@ -15077,7 +15080,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   At `6c0bb7a6834` on 2026-12-30, Verus rejected all 3 `value` controls in this group.
   At `1416e2eb49d` on 2026-12-30, `python3 -B verification/in_place.py rust/crates/grpc-transport --controls --batch-controls --batch-size 24 --num-threads 1` verified all 23 required functions and rejected all 26 planted errors.
   These include `only_a_closed_stream_is_kept` in `initial_stream` and `a_taken_stream_stays` in `take_stream`.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 14 crates.
+  - [x] At `f6a81884e0c`, Verus rejected all 5 `index-section` controls from `2ed797803ff`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 13 crates.
 - **tidy(bindings): five mutation matches leave the comments, and three repeated controls go (2026-12-30, by reading).** The matches in `label_slots`, `leaf_walk`, `requirement_step`, `unbound_run` and `w27_c07_steps` now quote only code of the function that must fail.
   Two controls of `retained_watch_ack` and one of `whole_walk` planted the same edit as another control of their area, with the same expected failure; the one that states its defect stays.
   A text search found each new match once. Nothing was compiled, tested or proved, and no gate ran.
@@ -15091,7 +15095,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(bindings): 32 planted errors, one in each of 32 functions whose contract one control had challenged (2026-12-30, by reading).** A text search over `verification/in_place.json` and the area registers under `verification/verus/` and `verification/rtdb/dependencies/` found no required function without a control. So each edit goes to a function that had exactly one, and breaks its contract in another way.
   They cover 7 crates: `domain`, `fold-persisted`, `index`, `index-section`, `read`, `reclaim-ledger` and `session`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 7 crates.
+  - [x] At `f6a81884e0c`, Verus rejected the `index-section` control `the_two_clocks_change_places` from `645720b66c3`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 6 crates.
 - **fix(preflight): the `window-pending` law on monotonic intervals follows the retry wait into `wait_completed` (2026-12-30, by reading).** It now also requires that a cancelled wait returns before the elapsed time is sampled and charged, with two new planted errors.
   The law was compared with the source by reading and by one text search. Nothing was compiled, tested or proved, and no gate ran.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.
@@ -15127,7 +15132,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover 7 crates: `domain`, `fold-persisted`, `history`, `index-section`, `session`, `storage-encoding` and `value`.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   At `6c0bb7a6834` on 2026-12-30, Verus rejected both `value` controls in this group.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 6 crates.
+  - [x] At `f6a81884e0c`, Verus rejected the `index-section` control `valid_slice_ignores_the_window_start` from `9732724e8fb`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 5 crates.
 - **test(in-place): 26 planted errors in `in_place.json`, one in each of 26 executable functions that one control had challenged (2026-12-30, by reading).** A text search over `in_place.json` and the area registers found no contracted function with a body, outside test code, that lacks a control. Only trait declarations lack one.
   So each edit goes to a function with several branches or clauses whose only control was one planted error, and breaks its contract in another way.
   They cover 3 crates: `fold-persisted`, `frame-evidence` and `reclaim-ledger`.
@@ -15346,7 +15352,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   All edit a body, and none gives the same source as a single edit of a register or a Verus area.
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [x] Verus rejected all four history mutations from `21dfc3eadd0` in the intended functions at `3232669d042`.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 13 crates named above.
+  - [x] At `f6a81884e0c`, Verus rejected the `index-section` control `a_reverse_span_refuses_an_exact_fit` from `21dfc3eadd0`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 12 crates.
 - **test(controls): 38 planted errors in small decisions that had one (2026-12-30, by reading).** A text search over the contracts under `rust/crates` found no required function with a body and no control in any register.
   The contracted functions that no control names are `ServedTail::base`, which exists only under `cfg(test)`, and two `read` templates of `codec-derive`.
   These edits therefore break another arm or bound of functions that had exactly one control in `in_place.json`: 6 each in `iam`, `keys`, `plan`, `scalar`, `sql` and `telemetry`, and 2 in `net`.
