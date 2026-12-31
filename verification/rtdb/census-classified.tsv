@@ -16364,9 +16364,12 @@ rust/crates/format/src/batch.rs	append_evidence	shell	Builds and funds delete-un
 rust/crates/format/src/batch.rs	append_keys	shell	Reserves the Arrow key array and attaches it to the funded columns.
 rust/crates/format/src/batch.rs	append_origins	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_retry_horizons	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_slab_keys	shell	wraps the offset and key spans as one binary column under the shared owners
 rust/crates/format/src/batch.rs	attach_keyed_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	attach_put_keys	shell	batch_step decides
 rust/crates/format/src/batch.rs	binary_cell_bytes	shell	batch_step decides
+rust/crates/format/src/batch.rs	binary_list_item	shell	borrows one binary item of a list or set, none for any other item
+rust/crates/format/src/batch.rs	binary_list_len	shell	reads the item count of a list or set, none for any other value
 rust/crates/format/src/batch.rs	borrow_event	shell	batch_step decides
 rust/crates/format/src/batch.rs	build_entity_keys_column	shell	batch_step decides
 rust/crates/format/src/batch.rs	build_event_batch	shell	batch_step decides
@@ -16403,6 +16406,7 @@ rust/crates/format/src/batch.rs	event_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	event_batch_with_recency	shell	batch_step decides
 rust/crates/format/src/batch.rs	event_charges	shell	batch_step decides
 rust/crates/format/src/batch.rs	event_columns	shell	batch_step decides
+rust/crates/format/src/batch.rs	event_field_refs	shell	lists the shared header fields in schema order, with recency where asked
 rust/crates/format/src/batch.rs	event_fields	shell	batch_step decides
 rust/crates/format/src/batch.rs	event_position	shell	batch_step decides
 rust/crates/format/src/batch.rs	event_ref	shell	batch_step decides
@@ -16414,6 +16418,7 @@ rust/crates/format/src/batch.rs	extend_page_events	shell	batch_step decides
 rust/crates/format/src/batch.rs	find_field	shell	batch_step decides
 rust/crates/format/src/batch.rs	finish	shell	Freezes the Arrow buffer and hands its charge to FundedAllocation.
 rust/crates/format/src/batch.rs	finish_event_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	finish_funded_op_children	shell	include_redacted_leg decides on the last leg; builds the union children in tag order
 rust/crates/format/src/batch.rs	fixed_column	shell	batch_step decides
 rust/crates/format/src/batch.rs	from_slab	shell	Settles the actual slab length and attaches shared header arrays, union children and requested recency.
 rust/crates/format/src/batch.rs	funded_event_batch_with_recency	shell	Places events, packs the resolved slab layout and attaches funded optional columns in schema order.
@@ -16434,6 +16439,7 @@ rust/crates/format/src/batch.rs	leg_op	shell	batch_step decides
 rust/crates/format/src/batch.rs	len	shell	batch_step decides
 rust/crates/format/src/batch.rs	lookup_event_op	shell	batch_step decides
 rust/crates/format/src/batch.rs	map_unplaced_error	shell	batch_step decides
+rust/crates/format/src/batch.rs	materialize_slab_put_column	shell	wraps the spans of each packed form as its Arrow array
 rust/crates/format/src/batch.rs	measure_put_compaction_bytes	shell	batch_step decides
 rust/crates/format/src/batch.rs	new	shell	batch_step decides
 rust/crates/format/src/batch.rs	op_leg	shell	batch_step decides
@@ -16445,16 +16451,19 @@ rust/crates/format/src/batch.rs	origin	shell	batch_step decides
 rust/crates/format/src/batch.rs	origin_array	shell	batch_step decides
 rust/crates/format/src/batch.rs	origins	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_event_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	owned_event_batch_ref	shell	reserves by event_charges and builds a live page without recency or a redacted leg
 rust/crates/format/src/batch.rs	owned_live_event_schema	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_put_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_tombstone_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	pack_headers	shell	Writes the selected header columns in slab order and records their slab_span ranges.
+rust/crates/format/src/batch.rs	pack_put_columns_in_slab	shell	refuses a document outside the declared fields, then packs each column or builds it apart
 rust/crates/format/src/batch.rs	page_events	shell	batch_step decides
 rust/crates/format/src/batch.rs	place_events	shell	Checks mixed identity and redaction with page rules and places each operation through Legs in row order.
 rust/crates/format/src/batch.rs	position_layout_tag	shell	batch_step decides
 rust/crates/format/src/batch.rs	positions	shell	batch_step decides
 rust/crates/format/src/batch.rs	prepare_page_events	shell	batch_step decides
 rust/crates/format/src/batch.rs	prepare_put_page_info	shell	batch_step decides
+rust/crates/format/src/batch.rs	push_bitmap	shell	slab_step::byte_rows and with_bit decide; asks for each row once and pushes each byte
 rust/crates/format/src/batch.rs	push_fixed	shell	Copies fixed-width bytes into the slab and returns slab_span for the appended range.
 rust/crates/format/src/batch.rs	push_i32s	shell	Aligns with slab_padding, copies native-endian values and returns slab_span for the appended range.
 rust/crates/format/src/batch.rs	push_i64s	shell	Aligns with slab_padding, copies native-endian values and returns slab_span for the appended range.
@@ -16469,6 +16478,7 @@ rust/crates/format/src/batch.rs	put_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_document	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_field_cell	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_layout	shell	batch_step decides
+rust/crates/format/src/batch.rs	put_struct_row	shell	row_in_bounds and selected_put_leg decide; borrows the put document and its row, and refuses a null document
 rust/crates/format/src/batch.rs	read	shell	batch_step decides
 rust/crates/format/src/batch.rs	read_event	shell	batch_step decides
 rust/crates/format/src/batch.rs	read_event_set_aside	shell	batch_step decides
@@ -16488,14 +16498,35 @@ rust/crates/format/src/batch.rs	retry_horizon	shell	batch_step decides
 rust/crates/format/src/batch.rs	retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	settle_or_reserve_put	shell	batch_step decides
 rust/crates/format/src/batch.rs	slab_fixed_binary	shell	Wraps a slab_span slice as a typed Arrow column with the shared allocation owners.
+rust/crates/format/src/batch.rs	slab_null_buffer	shell	wraps the span of a null map, none for a column without one
 rust/crates/format/src/batch.rs	slab_owners	shell	Collects the adopted allocation through the columnar owner deduplicator.
 rust/crates/format/src/batch.rs	slab_timestamps	shell	Wraps a slab_span slice as a typed Arrow column with the shared allocation owners.
 rust/crates/format/src/batch.rs	slab_u32s	shell	Wraps a slab_span slice as a typed Arrow column with the shared allocation owners.
+rust/crates/format/src/batch.rs	static_commit_position_field	shell	keeps one shared field of the commit position column
+rust/crates/format/src/batch.rs	static_delete_leg_field	shell	keeps one shared field of the delete leg from leg_spelling
+rust/crates/format/src/batch.rs	static_delete_units_field	shell	keeps one shared field of the delete units column
+rust/crates/format/src/batch.rs	static_empty_null_column	shell	keeps one shared null column without rows
+rust/crates/format/src/batch.rs	static_entity_key_field	shell	keeps one shared field of the entity key column
+rust/crates/format/src/batch.rs	static_erase_leg_field	shell	keeps one shared field of the erase leg from leg_spelling
+rust/crates/format/src/batch.rs	static_event_origin_field	shell	keeps one shared field of the event origin column
+rust/crates/format/src/batch.rs	static_iid_field	shell	keeps one shared field of the IID column
+rust/crates/format/src/batch.rs	static_list_binary_item_field	shell	keeps one shared field of the required binary list item
+rust/crates/format/src/batch.rs	static_list_nullable_binary_item_field	shell	keeps one shared field of the nullable binary list item
+rust/crates/format/src/batch.rs	static_position_field	shell	keeps one shared position field for each layout, nullable for the mixed one; none without positions
+rust/crates/format/src/batch.rs	static_recency_field	shell	keeps one shared field of the recency column
+rust/crates/format/src/batch.rs	static_redacted_leg_field	shell	keeps one shared field of the redacted leg from leg_spelling
+rust/crates/format/src/batch.rs	static_retry_horizon_field	shell	keeps one shared field of the retry horizon column
+rust/crates/format/src/batch.rs	static_system_from_field	shell	keeps one shared field of the system time column
+rust/crates/format/src/batch.rs	static_utc_timezone	shell	keeps one shared UTC name
+rust/crates/format/src/batch.rs	static_valid_from_field	shell	keeps one shared field of the lower valid time column
+rust/crates/format/src/batch.rs	static_valid_to_field	shell	keeps one shared field of the upper valid time column
 rust/crates/format/src/batch.rs	summary	shell	batch_step decides
 rust/crates/format/src/batch.rs	timestamp	shell	batch_step decides
 rust/crates/format/src/batch.rs	timestamp_at	shell	batch_step decides
 rust/crates/format/src/batch.rs	timestamp_values	shell	batch_step decides
 rust/crates/format/src/batch.rs	try_copy_put_column_fast	shell	batch_step decides
+rust/crates/format/src/batch.rs	try_pack_entity_keys	shell	slab_step::grown and admits decide; writes the offsets and then the keys, or leaves the slab unchanged
+rust/crates/format/src/batch.rs	try_pack_put_column_in_slab	shell	slab_step::grown and admits decide; matches the declared type with each cell and copies it, or leaves the column to its own builder
 rust/crates/format/src/batch.rs	units	shell	batch_step decides
 rust/crates/format/src/batch.rs	units_at	shell	batch_step decides
 rust/crates/format/src/batch.rs	validate_delete_units	shell	batch_step decides
@@ -18247,7 +18278,10 @@ rust/crates/history/src/change_positions.rs	remove	shell	takes one posting at ea
 rust/crates/history/src/entry.rs	all_in	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	any_in	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	decode_section	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
+rust/crates/history/src/entry.rs	encoded_len	shell	wire::encoded_len measures every section; in_memory fits the answer to this process
+rust/crates/history/src/entry.rs	in_memory	shell	converts a length to usize and reports one that does not fit as the largest
 rust/crates/history/src/entry.rs	new	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
+rust/crates/history/src/entry.rs	section_encoded_len	shell	wire::section_len measures the section; in_memory fits the answer to this process
 rust/crates/history/src/entry.rs	single	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	try_decode	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/domain/src/erasure_time.rs	legal_erase_by	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
@@ -28168,15 +28202,22 @@ rust/crates/storage-encoding/src/calendar_value.rs	expression_value	shell	value-
 rust/crates/storage-encoding/src/calendar_value.rs	object_value	shell	value-fields checks that only physical admission failure maps to the object date-range code with the supplied date
 rust/crates/storage-encoding/src/calendar_value.rs	physical_value	shell	value-fields checks the original epoch day and requested unit reach physical::encode and the chosen value keeps its unit and payload
 rust/crates/storage-encoding/src/canonical_size.rs	add	shell	size_step::grown decides; no total is the overflow refusal
+rust/crates/storage-encoding/src/canonical_size.rs	add_field_bytes	shell	size_step::field_grown and grown decide; no total is the overflow refusal
+rust/crates/storage-encoding/src/canonical_size.rs	binary_list_bytes	shell	folds the items from the length head; size_step::item_grown decides
+rust/crates/storage-encoding/src/canonical_size.rs	byte_scalar_size	shell	gives size_step::head_bytes for the one-byte head
+rust/crates/storage-encoding/src/canonical_size.rs	bytes_value_size	shell	adds the bytes to the length head; size_step::grown decides
 rust/crates/storage-encoding/src/canonical_size.rs	child_depth	shell	size_step::child_depth decides; no depth is the overflow refusal
 rust/crates/storage-encoding/src/canonical_size.rs	content	shell	borrows what a value holds beyond its head
 rust/crates/storage-encoding/src/canonical_size.rs	document_bytes	shell	measures from depth zero
 rust/crates/storage-encoding/src/canonical_size.rs	document_to_diagnostic_json	shell	renders from depth zero
+rust/crates/storage-encoding/src/canonical_size.rs	empty_document_bytes	shell	gives size_step::head_bytes for the tag alone
 rust/crates/storage-encoding/src/canonical_size.rs	entries_json	shell	renders each entry as a pair
 rust/crates/storage-encoding/src/canonical_size.rs	fields_json	shell	renders each field under its name
 rust/crates/storage-encoding/src/canonical_size.rs	float_json	shell	one number, or the text of no_number_text where JSON has none
 rust/crates/storage-encoding/src/canonical_size.rs	float_number	shell	widens each float kind to f64
+rust/crates/storage-encoding/src/canonical_size.rs	half_scalar_size	shell	gives size_step::head_bytes for the two-byte head
 rust/crates/storage-encoding/src/canonical_size.rs	head	shell	one size_step::Head for each kind of value
+rust/crates/storage-encoding/src/canonical_size.rs	long_scalar_size	shell	adds the extra bytes to the eight-byte head; size_step::grown decides
 rust/crates/storage-encoding/src/canonical_size.rs	measure_entries	shell	sums the entries; size_step::entry_grown decides
 rust/crates/storage-encoding/src/canonical_size.rs	measure_fields	shell	sums the fields; size_step::field_grown and grown decide
 rust/crates/storage-encoding/src/canonical_size.rs	measure_value	shell	size_step decides the depth, the head and each sum; one measure for each kind of content
@@ -28191,6 +28232,8 @@ rust/crates/storage-encoding/src/canonical_size.rs	unsigned_number	shell	widens 
 rust/crates/storage-encoding/src/canonical_size.rs	value_bytes	shell	measures from depth zero
 rust/crates/storage-encoding/src/canonical_size.rs	value_to_diagnostic_json	shell	renders from depth zero
 rust/crates/storage-encoding/src/canonical_size.rs	value_to_diagnostic_json_inner	shell	size_step::child_depth decides the depth; tries the leaf forms, then renders the content
+rust/crates/storage-encoding/src/canonical_size.rs	wide_scalar_size	shell	gives size_step::head_bytes for the sixteen-byte head
+rust/crates/storage-encoding/src/canonical_size.rs	word_scalar_size	shell	gives size_step::head_bytes for the four-byte head
 rust/crates/storage-encoding/src/budget.rs	back_mut	shell	Lends the last element directly through VecDeque::back_mut.
 rust/crates/storage-encoding/src/budget.rs	pop_front	shell	Returns the oldest item removed by VecDeque::pop_front.
 rust/crates/storage-encoding/src/budget.rs	push	shell	Applies count_admits_one to the queue length and capacity before handing the item to VecDeque.

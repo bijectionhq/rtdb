@@ -72,13 +72,8 @@ pub fn wide_scalar_size() -> u64 { size_step::head_bytes(Head::Wide) }
 /// Canonical byte size of a flat list/set of byte-backed or null items without materializing a `ListValue`.
 pub fn binary_list_bytes<I: IntoIterator<Item = Option<usize>>>(items: I) -> Result<u64> {
     let mut total = size_step::head_bytes(Head::Length);
-    let null_size = size_step::head_bytes(Head::Tag);
     for item in items {
-        let elem = match item {
-            Some(len) => bytes_value_size(len)?,
-            None => null_size,
-        };
-        total = add(total, elem)?;
+        total = size_step::item_grown(total, item.map(|len| len as u64)).ok_or_else(overflow)?;
     }
     Ok(total)
 }

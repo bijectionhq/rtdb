@@ -91,6 +91,17 @@ pub(crate) fn entry_grown(total: u64, key: u64, value: u64) -> Option<u64> {
     }
 }
 
+/// The total after one item of a list of byte strings: a length and its bytes, or the tag of a null.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    exact(out, total + match item { Some(len) => 5 + len, None => 1 }),
+))]
+pub(crate) fn item_grown(total: u64, item: Option<u64>) -> Option<u64> {
+    match item {
+        Some(len) => entry_grown(total, 5, len),
+        None => grown(total, 1),
+    }
+}
+
 /// The depth of what a value at `depth` holds, or none where no value may stand at `depth`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

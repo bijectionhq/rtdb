@@ -7,6 +7,8 @@
 use rtdb_storage_encoding::schema::{Framed, SchemaId};
 use rtdb_storage_encoding::submessage;
 #[cfg(verus_keep_ghost)]
+use rtdb_scalar::varint;
+#[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
 const SECTION: u8 = 10;
@@ -112,6 +114,102 @@ pub(super) fn encode(frames: &[Framed]) -> Vec<u8> {
         assert(out@ + Seq::<u8>::empty() =~= out@);
     }
     out
+}
+
+/// What a length-delimited field of `len` bytes takes under a one-byte key. None where no `u64` holds it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(size) ==> size == varint::delimited(len),
+    out is None ==> varint::delimited(len) > u64::MAX,
+))]
+fn field_len(len: u64) -> Option<u64> {
+    let mut head = 2u64;
+    if len >= 128 { head += 1; }
+    if len >= 16384 { head += 1; }
+    if len >= 2097152 { head += 1; }
+    if len >= 268435456 { head += 1; }
+    if len >= 34359738368 { head += 1; }
+    if len >= 4398046511104 { head += 1; }
+    if len >= 562949953421312 { head += 1; }
+    if len >= 72057594037927936 { head += 1; }
+    if len >= 9223372036854775808 { head += 1; }
+    if len <= u64::MAX - head { Some(head + len) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(sum) ==> sum == held + more,
+    out is None ==> held + more > u64::MAX,
+))]
+fn joined(held: u64, more: u64) -> Option<u64> {
+    if more <= u64::MAX - held { Some(held + more) } else { None }
+}
+
+/// The length of the section that [`append`] writes for a family and a payload of these lengths.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(size) ==> forall|parts: (Seq<u8>, Seq<u8>, Seq<u8>)|
+        parts.0.len() == family && parts.1.len() == 32 && parts.2.len() == payload ==>
+            size == submessage::bytes(10, #[trigger] body(parts)).len(),
+    out is None ==> forall|parts: (Seq<u8>, Seq<u8>, Seq<u8>)|
+        parts.0.len() == family && parts.1.len() == 32 && parts.2.len() == payload ==>
+            submessage::bytes(10, #[trigger] body(parts)).len() > u64::MAX,
+))]
+pub(super) fn section_len(family: u64, payload: u64) -> Option<u64> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|parts: (Seq<u8>, Seq<u8>, Seq<u8>)|
+            parts.0.len() == family && parts.1.len() == 32 && parts.2.len() == payload implies {
+                let inner = #[trigger] body(parts);
+                &&& inner.len() == varint::delimited(family) + varint::delimited(32) + varint::delimited(payload)
+                &&& submessage::bytes(10, inner).len() > inner.len()
+                &&& inner.len() <= u64::MAX ==>
+                    submessage::bytes(10, inner).len() == varint::delimited(inner.len() as u64)
+            } by {
+            submessage::sized(10, parts.0);
+            submessage::sized(18, parts.1);
+            submessage::sized(26, parts.2);
+            let inner = body(parts);
+            if inner.len() <= u64::MAX { submessage::sized(10, inner); }
+        }
+    }
+    let name = field_len(family)?;
+    let schema = field_len(32)?;
+    let data = field_len(payload)?;
+    let front = joined(name, schema)?;
+    let inner = joined(front, data)?;
+    field_len(inner)
+}
+
+/// The length of what [`encode`] writes, without writing it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(size) ==> size == submessage::rows(10, bodies(frames@)).len(),
+    out is None ==> submessage::rows(10, bodies(frames@)).len() > u64::MAX,
+))]
+pub(super) fn encoded_len(frames: &[Framed]) -> Option<u64> {
+    let mut total = 0u64;
+    let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(submessage::rows(10, bodies(frames@).take(0)).len() == 0) by { reveal(submessage::rows); } }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= frames.len(),
+            total == submessage::rows(10, bodies(frames@).take(i as int)).len(),
+        decreases frames.len() - i,
+    ))]
+    while i < frames.len() {
+        let frame = &frames[i];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let all = bodies(frames@);
+            assert(all[i as int] == body(fields(frame)));
+            submessage::next_row(10, all, i as int);
+            submessage::prefix_bound(10, all, i + 1);
+        }
+        let size = section_len(frame.family().as_bytes().len() as u64, frame.bytes().len() as u64)?;
+        total = joined(total, size)?;
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bodies(frames@).take(i as int) =~= bodies(frames@)); }
+    Some(total)
 }
 
 /// The entry has only the repeated section field. Nothing follows it.

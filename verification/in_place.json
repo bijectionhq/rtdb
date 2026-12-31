@@ -82257,6 +82257,12 @@
         "rust/crates/format/src/trie/insert_step.rs": 2
       },
       "required": {
+        "rtdb_format::batch::slab_step::bitmap_bytes": "rust/crates/format/src/batch/slab_step.rs",
+        "rtdb_format::batch::slab_step::byte_rows": "rust/crates/format/src/batch/slab_step.rs",
+        "rtdb_format::batch::slab_step::with_bit": "rust/crates/format/src/batch/slab_step.rs",
+        "rtdb_format::batch::slab_step::grown": "rust/crates/format/src/batch/slab_step.rs",
+        "rtdb_format::batch::slab_step::slot_bytes": "rust/crates/format/src/batch/slab_step.rs",
+        "rtdb_format::batch::slab_step::admits": "rust/crates/format/src/batch/slab_step.rs",
         "rtdb_format::batch::page_rules::is_form": "rust/crates/format/src/batch/page_rules.rs",
         "rtdb_format::catalog_time::grain::between_multiples": "rust/crates/format/src/catalog_time/grain.rs",
         "rtdb_format::catalog_time::grain::no_multiple_between": "rust/crates/format/src/catalog_time/grain.rs",
@@ -83455,6 +83461,55 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "fmt_slab_bitmap_bytes_0": {
+          "function": "rtdb_format::batch::slab_step::bitmap_bytes",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "if rows % 8 == 0 { whole } else { whole + 1 }",
+          "replace": "whole",
+          "defect": "Leave the last rows without a bit."
+        },
+        "fmt_slab_byte_rows_1": {
+          "function": "rtdb_format::batch::slab_step::byte_rows",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "if left < 8 { left } else { 8 }",
+          "replace": "8",
+          "defect": "Read rows past the last one to fill a byte."
+        },
+        "fmt_slab_with_bit_2": {
+          "function": "rtdb_format::batch::slab_step::with_bit",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "    if set { byte | (1u8 << offset) } else { byte }",
+          "replace": "    if set { 1u8 << offset } else { byte }",
+          "defect": "Clear the bits of the earlier rows."
+        },
+        "fmt_slab_grown_3": {
+          "function": "rtdb_format::batch::slab_step::grown",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "more <= limit - held { Some",
+          "replace": "more < limit - held { Some",
+          "defect": "Refuse a payload that ends exactly at the limit."
+        },
+        "fmt_slab_slot_bytes_4": {
+          "function": "rtdb_format::batch::slab_step::slot_bytes",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "Some(4 * (cells + 1))",
+          "replace": "Some(4 * cells)",
+          "defect": "Leave out the leading offset."
+        },
+        "fmt_slab_admits_5": {
+          "function": "rtdb_format::batch::slab_step::admits",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "        None => 0,\n    };",
+          "replace": "        None => 1,\n    };",
+          "defect": "Charge a column without a null for a map."
+        },
+        "fmt_slab_admits_6": {
+          "function": "rtdb_format::batch::slab_step::admits",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "    nulls <= budget - with_payload\n",
+          "replace": "    true\n",
+          "defect": "Admit a null map that does not fit the budget."
+        },
         "definition_skips_suffix_transitivity": {
           "function": "rtdb_format::batch_ipc::frames::a_definition_is_in_front",
           "file": "rust/crates/format/src/batch_ipc/frames.rs",
@@ -99546,6 +99601,10 @@
         "replication"
       ],
       "required": {
+        "rtdb_history::entry::wire::field_len": "rust/crates/history/src/entry/wire.rs",
+        "rtdb_history::entry::wire::joined": "rust/crates/history/src/entry/wire.rs",
+        "rtdb_history::entry::wire::section_len": "rust/crates/history/src/entry/wire.rs",
+        "rtdb_history::entry::wire::encoded_len": "rust/crates/history/src/entry/wire.rs",
         "rtdb_history::change_positions::prefix::four_more_bits": "rust/crates/history/src/change_positions/prefix.rs",
         "rtdb_history::lineage::birth_image::forked_decode_ok": "rust/crates/history/src/identity/birth_image.rs",
         "rtdb_history::change_positions::positions_step::deliver": "rust/crates/history/src/change_positions/positions_step.rs",
@@ -99923,6 +99982,48 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_len_field_len_0": {
+          "function": "rtdb_history::entry::wire::field_len",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "if len >= 16384 { head += 1; }",
+          "replace": "if len > 16384 { head += 1; }",
+          "defect": "Measure a field of exactly 16384 bytes under a two-byte length."
+        },
+        "history_len_field_len_1": {
+          "function": "rtdb_history::entry::wire::field_len",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "let mut head = 2u64;",
+          "replace": "let mut head = 1u64;",
+          "defect": "Forget the key byte of a field."
+        },
+        "history_len_joined_2": {
+          "function": "rtdb_history::entry::wire::joined",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "if more <= u64::MAX - held { Some(held + more) } else { None }",
+          "replace": "if more <= u64::MAX - held { Some(held) } else { None }",
+          "defect": "Drop the second length of a sum."
+        },
+        "history_len_section_len_3": {
+          "function": "rtdb_history::entry::wire::section_len",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "    let schema = field_len(32)?;",
+          "replace": "    let schema = field_len(16)?;",
+          "defect": "Measure a schema identifier of sixteen bytes."
+        },
+        "history_len_section_len_4": {
+          "function": "rtdb_history::entry::wire::section_len",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "\n    field_len(inner)\n}",
+          "replace": "\n    Some(inner)\n}",
+          "defect": "Leave out the frame around a section."
+        },
+        "history_len_encoded_len_5": {
+          "function": "rtdb_history::entry::wire::encoded_len",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "        total = joined(total, size)?;",
+          "replace": "        total = size;",
+          "defect": "Keep only the length of the last section."
+        },
         "a_durable_pin_takes_the_system_number": {
           "function": "rtdb_history::history_pin::policy::PinClass::number",
           "file": "rust/crates/history/src/history_pin/policy.rs",
@@ -174423,6 +174524,7 @@
         }
       },
       "required": {
+        "rtdb_storage_encoding::canonical_size::size_step::item_grown": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
         "rtdb_storage_encoding::algebra::cut::a_cut_descends": "rust/crates/storage-encoding/src/algebra/cut.rs",
         "rtdb_storage_encoding::algebra::cut::boundary_cuts": "rust/crates/storage-encoding/src/algebra/cut.rs",
         "rtdb_storage_encoding::algebra::cut::cuts_rise": "rust/crates/storage-encoding/src/algebra/cut.rs",
@@ -177479,6 +177581,20 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "canonical_list_item_grown_0": {
+          "function": "rtdb_storage_encoding::canonical_size::size_step::item_grown",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
+          "find": "Some(len) => entry_grown(total, 5, len),",
+          "replace": "Some(len) => grown(total, len),",
+          "defect": "Leave out the head of a byte string in a list."
+        },
+        "canonical_list_item_grown_1": {
+          "function": "rtdb_storage_encoding::canonical_size::size_step::item_grown",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
+          "find": "        None => grown(total, 1),\n    }",
+          "replace": "        None => Some(total),\n    }",
+          "defect": "Measure a null item as nothing."
+        },
         "an_odd_second_row_answers_the_first": {
           "function": "rtdb_storage_encoding::keyed::oracle::odd_prefix",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",

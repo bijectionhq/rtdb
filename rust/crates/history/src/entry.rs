@@ -47,19 +47,12 @@ impl Entry {
 
     /// Exact wire byte length of one section frame in [`Entry::encode`] without allocating.
     pub fn section_encoded_len(family_len: usize, payload_len: usize) -> usize {
-        fn varint_len(n: usize) -> usize {
-            if n == 0 { 1 } else { (usize::BITS - n.leading_zeros()).div_ceil(7) as usize }
-        }
-        fn delimited(len: usize) -> usize {
-            1 + varint_len(len) + len
-        }
-        let body = delimited(family_len) + delimited(32) + delimited(payload_len);
-        delimited(body)
+        in_memory(wire::section_len(family_len as u64, payload_len as u64))
     }
 
     /// Exact wire byte length of [`Entry::encode`] without allocating.
     pub fn encoded_len(&self) -> usize {
-        self.sections().iter().map(|s| Self::section_encoded_len(s.family().len(), s.bytes().len())).sum()
+        in_memory(wire::encoded_len(self.sections()))
     }
 }
 
@@ -80,6 +73,11 @@ impl Schema for Entry {
             }))?;
         Self::new(sections)
     }
+}
+
+/// A length past what this process can address reads as the largest one, which no budget admits.
+fn in_memory(len: Option<u64>) -> usize {
+    len.and_then(|len| usize::try_from(len).ok()).unwrap_or(usize::MAX)
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {

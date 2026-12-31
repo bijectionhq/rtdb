@@ -16,6 +16,8 @@ mod legs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod page_rules;
 mod selected;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod slab_step;
 
 use std::sync::{Arc, OnceLock};
 
@@ -47,6 +49,7 @@ use {rtdb_value::{
 
 use batch_step::{FundedPositions, PositionLayoutAction, PositionLayoutTag, PutEncodeMode};
 use layout::EventLayout;
+use slab_step::{PAYLOAD_LIMIT, Slots};
 pub(crate) use crate::event_columns::column_named;
 use legs::{Leg, Legs, Unplaced};
 
@@ -911,13 +914,9 @@ impl EventSlab {
         let mut row = 0usize;
         while row < rows {
             let mut byte = 0u8;
-            let mut offset = 0u32;
-            while offset < 8 && row < rows {
-                if bit(row) {
-                    byte |= 1u8 << offset;
-                }
+            for offset in 0..slab_step::byte_rows(row, rows) as u32 {
+                byte = slab_step::with_bit(byte, offset, bit(row));
                 row += 1;
-                offset += 1;
             }
             self.bytes.push(byte);
         }
@@ -928,11 +927,9 @@ impl EventSlab {
         let mut total = 0usize;
         for event in events {
             let key = event.entity_key()?;
-            total = total.checked_add(key.len()).filter(|&n| n <= 4096)?;
+            total = slab_step::grown(total, key.len(), PAYLOAD_LIMIT)?;
         }
-        let offsets_bytes = events.len().checked_add(1)?.checked_mul(4)?;
-        let needed = 4usize.checked_add(offsets_bytes)?.checked_add(total)?;
-        if self.bytes.len().checked_add(needed)? > budget {
+        if !slab_step::admits(self.len(), Slots::Words(events.len().checked_add(1)?), total, None, budget) {
             return None;
         }
         self.align(4);
@@ -1208,10 +1205,6 @@ enum SlabPutColumn {
     ListBinary { list_offsets: SlabSpan, child_offsets: SlabSpan, data: SlabSpan, nulls: Option<SlabSpan>, nullable_item: bool },
 }
 
-fn slab_fits(slab: &EventSlab, needed: usize, budget: usize) -> bool {
-    slab.len().checked_add(needed).is_some_and(|end| end <= budget)
-}
-
 fn slab_null_buffer(buf: &Buffer, nulls: Option<SlabSpan>, rows: usize) -> Option<NullBuffer> {
     nulls.map(|span| NullBuffer::new(BooleanBuffer::new(buf.slice_with_length(span.0, span.1), 0, rows)))
 }
@@ -1233,7 +1226,6 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
         LogicalType::Maybe(inner) => inner.as_ref(),
         other => other,
     };
-    let bitmap_bytes = rows.div_ceil(8);
     match inner {
         LogicalType::Null => {
             for doc in documents {
@@ -1248,15 +1240,14 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                 let cell = doc.put_cell(name, ty)?;
                 match cell.as_ref() {
                     Value::Binary(bytes) => {
-                        let Some(next) = total.checked_add(bytes.len()).filter(|&n| n <= 4096) else { return Ok(None); };
+                        let Some(next) = slab_step::grown(total, bytes.len(), PAYLOAD_LIMIT) else { return Ok(None); };
                         total = next;
                     }
                     Value::Null if allow_null => any_null = true,
                     _ => return Ok(None),
                 }
             }
-            let needed = 4 + (rows + 1) * 4 + total + if any_null { bitmap_bytes } else { 0 };
-            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            if !slab_step::admits(slab.len(), Slots::Words(rows.saturating_add(1)), total, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
                 slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
@@ -1289,15 +1280,14 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                 let cell = doc.put_cell(name, ty)?;
                 match cell.as_ref() {
                     Value::Utf8(s) => {
-                        let Some(next) = total.checked_add(s.len()).filter(|&n| n <= 4096) else { return Ok(None); };
+                        let Some(next) = slab_step::grown(total, s.len(), PAYLOAD_LIMIT) else { return Ok(None); };
                         total = next;
                     }
                     Value::Null if allow_null => any_null = true,
                     _ => return Ok(None),
                 }
             }
-            let needed = 4 + (rows + 1) * 4 + total + if any_null { bitmap_bytes } else { 0 };
-            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            if !slab_step::admits(slab.len(), Slots::Words(rows.saturating_add(1)), total, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
                 slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
@@ -1325,7 +1315,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
         }
         LogicalType::Scalar(ScalarType::FixedSizeBinary(width)) => {
             let Ok(width_usize) = usize::try_from(*width) else { return Ok(None); };
-            let Some(total) = rows.checked_mul(width_usize).filter(|&n| n <= 4096) else { return Ok(None); };
+            let Some(total) = rows.checked_mul(width_usize).and_then(|bytes| slab_step::grown(0, bytes, PAYLOAD_LIMIT)) else { return Ok(None); };
             let mut any_null = false;
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
@@ -1335,8 +1325,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     _ => return Ok(None),
                 }
             }
-            let needed = total + if any_null { bitmap_bytes } else { 0 };
-            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            if !slab_step::admits(slab.len(), Slots::None, total, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
                 slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
@@ -1361,8 +1350,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     _ => return Ok(None),
                 }
             }
-            let needed = bitmap_bytes + if any_null { bitmap_bytes } else { 0 };
-            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            if !slab_step::admits(slab.len(), Slots::None, slab_step::bitmap_bytes(rows), any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
                 slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
@@ -1380,8 +1368,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     _ => return Ok(None),
                 }
             }
-            let needed = 8 + rows * 8 + if any_null { bitmap_bytes } else { 0 };
-            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            if !slab_step::admits(slab.len(), Slots::Longs(rows), 0, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
                 slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
@@ -1403,8 +1390,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     _ => return Ok(None),
                 }
             }
-            let needed = 8 + rows * 8 + if any_null { bitmap_bytes } else { 0 };
-            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            if !slab_step::admits(slab.len(), Slots::Longs(rows), 0, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
                 slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
@@ -1427,8 +1413,7 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     _ => return Ok(None),
                 }
             }
-            let needed = 8 + rows * 8 + if any_null { bitmap_bytes } else { 0 };
-            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            if !slab_step::admits(slab.len(), Slots::Longs(rows), 0, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
                 slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
@@ -1480,20 +1465,19 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     continue;
                 }
                 let Some(len) = binary_list_len(cell.as_ref()) else { return Ok(None) };
-                let Some(next_items) = total_items.checked_add(len).filter(|&n| n <= i32::MAX as usize) else {
+                let Some(next_items) = slab_step::grown(total_items, len, i32::MAX as usize) else {
                     return Ok(None);
                 };
                 total_items = next_items;
                 for idx in 0..len {
                     let Some(bytes) = binary_list_item(cell.as_ref(), idx) else { return Ok(None) };
-                    let Some(next_bytes) = total_bytes.checked_add(bytes.len()).filter(|&n| n <= 4096) else {
+                    let Some(next_bytes) = slab_step::grown(total_bytes, bytes.len(), PAYLOAD_LIMIT) else {
                         return Ok(None);
                     };
                     total_bytes = next_bytes;
                 }
             }
-            let needed = 4 + (rows + 1) * 4 + (total_items + 1) * 4 + total_bytes + if any_null { bitmap_bytes } else { 0 };
-            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            if !slab_step::admits(slab.len(), Slots::Words(rows.saturating_add(total_items).saturating_add(2)), total_bytes, any_null.then_some(rows), budget) { return Ok(None); }
             let nulls = any_null.then(|| {
                 slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
             });
