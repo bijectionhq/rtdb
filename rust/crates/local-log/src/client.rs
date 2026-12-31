@@ -413,4 +413,30 @@ mod tests {
         assert!(worker.run(|| async { assert!(std::hint::black_box(false), "the call fails") }).is_err());
         assert_eq!(worker.run(|| async { 9 }).unwrap(), 9);
     }
+
+    #[test]
+    fn an_inline_call_answers_only_from_its_first_poll_and_is_dropped_otherwise() {
+        let worker = Worker::start().unwrap();
+        let runtime = worker.runtime.as_ref().unwrap().handle().id();
+        assert_eq!(worker.try_run_inline(|| async { tokio::runtime::Handle::current().id() }), Some(runtime));
+        let held = Arc::new(());
+        let kept = held.clone();
+        let unfinished = worker.try_run_inline(move || async move {
+            std::future::pending::<()>().await;
+            drop(kept);
+        });
+        assert!(unfinished.is_none());
+        assert_eq!(Arc::strong_count(&held), 1);
+        assert_eq!(worker.run(|| async { 7 }).unwrap(), 7);
+    }
+
+    #[cfg(feature = "sim")]
+    #[test]
+    fn a_stepped_worker_runs_every_call_on_its_own_thread_and_none_inline() {
+        let worker = Worker::alone(Arc::new(|| ())).unwrap();
+        assert_eq!(worker.try_run_inline(|| async { 7 }), None);
+        let first = worker.run(|| async { std::thread::current().id() }).unwrap();
+        assert_ne!(first, std::thread::current().id());
+        assert_eq!(worker.run(|| async { std::thread::current().id() }).unwrap(), first);
+    }
 }

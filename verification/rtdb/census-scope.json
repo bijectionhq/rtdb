@@ -850,6 +850,15 @@
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/pool_keys.rs::concurrent_openers_share_one_key_home"
     },
+    "rust/crates/local-log/src/client.rs::run": {
+      "test": "rust/crates/local-log/src/client.rs::a_call_ends_on_the_callers_thread_also_inside_a_runtime"
+    },
+    "rust/crates/local-log/src/client.rs::start": {
+      "test": "rust/crates/local-log/src/client.rs::a_stepped_worker_runs_every_call_on_its_own_thread_and_none_inline"
+    },
+    "rust/crates/local-log/src/client.rs::try_run_inline": {
+      "test": "rust/crates/local-log/src/client.rs::an_inline_call_answers_only_from_its_first_poll_and_is_dropped_otherwise"
+    },
     "rust/crates/local-log/src/client.rs::spawn": {
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/local-log/src/client.rs::directory_tasks_run_on_the_worker_even_outside_the_callers_runtime"
