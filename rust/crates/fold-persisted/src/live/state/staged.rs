@@ -46,7 +46,7 @@ fn ordinal_in(header: &EventHeader, own: TxId) -> Option<u64> {
 
 #[derive(Clone, Debug)]
 pub struct TableWrite {
-    pub(super) column_types: StructFields<LogicalType>,
+    pub(super) column_types: Arc<StructFields<LogicalType>>,
     pub(super) declared_columns: StructFields<LogicalType>,
     pub(super) batch: Option<Arc<IndexBatch>>,
     /// The placement class this write declares for its table (SHARD-v1 §7); `Home` declares none.
@@ -54,7 +54,11 @@ pub struct TableWrite {
 }
 impl TableWrite {
     pub fn new(column_types: StructFields<LogicalType>, batch: Option<Arc<IndexBatch>>) -> Self {
-        let column_types = match &batch { Some(batch) => declare_column_types(batch.put_types(), &column_types), None => column_types };
+        let column_types = match &batch {
+            Some(batch) if column_types.is_empty() => Arc::clone(batch.put_types_arc()),
+            Some(batch) => Arc::new(declare_column_types(batch.put_types(), &column_types)),
+            None => Arc::new(column_types),
+        };
         Self { column_types, declared_columns: StructFields::new(), batch, placement: rtdb_storage_encoding::id::PlacementClass::Home }
     }
     /// This write declaring its table placed by `placement`, which registering it folds into the table catalog.
@@ -64,7 +68,9 @@ impl TableWrite {
     }
     pub fn placement(&self) -> &rtdb_storage_encoding::id::PlacementClass { &self.placement }
     pub fn with_declarations(mut self, declared_columns: StructFields<LogicalType>) -> Self {
-        if !declared_columns.is_empty() { self.column_types = declare_column_types(&self.column_types, &declared_columns); }
+        if !declared_columns.is_empty() {
+            self.column_types = Arc::new(declare_column_types(&self.column_types, &declared_columns));
+        }
         self.declared_columns = declared_columns;
         self
     }

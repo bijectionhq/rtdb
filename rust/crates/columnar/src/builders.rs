@@ -120,6 +120,9 @@ impl<T: ArrowNativeType + Send + Sync + RefUnwindSafe + 'static> FundedBufferBui
 pub struct FundedBitmapBuilder {
     bytes: FundedVec<u8>,
     filled: Filled,
+    /// When true, all `filled.len()` bits so far are `true` and `bytes` stays unallocated
+    /// until a `false` bit arrives (used for validity bitmaps that omit all-valid buffers).
+    lazy_true: bool,
 }
 
 pub type FundedNullBufferBuilder = FundedBitmapBuilder;
@@ -129,6 +132,7 @@ impl FundedBitmapBuilder {
         Self {
             bytes: FundedVec::new_in(credit.allocator()),
             filled: Filled::none(),
+            lazy_true: false,
         }
     }
 
@@ -136,7 +140,33 @@ impl FundedBitmapBuilder {
         Ok(Self {
             bytes: try_funded_vec_with_capacity(bit_run::bytes_for(bits), credit.allocator())?,
             filled: Filled::none(),
+            lazy_true: false,
         })
+    }
+
+    /// Null validity bitmap builder that defers allocating its backing buffer until the first null bit.
+    pub(crate) fn for_nulls(credit: &Credit) -> Self {
+        Self {
+            bytes: FundedVec::new_in(credit.allocator()),
+            filled: Filled::none(),
+            lazy_true: true,
+        }
+    }
+
+    fn materialize_lazy(&mut self, bits: usize) -> Result<()> {
+        if !self.lazy_true {
+            return Ok(());
+        }
+        let prev = self.filled.len();
+        let needed = bit_run::bytes_for(bits.max(prev));
+        if builder_step::bitmap_growth_needed(self.bytes.len(), needed) {
+            try_resize(&mut self.bytes, needed, 0)?;
+        }
+        if prev > 0 {
+            bit_run::set_run(&mut self.bytes, 0, prev);
+        }
+        self.lazy_true = false;
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -155,6 +185,15 @@ impl FundedBitmapBuilder {
         let at = self.filled.len();
         let clear = builder_step::bitmap_clear_count(1, value);
         let filled = self.filled.after(1, clear, builder_overflow)?;
+        if self.lazy_true {
+            if value {
+                self.filled = filled;
+                return Ok(());
+            }
+            self.materialize_lazy(filled.len())?;
+            self.filled = filled;
+            return Ok(());
+        }
         if builder_step::bitmap_needs_byte(at) {
             try_push(&mut self.bytes, 0)?;
         }
@@ -167,6 +206,7 @@ impl FundedBitmapBuilder {
 
     /// Grows the bitmap to `bits` bits. The new ones are clear.
     fn reach(&mut self, bits: usize) -> Result<()> {
+        self.materialize_lazy(bits)?;
         let needed = bit_run::bytes_for(bits);
         if builder_step::bitmap_growth_needed(self.bytes.len(), needed) {
             try_resize(&mut self.bytes, needed, 0)?;
@@ -178,6 +218,10 @@ impl FundedBitmapBuilder {
         let from = self.filled.len();
         let clear = builder_step::bitmap_clear_count(count, value);
         let filled = self.filled.after(count, clear, builder_overflow)?;
+        if self.lazy_true && value {
+            self.filled = filled;
+            return Ok(());
+        }
         self.reach(filled.len())?;
         if value {
             bit_run::set_run(&mut self.bytes, from, filled.len());
@@ -187,6 +231,10 @@ impl FundedBitmapBuilder {
     }
 
     pub fn append_slice(&mut self, bits: &[bool]) -> Result<()> {
+        if self.lazy_true && bits.iter().all(|&b| b) {
+            self.filled = self.filled.after(bits.len(), 0, builder_overflow)?;
+            return Ok(());
+        }
         let from = self.filled.len();
         self.reach(self.filled.after(bits.len(), 0, builder_overflow)?.len())?;
         let clear = bit_run::set_flags(&mut self.bytes, from, bits);
@@ -262,14 +310,14 @@ impl FundedBooleanBuilder {
     pub fn new(credit: &Credit) -> Self {
         Self {
             values: FundedBitmapBuilder::new(credit),
-            nulls: FundedBitmapBuilder::new(credit),
+            nulls: FundedBitmapBuilder::for_nulls(credit),
         }
     }
 
     pub fn with_capacity(credit: &Credit, capacity: usize) -> Result<Self> {
         Ok(Self {
             values: FundedBitmapBuilder::with_capacity(credit, capacity)?,
-            nulls: FundedBitmapBuilder::with_capacity(credit, capacity)?,
+            nulls: FundedBitmapBuilder::for_nulls(credit),
         })
     }
 
@@ -334,7 +382,7 @@ where
     pub fn new(credit: &Credit) -> Self {
         Self {
             values: FundedBufferBuilder::new(credit),
-            nulls: FundedBitmapBuilder::new(credit),
+            nulls: FundedBitmapBuilder::for_nulls(credit),
             data_type: T::DATA_TYPE,
         }
     }
@@ -342,7 +390,7 @@ where
     pub fn with_capacity(credit: &Credit, capacity: usize) -> Result<Self> {
         Ok(Self {
             values: FundedBufferBuilder::with_capacity(credit, capacity)?,
-            nulls: FundedBitmapBuilder::with_capacity(credit, capacity)?,
+            nulls: FundedBitmapBuilder::for_nulls(credit),
             data_type: T::DATA_TYPE,
         })
     }
@@ -466,7 +514,7 @@ where
         Self {
             offsets: FundedVec::new_in(credit.allocator()),
             values: FundedVec::new_in(credit.allocator()),
-            nulls: FundedBitmapBuilder::new(credit),
+            nulls: FundedBitmapBuilder::for_nulls(credit),
             _marker: PhantomData,
         }
     }
@@ -478,7 +526,7 @@ where
         Ok(Self {
             offsets,
             values: try_funded_vec_with_capacity(data_capacity, credit.allocator())?,
-            nulls: FundedBitmapBuilder::with_capacity(credit, item_capacity)?,
+            nulls: FundedBitmapBuilder::for_nulls(credit),
             _marker: PhantomData,
         })
     }
@@ -579,7 +627,7 @@ impl FundedFixedSizeBinaryBuilder {
         Ok(Self {
             byte_width,
             values: FundedVec::new_in(credit.allocator()),
-            nulls: FundedBitmapBuilder::new(credit),
+            nulls: FundedBitmapBuilder::for_nulls(credit),
         })
     }
 
@@ -591,7 +639,7 @@ impl FundedFixedSizeBinaryBuilder {
         Ok(Self {
             byte_width,
             values: try_funded_vec_with_capacity(byte_cap, credit.allocator())?,
-            nulls: FundedBitmapBuilder::with_capacity(credit, capacity)?,
+            nulls: FundedBitmapBuilder::for_nulls(credit),
         })
     }
 

@@ -25,7 +25,7 @@ use {rtdb_storage_encoding::{
 }, rtdb_value::error::{Anomaly, Result}};
 
 use crate::{
-    FundedAllocation, FundedBinaryBuilder, FundedBitmapBuilder, FundedBooleanBuilder,
+    FundedAllocation, FundedBitmapBuilder, FundedBooleanBuilder,
     FundedBufferBuilder, FundedColumn, FundedColumnBuilder, FundedDate32Builder,
     FundedDate64Builder, FundedDecimal32Builder, FundedDecimal64Builder, FundedDecimal128Builder,
     FundedDecimal256Builder, FundedDurationMicrosecondBuilder, FundedDurationMillisecondBuilder,
@@ -33,7 +33,7 @@ use crate::{
     FundedFloat16Builder, FundedFloat32Builder, FundedFloat64Builder, FundedInt8Builder,
     FundedInt16Builder, FundedInt32Builder, FundedInt64Builder, FundedIntervalDayTimeBuilder,
     FundedIntervalMonthDayNanoBuilder, FundedIntervalYearMonthBuilder, FundedNullBuilder,
-    FundedPrimitiveBuilder, FundedStringBuilder, FundedTime32MillisecondBuilder,
+    FundedPrimitiveBuilder, FundedTime32MillisecondBuilder,
     FundedTime32SecondBuilder, FundedTime64MicrosecondBuilder, FundedTime64NanosecondBuilder,
     FundedTimestampMicrosecondBuilder, FundedTimestampMillisecondBuilder,
     FundedTimestampNanosecondBuilder, FundedTimestampSecondBuilder, FundedUInt8Builder,
@@ -195,7 +195,7 @@ fn funded_validity(
     values: &[impl Borrow<Value>],
     credit: &Credit,
 ) -> Result<Option<(NullBuffer, Option<Arc<FundedAllocation>>)>> {
-    let mut builder = FundedBitmapBuilder::with_capacity(credit, values.len())?;
+    let mut builder = FundedBitmapBuilder::for_nulls(credit);
     for value in values.iter().map(Borrow::borrow) {
         builder.append(!matches!(value, Value::Null | Value::Undefined))?;
     }
@@ -498,44 +498,143 @@ fn build_date_millis(values: &[impl Borrow<Value>], credit: &Credit) -> Result<F
     builder.finish()
 }
 
-fn build_text(values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
-    let data_cap = values
-        .iter()
-        .map(Borrow::borrow)
-        .map(|value| match value {
-            Value::Utf8(s) | Value::Uri(s) => s.len(),
-            Value::Keyword(s) => s.as_str().len(),
-            _ => 0,
-        })
-        .sum();
-    let mut builder = FundedStringBuilder::with_capacity(credit, values.len(), data_cap)?;
+/// Packs `offsets` (`i32`) and `values` (`u8`) of a small variable-width byte/string column into a single
+/// 4-byte-aligned `FundedVec<i32>` slab so freezing allocates one `FundedAllocation` and one Arrow `Buffer`.
+/// Larger payloads use separate buffers so Arrow's `get_array_memory_size()` does not double-count shared slabs.
+const PACKED_BYTES_SLAB_MAX: usize = 4096;
+
+fn build_packed_bytes<T: arrow_array::types::ByteArrayType<Offset = i32>>(
+    values: &[impl Borrow<Value>],
+    credit: &Credit,
+    mut bytes_of: impl FnMut(&Value) -> Option<&[u8]>,
+) -> Result<FundedColumn> {
+    use arrow_array::GenericByteArray;
+    use arrow_buffer::ScalarBuffer;
+    use zerocopy::IntoBytes as _;
+
+    let len = values.len();
+    let mut data_len = 0usize;
+    let mut has_nulls = false;
     for value in values.iter().map(Borrow::borrow) {
-        match value {
-            Value::Utf8(v) | Value::Uri(v) => builder.append_value(v.as_str())?,
-            Value::Keyword(v) => builder.append_value(v.as_str())?,
-            _ => builder.append_null()?,
+        match bytes_of(value) {
+            Some(bytes) => {
+                data_len = data_len
+                    .checked_add(bytes.len())
+                    .filter(|&total| total <= i32::MAX as usize)
+                    .ok_or_else(crate::funded::builder_overflow)?;
+            }
+            None => has_nulls = true,
         }
     }
-    builder.finish()
+    if data_len > PACKED_BYTES_SLAB_MAX {
+        return build_separate_bytes::<T>(values, credit, data_len, has_nulls, bytes_of);
+    }
+    let offset_count = len
+        .checked_add(1)
+        .ok_or_else(crate::funded::builder_overflow)?;
+    let data_words = data_len.div_ceil(std::mem::size_of::<i32>());
+    let total_words = offset_count
+        .checked_add(data_words)
+        .ok_or_else(crate::funded::builder_overflow)?;
+    let mut slab: FundedVec<i32> = try_funded_vec_with_capacity(total_words, credit.allocator())?;
+    slab.resize(total_words, 0);
+
+    let (offsets_slice, data_words_slice) = slab.split_at_mut(offset_count);
+    let data_bytes = data_words_slice.as_mut_bytes();
+    let mut cursor = 0usize;
+    let mut nulls_builder = has_nulls.then(|| FundedBitmapBuilder::with_capacity(credit, len)).transpose()?;
+    for (idx, value) in values.iter().map(Borrow::borrow).enumerate() {
+        if let Some(bytes) = bytes_of(value) {
+            let end = cursor + bytes.len();
+            if let Some(dst) = data_bytes.get_mut(cursor..end) {
+                dst.copy_from_slice(bytes);
+            }
+            cursor = end;
+            if let Some(ref mut nulls) = nulls_builder {
+                nulls.append(true)?;
+            }
+        } else if let Some(ref mut nulls) = nulls_builder {
+            nulls.append(false)?;
+        }
+        if let Some(slot) = offsets_slice.get_mut(idx + 1) {
+            *slot = cursor as i32;
+        }
+    }
+
+    let (slab_buf, slab_owner) = FundedAllocation::from_vec(slab);
+    let offsets_bytes = offset_count * std::mem::size_of::<i32>();
+    let offsets_buf = slab_buf.slice_with_length(0, offsets_bytes);
+    let values_buf = slab_buf.slice_with_length(offsets_bytes, data_len);
+    let offsets = OffsetBuffer::new(ScalarBuffer::new(offsets_buf, 0, offset_count));
+    let (nulls, nulls_owner) = match nulls_builder {
+        Some(builder) => builder.finish_null_buffer(),
+        None => (None, None),
+    };
+    let array = GenericByteArray::<T>::try_new(offsets, values_buf, nulls)
+        .map_err(super::arrow_error)?;
+    Ok(FundedColumn::from_parts(
+        Arc::new(array),
+        slab_owner.into_iter().chain(nulls_owner),
+    ))
+}
+
+fn build_separate_bytes<T: arrow_array::types::ByteArrayType<Offset = i32>>(
+    values: &[impl Borrow<Value>],
+    credit: &Credit,
+    data_len: usize,
+    has_nulls: bool,
+    mut bytes_of: impl FnMut(&Value) -> Option<&[u8]>,
+) -> Result<FundedColumn> {
+    use arrow_array::GenericByteArray;
+    use arrow_buffer::ScalarBuffer;
+
+    let len = values.len();
+    let offset_count = len
+        .checked_add(1)
+        .ok_or_else(crate::funded::builder_overflow)?;
+    let mut offsets: FundedVec<i32> = try_funded_vec_with_capacity(offset_count, credit.allocator())?;
+    let mut data: FundedVec<u8> = try_funded_vec_with_capacity(data_len, credit.allocator())?;
+    offsets.push(0);
+    let mut nulls_builder = has_nulls.then(|| FundedBitmapBuilder::with_capacity(credit, len)).transpose()?;
+    for value in values.iter().map(Borrow::borrow) {
+        if let Some(bytes) = bytes_of(value) {
+            data.extend_from_slice(bytes);
+            if let Some(ref mut nulls) = nulls_builder {
+                nulls.append(true)?;
+            }
+        } else if let Some(ref mut nulls) = nulls_builder {
+            nulls.append(false)?;
+        }
+        offsets.push(data.len() as i32);
+    }
+    let (offsets_buf, offsets_owner) = FundedAllocation::from_vec(offsets);
+    let (values_buf, values_owner) = FundedAllocation::from_vec(data);
+    let offsets = OffsetBuffer::new(ScalarBuffer::new(offsets_buf, 0, offset_count));
+    let (nulls, nulls_owner) = match nulls_builder {
+        Some(builder) => builder.finish_null_buffer(),
+        None => (None, None),
+    };
+    let array = GenericByteArray::<T>::try_new(offsets, values_buf, nulls)
+        .map_err(super::arrow_error)?;
+    Ok(FundedColumn::from_parts(
+        Arc::new(array),
+        offsets_owner.into_iter().chain(values_owner).chain(nulls_owner),
+    ))
+}
+
+fn build_text(values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    build_packed_bytes::<arrow_array::types::Utf8Type>(values, credit, |value| match value {
+        Value::Utf8(s) | Value::Uri(s) => Some(s.as_bytes()),
+        Value::Keyword(s) => Some(s.as_str().as_bytes()),
+        _ => None,
+    })
 }
 
 fn build_binary(values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
-    let data_cap = values
-        .iter()
-        .map(Borrow::borrow)
-        .map(|value| match value {
-            Value::Binary(bytes) => bytes.len(),
-            _ => 0,
-        })
-        .sum();
-    let mut builder = FundedBinaryBuilder::with_capacity(credit, values.len(), data_cap)?;
-    for value in values.iter().map(Borrow::borrow) {
-        match value {
-            Value::Binary(v) => builder.append_value(v.as_slice())?,
-            _ => builder.append_null()?,
-        }
-    }
-    builder.finish()
+    build_packed_bytes::<arrow_array::types::BinaryType>(values, credit, |value| match value {
+        Value::Binary(bytes) => Some(bytes.as_slice()),
+        _ => None,
+    })
 }
 
 fn require_uris(values: &[impl Borrow<Value>]) -> Result<()> {

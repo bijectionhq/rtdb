@@ -36,11 +36,35 @@ const NATIVE_COMMITMENT: &[u8] = b"rtdb.tx/native-request/v1\0";
 
 pub fn commitments(submit: &Submit) -> Commitments {
     let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
-    Commitments {
-        premises: typed::request_premises(submit)
-            .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
-        primary: arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit)),
-    }
+    let mut scratch = Vec::new();
+    let premises = (!submit.guards.is_empty()).then(|| {
+        let mut hasher = Part::Premises.commit(
+            b"rtdb.data.v2/submit/",
+            &submit.retry_key,
+            blinding(Part::Premises).as_ref(),
+        );
+        for guard in &submit.guards {
+            scratch.clear();
+            encode_guard_entry(guard, &mut scratch);
+            hasher.update(&scratch);
+        }
+        hasher.finalize().into()
+    });
+    let primary = {
+        let mut hasher = Part::Primary.commit(
+            b"rtdb.data.v2/submit/",
+            &submit.retry_key,
+            blinding(Part::Primary).as_ref(),
+        );
+        for op in &submit.ops {
+            let msg = typed::mutation(op);
+            scratch.clear();
+            encode_length_delimited_msg(1, &msg, &mut scratch);
+            hasher.update(&scratch);
+        }
+        hasher.finalize().into()
+    };
+    Commitments { premises, primary }
 }
 
 /// The commitment to one arm, from a request or from the record that keeps the arm.
@@ -49,7 +73,246 @@ pub(crate) fn arm_commitment(key: &RetryIdentity, blinding: Option<&PartBlinding
 }
 
 fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, content: &impl prost::Message) -> Digest {
-    part.commit(b"rtdb.data.v2/submit/", key, blinding).chain_update(content.encode_to_vec()).finalize().into()
+    let mut buf = Vec::with_capacity(content.encoded_len());
+    let _ = content.encode(&mut buf);
+    part.commit(b"rtdb.data.v2/submit/", key, blinding).chain_update(&buf).finalize().into()
+}
+
+fn encode_length_delimited_msg(tag: u32, msg: &impl prost::Message, out: &mut Vec<u8>) {
+    prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, out);
+    prost::encoding::encode_varint(msg.encoded_len() as u64, out);
+    let _ = msg.encode_raw(out);
+}
+
+fn write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>)) {
+    let start = out.len();
+    write(out);
+    let len = out.len() - start;
+    // Reserve header bytes at `start` without allocating a second buffer.
+    let mut hdr = [0u8; 16];
+    let mut hdr_slice: &mut [u8] = &mut hdr;
+    let hdr_start_len = hdr_slice.len();
+    prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, &mut hdr_slice);
+    prost::encoding::encode_varint(len as u64, &mut hdr_slice);
+    let hdr_len = hdr_start_len - hdr_slice.len();
+    out.resize(out.len() + hdr_len, 0);
+    out.copy_within(start..start + len, start + hdr_len);
+    if let Some(slot) = out.get_mut(start..start + hdr_len)
+        && let Some(src) = hdr.get(..hdr_len)
+    {
+        slot.copy_from_slice(src);
+    }
+}
+
+fn encode_scalar_value(val: &rtdb_schema::model::Value, out: &mut Vec<u8>) -> bool {
+    use prost::encoding::{self, WireType};
+    use rtdb_schema::model::Value as TV;
+    match val {
+        TV::Null => {
+            encoding::encode_key(1, WireType::LengthDelimited, out);
+            encoding::encode_varint(0, out);
+        }
+        TV::Bool(v) => {
+            encoding::encode_key(2, WireType::Varint, out);
+            encoding::encode_varint(u64::from(*v), out);
+        }
+        TV::Int64(v) => {
+            encoding::encode_key(3, WireType::Varint, out);
+            encoding::encode_varint(((*v << 1) ^ (*v >> 63)) as u64, out);
+        }
+        TV::Float64(v) => {
+            encoding::encode_key(4, WireType::SixtyFourBit, out);
+            out.extend_from_slice(&v.0.to_bits().to_le_bytes());
+        }
+        TV::Utf8(s) => {
+            encoding::encode_key(5, WireType::LengthDelimited, out);
+            encoding::encode_varint(s.len() as u64, out);
+            out.extend_from_slice(s.as_bytes());
+        }
+        TV::Binary(b) => {
+            encoding::encode_key(6, WireType::LengthDelimited, out);
+            encoding::encode_varint(b.len() as u64, out);
+            out.extend_from_slice(b);
+        }
+        TV::Timestamp(v) => {
+            encoding::encode_key(7, WireType::Varint, out);
+            encoding::encode_varint(((*v << 1) ^ (*v >> 63)) as u64, out);
+        }
+        TV::Id(b) => {
+            encoding::encode_key(8, WireType::LengthDelimited, out);
+            encoding::encode_varint(b.len() as u64, out);
+            out.extend_from_slice(b);
+        }
+        TV::Geometry(b) => {
+            encoding::encode_key(14, WireType::LengthDelimited, out);
+            encoding::encode_varint(b.len() as u64, out);
+            out.extend_from_slice(b);
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn encode_column(col: &rtdb_read::filter::Column, out: &mut Vec<u8>) {
+    use prost::encoding::{self, WireType};
+    use rtdb_read::filter::Column;
+    match col {
+        Column::Id => { encoding::encode_key(1, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
+        Column::Units => { encoding::encode_key(2, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
+        Column::ValidFrom => { encoding::encode_key(3, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
+        Column::ValidTo => { encoding::encode_key(4, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
+        Column::Expires => { encoding::encode_key(5, WireType::LengthDelimited, out); encoding::encode_varint(0, out); }
+        Column::Field(name) => {
+            encoding::encode_key(6, WireType::LengthDelimited, out);
+            encoding::encode_varint(name.len() as u64, out);
+            out.extend_from_slice(name.as_bytes());
+        }
+    }
+}
+
+fn encode_valid_select(valid: rtdb_read::filter::ValidSelect, out: &mut Vec<u8>) {
+    use prost::encoding::{self, WireType};
+    use rtdb_read::filter::ValidSelect;
+    match valid {
+        ValidSelect::All => {
+            encoding::encode_key(1, WireType::LengthDelimited, out);
+            encoding::encode_varint(0, out);
+        }
+        ValidSelect::At(t) => {
+            encoding::encode_key(2, WireType::Varint, out);
+            encoding::encode_varint(((t << 1) ^ (t >> 63)) as u64, out);
+        }
+        ValidSelect::Overlaps(vt) => {
+            write_submessage(3, out, |buf| {
+                encoding::encode_key(1, WireType::Varint, buf);
+                encoding::encode_varint(((vt.from << 1) ^ (vt.from >> 63)) as u64, buf);
+                match vt.to {
+                    Some(to) => {
+                        encoding::encode_key(2, WireType::Varint, buf);
+                        encoding::encode_varint(((to << 1) ^ (to >> 63)) as u64, buf);
+                    }
+                    None => {
+                        encoding::encode_key(3, WireType::LengthDelimited, buf);
+                        encoding::encode_varint(0, buf);
+                    }
+                }
+            });
+        }
+        ValidSelect::Present(t) => {
+            encoding::encode_key(4, WireType::Varint, out);
+            encoding::encode_varint(((t << 1) ^ (t >> 63)) as u64, out);
+        }
+    }
+}
+
+fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> bool {
+    use prost::encoding::{self, WireType};
+    use rtdb_read::filter::{Compare, Filter};
+    let Filter::Compare { column, op, value } = filter else { return false };
+    let op_code: i32 = match op {
+        Compare::Eq => 1,
+        Compare::Ne => 2,
+        Compare::Lt => 3,
+        Compare::Le => 4,
+        Compare::Gt => 5,
+        Compare::Ge => 6,
+    };
+    let saved = out.len();
+    let mut ok = true;
+    write_submessage(1, out, |buf| {
+        write_submessage(1, buf, |col_buf| encode_column(column, col_buf));
+        encoding::encode_key(2, WireType::Varint, buf);
+        encoding::encode_varint(op_code as u64, buf);
+        let val_start = buf.len();
+        write_submessage(3, buf, |val_buf| {
+            ok = encode_scalar_value(value, val_buf);
+        });
+        if !ok {
+            buf.truncate(val_start);
+        }
+    });
+    if !ok {
+        out.truncate(saved);
+    }
+    ok
+}
+
+fn encode_predicate_raw(predicate: &rtdb_read::filter::Predicate, out: &mut Vec<u8>) -> bool {
+    use prost::encoding::{self, WireType};
+    // Match `prost` canonical ascending tag order: table(1), valid(4), filter(5), partition_in(50), partition_prefixes(51).
+    write_submessage(1, out, |buf| {
+        encoding::encode_key(1, WireType::LengthDelimited, buf);
+        encoding::encode_varint(predicate.table.schema.len() as u64, buf);
+        buf.extend_from_slice(predicate.table.schema.as_bytes());
+        encoding::encode_key(2, WireType::LengthDelimited, buf);
+        encoding::encode_varint(predicate.table.name.len() as u64, buf);
+        buf.extend_from_slice(predicate.table.name.as_bytes());
+    });
+    write_submessage(4, out, |buf| encode_valid_select(predicate.valid, buf));
+    if let Some(ref filter) = predicate.filter {
+        let saved = out.len();
+        let mut ok = false;
+        write_submessage(5, out, |buf| {
+            ok = try_encode_filter(filter, buf);
+        });
+        if !ok {
+            out.truncate(saved);
+            return false;
+        }
+    }
+    for place in &predicate.partition_in {
+        encoding::encode_key(50, WireType::LengthDelimited, out);
+        encoding::encode_varint(place.len() as u64, out);
+        out.extend_from_slice(place);
+    }
+    for prefix in &predicate.partition_prefixes {
+        encoding::encode_key(51, WireType::LengthDelimited, out);
+        encoding::encode_varint(prefix.len() as u64, out);
+        out.extend_from_slice(prefix);
+    }
+    true
+}
+
+/// Encodes one `RequestPremises.guards` repeated element (tag 1) directly into `out`,
+/// avoiding intermediate `proto::TypedGuard` / `proto::Predicate` allocations on the hot path.
+fn encode_guard_entry(guard: &rtdb_submit::submit::Guard, out: &mut Vec<u8>) {
+    use prost::encoding::{self, WireType};
+    use rtdb_submit::submit::Guard;
+    match guard {
+        Guard::Unchanged { predicate, since } => {
+            let saved = out.len();
+            let mut ok = false;
+            write_submessage(1, out, |guard_buf| {
+                write_submessage(1, guard_buf, |unchanged_buf| {
+                    write_submessage(1, unchanged_buf, |pred_buf| {
+                        ok = encode_predicate_raw(predicate, pred_buf);
+                    });
+                    encoding::encode_key(2, WireType::Varint, unchanged_buf);
+                    encoding::encode_varint(*since, unchanged_buf);
+                });
+            });
+            if ok {
+                return;
+            }
+            out.truncate(saved);
+        }
+        Guard::Absent { predicate } => {
+            let saved = out.len();
+            let mut ok = false;
+            write_submessage(1, out, |guard_buf| {
+                write_submessage(2, guard_buf, |pred_buf| {
+                    ok = encode_predicate_raw(predicate, pred_buf);
+                });
+            });
+            if ok {
+                return;
+            }
+            out.truncate(saved);
+        }
+        _ => {}
+    }
+    let msg = typed::guard(guard);
+    encode_length_delimited_msg(1, &msg, out);
 }
 
 impl Answered {
@@ -382,6 +645,78 @@ mod tests {
             ops: vec![delete("primary-word")],
             within: None,
         })
+    }
+
+    #[test]
+    fn streaming_commitments_match_prost_request_premises_and_arm_byte_for_byte() {
+        use rtdb_read::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+        use rtdb_schema::model::{F64, ValidTime, Value};
+        use std::collections::BTreeSet;
+
+        let table = TableName::new("app", "records").unwrap();
+        let make_pred = |valid, filter| Predicate {
+            table: table.clone(),
+            partition_in: BTreeSet::from([b"one".to_vec(), b"two".to_vec()]),
+            partition_prefixes: BTreeSet::from([b"pref/".to_vec()]),
+            valid,
+            filter,
+        };
+        let guards = vec![
+            Guard::Unchanged {
+                predicate: make_pred(
+                    ValidSelect::All,
+                    Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![7, 8]) }),
+                ),
+                since: 42,
+            },
+            Guard::Absent {
+                predicate: make_pred(
+                    ValidSelect::At(-123),
+                    Some(Filter::Compare { column: Column::Field("score".into()), op: Compare::Ge, value: Value::Int64(-99) }),
+                ),
+            },
+            Guard::Unchanged {
+                predicate: make_pred(
+                    ValidSelect::Overlaps(ValidTime { from: 10, to: Some(20) }),
+                    Some(Filter::Compare { column: Column::Field("name".into()), op: Compare::Ne, value: Value::Utf8("alice".into()) }),
+                ),
+                since: 0,
+            },
+            Guard::Absent {
+                predicate: make_pred(
+                    ValidSelect::Overlaps(ValidTime { from: -5, to: None }),
+                    Some(Filter::Compare { column: Column::Field("ratio".into()), op: Compare::Lt, value: Value::Float64(F64(3.25)) }),
+                ),
+            },
+            Guard::Unchanged {
+                predicate: make_pred(ValidSelect::Present(500), None),
+                since: u64::MAX,
+            },
+            Guard::Absent {
+                predicate: make_pred(
+                    ValidSelect::All,
+                    Some(Filter::Compare { column: Column::Units, op: Compare::Eq, value: Value::Null }),
+                ),
+            },
+            Guard::Global {
+                record: GlobalRef::Named("g".into()),
+                generation: Version(9),
+            },
+        ];
+        let submit = Submit {
+            blinding: None,
+            database_id: [1; 32],
+            retry_key: RetryIdentity::perpetual([9; 16]).unwrap(),
+            guards,
+            ops: vec![delete("k1"), delete("k2")],
+            within: None,
+        };
+        let streamed = commitments(&submit);
+        let expected_premises = typed::request_premises(&submit)
+            .map(|p| commitment(Part::Premises, &submit.retry_key, None, &p));
+        let expected_primary = arm_commitment(&submit.retry_key, None, &typed::primary_arm(&submit));
+        assert_eq!(streamed.premises, expected_premises);
+        assert_eq!(streamed.primary, expected_primary);
     }
 
     #[test]

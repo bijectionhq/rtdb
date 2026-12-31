@@ -1,7 +1,7 @@
 //! Resolves adapter submissions against one authenticated log predecessor.
 
 use rtdb_schema::model::ColumnRules;
-use rtdb_read::filter::{places::each_pair, Predicate, ValidSelect};
+use rtdb_read::filter::{Predicate, ValidSelect};
 use rtdb_read::summary_witness::aggregate_prefix::typed_value;
 use rtdb_bounds::bound::own_write::Ended;
 use rtdb_submit::{
@@ -238,10 +238,12 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     }
 
     fn clear(&self, predicate: &Predicate, written: &WrittenKeys) -> Result<(), Refusal> {
-        let writes = predicate.closed_partitions().zip(predicate.pinned_ids())
-            .is_some_and(|(places, ids)| written.covers(&predicate.table, places, &ids));
-        let support = if writes { DecisionSupport::Written } else { DecisionSupport::Open };
-        self.visibility.clear(support).map_err(|_| Refusal::ProtectedRowUnreadable)?;
+        if self.visibility.clear(DecisionSupport::Open).is_err() {
+            let writes = predicate.closed_partitions().zip(predicate.pinned_ids())
+                .is_some_and(|(places, ids)| written.covers(&predicate.table, places, &ids));
+            let support = if writes { DecisionSupport::Written } else { DecisionSupport::Open };
+            self.visibility.clear(support).map_err(|_| Refusal::ProtectedRowUnreadable)?;
+        }
         for _ in predicate.memberships() { self.require_read()?; }
         Ok(())
     }
@@ -253,7 +255,7 @@ struct WrittenKeys(BTreeMap<TableName, BTreeSet<Vec<u8>>>);
 impl WrittenKeys {
     fn of<V: Predecessor>(view: &AtCommit<'_, V>, submit: &Submit) -> Self {
         let mut keys = Self(BTreeMap::new());
-        if !view.visibility.may_write() { return keys; }
+        if view.visibility.clear(DecisionSupport::Open).is_ok() || !view.visibility.may_write() { return keys; }
         let mut write = |table: &TableName, key: &rtdb_schema::model::PrimaryKey| {
             keys.0.entry(table.clone()).or_default().insert(key.encoded());
         };
@@ -271,8 +273,9 @@ impl WrittenKeys {
     /// Whether the submission writes the key of every id of `ids` at every place of `places`.
     fn covers(&self, table: &TableName, places: &BTreeSet<Vec<u8>>, ids: &BTreeSet<Vec<u8>>) -> bool {
         self.0.get(table).is_some_and(|written| {
-            let (places, ids): (Vec<_>, Vec<_>) = (places.iter().collect(), ids.iter().collect());
-            each_pair(&places, &ids, |place, id| written.contains(&row_key(place, id)))
+            places.iter().all(|place| {
+                ids.iter().all(|id| with_row_key(place, id, |key| written.contains(key)))
+            })
         })
     }
 }

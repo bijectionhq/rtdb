@@ -42,16 +42,11 @@ pub trait FundedCustody: Send + Sync + RefUnwindSafe + Debug + 'static {}
 
 impl<T: Send + Sync + RefUnwindSafe + Debug + 'static> FundedCustody for T {}
 
-trait FundedBufferBacking: Send + Sync + RefUnwindSafe + 'static {
-    fn reservation(&self) -> &Arc<MemoryReservation>;
-}
-
-impl<T: Send + Sync + RefUnwindSafe + 'static> FundedBufferBacking for FrozenVec<T> {
-    fn reservation(&self) -> &Arc<MemoryReservation> { self.reservation() }
-}
-
 enum AllocationBacking {
-    Frozen(Arc<dyn FundedBufferBacking>),
+    Frozen {
+        _buffer: Buffer,
+        reservation: Arc<MemoryReservation>,
+    },
     Adopted {
         _buffers: Vec<Buffer>,
         reservation: Arc<MemoryReservation>,
@@ -126,13 +121,13 @@ impl FundedAllocation {
             return (Buffer::from(MutableBuffer::new(0)), None);
         };
 
-        // The typed handle lends bytes to Arrow. The public owner keeps the same
-        // allocation alive independently and retains custody for every Arrow slice.
+        // The typed handle owns the frozen vector and lends bytes to Arrow while retaining custody
+        // for every Arrow slice. The public owner keeps the buffer alive independently.
         struct FrozenSlice<T> {
-            values: Arc<FrozenVec<T>>,
+            values: FrozenVec<T>,
             bytes: fn(&[T]) -> &[u8],
             len: usize,
-            _owner: Arc<FundedAllocation>,
+            _custody: Option<Arc<dyn FundedCustody>>,
         }
         impl<T> AsRef<[u8]> for FrozenSlice<T> {
             fn as_ref(&self) -> &[u8] {
@@ -140,18 +135,22 @@ impl FundedAllocation {
             }
         }
 
-        let values = Arc::new(freeze_funded_vec(values));
+        let frozen = freeze_funded_vec(values);
+        let reservation = Arc::clone(frozen.reservation());
+        let buffer = Buffer::from(bytes::Bytes::from_owner(FrozenSlice {
+            values: frozen,
+            bytes,
+            len: byte_len,
+            _custody: custody.clone(),
+        }));
         let owner = Arc::new(Self {
-            _backing: AllocationBacking::Frozen(values.clone()),
+            _backing: AllocationBacking::Frozen {
+                _buffer: buffer.clone(),
+                reservation,
+            },
             custody,
             charged_bytes,
         });
-        let buffer = Buffer::from(bytes::Bytes::from_owner(FrozenSlice {
-            values,
-            bytes,
-            len: byte_len,
-            _owner: Arc::clone(&owner),
-        }));
         (buffer, Some(owner))
     }
 
@@ -216,7 +215,7 @@ impl FundedAllocation {
     /// The charge retained by this buffer, shared with any slices of its allocation.
     pub fn reservation(&self) -> &Arc<MemoryReservation> {
         match &self._backing {
-            AllocationBacking::Frozen(storage) => storage.reservation(),
+            AllocationBacking::Frozen { reservation, .. } => reservation,
             AllocationBacking::Adopted { reservation, .. } => reservation,
         }
     }
@@ -224,7 +223,7 @@ impl FundedAllocation {
     /// The reservation that supplied an adopted transport buffer.
     pub fn adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
         match &self._backing {
-            AllocationBacking::Frozen(_) => None,
+            AllocationBacking::Frozen { .. } => None,
             AllocationBacking::Adopted { reservation, .. } => Some(reservation),
         }
     }

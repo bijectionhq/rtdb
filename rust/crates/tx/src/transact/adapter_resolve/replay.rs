@@ -438,12 +438,38 @@ fn check_lowering(tx: &ResolvedTransact, view: &HeadState, ops: &[adapter::Mutat
     check_applied_folds(tx, writes, &replay.declared)
 }
 
-pub(super) fn next_put(cut: Cut, actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid: Interval, mut cells: StructFields<Value>) -> Result<()> {
-    cells.insert("_id".into(), id.as_value());
-    cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+fn entity_id_matches_value(id: &EntityId, value: &Value) -> bool {
+    match (id, value) {
+        (EntityId::Binary(a), Value::Binary(b)) => a == b,
+        (EntityId::String(a), Value::Utf8(b)) => a == b,
+        (EntityId::Integer(a), Value::I64(b)) => a == b,
+        (EntityId::Uuid(a), Value::Uuid(b)) => a == b,
+        _ => *value == id.as_value(),
+    }
+}
+
+fn same_put_image(stored: &StructFields<Value>, cells: &StructFields<Value>, id: &EntityId, basis_bytes: &[u8]) -> bool {
+    let written_basis = SystemColumn::WrittenBasis.name();
+    let Some(stored_id) = stored.get("_id") else { return false };
+    if !entity_id_matches_value(id, stored_id) { return false; }
+    let Some(Value::Binary(stored_basis)) = stored.get(written_basis) else { return false };
+    if stored_basis.as_slice() != basis_bytes { return false; }
+    let expected_len = cells.len()
+        + usize::from(!cells.contains_key("_id"))
+        + usize::from(!cells.contains_key(written_basis));
+    stored.len() == expected_len && stored.iter().all(|(name, value)| {
+        if name == "_id" || name == written_basis { return true; }
+        cells.get(name).is_some_and(|other| match (value, other) {
+            (Value::Struct(one), Value::Struct(other)) => crate::record_effect::same_image(one, other),
+            _ => value == other || value.is_same(other),
+        })
+    })
+}
+
+pub(super) fn next_put(cut: Cut, actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid: Interval, cells: StructFields<Value>) -> Result<()> {
     match actual {
         Some(Effect::Put { table: put, valid: over, cells: stored })
-            if put == table && *over == valid && crate::record_effect::same_image(stored, &cells) => Ok(()),
+            if put == table && *over == valid && same_put_image(stored, &cells, id, &cut.basis.to_bytes()) => Ok(()),
         _ => Err(invalid_record()),
     }
 }

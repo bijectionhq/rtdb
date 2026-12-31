@@ -18,9 +18,35 @@ pub fn build_struct_array(
     length: usize,
     nulls: Option<arrow_buffer::NullBuffer>,
 ) -> Result<arrow_array::ArrayRef> {
-    let data = arrow_data::ArrayData::builder(DataType::Struct(fields)).len(length).nulls(nulls)
-        .child_data(arrays.iter().map(|array| array.to_data()).collect()).build().map_err(super::arrow_error)?;
-    Ok(arrow_array::make_array(data))
+    if fields.is_empty() && arrays.is_empty() {
+        if let Some(ref null_buf) = nulls
+            && null_buf.len() != length
+        {
+            return Err(super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(
+                format!("Null buffer length {} does not match struct length {length}", null_buf.len()),
+            )));
+        }
+        return Ok(Arc::new(arrow_array::StructArray::new_empty_fields(length, nulls)));
+    }
+    if let Some(first) = arrays.first()
+        && first.len() != length
+    {
+        return Err(super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(
+            format!("Struct child length {} does not match struct length {length}", first.len()),
+        )));
+    }
+    if arrays.iter().any(|a| matches!(a.data_type(), DataType::RunEndEncoded(_, _) | DataType::Union(_, _))) {
+        let data = arrow_data::ArrayData::builder(DataType::Struct(fields))
+            .len(length)
+            .nulls(nulls)
+            .child_data(arrays.iter().map(|array| array.to_data()).collect())
+            .build()
+            .map_err(super::arrow_error)?;
+        return Ok(arrow_array::make_array(data));
+    }
+    let array = arrow_array::StructArray::try_new(fields, arrays.to_vec(), nulls)
+        .map_err(super::arrow_error)?;
+    Ok(Arc::new(array))
 }
 
 /// Encodes XTDB logical nullability, extension metadata, and physical run-end layouts.

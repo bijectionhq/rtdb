@@ -35,9 +35,14 @@ pub(super) struct BinaryKeys {
 
 impl BinaryKeys {
     pub(super) fn for_table(table: &TableRef) -> Option<Self> {
-        let name = table.table.strip_suffix("$units").unwrap_or(&table.table);
+        let name = table.table.strip_suffix("$units")
+            .or_else(|| table.table.strip_suffix("$changes"))
+            .or_else(|| table.table.strip_suffix("$places"))
+            .or_else(|| table.table.strip_suffix("$expires"))
+            .unwrap_or(&table.table);
         let is_typed = rtdb_schema::model::typed_table(&table.schema, name);
-        let is_receipts = *table == rtdb_fold_core::temporal::time_map::receipts_table();
+        let is_receipts = *table == rtdb_fold_core::temporal::time_map::receipts_table()
+            || *table == crate::typed_definition::definitions();
         table_step::binary_keys_eligible(is_typed, is_receipts).then(Self::default)
     }
 

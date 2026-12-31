@@ -449,6 +449,7 @@ impl IndexBatch {
     pub fn len(&self) -> usize { self.events.len() }
     pub fn is_empty(&self) -> bool { self.events.is_empty() }
     pub fn put_types(&self) -> &StructFields<LogicalType> { &self.put_types }
+    pub(crate) fn put_types_arc(&self) -> &Arc<StructFields<LogicalType>> { &self.put_types }
     pub fn put_field_types(&self) -> &[LogicalType] { &self.put_field_types }
 
     /// The logical type of the put struct's `index`th child field, as `from_field` derives it.
