@@ -209631,6 +209631,7 @@
         "rtdb_tx::transact::candidate_step::label_column_type_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::labelled_put_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::local_version_visible": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::owned_put": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::placement_transition": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::range_constraint_target_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::side_index_columns_valid": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -209961,6 +209962,27 @@
         "rtdb_tx::typed::routers::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs"
       },
       "controls": {
+        "owned_put_drops_the_trailing_deletion": {
+          "function": "rtdb_tx::transact::candidate_step::owned_put",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    if trailing { OwnedPut::Split }\n    else if !live",
+          "replace": "    if trailing && !live { OwnedPut::Split }\n    else if !live",
+          "defect": "A put that expires inside its valid interval is staged as live over the whole of it."
+        },
+        "owned_put_stages_an_empty_interval": {
+          "function": "rtdb_tx::transact::candidate_step::owned_put",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    else if !live { OwnedPut::Empty }",
+          "replace": "    else if !live && !tracked { OwnedPut::Empty }",
+          "defect": "A put that covers no instant is staged where the arm reads its own versions."
+        },
+        "owned_put_hides_its_own_version": {
+          "function": "rtdb_tx::transact::candidate_step::owned_put",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "own: if tracked { Some(next) } else { None } }",
+          "replace": "own: None }",
+          "defect": "An arm that reads its own versions does not see the put that it staged."
+        },
         "append_proof_stands_elsewhere": {
           "function": "rtdb_tx::transact::checked::checked_step::proof_stands",
           "file": "rust/crates/tx/src/transact/checked_step.rs",

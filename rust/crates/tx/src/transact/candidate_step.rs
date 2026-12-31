@@ -40,6 +40,41 @@ fn removing_a_declared_key_is_a_change_before_column_validation() {
     assert_eq!(key_declaration(false, false, false), KeyDeclaration::CheckColumns);
 }
 
+/// How a put whose table and cells its caller hands over is staged.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OwnedPut {
+    /// The row expires inside its valid interval, so a deletion follows the put.
+    Split,
+    /// The put covers no instant.
+    Empty,
+    /// One put is staged. The arm's own versions name its place in the effect log where the arm reads them.
+    Whole { own: Option<usize> },
+}
+
+/// `live` and `trailing` tell which parts of the valid interval the expiry leaves, and `next` is the place of the next effect.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Split <==> trailing,
+        out is Empty <==> !trailing && !live,
+        out matches OwnedPut::Whole { own } ==> own == (if tracked { Some(next) } else { None::<usize> }),
+))]
+pub(super) fn owned_put(live: bool, trailing: bool, tracked: bool, next: usize) -> OwnedPut {
+    if trailing { OwnedPut::Split }
+    else if !live { OwnedPut::Empty }
+    else { OwnedPut::Whole { own: if tracked { Some(next) } else { None } } }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_owned_put_is_staged_whole_only_where_no_deletion_trails_it() {
+    assert_eq!(owned_put(true, true, true, 3), OwnedPut::Split);
+    assert_eq!(owned_put(false, true, false, 3), OwnedPut::Split);
+    assert_eq!(owned_put(false, false, true, 3), OwnedPut::Empty);
+    assert_eq!(owned_put(true, false, true, 3), OwnedPut::Whole { own: Some(3) });
+    assert_eq!(owned_put(true, false, false, 3), OwnedPut::Whole { own: None });
+}
+
 /// Decision for fixing a table's placement class.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

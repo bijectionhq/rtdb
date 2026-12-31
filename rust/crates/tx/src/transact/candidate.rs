@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_domain::scope::DecisionScope};
 use rtdb_storage_encoding::walks;
-use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SingleScopeAction, VisibilityDeclareAction};
+use super::candidate_step::{self, LabelledPutGate, OwnedPut, PlacementTransition, SingleScopeAction, VisibilityDeclareAction};
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
 use rtdb_storage_encoding::id::{Addressed, Keyed, PlacedBy};
@@ -772,19 +772,20 @@ impl<'a> Candidate<'a> {
     fn write_owned_put(
         &mut self, table: TableRef, id: EntityId, valid: Interval, mut cells: StructFields<Value>, expires_at: Option<Timestamp>,
     ) -> Result<()> {
-        if expires_at.is_some() {
-            return self.write(&table, id, valid, Written::Put(cells, expires_at));
-        }
+        let (live, expired) = put_intervals(valid, expires_at)?;
+        let own = match candidate_step::owned_put(live.is_some(), expired.is_some(), self.track_own, self.effects.len()) {
+            OwnedPut::Split => return self.write(&table, id, valid, Written::Put(cells, expires_at)),
+            OwnedPut::Empty => {
+                self.remember(&table, &id)?;
+                self.touch(&table);
+                return Ok(());
+            }
+            OwnedPut::Whole { own } => own,
+        };
         self.remember(&table, &id)?;
         cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
-        let (live, _expired) = put_intervals(valid, None)?;
-        let Some(valid) = live else {
-            self.touch(&table);
-            return Ok(());
-        };
-        if self.track_own {
-            let put = Some(self.effects.len());
-            self.with_own(&table, &id, |own| own.versions.push(LocalVersion { valid, put }));
+        if own.is_some() {
+            self.with_own(&table, &id, |versions| versions.versions.push(LocalVersion { valid, put: own }));
         }
         self.touch(&table);
         self.effects.push(Effect::Put { table, valid, cells });

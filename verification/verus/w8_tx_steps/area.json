@@ -60,6 +60,7 @@
     "proof::candidate_step::single_scope_exceeded": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::local_version_visible": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::labelled_put_valid": "rust/crates/tx/src/transact/candidate_step.rs",
+    "proof::candidate_step::owned_put": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::table_name_parts_valid": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::column_name_valid": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::index_key_value_valid": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -129,6 +130,21 @@
     "proof::log_entry_step::reservation_sections": "rust/crates/tx/src/log_entry_step.rs"
   },
   "controls": {
+    "owned_put_drops_the_trailing_deletion": {
+      "defect": "A put that expires inside its valid interval is staged as live over the whole of it.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/candidate_step.rs", "find": "    if trailing { OwnedPut::Split }\n    else if !live", "replace": "    if trailing && !live { OwnedPut::Split }\n    else if !live"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/candidate_step.rs", "function": "owned_put", "category": "postcondition not satisfied"}]
+    },
+    "owned_put_stages_an_empty_interval": {
+      "defect": "A put that covers no instant is staged where the arm reads its own versions.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/candidate_step.rs", "find": "    else if !live { OwnedPut::Empty }", "replace": "    else if !live && !tracked { OwnedPut::Empty }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/candidate_step.rs", "function": "owned_put", "category": "postcondition not satisfied"}]
+    },
+    "owned_put_hides_its_own_version": {
+      "defect": "An arm that reads its own versions does not see the put that it staged.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/candidate_step.rs", "find": "own: if tracked { Some(next) } else { None } }", "replace": "own: None }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/candidate_step.rs", "function": "owned_put", "category": "postcondition not satisfied"}]
+    },
     "registry_memo_ignores_generation": {
       "defect": "Definitions of an earlier registry generation answer for this one.",
       "mutate": [{"file": "rust/crates/tx-derive/src/typed/derive_step.rs", "find": "same_database && held_gen == registry_gen && same_rows\n}", "replace": "same_database && same_rows\n}"}],
