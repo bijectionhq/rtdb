@@ -14446,6 +14446,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The `section_layout` area proved all four required functions and rejected all four planted errors in their respective modules.
   On 2026-12-30 Verus rejected all 151 in-place controls for `rtdb-index-section`, 29 at `af5da8f7cb2` and 122 at `af7ba07e0ff`, covering every required function.
   At `f6a81884e0c` on 2026-12-31 Verus verified all 134 required functions across 20 modules and rejected 113 of the 152 in-place controls.
+  At `92f902456dc` Verus rejected the remaining 39 controls individually.
+  All 152 controls failed in their intended functions and together covered all 134 required functions.
   These include `a_lone_right_instant_is_lost`, which drops the only timestamp when it is on the right of `earliest`.
 
 - [ ] Pass 29B, persisted fold boundaries (unverified)
