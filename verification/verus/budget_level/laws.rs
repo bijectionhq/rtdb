@@ -20,11 +20,11 @@ pub enum Use {
 fn every_use_keeps_the_chain<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: Journal<B>, uses: &[Use],
 ) -> (out: Journal<B>)
-    requires books.consistent() ==> stands(*level, books.sheet()),
+    requires books.consistent() ==> at_rest(*level, books.sheet()),
     ensures
         out.consistent() ==> {
             &&& books.consistent()
-            &&& stands(*level, out.sheet())
+            &&& at_rest(*level, out.sheet())
             &&& out.sheet().held[level.depth as int] == books.sheet().held[level.depth as int]
             &&& out.sheet().others == books.sheet().others
             &&& books.seen().len() <= out.seen().len()
@@ -36,7 +36,7 @@ fn every_use_keeps_the_chain<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 && out.seen()[i].held[level.depth as int] >= books.sheet().held[level.depth as int]
         },
 {
-    proof { reveal(stands); }
+    proof { reveal(at_rest); }
     let ghost initial = books.consistent();
     let ghost at_first = books.sheet().held[level.depth as int];
     let ghost earlier = books.seen();
@@ -51,7 +51,7 @@ fn every_use_keeps_the_chain<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
             at <= uses@.len(),
             books.consistent() ==> initial,
             books.consistent() ==> at_first >= 0,
-            books.consistent() ==> stands(*level, books.sheet()),
+            books.consistent() ==> at_rest(*level, books.sheet()),
             books.consistent() ==> books.sheet().held[level.depth as int] == at_first + one + two,
             books.consistent() ==> books.sheet().others == others,
             books.consistent() ==> first <= books.seen().len(),
@@ -96,11 +96,11 @@ fn every_use_keeps_the_chain<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 fn returned<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: Journal<B>, held: usize, bytes: usize,
 ) -> (out: Journal<B>)
-    requires books.consistent() ==> (stands(*level, books.sheet()) && bytes <= held <= books.sheet().held[level.depth as int]),
+    requires books.consistent() ==> (at_rest(*level, books.sheet()) && bytes <= held <= books.sheet().held[level.depth as int]),
     ensures
         out.consistent() ==> {
             &&& books.consistent()
-            &&& stands(*level, out.sheet())
+            &&& at_rest(*level, out.sheet())
             &&& out.sheet().held[level.depth as int] == books.sheet().held[level.depth as int] - bytes
             &&& out.sheet().others == books.sheet().others
             &&& watched(*level, books.sheet(), books.seen(), out.seen(), out.sheet().held[level.depth as int])
@@ -119,15 +119,15 @@ fn returned<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 fn a_claim_goes_back_once<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: Journal<B>, bytes: usize,
 ) -> (out: Journal<B>)
-    requires books.consistent() ==> stands(*level, books.sheet()),
+    requires books.consistent() ==> at_rest(*level, books.sheet()),
     ensures
         out.consistent() ==> {
             &&& books.consistent()
-            &&& stands(*level, out.sheet())
+            &&& at_rest(*level, out.sheet())
             &&& out.sheet().held[level.depth as int] == books.sheet().held[level.depth as int]
         },
 {
-    proof { reveal(stands); }
+    proof { reveal(at_rest); }
     let mut books = books;
     if take_at(level, &mut books, bytes).is_ok() {
         give_at(level, &mut books, bytes);
@@ -147,11 +147,11 @@ pub open spec fn opened<C, T, E, L>(child: Level<C, T, E, L>, parent: Level<C, T
 /// LEVEL-3: a chain stands from the start, so LEVEL-1 speaks of every budget that `level` opens.
 proof fn a_new_budget_stands<C, T, E, L>(child: Level<C, T, E, L>, parent: Level<C, T, E, L>, sheet: Sheet, paid: int)
     requires
-        above(child) == Some(parent), parent.depth + 1 == child.depth, stands(parent, sheet),
+        above(child) == Some(parent), parent.depth + 1 == child.depth, at_rest(parent, sheet),
         if child.up is Prepaid { 0 <= paid <= sheet.held[parent.depth as int] } else { paid == 0 },
-    ensures stands(child, opened(child, parent, sheet, paid)),
+    ensures at_rest(child, opened(child, parent, sheet, paid)),
 {
-    reveal(stands);
+    reveal(at_rest);
     let after = opened(child, parent, sheet, paid);
     let shifted = Sheet { others: after.others, ..sheet };
     others_below_do_not_matter(parent, sheet, shifted);
@@ -199,10 +199,10 @@ proof fn concurrent_snapshots<C, T, E, L>(
         total.others[level.depth as int] == one.others[level.depth as int] + two.others[level.depth as int],
         part(total, level.depth as int) == part(one, level.depth as int) + part(two, level.depth as int),
         covered(level, total) <==> fit_together(level, one, two),
-        stands(level, one) && stands(level, two) ==> (stands(level, total) <==> fit_together(level, one, two)),
+        at_rest(level, one) && at_rest(level, two) ==> (at_rest(level, total) <==> fit_together(level, one, two)),
     decreases level.depth,
 {
-    reveal(stands);
+    reveal(at_rest);
     reveal(covered);
     reveal_with_fuel(contributions, 1);
     reveal_with_fuel(fit_together, 1);
@@ -211,7 +211,7 @@ proof fn concurrent_snapshots<C, T, E, L>(
         let at = parent.depth as int;
         assert(part(total, at) == part(one, at) + part(two, at));
         assert(covers(level, total, part(total, at)));
-        if stands(level, one) && stands(level, two) {
+        if at_rest(level, one) && at_rest(level, two) {
             assert(tight(level, total, part(total, at), 0));
         }
     }
@@ -265,7 +265,7 @@ proof fn combined_path<C, T, E, L>(level: Level<C, T, E, L>, one: Sheet, two: Sh
 fn paired_histories<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, one: Journal<B>, two: Journal<B>, first: &[Use], second: &[Use],
 ) -> (out: (Journal<B>, Journal<B>))
-    requires stands(*level, one.sheet()), stands(*level, two.sheet()),
+    requires at_rest(*level, one.sheet()), at_rest(*level, two.sheet()),
     ensures
         out.0.consistent() && out.1.consistent() ==> {
             &&& one.consistent() && two.consistent()
@@ -277,7 +277,7 @@ fn paired_histories<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 && two.seen().len() <= j < out.1.seen().len() ==> (
                     #[trigger] fit_together(*level, out.0.seen()[i], out.1.seen()[j])
                     <==> covered(*level, combined(out.0.seen()[i], out.1.seen()[j], level.depth as int)))
-            &&& stands(*level, combined(out.0.sheet(), out.1.sheet(), level.depth as int))
+            &&& at_rest(*level, combined(out.0.sheet(), out.1.sheet(), level.depth as int))
                 <==> fit_together(*level, out.0.sheet(), out.1.sheet())
             &&& combined(out.0.sheet(), out.1.sheet(), level.depth as int).held[level.depth as int]
                 == one.sheet().held[level.depth as int] + two.sheet().held[level.depth as int]
@@ -316,11 +316,11 @@ fn paired_histories<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 fn delayed_root_charge<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: Journal<B>, observed: usize, bytes: usize, rival: usize,
 ) -> (out: (Journal<B>, bool, bool))
-    requires level.up is Root, stands(*level, books.sheet()),
+    requires level.up is Root, at_rest(*level, books.sheet()),
     ensures
         out.0.consistent() ==> {
             &&& books.consistent()
-            &&& stands(*level, out.0.sheet())
+            &&& at_rest(*level, out.0.sheet())
             &&& out.1 ==> observed + bytes <= level.limit
             &&& out.1 && out.2 ==> books.sheet().held[level.depth as int] + bytes + rival <= level.limit
             &&& out.0.sheet().held[level.depth as int]
@@ -328,11 +328,11 @@ fn delayed_root_charge<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
             &&& out.0.seen().len() == books.seen().len() + (if out.1 { 1int } else { 0 }) + (if out.2 { 2int } else { 0 })
         },
 {
-    proof { reveal(stands); reveal(counters); }
+    proof { reveal(at_rest); reveal(counters); }
     let mut books = books;
     let competing = take_at(level, &mut books, rival).is_ok();
     let charged = count(level, &mut books, observed, bytes).is_ok();
-    assert(books.consistent() ==> stands(*level, books.sheet()));
+    assert(books.consistent() ==> at_rest(*level, books.sheet()));
     if competing { give_at(level, &mut books, rival); }
     (books, charged, competing)
 }
@@ -372,11 +372,11 @@ proof fn paired_changes<'a, C, T, E, L>(
 fn charge_and_return<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: Journal<B>, amount: usize,
 ) -> (out: (Journal<B>, bool))
-    requires books.consistent() ==> stands(*level, books.sheet()), counters(*level) > 0,
+    requires books.consistent() ==> at_rest(*level, books.sheet()), counters(*level) > 0,
     ensures
         out.0.consistent() ==> {
             &&& books.consistent()
-            &&& stands(*level, out.0.sheet())
+            &&& at_rest(*level, out.0.sheet())
             &&& out.0.sheet().held[level.depth as int] == books.sheet().held[level.depth as int]
             &&& (out.0.seen().len() - books.seen().len()) % 2 == 0
             &&& out.1 ==> out.0.seen().len() == books.seen().len() + 2 * counters(*level)
@@ -384,7 +384,7 @@ fn charge_and_return<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
         },
 {
     let ghost start = books.seen().len();
-    proof { reveal(stands); }
+    proof { reveal(at_rest); }
     let mut books = books;
     match take_at(level, &mut books, amount) {
         Ok(()) => {
@@ -433,13 +433,13 @@ proof fn retained_along_path<C, T, E, L>(
     level: Level<C, T, E, L>, before: Sheet, now: Sheet, change: int,
 )
     requires
-        counters(level) > 0, stands(level, before), covered(level, now),
+        counters(level) > 0, at_rest(level, before), covered(level, now),
         before.others == now.others,
         before.held[level.depth as int] + change <= now.held[level.depth as int],
     ensures retains(level, before, now, change), fits_everywhere(level, before, change),
     decreases level.depth,
 {
-    reveal(stands);
+    reveal(at_rest);
     reveal(covered);
     reveal(counters);
     reveal_with_fuel(retains, 1);
@@ -457,11 +457,11 @@ proof fn retained_along_path<C, T, E, L>(
 fn overlapping_claims<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: Journal<B>, first: usize, second: usize,
 ) -> (out: (Journal<B>, bool, bool))
-    requires books.consistent() ==> stands(*level, books.sheet()), counters(*level) > 0,
+    requires books.consistent() ==> at_rest(*level, books.sheet()), counters(*level) > 0,
     ensures
         out.0.consistent() ==> {
             &&& books.consistent()
-            &&& stands(*level, out.0.sheet())
+            &&& at_rest(*level, out.0.sheet())
             &&& out.0.sheet().others == books.sheet().others
             &&& retains(*level, books.sheet(), out.0.sheet(), if out.1 { first as int } else { 0 })
             &&& retains(*level, out.0.sheet(), books.sheet(), if out.1 { -(first as int) } else { 0 })
@@ -470,7 +470,7 @@ fn overlapping_claims<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 ==> retains(*level, books.sheet(), #[trigger] out.0.seen()[i], first as int)
         },
 {
-    proof { reveal(stands); }
+    proof { reveal(at_rest); }
     let ghost start = books.sheet();
     let mut books = books;
     let kept = take_at(level, &mut books, first).is_ok();
@@ -517,11 +517,11 @@ fn overlapping_claims<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
 fn live_across_uses<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: Journal<B>, live: usize, uses: &[Use],
 ) -> (out: (Journal<B>, bool))
-    requires books.consistent() ==> stands(*level, books.sheet()), counters(*level) > 0,
+    requires books.consistent() ==> at_rest(*level, books.sheet()), counters(*level) > 0,
     ensures
         out.0.consistent() ==> {
             &&& books.consistent()
-            &&& stands(*level, out.0.sheet())
+            &&& at_rest(*level, out.0.sheet())
             &&& out.0.sheet().others == books.sheet().others
             &&& out.0.sheet().held[level.depth as int] == books.sheet().held[level.depth as int]
             &&& retains(*level, books.sheet(), out.0.sheet(), 0)
@@ -532,7 +532,7 @@ fn live_across_uses<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 ==> retains(*level, books.sheet(), #[trigger] out.0.seen()[i], live as int)
         },
 {
-    proof { reveal(stands); }
+    proof { reveal(at_rest); }
     let ghost start = books.sheet();
     let mut books = books;
     let admitted = take_at(level, &mut books, live).is_ok();
@@ -570,11 +570,11 @@ fn prepaid_round_trip<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, payer: &Level<C, T, E, L>, books: Journal<B>, request: usize,
 ) -> (out: (Journal<B>, bool))
     requires
-        level.up is Prepaid, above(*level) == Some(*payer), stands(*level, books.sheet()),
+        level.up is Prepaid, above(*level) == Some(*payer), at_rest(*level, books.sheet()),
     ensures
         out.0.consistent() ==> {
             &&& books.consistent()
-            &&& stands(*level, out.0.sheet())
+            &&& at_rest(*level, out.0.sheet())
             &&& out.0.sheet().held[level.depth as int] == books.sheet().held[level.depth as int]
             &&& out.0.sheet().held[payer.depth as int] - books.sheet().held[payer.depth as int]
                 == out.0.sheet().beside[level.depth as int] - books.sheet().beside[level.depth as int]
@@ -584,7 +584,7 @@ fn prepaid_round_trip<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 ==> out.0.sheet().beside[level.depth as int] >= books.sheet().held[level.depth as int]
         },
 {
-    proof { reveal(stands); }
+    proof { reveal(at_rest); }
     let ghost start = books.sheet();
     let mut books = books;
     let charged = take_at(level, &mut books, request).is_ok();

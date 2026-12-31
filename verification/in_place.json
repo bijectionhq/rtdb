@@ -18720,8 +18720,8 @@
         "agreement_extends_to_descendants": {
           "function": "rtdb_budget::memory::levels::same_above",
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before),",
-          "replace": "ensures stands(level, after) == stands(level, before), after.held == before.held,",
+          "find": "ensures at_rest(level, after) == at_rest(level, before), covered(level, after) == covered(level, before),",
+          "replace": "ensures at_rest(level, after) == at_rest(level, before), after.held == before.held,",
           "defect": "Extend agreement through the current level to every descendant balance."
         },
         "rest_cover_ignores_parent": {
@@ -18748,8 +18748,8 @@
         "lower_sibling_totals_are_frozen": {
           "function": "rtdb_budget::memory::levels::others_below_do_not_matter",
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "ensures stands(level, after),",
-          "replace": "ensures stands(level, after), after.others == before.others,",
+          "find": "ensures at_rest(level, after),",
+          "replace": "ensures at_rest(level, after), after.others == before.others,",
           "defect": "Forbid changes to sibling totals below the protected ancestors."
         },
         "overdeep_parent_restarts_chain": {
@@ -20116,8 +20116,8 @@
         "half_done_claim_stands": {
           "function": "rtdb_budget::memory::levels::ahead_covers",
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "ensures covered(level, sheet), more == 0 ==> stands(level, sheet),",
-          "replace": "ensures covered(level, sheet), more > 0 ==> stands(level, sheet),",
+          "find": "ensures covered(level, sheet), more == 0 ==> at_rest(level, sheet),",
+          "replace": "ensures covered(level, sheet), more > 0 ==> at_rest(level, sheet),",
           "defect": "Call the books settled exactly while a claim is half done."
         },
         "joined_watch_runs_backwards": {

@@ -89,12 +89,12 @@
     },
     "others_below_never_change": {
       "defect": "Claim that who holds a budget itself never changes.",
-      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "ensures stands(level, after),", "replace": "ensures stands(level, after), after.others == before.others,"}],
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "ensures at_rest(level, after),", "replace": "ensures at_rest(level, after), after.others == before.others,"}],
       "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "others_below_do_not_matter", "category": "postcondition not satisfied"}]
     },
     "agreement_extends_to_all_holdings": {
       "defect": "Extend agreement through the current level to holdings at deeper levels.",
-      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before),\n", "replace": "    ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before), after.held == before.held,\n"}],
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures at_rest(level, after) == at_rest(level, before), covered(level, after) == covered(level, before),\n", "replace": "    ensures at_rest(level, after) == at_rest(level, before), covered(level, after) == covered(level, before), after.held == before.held,\n"}],
       "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "same_above", "category": "postcondition not satisfied"}]
     },
     "composed_watches_require_progress": {
@@ -109,7 +109,7 @@
     },
     "standing_freezes_sibling_totals": {
       "defect": "Require sibling totals to stay fixed even at depths outside the ancestor chain.",
-      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures stands(level, after),\n", "replace": "    ensures stands(level, after), after.others == before.others,\n"}],
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "    ensures at_rest(level, after),\n", "replace": "    ensures at_rest(level, after), after.others == before.others,\n"}],
       "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "others_below_do_not_matter", "category": "postcondition not satisfied"}]
     },
     "a_level_at_rest_is_one_ahead": {
@@ -119,7 +119,7 @@
     },
     "a_level_ahead_is_at_rest": {
       "defect": "Promise that a level stands at rest while its parent holds more for it.",
-      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "ensures covered(level, sheet), more == 0 ==> stands(level, sheet),", "replace": "ensures covered(level, sheet), stands(level, sheet),"}],
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "ensures covered(level, sheet), more == 0 ==> at_rest(level, sheet),", "replace": "ensures covered(level, sheet), at_rest(level, sheet),"}],
       "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "ahead_covers", "category": "postcondition not satisfied"}]
     },
     "overdeep_parent_restarts_chain": {
