@@ -126,6 +126,7 @@ pub fn run(config:Config,stop:Arc<AtomicBool>)->io::Result<()> {
     })();
     drop(listener);
     let path=CString::new(config.mount.as_os_str().as_bytes()).map_err(|_|io::Error::other("invalid mount path"))?;
+    // SAFETY: `path` is a live, NUL-terminated `CString` that outlives the call, and `umount2` only reads it.
     let unmount=if unsafe{libc::umount2(path.as_ptr(),0)}<0 {Err(io::Error::last_os_error())} else {Ok(())};
     // fuser's Mount drop can detach after a failed normal unmount; joining still precedes every return.
     let fallback=unmounter.unmount();

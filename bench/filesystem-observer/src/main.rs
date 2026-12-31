@@ -130,6 +130,8 @@ fn main()->Result<(),Error> {
         if args.next().is_some(){return Err("unexpected argument".into());}
         let config=serde_json::from_slice(&read(Path::new(&path),65536)?)?;
         let token=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        // SAFETY: `stop` has the `extern "C" fn(c_int)` signature `signal` requires and lives for the whole program.
+        // It only stores to a static lock-free atomic, which is async-signal-safe.
         unsafe {libc::signal(libc::SIGTERM,stop as libc::sighandler_t);libc::signal(libc::SIGINT,stop as libc::sighandler_t);}
         let finished=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let signal_token=token.clone(); let done=finished.clone();

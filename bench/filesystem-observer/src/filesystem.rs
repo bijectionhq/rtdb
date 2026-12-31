@@ -26,8 +26,12 @@ fn name(value:&OsStr)->io::Result<CString> {
 fn syscall(value:i32)->io::Result<()> { if value<0 { Err(io::Error::last_os_error()) } else { Ok(()) } }
 fn openat(parent:RawFd,name:&CString,flags:i32,mode:u32)->io::Result<File> {
     if flags&libc::O_DIRECT!=0 {return Err(error(libc::EOPNOTSUPP));}
+    // SAFETY: `name` is a live, NUL-terminated `CString` that `openat` only reads, and `mode` is supplied for `O_CREAT`.
+    // Callers pass a `parent` descriptor held open by an inode anchor they borrow.
     let fd=unsafe { libc::openat(parent,name.as_ptr(),(flags&!libc::O_APPEND)|libc::O_CLOEXEC|libc::O_NOFOLLOW,mode) };
-    if fd<0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { File::from_raw_fd(fd) }) }
+    if fd<0 { return Err(io::Error::last_os_error()); }
+    // SAFETY: `fd` is non-negative, was just returned by a successful `openat`, and nothing else owns it, so `File` becomes its sole owner.
+    Ok(unsafe { File::from_raw_fd(fd) })
 }
 fn time(seconds:i64,nanos:i64)->SystemTime {
     if seconds>=0 { UNIX_EPOCH+Duration::new(seconds as u64,nanos as u32) }
@@ -79,8 +83,12 @@ impl Backing {
     fn reopen(&self,ino:u64,flags:i32)->io::Result<File> {
         if flags&libc::O_DIRECT!=0 {return Err(error(libc::EOPNOTSUPP));}
         let path=CString::new(format!("/proc/self/fd/{}",self.fd(ino)?)).unwrap();
+        // SAFETY: `path` is a live, NUL-terminated `CString` that `open` only reads.
+        // The variadic `mode` is needed only for `O_CREAT`, which is masked out, and `O_TMPFILE`, which the kernel never sends in a FUSE open request.
         let fd=unsafe { libc::open(path.as_ptr(),(flags&!(libc::O_NOFOLLOW|libc::O_CREAT|libc::O_EXCL|libc::O_APPEND))|libc::O_CLOEXEC) };
-        if fd<0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { File::from_raw_fd(fd) }) }
+        if fd<0 { return Err(io::Error::last_os_error()); }
+        // SAFETY: `fd` is non-negative, was just returned by a successful `open`, and nothing else owns it, so `File` becomes its sole owner.
+        Ok(unsafe { File::from_raw_fd(fd) })
     }
     fn adopt(&mut self,ino:u64,file:File)->io::Result<u64> {
         if self.handles.len()>=self.max_handles { self.measurements.rejected(); return Err(error(libc::EMFILE)); }
@@ -161,8 +169,14 @@ impl Filesystem for Backing {
             if flags.is_some_and(|v|v!=0) { return Err(error(libc::EOPNOTSUPP)); }
             let owned;
             let file=if let Some(fh)=fh { self.handle(ino,fh)? } else { owned=self.reopen(ino,if size.is_some(){libc::O_WRONLY}else{libc::O_RDONLY})?; &owned };
-            if let Some(mode)=mode { syscall(unsafe {libc::fchmod(file.as_raw_fd(),mode)})?; }
-            if uid.is_some() || gid.is_some() { syscall(unsafe{libc::fchown(file.as_raw_fd(),uid.unwrap_or(u32::MAX),gid.unwrap_or(u32::MAX))})?; }
+            if let Some(mode)=mode {
+                // SAFETY: `file` borrows an open `File`, so its descriptor stays open across the call, which takes no pointers.
+                syscall(unsafe {libc::fchmod(file.as_raw_fd(),mode)})?;
+            }
+            if uid.is_some() || gid.is_some() {
+                // SAFETY: `file` borrows an open `File`, so its descriptor stays open across the call, which takes no pointers.
+                syscall(unsafe{libc::fchown(file.as_raw_fd(),uid.unwrap_or(u32::MAX),gid.unwrap_or(u32::MAX))})?;
+            }
             if let Some(size)=size { file.set_len(size)?; }
             if atime.is_some() || mtime.is_some() {
                 let stamp=|value:Option<TimeOrNow>|->io::Result<libc::timespec> {
@@ -173,6 +187,8 @@ impl Filesystem for Backing {
                             libc::timespec{tv_sec:i64::try_from(n.div_euclid(1_000_000_000)).map_err(|_|error(libc::EOVERFLOW))?,tv_nsec:n.rem_euclid(1_000_000_000) as i64} }
                     })
                 };
+                // SAFETY: `file` borrows an open `File`, so its descriptor stays open across the call.
+                // The pointer is to a temporary array of exactly the two `timespec`s `futimens` reads, which lives until the call returns.
                 syscall(unsafe{libc::futimens(file.as_raw_fd(),[stamp(atime)?,stamp(mtime)?].as_ptr())})?;
             }
             self.attr(ino)
@@ -186,8 +202,11 @@ impl Filesystem for Backing {
             let parent_metadata=self.node(parent)?.anchor.metadata()?;
             let inherited=parent_metadata.mode()&libc::S_ISGID;
             let group=if inherited!=0 {parent_metadata.gid()} else {req.gid()};
+            // SAFETY: `fd` is held open by the parent's inode anchor, and `value` is a live, NUL-terminated `CString` that is only read.
             syscall(unsafe{libc::mkdirat(fd,value.as_ptr(),mode&!umask)})?;
+            // SAFETY: as for `mkdirat` above: `fd` is still anchored and `value` is still live and only read.
             syscall(unsafe{libc::fchownat(fd,value.as_ptr(),req.uid(),group,libc::AT_SYMLINK_NOFOLLOW)})?;
+            // SAFETY: as for `mkdirat` above: `fd` is still anchored and `value` is still live and only read.
             syscall(unsafe{libc::fchmodat(fd,value.as_ptr(),(mode&!umask)|inherited,0)})?;
             let ino=self.intern(self.anchor(parent,&value)?,parent)?; self.attr(ino)
         })();
@@ -195,11 +214,15 @@ impl Filesystem for Backing {
     }
     fn unlink(&mut self,_:&Request<'_>,parent:u64,value:&OsStr,reply:ReplyEmpty) {
         let _guard=self.measurements.request();
+        // SAFETY: the parent's inode anchor holds its descriptor open.
+        // The temporary NUL-terminated `CString` from `name` lives until the call returns and is only read.
         let result=(||syscall(unsafe{libc::unlinkat(self.fd(parent)?,name(value)?.as_ptr(),0)}))();
         match self.outcome(result,true) { Ok(())=>reply.ok(),Err(e)=>reply.error(e) }
     }
     fn rmdir(&mut self,_:&Request<'_>,parent:u64,value:&OsStr,reply:ReplyEmpty) {
         let _guard=self.measurements.request();
+        // SAFETY: the parent's inode anchor holds its descriptor open.
+        // The temporary NUL-terminated `CString` from `name` lives until the call returns and is only read.
         let result=(||syscall(unsafe{libc::unlinkat(self.fd(parent)?,name(value)?.as_ptr(),libc::AT_REMOVEDIR)}))();
         match self.outcome(result,true) { Ok(())=>reply.ok(),Err(e)=>reply.error(e) }
     }
@@ -210,6 +233,8 @@ impl Filesystem for Backing {
             let old=name(value)?; let new=name(newvalue)?;
             let moved=self.anchor(parent,&old).and_then(|f|self.number(&f.metadata()?))?;
             let exchanged=if flags&libc::RENAME_EXCHANGE!=0 { Some(self.number(&self.anchor(newparent,&new)?.metadata()?)?) } else {None};
+            // SAFETY: both parents' inode anchors hold their descriptors open.
+            // `old` and `new` are live, NUL-terminated `CString`s that are only read.
             syscall(unsafe{libc::renameat2(self.fd(parent)?,old.as_ptr(),self.fd(newparent)?,new.as_ptr(),flags)})?;
             if let Some(node)=self.inodes.get_mut(&moved) { node.parent=newparent; }
             if let Some(node)=exchanged.and_then(|ino|self.inodes.get_mut(&ino)) { node.parent=parent; }
@@ -221,6 +246,8 @@ impl Filesystem for Backing {
         let _guard=self.measurements.request();
         let result=(|| {
             let proc=CString::new(format!("/proc/self/fd/{}",self.fd(ino)?)).unwrap();
+            // SAFETY: `proc` and the temporary `CString` from `name` are NUL-terminated, live until the call returns, and are only read.
+            // The inode anchors of `ino` and `parent` hold open the descriptors `proc` names and `linkat` receives.
             syscall(unsafe{libc::linkat(libc::AT_FDCWD,proc.as_ptr(),self.fd(parent)?,name(value)?.as_ptr(),libc::AT_SYMLINK_FOLLOW)})?;
             let ino=self.lookup_name(parent,value)?; self.attr(ino)
         })();
@@ -233,7 +260,13 @@ impl Filesystem for Backing {
             let parent_metadata=self.node(parent)?.anchor.metadata()?;
             let group=if parent_metadata.mode()&libc::S_ISGID!=0 {parent_metadata.gid()} else {req.gid()};
             let file=match openat(self.fd(parent)?,&value,flags|libc::O_CREAT|libc::O_EXCL,mode&!umask) {
-                Ok(file)=>{syscall(unsafe{libc::fchown(file.as_raw_fd(),req.uid(),group)})?;syscall(unsafe{libc::fchmod(file.as_raw_fd(),mode&!umask)})?;file},
+                Ok(file)=>{
+                    // SAFETY: `file` owns its open descriptor across the call, which takes no pointers.
+                    syscall(unsafe{libc::fchown(file.as_raw_fd(),req.uid(),group)})?;
+                    // SAFETY: `file` still owns its open descriptor, and the call takes no pointers.
+                    syscall(unsafe{libc::fchmod(file.as_raw_fd(),mode&!umask)})?;
+                    file
+                },
                 Err(e) if e.raw_os_error()==Some(libc::EEXIST) && flags&libc::O_EXCL==0=>openat(self.fd(parent)?,&value,flags&!libc::O_CREAT,0)?,
                 Err(e)=>return Err(e),
             };
@@ -259,7 +292,13 @@ impl Filesystem for Backing {
     }
     fn flush(&mut self,_:&Request<'_>,ino:u64,fh:u64,_:u64,reply:ReplyEmpty) {
         let _guard=self.measurements.request();
-        let result=(|| { let fd=unsafe{libc::dup(self.handle(ino,fh)?.as_raw_fd())}; if fd<0 {return Err(io::Error::last_os_error());} syscall(unsafe{libc::close(fd)}) })();
+        let result=(|| {
+            // SAFETY: the borrowed handle's `File` keeps its descriptor open across the call, which takes no pointers.
+            let fd=unsafe{libc::dup(self.handle(ino,fh)?.as_raw_fd())};
+            if fd<0 {return Err(io::Error::last_os_error());}
+            // SAFETY: `fd` is the fresh duplicate from the successful `dup`; nothing else owns it, and it is closed exactly once and never used again.
+            syscall(unsafe{libc::close(fd)})
+        })();
         match self.outcome(result,true) { Ok(())=>reply.ok(),Err(e)=>reply.error(e) }
     }
     fn release(&mut self,_:&Request<'_>,ino:u64,fh:u64,_:i32,_:Option<u64>,_:bool,reply:ReplyEmpty) {
@@ -276,9 +315,12 @@ impl Filesystem for Backing {
         let _guard=self.measurements.request();
         let result=(|| {
             let fd=self.handle(ino,fh)?.as_raw_fd();
+            // SAFETY: `fd` belongs to a handle in `self.handles`, which stays open while `self` is borrowed, and the call takes no pointers.
             if offset<0 || unsafe{libc::lseek(fd,offset,libc::SEEK_SET)}<0 { return Err(io::Error::last_os_error()); }
             let mut buffer=[0u8;16384];
             loop {
+                // SAFETY: `fd` stays open as above, and the arguments match the `getdents64` signature.
+                // `buffer` is exclusively owned and writable for the `buffer.len()` bytes that bound the kernel's write; any bytes are valid `u8`s.
                 let count=unsafe{libc::syscall(libc::SYS_getdents64,fd,buffer.as_mut_ptr(),buffer.len())};
                 if count<0 { return Err(io::Error::last_os_error()); } if count==0 {break;}
                 let mut pos=0;
@@ -306,17 +348,31 @@ impl Filesystem for Backing {
     fn fsyncdir(&mut self,req:&Request<'_>,ino:u64,fh:u64,datasync:bool,reply:ReplyEmpty) {self.fsync(req,ino,fh,datasync,reply);}
     fn statfs(&mut self,_:&Request<'_>,ino:u64,reply:ReplyStatfs) {
         let _guard=self.measurements.request();
-        let result=(|| {let mut stat=std::mem::MaybeUninit::<libc::statvfs>::uninit(); syscall(unsafe{libc::fstatvfs(self.fd(ino)?,stat.as_mut_ptr())})?; Ok(unsafe{stat.assume_init()})})();
+        let result=(|| {
+            let mut stat=std::mem::MaybeUninit::<libc::statvfs>::uninit();
+            // SAFETY: the inode anchor holds the descriptor open, and `stat` is writable, aligned storage for the one `statvfs` the call writes.
+            syscall(unsafe{libc::fstatvfs(self.fd(ino)?,stat.as_mut_ptr())})?;
+            // SAFETY: `fstatvfs` succeeded, so it initialized `stat`.
+            Ok(unsafe{stat.assume_init()})
+        })();
         match self.outcome(result,true) {Ok(s)=>reply.statfs(s.f_blocks,s.f_bfree,s.f_bavail,s.f_files,s.f_ffree,s.f_bsize as u32,s.f_namemax as u32,s.f_frsize as u32),Err(e)=>reply.error(e)}
     }
     fn fallocate(&mut self,_:&Request<'_>,ino:u64,fh:u64,offset:i64,length:i64,mode:i32,reply:ReplyEmpty) {
         let _guard=self.measurements.request();
-        let result=(|| { if offset<0 || length<0 || offset.checked_add(length).is_none() {return Err(error(libc::EINVAL));} syscall(unsafe{libc::fallocate(self.handle(ino,fh)?.as_raw_fd(),mode,offset,length)})})();
+        let result=(|| {
+            if offset<0 || length<0 || offset.checked_add(length).is_none() {return Err(error(libc::EINVAL));}
+            // SAFETY: the borrowed handle's `File` keeps its descriptor open across the call, which takes no pointers.
+            syscall(unsafe{libc::fallocate(self.handle(ino,fh)?.as_raw_fd(),mode,offset,length)})
+        })();
         match self.outcome(result,true) {Ok(())=>reply.ok(),Err(e)=>reply.error(e)}
     }
     fn lseek(&mut self,_:&Request<'_>,ino:u64,fh:u64,offset:i64,whence:i32,reply:ReplyLseek) {
         let _guard=self.measurements.request();
-        let result=(|| {let n=unsafe{libc::lseek(self.handle(ino,fh)?.as_raw_fd(),offset,whence)}; if n<0 {Err(io::Error::last_os_error())} else {Ok(n)}})();
+        let result=(|| {
+            // SAFETY: the borrowed handle's `File` keeps its descriptor open across the call, which takes no pointers.
+            let n=unsafe{libc::lseek(self.handle(ino,fh)?.as_raw_fd(),offset,whence)};
+            if n<0 {Err(io::Error::last_os_error())} else {Ok(n)}
+        })();
         match self.outcome(result,true) {Ok(n)=>reply.offset(n),Err(e)=>reply.error(e)}
     }
     fn copy_file_range(&mut self,_:&Request<'_>,_:u64,_:u64,_:i64,_:u64,_:u64,_:i64,_:u64,_:u32,reply:ReplyWrite) {
