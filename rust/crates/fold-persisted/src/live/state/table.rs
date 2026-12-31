@@ -24,22 +24,53 @@ pub struct LiveTable {
     pub(super) located: LocatedLeaves,
 }
 
+trait BinaryKeyLike {
+    fn key_parts(&self) -> (&[u8], Iid);
+}
+
+impl PartialEq for dyn BinaryKeyLike + '_ {
+    fn eq(&self, other: &Self) -> bool { self.key_parts() == other.key_parts() }
+}
+
+impl Eq for dyn BinaryKeyLike + '_ {}
+
+impl PartialOrd for dyn BinaryKeyLike + '_ {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for dyn BinaryKeyLike + '_ {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.key_parts().cmp(&other.key_parts()) }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct BinaryKey(pub(super) Arc<[u8]>, pub(super) Iid);
+
+impl BinaryKeyLike for BinaryKey {
+    fn key_parts(&self) -> (&[u8], Iid) { (self.0.as_ref(), self.1) }
+}
+
+impl<'a> std::borrow::Borrow<dyn BinaryKeyLike + 'a> for BinaryKey {
+    fn borrow(&self) -> &(dyn BinaryKeyLike + 'a) { self }
+}
+
+struct BinaryKeyRef<'a>(&'a [u8], Iid);
+
+impl BinaryKeyLike for BinaryKeyRef<'_> {
+    fn key_parts(&self) -> (&[u8], Iid) { (self.0, self.1) }
+}
+
 /// Ordered nominations of binary entity identities held by a live table.
 /// The immutable directory shares its prefix between versions of the live relation.
 #[derive(Clone, Debug, Default)]
 pub(super) struct BinaryKeys {
-    pub(super) entries: imbl::OrdMap<(Arc<[u8]>, Iid), ()>,
+    pub(super) entries: imbl::OrdMap<BinaryKey, ()>,
     pub(super) reservations: imbl::Vector<Arc<MemoryReservation>>,
     pub(super) bytes: u64,
 }
 
 impl BinaryKeys {
     pub(super) fn for_table(table: &TableRef) -> Option<Self> {
-        let name = table.table.strip_suffix("$units")
-            .or_else(|| table.table.strip_suffix("$changes"))
-            .or_else(|| table.table.strip_suffix("$places"))
-            .or_else(|| table.table.strip_suffix("$expires"))
-            .unwrap_or(&table.table);
+        let name = table.table.split_once('$').map_or(table.table.as_str(), |(base, _)| base);
         let is_typed = rtdb_schema::model::typed_table(&table.schema, name);
         let is_receipts = *table == rtdb_fold_core::temporal::time_map::receipts_table()
             || *table == crate::typed_definition::definitions();
@@ -106,9 +137,9 @@ impl BinaryKeys {
         }
         let mut deduped_bytes = 0usize;
         let mut inserted = false;
-        for key in pending_keys {
-            let key_len = key.0.len();
-            if self.entries.insert(key, ()).is_none() {
+        for (key_bytes, iid) in pending_keys {
+            let key_len = key_bytes.len();
+            if self.entries.insert(BinaryKey(key_bytes, iid), ()).is_none() {
                 deduped_bytes = table_step::binary_key_bytes_step(deduped_bytes, key_len);
                 inserted = true;
             }
@@ -140,9 +171,11 @@ impl BinaryKeys {
     }
 
     pub(super) fn range<'a>(&'a self, lo: &[u8], hi: &[u8]) -> impl DoubleEndedIterator<Item = (&'a [u8], Iid)> + use<'a> {
-        let lower = Included((Arc::<[u8]>::from(lo), Iid::MIN));
-        let upper = if hi.is_empty() { Unbounded } else { Excluded((Arc::<[u8]>::from(hi), Iid::MIN)) };
-        self.entries.range((lower, upper)).map(|((key, iid), _)| (key.as_ref(), *iid))
+        let lo_key = BinaryKeyRef(lo, Iid::MIN);
+        let hi_key = BinaryKeyRef(hi, Iid::MIN);
+        let lower: std::ops::Bound<&dyn BinaryKeyLike> = Included(&lo_key);
+        let upper: std::ops::Bound<&dyn BinaryKeyLike> = if hi.is_empty() { Unbounded } else { Excluded(&hi_key) };
+        self.entries.range::<_, dyn BinaryKeyLike>((lower, upper)).map(|(BinaryKey(key, iid), _)| (key.as_ref(), *iid))
     }
 }
 

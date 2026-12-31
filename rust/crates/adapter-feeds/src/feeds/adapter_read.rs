@@ -1437,6 +1437,20 @@ async fn visit_row_versions(
     events: Vec<ProjectedEvent<TypedPut>>, budget: &mut ReadBudget, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
 ) -> Result<()> {
     let own = cut.basis.database_id();
+    if events.len() == 1
+        || events.first().is_some_and(|first| first.header.valid_time == rtdb_value::time::Interval::ALL)
+    {
+        let Some(ProjectedEvent { header, put }) = events.into_iter().next() else { return Ok(()); };
+        let Some((mut row, written)) = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0))) else {
+            return Ok(());
+        };
+        let (from, to) = (header.valid_time.lower().0, header.valid_time.upper().0);
+        if from >= to { return Ok(()); }
+        row.valid = slice_valid(valid_time, row.valid, from, to);
+        let origin = row_origin(captured, own, written, header).await?;
+        visit(header.version().into(), (row, origin))?;
+        return Ok(());
+    }
     let mut timeline = Timeline::new();
     for ProjectedEvent { header, put } in events {
         let put = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0)));

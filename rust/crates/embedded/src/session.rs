@@ -225,7 +225,14 @@ impl EmbeddedDatabase {
             Verify::Certified => CutCheck::Certified,
         };
         let plan = session_step::read_plan(check, request.record).ok_or_else(uncertified)?;
-        let queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
+        let owned_queries;
+        let queries: &[Query] = match request.asks.as_slice() {
+            [ask] if ask.after.is_none() && ask.query.section_after.is_none() => std::slice::from_ref(&ask.query),
+            _ => {
+                owned_queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
+                &owned_queries
+            }
+        };
         let asked = asked(request.at);
         let read = |database: &mut Standalone, witness| {
             let options = ReadOptions { max_page_bytes: request.max_page_bytes, witness };

@@ -67,8 +67,50 @@ pub(crate) fn absorbs_column_types(table: &StructFields<LogicalType>, appended: 
     appended.keys().all(|name| table.contains_key(name))
         && table.iter().all(|(name, ty)| {
             let other = appended.get(name).unwrap_or(&appended_absent);
-            identical_type(ty, other) || identical_type(&ty.join(other), ty)
+            identical_type(ty, other) || type_absorbs(ty, other)
         })
+}
+
+/// Zero-allocation check for `identical_type(&ty.join(other), ty)` on common logical types,
+/// falling back to `ty.join(other)` only for unions, run-end encodings, or non-canonical wrappers.
+fn type_absorbs(ty: &LogicalType, other: &LogicalType) -> bool {
+    if matches!(other, LogicalType::Nothing) {
+        return ty.is_unencoded();
+    }
+    match (ty, other) {
+        (LogicalType::Scalar(a), LogicalType::Scalar(b)) => a == b,
+        (LogicalType::Null, LogicalType::Null) | (LogicalType::Nothing, LogicalType::Nothing) => true,
+        (LogicalType::Maybe(inner), LogicalType::Null)
+            if matches!(inner.as_ref(), LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) =>
+        {
+            inner.is_unencoded()
+        }
+        (LogicalType::Maybe(inner), LogicalType::Maybe(other_inner))
+            if matches!(inner.as_ref(), LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) =>
+        {
+            type_absorbs(inner, other_inner)
+        }
+        (LogicalType::Maybe(inner), other)
+            if matches!(inner.as_ref(), LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_))
+                && matches!(other, LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) =>
+        {
+            type_absorbs(inner, other)
+        }
+        (LogicalType::List { kind: left_kind, element: left }, LogicalType::List { kind: right_kind, element: right }) => {
+            left_kind == right_kind && type_absorbs(left, right)
+        }
+        (LogicalType::Struct(left), LogicalType::Struct(right)) => {
+            right.keys().all(|name| left.contains_key(name))
+                && left.iter().all(|(name, left_ty)| {
+                    let right_ty = right.get(name).unwrap_or(&LogicalType::Null);
+                    type_absorbs(left_ty, right_ty)
+                })
+        }
+        (LogicalType::Union(_) | LogicalType::RunEndEncoded { .. }, _)
+        | (_, LogicalType::Union(_) | LogicalType::RunEndEncoded { .. })
+        | (LogicalType::Maybe(_), _) => identical_type(&ty.join(other), ty),
+        _ => false,
+    }
 }
 
 /// Whether two column-type maps are equal in the order of their fields and union legs at every depth too, which `==` ignores.

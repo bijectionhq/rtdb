@@ -24,17 +24,36 @@ static ANY_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| KeyId::of(&reserved(mar
 static UNRESOLVED_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| KeyId::of(&reserved(marker_tag(Marker::Unresolved))).0);
 static WITHHELD_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| KeyId::of(&withheld()).0);
 
+const NAMED_LEN: usize = DOMAIN.len() + 1 + 32;
+
 fn reserved(kind: u8) -> Vec<u8> { [DOMAIN, &[kind]].concat() }
 
-fn named(table: &TableRef, iid: Option<Iid>) -> Vec<u8> {
-    let kind = attachment::named_tag(iid.is_some());
+fn table_hasher(table: &TableRef) -> Sha256 {
     let mut digest = Sha256::new();
     for name in [&table.schema, &table.table] {
         digest.update((name.len() as u64).to_be_bytes());
         digest.update(name.as_bytes());
     }
+    digest
+}
+
+fn named_array_from_hasher(mut digest: Sha256, iid: Option<Iid>) -> [u8; NAMED_LEN] {
+    let kind = attachment::named_tag(iid.is_some());
     if let Some(iid) = iid { digest.update(iid.0); }
-    [DOMAIN, &[kind], digest.finalize().as_slice()].concat()
+    let hash = digest.finalize();
+    let mut out = [0u8; NAMED_LEN];
+    out[..DOMAIN.len()].copy_from_slice(DOMAIN);
+    out[DOMAIN.len()] = kind;
+    out[DOMAIN.len() + 1..].copy_from_slice(&hash);
+    out
+}
+
+fn named_array(table: &TableRef, iid: Option<Iid>) -> [u8; NAMED_LEN] {
+    named_array_from_hasher(table_hasher(table), iid)
+}
+
+fn named(table: &TableRef, iid: Option<Iid>) -> Vec<u8> {
+    named_array(table, iid).to_vec()
 }
 
 /// The entry of a decision whose own erase covers what its answer discloses: no retry ever reads the answer.
@@ -51,9 +70,9 @@ pub(super) fn entry_of(digest: &[u8; 32]) -> Dependency {
     dependency_step::classify(digest, &WITHHELD_DIGEST, &UNRESOLVED_DIGEST, &ANY_DIGEST)
 }
 
-pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { KeyId::of(&named(table, Some(iid))).0 }
+pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { KeyId::of(&named_array(table, Some(iid))).0 }
 
-pub fn aggregate_digest(table: &TableRef) -> [u8; 32] { KeyId::of(&named(table, None)).0 }
+pub fn aggregate_digest(table: &TableRef) -> [u8; 32] { KeyId::of(&named_array(table, None)).0 }
 
 /// What one decision depends on, as it is collected.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -102,7 +121,12 @@ impl Dependencies {
         let rows = self.rows.values().map(BTreeSet::len).fold(0, attachment::count_rows);
         let list_rows = dependency_step::lists_rows(rows, MAX_NAMED);
         if list_rows {
-            entries.extend(self.rows.iter().flat_map(|(table, rows)| rows.iter().map(move |iid| named(table, Some(*iid)))));
+            for (table, rows) in &self.rows {
+                let base = table_hasher(table);
+                for &iid in rows {
+                    entries.insert(named_array_from_hasher(base.clone(), Some(iid)).to_vec());
+                }
+            }
             if self.tables.is_empty() && !self.any {
                 return entries;
             }

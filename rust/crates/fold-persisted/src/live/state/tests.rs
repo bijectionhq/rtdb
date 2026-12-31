@@ -33,8 +33,8 @@ fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolutio
     let index = SectionKey { table: table.clone(), identity: [8; 32], generation: 1 };
     let frozen = FrozenLive {
         flushed: None, hi: TransactionKey { tx_id: TxId(1), system_time: at }, oldest: Some(rtdb_storage_encoding::coord::Version(1)),
-        tables: [(table.clone(), Arc::new(live))].into_iter().collect(),
-        sections: [(index.clone(), section)].into_iter().collect(),
+        tables: [(Arc::new(table.clone()), Arc::new(live))].into_iter().collect(),
+        sections: [(Arc::new(index.clone()), section)].into_iter().collect(),
         batches: BTreeMap::new(),
     };
     let mut masks = LineageErasures::default();
@@ -552,4 +552,81 @@ fn only_keyed_non_receipt_puts_probe_the_erase_slot() {
     assert!(!probe_erased_key(false, false, true));
     assert!(!probe_erased_key(true, true, true));
     assert!(!probe_erased_key(true, false, false));
+}
+
+#[test]
+fn secondary_index_tables_of_typed_tables_keep_ordered_binary_keys() {
+    let memory = MemoryBudget::new(1 << 20);
+    for (schema, name, expected) in [
+        ("app", "notes", true),
+        ("app", "notes$units", true),
+        ("app", "records$by_body", true),
+        ("sys", "grants$by_holder", true),
+        ("rtdb", "bounds$by_key", true),
+        ("public", "notes$by_body", false),
+        ("rtdb", "batches$by_time", false),
+    ] {
+        let table = TableRef::new(schema, name);
+        assert_eq!(LiveTable::new(table, TrieConfig::default()).has_binary_keys(), expected, "{schema}.{name}");
+    }
+
+    let index_table = TableRef::new("app", "records$by_body");
+    let put = |key: &[u8], id: u8| StoredEvent {
+        position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(4), ordinal: u64::from(id) }),
+        origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: Timestamp(4),
+        valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(key.to_vec()))])),
+    };
+    let batch = IndexBatch::copy_events(&[put(b"a1", 1), put(b"b2", 2), put(b"b3", 3), put(b"c4", 4)], &StructFields::new(), &memory).unwrap();
+    let live = LiveTable::new(index_table, TrieConfig::default())
+        .append(&TableWrite::new(StructFields::new(), Some(batch)), Timestamp(4)).unwrap();
+    assert!(live.has_binary_keys());
+    let ranged: Vec<(&[u8], Iid)> = live.binary_ids(b"b", b"c").collect();
+    assert_eq!(ranged, vec![(b"b2".as_slice(), Iid([2; 16])), (b"b3".as_slice(), Iid([3; 16]))]);
+    let unbounded: Vec<(&[u8], Iid)> = live.binary_ids(b"b3", b"").collect();
+    assert_eq!(unbounded, vec![(b"b3".as_slice(), Iid([3; 16])), (b"c4".as_slice(), Iid([4; 16]))]);
+}
+
+#[test]
+fn type_absorbs_matches_logical_join_across_type_shapes() {
+    use rtdb_storage_encoding::logical::{ListKind, ScalarType};
+    use rtdb_storage_encoding::ordered::OrderedSet;
+
+    let binary = LogicalType::Scalar(ScalarType::Binary);
+    let i64_ty = LogicalType::Scalar(ScalarType::I64);
+    let maybe_binary = LogicalType::Maybe(Box::new(binary.clone()));
+    let maybe_i64 = LogicalType::Maybe(Box::new(i64_ty.clone()));
+    let list_bin = LogicalType::List { kind: ListKind::List, element: Box::new(binary.clone()) };
+    let list_maybe_bin = LogicalType::List { kind: ListKind::List, element: Box::new(maybe_binary.clone()) };
+    let maybe_list_bin = LogicalType::Maybe(Box::new(list_bin.clone()));
+    let struct_full = LogicalType::Struct(StructFields::from([
+        ("a".into(), maybe_i64.clone()),
+        ("b".into(), binary.clone()),
+    ]));
+    let struct_partial = LogicalType::Struct(StructFields::from([("b".into(), binary.clone())]));
+    let union_ty = LogicalType::Union(OrderedSet::from([binary.clone(), i64_ty.clone()]));
+
+    let samples = [
+        LogicalType::Nothing,
+        LogicalType::Null,
+        binary,
+        i64_ty,
+        maybe_binary,
+        maybe_i64,
+        list_bin,
+        list_maybe_bin,
+        maybe_list_bin,
+        struct_full,
+        struct_partial,
+        union_ty,
+    ];
+    for left in &samples {
+        for right in &samples {
+            assert_eq!(
+                type_absorbs(left, right),
+                identical_type(&left.join(right), left),
+                "left={left:?} right={right:?}",
+            );
+        }
+    }
 }

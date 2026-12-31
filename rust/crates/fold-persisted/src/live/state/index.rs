@@ -86,7 +86,7 @@ pub(super) struct LiveSegment {
     pub(super) rows: u64,
     pub(super) tables: imbl::OrdMap<Arc<TableRef>, Arc<LiveTable>>,
     pub(super) last_rows_at: imbl::OrdMap<Arc<TableRef>, u64>,
-    pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, LiveSection>,
+    pub(super) sections: imbl::OrdMap<Arc<rtdb_index::section::SectionKey>, LiveSection>,
 }
 
 #[derive(Clone, Debug)]
@@ -145,12 +145,13 @@ impl LiveSegment {
         }
         let keys: std::collections::BTreeSet<_> = self.sections.keys().chain(newer.sections.keys()).cloned().collect();
         for key in keys {
-            let entries = match (self.sections.get(&key), newer.sections.get(&key)) {
+            let entries = match (self.sections.get(key.as_ref()), newer.sections.get(key.as_ref())) {
                 (Some(older), Some(newer)) => older.entries.applied(&newer.entries.entries().cloned().collect::<Vec<_>>()),
                 (Some(only), None) | (None, Some(only)) => only.entries.clone(),
                 (None, None) => continue,
             };
-            merged.sections.insert(key.clone(), LiveSection { entries, complete: section_mark::joined(self.mark(&key), newer.mark(&key), key.generation) });
+            let complete = section_mark::joined(self.mark(&key), newer.mark(&key), key.generation);
+            merged.sections.insert(key, LiveSection { entries, complete });
         }
         Ok(merged)
     }
@@ -169,7 +170,7 @@ impl LiveSegment {
         next.tables.remove(table);
         next.last_rows_at.remove(table);
         next.sections = self.sections.iter().filter(|(key, _)| key.table != *table)
-            .map(|(key, section)| (key.clone(), section.clone())).collect();
+            .map(|(key, section)| (Arc::clone(key), section.clone())).collect();
         Ok(next)
     }
 
@@ -189,14 +190,14 @@ pub struct FrozenLive {
     /// The first transaction of the frozen segment, at or below every frozen row.
     pub(super) oldest: Option<Version>,
     pub(super) tables: imbl::OrdMap<Arc<TableRef>, Arc<LiveTable>>,
-    pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, rtdb_index::section::HeadSection>,
+    pub(super) sections: imbl::OrdMap<Arc<rtdb_index::section::SectionKey>, rtdb_index::section::HeadSection>,
     pub(super) batches: BTreeMap<u64, LiveBatch>,
 }
 
 impl FrozenLive {
     /// The head sections of `table`'s indexes, each written beside the file the flush publishes for the table.
     pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a rtdb_index::section::SectionKey, &'a rtdb_index::section::HeadSection)> + 'a {
-        self.sections.iter().filter(move |(key, _)| key.table == *table)
+        self.sections.iter().filter(move |(key, _)| key.table == *table).map(|(key, head)| (key.as_ref(), head))
     }
 
     pub fn hi(&self) -> TransactionKey { self.hi }
@@ -254,7 +255,7 @@ impl FrozenLive {
         &self,
         erased: &rtdb_fold_core::erasure::LineageErasures,
         tombstones: &BTreeMap<TableRef, BTreeSet<VersionId>>,
-    ) -> imbl::OrdMap<rtdb_index::section::SectionKey, rtdb_index::section::HeadSection> {
+    ) -> imbl::OrdMap<Arc<rtdb_index::section::SectionKey>, rtdb_index::section::HeadSection> {
         let routers = crate::erasure::masked_router_sections(erased);
         self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
             .map(|(key, head)| {
@@ -264,7 +265,7 @@ impl FrozenLive {
                     let tombstoned = !hidden && local.is_some_and(|versions| versions.contains(version));
                     index_step::section_version_hidden(hidden, tombstoned)
                 });
-                (key.clone(), masked)
+                (Arc::clone(key), masked)
             }).collect()
     }
 
@@ -333,7 +334,12 @@ impl LiveIndex {
             if !section_mark::asked(first, segment.mark(key), key.generation, cut) { return; }
             if segment.section_read(key).is_none() { return; }
             if let Some(entries) = built.next().flatten() {
-                segment.sections.insert(key.clone(), LiveSection { entries, complete: true });
+                let updated = LiveSection { entries, complete: true };
+                if let Some(slot) = segment.sections.get_mut(key) {
+                    *slot = updated;
+                } else {
+                    segment.sections.insert(Arc::new(key.clone()), updated);
+                }
             }
         };
         next.sealed.iter_mut().chain(std::iter::once(&mut next.active)).for_each(place);
@@ -467,10 +473,25 @@ impl LiveIndex {
             return;
         }
         let deltas = collect_section_deltas(placed);
-        let keys: std::collections::BTreeSet<_> = self.active.sections.keys().chain(deltas.keys().copied()).collect();
-        for key in keys {
-            if let Some(updated) = self.next_live_section(key, deltas.get(key), placed) {
-                next.active.sections.insert(key.clone(), updated);
+        for key in self.active.sections.keys() {
+            let delta = deltas.get(key.as_ref());
+            if delta.is_none() && !placed.iter().any(|&(staged, _)| staged.tables.contains_key(&key.table)) {
+                continue;
+            }
+            if let Some(updated) = self.next_live_section(key, delta, placed) {
+                if let Some(slot) = next.active.sections.get_mut(key.as_ref()) {
+                    *slot = updated;
+                } else {
+                    next.active.sections.insert(Arc::clone(key), updated);
+                }
+            }
+        }
+        for (&key, delta) in &deltas {
+            if self.active.sections.contains_key(key) {
+                continue;
+            }
+            if let Some(updated) = self.next_live_section(key, Some(delta), placed) {
+                next.active.sections.insert(Arc::new(key.clone()), updated);
             }
         }
     }
@@ -533,7 +554,7 @@ impl LiveIndex {
             tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(),
             sections: frozen.into_iter().flat_map(|segment| &segment.sections)
                 .filter(|(_, section)| section.complete)
-                .map(|(key, section)| (key.clone(), section.entries.clone())).collect(),
+                .map(|(key, section)| (Arc::clone(key), section.entries.clone())).collect(),
             batches,
         })
     }
