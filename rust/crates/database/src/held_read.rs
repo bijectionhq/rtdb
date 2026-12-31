@@ -88,12 +88,18 @@ impl DatabaseHandle {
     /// head would, the history floor of the mirror's own image included, otherwise that of [`Self::statement_head`]. A floor raised past the mirror only makes a cut
     /// refusable from then on: the mirror's files still hold every version at it.
     pub async fn admit_read(&self, storage: &DatabaseFiles, at: ReadSelector) -> Result<AdmittedCut> {
-        let head = if let Some(mirrored) = self.mirrored_head(at).await? {
-            Arc::new(mirrored)
+        let (head, masks_confirmed) = if let Some(mirrored) = self.mirrored_head(at).await? {
+            (Arc::new(mirrored), false)
         } else {
-            self.statement_head(at).await?
+            self.statement_head_with_confirmation(at).await?
         };
-        let admission = self.admit_replica_read(&head, at.required_basis().map(|basis| basis.position())).await?;
+        let requested = at.required_basis().map(|basis| basis.position());
+        let admission = if masks_confirmed {
+            let floor = self.read_floor(requested).await?;
+            rtdb_adapter_feeds::read::ReadAdmission::from_confirmed(floor.0, head.erase_masks())
+        } else {
+            self.admit_replica_read(&head, requested).await?
+        };
         let read = read_capture::admit(&admission.mask(&head), storage, at).await?;
         admission.require_cut(read.cut().basis.position())?;
         Ok(read)
@@ -107,15 +113,19 @@ impl DatabaseHandle {
     /// one past the head of a replica or a cut view, is refused `rtdb/basis-ahead`. Every other statement takes the applied
     /// head and names its cut.
     pub async fn statement_head(&self, at: ReadSelector) -> Result<Arc<UnopenedHead>> {
+        self.statement_head_with_confirmation(at).await.map(|(head, _)| head)
+    }
+
+    async fn statement_head_with_confirmation(&self, at: ReadSelector) -> Result<(Arc<UnopenedHead>, bool)> {
         if at.is_linearizable() {
-            return Ok(Arc::new(self.linearizable_head().await?.into_head()));
+            return Ok((Arc::new(self.linearizable_head().await?.into_head()), true));
         }
         let applied = self.coalesced_head().await?;
-        let ReadPoint::AsOf(asked) = at.point else { return Ok(applied) };
+        let ReadPoint::AsOf(asked) = at.point else { return Ok((applied, false)) };
         let last = applied.cut().predecessor_time().map(|time| time.0);
         match instant_head(last, asked.0, self.is_seat(), self.wall.now().as_micros()) {
-            InstantHead::Applied => Ok(applied),
-            InstantHead::Confirmed => Ok(Arc::new(self.linearizable_head().await?.into_head())),
+            InstantHead::Applied => Ok((applied, false)),
+            InstantHead::Confirmed => Ok((Arc::new(self.linearizable_head().await?.into_head()), true)),
             InstantHead::Ahead => Err(rtdb_fold_persisted::persisted::basis_ahead()),
         }
     }

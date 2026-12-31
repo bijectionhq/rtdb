@@ -1756,6 +1756,12 @@ impl ErasureReader {
         self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).current.clone()
     }
 
+    /// The retirement frontier of `db` observed by the most recent refresh, if `db` is in the cached chain.
+    pub fn retired_through(&self, db: Uuid) -> Option<Option<u64>> {
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+            .ledgers.get(&db).map(|ledger| ledger.retired)
+    }
+
     /// [`Self::reading`] for whoever answers over rows. Without a reading nobody knows which rows are erased, so it refuses.
     pub fn require_reading(&self) -> Result<Reading> {
         self.reading().ok_or_else(|| Anomaly::from_code(

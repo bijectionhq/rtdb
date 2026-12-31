@@ -256,19 +256,34 @@ pub(crate) async fn check_erased_since(
 ) -> Result<rtdb_domain::region_answer::RegionServed> {
     use rtdb_erase_ledger::retirement;
     let writes = &database.writes;
-    let (meta, own_deadline, keeper_time) = writes.erase_inflight(basis.head, basis.restore).await?;
-    let masks = &database.observe_family_mask().await?;
-    basis.require_family_unchanged(masks)?;
-    let site = writes.erase_site().await?;
-    retirement::require_basis(&site.store, &site.domain, site.database, basis.head.position()).await?;
-    for ancestor in meta.ancestors() {
-        let database = uuid::Uuid::from_bytes(ancestor.database_id);
-        let retired = retirement::frontier(&site.store, &site.domain, database).await?.map(|record| record.through);
+    let (meta, own_deadline, keeper_time, masks, own_retired, ancestor_retired) =
+        writes.erase_inflight(basis.head, basis.restore).await?;
+    basis.require_family_unchanged(&masks)?;
+    let mut site: Option<rtdb_writer::EraseSite> = None;
+    match own_retired {
+        Some(retired) => retirement::require_observed_basis(retired, basis.head.position())?,
+        None => {
+            let s = writes.erase_site().await?;
+            retirement::require_basis(&s.store, &s.domain, s.database, basis.head.position()).await?;
+            site = Some(s);
+        }
+    }
+    for (ancestor, (id, observed)) in meta.ancestors().iter().zip(ancestor_retired) {
+        let retired = match observed {
+            Some(retired) => retired,
+            None => {
+                let s = match &site {
+                    Some(s) => s,
+                    None => site.insert(writes.erase_site().await?),
+                };
+                retirement::frontier(&s.store, &s.domain, id).await?.map(|record| record.through)
+            }
+        };
         if read_progress_step::ancestor_retired_past_read(retired, basis.masks.ancestor_read_through_entry(ancestor.database_id)) {
             return Err(retirement::erase_retired());
         }
     }
-    let ledger = basis.ledger_deadline(masks)?;
+    let ledger = basis.ledger_deadline(&masks)?;
     let Some(deadline) = own_deadline.into_iter().chain(ledger).min() else { return database.require_region() };
     let witnessed = keeper_time.time_window().await;
     match witnessed {

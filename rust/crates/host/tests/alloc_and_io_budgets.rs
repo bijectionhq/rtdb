@@ -104,14 +104,17 @@ fn doc(id: i64, payload: &str) -> StructFields<Value> {
 #[derive(Clone, Copy, Debug)]
 struct PointLookupMeasurement {
     allocs: AllocSnapshot,
+    prefetch_ns: u128,
     routed_files: u64,
     visited_pages: u64,
     sql_allocs: AllocSnapshot,
+    sql_ns: u128,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct CommitMeasurement {
     allocs: AllocSnapshot,
+    commit_ns: u128,
 }
 
 async fn measure_dataset(table_rows: i64, read_ops: usize, write_ops: usize) -> (PointLookupMeasurement, CommitMeasurement) {
@@ -160,6 +163,7 @@ async fn measure_dataset(table_rows: i64, read_ops: usize, write_ops: usize) -> 
     };
 
     reset_alloc_counters();
+    let prefetch_start = std::time::Instant::now();
     for op in 0..read_ops {
         let id = ((op as i64 + 1) * 37) % table_rows;
         let iid = head.snapshot().iids(&table_ref).of(&EntityId::Integer(id));
@@ -169,6 +173,7 @@ async fn measure_dataset(table_rows: i64, read_ops: usize, write_ops: usize) -> 
             .unwrap();
         assert!(visible(reads.point(&table_ref, iid).unwrap()));
     }
+    let prefetch_ns = prefetch_start.elapsed().as_nanos();
     let point_allocs = snapshot_alloc_counters();
     let routed_files = io.routed_files();
     let visited_pages = io.visited_pages();
@@ -188,6 +193,7 @@ async fn measure_dataset(table_rows: i64, read_ops: usize, write_ops: usize) -> 
     }
 
     reset_alloc_counters();
+    let sql_start = std::time::Instant::now();
     for op in 0..read_ops {
         let id = ((op as i64 + 1) * 37) % table_rows;
         let mut cursor = session
@@ -200,6 +206,7 @@ async fn measure_dataset(table_rows: i64, read_ops: usize, write_ops: usize) -> 
         }
         assert_eq!(count, 1);
     }
+    let sql_ns = sql_start.elapsed().as_nanos();
     let sql_allocs = snapshot_alloc_counters();
 
     // Warm up single-row commit path, then measure `write_ops` single-row commits.
@@ -207,10 +214,12 @@ async fn measure_dataset(table_rows: i64, read_ops: usize, write_ops: usize) -> 
     placed.put("rtdb", table_name, vec![doc(base_id, "warmup")]).await;
 
     reset_alloc_counters();
+    let commit_start = std::time::Instant::now();
     for op in 0..write_ops {
         let id = base_id + 1 + op as i64;
         placed.put("rtdb", table_name, vec![doc(id, "commit")]).await;
     }
+    let commit_ns = commit_start.elapsed().as_nanos();
     let commit_allocs = snapshot_alloc_counters();
 
     drop(session);
@@ -219,11 +228,13 @@ async fn measure_dataset(table_rows: i64, read_ops: usize, write_ops: usize) -> 
     (
         PointLookupMeasurement {
             allocs: point_allocs,
+            prefetch_ns,
             routed_files,
             visited_pages,
             sql_allocs,
+            sql_ns,
         },
-        CommitMeasurement { allocs: commit_allocs },
+        CommitMeasurement { allocs: commit_allocs, commit_ns },
     )
 }
 
@@ -263,14 +274,26 @@ async fn warm_point_lookup_and_single_row_commit_stay_within_alloc_and_io_budget
     let large_commit_bytes = large_commit.allocs.alloc_bytes / WRITE_OPS as u64;
 
     eprintln!(
-        "RTDB_BUDGET small(50): prefetch_allocs/op={small_prefetch_allocs} bytes/op={small_prefetch_bytes} routed_files={} visited_pages={} | sql_allocs/op={small_sql_allocs} bytes/op={small_sql_bytes} | commit_allocs/op={small_commit_allocs} bytes/op={small_commit_bytes}",
+        "RTDB_BUDGET small(50): prefetch={small_prefetch_allocs} allocs/op {small_prefetch_bytes} B/op {:.1} us/op ({:.0} ops/s) routed_files={} visited_pages={} | sql={small_sql_allocs} allocs/op {small_sql_bytes} B/op {:.1} us/op ({:.0} ops/s) | commit={small_commit_allocs} allocs/op {small_commit_bytes} B/op {:.1} us/op ({:.0} ops/s)",
+        small_read.prefetch_ns as f64 / (READ_OPS as f64 * 1e3),
+        READ_OPS as f64 * 1e9 / small_read.prefetch_ns.max(1) as f64,
         small_read.routed_files,
         small_read.visited_pages,
+        small_read.sql_ns as f64 / (READ_OPS as f64 * 1e3),
+        READ_OPS as f64 * 1e9 / small_read.sql_ns.max(1) as f64,
+        small_commit.commit_ns as f64 / (WRITE_OPS as f64 * 1e3),
+        WRITE_OPS as f64 * 1e9 / small_commit.commit_ns.max(1) as f64,
     );
     eprintln!(
-        "RTDB_BUDGET large(500): prefetch_allocs/op={large_prefetch_allocs} bytes/op={large_prefetch_bytes} routed_files={} visited_pages={} | sql_allocs/op={large_sql_allocs} bytes/op={large_sql_bytes} | commit_allocs/op={large_commit_allocs} bytes/op={large_commit_bytes}",
+        "RTDB_BUDGET large(500): prefetch={large_prefetch_allocs} allocs/op {large_prefetch_bytes} B/op {:.1} us/op ({:.0} ops/s) routed_files={} visited_pages={} | sql={large_sql_allocs} allocs/op {large_sql_bytes} B/op {:.1} us/op ({:.0} ops/s) | commit={large_commit_allocs} allocs/op {large_commit_bytes} B/op {:.1} us/op ({:.0} ops/s)",
+        large_read.prefetch_ns as f64 / (READ_OPS as f64 * 1e3),
+        READ_OPS as f64 * 1e9 / large_read.prefetch_ns.max(1) as f64,
         large_read.routed_files,
         large_read.visited_pages,
+        large_read.sql_ns as f64 / (READ_OPS as f64 * 1e3),
+        READ_OPS as f64 * 1e9 / large_read.sql_ns.max(1) as f64,
+        large_commit.commit_ns as f64 / (WRITE_OPS as f64 * 1e3),
+        WRITE_OPS as f64 * 1e9 / large_commit.commit_ns.max(1) as f64,
     );
 
     // O(1) persisted file/page reads across 10x table growth (50 -> 500 rows).

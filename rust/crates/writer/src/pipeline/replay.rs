@@ -168,23 +168,28 @@ impl WriterCore {
             // While the serving writer's hold lease stands, no successor can have written and
             // the log has not ended, so the applied prefix is already current.
             self.require_locally_clear()?;
-            self.erasure_work().refresh_ledgers().await?;
+            self.erasure_work().refresh_ledgers_now().await?;
             return Ok(());
         }
         let end = self.db_log.fresh_end().await?;
-        self.refresh_current_at(end).await
-    }
-
-    async fn refresh_current_at(&mut self, end: Lsn) -> Result<()> {
         if self.seat.phase.recovering() { return Err(rtdb_log::errors::no_writer()); }
-        if self.seat.phase.writer().is_none() { return self.current_receipts().await.map(drop); }
-        self.refresh_log_at(end).await.map(drop)
+        if self.seat.phase.writer().is_none() {
+            self.current_receipts().await?;
+            self.erasure_work().refresh_ledgers_now().await?;
+            return Ok(());
+        }
+        self.refresh_log_at_marks(end, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)
     }
 
-    async fn refresh_log_at(&mut self, known_end: Lsn) -> Result<ReceiptsNow> {
+    async fn refresh_log_at_marks(
+        &mut self, known_end: Lsn, ancestor_marks: rtdb_erase_ledger::erase_ledger::AncestorMarks,
+    ) -> Result<ReceiptsNow> {
         Box::pin(async move {
             let end = self.replay_with_known_tip(known_end).await?;
-            self.erasure_work().refresh_ledgers().await?;
+            match ancestor_marks {
+                rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh => self.erasure_work().refresh_ledgers_now().await?,
+                rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased => self.erasure_work().refresh_ledgers().await?,
+            }
             let state = self.require_prefix()?;
             let (epoch, prefix) = (state.epoch, self.prefix_at(state.head));
             let own = self.seat.phase.writer().and(self.db_log.seat()).map(|seat| seat.generation().epoch().0);
