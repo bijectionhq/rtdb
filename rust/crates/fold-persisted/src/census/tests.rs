@@ -316,3 +316,41 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     assert_eq!(census.aggregate().table(table_id).index_bytes, 0);
     Ok(())
 }
+
+#[test]
+fn measure_event_batch_put_matches_measure_across_types() -> Result<()> {
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+    use std::sync::Arc;
+
+    let table = TableRef::new("app", "notes");
+    let budget = MemoryBudget::new(1 << 24);
+    let cells = StructFields::from([
+        ("_id".into(), Value::Binary(stored(b"p/1"))),
+        (SystemColumn::WrittenBasis.name().into(), Value::Binary(vec![7; 24])),
+        ("body".into(), Value::Utf8("hello world".into())),
+        ("count".into(), Value::I64(42)),
+        ("flag".into(), Value::Bool(true)),
+        ("score".into(), Value::F64(3.5)),
+        ("raw".into(), Value::Binary(vec![1, 2, 3])),
+        ("missing".into(), Value::Null),
+        ("units".into(), Value::list(vec![Value::Binary(b"u/1".to_vec()), Value::Binary(b"u/2".to_vec())])),
+    ]);
+    let event = StoredEvent {
+        position: Some(EventPosition { transaction: TxId(1), ordinal: 1 }),
+        origin: None,
+        entity_key: None,
+        iid: Iid([5; 16]),
+        system_from: Timestamp(10),
+        commit_position: 0,
+        valid_time: Interval::ALL,
+        operation: StoredOperation::Put(cells.clone()),
+        recency: None,
+    };
+    let batch = crate::live::IndexBatch::from_events(&[event], &StructFields::new(), &budget)?;
+    let expected = measure(&table, None, cells)?.1;
+    let fast = measure_event_batch_put(batch.view(), batch.put_field_types(), 0, &table, None)?;
+    assert_eq!(fast, expected);
+    Ok(())
+}

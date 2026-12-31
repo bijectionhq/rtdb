@@ -110,6 +110,37 @@ impl CensusFold {
         self.apply(id, at, valid, mark, change)
     }
 
+    /// Applies one row of a live [`IndexBatch`] directly without decoding a full [`StoredEvent`] document map.
+    pub fn apply_index_batch_row(
+        &mut self,
+        table: &TableRef,
+        definition: Option<&crate::branch_table::BranchTable>,
+        table_id: Iid,
+        at: Timestamp,
+        batch: &crate::live::IndexBatch,
+        row: usize,
+    ) -> Result<()> {
+        use rtdb_storage_encoding::time::EventOp;
+
+        self.advance_timeline(at)?;
+        let header = batch.header(row)?;
+        let id = (table_id, header.iid);
+        let version = header.version();
+        let mark = EraseMark { time: header.system_from, version: version.transaction_version().0, ordinal: version.ordinal() };
+        let change = match header.op {
+            EventOp::Put => CountedChange::Put(super::measure_event_batch_put(
+                batch.view(),
+                batch.put_field_types(),
+                row,
+                table,
+                definition,
+            )?),
+            EventOp::Delete | EventOp::Redacted => CountedChange::Delete,
+            EventOp::Erase => CountedChange::Erase,
+        };
+        self.apply(id, at, header.valid_time, mark, change)
+    }
+
     /// Applies at `at` what one event, whose version is `mark`, does to the row `id` over `valid`.
     pub fn apply(&mut self, id: RowId, at: Timestamp, valid: Interval, mark: EraseMark, change: CountedChange) -> Result<()> {
         self.advance_timeline(at)?;

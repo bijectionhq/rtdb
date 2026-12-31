@@ -257,6 +257,8 @@ pub trait SectionSource: OwnerSectionSource {
     /// The latest captured basis of a durable reader, even when it answers an older retained cut.
     fn applied_version(&self) -> Option<rtdb_storage_encoding::coord::Version> { None }
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
+    /// Optional pre-shared `Arc<TableDef>` for `table` to avoid cloning `TableDef` on every answer.
+    fn shared_table_def(&self, _table: &TableName) -> Option<std::sync::Arc<rtdb_schema::model::TableDef>> { None }
     /// The published corpus this source holds at its pinned cut. A source
     /// without a published corpus serves the exact admitted section summary. So does a source that holds a document
     /// expired by `live_at`.

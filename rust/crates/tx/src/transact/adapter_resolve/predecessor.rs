@@ -74,12 +74,23 @@ fn add_guard_read_keys<'a>(
 
 pub(in crate::transact) fn read_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass, request: &super::super::AdapterSubmission,
-    meta: &rtdb_fold_persisted::history::DbHead, keys: &mut BTreeSet<ReadKey>,
+    meta: &rtdb_fold_persisted::history::DbHead, snapshot: Option<&rtdb_fold_persisted::snapshot::Snapshot>, keys: &mut BTreeSet<ReadKey>,
 ) {
     let submit = &request.submit;
     let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
     let registry = cells::definitions();
-    keys.insert(whole_table(&registry));
+    let can_skip_registry_scan = snapshot
+        .and_then(|snap| crate::typed::derive::cached_registry_parts(meta, snap))
+        .is_some_and(|cached| {
+            submit.all_guards().all(|guard| match guard {
+                adapter::Guard::Unchanged { since, .. } => *since >= cached.max_version,
+                adapter::Guard::Absent { .. } | adapter::Guard::Global { .. } => true,
+                adapter::Guard::Witnessed { .. } | adapter::Guard::Query(_) => false,
+            })
+        });
+    if !can_skip_registry_scan {
+        keys.insert(whole_table(&registry));
+    }
     for (table, key) in submit.rows() {
         keys.insert(typed_row(&table.table_ref(), &key));
     }
@@ -881,14 +892,17 @@ pub(in crate::transact) fn definitions(view: &View<'_>) -> Result<BTreeMap<Table
 #[derive(Default)]
 struct CachedDefinitions(std::sync::OnceLock<(u64, std::sync::Arc<BTreeMap<TableName, Defined>>)>);
 
-/// Cached variant of [`definitions`]: shares the decoded `sys.definitions` map across every concurrent
-/// resolver and rebind check on the same immutable [`rtdb_fold_persisted::snapshot::Snapshot`].
+/// Cached variant of [`definitions`]: shares the decoded `sys.definitions` map across commits
+/// via [`crate::typed::derive::cached_registry`] while `sys.definitions` is unchanged, falling
+/// back to the snapshot-local memo and full decode when needed.
 pub(in crate::transact) fn definitions_arc(view: &View<'_>) -> Result<std::sync::Arc<BTreeMap<TableName, Defined>>> {
     let registry = cells::definitions();
-    let rows = view.reads.range(&registry, &[], &[])?;
     let can_cache = view_step::definitions_cache_eligible(view.cut == view.head.cut(), view.reads.cut() == view.head.cut());
     let generation = view.meta().table(&registry).map_or(0, |definition| definition.generation);
     if can_cache {
+        if let Some(cached) = crate::typed::derive::cached_registry(view.head) {
+            return Ok(cached.with_ledger);
+        }
         let slot = view.head.snapshot().memo(CachedDefinitions::default);
         let cached = slot.0.get();
         if view_step::definitions_cache_hit(cached.is_some(), cached.map_or(0, |(g, _)| *g), generation)
@@ -896,17 +910,60 @@ pub(in crate::transact) fn definitions_arc(view: &View<'_>) -> Result<std::sync:
         {
             return Ok(std::sync::Arc::clone(map));
         }
-        let decoded = std::sync::Arc::new(decode_definitions_from_rows(view, view.cut, &registry, rows)?);
-        let _ = slot.0.set((generation, std::sync::Arc::clone(&decoded)));
-        return Ok(decoded);
+        let rows = view.reads.range(&registry, &[], &[])?;
+        let (registry_only, max_version, max_system_time) = decode_registry_rows_with_bounds(view, view.cut, &registry, rows)?;
+        let stored = crate::typed::derive::store_cached_registry(
+            &view.head.meta,
+            view.head.snapshot(),
+            max_version,
+            max_system_time,
+            std::sync::Arc::new(registry_only),
+        );
+        let _ = slot.0.set((generation, std::sync::Arc::clone(&stored.with_ledger)));
+        return Ok(stored.with_ledger);
     }
+    let rows = view.reads.range(&registry, &[], &[])?;
     decode_definitions_from_rows(view, view.cut, &registry, rows).map(std::sync::Arc::new)
 }
 
 pub(super) fn definitions_at(view: &View<'_>, cut: Cut) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
+    if view.reads.cut() == view.head.cut()
+        && let Some(cached) = crate::typed::derive::cached_registry(view.head)
+        && cut.basis.database_id() == view.head.cut().basis.database_id()
+        && cut.basis.position() >= cached.max_version
+        && cut.system_time >= cached.max_system_time
+    {
+        return Ok((*cached.with_ledger).clone());
+    }
     let rows = view.reads.range(&registry, &[], &[])?;
     decode_definitions_from_rows(view, cut, &registry, rows)
+}
+
+fn decode_registry_rows_with_bounds(
+    view: &View<'_>,
+    cut: Cut,
+    registry: &TableRef,
+    rows: &[(Vec<u8>, Vec<StoredEvent>)],
+) -> Result<(BTreeMap<TableName, Defined>, u64, Timestamp)> {
+    let mut definitions = BTreeMap::new();
+    let mut max_version = 0u64;
+    let mut max_system_time = Timestamp::MIN;
+    for (_, events) in rows {
+        for event in events {
+            match rtdb_tx_derive::record_effect::event_version(event) {
+                Some(v) => max_version = max_version.max(v),
+                None => max_version = u64::MAX,
+            }
+            max_system_time = max_system_time.max(event.system_from);
+        }
+        let history = unmasked(view, registry, events);
+        let Some(StoredOperation::Put(stored)) = history.iter()
+            .find(|event| view_step::definition_event_visible(cut == view.cut, event_after(event, cut))).map(|event| &event.operation) else { continue };
+        let defined = cells::decode_definition(stored)?;
+        definitions.insert(defined.def.table.clone(), defined);
+    }
+    Ok((definitions, max_version, max_system_time))
 }
 
 fn decode_definitions_from_rows(

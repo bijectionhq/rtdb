@@ -44,6 +44,23 @@ impl Entry {
     pub fn all_in(&self, class: fn(SectionFamily) -> bool) -> bool {
         self.sections().iter().all(|section| SectionFamily::of(section.family()).is_some_and(class))
     }
+
+    /// Exact wire byte length of one section frame in [`Entry::encode`] without allocating.
+    pub fn section_encoded_len(family_len: usize, payload_len: usize) -> usize {
+        fn varint_len(n: usize) -> usize {
+            if n == 0 { 1 } else { (usize::BITS - n.leading_zeros()).div_ceil(7) as usize }
+        }
+        fn delimited(len: usize) -> usize {
+            1 + varint_len(len) + len
+        }
+        let body = delimited(family_len) + delimited(32) + delimited(payload_len);
+        delimited(body)
+    }
+
+    /// Exact wire byte length of [`Entry::encode`] without allocating.
+    pub fn encoded_len(&self) -> usize {
+        self.sections().iter().map(|s| Self::section_encoded_len(s.family().len(), s.bytes().len())).sum()
+    }
 }
 
 impl Schema for Entry {
@@ -82,9 +99,16 @@ mod tests {
     #[test]
     fn entry_round_trip_preserves_section_order_and_empty_payload() {
         let entry = Entry::new(vec![section("rtdb.Z"), section("rtdb.A")]).unwrap();
+        assert_eq!(entry.encoded_len(), entry.encode().unwrap().len());
         let frame = Framed::encode(&entry).unwrap();
         assert_eq!(frame.decode::<Entry>().unwrap(), entry);
         assert_eq!(Entry::try_decode(&[]).unwrap(), Entry::default());
+        assert_eq!(Entry::default().encoded_len(), 0);
+        let big = Entry::new(vec![
+            Section::from_parts("rtdb.big".into(), SchemaId([2; 32]), vec![0xab; 105_000]),
+            Section::from_parts("rtdb.small".into(), SchemaId([3; 32]), vec![1, 2, 3]),
+        ]).unwrap();
+        assert_eq!(big.encoded_len(), big.encode().unwrap().len());
     }
 
     #[test]

@@ -23,7 +23,56 @@ struct Worker {
     executor: Arc<dyn Monotonic>,
     runtime: Option<Runtime>,
     #[cfg(feature = "sim")]
-    stepped: Option<Arc<Runtime>>,
+    stepped: Option<SteppedWorker>,
+}
+
+#[cfg(feature = "sim")]
+type SteppedJob = Box<dyn FnOnce(&Runtime) + Send>;
+
+#[cfg(feature = "sim")]
+struct SteppedWorker {
+    tx: Option<mpsc::Sender<SteppedJob>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(feature = "sim")]
+impl SteppedWorker {
+    fn start(idle: crate::Idle) -> io::Result<Self> {
+        let (tx, rx) = mpsc::channel::<SteppedJob>();
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<io::Result<()>>(1);
+        let thread = std::thread::Builder::new()
+            .name("rtdb-embedded-sim".into())
+            .spawn(move || {
+                let runtime = match Builder::new_current_thread().on_thread_park(move || idle()).enable_all().build() {
+                    Ok(rt) => {
+                        let _ = ready_tx.send(Ok(()));
+                        rt
+                    }
+                    Err(err) => {
+                        let _ = ready_tx.send(Err(err));
+                        return;
+                    }
+                };
+                while let Ok(job) = rx.recv() {
+                    job(&runtime);
+                }
+                runtime.shutdown_background();
+            })?;
+        ready_rx.recv().map_err(|_| io::Error::other("the stepped log thread stopped"))??;
+        Ok(Self { tx: Some(tx), thread: Some(thread) })
+    }
+}
+
+#[cfg(feature = "sim")]
+impl Drop for SteppedWorker {
+    fn drop(&mut self) {
+        self.tx.take();
+        if let Some(thread) = self.thread.take()
+            && std::thread::current().id() != thread.thread().id()
+        {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl Worker {
@@ -60,8 +109,7 @@ impl Worker {
     #[cfg(feature = "sim")]
     fn alone(idle: crate::Idle) -> io::Result<Self> {
         let mut worker = Self::start()?;
-        let stepped = Builder::new_current_thread().on_thread_park(move || idle()).enable_all().build()?;
-        worker.stepped = Some(Arc::new(stepped));
+        worker.stepped = Some(SteppedWorker::start(idle)?);
         Ok(worker)
     }
 
@@ -78,14 +126,14 @@ impl Worker {
             let handle = self.runtime.as_ref().ok_or_else(stopped)?.handle().clone();
             let (reply, answer) = mpsc::sync_channel(1);
             #[cfg(feature = "sim")]
-            if let Some(runtime) = self.stepped.clone() {
-                // Submission is synchronous. The reply channel joins the work even
-                // when this caller cannot poll a future. A panic closes the channel.
-                drop(self.executor.offload(Box::new(move || {
+            if let Some(tx) = self.stepped.as_ref().and_then(|stepped| stepped.tx.as_ref()) {
+                // Dispatch onto the dedicated single-thread stepped worker so every call stays
+                // on the same thread timeline without spawning a tokio blocking task per call.
+                let job: SteppedJob = Box::new(move |runtime: &Runtime| {
                     let result = runtime.block_on(work());
-                    drop(runtime);
                     let _ = reply.send(result);
-                })));
+                });
+                tx.send(job).map_err(|_| stopped())?;
                 return answer.recv().map_err(|_| stopped());
             }
             // Spawn directly onto the worker's async runtime to avoid waking a
@@ -102,7 +150,7 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         #[cfg(feature = "sim")]
-        if let Some(runtime) = self.stepped.take().and_then(Arc::into_inner) { runtime.shutdown_background(); }
+        self.stepped.take();
         if let Some(runtime) = self.runtime.take() { runtime.shutdown_background(); }
     }
 }

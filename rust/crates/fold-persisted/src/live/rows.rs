@@ -10,7 +10,7 @@ use crate::unread_cell::{judged_row, told};
 use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
-use rtdb_format::batch::{EventBatch, owned_event_batch};
+use rtdb_format::batch::{EventBatch, owned_event_batch, owned_event_batch_ref};
 use rtdb_storage_encoding::{id::{TableIids, TableRef}, time::{EventHeader, EventOp}};
 use {rtdb_value::{
     error::{Anomaly, Result},
@@ -298,15 +298,73 @@ impl IndexBatch {
     pub fn inferred_document_put_types(documents: &[StructFields<LogicalType>]) -> Option<StructFields<LogicalType>> {
         row_column_types(documents)
     }
+    fn is_direct_roundtrip_type(ty: &LogicalType) -> bool {
+        use rtdb_storage_encoding::logical::{ListKind, ScalarType};
+        fn is_simple_scalar(s: &ScalarType) -> bool {
+            matches!(s, ScalarType::Binary | ScalarType::Utf8 | ScalarType::Bool | ScalarType::I64 | ScalarType::F64)
+        }
+        match ty {
+            LogicalType::Scalar(s) => is_simple_scalar(s),
+            LogicalType::Maybe(inner) => match inner.as_ref() {
+                LogicalType::Scalar(s) => is_simple_scalar(s),
+                LogicalType::List { kind: ListKind::List | ListKind::Set, element } => {
+                    matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary))
+                }
+                _ => false,
+            },
+            LogicalType::List { kind: ListKind::List | ListKind::Set, element } => {
+                matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary))
+            }
+            _ => false,
+        }
+    }
+    /// As `from_written_headers`, reusing `put_types` when every field roundtrips directly without re-parsing Arrow fields.
+    fn from_written_headers_with_known_types(
+        funded: FundedBatch,
+        headers: Vec<EventHeader>,
+        known_put_types: Option<StructFields<LogicalType>>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        let Some(fields) = known_put_types.filter(|fields| fields.values().all(Self::is_direct_roundtrip_type)) else {
+            return Self::from_written_headers(funded, headers, budget);
+        };
+        if !rows_step::headers_match(headers.len(), funded.num_rows()) {
+            return Err(invalid("Event headers and rows disagree"));
+        }
+        let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
+        let events = EventBatch::new(funded.as_record_batch().clone())?;
+        let put_field_types: Arc<[LogicalType]> = fields.values().cloned().collect();
+        let put_types = Arc::new(fields);
+        let system_times = header_times(&headers);
+        let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
+        Ok(Arc::new(Self {
+            funded,
+            events,
+            put_types,
+            put_field_types,
+            system_times,
+            retained_bytes,
+            canonical_iids: OnceLock::new(),
+            text: OnceLock::new(),
+            packing_level: 0,
+            headers: (headers.into_boxed_slice(), header_reservation),
+        }))
+    }
     fn build_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, mode: EventBuild, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let rows = if captured { None } else { Self::inferred_event_put_types(events) };
         let has_put = rows_step::include_put(captured, rows.is_some(), !declared.is_empty());
-        let fields = match rows { Some(rows) => declare_column_types(&rows, declared), None => declared.clone() };
+        let fields = match rows {
+            Some(rows) if declared.is_empty() => rows,
+            Some(rows) => declare_column_types(&rows, declared),
+            None => declared.clone(),
+        };
         let copy = !matches!(mode, EventBuild::Write);
-        let funded = owned_event_batch(events, has_put.then_some(fields), copy, budget)?;
-        Self::from_written_headers(funded, events.iter().map(StoredEvent::header).collect(), budget)
+        let put_fields = has_put.then_some(fields);
+        let funded = owned_event_batch_ref(events, put_fields.as_ref(), copy, budget)?;
+        let known = put_fields.filter(|f| !f.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));
+        Self::from_written_headers_with_known_types(funded, events.iter().map(StoredEvent::header).collect(), known, budget)
     }
     pub fn has_system_time(&self, system_time: Timestamp) -> bool {
         self.system_times.is_none_or(|(first, last)| rows_step::uniform_time(first.0, last.0, system_time.0))

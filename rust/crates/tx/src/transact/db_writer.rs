@@ -952,7 +952,7 @@ impl<'a> RowChanges<'a> {
         &mut self, mut meta: DbHead, buffer: &mut TransactionBuffer<Snapshot>, memory: &Arc<MemoryBudget>, table: &TableRef,
         cells: &StructFields<Value>, valid: &Interval, typed_key: Option<&Vec<u8>>, erase_by: impl Fn() -> Result<Timestamp>,
     ) -> Result<DbHead> {
-        if *table == crate::erased_units::marker_table() { meta = meta.record_erase(erase_by()?)?; }
+        if crate::erased_units::is_marker_table(table) { meta = meta.record_erase(erase_by()?)?; }
         if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
             self.labels.push(label.to_vec());
         }
@@ -1133,10 +1133,9 @@ fn census_tables(meta: &mut DbHead, keys: &LineageKeys, cut: Cut, write: &Staged
         if meta.table(table).is_some_and(|definition| definition.dropped) {
             meta.census_fold_mut().drop_table(table_id)?;
         } else if let Some(batch) = written.batch() {
-            let definition = meta.table(table).cloned();
-            let census = meta.census_fold_mut();
+            let (definition, census) = meta.table_and_census_mut(table);
             for row in 0..batch.len() {
-                census.apply_event(table, definition.as_ref(), table_id, cut.system_time, batch.view().read_event(row)?)?;
+                census.apply_index_batch_row(table, definition, table_id, cut.system_time, batch, row)?;
             }
         }
     }

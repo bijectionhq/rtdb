@@ -96,7 +96,12 @@ pub fn put_row<Edit, Note: Copy, Other>(
     let at = places_key(&row.key.prefix);
     let places = Entry::Put { index: Index::Places.of(table), key: at.clone(), row: at, place: row.key.prefix.clone() };
     let expires = row.expires.map(|at| (Index::Expires.of(table), at));
-    let digests = posted_digests(row).map(|digest| (Index::Units.of(table), digest)).collect();
+    let digests = if row.units.is_empty() {
+        Vec::new()
+    } else {
+        let units_index = Index::Units.of(table);
+        posted_digests(row).map(|digest| (units_index.clone(), digest)).collect()
+    };
     let entries = row_postings::put_postings(digests, expires, &row.key.prefix, &row.key.suffix, &key);
     batch.change(table.clone(), Index::Changes.of(table), key, edit, note, Some(places), entries)
 }
@@ -119,7 +124,13 @@ pub fn remove_posted<Edit, Note: Copy, Other>(
 ) -> Option<RowBatch<Edit, Note, Other>> {
     let (place, id) = split_key(key)?;
     let place = place.as_slice();
-    let digests = digests.into_iter().map(|digest| (Index::Units.of(table), digest)).collect();
+    let mut digests_iter = digests.into_iter().peekable();
+    let digests = if digests_iter.peek().is_some() {
+        let units_index = Index::Units.of(table);
+        digests_iter.map(|digest| (units_index.clone(), digest)).collect()
+    } else {
+        Vec::new()
+    };
     let mut additional = row_postings::unit_postings(digests, place, key, erased);
     additional.extend(expiries.iter().map(|at| Entry::Erase {
         index: Index::Expires.of(table), key: expires_key(place, *at, id), place: place.to_vec(),

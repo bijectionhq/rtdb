@@ -24,7 +24,7 @@ pub struct LiveIndex {
     clock: BatchClock,
     pub(super) sealed: imbl::Vector<LiveSegment>,
     pub(super) active: LiveSegment,
-    pub(super) last_writes: Arc<BTreeMap<TableRef, TransactionKey>>,
+    pub(super) last_writes: imbl::OrdMap<TableRef, TransactionKey>,
     pub(super) batches: imbl::OrdMap<u64, LiveBatch>,
     pub(super) batch_times: imbl::OrdMap<u64, Timestamp>,
     pub(super) config: TrieConfig,
@@ -284,7 +284,7 @@ impl LiveIndex {
     /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
     pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
         Self { clock: crate::live::boundary::opened(flushed), sealed: imbl::Vector::new(), active: LiveSegment::default(),
-            last_writes: Arc::default(), batches: imbl::OrdMap::new(), batch_times: imbl::OrdMap::new(), config, history: Arc::default(), point_routes: Arc::default() }
+            last_writes: imbl::OrdMap::new(), batches: imbl::OrdMap::new(), batch_times: imbl::OrdMap::new(), config, history: Arc::default(), point_routes: Arc::default() }
     }
     pub fn flushed(&self) -> Option<TransactionKey> { self.clock.flushed() }
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.clock.latest() }
@@ -438,7 +438,6 @@ impl LiveIndex {
             clock: next_clock, active: LiveSegment { span, rows, tables: _, last_rows_at, sections: _ }, last_writes, batches, batch_times,
             sealed: _, config: _, history: _, point_routes: _,
         } = &mut next;
-        let last_writes = Arc::make_mut(last_writes);
         for &(staged, at) in &placed {
             let TransactionKey { system_time, .. } = staged.tx_key();
             record_table_writes(staged, at, last_writes, last_rows_at);
@@ -575,7 +574,13 @@ impl LiveIndex {
         let mut next = self.clone();
         next.sealed = self.sealed.iter().zip(&stays).filter(|(_, stays)| **stays).map(|(segment, _)| segment.clone()).collect();
         if index_step::active_segment_clears(stays.last().copied()) { next.active = LiveSegment::default(); }
-        Arc::make_mut(&mut next.last_writes).retain(|_, written| cut_step::stays_after(written.tx_id.0, hi.tx_id.0));
+        let drop_tables: Vec<TableRef> = next.last_writes.iter()
+            .filter(|(_, written)| !cut_step::stays_after(written.tx_id.0, hi.tx_id.0))
+            .map(|(table, _)| table.clone())
+            .collect();
+        for table in drop_tables {
+            next.last_writes.remove(&table);
+        }
         next.drop_batch_times(leaving.timed());
         next.clock = clock;
         Ok(next)
@@ -621,7 +626,7 @@ impl LiveIndex {
     }
 
     /// Highest position written per table since the last absorb.
-    pub fn last_writes(&self) -> &BTreeMap<TableRef, TransactionKey> { &self.last_writes }
+    pub fn last_writes(&self) -> &imbl::OrdMap<TableRef, TransactionKey> { &self.last_writes }
 
     /// Every batch in no file: those above the last absorb, and any that cut left owed ([`Self::owed_times`]).
     pub fn batches(&self) -> &imbl::OrdMap<u64, LiveBatch> { &self.batches }
@@ -683,7 +688,7 @@ fn collect_section_deltas<'a>(
 fn record_table_writes(
     staged: &StagedWrite,
     at: u64,
-    last_writes: &mut BTreeMap<TableRef, TransactionKey>,
+    last_writes: &mut imbl::OrdMap<TableRef, TransactionKey>,
     last_rows_at: &mut imbl::OrdMap<TableRef, u64>,
 ) {
     for (table, write) in &staged.tables {

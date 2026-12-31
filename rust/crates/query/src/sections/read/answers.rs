@@ -296,7 +296,7 @@ impl<'a> AnswerBatch<'a> {
                 Ok(index) => visibility[index],
                 Err(_) => source.visibility_column(&defined.def.table.table_ref()),
             };
-            let schema = answer_schema(&defined.def, self.queries.len(), &mut schemas, budget)?;
+            let schema = answer_schema(source, &defined.def, self.queries.len(), &mut schemas, budget)?;
             let mut answer = slot.reply(defined, schema, column, page);
             slot.attach(&mut answer, membership, rows, &query.predicate, self.expiry_at)?;
             answer.record_expiry_instant(&query.predicate, self.cut, self.expiry_at);
@@ -528,13 +528,13 @@ fn observe_input(
     if page_policy::count_input(place, valid, indexed, in_window) { work.examined(1, indexed); }
 }
 
-fn answer_schema<'a>(
-    def: &'a TableDef, count: usize, schemas: &mut BTreeMap<&'a TableName, Arc<TableDef>>, budget: &mut impl Admission,
+fn answer_schema<'a, S: SectionSource>(
+    source: &S, def: &'a TableDef, count: usize, schemas: &mut BTreeMap<&'a TableName, Arc<TableDef>>, budget: &mut impl Admission,
 ) -> Result<Arc<TableDef>> {
     if let Some(schema) = schemas.get(&def.table) { return Ok(Arc::clone(schema)); }
     let defaults = def.columns.iter().filter_map(|column| column.backfill.as_ref());
     budget.charge(workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
-    let schema = Arc::new(def.clone());
+    let schema = source.shared_table_def(&def.table).unwrap_or_else(|| Arc::new(def.clone()));
     if count > 1 { schemas.insert(&def.table, Arc::clone(&schema)); }
     Ok(schema)
 }

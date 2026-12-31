@@ -482,9 +482,14 @@ fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTre
 #[derive(Clone)]
 struct CachedTypedDefinitions {
     definitions: Arc<BTreeMap<TableName, Defined>>,
+    table_defs: Arc<BTreeMap<TableName, Arc<rtdb_schema::model::TableDef>>>,
     charge_bytes: u64,
     fill_generation: u64,
     leases: Vec<(rtdb_unit_contract::ObjectKey, rtdb_unit_store::cache::DecodedLease)>,
+}
+
+fn shared_table_defs(defs: &BTreeMap<TableName, Defined>) -> Arc<BTreeMap<TableName, Arc<rtdb_schema::model::TableDef>>> {
+    Arc::new(defs.iter().map(|(name, defined)| (name.clone(), Arc::new(defined.def.clone()))).collect())
 }
 
 /// Snapshot-scoped passive memo of decoded `sys.definitions` keyed by `(database_id, position, system_time)`.
@@ -622,6 +627,7 @@ fn store_cached_definitions(
     defs_table: &TableRef,
     cut_key: ([u8; 16], u64, i64),
     definitions: &Arc<BTreeMap<TableName, Defined>>,
+    table_defs: &Arc<BTreeMap<TableName, Arc<rtdb_schema::model::TableDef>>>,
     charge_bytes: u64,
 ) -> Result<Option<CachedTypedDefinitions>> {
     let defs_tries = snap.trie_entries(defs_table)?;
@@ -640,6 +646,7 @@ fn store_cached_definitions(
     if let Some((fill_generation, leases)) = lease_state {
         let entry = CachedTypedDefinitions {
             definitions: Arc::clone(definitions),
+            table_defs: Arc::clone(table_defs),
             charge_bytes,
             fill_generation,
             leases,
@@ -682,16 +689,17 @@ async fn open_typed_sections<'a>(
             }
             Some(hit)
         });
-    let definitions = if let Some(entry) = cached {
+    let (definitions, table_defs) = if let Some(entry) = cached {
         admission.charge(entry.charge_bytes)?;
-        entry.definitions
+        (entry.definitions, entry.table_defs)
     } else {
         let charged_before = rtdb_budget::admission::Admission::charged(admission);
         let (defs, min_position, valid_floor, valid_ceil) = registered_with_bounds(&captured, admission).await?;
+        let table_defs = shared_table_defs(&defs);
         let definitions = Arc::new(defs);
         if memoizable_defs {
             let charged_delta = rtdb_budget::admission::Admission::charged(admission).saturating_sub(charged_before);
-            if let Some(entry) = store_cached_definitions(snap, pool, &defs_table, cut_key, &definitions, charged_delta)? {
+            if let Some(entry) = store_cached_definitions(snap, pool, &defs_table, cut_key, &definitions, &table_defs, charged_delta)? {
                 let head_cut = head.fold().cut();
                 if cut.basis.database_id() == head_cut.basis.database_id()
                     && cut.basis.position() >= head_cut.basis.position()
@@ -704,12 +712,13 @@ async fn open_typed_sections<'a>(
                 }
             }
         }
-        definitions
+        (definitions, table_defs)
     };
     let source = DurableSections {
         series_purpose: read::series::Purpose::Record,
         head, storage, cut, expiry_at, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: Arc::clone(&definitions) },
+        table_defs,
         table_zone_maps: BTreeMap::new(),
         zone_map_stats: None,
         index_stats: None,
@@ -764,6 +773,7 @@ struct DurableSections<'a> {
     /// The `units` and `expires` index tables the evaluated queries seek.
     units: Option<OrderedRanges<'a>>,
     derivation: TypedDerivation,
+    table_defs: Arc<BTreeMap<TableName, Arc<rtdb_schema::model::TableDef>>>,
     /// Per-table salt-independent `RTDBDIR3` zone-map pruning queries derived from the active read batch.
     table_zone_maps: BTreeMap<TableRef, rtdb_format::zone_map::ZoneMapQuery>,
     /// Optional zone-map pruning counter sink shared across persisted page reads in this request.
@@ -1163,6 +1173,10 @@ impl SectionSource for DurableSections<'_> {
 
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {
         scope_column_at_cut(self.head, table, self.cut.basis).map(|visibility| visibility.column.as_str())
+    }
+
+    fn shared_table_def(&self, table: &TableName) -> Option<Arc<rtdb_schema::model::TableDef>> {
+        self.table_defs.get(table).cloned()
     }
 
     async fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> Result<()> {

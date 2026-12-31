@@ -1620,8 +1620,12 @@ impl TransactState {
             self.collect_effect_index_read(tx, effect, snapshot, &mut placements, &mut typed_writes, &mut sql_vector_rows, &mut keys);
         }
         let erase_statistics = self.needs_erase_statistics_reads(tx);
-        if state_step::index_reads_needs_definitions(typed_writes, erase_statistics) {
-            keys.insert(whole_table(&crate::typed::cells::definitions()));
+        let registry = crate::typed::cells::definitions();
+        let writes_definitions = tx.effects.iter().any(|effect| effect.written_table() == Some(&registry));
+        if state_step::index_reads_needs_definitions(typed_writes, erase_statistics)
+            && (writes_definitions || erase_statistics || crate::typed::derive::cached_registry(self.head()).is_none())
+        {
+            keys.insert(whole_table(&registry));
         }
         if state_step::index_reads_needs_routers(typed_writes, erase_statistics, sql_vector_rows) {
             router_reads(snapshot, &mut keys);
@@ -1732,7 +1736,10 @@ impl TransactState {
     ) -> Result<ReadSet> {
         let reads = prefetch(self.head(), buffers, keys, self.head().cut(), admission).await?;
         let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, keys, &reads)?;
-        if keys.contains(&whole_table(&crate::typed::cells::definitions())) {
+        let registry = crate::typed::cells::definitions();
+        if keys.contains(&whole_table(&registry))
+            || crate::typed::derive::cached_registry(self.head()).is_some()
+        {
             bootstrap.extend(self.epoch_bootstrap_reads(tx, &reads)?);
         }
         if bootstrap.is_empty() { return Ok(reads); }
@@ -1878,7 +1885,7 @@ impl TransactState {
     }
 
     fn epoch_bootstrap_reads(&self, tx: &ResolvedTransact, reads: &ReadSet) -> Result<BTreeSet<ReadKey>> {
-        let (definitions, replaced) = epoch_definitions_with_tx_puts(tx, reads)?;
+        let (definitions, replaced) = epoch_definitions_with_tx_puts(self.head(), tx, reads)?;
         let mut keys = BTreeSet::new();
         for effect in &tx.effects {
             if let Some(key) = self.effect_epoch_bootstrap_key(tx, effect, &definitions, &replaced) {
@@ -2546,12 +2553,16 @@ fn written_effect_iid(
 }
 
 fn epoch_definitions_with_tx_puts(
-    tx: &ResolvedTransact, reads: &ReadSet,
+    head: &HeadState, tx: &ResolvedTransact, reads: &ReadSet,
 ) -> Result<(
-    BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>,
+    std::sync::Arc<BTreeMap<rtdb_schema::model::TableName, rtdb_schema::model::Defined>>,
     BTreeMap<rtdb_schema::model::TableName, Option<rtdb_schema::model::Defined>>,
 )> {
     let registry = crate::typed::cells::definitions();
+    let has_def_puts = tx.effects.iter().any(|effect| matches!(effect, Effect::Put { table, .. } if table == &registry));
+    if !has_def_puts && let Some(cached) = crate::typed::derive::cached_registry(head) {
+        return Ok((cached.registry_only, BTreeMap::new()));
+    }
     let mut definitions = crate::typed::derive::registry_definitions(
         reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
     )?;
@@ -2564,7 +2575,7 @@ fn epoch_definitions_with_tx_puts(
             replaced.entry(name).or_insert(previous);
         }
     }
-    Ok((definitions, replaced))
+    Ok((std::sync::Arc::new(definitions), replaced))
 }
 
 fn effect_epoch_table_place<'e>(tx: &ResolvedTransact, effect: &'e Effect) -> Option<(&'e TableRef, Vec<u8>)> {
@@ -2686,7 +2697,7 @@ pub(super) fn read_keys(
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
     guard_read_keys(meta, lineage_keys, head_time, request, &mut keys);
     if let Some(adapter) = &request.adapter {
-        super::adapter_resolve::read_keys(lineage_keys, &|table| snapshot.placement(table).clone(), adapter, meta, &mut keys);
+        super::adapter_resolve::read_keys(lineage_keys, &|table| snapshot.placement(table).clone(), adapter, meta, Some(snapshot), &mut keys);
         router_reads(snapshot, &mut keys);
         if meta.tables(meta.head().basis).any(|(_, def)| !def.constraints.is_empty()) {
             for table in adapter.submit.tables() { constrained(meta, &table.table_ref(), &mut keys); }

@@ -227,16 +227,13 @@ impl Lowering<'_> {
         let is_placed = self.is_placed(table);
         let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
         let stored = cells::cells(row)?;
-        // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
-        // shard, and no index entry of it lies anywhere else. Escrow state starts at the cut ordered by its fence.
-        let batch = if let Some(bound) = BoundRow::of(table, &row.key()) {
-            batch.other(EngineOp::Bound { row: bound, edit: edit(self.from_commit()?, stored), placed: is_placed })
-        } else {
-            let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
-            let note = Placing { placed: is_placed };
-            rtdb_query::sections::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
-        };
-        Ok(batch)
+    if let Some(bound) = rtdb_bounds::bound::is_bound_table(table).then(|| BoundRow { table: table.clone(), key: row.key() }) {
+        Ok(batch.other(EngineOp::Bound { row: bound, edit: edit(self.from_commit()?, stored), placed: is_placed }))
+    } else {
+        let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
+        let note = Placing { placed: is_placed };
+        rtdb_query::sections::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)
+    }
     }
 
     fn lower_delete(
@@ -329,7 +326,8 @@ fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> Result<L
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
     let put_entry = |index, key: Vec<u8>, row, place| {
-        let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
+        let mut cells = StructFields::with_capacity(if placed { 2 } else { 1 });
+        cells.insert(index::ROW_CELL.to_owned(), Value::Binary(row));
         if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }
         Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })
     };

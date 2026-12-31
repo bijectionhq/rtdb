@@ -804,12 +804,12 @@ impl IndexHead {
         require_limits(&self.limits, &self.definitions, &self.retention)
     }
 
-    fn push_optional_snapshots_a(&self, sections: &mut Vec<Section>) -> Result<()> {
+    fn push_optional_snapshots_a(&self, sections: &mut Vec<Section>, include_row_addresses: bool) -> Result<()> {
         let Self { staging, row_addresses, grouped_expiry_carries, global_generations, owner_counters, .. } = self;
         if *staging != StagingRoot::EMPTY {
             sections.push(Framed::encode(staging)?);
         }
-        if row_addresses.signed_from().is_some() {
+        if include_row_addresses && row_addresses.signed_from().is_some() {
             sections.push(Framed::encode(row_addresses)?);
         }
         if !grouped_expiry_carries.is_empty() {
@@ -855,8 +855,14 @@ impl IndexHead {
     /// Every register but the limits, which are this process's. A replay is compared with a writer by these sections, so a
     /// register that is missing here would differ unseen.
     fn snapshots(&self) -> Result<Vec<Section>> {
+        let mut sections = self.snapshots_without_definitions(true)?;
+        sections.insert(4, self.definitions.framed_section()?.clone());
+        Ok(sections)
+    }
+
+    fn snapshots_without_definitions(&self, include_row_addresses: bool) -> Result<Vec<Section>> {
         let Self {
-            cut, witness, lineage, definitions, retention, admitted, erasure, grouped_expiry_carries: _, text_epochs,
+            cut, witness, lineage, definitions: _, retention, admitted, erasure, grouped_expiry_carries: _, text_epochs,
             row_addresses: _, staging: _, catalog, global_generations: _, owner_counters: _,
             revocations: _, live, limits: _, table_versions: _,
             decided_through: _, index_rows: _, cold_index: _, instant_series: _,
@@ -869,14 +875,13 @@ impl IndexHead {
             admitted.section()?,
             witness,
             lineage,
-            Framed::encode(definitions)?,
             Framed::encode(retention)?,
             erasure,
             Framed::encode(text_epochs)?,
             Framed::encode(catalog)?,
             Framed::encode(live)?,
         ];
-        self.push_optional_snapshots_a(&mut sections)?;
+        self.push_optional_snapshots_a(&mut sections, include_row_addresses)?;
         self.push_optional_snapshots_b(&mut sections)?;
         self.push_optional_snapshots_c(&mut sections)?;
         Ok(sections)
@@ -1111,9 +1116,20 @@ impl Head<HostRegisters> {
     /// Encoded length of the base checkpoint apart from the signed address history.
     /// An embedded writer can account for that append-only section from the new commit alone.
     pub fn checkpoint_bytes_without_addresses(&self) -> Result<u64> {
-        let mut head = self.clone();
-        head.index_mut().row_addresses = RowAddressHistory::default();
-        Ok(Entry::new(head.base_checkpoint_sections()?)?.encode()?.len() as u64)
+        let defs = self.index.definitions.framed_section()?;
+        let mut total = Entry::section_encoded_len(defs.family().len(), defs.bytes().len());
+        for section in self.index.snapshots_without_definitions(false)? {
+            total += Entry::section_encoded_len(section.family().len(), section.bytes().len());
+        }
+        for section in self.rest.base_snapshots(&self.index)? {
+            total += Entry::section_encoded_len(section.family().len(), section.bytes().len());
+        }
+        Ok(total as u64)
+    }
+
+    /// Passive cross-commit memo slot tied to this head's [`Definitions`] generation.
+    pub fn registry_memo_slot(&self) -> &Arc<parking_lot::Mutex<Option<Box<dyn std::any::Any + Send + Sync>>>> {
+        &self.index.definitions.registry_memo
     }
 
     pub(crate) fn open_checkpoint(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
@@ -1916,6 +1932,25 @@ mod tests {
         let with_empty = Entry::new(sections).unwrap();
         let err = Head::<()>::restore_base(&with_empty, &inventory).unwrap_err();
         assert_eq!(err.code, rtdb_index::errors::CORRUPT_SECTION);
+    }
+
+    #[test]
+    fn checkpoint_bytes_without_addresses_matches_full_encode_and_invalidates_on_define() {
+        let mut head = DbHead::genesis([1; 16]);
+        let exact = |h: &DbHead| -> u64 {
+            let mut copy = h.clone();
+            copy.index_mut().row_addresses = RowAddressHistory::default();
+            Entry::new(copy.base_checkpoint_sections().unwrap()).unwrap().encode().unwrap().len() as u64
+        };
+        assert_eq!(head.checkpoint_bytes_without_addresses().unwrap(), exact(&head));
+        let table = TableRef::new("public", "docs");
+        let def = BranchTable { generation: 1, ..BranchTable::default() };
+        let cut = TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(20) };
+        head = head.advance(cut).unwrap();
+        head.index_mut().definitions.define(table, def, cut, Timestamp::MIN, 8).unwrap();
+        assert_eq!(head.checkpoint_bytes_without_addresses().unwrap(), exact(&head));
+        // Second call hits the cached Definitions framed section and matches exactly.
+        assert_eq!(head.checkpoint_bytes_without_addresses().unwrap(), exact(&head));
     }
 }
 

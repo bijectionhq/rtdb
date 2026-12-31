@@ -39,6 +39,50 @@ pub fn document_bytes(fields: &StructFields<Value>) -> Result<u64> {
     measure_fields(fields, 0)
 }
 
+/// Starting canonical byte size of an empty document struct.
+pub fn empty_document_bytes() -> u64 {
+    size_step::head_bytes(Head::Tag)
+}
+
+/// Adds one named field with a pre-measured canonical value byte size to a running document total.
+pub fn add_field_bytes(total: u64, key_len: usize, value_size: u64) -> Result<u64> {
+    let keyed = size_step::field_grown(total, key_len as u64).ok_or_else(overflow)?;
+    add(keyed, value_size)
+}
+
+/// Canonical byte size of a byte-backed value (`Utf8`, `Uri`, `Keyword`, `Binary`, `FixedSizeBinary`).
+pub fn bytes_value_size(len: usize) -> Result<u64> {
+    add(size_step::head_bytes(Head::Length), len as u64)
+}
+
+/// Canonical byte size of a 1-byte scalar (`Bool`, `I8`, `U8`).
+pub fn byte_scalar_size() -> u64 { size_step::head_bytes(Head::Byte) }
+/// Canonical byte size of a 2-byte scalar (`I16`, `U16`, `F16`).
+pub fn half_scalar_size() -> u64 { size_step::head_bytes(Head::Half) }
+/// Canonical byte size of a 4-byte scalar (`I32`, `U32`, `F32`, `Oid`, `RegClass`, `RegProc`, `DateDay`, `IntervalYearMonth`).
+pub fn word_scalar_size() -> u64 { size_step::head_bytes(Head::Word) }
+/// Canonical byte size of an 8-byte scalar (`I64`, `U64`, `F64`, `Date`, `DateMilli`, `Time`, `Duration`, `IntervalDayTime`)
+/// or a `Timestamp` with optional timezone string length.
+pub fn long_scalar_size(extra_bytes: usize) -> Result<u64> {
+    add(size_step::head_bytes(Head::Long), extra_bytes as u64)
+}
+/// Canonical byte size of a 16-byte scalar (`Uuid`, `IntervalMonthDayNano`, `IntervalMonthDayMicro`, `TimestampTzRange`).
+pub fn wide_scalar_size() -> u64 { size_step::head_bytes(Head::Wide) }
+
+/// Canonical byte size of a flat list/set of byte-backed or null items without materializing a `ListValue`.
+pub fn binary_list_bytes<I: IntoIterator<Item = Option<usize>>>(items: I) -> Result<u64> {
+    let mut total = size_step::head_bytes(Head::Length);
+    let null_size = size_step::head_bytes(Head::Tag);
+    for item in items {
+        let elem = match item {
+            Some(len) => bytes_value_size(len)?,
+            None => null_size,
+        };
+        total = add(total, elem)?;
+    }
+    Ok(total)
+}
+
 fn measure_fields(fields: &StructFields<Value>, depth: usize) -> Result<u64> {
     let child = child_depth(depth)?;
     let mut total = size_step::head_bytes(Head::Tag);

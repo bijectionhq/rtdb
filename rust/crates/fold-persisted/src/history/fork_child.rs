@@ -90,6 +90,8 @@ impl DbHead {
             (table.clone(), Arc::new(history))
         }).collect();
         index.definitions.typed = Default::default();
+        index.definitions.encoded_section = Default::default();
+        index.definitions.registry_memo = Default::default();
         Ok(next)
     }
 
@@ -302,6 +304,8 @@ impl DbHead {
             tables: definitions, // (1)
             changed: _, // (2)
             typed: _, // (2): the child reads the definitions that it inherits
+            encoded_section: _, // (2): regenerated from the rebased definitions on demand
+            registry_memo: _, // (2): child starts with a fresh registry memo
         } = &self.index.definitions;
         // A definition's basis only orders it against the child's own bases, which name the child's database id.
         let rebase = |basis: Basis| Basis::new(child, basis.position());

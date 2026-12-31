@@ -200,6 +200,14 @@ impl DbHead {
 
     pub fn census_fold_mut(&mut self) -> &mut crate::census::CensusFold { self.index_mut().live.census_mut() }
 
+    /// Borrows `table`'s active definition alongside `&mut CensusFold` without cloning the `BranchTable`.
+    pub fn table_and_census_mut(&mut self, table: &TableRef) -> (Option<&BranchTable>, &mut crate::census::CensusFold) {
+        let basis = self.index.lookup_basis(self.index.cut.basis);
+        let index = self.index_mut();
+        let def = index.definitions.definition(table, basis).filter(|definition| !definition.dropped);
+        (def, index.live.census_mut())
+    }
+
     pub fn with_census_fold(mut self, census: crate::census::CensusFold) -> Self {
         self.index_mut().live = LiveRows::new(census);
         self

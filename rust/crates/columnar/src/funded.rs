@@ -408,6 +408,36 @@ impl FundedColumn {
         Ok(Self::from_parts(Arc::new(array), owners))
     }
 
+    /// Assembles a union column whose type-id and offset buffers are owned by `shared_owners`,
+    /// reusing `shared_owners` without re-deduplicating when no child carries extra owners.
+    pub fn from_union_with_owners(
+        fields: UnionFields,
+        type_ids: ScalarBuffer<i8>,
+        offsets: Option<ScalarBuffer<i32>>,
+        children: Vec<FundedColumn>,
+        shared_owners: Arc<[Arc<FundedAllocation>]>,
+    ) -> Result<Self> {
+        let extra_owners: usize = children.iter().map(|child| child.owners.len()).sum();
+        let mut arrays = Vec::with_capacity(children.len());
+        if extra_owners == 0 {
+            for child in children {
+                arrays.push(child.array);
+            }
+            let array = UnionArray::try_new(fields, type_ids, offsets, arrays)
+                .map_err(super::arrow_error)?;
+            return Ok(Self::from_shared_owners(Arc::new(array), shared_owners));
+        }
+        let mut owners = Vec::with_capacity(shared_owners.len() + extra_owners);
+        owners.extend(shared_owners.iter().cloned());
+        for child in children {
+            owners.extend(child.owners.iter().cloned());
+            arrays.push(child.array);
+        }
+        let array = UnionArray::try_new(fields, type_ids, offsets, arrays)
+            .map_err(super::arrow_error)?;
+        Ok(Self::from_parts(Arc::new(array), owners))
+    }
+
     /// Assembles a 32-bit list column from funded offsets, a funded values column, and an optional funded null buffer.
     pub fn from_list(
         field: FieldRef,

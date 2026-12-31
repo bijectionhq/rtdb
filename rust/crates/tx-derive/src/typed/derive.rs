@@ -186,6 +186,92 @@ fn apply_written_definitions(
     Ok(())
 }
 
+/// Decoded `sys.definitions` registry shared across commits while `sys.definitions` is unchanged.
+#[derive(Clone)]
+pub struct CachedRegistry {
+    /// Registry definitions without built-in ledger tables (used by `epoch_bootstrap_reads`).
+    pub registry_only: Arc<BTreeMap<TableName, Defined>>,
+    /// Registry definitions with `Arc<Defined>` values (used by `tx-derive` hot paths).
+    pub registry_shared: Arc<BTreeMap<TableName, Arc<Defined>>>,
+    /// Registry definitions merged over [`rtdb_bounds::bound::ledger_tables`] (used by `predecessor::definitions_arc`).
+    pub with_ledger: Arc<BTreeMap<TableName, Defined>>,
+    /// Maximum event version across all rows in `sys.definitions` when decoded.
+    pub max_version: u64,
+    /// Maximum event system time across all rows in `sys.definitions` when decoded.
+    pub max_system_time: Timestamp,
+}
+
+#[derive(Clone)]
+struct CrossCommitRegistryMemo {
+    database_id: [u8; 16],
+    generation: u64,
+    identity: rtdb_fold_persisted::snapshot::TableIdentity,
+    cached: CachedRegistry,
+}
+
+/// Returns the cross-commit cached `sys.definitions` maps when `meta` + `snapshot`
+/// still have the exact same live segments, flushed tries, lineage erasures, and generation.
+pub fn cached_registry_parts(
+    meta: &rtdb_fold_persisted::history::DbHead,
+    snapshot: &Snapshot,
+) -> Option<CachedRegistry> {
+    let registry = cells::definitions();
+    let generation = meta.table(&registry).map_or(0, |definition| definition.generation);
+    let database_id = meta.head().basis.database_id();
+    let guard = meta.registry_memo_slot().lock();
+    let memo = guard.as_deref()?.downcast_ref::<CrossCommitRegistryMemo>()?;
+    if memo.database_id == database_id
+        && memo.generation == generation
+        && memo.identity.matches(snapshot, &registry)
+    {
+        return Some(memo.cached.clone());
+    }
+    None
+}
+
+/// Convenience wrapper over [`cached_registry_parts`] for a [`HeadState`].
+pub fn cached_registry(base: &HeadState) -> Option<CachedRegistry> {
+    cached_registry_parts(&base.meta, base.snapshot())
+}
+
+/// Stores decoded `sys.definitions` maps in the head's cross-commit memo slot if `snapshot` is clean.
+pub fn store_cached_registry(
+    meta: &rtdb_fold_persisted::history::DbHead,
+    snapshot: &Snapshot,
+    max_version: u64,
+    max_system_time: Timestamp,
+    registry_only: Arc<BTreeMap<TableName, Defined>>,
+) -> CachedRegistry {
+    let mut with_ledger: BTreeMap<TableName, Defined> = rtdb_bounds::bound::ledger_tables()
+        .into_iter()
+        .map(|def| (def.table.clone(), Defined::fresh(def)))
+        .collect();
+    let mut registry_shared = BTreeMap::new();
+    for (name, defined) in registry_only.iter() {
+        with_ledger.insert(name.clone(), defined.clone());
+        registry_shared.insert(name.clone(), Arc::new(defined.clone()));
+    }
+    let cached = CachedRegistry {
+        registry_only,
+        registry_shared: Arc::new(registry_shared),
+        with_ledger: Arc::new(with_ledger),
+        max_version,
+        max_system_time,
+    };
+    let registry = cells::definitions();
+    if let Some(identity) = snapshot.table_identity(&registry) {
+        let generation = meta.table(&registry).map_or(0, |definition| definition.generation);
+        let entry = CrossCommitRegistryMemo {
+            database_id: meta.head().basis.database_id(),
+            generation,
+            identity,
+            cached: cached.clone(),
+        };
+        *meta.registry_memo_slot().lock() = Some(Box::new(entry));
+    }
+    cached
+}
+
 /// The typed definitions at the write's basis, with those the write itself puts or deletes in the registry.
 fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Arc<Defined>>> {
     let mut definitions = BTreeMap::new();
@@ -203,28 +289,45 @@ fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTre
     Ok(definitions)
 }
 
-/// The typed definitions for `needed` tables when `write` does not touch the registry; falls back to [`definitions`]
-/// when the registry itself is written.
-fn definitions_for(
-    write: &StagedWrite, histories: &dyn RowHistories, needed: &BTreeSet<Vec<u8>>,
-) -> Result<BTreeMap<TableName, Arc<Defined>>> {
-    if write.tables().get(&cells::definitions()).and_then(|registry| registry.batch()).is_some() {
-        return definitions(write, histories);
+/// Shared cross-commit cached variant of [`definitions`] for writes that do not touch `sys.definitions`.
+fn definitions_shared(
+    base: &HeadState,
+    write: &StagedWrite,
+    histories: &dyn RowHistories,
+) -> Result<Arc<BTreeMap<TableName, Arc<Defined>>>> {
+    let registry = cells::definitions();
+    if write.tables().get(&registry).and_then(|written| written.batch()).is_some() {
+        return definitions(write, histories).map(Arc::new);
     }
-    if needed.is_empty() {
-        return Ok(BTreeMap::new());
+    if let Some(cached) = cached_registry(base) {
+        return Ok(cached.registry_shared);
     }
-    let mut definitions = BTreeMap::new();
-    for events in histories.catalog_rows(&cells::definitions())? {
-        if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
-            if let Some(Stored::Binary(key)) = stored.get(ID) && !needed.contains(key.as_slice()) {
-                continue;
+    let mut decoded_shared = BTreeMap::new();
+    let mut decoded_owned = BTreeMap::new();
+    let mut max_version = 0u64;
+    let mut max_system_time = Timestamp::MIN;
+    for events in histories.catalog_rows(&registry)? {
+        for event in events {
+            match crate::record_effect::event_version(event) {
+                Some(v) => max_version = max_version.max(v),
+                None => max_version = u64::MAX,
             }
+            max_system_time = max_system_time.max(event.system_from);
+        }
+        if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
             let defined = cells::decode_definition_shared(stored)?;
-            definitions.insert(defined.def.table.clone(), defined);
+            decoded_owned.insert(defined.def.table.clone(), (*defined).clone());
+            decoded_shared.insert(defined.def.table.clone(), defined);
         }
     }
-    Ok(definitions)
+    let stored = store_cached_registry(
+        &base.meta,
+        base.snapshot(),
+        max_version,
+        max_system_time,
+        Arc::new(decoded_owned),
+    );
+    Ok(if decoded_shared.len() == stored.registry_shared.len() { stored.registry_shared } else { Arc::new(decoded_shared) })
 }
 
 /// The text projections `next` maintains at `time` under `generation` and `previous`, the definition it replaces, did not.
@@ -1002,7 +1105,7 @@ fn finish_empty_typed_write(
     if let Some(expiries) = automatic_expiries && expiries.erases_typed_rows()
         && (base.snapshot().contains_table(&cells::definitions()) || write.tables().contains_key(&cells::definitions()))
     {
-        expiries.end_unwritten_rows(&definitions(write, histories)?, histories, base, meta)?;
+        expiries.end_unwritten_rows(&*definitions_shared(base, write, histories)?, histories, base, meta)?;
     }
     Ok(())
 }
@@ -1033,12 +1136,7 @@ pub fn derive_write(
         return Ok(delta);
     }
     let retiring_places = retiring_places_of(&text_publication);
-    let needed: BTreeSet<Vec<u8>> = typed.iter().copied()
-        .chain(automatic_expiries.as_ref().into_iter().flat_map(|expiries| expiries.erased.keys()))
-        .filter_map(|table| TableName::new(&table.schema, &table.table))
-        .map(|name| cells::definition_id(&name))
-        .collect();
-    let definitions = definitions_for(write, histories, &needed)?;
+    let definitions = definitions_shared(base, write, histories)?;
     let time = write.tx_key().system_time.0;
     begin_text_statistics(write, &definitions, histories, time, base, meta)?;
     let (mut consumed, mut unnamed) = (BTreeSet::new(), BTreeSet::new());
@@ -1188,11 +1286,7 @@ pub fn candidate_changes(
     let at_version = rtdb_storage_encoding::coord::Version(at);
     let mut changes: BTreeMap<TableName, rtdb_submit::submit::TableChanges> = BTreeMap::new();
     record_wholesale_definition_changes(write, at_version, histories, &mut changes)?;
-    let needed: BTreeSet<Vec<u8>> = write.tables().keys()
-        .filter_map(|table| TableName::new(&table.schema, &table.table))
-        .map(|name| cells::definition_id(&name))
-        .collect();
-    let definitions = definitions_for(write, histories, &needed)?;
+    let definitions = definitions_shared(base, write, histories)?;
     let erasures = base.snapshot().lineage_erasures();
     for (table, written) in write.tables() {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
@@ -1249,7 +1343,7 @@ pub fn republish_erased_corpora(
     let snapshot = base.snapshot();
     let cut = meta.head();
     let erasures = erased_lineage_overlay(write, effects, snapshot, cut)?;
-    let definitions = definitions(write, histories)?;
+    let definitions = definitions_shared(base, write, histories)?;
     republish_erased_places(&places, &held, &definitions, write, snapshot, histories, &erasures, cut, meta)
 }
 

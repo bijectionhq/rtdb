@@ -36,7 +36,11 @@ use timeline::Contribution;
 use std::collections::BTreeMap;
 
 use rtdb_schema_vocab::SystemColumn;
-use rtdb_storage_encoding::canonical_size::{document_bytes, value_bytes};
+use rtdb_storage_encoding::canonical_size::{
+    add_field_bytes, binary_list_bytes, byte_scalar_size, bytes_value_size, document_bytes,
+    empty_document_bytes, half_scalar_size, long_scalar_size, value_bytes, wide_scalar_size,
+    word_scalar_size,
+};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_storage_encoding::id::Iid;
 use {rtdb_value::{
@@ -198,6 +202,173 @@ pub fn measure(
     cells.retain(|_, value| !matches!(value, Value::Undefined | Value::Null));
     let value_bytes = document_bytes(&cells)?;
     Ok((key.to_vec(), RowSize { key_bytes, value_bytes, index_bytes }))
+}
+
+/// Fast zero-allocation canonical value size for common physical Arrow columns; returns `Ok(None)` when
+/// the caller should fall back to decoding via `rtdb_columnar::read_value_as`.
+fn arrow_cell_canonical_size(
+    ty: &rtdb_storage_encoding::logical::LogicalType,
+    array: &dyn arrow_array::Array,
+    offset: usize,
+) -> Result<Option<Option<u64>>> {
+    use arrow_array::{
+        Array, BinaryArray, BooleanArray, FixedSizeBinaryArray, Float32Array, Float64Array,
+        Int8Array, Int16Array, Int32Array, Int64Array, ListArray, StringArray,
+        TimestampMicrosecondArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
+    };
+    use rtdb_storage_encoding::logical::{ListKind, LogicalType, ScalarType, TimeUnit};
+
+    let inner = match ty {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        other => other,
+    };
+    match inner {
+        LogicalType::Null => Ok(Some(None)),
+        LogicalType::Scalar(ScalarType::Bool) => {
+            let Some(arr) = array.as_any().downcast_ref::<BooleanArray>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(byte_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::I8) => {
+            let Some(arr) = array.as_any().downcast_ref::<Int8Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(byte_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::U8) => {
+            let Some(arr) = array.as_any().downcast_ref::<UInt8Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(byte_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::I16) => {
+            let Some(arr) = array.as_any().downcast_ref::<Int16Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(half_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::U16) => {
+            let Some(arr) = array.as_any().downcast_ref::<UInt16Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(half_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::I32) => {
+            let Some(arr) = array.as_any().downcast_ref::<Int32Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(word_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::U32) => {
+            let Some(arr) = array.as_any().downcast_ref::<UInt32Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(word_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::F32) => {
+            let Some(arr) = array.as_any().downcast_ref::<Float32Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(word_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::I64) => {
+            let Some(arr) = array.as_any().downcast_ref::<Int64Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(|| long_scalar_size(0)).transpose()?))
+        }
+        LogicalType::Scalar(ScalarType::U64) => {
+            let Some(arr) = array.as_any().downcast_ref::<UInt64Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(|| long_scalar_size(0)).transpose()?))
+        }
+        LogicalType::Scalar(ScalarType::F64) => {
+            let Some(arr) = array.as_any().downcast_ref::<Float64Array>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(|| long_scalar_size(0)).transpose()?))
+        }
+        LogicalType::Scalar(ScalarType::Uuid) => {
+            let Some(arr) = array.as_any().downcast_ref::<FixedSizeBinaryArray>() else { return Ok(None); };
+            Ok(Some((!arr.is_null(offset)).then(wide_scalar_size)))
+        }
+        LogicalType::Scalar(ScalarType::Utf8 | ScalarType::Uri | ScalarType::Keyword) => {
+            let Some(arr) = array.as_any().downcast_ref::<StringArray>() else { return Ok(None); };
+            if arr.is_null(offset) { return Ok(Some(None)); }
+            Ok(Some(Some(bytes_value_size(arr.value(offset).len())?)))
+        }
+        LogicalType::Scalar(ScalarType::Binary) => {
+            let Some(arr) = array.as_any().downcast_ref::<BinaryArray>() else { return Ok(None); };
+            if arr.is_null(offset) { return Ok(Some(None)); }
+            Ok(Some(Some(bytes_value_size(arr.value(offset).len())?)))
+        }
+        LogicalType::Scalar(ScalarType::FixedSizeBinary(_)) => {
+            let Some(arr) = array.as_any().downcast_ref::<FixedSizeBinaryArray>() else { return Ok(None); };
+            if arr.is_null(offset) { return Ok(Some(None)); }
+            Ok(Some(Some(bytes_value_size(arr.value(offset).len())?)))
+        }
+        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone }) => {
+            let Some(arr) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() else { return Ok(None); };
+            if arr.is_null(offset) { return Ok(Some(None)); }
+            let tz_len = timezone.as_deref().map_or(0, str::len);
+            Ok(Some(Some(long_scalar_size(tz_len)?)))
+        }
+        LogicalType::List { kind: ListKind::List | ListKind::Set, element }
+            if matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary)) =>
+        {
+            let Some(list) = array.as_any().downcast_ref::<ListArray>() else { return Ok(None); };
+            if list.is_null(offset) { return Ok(Some(None)); }
+            let Some(values) = list.values().as_any().downcast_ref::<BinaryArray>() else { return Ok(None); };
+            let offsets = list.value_offsets();
+            let start = usize::try_from(offsets[offset]).map_err(|_| unmeasurable())?;
+            let end = usize::try_from(offsets[offset + 1]).map_err(|_| unmeasurable())?;
+            let size = binary_list_bytes((start..end).map(|idx| (!values.is_null(idx)).then(|| values.value(idx).len())))?;
+            Ok(Some(Some(size)))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Measures a put row directly from an [`EventBatch`] and precomputed `put_field_types` without allocating
+/// a full `StructFields<Value>` map. Produces the exact same [`RowSize`] as [`measure`].
+pub fn measure_event_batch_put(
+    batch: &rtdb_format::batch::EventBatch,
+    put_field_types: &[rtdb_storage_encoding::logical::LogicalType],
+    row: usize,
+    table: &TableRef,
+    definition: Option<&crate::branch_table::BranchTable>,
+) -> Result<RowSize> {
+    let (put, offset) = batch.put_struct_row(row)?
+        .ok_or_else(unmeasurable)?;
+    if put.fields().len() != put_field_types.len() {
+        return Ok(measure(table, definition, batch.read_put_document(row)?)?.1);
+    }
+    let key_bytes = if let Some(key) = batch.put_binary_cell(row, "_id")? {
+        census_step::key_weight(key.len() as u64)
+    } else {
+        let id_val = batch.read_put_cell_with_types(row, "_id", put_field_types)?
+            .ok_or_else(unmeasurable)?;
+        let id = match id_val {
+            Value::Binary(key) | Value::FixedSizeBinary(key) => EntityId::Binary(key),
+            value => value.owned_entity_id()?,
+        };
+        let mut integer = [0; 8];
+        let (_, key) = id.handle_parts(&mut integer);
+        census_step::key_weight(key.len() as u64)
+    };
+
+    let has_indexes = definition.is_some_and(|d| !d.indexes.is_empty() || !d.side_indexes.is_empty());
+    let index_bytes = if !has_indexes {
+        0
+    } else {
+        let cells = batch.read_put_document(row)?;
+        index_bytes(table, definition, &cells, key_bytes)?
+    };
+
+    let mut total = empty_document_bytes();
+    let written_basis_name = SystemColumn::WrittenBasis.name();
+    for ((field, array), ty) in put.fields().iter().zip(put.columns()).zip(put_field_types) {
+        let name = field.name().as_str();
+        if name == "_id" || name == written_basis_name {
+            continue;
+        }
+        let cell_size = match arrow_cell_canonical_size(ty, array.as_ref(), offset)? {
+            Some(Some(size)) => Some(size),
+            Some(None) => None,
+            None => {
+                let value = rtdb_columnar::read_value_as(ty, field.as_ref(), array.as_ref(), offset)?;
+                if matches!(value, Value::Undefined | Value::Null) {
+                    None
+                } else {
+                    Some(value_bytes(&value)?)
+                }
+            }
+        };
+        if let Some(size) = cell_size {
+            total = add_field_bytes(total, name.len(), size)?;
+        }
+    }
+    Ok(RowSize { key_bytes, value_bytes: total, index_bytes })
 }
 
 #[cfg(test)]

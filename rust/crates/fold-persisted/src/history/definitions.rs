@@ -26,9 +26,22 @@ pub(crate) struct Definitions {
     pub(crate) changed: Option<Basis>,
     /// What a read decoded of the typed definitions on these lines. A changed line starts an empty one.
     pub(crate) typed: crate::definition_memo::DefinitionMemo,
+    /// Cached framed protobuf section of this exact definitions state, reset on any mutation.
+    pub(crate) encoded_section: Arc<std::sync::OnceLock<rtdb_storage_encoding::schema::Framed>>,
+    /// Passive cross-commit memo slot for decoded `sys.definitions` rows (verified against `TableIdentity`).
+    pub(crate) registry_memo: Arc<parking_lot::Mutex<Option<Box<dyn std::any::Any + Send + Sync>>>>,
 }
 
 impl Definitions {
+    /// Returns the cached framed section for this definitions state, encoding it at most once while unchanged.
+    pub(crate) fn framed_section(&self) -> Result<&rtdb_storage_encoding::schema::Framed> {
+        if let Some(cached) = self.encoded_section.get() {
+            return Ok(cached);
+        }
+        let encoded = rtdb_storage_encoding::schema::Framed::encode(self)?;
+        Ok(self.encoded_section.get_or_init(|| encoded))
+    }
+
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed }
 
     /// The version of the newest definition or restore. `None` where no table was ever defined.
@@ -193,6 +206,8 @@ impl Definitions {
         })?;
         self.changed = Some(head.basis);
         self.typed = Default::default();
+        self.encoded_section = Default::default();
+        self.registry_memo = Default::default();
         Ok(())
     }
 }

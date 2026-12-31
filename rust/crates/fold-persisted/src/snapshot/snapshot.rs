@@ -103,12 +103,14 @@ const LEDGER_READS: usize = 16;
 #[derive(Clone)]
 pub struct TableIdentity {
     segments: Vec<std::sync::Weak<LiveTable>>,
+    /// Exact flushed trie `(metadata_key, data_key)` object keys for this table.
+    tries: Vec<(rtdb_unit_contract::ObjectKey, rtdb_unit_contract::ObjectKey)>,
     /// `None` when the snapshot had no lineage erasures; `Some(weak)` otherwise.
     erased: Option<std::sync::Weak<LineageErasures>>,
 }
 
 impl TableIdentity {
-    /// Whether `snap` still holds the exact same live segments and lineage-erasure
+    /// Whether `snap` still holds the exact same live segments, flushed tries, and lineage-erasure
     /// state for `table` with no overlays, caps, read floor, admitted masks, or drops.
     pub fn matches(&self, snap: &Snapshot, table: &TableRef) -> bool {
         if !snap.is_clean_committed() {
@@ -126,6 +128,15 @@ impl TableIdentity {
                 {
                     return false;
                 }
+            }
+        }
+        let current_tries = snap.visible.trie_catalog.current_tries(table);
+        if self.tries.len() != current_tries.len() {
+            return false;
+        }
+        for ((meta, data), trie) in self.tries.iter().zip(current_tries.iter()) {
+            if *meta != trie.metadata_key() || *data != trie.data_key() {
+                return false;
             }
         }
         let mut iter = snap.visible.applied_segments(table);
@@ -160,8 +171,16 @@ impl Snapshot {
         }
         let erased = (!self.visible.erased.is_empty())
             .then(|| Arc::downgrade(&self.visible.erased));
+        let tries = self
+            .visible
+            .trie_catalog
+            .current_tries(table)
+            .iter()
+            .map(|trie| (trie.metadata_key(), trie.data_key()))
+            .collect();
         Some(TableIdentity {
             segments: self.visible.applied_segments(table).map(Arc::downgrade).collect(),
+            tries,
             erased,
         })
     }

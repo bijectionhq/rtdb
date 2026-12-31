@@ -584,7 +584,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
     assert!(keys.contains(&seek(table().table_ref(), place_rows(b"solo"))));
     assert!(keys.contains(&seek(Index::Places.of(&table()), index::prefix_entries(b"tenant"))));
@@ -606,7 +606,7 @@ fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     keys
 }
 
@@ -626,7 +626,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
     assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
     assert!(change_keys(&predicate, 3).iter().all(|key| !keys.contains(key)));
@@ -648,7 +648,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
     assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
     assert!(super::predecessor::sought_keys(&predicate, None).iter().all(|key| !keys.contains(key)));
@@ -678,7 +678,7 @@ fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
                 .reuse_staged_guards([(&part, &prefix)]).unwrap();
             let mut keys = BTreeSet::new();
             read_keys(&lineage, &|_| rtdb_storage_encoding::id::PlacementClass::Home,
-                request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
+                request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
             let (lo, hi) = place_rows(b"solo");
             assert!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }));
             assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
@@ -1166,5 +1166,88 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
             Ok(())
         })
     }).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn cached_registry_reuses_definitions_across_unrelated_commits_and_invalidates_on_redefine() -> Result<()> {
+    use adapter::{Mutation, PutRow};
+    use rtdb_storage_encoding::coord::{DatabaseId, SpaceId};
+    use rtdb_unit_store::cache::BufferPool;
+
+    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x0000000000004000800000000000000b).as_bytes());
+    let table = || TableName::new("app", "cached_notes").unwrap();
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
+    let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(
+        SpaceId([3; 32]),
+        DbHead::genesis(DATABASE.0),
+        &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)),
+        Default::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let mut state = TransactState::new(head, Arc::clone(&memory));
+    let submit = |tag: u8, guards: Vec<adapter::Guard>, ops: Vec<Mutation>| {
+        GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
+            database_id: LogId::of(DATABASE).bytes(),
+            retry_key: RetryIdentity::perpetual([tag; 16]).unwrap(),
+            guards,
+            ops,
+            blinding: None,
+            within: None,
+        }, DecisionScope::unrestricted())
+    };
+    let put_row = |id: u8| Mutation::Put {
+        table: table(),
+        row: PutRow {
+            key: rtdb_schema::model::PrimaryKey { prefix: b"here".to_vec(), suffix: vec![id] },
+            units: BTreeSet::new(),
+            columns: Default::default(),
+            valid_from: None,
+            valid_to: None,
+            expires: None,
+        },
+    };
+    let define = submit(1, vec![], vec![Mutation::Define(TableDef {
+        table: table(),
+        columns: vec![],
+        indexes: vec![],
+        valid_mode: false.into(),
+        expires: false,
+        primary_key: vec!["_id".into()],
+        partition_by: None,
+    })]);
+    let Resolved::Decided(append1) = crate::transact::tests::resolve_typed(&state, &buffers, &define, 1, None).await? else { panic!() };
+    assert_eq!(state.adopt_prepared(&append1)?.outcome, Outcome::Then);
+
+    let put1 = submit(2, vec![], vec![put_row(1)]);
+    let Resolved::Decided(append2) = crate::transact::tests::resolve_typed(&state, &buffers, &put1, 2, None).await? else { panic!() };
+    assert_eq!(state.adopt_prepared(&append2)?.outcome, Outcome::Then);
+    let cached_after_put1 = crate::typed::derive::cached_registry(state.head()).expect("registry cached after first unrelated put");
+    assert!(cached_after_put1.registry_only.contains_key(&table()));
+
+    let put2 = submit(3, vec![adapter::Guard::Unchanged {
+        since: 2,
+        predicate: Predicate {
+            table: table(),
+            partition_in: [b"here".to_vec()].into(),
+            partition_prefixes: Default::default(),
+            valid: rtdb_read::filter::ValidSelect::All,
+            filter: None,
+        },
+    }], vec![put_row(2)]);
+    let keys = state.read_keys(&put2, None);
+    assert!(!keys.contains(&whole_table(&cells::definitions())), "warm cache skips whole-table sys.definitions scan");
+    let Resolved::Decided(append3) = crate::transact::tests::resolve_typed(&state, &buffers, &put2, 3, None).await? else { panic!() };
+    assert_eq!(state.adopt_prepared(&append3)?.outcome, Outcome::Then);
+    let cached_after_put2 = crate::typed::derive::cached_registry(state.head()).expect("registry cache survives unrelated commit");
+    assert!(Arc::ptr_eq(&cached_after_put1.registry_only, &cached_after_put2.registry_only));
+
+    let drop_req = submit(4, vec![], vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
+    let Resolved::Decided(append4) = crate::transact::tests::resolve_typed(&state, &buffers, &drop_req, 4, None).await? else { panic!() };
+    assert_eq!(state.adopt_prepared(&append4)?.outcome, Outcome::Then);
+    assert!(crate::typed::derive::cached_registry(state.head()).is_none(), "writing sys.definitions invalidates cached registry");
     Ok(())
 }

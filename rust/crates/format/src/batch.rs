@@ -346,6 +346,20 @@ impl EventBatch {
         Ok(binary_cell_bytes(cell.array, cell.row))
     }
 
+    /// Borrows the put document [`StructArray`] and row offset for `row`, or `None` if `row` is not a put.
+    pub fn put_struct_row(&self, row: usize) -> Result<Option<(&StructArray, usize)>> {
+        let union = self.operations()?;
+        if !batch_step::row_in_bounds(row, union.len()) { return Err(invalid("Event row is out of bounds")); }
+        let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
+        let leg = union.type_id(row);
+        if !legs.iter().any(|(id, field)| batch_step::selected_put_leg(id, leg, field.name() == "put")) { return Ok(None); }
+        let put = union.child(leg).as_any().downcast_ref::<StructArray>()
+            .ok_or_else(|| invalid("Put operations must contain document structs"))?;
+        let offset = union.value_offset(row);
+        if !put.is_valid(offset) { return Err(invalid("A put operation must contain a document struct")); }
+        Ok(Some((put, offset)))
+    }
+
     /// Reads a single named cell from a put row using precomputed physical put field types.
     pub fn read_put_cell_with_types(&self, row: usize, name: &str, put_types: &[LogicalType]) -> Result<Option<Value>> {
         let union = self.operations()?;
@@ -770,7 +784,12 @@ pub fn copy_event_batch(events: &[StoredEvent], put_fields: Option<StructFields<
 /// Builds a funded index batch with scratch for one document column at a time, laid out as a live page.
 /// `copy` selects the stored-cell writer, which preserves existing decimal coefficients.
 pub fn owned_event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, copy: bool, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    let (header_charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
+    owned_event_batch_ref(events, put_fields.as_ref(), copy, memory)
+}
+
+/// As [`owned_event_batch`], borrowing `put_fields` so the caller can retain it without cloning.
+pub fn owned_event_batch_ref<E: EncodedEvent>(events: &[E], put_fields: Option<&StructFields<LogicalType>>, copy: bool, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let (header_charge, metadata) = event_charges(events.len(), put_fields, memory)?;
     funded_event_batch_with_recency(events, put_fields, false, copy, memory, false, None, header_charge, metadata)
 }
 
@@ -871,7 +890,7 @@ fn slab_timestamps(
     buf: &Buffer, span: (usize, usize), rows: usize, owners: &Arc<[Arc<FundedAllocation>]>,
 ) -> FundedColumn {
     let values = ScalarBuffer::<i64>::new(buf.slice_with_length(span.0, span.1), 0, rows);
-    let array = TimestampMicrosecondArray::new(values, None).with_timezone("UTC");
+    let array = TimestampMicrosecondArray::new(values, None).with_timezone_opt(Some(static_utc_timezone()));
     slab_column(Arc::new(array), owners)
 }
 
@@ -982,16 +1001,17 @@ struct FundedHeaders {
 impl FundedHeaders {
     #[allow(clippy::too_many_arguments)]
     fn from_slab(
-        buf: Buffer, owner: Option<Arc<FundedAllocation>>, shared_owners: Arc<[Arc<FundedAllocation>]>,
+        buf: Buffer, shared_owners: Arc<[Arc<FundedAllocation>]>,
         spans: &HeaderSpans, rows: usize, op_fields: UnionFields, op_children: Vec<FundedColumn>, empty_recency: bool,
     ) -> Result<Self> {
         let type_ids = ScalarBuffer::<i8>::new(buf.slice_with_length(spans.types.0, spans.types.1), 0, rows);
         let op_offsets = ScalarBuffer::<i32>::new(buf.slice_with_length(spans.offsets.0, spans.offsets.1), 0, rows);
-        let op_col = FundedColumn::from_union(
+        let op_col = FundedColumn::from_union_with_owners(
             op_fields,
-            (type_ids, owner.clone()),
-            Some((op_offsets, owner)),
+            type_ids,
+            Some(op_offsets),
             op_children,
+            Arc::clone(&shared_owners),
         )?;
 
         let fields = event_field_refs(op_col.data_type().clone(), spans.recency.is_some() || empty_recency);
@@ -1004,7 +1024,7 @@ impl FundedHeaders {
         if let Some(span) = spans.recency {
             columns.push(slab_timestamps(&buf, span, rows, &shared_owners));
         } else if empty_recency {
-            let array = TimestampMicrosecondArray::from(Vec::<i64>::new()).with_timezone("UTC");
+            let array = TimestampMicrosecondArray::from(Vec::<i64>::new()).with_timezone_opt(Some(static_utc_timezone()));
             columns.push(FundedColumn::from_funded_copies(Arc::new(array), []));
         }
 
@@ -1329,20 +1349,20 @@ struct PackedPutSpec {
 fn pack_put_columns_in_slab<E: EncodedEvent>(
     slab: &mut EventSlab,
     documents: &[&E],
-    fields: StructFields<LogicalType>,
+    fields: &StructFields<LogicalType>,
     copy: bool,
     memory: &Arc<MemoryBudget>,
 ) -> Result<PackedPutSpec> {
-    if documents.iter().any(|doc| !doc.put_within(&fields)) {
+    if documents.iter().any(|doc| !doc.put_within(fields)) {
         return Err(Anomaly::from_code(rtdb_columnar::errors::COLUMN_TYPE_MISMATCH, "Document has a field outside its declared layout"));
     }
     let mut schema = Vec::with_capacity(fields.len());
     let mut columns = Vec::with_capacity(fields.len());
     for (name, ty) in fields {
-        let field = put_column_field(&name, &ty)?;
-        let col = match try_pack_put_column_in_slab(slab, documents, &name, &ty)? {
+        let field = put_column_field(name, ty)?;
+        let col = match try_pack_put_column_in_slab(slab, documents, name, ty)? {
             Some(packed) => packed,
-            None => SlabPutColumn::Ready(build_single_put_column(documents, &name, &field, &ty, copy, Some(memory))?),
+            None => SlabPutColumn::Ready(build_single_put_column(documents, name, &field, ty, copy, Some(memory))?),
         };
         schema.push(field);
         columns.push(col);
@@ -1358,6 +1378,9 @@ fn finish_funded_op_children(
     deletes: i32, erases: i32, redacted: i32, redacted_leg: bool,
 ) -> Result<(UnionFields, Vec<FundedColumn>)> {
     let nulls = |count: i32| {
+        if count == 0 {
+            return Ok(static_empty_null_column());
+        }
         usize::try_from(count)
             .map(|count| FundedColumn::from_funded_copies(Arc::new(NullArray::new(count)) as ArrayRef, []))
             .map_err(invalid)
@@ -1397,13 +1420,13 @@ fn funded_slab_layout<E: EncodedEvent>(
 }
 
 fn funded_event_batch_with_recency<E: EncodedEvent>(
-    events: &[E], put_fields: Option<StructFields<LogicalType>>, recency: bool, copy: bool,
+    events: &[E], put_fields: Option<&StructFields<LogicalType>>, recency: bool, copy: bool,
     memory: &Arc<MemoryBudget>, redacted_leg: bool, positions: Option<EventPositionLayout>,
     mut charge: Arc<MemoryReservation>, metadata: usize,
 ) -> Result<FundedBatch> {
     let rows = events.len();
     let mut puts = Vec::new();
-    let put_fields = resolve_event_put_fields(put_fields, events);
+    let put_fields = put_fields.filter(|fields| !fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));
     let (placed, headers) = place_events(events, put_fields.is_some(), positions, &mut puts)?;
     let recencies = collect_event_recencies(events)?;
     let empty_recency = batch_step::needs_empty_recency_column(recency, rows == 0);
@@ -1426,7 +1449,7 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
     let (op_fields, op_children) = finish_funded_op_children(
         packed_put, puts.len(), &buf, deletes, erases, redacted, redacted_leg,
     )?;
-    let mut batch = FundedHeaders::from_slab(buf, owner, shared_owners, &spans, rows, op_fields, op_children, empty_recency)?;
+    let mut batch = FundedHeaders::from_slab(buf, shared_owners, &spans, rows, op_fields, op_children, empty_recency)?;
     if has_keys {
         batch.append_keys(build_entity_keys_column(events, Some(memory))?, memory)?;
     }
@@ -1627,13 +1650,12 @@ fn build_shared_put_batch(
     let row_limit = i32::try_from(rows).map_err(invalid)?;
     let spans = slab.pack_headers(headers, None, std::iter::repeat_n(2i8, rows), 0..row_limit, &layout, std::iter::empty());
     let op_fields = operation_fields(Some(put_col.data_type().clone()), false);
-    let null_col = || FundedColumn::from_funded_copies(Arc::new(NullArray::new(0)) as ArrayRef, []);
-    let children = vec![null_col(), null_col(), put_col];
+    let children = vec![static_empty_null_column(), static_empty_null_column(), put_col];
     let non_put_bytes = layout_bytes.checked_add(slab.len()).ok_or_else(event_size)?;
     sole_grant(&mut reservation)?.settle_to(non_put_bytes)?;
     let (buf, owner) = slab.finish(reservation);
     let shared_owners = slab_owners(&owner);
-    let mut batch = FundedHeaders::from_slab(buf, owner, shared_owners, &spans, rows, op_fields, children, false)?;
+    let mut batch = FundedHeaders::from_slab(buf, shared_owners, &spans, rows, op_fields, children, false)?;
     if let Some(keys) = keys {
         batch.append_keys(Arc::new(keys), memory)?;
     }
@@ -2074,8 +2096,18 @@ fn operation_fields(put: Option<DataType>, redacted: bool) -> UnionFields {
     UnionFields::from_fields(fields)
 }
 
+fn static_utc_timezone() -> Arc<str> {
+    static TZ: OnceLock<Arc<str>> = OnceLock::new();
+    Arc::clone(TZ.get_or_init(|| Arc::from("UTC")))
+}
+
+fn static_empty_null_column() -> FundedColumn {
+    static COL: OnceLock<FundedColumn> = OnceLock::new();
+    COL.get_or_init(|| FundedColumn::from_funded_copies(Arc::new(NullArray::new(0)) as ArrayRef, [])).clone()
+}
+
 fn event_time_type() -> DataType {
-    DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into()))
+    DataType::Timestamp(ArrowTimeUnit::Microsecond, Some(static_utc_timezone()))
 }
 
 fn recency_field() -> Field { Field::new("_recency", event_time_type(), false) }
@@ -2108,6 +2140,8 @@ fn event_fields(iid: DataType, op: DataType, recency: bool) -> Vec<Field> {
 
 fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
     static ID_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static ROW_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static ROW_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
     static KEY_PREFIX_BIN: OnceLock<FieldRef> = OnceLock::new();
     static WRITTEN_BASIS_BIN: OnceLock<FieldRef> = OnceLock::new();
     static WRITTEN_BASIS_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
@@ -2119,6 +2153,12 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
     match (name, ty) {
         ("_id", LogicalType::Scalar(ScalarType::Binary)) => {
             return Ok(Arc::clone(ID_BIN.get_or_init(|| Arc::new(Field::new("_id", DataType::Binary, false)))));
+        }
+        ("row", LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(ROW_BIN.get_or_init(|| Arc::new(Field::new("row", DataType::Binary, false)))));
+        }
+        ("row", LogicalType::Maybe(inner)) if matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(ROW_MAYBE_BIN.get_or_init(|| Arc::new(Field::new("row", DataType::Binary, true)))));
         }
         ("_key_prefix", LogicalType::Scalar(ScalarType::Binary)) => {
             return Ok(Arc::clone(KEY_PREFIX_BIN.get_or_init(|| Arc::new(Field::new("_key_prefix", DataType::Binary, false)))));
@@ -2355,7 +2395,7 @@ pub fn copy_compaction_batch<E: EncodedEvent>(
         if events.iter().any(|event| event.recency().is_some() != recency) {
             return Err(invalid("Event recency does not match the declared schema"));
         }
-        return funded_event_batch_with_recency(events, put_fields, recency, true, memory, redacted_leg, positions, charge, metadata);
+        return funded_event_batch_with_recency(events, put_fields.as_ref(), recency, true, memory, redacted_leg, positions, charge, metadata);
     }
     let batch = event_batch_with_recency(events, put_fields, iid_encoding, recency, true, Some(memory), redacted_leg, positions)?;
     finish_event_batch(batch, charge, metadata, memory)
