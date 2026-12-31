@@ -275,7 +275,9 @@ fn append_adapter<'v>(
         }
     };
     // The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
-    let recorded = RecordedRequest::of_adapter_with_commitments(request, Answered::of(batch.outcome()), commitments)?;
+    let (recorded, decoded_recorded) = RecordedRequest::of_adapter_with_commitments_opened(
+        request, Answered::of(batch.outcome()), commitments,
+    )?;
     let requested_bytes = recorded.as_bytes().len().saturating_add(submit.guards.len().saturating_mul(128));
     batch.set_metadata_digest(metadata.submit_digest()?);
     batch.set_time_assignment(time)?;
@@ -306,7 +308,7 @@ fn append_adapter<'v>(
             receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
             request: Some(recorded),
             adapter_frame: Some(frame),
-            opened: super::super::opened::Opened::requested_len(requested_bytes).leaving(left), appended: None,
+            opened: super::super::opened::Opened::preopened(requested_bytes, batch, decoded_recorded).leaving(left), appended: None,
         },
         typed: Some(typed),
         author,

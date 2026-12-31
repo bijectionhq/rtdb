@@ -952,7 +952,7 @@ impl<'a> RowChanges<'a> {
     }
 
     fn put(
-        &mut self, mut meta: DbHead, buffer: &mut TransactionBuffer<Snapshot>, memory: &Arc<MemoryBudget>, table: &TableRef,
+        &mut self, mut meta: DbHead, buffer: &mut TransactionBuffer<Snapshot>, _memory: &Arc<MemoryBudget>, table: &TableRef,
         cells: &StructFields<Value>, valid: &Interval, typed_key: Option<&Vec<u8>>, erase_by: impl Fn() -> Result<Timestamp>,
     ) -> Result<DbHead> {
         if crate::erased_units::is_marker_table(table) { meta = meta.record_erase(erase_by()?)?; }
@@ -961,10 +961,7 @@ impl<'a> RowChanges<'a> {
         }
         // The id says how the row is stored, whoever decided the record. No untyped write has a byte id
         // ([`super::decide::author::ClearedArm`]).
-        if let Some(key) = typed_key {
-            let document = crate::typed::cells::document(cells, memory)?;
-            buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid)?;
-        } else if matches!(cells.get("_id"), Some(Value::Binary(_))) {
+        if typed_key.is_some() || matches!(cells.get("_id"), Some(Value::Binary(_))) {
             buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
         } else {
             buffer.put(table.clone(), cells.clone(), *valid)?;
