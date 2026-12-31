@@ -1121,16 +1121,26 @@ impl<'a> Reader<'a> {
 
     /// Choose the window closure using headers alone, preserving the segment and ordinal of each selected row.
     fn live_positions<E: HistoryEvent>(
-        &self, table: &TableRef, iid: Iid, history: &VisibleHistory<E>,
+        &self,
+        per_segment: &[(Option<Arc<crate::live::LocatedRows>>, std::ops::Range<usize>)],
+        history: &VisibleHistory<E>,
     ) -> Result<Option<BTreeSet<(usize, usize)>>> {
+        if !history.is_narrow() {
+            return Ok(None);
+        }
         let mut headers = Vec::new();
-        for (segment_at, segment) in self.snapshot.iter_segments(table).enumerate() {
-            for (ordinal, source) in segment.iid_sources(iid, &self.memory)?.enumerate() {
-                let (header, _) = source?;
-                if self.admits_header(header) { headers.push((header, (segment_at, ordinal))); }
+        for (segment_at, (rows, range)) in per_segment.iter().enumerate() {
+            let Some(rows) = rows.as_ref() else { continue };
+            let slice = rows.headers.get(range.clone()).ok_or_else(miss)?;
+            for (ordinal, &header) in slice.iter().enumerate() {
+                if self.admits_header(header) {
+                    headers.push((header, (segment_at, ordinal)));
+                }
             }
         }
-        headers.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
+        if headers.len() > 1 {
+            headers.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
+        }
         let newest_first: Vec<_> = headers.iter().map(|(header, _)| *header).collect();
         history.live_closure(&newest_first).map(|kept| {
             kept.into_iter().map(|position| Ok(numbered(&headers, position, miss)?.1)).collect()
@@ -1141,11 +1151,113 @@ impl<'a> Reader<'a> {
         &self, table: &TableRef, iids: &[Iid], histories: &mut [VisibleHistory<E>],
         allowance: &mut Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
     ) -> Result<()> {
-        let closures = iids.iter().zip(histories.iter())
-            .map(|(&iid, history)| self.live_positions(table, iid, history)).collect::<Result<Vec<_>>>()?;
-        for (at, segment) in self.snapshot.iter_segments(table).enumerate() {
-            for ((&iid, closure), history) in iids.iter().zip(&closures).zip(histories.iter_mut()) {
-                self.read_segment_history(segment, at, iid, closure.as_ref(), history, allowance, open, charge)?;
+        enum LivePlan {
+            Empty,
+            Single { segment: usize, row_index: usize, header: EventHeader, has_other_selected: bool },
+            Closure(Option<BTreeSet<(usize, usize)>>),
+        }
+
+        let segments: Vec<&LiveTable> = self.snapshot.iter_segments(table).map(Arc::as_ref).collect();
+        if segments.is_empty() || iids.is_empty() {
+            for history in histories { history.enter_closure(); }
+            return Ok(());
+        }
+        let prepaid = self.memory.is_prepaid().then_some(&self.memory);
+        let fast_single_eligible = segments.len() == 1 || allowance.is_none();
+        let mut located_by_iid = Vec::with_capacity(iids.len());
+        let mut plans = Vec::with_capacity(iids.len());
+        for (&iid, history) in iids.iter().zip(histories.iter()) {
+            let mut per_segment = Vec::with_capacity(segments.len());
+            for segment in &segments {
+                per_segment.push(segment.iid_rows(iid, prepaid)?);
+            }
+            let plan = if fast_single_eligible {
+                let mut best: Option<(usize, usize, EventHeader)> = None;
+                let mut admitted_count = 0usize;
+                for (segment_at, (rows, range)) in per_segment.iter().enumerate() {
+                    let Some(rows) = rows.as_ref() else { continue };
+                    let slice = rows.headers.get(range.clone()).ok_or_else(miss)?;
+                    for (offset, &header) in slice.iter().enumerate() {
+                        if self.admits_header(header) {
+                            admitted_count += 1;
+                            if best.is_none_or(|(_, _, prev)| header.precedence() > prev.precedence()) {
+                                best = Some((segment_at, range.start + offset, header));
+                            }
+                        }
+                    }
+                }
+                match best {
+                    None => LivePlan::Empty,
+                    Some((segment, row_index, header)) if history.single_header_settles(&header) => {
+                        let has_other_selected = if admitted_count <= 1 || allowance.is_none() {
+                            false
+                        } else if !history.is_narrow() {
+                            true
+                        } else {
+                            let (from, to) = history.window_bounds();
+                            let (rows, range) = per_segment.get(segment).ok_or_else(miss)?;
+                            let rows = rows.as_ref().ok_or_else(miss)?;
+                            let slice = rows.headers.get(range.clone()).ok_or_else(miss)?;
+                            slice.iter().enumerate().any(|(offset, &other)| {
+                                range.start + offset != row_index
+                                    && self.admits_header(other)
+                                    && (other.op == EventOp::Erase
+                                        || (other.valid_time.lower().0 < to && from < other.valid_time.upper().0))
+                            })
+                        };
+                        LivePlan::Single { segment, row_index, header, has_other_selected }
+                    }
+                    Some(_) => LivePlan::Closure(self.live_positions(&per_segment, history)?),
+                }
+            } else {
+                LivePlan::Closure(self.live_positions(&per_segment, history)?)
+            };
+            located_by_iid.push(per_segment);
+            plans.push(plan);
+        }
+        for (at, segment) in segments.iter().enumerate() {
+            for ((per_segment, plan), history) in located_by_iid.iter().zip(&plans).zip(histories.iter_mut()) {
+                let (rows, range) = per_segment.get(at).ok_or_else(miss)?;
+                match plan {
+                    LivePlan::Empty => {}
+                    LivePlan::Single { segment: target, row_index, header, has_other_selected } => {
+                        if *target == at && reader_w48_step::examine_live(Some(true), true) {
+                            let mut settled = false;
+                            if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
+                            if history.wants(header) {
+                                let rows_ref = rows.as_ref().ok_or_else(miss)?;
+                                let pos = *rows_ref.located.get(*row_index).ok_or_else(miss)?;
+                                let row = segment.row_at(pos)?;
+                                if let Some(event) = open(row.batch.view(), row.row, *header)? {
+                                    offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
+                                    settled = history.settled_system_from().is_some();
+                                }
+                            }
+                            if settled {
+                                if *has_other_selected
+                                    && let Some(window) = allowance.as_deref_mut()
+                                {
+                                    window.examine_history_header();
+                                }
+                            } else {
+                                // Open skipped this event (e.g. masked); fall back to full live history.
+                                let closure = self.live_positions(per_segment, history)?;
+                                for (seg_at, seg) in segments.iter().enumerate() {
+                                    let (seg_rows, seg_range) = per_segment.get(seg_at).ok_or_else(miss)?;
+                                    self.read_segment_history(
+                                        seg, seg_at, seg_rows.as_deref(), seg_range.clone(),
+                                        closure.as_ref(), history, allowance, open, charge,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                    LivePlan::Closure(closure) => {
+                        self.read_segment_history(
+                            segment, at, rows.as_deref(), range.clone(), closure.as_ref(), history, allowance, open, charge,
+                        )?;
+                    }
+                }
             }
         }
         for history in histories { history.enter_closure(); }
@@ -1154,19 +1266,49 @@ impl<'a> Reader<'a> {
 
     #[allow(clippy::too_many_arguments)]
     fn read_segment_history<E: HistoryEvent + Send>(
-        &self, segment: &LiveTable, at: usize, iid: Iid, closure: Option<&BTreeSet<(usize, usize)>>,
+        &self, segment: &LiveTable, at: usize, rows: Option<&crate::live::LocatedRows>,
+        range: std::ops::Range<usize>, closure: Option<&BTreeSet<(usize, usize)>>,
         history: &mut VisibleHistory<E>, allowance: &mut Option<&mut RowWindowAllowance>,
         open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
     ) -> Result<()> {
-        let mut located = segment.iid_sources(iid, &self.memory)?.enumerate()
-            .map(|(ordinal, source)| source.map(|(header, row)| (header, row, ordinal)))
-            .collect::<Result<Vec<_>>>()?;
-        located.sort_by_key(|(header, ..)| std::cmp::Reverse(header.precedence()));
-        for (header, row, ordinal) in located {
+        let Some(rows) = rows else { return Ok(()); };
+        if range.is_empty() {
+            return Ok(());
+        }
+        if range.len() == 1 {
+            let row_index = range.start;
+            let header = *rows.headers.get(row_index).ok_or_else(miss)?;
+            let selected = closure.map(|kept| kept.contains(&(at, 0)));
+            if !reader_w48_step::examine_live(selected, self.admits_header(header)) {
+                return Ok(());
+            }
+            if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
+            if !history.wants(&header) {
+                return Ok(());
+            }
+            let located = *rows.located.get(row_index).ok_or_else(miss)?;
+            let row = segment.row_at(located)?;
+            if let Some(event) = open(row.batch.view(), row.row, header)? {
+                offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
+            }
+            return Ok(());
+        }
+        let slice = rows.headers.get(range.clone()).ok_or_else(miss)?;
+        let mut located = Vec::new();
+        for (ordinal, &header) in slice.iter().enumerate() {
             let selected = closure.map(|kept| kept.contains(&(at, ordinal)));
-            if !reader_w48_step::examine_live(selected, self.admits_header(header)) { continue; }
+            if reader_w48_step::examine_live(selected, self.admits_header(header)) {
+                located.push((header, range.start + ordinal));
+            }
+        }
+        if located.len() > 1 {
+            located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
+        }
+        for (header, row_index) in located {
             if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
             if !history.wants(&header) { break; }
+            let pos = *rows.located.get(row_index).ok_or_else(miss)?;
+            let row = segment.row_at(pos)?;
             if let Some(event) = open(row.batch.view(), row.row, header)? {
                 offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
             }

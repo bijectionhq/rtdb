@@ -100,6 +100,21 @@ impl<E: HistoryEvent> VisibleHistory<E> {
         self.events.last().filter(|_| self.scan.settled()).map(|event| event.header().system_from)
     }
 
+    /// Whether this history asks for a narrow valid-time window rather than all of valid time.
+    pub(super) fn is_narrow(&self) -> bool {
+        let (from, to) = self.window.bounds();
+        scan::narrow(from, to)
+    }
+
+    /// Whether a single newest admitted header settles this window by itself: once offered,
+    /// `VisibleHistory` is settled and wants no older version.
+    pub(super) fn single_header_settles(&self, header: &EventHeader) -> bool {
+        let (from, to) = self.window.bounds();
+        from < to
+            && (header.op == EventOp::Erase
+                || (header.valid_time.lower().0 <= from && to <= header.valid_time.upper().0))
+    }
+
     /// The positions, in `headers` (newest first, every one admitted at the cut), of the versions a read over this
     /// history's window keeps when they alone settle it: the window's closure (`RTDB.Read.VisibleWindow.closure_sound`).
     /// `None` when they do not settle it, or the window is all of valid time: the read then takes the newest-first prefix.
@@ -257,6 +272,38 @@ mod tests {
         let history = VisibleHistory::<StoredEvent>::within(rtdb_changes::changes::HistoryWindow::between(0, 20));
         assert!(history.live_closure(&[partial]).is_none());
         assert_eq!(history.live_closure(&[partial, row]), Some(std::collections::BTreeSet::from([0, 1])));
+    }
+
+    #[test]
+    fn single_header_settles_matches_seen_singleton() {
+        let covering = put(5, (0, 20));
+        let always = put(5, ALWAYS);
+        let erase = event(5, (0, 1), StoredOperation::Erase);
+        let partial = put(4, (2, 6));
+        let older = put(1, ALWAYS);
+
+        let all = VisibleHistory::<StoredEvent>::default();
+        assert!(!all.single_header_settles(&covering.header()));
+        assert!(all.single_header_settles(&always.header()));
+        assert!(all.single_header_settles(&erase.header()));
+        for newest in [always.clone(), erase.clone()] {
+            let mut h = VisibleHistory::<StoredEvent>::default();
+            h.insert(newest.clone());
+            assert!(h.settled_system_from().is_some());
+            assert!(!h.wants(&partial.header()));
+            assert!(!h.wants(&older.header()));
+        }
+
+        let window = rtdb_changes::changes::HistoryWindow::between(0, 20);
+        let narrow = VisibleHistory::<StoredEvent>::within(window.clone());
+        for newest in [covering, always, erase] {
+            assert!(narrow.single_header_settles(&newest.header()));
+            assert_eq!(
+                seen(vec![newest.clone(), partial.clone(), older.clone()], window.clone()),
+                vec![newest],
+            );
+        }
+        assert!(!narrow.single_header_settles(&partial.header()));
     }
 
     #[test]
