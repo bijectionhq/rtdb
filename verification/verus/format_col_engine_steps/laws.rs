@@ -12,8 +12,8 @@ verus! {
 
 fn gather_charge(field: usize, cell: usize) -> (out: Option<usize>)
     ensures
-        out matches Some(n) ==> n == 4096 + 8 * field + 4 * cell,
-        out is None <==> 4096 + 8 * field + 4 * cell > usize::MAX,
+        out matches Some(n) ==> n == 4096 + 8 * field + cell,
+        out is None <==> 4096 + 8 * field + cell > usize::MAX,
 {
     match copy_schema_bytes(field) {
         Some(base) => spill_column_cell_bound(base, cell),

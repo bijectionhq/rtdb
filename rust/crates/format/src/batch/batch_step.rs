@@ -465,7 +465,7 @@ fn gather_uses_both_offsets_and_never_wraps_its_charge() {
     let last = (usize::MAX - 4096) / 8;
     assert_eq!(copy_schema_bytes(last), Some(usize::MAX - 7));
     assert_eq!(copy_schema_bytes(last + 1), None);
-    assert_eq!(copy_schema_bytes(last).and_then(|bytes| spill_column_cell_bound(bytes, 2)), None);
+    assert_eq!(copy_schema_bytes(last).and_then(|bytes| spill_column_cell_bound(bytes, 8)), None);
 }
 
 /// Whether a spill-compaction range set passes its header-level layout preconditions.
@@ -477,21 +477,18 @@ pub fn spill_ranges_header_ok(has_first: bool, iid_is_ree: bool, put_unencoded: 
     has_first && !iid_is_ree && put_unencoded
 }
 
-/// Checked cell-copy reservation accumulation `bound + cell_bytes * 4` for spill compaction.
+/// Adds the bytes of one copied cell to the reservation of its column. `cell_bytes` already bounds its payload and places,
+/// and the copy takes its room once, so nothing multiplies it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Some(v) ==> (v as int == (bound as int) + (cell_bytes as int) * 4),
-        out is None <==> ((bound as int) + (cell_bytes as int) * 4 > usize::MAX as int),
+        out matches Some(v) ==> (v as int == (bound as int) + (cell_bytes as int)),
+        out is None <==> ((bound as int) + (cell_bytes as int) > usize::MAX as int),
 ))]
 pub fn spill_column_cell_bound(bound: usize, cell_bytes: usize) -> Option<usize> {
-    if cell_bytes > usize::MAX / 4 {
+    if bound > usize::MAX - cell_bytes {
         return None;
     }
-    let extra = cell_bytes * 4;
-    if bound > usize::MAX - extra {
-        return None;
-    }
-    Some(bound + extra)
+    Some(bound + cell_bytes)
 }
 
 /// Whether `event_batch_with_recency` must insert an empty `_recency` column on an empty page.

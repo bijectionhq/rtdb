@@ -211,6 +211,27 @@ impl IndexBatch {
             headers: (headers.into_boxed_slice(), header_reservation),
         }))
     }
+    /// The rows `rows` of this batch, lying where they lie: the slice shares the schema, the types and the allocations, and
+    /// pays only for its own headers. It counts its share of the retained bytes, so the slices of a batch sum to the batch.
+    pub fn slice(&self, rows: std::ops::Range<usize>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let outside = || invalid("Event slice exceeds its batch");
+        let headers = self.headers().get(rows.clone()).ok_or_else(outside)?.to_vec();
+        let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
+        let funded = self.funded.slice(rows.start, headers.len())?;
+        let events = self.events.with_same_schema(funded.as_record_batch().clone())?;
+        let share = u128::from(self.retained_bytes) * headers.len() as u128 / self.len().max(1) as u128;
+        Ok(Arc::new(Self {
+            funded,
+            events,
+            put_types: Arc::clone(&self.put_types),
+            put_field_types: Arc::clone(&self.put_field_types),
+            system_times: header_times(&headers),
+            retained_bytes: u64::try_from(share).map_err(|_| outside())?,
+            canonical_iids: OnceLock::new(), text: OnceLock::new(),
+            packing_level: 0,
+            headers: (headers.into_boxed_slice(), header_reservation),
+        }))
+    }
     fn with_decoded_headers(
         funded: FundedBatch, events: EventBatch, headers: Vec<EventHeader>, header_reservation: Arc<MemoryReservation>,
     ) -> Result<Arc<Self>> {

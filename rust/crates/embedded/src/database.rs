@@ -438,7 +438,7 @@ impl Standalone {
     fn stopped(&self) -> bool { database_w33_step::reopens(self.running.as_ref().map(|running| running.local.stopped())) }
 
     fn attempt(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope) -> Result<Decided, SubmitError> {
-        self.compact().map_err(SubmitError::Storage)?;
+        if let Err(error) = self.compact() { return Err(self.uncompacted(error)); }
         let Running { local, client } = self.resumed().map_err(SubmitError::Storage)?;
         let mut now = client.clock().map_err(SubmitError::Storage)?.now;
         #[cfg(feature = "sim")]
@@ -490,6 +490,16 @@ impl Standalone {
     fn erase_through(&mut self, erase: Version) -> io::Result<()> {
         self.resumed()?.local.reclaim(erase)?.map_err(io::Error::other)?;
         if self.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
+    }
+
+    /// What a submission says whose log could not be compacted first. Nothing of it was appended. Where the engine still runs,
+    /// another opening would change nothing, so the submission is rejected with the reason.
+    fn uncompacted(&self, error: io::Error) -> SubmitError {
+        if self.stopped() { return SubmitError::Storage(error); }
+        match error.downcast::<Anomaly>() {
+            Ok(anomaly) => SubmitError::Rejected(anomaly),
+            Err(error) => SubmitError::Storage(error),
+        }
     }
 
     /// Runs a checkpoint that is due, unless an answer is still being delivered.

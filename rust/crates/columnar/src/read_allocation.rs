@@ -74,7 +74,7 @@ fn value_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<Paddin
             let (entries, span) = crate::parts::children(array, row)?;
             add(range(child, entries, span.start, span.end, copy)?, mul(span.len(), mul(std::mem::size_of::<Value>(), 4)?)?)
         }
-        _ => raw_bytes(array, row),
+        _ => raw_bytes(array, row, copy),
     }
 }
 
@@ -93,10 +93,13 @@ fn field_value_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<
     if reads_nothing(field, copy) { Ok(std::mem::size_of::<Value>()) } else { estimate_cell_bytes(field, array, row, copy) }
 }
 
-fn raw_bytes(array: &dyn Array, row: usize) -> Result<usize> {
+/// A selection writes a text once into room that it sizes first. A read, and a selection of views, may write it twice.
+fn raw_bytes(array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
+    let once = copy.is_some() && !matches!(array.data_type(), DataType::Utf8View | DataType::BinaryView);
+    let payload = |length: usize| if once { Ok(length) } else { allocation_step::copied_bytes(length).ok_or_else(overflow) };
     match raw_cell::read(array, row)? {
-        Some((_, Raw::Text(text))) => allocation_step::copied_bytes(text.len()).ok_or_else(overflow),
-        Some((_, Raw::Bytes(bytes) | Raw::Fixed(bytes))) => allocation_step::copied_bytes(bytes.len()).ok_or_else(overflow),
+        Some((_, Raw::Text(text))) => payload(text.len()),
+        Some((_, Raw::Bytes(bytes) | Raw::Fixed(bytes))) => payload(bytes.len()),
         Some((_, Raw::Coefficient { .. })) => Ok(64),
         _ => Ok(0),
     }

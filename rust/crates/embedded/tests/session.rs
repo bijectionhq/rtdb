@@ -568,3 +568,29 @@ fn volatile_erase_and_count_contributors_roundtrip() {
     }
     assert_eq!(count(&db, ReadAt::Head), 0);
 }
+
+/// Many small rows, each in a transaction of its own, so that an image has far more transactions than megabytes.
+#[cfg(feature = "sim")]
+fn writes_past_the_log_limit(session: &EmbeddedDatabase, size: usize) {
+    commit(session, 1, vec![define()]);
+    let writes = (80 << 20) / size;
+    for write in 0..writes {
+        let mut ask = request(2, vec![put_of((write % 200) as u8, &format!("{write}{}", "x".repeat(size)), KEY_PREFIX)]);
+        let mut token = [9; 16];
+        token[..8].copy_from_slice(&(write as u64).to_be_bytes());
+        ask.retry_key = RetryIdentity::perpetual(token).unwrap();
+        match wait(session.submit(&ask)) {
+            Ok(Decision::Applied(_)) => {}
+            other => panic!("write {write} of {size} bytes: {other:?}"),
+        }
+    }
+}
+
+#[cfg(feature = "sim")]
+#[test]
+fn a_session_keeps_writing_once_its_log_is_compacted() {
+    use rtdb_embedded::{DiskFaults, FaultDisk, Simulation};
+    let disk = Arc::new(FaultDisk::new(1, DiskFaults::NONE));
+    let session = EmbeddedDatabase::open_memory(&Simulation::over(disk), config(), PRINCIPAL, ScopeFilter::Database).unwrap();
+    writes_past_the_log_limit(&session, 30_000);
+}

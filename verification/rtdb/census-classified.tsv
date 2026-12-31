@@ -10265,10 +10265,13 @@ rust/crates/embedded/src/checkpoint.rs	put_struct_fields	shell	Finds the struct 
 rust/crates/embedded/src/checkpoint.rs	restore_held_answers	shell	Restores answer bodies in position order and holds each batch only after restoration succeeds.
 rust/crates/embedded/src/checkpoint.rs	restore_masks	shell	Replays the selected erases in position order into a fresh lineage for the supplied issuer.
 rust/crates/embedded/src/checkpoint.rs	retained_events	shell	Decodes the staged page and requires the shared lineage mask to retain every event.
+rust/crates/embedded/src/checkpoint.rs	rows_of_version	shell	Slices the batch that holds a transaction whole and copies page events only where its rows lie apart.
 rust/crates/embedded/src/checkpoint.rs	scalar_slot_bytes	shell	Rounds a declared bit width up to bytes, takes a declared byte width through limits_step::slot_width and hands every other scalar to plain_slot_bytes.
 rust/crates/embedded/src/checkpoint.rs	stage	shell	Constructs the staged predecessor chain and checks complete_batches before handing it to the fold.
+rust/crates/embedded/src/checkpoint.rs	stream_batches	shell	Decodes the owned Arrow stream into index batches whose columns share its buffer.
 rust/crates/embedded/src/checkpoint.rs	subset_put_overhead	shell	Compares the batch's put columns with the measured ones by name and type; limits_step::put_layout decides, and the absent columns are summed with checked arithmetic.
 rust/crates/embedded/src/checkpoint.rs	table_writes	shell	Decodes Arrow events by transaction version and restores an empty table declaration at the image tip when no stream exists.
+rust/crates/embedded/src/checkpoint.rs	version_runs	shell	Groups neighbouring headers of one transaction version into row ranges.
 rust/crates/embedded/src/database.rs	at_end_of_life	shell	runs the work at the time of the client where database_w33_step::ends_lives allows it, and otherwise guards the cut and answers the reading
 rust/crates/embedded/src/database.rs	attempt	shell	compacts, submits at the time of the client, runs the owed part of an erase and guards the answer
 rust/crates/embedded/src/database.rs	checkpoint	shell	Delegates checkpoint publication to the resumed local writer.
@@ -10310,6 +10313,7 @@ rust/crates/embedded/src/database.rs	snapshot	shell	one call of the local databa
 rust/crates/embedded/src/local.rs	source	shell	projects the error or the refusal that a variant holds
 rust/crates/embedded/src/database.rs	submit	shell	Passes the caller's rows through replica::admit_rows before submitting them to decide.
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
+rust/crates/embedded/src/database.rs	uncompacted	shell	Reports the anomaly of a failed compaction as a rejection while the engine runs, and any other failure as a storage error.
 rust/crates/embedded/src/local.rs	write_withheld	shell	words a withheld reply by the decision that it holds
 rust/crates/embedded/src/decision_log.rs	after	shell	builds the tip from counters_after where the kind of the decision stands at its ordinal
 rust/crates/embedded/src/decision_log.rs	append	shell	Applies the tip returned by volatile_step::append or reports its refusal without changing the buffer.
@@ -14767,6 +14771,7 @@ rust/crates/fold-persisted/src/live/rows.rs	reserve_iid	shell	charges the checke
 rust/crates/fold-persisted/src/live/rows.rs	row_column_types	shell	reads document fields and joins the inferred logical types
 rust/crates/fold-persisted/src/live/rows.rs	same_operation_layout	shell	compares operation fields across the input schemas
 rust/crates/fold-persisted/src/live/rows.rs	schema_charge	shell	totals the retained schema and put document scratch charge
+rust/crates/fold-persisted/src/live/rows.rs	slice	shell	Slices the funded batch and its headers, charges the headers and takes a proportional share of the retained bytes.
 rust/crates/fold-persisted/src/live/rows.rs	text_input	shell	borrows an eligible UTF-8 column for compression
 rust/crates/fold-persisted/src/live/rows.rs	train_column	shell	looks up or trains the charged text accelerator for an eligible column
 rust/crates/fold-persisted/src/live/rows.rs	try_join_live_run	shell	collects compatible inputs and delegates funded concatenation

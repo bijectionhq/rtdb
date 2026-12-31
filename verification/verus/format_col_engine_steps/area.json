@@ -850,9 +850,9 @@
       "mutate": [{"file": "rust/crates/format/src/batch/batch_step.rs", "find": "    has_first && !iid_is_ree && put_unencoded\n}", "replace": "    has_first && put_unencoded\n}"}],
       "expect": [{"file": "rust/crates/format/src/batch/batch_step.rs", "function": "spill_ranges_header_ok", "category": "postcondition not satisfied"}]
     },
-    "fmt_spill_column_cell_bound_drops_factor": {
-      "defect": "Omits 4x cell factor in spill column cell bound.",
-      "mutate": [{"file": "rust/crates/format/src/batch/batch_step.rs", "find": "    let extra = cell_bytes * 4;\n    if bound > usize::MAX - extra {", "replace": "    let extra = cell_bytes;\n    if bound > usize::MAX - extra {"}],
+    "fmt_spill_column_cell_bound_drops_cell": {
+      "defect": "Omits the cell in spill column cell bound.",
+      "mutate": [{"file": "rust/crates/format/src/batch/batch_step.rs", "find": "    Some(bound + cell_bytes)\n}", "replace": "    Some(bound)\n}"}],
       "expect": [{"file": "rust/crates/format/src/batch/batch_step.rs", "function": "spill_column_cell_bound", "category": "postcondition not satisfied"}]
     },
     "fmt_needs_empty_recency_column_ignores_empty": {

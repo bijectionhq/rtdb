@@ -384,7 +384,8 @@ impl Local {
     }
 
     fn check_image(next: &Engine, expected: Tip, limit: u64) -> Result<ImageBound, SubmitError> {
-        let image = ImageBound::measure(next, expected).map_err(|error| SubmitError::Storage(io::Error::other(error)))?
+        // Nothing is appended yet, so a measure that fails decided nothing.
+        let image = ImageBound::measure(next, expected).map_err(SubmitError::Rejected)?
             .ok_or(SubmitError::TooLarge)?;
         if !limits_step::fits(image.bytes, limit) { return Err(SubmitError::TooLarge); }
         Ok(image)

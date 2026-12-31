@@ -91321,12 +91321,12 @@
           "replace": "    row != len\n}",
           "defect": "Reads a row beyond the end of the batch."
         },
-        "a_spilled_cell_is_charged_once": {
+        "a_spilled_cell_is_not_charged": {
           "function": "rtdb_format::batch::batch_step::spill_column_cell_bound",
           "file": "rust/crates/format/src/batch/batch_step.rs",
-          "find": "Some(bound + extra)",
-          "replace": "Some(bound + cell_bytes)",
-          "defect": "Reserves a quarter of what the copy of a cell takes."
+          "find": "Some(bound + cell_bytes)",
+          "replace": "Some(bound)",
+          "defect": "Reserves nothing for the copy of a cell."
         },
         "an_encoded_put_is_spilled": {
           "function": "rtdb_format::batch::batch_step::spill_ranges_header_ok",

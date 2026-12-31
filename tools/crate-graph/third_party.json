@@ -311,6 +311,7 @@
    "arrow-ipc",
    "columnar",
    "cow-tree",
+   "embedded",
    "eval",
    "file-rewrite",
    "fold-persisted",

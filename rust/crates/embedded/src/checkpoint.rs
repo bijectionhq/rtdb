@@ -3,7 +3,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
-use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
+use arrow_buffer::Buffer;
+use rtdb_arrow_ipc::{reader::StreamDecoder, writer::StreamWriter};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{EventMask, LineageErasures};
 use rtdb_fold_persisted::{
@@ -502,12 +503,14 @@ impl Table {
         } else {
             let rows = IndexBatch::copy_page_events(&events, table.column_types(), memory)?;
             if let Some(bound) = StreamBound::layout(&rows) { streams.insert(Arc::new(name.clone()), bound); }
-            let mut bytes = vec![];
+            // Room for the rows at once: a vector that grew into them would keep up to twice as much.
+            let mut bytes = Vec::with_capacity(rows.funded().retained_bytes());
             {
                 let mut writer = StreamWriter::try_new(&mut bytes, &rows.arrow().schema()).map_err(|_| invalid())?;
                 writer.write(rows.arrow()).map_err(|_| invalid())?;
                 writer.finish().map_err(|_| invalid())?;
             }
+            bytes.shrink_to_fit();
             Some(bytes)
         };
         Ok((Self {
@@ -551,28 +554,63 @@ fn capture_sections(frozen: &FrozenLive, name: &TableRef, batches: &mut BTreeMap
     Ok(())
 }
 
+/// Rows that lie together in one batch of a stream.
+type Run = (Arc<IndexBatch>, std::ops::Range<usize>);
+
+/// The batches of `stream`, whose columns are slices of it.
+fn stream_batches(stream: Vec<u8>, memory: &Arc<MemoryBudget>) -> Result<Vec<Arc<IndexBatch>>> {
+    let mut decoder = StreamDecoder::new();
+    let mut rest = Buffer::from_vec(stream);
+    let mut batches = Vec::new();
+    while !rest.is_empty() {
+        if let Some(batch) = decoder.decode(&mut rest).map_err(|_| invalid())? { batches.push(IndexBatch::new(batch, memory)?); }
+    }
+    decoder.finish().map_err(|_| invalid())?;
+    Ok(batches)
+}
+
+/// The neighbouring rows of each transaction, in the order in which they lie.
+fn version_runs(source: &IndexBatch) -> Vec<(u64, std::ops::Range<usize>)> {
+    let version = |header: &rtdb_storage_encoding::time::EventHeader| header.version().transaction_version().0;
+    let mut start = 0;
+    source.headers().chunk_by(|a, b| version(a) == version(b)).filter_map(|run| {
+        let rows = start..start + run.len();
+        start = rows.end;
+        run.first().map(|first| (version(first), rows))
+    }).collect()
+}
+
+/// The rows of one transaction. Only rows that do not lie together are copied.
+fn rows_of_version(runs: &[Run], types: &StructFields<LogicalType>, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<IndexBatch>>> {
+    match runs {
+        [] => Ok(None),
+        [(source, rows)] => source.slice(rows.clone(), memory).map(Some),
+        _ => {
+            let mut events = Vec::new();
+            for (source, rows) in runs {
+                let event = source.view().prepare_page_events()?;
+                for row in rows.clone() { events.push(event(row)?); }
+            }
+            IndexBatch::copy_page_events(&events, types, memory).map(Some)
+        }
+    }
+}
+
 type TableWrites = BTreeMap<u64, BTreeMap<TableRef, TableWrite>>;
 
 fn table_writes(tables: BTreeMap<TableRef, Table>, version: Version, memory: &Arc<MemoryBudget>) -> Result<TableWrites> {
     let mut writes: BTreeMap<u64, BTreeMap<TableRef, TableWrite>> = BTreeMap::new();
     for (name, table) in tables {
-        let mut rows: BTreeMap<u64, Vec<PageEvent>> = BTreeMap::new();
+        let mut rows: BTreeMap<u64, Vec<Run>> = BTreeMap::new();
         if let Some(stream) = table.stream {
-            let reader = StreamReader::try_new(stream.as_slice(), None).map_err(|_| invalid())?;
-            for batch in reader {
-                let source = IndexBatch::new(batch.map_err(|_| invalid())?, memory)?;
-                for event in source.view().page_events()? {
-                    let version = event.header().version().transaction_version();
-                    rows.entry(version.0).or_default().push(event);
-                }
+            for source in stream_batches(stream, memory)? {
+                for (at, run) in version_runs(&source) { rows.entry(at).or_default().push((source.clone(), run)); }
             }
         } else {
             rows.insert(version.0, vec![]);
         }
-        for (position, events) in rows {
-            let batch = if !fold_step::checkpoint_stream(events.len()) { None } else {
-                Some(IndexBatch::copy_page_events(&events, &table.types, memory)?)
-            };
+        for (position, runs) in rows {
+            let batch = rows_of_version(&runs, &table.types, memory)?;
             let write = TableWrite::new(table.types.clone(), batch).with_declarations(table.declarations.clone())
                 .with_placement(table.placement.clone());
             writes.entry(position).or_default().insert(name.clone(), write);
