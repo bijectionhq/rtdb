@@ -34,6 +34,7 @@ pub(crate) struct ImageBound {
 
 #[derive(Clone)]
 struct StreamBound {
+    schema: arrow_schema::SchemaRef,
     fields: Arc<BTreeSet<String>>,
     reserve: u64,
 }
@@ -154,7 +155,8 @@ impl StreamBound {
     /// can materialise it), and a whole alignment unit per data or validity
     /// buffer. Pay this once after each exact measurement, including for children.
     fn layout(rows: &IndexBatch) -> Option<Self> {
-        let fields = rows.arrow().schema().fields().iter().map(|field| field.name().clone()).collect();
+        let schema = rows.arrow().schema();
+        let fields = schema.fields().iter().map(|field| field.name().clone()).collect();
         let mut reserve = WORD; // bincode stream length
         for column in rows.arrow().columns() {
             let data = column.to_data();
@@ -165,7 +167,7 @@ impl StreamBound {
                 pending.extend(node.child_data());
             }
         }
-        Some(Self { fields: Arc::new(fields), reserve })
+        Some(Self { schema, fields: Arc::new(fields), reserve })
     }
 
     /// Only additive layouts. Copy just the staged events under the table's
@@ -174,6 +176,10 @@ impl StreamBound {
         let types = table.column_types();
         if types.is_empty() || !types.values().all(additive) { return None; }
         let events = Self::retained_events(db, name, rows)?;
+        if rows.arrow().schema_ref().as_ref() == self.schema.as_ref() {
+            if !limits_step::same_stream_layout(rows.view().has_redacted_leg(), true) { return None; }
+            return self.charge_page_events(&events);
+        }
         let delta = IndexBatch::copy_page_events(&events, types, db.state.memory()).ok()?;
         // A new optional column or union leg would change the old rows' layout.
         let known = delta.arrow().schema().fields().iter().all(|field| self.fields.contains(field.name()));
@@ -185,19 +191,25 @@ impl StreamBound {
         let memory = db.state.memory();
         let events = rows.view().page_events().ok()?;
         let masks = db.head().snapshot().lineage_erasures();
-        for event in &events {
-            if !matches!(rtdb_fold_persisted::erasure::page_event_mask(masks, name, event, memory).ok()?, EventMask::Retain) {
-                return None;
+        if !masks.is_empty() {
+            for event in &events {
+                if !matches!(rtdb_fold_persisted::erasure::page_event_mask(masks, name, event, memory).ok()?, EventMask::Retain) {
+                    return None;
+                }
             }
         }
         Some(events)
     }
 
     fn charge_events(&mut self, delta: &IndexBatch) -> Option<u64> {
+        self.charge_page_events(&delta.view().page_events().ok()?)
+    }
+
+    fn charge_page_events(&mut self, events: &[PageEvent]) -> Option<u64> {
         // stored_bytes charges the document recursively, including validity,
         // offsets and dense union tags, plus both variable evidence payloads
         // and 160 bytes per event for all fixed and optional header columns.
-        delta.view().page_events().ok()?.iter().try_fold(std::mem::take(&mut self.reserve), |sum, event| {
+        events.iter().try_fold(std::mem::take(&mut self.reserve), |sum, event| {
             sum.checked_add(event.stored_bytes().ok()? as u64)
         })
     }

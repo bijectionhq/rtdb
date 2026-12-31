@@ -50,6 +50,7 @@ sim = ["rtdb-local-log/sim"]
 test-support = ["rtdb-unit-store/test-support", "rtdb-history/replication", "dep:rtdb-tx-contract"]
 
 [dependencies]
+arrow-schema.workspace = true
 rtdb-unit-contract.workspace = true
 rtdb-changes.workspace = true
 rtdb-submit = { workspace = true, features = ["arrow"] }
