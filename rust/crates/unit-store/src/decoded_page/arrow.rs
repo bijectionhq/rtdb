@@ -63,3 +63,22 @@ pub struct ResidentPointDirectory {
     pub prefix_length: u32,
     pub charge_bytes: usize,
 }
+
+/// A verified entity-history directory of a persisted trie file.
+pub struct ResidentHistoryDirectory {
+    pub ranges: Arc<[rtdb_format::entity_history::HistoryRange]>,
+    pub owner: [u8; 32],
+    pub root_stats: [u8; 44],
+    pub range: Range<u64>,
+    pub lease: DecodedLease,
+    pub bytes_len: usize,
+}
+
+/// A verified decoded entity-history page of a persisted trie file.
+pub struct ResidentHistoryPage {
+    pub page: Arc<rtdb_format::entity_history::HistoryPage>,
+    pub root_stats: [u8; 44],
+    pub range: Range<u64>,
+    pub lease: DecodedLease,
+    pub bytes_len: usize,
+}

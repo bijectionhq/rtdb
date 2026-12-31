@@ -25,7 +25,10 @@ pub struct DecodedLease {
 #[cfg(feature = "arrow")]
 mod arrow;
 #[cfg(feature = "arrow")]
-pub use arrow::{CachedEventPage, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory};
+pub use arrow::{
+    CachedEventPage, ResidentHistoryDirectory, ResidentHistoryPage, ResidentKeyedMetadata,
+    ResidentMembershipBlock, ResidentPage, ResidentPointDirectory,
+};
 
 /// A run of an index, decoded whole.
 pub struct ResidentSection {
@@ -85,6 +88,10 @@ decoded_pages! {
     Membership(ResidentMembershipBlock),
     #[cfg(feature = "arrow")]
     Points(ResidentPointDirectory),
+    #[cfg(feature = "arrow")]
+    HistoryDirectory(ResidentHistoryDirectory),
+    #[cfg(feature = "arrow")]
+    HistoryPage(ResidentHistoryPage),
     Section(ResidentSection),
     Outline(ResidentOutline),
     #[cfg(test)]
