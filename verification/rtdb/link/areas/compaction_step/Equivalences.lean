@@ -253,7 +253,7 @@ theorem a_lost_version_is_accounted_for {erases : Event → Bool} {last : Option
       cases bound : last with
       | none =>
         rw [bound] at shut
-        exact False.elim shut
+        simp [all_closed] at shut
       | some l =>
         rw [bound] at shut
         have before := readable l bound

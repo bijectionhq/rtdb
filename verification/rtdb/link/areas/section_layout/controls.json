@@ -53,14 +53,16 @@
     "file": "rust/crates/index-section/src/section_layout.rs",
     "find": "size >= 16",
     "replace": "size > 16",
-    "theorem": "link_has_slice"
+    "theorem": "link_has_slice",
+    "also_fails": ["link_valid_prefix"]
   },
   {
     "name": "reject_bare_version_slice",
     "file": "rust/crates/index-section/src/section_layout.rs",
     "find": "size >= 56",
     "replace": "size > 56",
-    "theorem": "link_has_version_slice"
+    "theorem": "link_has_version_slice",
+    "also_fails": ["link_entry_prefix"]
   },
   {
     "name": "leave_end_word",
