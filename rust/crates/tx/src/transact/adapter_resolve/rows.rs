@@ -83,6 +83,11 @@ pub(super) fn seeks<'v>(view: &'v View<'_>, table: &TableRef, ranges: impl IntoI
     all_read(ranges.into_iter().map(|(lo, hi)| view.reads.seek(table, &lo, &hi)))
 }
 
+/// The storage keys in each of `ranges` of `table`, without decoding event documents.
+pub(super) fn keys_in_ranges<'v>(view: &'v View<'_>, table: &TableRef, ranges: impl IntoIterator<Item = KeyRange>) -> Result<Vec<&'v [Vec<u8>]>> {
+    all_read(ranges.into_iter().map(|(lo, hi)| view.reads.keys(table, &lo, &hi)))
+}
+
 /// Every event of the row at each storage key of `keys` of `table`, newest first.
 pub(super) fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
     all_read(keys.into_iter().map(|key| {
@@ -127,8 +132,8 @@ pub(super) fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Pred
 }
 
 pub(super) fn family_members(view: &View<'_>, table: &TableName, selection: &PartitionSeeks) -> Result<Vec<Vec<u8>>> {
-    let families = seeks(view, &Index::Places.of(table), selection.family_ranges())?;
-    families.into_iter().flatten().map(|(key, _)| family_place(key)).collect()
+    let families = keys_in_ranges(view, &Index::Places.of(table), selection.family_ranges())?;
+    families.into_iter().flatten().map(|key| family_place(key)).collect()
 }
 
 fn family_place(key: &[u8]) -> Result<Vec<u8>> {
@@ -178,8 +183,8 @@ pub(super) fn sought_versions<R>(
         }
         GuardSeek::Expires(from, to) => {
             let ranges = PartitionSeeks::of(predicate).expiry_ranges(from, Some(to));
-            let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
-                .map(|(key, _)| expiry_address(key)).collect::<Result<_>>()?;
+            let keys = keys_in_ranges(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
+                .map(|key| expiry_address(key)).collect::<Result<_>>()?;
             visible_points(view, defined, &table, keys, origin)?
         }
         GuardSeek::Places => {
@@ -199,7 +204,7 @@ pub(super) fn sought_versions<R>(
 /// The keys of the rows that `unit` names, at the places that the predicate admits.
 fn unit_keys(view: &View<'_>, defined: &Defined, predicate: &Predicate, unit: &[u8; 32]) -> Result<BTreeSet<Vec<u8>>> {
     let mut keys = BTreeSet::new();
-    for (entry, _) in seeks(view, &Index::Units.of(&defined.def.table), [index::digest_entries(unit)])?.into_iter().flatten() {
+    for entry in keys_in_ranges(view, &Index::Units.of(&defined.def.table), [index::digest_entries(unit)])?.into_iter().flatten() {
         let key = index::unit_row(entry).ok_or_else(invalid_record)?;
         let (place, _) = rtdb_storage_encoding::row_key::split_key(&key).ok_or_else(invalid_record)?;
         if predicate.admits_place(&place) { keys.insert(key); }
@@ -217,11 +222,24 @@ pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
 pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since: Version) -> Result<BTreeSet<Vec<u8>>> {
     let changes = Index::Changes.of(table);
     // Every range is requested before any refuses, so one round fetches what each lacks.
-    let entries = seeks(view, &changes, PartitionSeeks::of(predicate).change_ranges(since.0))?;
+    // Scan keys only so entries at or below `since` never decode their event documents.
+    let key_ranges = keys_in_ranges(view, &changes, PartitionSeeks::of(predicate).change_ranges(since.0))?;
     let through = view.cut.basis.position();
-    let mut keys = BTreeSet::new();
-    for (key, events) in entries.into_iter().flatten() {
+    let mut candidates = Vec::new();
+    for key in key_ranges.into_iter().flatten() {
         let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
+        candidates.push((key.as_slice(), position, row));
+    }
+    if candidates.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let witnessed = all_read(candidates.into_iter().map(|(key, position, row)| {
+        let iid = view.reads.entity_iid(&changes, &entity_id(key))?;
+        let events = view.reads.believed(&changes, iid, view.cut.system_time)?;
+        Ok((position, row, events))
+    }))?;
+    let mut keys = BTreeSet::new();
+    for (position, row, events) in witnessed {
         if !events.iter().any(|event| witnesses_change(event, position, &row)) {
             return Err(invalid_record());
         }

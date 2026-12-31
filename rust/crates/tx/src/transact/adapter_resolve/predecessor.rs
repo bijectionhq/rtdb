@@ -134,6 +134,10 @@ fn range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
     ReadKey::Seek { table: table.clone(), lo, hi }
 }
 
+fn key_range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
+    ReadKey::Keys { table: table.clone(), lo, hi }
+}
+
 impl GuardSeek {
     pub(super) fn of(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Self {
         let filter = predicate.row_filter();
@@ -148,17 +152,17 @@ impl GuardSeek {
 pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Vec<ReadKey> {
     let name = &predicate.table;
     match GuardSeek::of(predicate, visibility) {
-        GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::digest_entries(&unit))],
+        GuardSeek::Units(unit) => vec![key_range(&Index::Units.of(name), index::digest_entries(&unit))],
         GuardSeek::Expires(from, to) => {
             let expires = Index::Expires.of(name);
-            PartitionSeeks::of(predicate).expiry_ranges(from, Some(to)).into_iter().map(|entries| range(&expires, entries)).collect()
+            PartitionSeeks::of(predicate).expiry_ranges(from, Some(to)).into_iter().map(|entries| key_range(&expires, entries)).collect()
         }
         GuardSeek::Places => {
             let table = name.table_ref();
             let seeks = PartitionSeeks::of(predicate);
             let places = Index::Places.of(name);
             seeks.row_ranges(std::iter::empty()).into_iter().map(|rows| range(&table, rows))
-                .chain(seeks.family_ranges().into_iter().map(|family| range(&places, family)))
+                .chain(seeks.family_ranges().into_iter().map(|family| key_range(&places, family)))
                 .collect()
         }
     }
@@ -169,7 +173,7 @@ pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagCol
 /// dropped once read.
 pub(super) fn change_keys(predicate: &Predicate, since: u64) -> Vec<ReadKey> {
     let changes = Index::Changes.of(&predicate.table);
-    PartitionSeeks::of(predicate).change_ranges(since).into_iter().map(|entries| range(&changes, entries)).collect()
+    PartitionSeeks::of(predicate).change_ranges(since).into_iter().map(|entries| key_range(&changes, entries)).collect()
 }
 
 /// The adapter's view of the decision's head, including trailing control records after the last batch.

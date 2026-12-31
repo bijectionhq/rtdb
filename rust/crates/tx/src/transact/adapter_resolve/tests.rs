@@ -586,10 +586,11 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), None, &mut keys);
     let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
+    let key_scan = |table: TableRef, (lo, hi): KeyRange| ReadKey::Keys { table, lo, hi };
     assert!(keys.contains(&seek(table().table_ref(), place_rows(b"solo"))));
-    assert!(keys.contains(&seek(Index::Places.of(&table()), index::prefix_entries(b"tenant"))));
-    assert!(keys.contains(&seek(Index::Changes.of(&table()), index::changed_after(b"solo", 3))));
-    assert!(keys.contains(&seek(Index::Changes.of(&table()), index::prefix_entries(b"tenant"))));
+    assert!(keys.contains(&key_scan(Index::Places.of(&table()), index::prefix_entries(b"tenant"))));
+    assert!(keys.contains(&key_scan(Index::Changes.of(&table()), index::changed_after(b"solo", 3))));
+    assert!(keys.contains(&key_scan(Index::Changes.of(&table()), index::prefix_entries(b"tenant"))));
     let guarded: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
     assert!(!keys.iter().any(|key| matches!(key, ReadKey::Range { table, .. } if guarded.contains(table))),
         "no read scans the guarded table or its indexes");
@@ -696,9 +697,10 @@ fn an_every_place_guard_seeks_the_whole_table_and_its_whole_change_index_once() 
     let predicate = every_place(None);
     let keys = guarded(vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }]);
     let seek = |table: TableRef| ReadKey::Seek { table, lo: Vec::new(), hi: Vec::new() };
+    let key_scan = |table: TableRef| ReadKey::Keys { table, lo: Vec::new(), hi: Vec::new() };
     assert!(keys.contains(&seek(table().table_ref())));
-    assert!(keys.contains(&seek(Index::Changes.of(&table()))));
-    assert!(!keys.iter().any(|key| matches!(key, ReadKey::Seek { table: sought, .. } if *sought == Index::Places.of(&table()))),
+    assert!(keys.contains(&key_scan(Index::Changes.of(&table()))));
+    assert!(!keys.iter().any(|key| matches!(key, ReadKey::Seek { table: sought, .. } | ReadKey::Keys { table: sought, .. } if *sought == Index::Places.of(&table()))),
         "every place reads no family's members");
 }
 
@@ -713,10 +715,10 @@ fn expiry_guard_bounds_each_explicit_place_and_keeps_the_family_range() {
             Filter::Compare { column: Column::Expires, op: Compare::Lt, value: typed::Value::Timestamp(120) },
         ])))
     };
-    let seek = |(lo, hi)| ReadKey::Seek { table: Index::Expires.of(&table()), lo, hi };
+    let key_scan = |(lo, hi)| ReadKey::Keys { table: Index::Expires.of(&table()), lo, hi };
     assert_eq!(super::predecessor::sought_keys(&predicate, None), vec![
-        seek(index::expiring_at(b"solo", Some(90), Some(120))),
-        seek(index::prefix_entries(b"tenant")),
+        key_scan(index::expiring_at(b"solo", Some(90), Some(120))),
+        key_scan(index::prefix_entries(b"tenant")),
     ]);
 }
 
@@ -743,7 +745,7 @@ fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
     for predicate in [every_place(Some(unit.clone())), Predicate { partition_in: [b"solo".to_vec()].into(), ..every_place(Some(Filter::And(vec![unit.clone()]))) }] {
         let keys = guarded(vec![adapter::Guard::Absent { predicate }]);
         let (lo, hi) = unit_entries(b"subject");
-        assert!(keys.contains(&ReadKey::Seek { table: Index::Units.of(&table()), lo, hi }));
+        assert!(keys.contains(&ReadKey::Keys { table: Index::Units.of(&table()), lo, hi }));
         assert!(!keys.iter().any(|key| matches!(key, ReadKey::Seek { table: sought, .. } if *sought == table().table_ref())),
             "no row range of the table is sought");
     }

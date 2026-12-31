@@ -2203,7 +2203,7 @@ impl<E: HistoryEvent + Send> ProjectedSeek<'_, '_, '_, E> {
         if self.allowance.as_deref().is_some_and(RowWindowAllowance::ended) { return Ok(Turn::Drained); }
         if spent && let Some(key) = walk.take_passed() {
             // The next window starts after the rows that show nothing.
-            result.found.push((EntityId::from_handle_bytes(&key)?, Vec::new()));
+            result.found.push((EntityId::into_from_handle_bytes(key)?, Vec::new()));
             self.note_given(true);
             return Ok(Turn::Drained);
         }
@@ -2256,7 +2256,7 @@ impl<E> RangeResult<E> {
             }
             let events = std::mem::take(history_of(iids, &mut histories, &Iid(iid))?);
             if counts(&events) { self.counted += 1; }
-            self.found.push((EntityId::from_handle_bytes(&key)?, events));
+            self.found.push((EntityId::into_from_handle_bytes(key)?, events));
         }
         Ok(())
     }

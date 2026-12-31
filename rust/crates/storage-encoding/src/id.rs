@@ -433,6 +433,24 @@ impl EntityId {
         })
     }
 
+    /// Owned counterpart of [`Self::from_handle_bytes`] that reuses `handle`'s buffer for
+    /// binary and UTF-8 string handles instead of copying the payload into a fresh allocation.
+    pub fn into_from_handle_bytes(mut handle: Vec<u8>) -> Result<Self> {
+        let invalid = || Anomaly::from_code(rtdb_value::errors::INVALID_HANDLE, "Invalid complete typed identity");
+        match Handle::split(&handle).ok_or_else(invalid)? {
+            Handle::Binary(_) => {
+                handle.drain(..1);
+                Ok(Self::Binary(handle))
+            }
+            Handle::String(value) => {
+                std::str::from_utf8(value).map_err(|_| invalid())?;
+                handle.drain(..1);
+                String::from_utf8(handle).map(Self::String).map_err(|_| invalid())
+            }
+            _ => Self::from_handle_bytes(&handle),
+        }
+    }
+
     pub fn retained_bytes(&self) -> usize {
         match self {
             Self::String(value) => value.capacity(),
