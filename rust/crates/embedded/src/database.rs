@@ -571,7 +571,11 @@ impl Standalone {
     pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.running()?.local.settle(claim) }
 
     pub fn clock(&self) -> io::Result<ClockReading> {
-        let reading = self.running()?.client.clock()?;
+        let running = self.running()?;
+        if let Some(reading) = running.local.guarded_clock()? {
+            return Ok(reading);
+        }
+        let reading = running.client.clock()?;
         let _delivery = self.guard_cut()?;
         Ok(reading)
     }

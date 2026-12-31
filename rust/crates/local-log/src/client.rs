@@ -65,7 +65,9 @@ impl Worker {
         Ok(worker)
     }
 
-    fn run<T: Send + 'static, F: Future<Output = T>>(&self, work: impl FnOnce() -> F + Send + 'static) -> io::Result<T> {
+    fn run<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
+        &self, work: impl FnOnce() -> F + Send + 'static,
+    ) -> io::Result<T> {
         let stopped = || io::Error::other("the log's runtime stopped");
         #[cfg(target_arch = "wasm32")]
         {
@@ -74,21 +76,24 @@ impl Worker {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let handle = self.runtime.as_ref().ok_or_else(stopped)?.handle().clone();
-            #[cfg(feature = "sim")]
-            let stepped = self.stepped.clone();
             let (reply, answer) = mpsc::sync_channel(1);
-            // Submission is synchronous. The reply channel joins the work even
-            // when this caller cannot poll a future. A panic closes the channel.
-            drop(self.executor.offload(Box::new(move || {
-                #[cfg(feature = "sim")]
-                if let Some(runtime) = stepped {
+            #[cfg(feature = "sim")]
+            if let Some(runtime) = self.stepped.clone() {
+                // Submission is synchronous. The reply channel joins the work even
+                // when this caller cannot poll a future. A panic closes the channel.
+                drop(self.executor.offload(Box::new(move || {
                     let result = runtime.block_on(work());
                     drop(runtime);
                     let _ = reply.send(result);
-                    return;
-                }
-                let _ = reply.send(handle.block_on(work()));
-            })));
+                })));
+                return answer.recv().map_err(|_| stopped());
+            }
+            // Spawn directly onto the worker's async runtime to avoid waking a
+            // blocking-pool thread and creating a nested block_on parker per call.
+            // A panic drops `reply`, closing the channel and returning Err.
+            handle.spawn(async move {
+                let _ = reply.send(work().await);
+            });
             answer.recv().map_err(|_| stopped())
         }
     }
@@ -203,7 +208,7 @@ impl Client {
     }
 
     /// Runs one call of the log and waits for it.
-    pub(crate) fn run<T: Send + 'static, F: Future<Output = T>>(
+    pub(crate) fn run<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
         &self, work: impl FnOnce(LocalLog) -> F + Send + 'static,
     ) -> io::Result<T> {
         let log = self.log.clone();
@@ -214,7 +219,7 @@ impl Client {
         rtdb_log::Adapter::bind(self.log.clone())
     }
 
-    pub fn execute<T: Send + 'static, F: Future<Output = T>>(
+    pub fn execute<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
         &self, work: impl FnOnce(rtdb_log::Adapter) -> F + Send + 'static,
     ) -> io::Result<T> {
         self.run(move |log| work(rtdb_log::Adapter::bind(log)))
@@ -224,6 +229,21 @@ impl Client {
         let (time, withheld) = self.run(|log| async move { (log.trusted_time().await, log.withheld_clock()) })?;
         let now = i64::try_from(time.map_err(io::Error::other)?.bound_us).map_err(io::Error::other)?;
         Ok(ClockReading { now: Timestamp(now), withheld: withheld.map(|at| Timestamp(at.as_micros())) })
+    }
+
+    /// Reads the keeper clock and runs one adapter check inside a single
+    /// cross-runtime dispatch on the local log.
+    pub fn clock_with<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
+        &self, work: impl FnOnce(rtdb_log::Adapter) -> F + Send + 'static,
+    ) -> io::Result<(ClockReading, T)> {
+        let (time, withheld, extra) = self.run(move |log| async move {
+            let time = log.trusted_time().await;
+            let withheld = log.withheld_clock();
+            let extra = work(rtdb_log::Adapter::bind(log)).await;
+            (time, withheld, extra)
+        })?;
+        let now = i64::try_from(time.map_err(io::Error::other)?.bound_us).map_err(io::Error::other)?;
+        Ok((ClockReading { now: Timestamp(now), withheld: withheld.map(|at| Timestamp(at.as_micros())) }, extra))
     }
 
     pub fn stopwatch(&self) -> io::Result<Stopwatch> {

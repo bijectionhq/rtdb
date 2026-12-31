@@ -137,6 +137,9 @@ pub trait DecisionLog: Send + Sync {
     /// Refuses once another opening has the log. Every cached answer asks first, and no other opening gets the log while the
     /// guard lives.
     fn answer_guard(&self) -> io::Result<Arc<dyn Send + Sync>>;
+    /// Reads the log's keeper clock and verifies writer ownership in a single
+    /// cross-runtime dispatch when supported.
+    fn guarded_clock(&self) -> io::Result<Option<rtdb_local_log::ClockReading>> { Ok(None) }
     /// The tip that the selected image covers, and the image.
     fn root(&self) -> (Tip, &[u8]);
     /// The tip of the last barrier that held.
