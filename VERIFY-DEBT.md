@@ -205,6 +205,9 @@ The cache recorded `RTDB.System.Multi.RetirementA` (`19a508a1f756`) and `RTDB.Wr
 Lean 4.35.0 also verified `RTDB.Cell.ReceiptRace` (`c7d3934b57ca`) and `RTDB.Cell.Standing` (`c55b400a20a4`).
 Lean 4.35.0 also verified `RTDB.Algebra.Join` (`8ee300f55295`).
 
+At `7f066e67f7c6` with Logkeeper `7adab900279a`, Lean 4.35.0 verified `RTDB.Writer.SuspensionKind` (cache key `3589f7c80ab2`).
+The build of `RTDB.Due.Report`, `RTDB.System.Multi.ServingAuthority`, `RTDB.Recovery.Tail` and `RTDB.Query.All` covered 171 RTDB modules, including all 46 Query modules and the writer module above (cache key `c9d124be4030`).
+
 At `8a84ee273693` (2026-12-30), `python3 -B verification/preflight.py --all --workers 3` exited 0 with no errors or advisories.
 The in-place check found no missing registrations or verification attributes across 119 crates with 26,586 required functions.
 `squarepoint controls` reported zero drifted edits out of 81,734 across 81,199 controls in 1,928 registers.
@@ -2096,7 +2099,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
     `seat-roll`: the node roll sends the writer an ordered command.
     `seat-roll`: the lifecycle tears down a fenced or lost roll and never tries it again in place.
     `seat-roll`: a takeover asks the keepers for their open votes once, before it seals over the segment.
-  Already passed on these inputs: `link/seat_ownership`.
+  Already passed on these inputs: `link/seat_ownership`, `lean/RTDB.Due.Report`.
 
 ## RG-833 certified Cell projection
 
