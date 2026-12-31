@@ -678,7 +678,7 @@ mod tests {
             crate::errors::TRANSACTION_ENCODING,
         );
 
-        let receipt = Receipt {
+        let _receipt: Receipt = Receipt {
             key,
             basis: Cut::new([9; 16], 4),
             system_time: Timestamp(40),

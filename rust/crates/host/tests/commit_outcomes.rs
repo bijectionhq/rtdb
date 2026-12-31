@@ -63,7 +63,7 @@ ends! {
     ],
     WriterGone: [("host/tests/commit_outcomes.rs", an_append_that_fails_is_told_as_its_log_shows)],
     StalePremise: [
-        ("tx/src/ledger.rs", an_expired_key_leaves_its_prior_use_unknown),
+        ("domain/src/retry_key.rs", an_expired_key_leaves_its_prior_use_unknown),
         ("writer/src/pipeline/tests/adapter.rs", fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_unknown),
     ],
     RefusedUnrecorded: [("writer/src/pipeline/writer/decisions.rs", a_deposed_writer_refuses_no_retry_as_not_applied)],

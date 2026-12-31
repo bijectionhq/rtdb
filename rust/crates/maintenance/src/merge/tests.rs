@@ -150,7 +150,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
             absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
         };
         let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
-        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &CancellationToken::new()).await?.outputs;
         let [current] = output.as_slice() else { panic!("expected one current output") };
         let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
         let [page] = pages.batches.as_slice() else { panic!("expected one page") };
@@ -267,7 +267,7 @@ async fn merged_recording(
         positions: EventPositionLayout::from_schema(batch.schema_ref()), redacted_leg: false,
     };
     let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
-    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &CancellationToken::new()).await?.outputs;
     let [current] = output.as_slice() else { panic!("expected one current output") };
     let MergePages::Retained(pages) = &current.pages else { return Ok(Vec::new()) };
     let mut events = Vec::new();
@@ -373,7 +373,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         positions: EventPositionLayout::Positioned, redacted_leg: false,
     }.with_unit_redaction(&job);
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-    let redacted_out = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
+    let redacted_out = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &CancellationToken::new()).await?.outputs;
     let redacted_normalized = redacted_out.into_iter().next().unwrap()
         .finish(&memory, &CancellationToken::new())?
         .normalize(&table, &MergeConfig::new(std::env::temp_dir()), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
@@ -399,7 +399,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         positions: EventPositionLayout::Positioned, redacted_leg: true,
     };
     let initial2 = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema2);
-    let reclaimed_out = compactor.merge_tasks(&job2, &mut inputs2, &plan, initial2, None, &CancellationToken::new()).await?.outputs;
+    let reclaimed_out = compactor.merge_tasks(&job2, &mut inputs2, &plan, initial2, None, None, &CancellationToken::new()).await?.outputs;
     let reclaimed_normalized = reclaimed_out.into_iter().next().unwrap()
         .finish(&memory, &CancellationToken::new())?
         .normalize(&table, &MergeConfig::new(std::env::temp_dir()), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
@@ -477,7 +477,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     }.with_unit_redaction(&job);
     let mut initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     initial.start_spill(&memory, &cancellation)?;
-    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &cancellation).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
     let current = current.finish(&memory, &cancellation)?;
     let normalized = current.normalize(&job.table, &MergeConfig::new(std::env::temp_dir()), &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
@@ -564,7 +564,7 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
     }.with_unit_redaction(&job);
     let cancellation = CancellationToken::new();
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &cancellation).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
     let seed = rtdb_keys::memory::stats_seed();
     let normalized = current.normalize(&job.table, &MergeConfig::new(std::env::temp_dir()), &memory, seed, &cancellation)?;
@@ -625,7 +625,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
         absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: Some(Arc::new(erased)), purge: None,
     };
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
-    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &CancellationToken::new()).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
     let normalized = current.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &MergeConfig::new(std::env::temp_dir()), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
     let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
@@ -2287,7 +2287,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         assert_eq!(target.row_group_rows, expected_rg_rows);
 
         let initial = MergeOutput::pending(spill_region(u64::MAX), Some(old_day), &[], schema.clone());
-        let mut outputs = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
+        let mut outputs = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &cancellation).await?.outputs;
         assert_eq!(outputs.len(), 1);
         let merged = outputs.pop().unwrap().finish(&memory, &cancellation)?;
         let normalized = merged.normalize_with_target(&table, target, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;

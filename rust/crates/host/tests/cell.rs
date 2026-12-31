@@ -3585,7 +3585,7 @@ mod nvme_chaos {
                     let io = Anomaly::from(rtdb_unit_contract::Error::io(
                         page(0).to_string(), std::io::ErrorKind::ConnectionReset.into(),
                     ));
-                    let code = io.code;
+                    let code = io.code.clone();
                     consultation.partition_call(outage.clone(), CallFault::Refuse(io));
                     let error = reader.read_object(&page(0), ObjectRead::Expecting(&sha256(&body(0)))).await.unwrap_err();
                     assert_eq!(Anomaly::from(error).code, code);
