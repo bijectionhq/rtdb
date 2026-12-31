@@ -1256,8 +1256,8 @@ async fn cached_registry_reuses_definitions_across_unrelated_commits_and_invalid
         let Resolved::Decided(append) = crate::transact::tests::resolve_typed(&state, &buffers, &put, u64::from(tag), None).await? else { panic!() };
         assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
         let cached = crate::typed::derive::cached_registry(state.head()).expect("the registry is cached under masks");
-        if let Some(earlier) = under_masks.replace(Arc::clone(&cached.registry_only)) {
-            assert!(Arc::ptr_eq(&earlier, &cached.registry_only));
+        if let Some(earlier) = under_masks.replace(cached.registry_only()) {
+            assert!(Arc::ptr_eq(&earlier, &cached.registry_only()));
         }
     }
 
