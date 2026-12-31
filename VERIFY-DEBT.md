@@ -14026,6 +14026,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
     Verus rejected 191 planted errors at their named functions and five more at `b16bc98e7e5` on the same crate source.
     The 196 controls cover all 72 identity oracles, all 61 additions, all 21 required functions in `keyed.rs` and `calendar::physical::encode`.
     The other in-place controls were not run in this pass.
+  - On 2026-12-31 at `0e7e594d4ae`, `python3 -B verification/in_place.py rust/crates/storage-encoding --verify --num-threads 1` verified all 3,054 required functions in 231 modules with zero errors.
+    The report names all 72 identity oracles, 1,320 keyed oracles, 21 keyed functions and four calendar physical functions.
+    The changed interface invalidated the previous 196 control records.
   - [ ] The 12 adapters of `keyed::believed` still owe their trait contracts.
     `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     `first_where` and the seven `imbl` methods need verified range and persistent collection operations.
