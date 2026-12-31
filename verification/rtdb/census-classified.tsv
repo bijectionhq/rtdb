@@ -2784,6 +2784,29 @@ rust/crates/adapter-services/src/verbs/lifecycle.rs	suspension_receipt	shell	ask
 rust/crates/adapter-services/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
 rust/crates/adapter-services/src/verbs/submitted.rs	refusal_outcome	shell	Checks the recorded cut against the database or passes the unrecorded exchange effect and append flag through to the refusal.
 rust/crates/adapter-services/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.
+rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	database	shell	Wraps the uuid of the bound database as its DatabaseId.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	denied	shell	Builds the WORKLOAD_GRANT anomaly with the caller's message.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	feed_unavailable	shell	Builds the SUBSCRIPTION_FEED anomaly with the caller's message.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	invalid	shell	Builds the SUBSCRIPTION_CURSOR anomaly with the caller's message.
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	new	shell	Puts each collaborator in the field that names it and shares the desk with the lifecycle reads.
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	salt_wire	shell	Copies the bytes of the audience salt into the wire field.
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	wire	shell	Copies the 16 bytes of the database id into the wire field.
+rust/crates/adapter-services/src/data/adapter.rs	lifecycle	shell	Wraps the lifecycle port of the call's placed database; Lifecycle::change asks for the Change witness.
+rust/crates/adapter-services/src/data/adapter.rs	receipt_principal	shell	Hands the principal of the call to submit_principal.
+rust/crates/adapter-services/src/data/adapter/change_port.rs	of	shell	Wraps the lifecycle port of the attachment in the private field that only change gives out.
+rust/crates/adapter-services/src/data/service.rs	new	shell	Passes every collaborator to with_scan_admission with a gate of DEFAULT_MAX_CONCURRENT_SCANS.
+rust/crates/adapter-services/src/data/service/feed_codec.rs	charging	shell	Hands the decode memory to the checked request codec and keeps the wrapper.
+rust/crates/adapter-services/src/data/service/sealed.rs	new	shell	Shares the node heads of the pool routes and copies the pool name of their ingress.
+rust/crates/adapter-services/src/idle_owner.rs	new	shell	Wraps unadmitted request memory over the caller's budget with the MAX_MESSAGE_BYTES limit.
+rust/crates/adapter-services/src/protocol/change_feed.rs	change_feed_memory	shell	Opens a scope of the call's budget with the CHANGE_FEED_BYTES limit.
+rust/crates/adapter-services/src/protocol/database.rs	to_wire	shell	Copies the bytes that identifier_bytes gives for the database id.
+rust/crates/adapter-services/src/protocol/interests.rs	default	shell	Starts an index, or the retained interests of a table, with empty collections and a default feed watch.
+rust/crates/adapter-services/src/protocol/interests.rs	place_keys	shell	Hands the place to row_prefix_range, which decides the key range or that no key holds it.
+rust/crates/adapter-services/src/protocol/principal.rs	submit_principal	shell	Takes the bytes of the principal's receipt owner.
+rust/crates/adapter-services/src/protocol/release.rs	cleared	shell	Splits the cleared answer and keeps its closure check beside the reply.
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	at	shell	Reads the position of the verified opening.
+rust/crates/adapter-services/src/protocol/status/write.rs	of	shell	Copies the reason; Anomaly::prior_use_unknown decides whether the write stays open.
+rust/crates/adapter-services/src/protocol/watch.rs	watch_memory	shell	Opens a scope of the node's budget with the WATCH_SESSION_BYTES limit.
 rust/crates/auth/src/admission.rs	actor_shares	shell	sole_actor of the verified auth_step decides; then one of the two constructors of Shares
 rust/crates/auth/src/admission.rs	source_ip	shell	source_network of the verified auth_step decides which IPv6 bits count; the rest converts std address forms
 rust/crates/auth/src/admission.rs	try_acquire	shell	takes the source's share and then a permit; the share of a refused permit drops with it
