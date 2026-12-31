@@ -52,7 +52,9 @@ pub open spec fn byte_order(a: Seq<u8>, b: Seq<u8>) -> Ordering {
 ///
 /// `compare_bytes` is `memcmp`, which compares unsigned bytes. The orders of `[u8; N]` (`core/src/array/mod.rs`) and of
 /// `Vec<u8>` (`alloc/src/vec/mod.rs`) call the slice's.
-pub axiom fn byte_strings_compare_lexicographically<const N: usize>()
+// TRUST: `verification/rtdb/TRACE.md`, "The library compares two byte strings". No proof stands behind this body.
+#[verifier::external_body]
+pub proof fn byte_strings_compare_lexicographically<const N: usize>()
     ensures
         <[u8] as OrdSpec>::obeys_cmp_spec(),
         <[u8] as PartialOrdSpec<[u8]>>::obeys_partial_cmp_spec(),
@@ -66,7 +68,8 @@ pub axiom fn byte_strings_compare_lexicographically<const N: usize>()
         <Vec<u8> as PartialOrdSpec<Vec<u8>>>::obeys_partial_cmp_spec(),
         forall|a: Vec<u8>, b: Vec<u8>| #[trigger] <Vec<u8> as OrdSpec>::cmp_spec(&a, &b) == byte_order(a@, b@),
         forall|a: Vec<u8>, b: Vec<u8>| #[trigger] <Vec<u8> as PartialOrdSpec<Vec<u8>>>::partial_cmp_spec(&a, &b) == Some(byte_order(a@, b@)),
-;
+{
+}
 
 /// Only equal byte strings compare equal, and the two directions of a comparison agree.
 pub proof fn two_byte_strings(a: Seq<u8>, b: Seq<u8>)

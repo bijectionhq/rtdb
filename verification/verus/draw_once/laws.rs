@@ -6,8 +6,9 @@ use crate::draws::Draws;
 
 verus! {
 
-// LAW: a repeat after a failure never draws again. The second question for the same rows gets a closure that may never be
-// called, and answers with the places, so with the values, that the first one gave.
+// LAW: a repeat after a failure never draws again. The second question for the same rows gets a closure that proves
+// that no call reaches it: every row that it could be asked for has a draw. The question answers with the places, so with the
+// values, that the first one gave.
 pub fn a_repeat_never_draws_again<P, E, F: FnOnce(&[usize]) -> Result<P, E>>(draws: &mut Draws<P>, rows: &[usize], draw: F)
     -> (out: Result<(Vec<(usize, usize)>, Vec<(usize, usize)>), E>)
     requires
@@ -20,15 +21,17 @@ pub fn a_repeat_never_draws_again<P, E, F: FnOnce(&[usize]) -> Result<P, E>>(dra
     let first = match draws.ask(rows, draw) { Ok(first) => first, Err(error) => return Err(error) };
     let ghost once = *draws;
     let again = |fresh: &[usize]| -> (piece: Result<P, E>)
-        requires false,
-    { unreached() };
-    proof {
-        assert forall|fresh: &[usize]| fresh@.len() > 0 && once.undrawn_of(rows@, fresh@) implies #[trigger] again.requires((fresh,)) by {
+        requires
+            fresh@.len() > 0,
+            once.undrawn_of(rows@, fresh@),
+    {
+        proof {
             assert(rows@.contains(fresh@[0]));
             let i = choose|i: int| 0 <= i < rows@.len() && rows@[i] == fresh@[0];
             assert(once.place(rows@[i] as int) is Some);
         }
-    }
+        unreached()
+    };
     let second = match draws.ask(rows, again) { Ok(second) => second, Err(error) => return Err(error) };
     proof {
         assert forall|i: int| 0 <= i < rows@.len() implies #[trigger] first@[i] == second@[i] by {

@@ -36,7 +36,10 @@ pub open spec fn text_order(a: Seq<char>, b: Seq<char>) -> Ordering {
 
 /// TRUSTED: the comparisons of `String` and of `str` are the lexicographic comparison of their bytes.
 /// <https://doc.rust-lang.org/std/primitive.str.html#impl-Ord-for-str>
-pub axiom fn texts_compare_by_their_bytes()
+// TRUST: `verification/rtdb/TRACE.md`, "The library compares `String` and `str` lexicographically by their bytes". No proof
+// stands behind this body.
+#[verifier::external_body]
+pub proof fn texts_compare_by_their_bytes()
     ensures
         <String as OrdSpec>::obeys_cmp_spec(),
         <String as PartialOrdSpec<String>>::obeys_partial_cmp_spec(),
@@ -46,7 +49,8 @@ pub axiom fn texts_compare_by_their_bytes()
         <str as PartialOrdSpec<str>>::obeys_partial_cmp_spec(),
         forall|a: &str, b: &str| #[trigger] <str as OrdSpec>::cmp_spec(a, b) == text_order(a@, b@),
         forall|a: &str, b: &str| #[trigger] <str as PartialOrdSpec<str>>::partial_cmp_spec(a, b) == Some(text_order(a@, b@)),
-;
+{
+}
 
 /// Only a text is equal to itself, and the two directions of a comparison agree.
 pub proof fn two_texts(a: Seq<char>, b: Seq<char>)

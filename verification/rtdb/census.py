@@ -45,7 +45,7 @@ Glue has no contract, so it is never in this number.
 
 The column `assumed_own` counts what verified code assumes of our own code: the open functions of the last
 kind. A second line under census-units.tsv counts the trust that stands in no row, since a row is a function of
-a shipped file: each axiom, and each `external_body` and `assume_specification` in the files of the proofs.
+a shipped file: each axiom, `external_body` and `assume_specification`.
 
 The scan is a pure source inventory: it reads files and runs no compiler,
 prover or test. The same engine serves RTDB and Logkeeper; each
@@ -1335,9 +1335,10 @@ def trust_line(root: Path) -> str:
     by = defaultdict(set)
     for path, name, line, kind in vacuity_audit.trusted_sites(root):
         by[kind, path.startswith("verification/")].add((path, name, line))
-    bodies = by["external_body", True]
+    bodies, shipped_bodies = by["external_body", True], by["external_body", False]
     return (f"trust that is in no row: axioms {len(by['axiom fn', False]) + len(by['axiom fn', True])} "
             f"(in shipped files {len(by['axiom fn', False])}, in files of the proofs {len(by['axiom fn', True])}); "
+            f"external bodies in shipped files {len(shipped_bodies)}; "
             f"external bodies in stand-ins {len(bodies)}, in {len({path for path, _, _ in bodies})} files; "
             f"assumed contracts of library functions "
             f"{len(by['assume_specification', False]) + len(by['assume_specification', True])}")

@@ -1173,7 +1173,8 @@ class PassedOver(unittest.TestCase):
 
     def test_its_methods_are_open_and_never_glue_and_have_a_count_of_their_own(self):
         below = "impl Below for u8 {\n    fn below(&self) -> bool { true }\n    fn plain(&self) -> bool { true }\n}\n"
-        axiom = "verus! {\naxiom fn taken() ensures 1 == 1;\n}\n"
+        axiom = ("verus! {\naxiom fn taken() ensures 1 == 1;\n"
+                 "#[verifier::external_body]\nproof fn given() ensures 1 == 1 {}\n}\n")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             for path, text in {"Cargo.toml": '[package]\nname = "sample"\n', "src/lib.rs": self.TRAIT + below + axiom,
@@ -1188,6 +1189,7 @@ class PassedOver(unittest.TestCase):
             self.assertEqual(census.assumed(rows), 1)
             trust = census.trust_line(root)
         self.assertIn("axioms 1 (in shipped files 1, in files of the proofs 0)", trust)
+        self.assertIn("external bodies in shipped files 1", trust)
         self.assertIn("external bodies in stand-ins 1, in 1 files", trust)
 
 

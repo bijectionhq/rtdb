@@ -5,6 +5,7 @@ use vstd::prelude::*;
 
 verus! {
 
+// TRUST: the type `uuid::Uuid` exists. Nothing is said of its bytes, of equality, of order or of a function.
 #[verifier::external_type_specification]
 #[verifier::external_body]
 pub struct ForeignUuid(::uuid::Uuid);
