@@ -208,6 +208,10 @@ Lean 4.35.0 also verified `RTDB.Algebra.Join` (`8ee300f55295`).
 At `7f066e67f7c6` with Logkeeper `7adab900279a`, Lean 4.35.0 verified `RTDB.Writer.SuspensionKind` (cache key `3589f7c80ab2`).
 The build of `RTDB.Due.Report`, `RTDB.System.Multi.ServingAuthority`, `RTDB.Recovery.Tail` and `RTDB.Query.All` covered 171 RTDB modules, including all 46 Query modules and the writer module above (cache key `c9d124be4030`).
 
+At `25869e9f5180`, Verus verified all 249 required functions of `retained_watch_ack` with zero errors (case cache key `9f5944fb25c4`).
+The first 100 of its 482 controls produced the expected diagnostics.
+The area still owes the remaining controls.
+
 At `8a84ee273693` (2026-12-30), `python3 -B verification/preflight.py --all --workers 3` exited 0 with no errors or advisories.
 The in-place check found no missing registrations or verification attributes across 119 crates with 26,586 required functions.
 `squarepoint controls` reported zero drifted edits out of 81,734 across 81,199 controls in 1,928 registers.
