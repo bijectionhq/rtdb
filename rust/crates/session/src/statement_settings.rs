@@ -28,7 +28,7 @@ use statement_settings_w35_step as settings_step;
 use token_step::clears_token;
 
 /// Typed statement settings resolved by the session before opening execution.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ResolvedSettings {
     /// Pinned statement instant (`Some((instant, true))`), fallback observed instant (`Some((instant, false))`),
     /// or unchanged (`None`).
@@ -40,6 +40,17 @@ pub struct ResolvedSettings {
     /// - `Some(None)`: `SETTING SNAPSHOT_TOKEN = NULL` (clear token)
     /// - `Some(Some(token))`: `SETTING SNAPSHOT_TOKEN = '<token>'`
     pub snapshot_token: Option<Option<String>>,
+}
+
+/// Tells whether the statement states a snapshot token, and never the token.
+impl std::fmt::Debug for ResolvedSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResolvedSettings")
+            .field("clock_time", &self.clock_time)
+            .field("snapshot_time", &self.snapshot_time)
+            .field("states_token", &self.snapshot_token.is_some())
+            .finish()
+    }
 }
 
 /// Resolves `QuerySettings` against `parameters` using a single temporal-literal parser.
@@ -156,6 +167,14 @@ mod tests {
 
     fn timestamp(value: i64) -> Value {
         Value::instant(value, TimeUnit::Microsecond, "UTC")
+    }
+
+    #[test]
+    fn printed_settings_tell_that_a_token_is_stated_and_not_the_token() {
+        let resolved = ResolvedSettings { clock_time: None, snapshot_time: None, snapshot_token: Some(Some("sealed-snapshot".into())) };
+        let printed = format!("{resolved:?}");
+        assert!(printed.contains("states_token: true"), "{printed}");
+        assert!(!printed.contains("sealed-snapshot"), "{printed}");
     }
 
     fn context() -> Arc<QueryContext> {

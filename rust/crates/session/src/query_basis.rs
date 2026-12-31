@@ -9,7 +9,7 @@ use applied::uncovered;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod applied;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct QueryBasis<C> {
     pub snapshot: TimeBasis,
     pub capture: Option<C>,
@@ -20,6 +20,22 @@ pub struct QueryBasis<C> {
     pub timezone: String,
     /// The search path of the session when the statement began.
     pub search_path: Vec<String>,
+}
+
+/// Tells whether the read continues one, and never the token that continues it.
+impl<C: std::fmt::Debug> std::fmt::Debug for QueryBasis<C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QueryBasis")
+            .field("snapshot", &self.snapshot)
+            .field("capture", &self.capture)
+            .field("resumes", &self.resume_token.is_some())
+            .field("await_floor", &self.await_floor)
+            .field("snapshot_time", &self.snapshot_time)
+            .field("current_time", &self.current_time)
+            .field("timezone", &self.timezone)
+            .field("search_path", &self.search_path)
+            .finish()
+    }
 }
 
 impl<C> QueryBasis<C> {
@@ -67,6 +83,17 @@ mod tests {
     use rtdb_storage_encoding::position::TxId;
 
     use super::*;
+
+    #[test]
+    fn a_printed_basis_tells_that_it_resumes_and_not_the_token() {
+        let basis = QueryBasis::<()> {
+            snapshot: Default::default(), capture: None, resume_token: Some("sealed-continuation".into()), await_floor: None,
+            snapshot_time: None, current_time: Instant::from(Timestamp(0)), timezone: "UTC".into(), search_path: Vec::new(),
+        };
+        let printed = format!("{basis:?}");
+        assert!(printed.contains("resumes: true"), "{printed}");
+        assert!(!printed.contains("sealed-continuation"), "{printed}");
+    }
 
     #[test]
     fn an_unindexed_read_names_no_position_in_its_text() {

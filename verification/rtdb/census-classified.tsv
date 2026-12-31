@@ -26883,12 +26883,14 @@ rust/crates/session/src/session.rs	check_read_access	shell	Passes the cancellati
 rust/crates/session/src/session.rs	check_retained_delivery	shell	Asks the placement to admit the captured statement again and then the statement to check its delivery
 rust/crates/session/src/session.rs	close	shell	passes the call on with its own arguments
 rust/crates/session/src/session.rs	database_id	shell	passes the call on with its own arguments
+rust/crates/session/src/session.rs	fmt	shell	Prints the two times and leaves both tokens out.
 rust/crates/session/src/session.rs	new	shell	wraps SessionState::new with the supplied placement, database, timezone, timeout and parent cancellation
 rust/crates/session/src/session.rs	query_context	shell	takes the basis of the session and passes it to the service; open callees: read_basis (session/src/session/state.rs), application_name (session/src/session/state.rs)
 rust/crates/session/src/session.rs	query_sql	shell	select_snapshot fixes the basis; then the statement is admitted, prepared and run, and a write capture records its footprint
 rust/crates/session/src/session.rs	query_xtql	shell	admits, compiles and runs the source on the basis of the session, and a write capture records its footprint
 rust/crates/session/src/session.rs	reopen_settled	shell	passes the database of the session to the service; open callees: reopen_settled (session/src/connection/attached_connection.rs)
 rust/crates/session/src/session.rs	select_snapshot	shell	selects_snapshot, at_admission and tighter_limit decide; puts the token and the time into the basis
+rust/crates/session/src/query_basis.rs	fmt	shell	Prints each field, and of the resume token only whether there is one.
 rust/crates/session/src/query_basis.rs	read_settings	shell	Copies the clock, zone, search path, time cap and scope of the basis into the read settings, under a judged guard.
 rust/crates/session/src/query_basis.rs	require_applied	shell	Reads the time asked of the first partition of the database and refuses what applied::uncovered answers.
 rust/crates/session/src/query_basis.rs	unindexed_tx	shell	Builds the refusal of a time that is not applied. The requested time and the latest transaction are its context, and a time without ISO text leaves the context out.
@@ -27285,6 +27287,7 @@ rust/crates/session/src/statement_read.rs	with_default_valid_time_range	shell	pa
 rust/crates/session/src/statement_read.rs	with_scan_iid_range	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	without_partitions	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_settings.rs	execution_settings	shell	Passes the resolved token and its equality with the admitted token to clears_token. The session-state gate checks the projection, refusal, clock and cap.
+rust/crates/session/src/statement_settings.rs	fmt	shell	Prints the two times, and of the snapshot token only whether the statement states one.
 rust/crates/session/src/statement_settings.rs	is_null	shell	names the two null values
 rust/crates/session/src/statement_settings.rs	resolve_settings	shell	reads each setting in order; is_stated, clock_pin and token_request decide
 rust/crates/session/src/statement_settings.rs	setting_instant	shell	parses a literal or reads a value, and passes a null on as none

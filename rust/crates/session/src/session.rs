@@ -137,12 +137,22 @@ fn select_snapshot(
     Ok(())
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct ReadOnlySettings {
     pub snapshot_token: OptionUpdate<String>,
     pub snapshot_time: OptionUpdate<Timestamp>,
     pub clock_time: OptionUpdate<Instant>,
     pub await_token: OptionUpdate<String>,
+}
+
+/// Prints the times alone and leaves both tokens out.
+impl std::fmt::Debug for ReadOnlySettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReadOnlySettings")
+            .field("snapshot_time", &self.snapshot_time)
+            .field("clock_time", &self.clock_time)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -188,13 +198,28 @@ pub struct AutonomousTxOptions {
 
 #[cfg(test)]
 mod tests {
-    use super::{OptionUpdate, TransactionSettings, TxnState};
+    use super::{AccessSettings, OptionUpdate, ReadOnlySettings, TransactionSettings, TxnState};
 
     #[test]
     fn the_replacement_transaction_is_idle() {
         let txn = TxnState::default();
         assert!(matches!(txn, TxnState::Idle));
         assert!(!txn.is_open());
+    }
+
+    #[test]
+    fn printed_read_settings_leave_out_both_tokens() {
+        let settings = TransactionSettings {
+            access: Some(AccessSettings::ReadOnly(ReadOnlySettings {
+                snapshot_token: OptionUpdate::Set("sealed-snapshot".into()),
+                await_token: OptionUpdate::Set("awaited-commit".into()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let printed = format!("{settings:?}");
+        assert!(printed.contains("clock_time: Unchanged"), "{printed}");
+        assert!(!printed.contains("sealed-snapshot") && !printed.contains("awaited-commit"), "{printed}");
     }
 
     #[test]
