@@ -115,7 +115,7 @@ pub(crate) fn shown_read(meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot
 
 /// The read of every version of one entity of `table`, in the database `lineage_keys` keys.
 pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId) -> ReadKey {
-    history_read(table, lineage_keys.table(table).of(id))
+    history_read(table, lineage_keys.row_iid(table, id))
 }
 
 /// Whether `table` is a typed table, never one of the index tables (`name$index`) that hold its entries.
@@ -145,7 +145,7 @@ fn key_place(table: &TableRef, id: &EntityId) -> Option<EntityId> {
 /// names no place in a placed table is read at `Home`, where nothing lies: the decision that keys it refuses it.
 fn typed_iid(lineage_keys: &LineageKeys, class: &rtdb_storage_encoding::id::PlacementClass, table: &TableRef, key: &[u8]) -> Iid {
     crate::typed::placer::row_iid(lineage_keys, class, table, key)
-        .unwrap_or_else(|_| lineage_keys.table(table).of(&EntityId::Binary(key.to_vec())))
+        .unwrap_or_else(|_| lineage_keys.binary_iid(table, key))
 }
 
 /// [`row_read`] of the typed row stored at `key`.
@@ -927,13 +927,13 @@ impl<'a> RowChanges<'a> {
     }
 
     fn stage_effect(
-        &mut self, base: &HeadState, cut: Cut, floor: Timestamp, memory: &Arc<MemoryBudget>, buffer: &mut TransactionBuffer<Snapshot>,
+        &mut self, base: &HeadState, cut: Cut, floor: Timestamp, _memory: &Arc<MemoryBudget>, buffer: &mut TransactionBuffer<Snapshot>,
         mut meta: DbHead, effect: &'a Effect, typed_key: Option<&Vec<u8>>, erase_by: Option<Timestamp>,
     ) -> Result<DbHead> {
         let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
         match effect {
             Effect::Put { table, valid, cells } => {
-                meta = self.put(meta, buffer, memory, table, cells, valid, typed_key, erase_by)?;
+                meta = self.put(meta, buffer, table, cells, valid, typed_key, erase_by)?;
             }
             Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::Erase { .. } | Effect::EraseIid { .. }
             | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } =>
@@ -952,7 +952,7 @@ impl<'a> RowChanges<'a> {
     }
 
     fn put(
-        &mut self, mut meta: DbHead, buffer: &mut TransactionBuffer<Snapshot>, _memory: &Arc<MemoryBudget>, table: &TableRef,
+        &mut self, mut meta: DbHead, buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef,
         cells: &StructFields<Value>, valid: &Interval, typed_key: Option<&Vec<u8>>, erase_by: impl Fn() -> Result<Timestamp>,
     ) -> Result<DbHead> {
         if crate::erased_units::is_marker_table(table) { meta = meta.record_erase(erase_by()?)?; }
@@ -962,9 +962,9 @@ impl<'a> RowChanges<'a> {
         // The id says how the row is stored, whoever decided the record. No untyped write has a byte id
         // ([`super::decide::author::ClearedArm`]).
         if typed_key.is_some() || matches!(cells.get("_id"), Some(Value::Binary(_))) {
-            buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
+            buffer.put_byte_key_ref(table, cells.clone(), *valid)?;
         } else {
-            buffer.put(table.clone(), cells.clone(), *valid)?;
+            buffer.put_ref(table, cells.clone(), *valid)?;
         }
         Ok(meta)
     }

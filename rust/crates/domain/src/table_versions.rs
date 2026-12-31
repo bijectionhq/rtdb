@@ -10,6 +10,7 @@
 //! `RTDB.Read.CutView.epochSelect`, an instance of `Logkeeper.Catalog.CutView.admitted` in `RTDB.Read.EpochView`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod advance_step;
@@ -48,20 +49,20 @@ pub struct TableVersions {
     pub catalog: u64,
     pub erasure: u64,
     /// The tables that a commit wrote. A version that was given stays, also after its table is dropped.
-    /// Backed by a persistent ordered map so snapshots and `TableVersionHistory::advance` share unchanged subtrees in O(1).
-    tables: imbl::OrdMap<TableRef, u64>,
+    /// Backed by a persistent ordered map with `Arc<TableRef>` keys so leaf copy-on-write never clones table strings.
+    tables: imbl::OrdMap<Arc<TableRef>, u64>,
 }
 
 impl TableVersions {
     pub fn new(catalog: u64, erasure: u64, tables: BTreeMap<TableRef, u64>) -> Self {
-        Self { catalog, erasure, tables: tables.into_iter().collect() }
+        Self { catalog, erasure, tables: tables.into_iter().map(|(table, version)| (Arc::new(table), version)).collect() }
     }
 
     /// The version of `table`, 0 where no commit wrote it by this cut.
     pub fn table(&self, table: &TableRef) -> u64 { version_in_effect(self.tables.get(table).copied()) }
 
     /// The tables that a commit wrote, each with its version.
-    pub fn tables(&self) -> impl Iterator<Item = (&TableRef, u64)> { self.tables.iter().map(|(table, version)| (table, *version)) }
+    pub fn tables(&self) -> impl Iterator<Item = (&TableRef, u64)> { self.tables.iter().map(|(table, version)| (table.as_ref(), *version)) }
 
     /// These versions with every one that `mask` names advanced by one.
     pub fn advanced(&self, mask: &VersionMask) -> Self {
@@ -82,7 +83,7 @@ impl TableVersions {
             if let Some(version) = self.tables.get_mut(table) {
                 *version = next_version(*version, true);
             } else {
-                self.tables.insert(table.clone(), next_version(0, true));
+                self.tables.insert(Arc::new(table.clone()), next_version(0, true));
             }
         }
     }
@@ -131,7 +132,7 @@ impl VersionMask {
 
     /// The advance of every version that `versions` holds.
     pub fn all_of(versions: &TableVersions) -> Self {
-        Self { catalog: true, erasure: true, tables: versions.tables.keys().cloned().collect() }
+        Self { catalog: true, erasure: true, tables: versions.tables.keys().map(|table| (**table).clone()).collect() }
     }
 
     /// Adds the changes to the catalog, erasure and table versions made by one entry.

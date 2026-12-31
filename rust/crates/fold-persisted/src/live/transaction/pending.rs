@@ -15,7 +15,19 @@ pub(super) struct PendingTable {
     pub(super) placement: PlacementClass,
     pub(super) events: Vec<StoredEvent>,
     pub(super) batches: Vec<PendingBatch>,
-    pub(super) reservations: Vec<Arc<MemoryReservation>>,
+    pub(super) reservation: Option<Arc<MemoryReservation>>,
+}
+
+impl PendingTable {
+    /// Adds `bytes` to this table's single retained reservation, avoiding per-event `Arc` and `Vec` allocations.
+    pub(super) fn charge(&mut self, budget: &Arc<MemoryBudget>, bytes: usize) -> Result<()> {
+        if let Some(res) = self.reservation.as_mut().and_then(Arc::get_mut) {
+            res.extend(bytes)
+        } else {
+            self.reservation = Some(budget.reserve(bytes)?);
+            Ok(())
+        }
+    }
 }
 
 pub(super) struct PendingBatch {

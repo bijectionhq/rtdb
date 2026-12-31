@@ -105,7 +105,7 @@ fn verify(table: &LiveTable, expected: &ExpectedTable, memory: &Arc<MemoryBudget
 }
 
 fn verify_index(live: &LiveIndex, expected: &BTreeMap<TableRef, ExpectedTable>, memory: &Arc<MemoryBudget>) {
-    assert_eq!(live.tables().keys().collect::<Vec<_>>(), expected.keys().collect::<Vec<_>>());
+    assert_eq!(live.tables().keys().map(Arc::as_ref).collect::<Vec<_>>(), expected.keys().collect::<Vec<_>>());
     for (table, expected) in expected { verify(&live.tables()[table], expected, memory); }
 }
 

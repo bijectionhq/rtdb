@@ -98,11 +98,20 @@ pub fn place_row(head: &HeadState, table: &rtdb_schema::model::TableName, key: &
 /// is written.
 /// Refuses [`PLACEMENT_LOCALITY`](rtdb_fold_persisted::errors::PLACEMENT_LOCALITY) a placed table's key that names no place.
 pub fn row_iid(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Result<Iid> {
-    let id = EntityId::Binary(key.to_vec());
-    let locality = rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()));
-    RowIids::new(keys.table(table), class.clone()).of(&id, locality.as_ref()).ok_or_else(|| Anomaly::from_code(
-        rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!("A row of {table} keyed without a place cannot be located"),
-    ))
+    match class.placed_by() {
+        rtdb_storage_encoding::id::PlacedBy::Home => Ok(keys.binary_iid(table, key)),
+        rtdb_storage_encoding::id::PlacedBy::Id => {
+            let place = keys.place_binary(class, key);
+            Ok(keys.binary_iid_at(table, place, key))
+        }
+        rtdb_storage_encoding::id::PlacedBy::Column => {
+            let (locality, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(|| Anomaly::from_code(
+                rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!("A row of {table} keyed without a place cannot be located"),
+            ))?;
+            let place = keys.place_binary(class, &locality);
+            Ok(keys.binary_iid_at(table, place, key))
+        }
+    }
 }
 
 /// A [`TypedPlaces`] bound to the head it locates at: the placer a handoff, a sweep or a read holds while it runs.

@@ -2406,8 +2406,15 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
     static WRITTEN_BASIS_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_LIST_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_MAYBE_LIST_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static UNITS_LIST_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static UNITS_MAYBE_LIST_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_SET_BIN: OnceLock<FieldRef> = OnceLock::new();
     static UNITS_MAYBE_SET_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static RECEIPT_KEY_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static RECEIPT_BODY_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static RECEIPT_DECISION_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static RECEIPT_UNITS_LIST_BIN: OnceLock<FieldRef> = OnceLock::new();
+    static RECEIPT_UNITS_LIST_MAYBE_BIN: OnceLock<FieldRef> = OnceLock::new();
 
     match (name, ty) {
         ("_id", LogicalType::Scalar(ScalarType::Binary)) => {
@@ -2441,6 +2448,44 @@ fn put_column_field(name: &str, ty: &LogicalType) -> Result<FieldRef> {
         {
             return Ok(Arc::clone(UNITS_MAYBE_LIST_BIN.get_or_init(|| {
                 Arc::new(Field::new("_units", DataType::List(static_list_binary_item_field()), true))
+            })));
+        }
+        ("_units", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element })
+            if matches!(element.as_ref(), LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::Binary))) =>
+        {
+            return Ok(Arc::clone(UNITS_LIST_MAYBE_BIN.get_or_init(|| {
+                Arc::new(Field::new("_units", DataType::List(static_list_nullable_binary_item_field()), false))
+            })));
+        }
+        ("_units", LogicalType::Maybe(inner))
+            if matches!(inner.as_ref(), LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element }
+                if matches!(element.as_ref(), LogicalType::Maybe(e) if matches!(e.as_ref(), LogicalType::Scalar(ScalarType::Binary)))) =>
+        {
+            return Ok(Arc::clone(UNITS_MAYBE_LIST_MAYBE_BIN.get_or_init(|| {
+                Arc::new(Field::new("_units", DataType::List(static_list_nullable_binary_item_field()), true))
+            })));
+        }
+        ("key", LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(RECEIPT_KEY_BIN.get_or_init(|| Arc::new(Field::new("key", DataType::Binary, false)))));
+        }
+        ("body", LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(RECEIPT_BODY_BIN.get_or_init(|| Arc::new(Field::new("body", DataType::Binary, false)))));
+        }
+        ("decision", LogicalType::Scalar(ScalarType::Binary)) => {
+            return Ok(Arc::clone(RECEIPT_DECISION_BIN.get_or_init(|| Arc::new(Field::new("decision", DataType::Binary, false)))));
+        }
+        ("units", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element })
+            if matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary)) =>
+        {
+            return Ok(Arc::clone(RECEIPT_UNITS_LIST_BIN.get_or_init(|| {
+                Arc::new(Field::new("units", DataType::List(static_list_binary_item_field()), false))
+            })));
+        }
+        ("units", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element })
+            if matches!(element.as_ref(), LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::Binary))) =>
+        {
+            return Ok(Arc::clone(RECEIPT_UNITS_LIST_MAYBE_BIN.get_or_init(|| {
+                Arc::new(Field::new("units", DataType::List(static_list_nullable_binary_item_field()), false))
             })));
         }
         ("_units", LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::Set, element })

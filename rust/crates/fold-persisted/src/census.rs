@@ -137,7 +137,7 @@ pub fn includes(table: &TableRef) -> bool {
 }
 
 pub fn table_id(keys: &LineageKeys, table: &TableRef) -> Iid {
-    keys.table(table).of_handle(b'C', b"census")
+    keys.handle_iid(table, b'C', b"census")
 }
 
 fn unmeasurable() -> Anomaly {

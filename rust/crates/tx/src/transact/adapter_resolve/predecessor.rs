@@ -65,7 +65,7 @@ fn add_guard_read_keys<'a>(
         }
         if seen_def_since.insert((&predicate.table, *since)) {
             keys.insert(ReadKey::BatchTime { pos: *since });
-            let def_iid = lineage_keys.table(registry).of(&entity_id(&cells::definition_id(&predicate.table)));
+            let def_iid = lineage_keys.binary_iid(registry, &cells::definition_id(&predicate.table));
             keys.insert(ReadKey::Since { table: registry.clone(), iid: def_iid, since: *since });
         }
     }

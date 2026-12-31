@@ -109,6 +109,8 @@ pub(super) struct Candidate<'a> {
     /// The units this arm closes in a database that scopes its erases (SHARD-v2 §5.1 K1): the scoped `Xact` carries their
     /// closure to every participant, so no marker row is written, and every later put of this arm carrying one is refused.
     closing: BTreeSet<[u8; 32]>,
+    /// Whether `self.own` may be read during this candidate's execution (false for pure-Put adapter batches without visibility/tallies).
+    track_own: bool,
 }
 
 /// What one arm decided: its metadata, its effects in the order its record carries them, and who wrote them.
@@ -211,6 +213,7 @@ impl<'a> Candidate<'a> {
             affected_labels: BTreeSet::new(), single_scope: false, before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
             closing: BTreeSet::new(),
+            track_own: true,
         })
     }
 
@@ -371,12 +374,29 @@ impl<'a> Candidate<'a> {
     fn prepare_adapter_put(
         &mut self, table: &TableRef, id: &EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
     ) -> std::result::Result<(Interval, Option<Timestamp>), NotApplied> {
-        // An erase by unit reaches the rows of a dropped table, and posts their changes as any erase does.
-        let definition = if rtdb_query::sections::seek::is_changes(table) { self.erase_definition(table)? } else { self.write_definition(table)? };
-        self.check_adapter_put_visibility(&definition, cells, valid)?;
+        static EMPTY_TABLE: std::sync::OnceLock<BranchTable> = std::sync::OnceLock::new();
+        validate_table(table)?;
+        let is_changes = rtdb_query::sections::seek::is_changes(table);
+        let definition = self.meta.definition(table, self.cut.basis)
+            .unwrap_or_else(|| EMPTY_TABLE.get_or_init(BranchTable::default));
+        if !is_changes && definition.dropped {
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped").with_table(table).into());
+        }
+        self.check_adapter_put_visibility(definition, cells, valid)?;
         let valid = effective_valid(valid, cut.system_time)?;
         cells.sort_keys();
-        let expires_at = self.admit_put_cells(table, id, valid, &definition, cells)?;
+        if cells.contains_key("_id") {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The put supplies its ID separately").into());
+        }
+        validate_primary_key(definition, cells, id)?;
+        definition.schema.admit_key(id)?;
+        validate_cells(definition, cells)?;
+        cells.insert("_id".into(), id.as_value());
+        let expires_at = definition.ttl_micros.map(|ttl| expiry(self.cut.system_time, ttl)).transpose()?;
+        if definition.visibility.is_some() {
+            let owned = definition.clone();
+            self.authorize_write(table, id, valid, &owned, Some(cells))?;
+        }
         Ok((valid, expires_at))
     }
 
@@ -446,6 +466,12 @@ impl<'a> Candidate<'a> {
     ) -> std::result::Result<(), NotApplied> {
         use super::adapter_resolve::LoweredOp;
         self.author = author;
+        self.track_own = self.meta.has_visibility_history()
+            || !self.before.is_empty()
+            || ops.iter().any(|op| match op {
+                LoweredOp::Put { table, .. } => self.tallied(table),
+                _ => true,
+            });
         let cut = self.terms();
         for op in ops {
             match op {
@@ -453,8 +479,17 @@ impl<'a> Candidate<'a> {
                     let (valid, expires_at) = self.prepare_adapter_put(&table, &id, valid, &mut cells, cut)?;
                     self.key_placed(&table, &id, Some(&cells))?;
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
-                    let units = erased_units::row_units(cells.get(rtdb_schema::model::UNITS));
-                    rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                    if let Some(unit_cell) = cells.get(rtdb_schema::model::UNITS) {
+                        if let Value::List(list) = unit_cell
+                            && (0..list.len()).all(|i| list.view().binary(i).is_some())
+                        {
+                            let view = list.view();
+                            rtdb_query::erase::check_units(&*self, (0..list.len()).filter_map(|i| view.binary(i)))?;
+                        } else {
+                            let units = erased_units::row_units(Some(unit_cell));
+                            rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                        }
+                    }
                     self.write(&table, id, valid, Written::Put(cells, expires_at))?;
                 }
                 LoweredOp::CloseUnits(units) => {
@@ -753,7 +788,9 @@ impl<'a> Candidate<'a> {
         let by_column = self.placement_ref(table).column().is_some_and(|column| column != "_id");
         for (valid, cells) in writes.into_iter().flatten() {
             let put = cells.as_ref().map(|_| self.effects.len());
-            self.with_own(table, &id, |own| own.versions.push(LocalVersion { valid, put }));
+            if self.track_own {
+                self.with_own(table, &id, |own| own.versions.push(LocalVersion { valid, put }));
+            }
             self.effects.push(match cells {
                 Some(cells) => Effect::Put { table: table.clone(), valid, cells },
                 // A TTL delete follows the put at the iid the decision keyed it at.

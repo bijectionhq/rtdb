@@ -16,8 +16,8 @@ pub fn row_iid(
     keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
 ) -> Result<Iid> {
     Ok(match locality_value(table, class, id, document)? {
-        None => keys.table(table).of(id),
-        Some(locality) => keys.table(table).at(keys.place_of(class, &locality), id),
+        None => keys.row_iid(table, id),
+        Some(locality) => keys.row_iid_at(table, keys.place_of(class, &locality), id),
     })
 }
 
@@ -74,7 +74,7 @@ pub fn sql_placed(
 ) -> Result<(Vec<u8>, rtdb_domain::cell::Cell)> {
     let placed = locality_value(table, class, id, document)?.map(|locality| {
         let place = keys.place_of(class, &locality);
-        let iid = keys.table(table).at(place, id);
+        let iid = keys.row_iid_at(table, place, id);
         (locality.handle_bytes(), rtdb_domain::cell::Cell::of(place, &iid))
     });
     Ok(placement_step::placed_or_home(placed, rtdb_domain::cell::Cell::Home))

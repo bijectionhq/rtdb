@@ -148,10 +148,56 @@ impl LineageKeys {
 
     pub fn table(&self, table: &TableRef) -> TableIids { TableIids::new(self.0.ids.clone(), table.clone()) }
 
+    /// The IID of a complete typed handle in `table`, without allocating a `TableIids`.
+    pub fn handle_iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
+        self.0.ids.table_iid(table, tag, payload)
+    }
+
+    /// The IID of `id` in `table` at `Home`, without cloning `table`.
+    pub fn row_iid(&self, table: &TableRef, id: &EntityId) -> Iid {
+        let mut integer = [0; 8];
+        let (tag, payload) = id.handle_parts(&mut integer);
+        self.handle_iid(table, tag, payload)
+    }
+
+    /// The IID of a binary key in `table` at `Home`, without cloning `table` or `key`.
+    pub fn binary_iid(&self, table: &TableRef, key: &[u8]) -> Iid {
+        let mut integer = [0; 8];
+        let (tag, payload) = rtdb_storage_encoding::id::Handle::Binary(key).parts(&mut integer);
+        self.handle_iid(table, tag, payload)
+    }
+
+    /// The IID of `id` in `table` at `place`, without cloning `table`.
+    pub fn row_iid_at(&self, table: &TableRef, place: Place, id: &EntityId) -> Iid {
+        let home = self.row_iid(table, id);
+        match place {
+            Place::Home => home,
+            Place::At(prefix) => Iid::placed(prefix, &home),
+        }
+    }
+
+    /// The IID of a binary key in `table` at `place`, without cloning `table` or `key`.
+    pub fn binary_iid_at(&self, table: &TableRef, place: Place, key: &[u8]) -> Iid {
+        let home = self.binary_iid(table, key);
+        match place {
+            Place::Home => home,
+            Place::At(prefix) => Iid::placed(prefix, &home),
+        }
+    }
+
+    /// The place of a binary locality value under `class`, without cloning `locality`.
+    pub fn place_binary(&self, class: &PlacementClass, locality: &[u8]) -> Place {
+        let mut integer = [0; 8];
+        let (tag, payload) = rtdb_storage_encoding::id::Handle::Binary(locality).parts(&mut integer);
+        class.place(|group| keyed_message::first_four(keyed_message::place(
+            &self.0.ids.place.hmac, Self::PLACE_DOMAIN, group.as_bytes(), tag, payload,
+        )))
+    }
+
     /// Whether an iid is that of the row of `table` with the storage key `key`. A row's iid holds the same twelve bytes of its
     /// key's digest at every place, so no placement has to be known.
     pub fn row_at_any_place(&self, table: &TableRef, key: &[u8]) -> impl Fn(&Iid) -> bool + use<> {
-        let home = self.table(table).of(&rtdb_storage_encoding::id::EntityId::Binary(key.to_vec()));
+        let home = self.binary_iid(table, key);
         move |iid| lineage_step::matches_row(
             *iid == home, lineage_step::placed_digest(&iid.0) == lineage_step::home_digest(&home.0),
         )

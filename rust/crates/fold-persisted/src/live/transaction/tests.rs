@@ -862,7 +862,7 @@ mod cut_tests {
         let (docs, other) = (TableRef::new("public", "docs"), TableRef::new("public", "other"));
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs, 1, &memory), &other, 2, &memory);
         let sealed = put(&live.seal(), &docs, 3, &memory);
-        assert_eq!(sealed.last_writes(), &imbl::ordmap! { docs.clone() => key(3), other.clone() => key(2) });
+        assert_eq!(sealed.last_writes(), &imbl::ordmap! { Arc::new(docs.clone()) => key(3), Arc::new(other.clone()) => key(2) });
         assert_eq!(sealed.batch_times().keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
 
         let one = rtdb_storage_encoding::coord::Version(1);
@@ -876,7 +876,7 @@ mod cut_tests {
         assert_eq!(absorbed.flushed(), Some(key(2)));
         assert_eq!(absorbed.row_count(), 1);
         assert_eq!(absorbed.oldest_rows(), BTreeMap::from([(docs.clone(), rtdb_storage_encoding::coord::Version(3))]));
-        assert_eq!(absorbed.last_writes(), &imbl::ordmap! { docs.clone() => key(3) });
+        assert_eq!(absorbed.last_writes(), &imbl::ordmap! { Arc::new(docs.clone()) => key(3) });
         assert_eq!(absorbed.batch_times().keys().copied().collect::<Vec<_>>(), [3]);
         assert_eq!(absorbed.point(&docs, test_iid(&docs, &EntityId::Integer(1)), &memory).unwrap(), Vec::new());
         assert_eq!(absorbed.point(&docs, test_iid(&docs, &EntityId::Integer(3)), &memory).unwrap().len(), 1);

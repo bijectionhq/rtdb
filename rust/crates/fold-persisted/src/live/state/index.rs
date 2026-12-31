@@ -24,7 +24,7 @@ pub struct LiveIndex {
     clock: BatchClock,
     pub(super) sealed: imbl::Vector<LiveSegment>,
     pub(super) active: LiveSegment,
-    pub(super) last_writes: imbl::OrdMap<TableRef, TransactionKey>,
+    pub(super) last_writes: imbl::OrdMap<Arc<TableRef>, TransactionKey>,
     pub(super) batches: imbl::OrdMap<u64, LiveBatch>,
     pub(super) batch_times: imbl::OrdMap<u64, Timestamp>,
     pub(super) config: TrieConfig,
@@ -84,8 +84,8 @@ pub(super) struct LiveSegment {
     /// The first and last transactions applied to this segment.
     pub(super) span: Option<(TransactionKey, TransactionKey)>,
     pub(super) rows: u64,
-    pub(super) tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
-    pub(super) last_rows_at: imbl::OrdMap<TableRef, u64>,
+    pub(super) tables: imbl::OrdMap<Arc<TableRef>, Arc<LiveTable>>,
+    pub(super) last_rows_at: imbl::OrdMap<Arc<TableRef>, u64>,
     pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, LiveSection>,
 }
 
@@ -138,10 +138,10 @@ impl LiveSegment {
                 Some(older) => Arc::new(older.merged_with(rows)?),
                 None => Arc::clone(rows),
             };
-            merged.tables.insert(table.clone(), rows);
+            merged.tables.insert(Arc::clone(table), rows);
         }
         for (table, at) in &newer.last_rows_at {
-            merged.last_rows_at.insert(table.clone(), *at);
+            merged.last_rows_at.insert(Arc::clone(table), *at);
         }
         let keys: std::collections::BTreeSet<_> = self.sections.keys().chain(newer.sections.keys()).cloned().collect();
         for key in keys {
@@ -188,7 +188,7 @@ pub struct FrozenLive {
     pub(super) hi: TransactionKey,
     /// The first transaction of the frozen segment, at or below every frozen row.
     pub(super) oldest: Option<Version>,
-    pub(super) tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
+    pub(super) tables: imbl::OrdMap<Arc<TableRef>, Arc<LiveTable>>,
     pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, rtdb_index::section::HeadSection>,
     pub(super) batches: BTreeMap<u64, LiveBatch>,
 }
@@ -204,7 +204,9 @@ impl FrozenLive {
     pub fn oldest(&self) -> Option<Version> { self.oldest }
     /// The cut the frozen rows sit above.
     pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
-    pub fn tables(&self) -> impl Iterator<Item = (&TableRef, &Arc<LiveTable>)> { self.tables.iter() }
+    pub fn tables(&self) -> impl Iterator<Item = (&TableRef, &Arc<LiveTable>)> {
+        self.tables.iter().map(|(table, live)| (table.as_ref(), live))
+    }
     /// Every frozen batch: the `rtdb$batches` rows the flush writes.
     pub fn batches(&self) -> &BTreeMap<u64, LiveBatch> { &self.batches }
     pub fn is_empty(&self) -> bool { self.tables.is_empty() }
@@ -228,7 +230,7 @@ impl FrozenLive {
 
     fn mask_frozen_tables(
         &self, erased: &rtdb_fold_core::erasure::LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>,
-    ) -> Result<(imbl::OrdMap<TableRef, Arc<LiveTable>>, BTreeMap<TableRef, BTreeSet<VersionId>>)> {
+    ) -> Result<(imbl::OrdMap<Arc<TableRef>, Arc<LiveTable>>, BTreeMap<TableRef, BTreeSet<VersionId>>)> {
         let mut tables = self.tables.clone();
         let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
         for (table, live) in &self.tables {
@@ -241,8 +243,8 @@ impl FrozenLive {
                 TableMask::CheckDeletes | TableMask::Rewrite => {}
             }
             if let Some((rebuilt, versions)) = live.masking_erased(erased, put, memory)? {
-                tables.insert(table.clone(), Arc::new(rebuilt));
-                tombstones.insert(table.clone(), versions);
+                tables.insert(Arc::clone(table), Arc::new(rebuilt));
+                tombstones.insert((**table).clone(), versions);
             }
         }
         Ok((tables, tombstones))
@@ -301,7 +303,7 @@ impl LiveIndex {
         self.segments().fold(0u64, |bytes, segment| index_step::saturating_add_u64(bytes, segment.retained_bytes()))
     }
     /// The active segment's tables: everything applied since the last seal.
-    pub fn tables(&self) -> &imbl::OrdMap<TableRef, Arc<LiveTable>> { &self.active.tables }
+    pub fn tables(&self) -> &imbl::OrdMap<Arc<TableRef>, Arc<LiveTable>> { &self.active.tables }
     /// Every segment of `table`, newest first.
     pub fn table_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> + 'a {
         std::iter::once(&self.active).chain(self.sealed.iter().rev()).filter_map(move |segment| segment.tables.get(table))
@@ -361,7 +363,7 @@ impl LiveIndex {
     /// Every table with live rows, once each.
     pub fn table_names(&self) -> impl Iterator<Item = &TableRef> {
         let mut seen = std::collections::BTreeSet::new();
-        self.segments().flat_map(|segment| segment.tables.keys()).filter(move |table| seen.insert(*table))
+        self.segments().flat_map(|segment| segment.tables.keys().map(Arc::as_ref)).filter(move |table| seen.insert(*table))
     }
 
     pub(super) fn segments(&self) -> impl Iterator<Item = &LiveSegment> { self.sealed.iter().chain(std::iter::once(&self.active)) }
@@ -383,8 +385,8 @@ impl LiveIndex {
         for segment in self.segments() {
             let Some((first, _)) = segment.positions() else { continue; };
             for (table, live) in &segment.tables {
-                let held = oldest.get(table).map(|at| at.0);
-                if let Some(at) = cut_step::first_row(held, first, index_step::segment_holds_rows(live.row_count())) { oldest.insert(table.clone(), Version(at)); }
+                let held = oldest.get(table.as_ref()).map(|at| at.0);
+                if let Some(at) = cut_step::first_row(held, first, index_step::segment_holds_rows(live.row_count())) { oldest.insert((**table).clone(), Version(at)); }
             }
         }
         oldest
@@ -397,7 +399,7 @@ impl LiveIndex {
             .filter(move |segment| cut_step::ended_by(segment.ids(), through.0))
             .flat_map(|segment| &segment.tables)
             .filter(|(_, table)| index_step::schema_only_table(table.row_count(), table.declared_columns().is_empty()))
-            .map(|(table, live)| (table, live.declared_columns()))
+            .map(|(table, live)| (table.as_ref(), live.declared_columns()))
     }
 
     /// This index with every row of `writes` in its active tables, in apply order, and no other row
@@ -405,13 +407,22 @@ impl LiveIndex {
     /// neighbouring batches.
     fn with_writes(&self, writes: &[&StagedWrite], pack: bool) -> Result<Self> {
         let mut next = self.clone();
+        let shared_keys: Vec<Vec<(Arc<TableRef>, (&TableWrite, Timestamp))>> = writes.iter().map(|&staged| {
+            staged.tables.iter().map(|(table, write)| {
+                let key = self.active.tables.get_key_value(table)
+                    .map(|(held, _)| Arc::clone(held))
+                    .unwrap_or_else(|| Arc::new(table.clone()));
+                (key, (write, staged.tx_key().system_time))
+            }).collect()
+        }).collect();
+        let refs: Vec<&[(Arc<TableRef>, (&TableWrite, Timestamp))]> = shared_keys.iter().map(Vec::as_slice).collect();
         install::install(
-            &mut next.active.tables, writes,
-            |&staged| staged.tables.iter().map(|(table, write)| (table, (write, staged.tx_key().system_time))).collect(),
+            &mut next.active.tables, &refs,
+            |&staged| staged.iter().map(|(table, entry)| (table, *entry)).collect(),
             |a, b| a == b,
             |held, table, writes| match held {
                 Some(existing) => existing.append_group(writes, pack),
-                None => LiveTable::new((*table).clone(), self.config).append_group(writes, pack),
+                None => LiveTable::new((***table).clone(), self.config).append_group(writes, pack),
             }.map(Arc::new),
         )?;
         Ok(next)
@@ -577,9 +588,9 @@ impl LiveIndex {
         let mut next = self.clone();
         next.sealed = self.sealed.iter().zip(&stays).filter(|(_, stays)| **stays).map(|(segment, _)| segment.clone()).collect();
         if index_step::active_segment_clears(stays.last().copied()) { next.active = LiveSegment::default(); }
-        let drop_tables: Vec<TableRef> = next.last_writes.iter()
+        let drop_tables: Vec<Arc<TableRef>> = next.last_writes.iter()
             .filter(|(_, written)| !cut_step::stays_after(written.tx_id.0, hi.tx_id.0))
-            .map(|(table, _)| table.clone())
+            .map(|(table, _)| Arc::clone(table))
             .collect();
         for table in drop_tables {
             next.last_writes.remove(&table);
@@ -629,7 +640,7 @@ impl LiveIndex {
     }
 
     /// Highest position written per table since the last absorb.
-    pub fn last_writes(&self) -> &imbl::OrdMap<TableRef, TransactionKey> { &self.last_writes }
+    pub fn last_writes(&self) -> &imbl::OrdMap<Arc<TableRef>, TransactionKey> { &self.last_writes }
 
     /// Every batch in no file: those above the last absorb, and any that cut left owed ([`Self::owed_times`]).
     pub fn batches(&self) -> &imbl::OrdMap<u64, LiveBatch> { &self.batches }
@@ -691,13 +702,25 @@ fn collect_section_deltas<'a>(
 fn record_table_writes(
     staged: &StagedWrite,
     at: u64,
-    last_writes: &mut imbl::OrdMap<TableRef, TransactionKey>,
-    last_rows_at: &mut imbl::OrdMap<TableRef, u64>,
+    last_writes: &mut imbl::OrdMap<Arc<TableRef>, TransactionKey>,
+    last_rows_at: &mut imbl::OrdMap<Arc<TableRef>, u64>,
 ) {
+    let tx_key = staged.tx_key();
     for (table, write) in &staged.tables {
-        last_writes.insert(table.clone(), staged.tx_key());
+        if let Some(slot) = last_writes.get_mut(table) {
+            *slot = tx_key;
+        } else {
+            last_writes.insert(Arc::new(table.clone()), tx_key);
+        }
         if index_step::segment_holds_rows(write.row_count().min(u32::MAX as usize) as u32) {
-            last_rows_at.insert(table.clone(), at);
+            if let Some(slot) = last_rows_at.get_mut(table) {
+                *slot = at;
+            } else {
+                let key = last_writes.get_key_value(table)
+                    .map(|(held, _)| Arc::clone(held))
+                    .unwrap_or_else(|| Arc::new(table.clone()));
+                last_rows_at.insert(key, at);
+            }
         }
     }
 }

@@ -114,8 +114,8 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if !transaction_step::delete_event_accepts_units(has_batch, last_plain_delete) {
             return Err(invalid("Delete units require their buffered delete"));
         }
+        pending.charge(&self.budget, encoded.len())?;
         let event = pending.events.last_mut().ok_or_else(|| invalid("Delete units require their buffered delete"))?;
-        pending.reservations.push(self.budget.reserve(encoded.len())?);
         event.operation = StoredOperation::Delete(units);
         Ok(())
     }
@@ -190,10 +190,15 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let columns: Vec<_> = columns.into_iter().collect();
         let table_bytes = ByteSum::of(table.schema.capacity()).plus(table.table.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared table size overflow"))?;
         let bytes = columns.iter().try_fold(table_bytes, |bytes, name| ByteSum::of(bytes).plus(name.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared schema size overflow")))?;
-        let reservation = self.budget.reserve(bytes)?;
-        let pending = self.tables.entry(table).or_default();
-        for name in columns { pending.declared.entry(name).or_insert(LogicalType::Nothing); }
-        pending.reservations.push(reservation);
+        if let Some(pending) = self.tables.get_mut(&table) {
+            pending.charge(&self.budget, bytes)?;
+            for name in columns { pending.declared.entry(name).or_insert(LogicalType::Nothing); }
+        } else {
+            let reservation = self.budget.reserve(bytes)?;
+            let pending = self.tables.entry(table).or_default();
+            for name in columns { pending.declared.entry(name).or_insert(LogicalType::Nothing); }
+            pending.reservation = Some(reservation);
+        }
         Ok(())
     }
     pub fn declare_document_types<'a>(&mut self, table: &TableRef, fields: impl IntoIterator<Item = (&'a String, &'a LogicalType)>) -> Result<()> {
@@ -201,10 +206,10 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         for (name, ty) in fields {
             let existing = pending.declared.get(name);
             if transaction_step::column_type_unchanged(existing.is_some(), existing == Some(ty)) { continue; }
-            let reservation = self.budget.reserve(document_type_bytes(name, ty, existing)?)?;
+            let bytes = document_type_bytes(name, ty, existing)?;
             let merged = existing.map_or_else(|| ty.clone(), |existing| existing.join(ty));
+            pending.charge(&self.budget, bytes)?;
             pending.declared.insert(name.clone(), merged);
-            pending.reservations.push(reservation);
         }
         Ok(())
     }
@@ -238,31 +243,46 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let pending = self.tables.get_mut(table).ok_or_else(|| invalid("SQL declaration requires an open table write"))?;
         for (name, ty) in fields {
             let old = pending.sql_declarations.get(name);
-            let reservation = self.budget.reserve(document_type_bytes(name, ty, old)?)?;
+            let bytes = document_type_bytes(name, ty, old)?;
             let merged = old.map_or_else(|| ty.clone(), |old| old.join(ty));
+            pending.charge(&self.budget, bytes)?;
             pending.sql_declarations.insert(name.clone(), merged);
-            pending.reservations.push(reservation);
         }
         Ok(())
     }
 
     pub fn put(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval) -> Result<()> {
+        self.put_ref(&table, document, valid_time)
+    }
+
+    /// As [`Self::put`], borrowing `table` and cloning it only on the table's first write.
+    pub fn put_ref(&mut self, table: &TableRef, document: StructFields<Value>, valid_time: Interval) -> Result<()> {
         let id = document.get("_id").ok_or_else(|| invalid("Put document has no _id"))?.entity_id()?;
-        self.put_with_id(table, document, valid_time, id)
+        self.put_with_id_ref(table, document, valid_time, id)
     }
 
     /// Stages a resolved ordered byte-table put under its original binary key.
     pub fn put_byte_key(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval) -> Result<()> {
+        self.put_byte_key_ref(&table, document, valid_time)
+    }
+
+    /// As [`Self::put_byte_key`], borrowing `table` and cloning it only on the table's first write.
+    pub fn put_byte_key_ref(&mut self, table: &TableRef, document: StructFields<Value>, valid_time: Interval) -> Result<()> {
         let Some(Value::Binary(key)) = document.get("_id") else {
             return Err(invalid("An ordered byte-table put requires a binary _id"));
         };
-        let id = EntityId::Binary(key.clone());
-        self.put_with_id(table, document, valid_time, id)
+        let iid = if self.placement(table).is_home() {
+            self.base.lineage_keys().binary_iid(table, key)
+        } else {
+            let id = EntityId::Binary(key.clone());
+            self.row_iid(table, &id, Some(&document))?
+        };
+        self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
     }
 
-    fn put_with_id(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval, id: EntityId) -> Result<()> {
-        let iid = self.row_iid(&table, &id, Some(&document))?;
-        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
+    fn put_with_id_ref(&mut self, table: &TableRef, document: StructFields<Value>, valid_time: Interval, id: EntityId) -> Result<()> {
+        let iid = self.row_iid(table, &id, Some(&document))?;
+        self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
     }
     pub fn delete(&mut self, table: TableRef, id: &EntityId, valid_time: Interval) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
@@ -305,13 +325,18 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn append_to(&mut self, table: &TableRef, mut event: StoredEvent) -> Result<()> {
         self.validate_staged_event(&mut event)?;
         let bytes = event_charge_bytes(table, &event)?;
-        let reservation = self.budget.reserve(bytes)?;
         let ordinal = self.next_event_ordinal;
         let next = crate::live::event_revision::claim(ordinal, 1).ok_or_else(|| invalid("Event ordinal exhausted"))?;
         event.position = Some(EventPosition { transaction: self.tx_key.tx_id, ordinal });
-        let pending = self.tables.entry(table.clone()).or_default();
-        pending.events.push(event);
-        pending.reservations.push(reservation);
+        if let Some(pending) = self.tables.get_mut(table) {
+            pending.charge(&self.budget, bytes)?;
+            pending.events.push(event);
+        } else {
+            let reservation = self.budget.reserve(bytes)?;
+            let pending = self.tables.entry(table.clone()).or_default();
+            pending.events.push(event);
+            pending.reservation = Some(reservation);
+        }
         self.next_event_ordinal = next;
         Ok(())
     }
@@ -420,23 +445,33 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         }
         let header_bytes = transaction_step::batch_header_reservation_bytes(table.schema.len(), table.table.len())
             .ok_or_else(|| invalid("Transaction batch header size overflow"))?;
-        let reservation = self.budget.reserve(header_bytes)?;
         let source = match assembled_declarations {
             Some(decls) => decls,
             None => batch.put_types(),
         };
-        let declarations = self.collect_batch_declarations(table, source)?;
-        let pending = self.tables.entry(table.clone()).or_default();
-        for (name, ty, res) in declarations {
-            pending.declared.insert(name, ty);
-            pending.reservations.push(res);
-        }
-        pending.batches.push(PendingBatch {
-            preceding_events: pending.events.len(),
+        let (declarations, decl_bytes) = self.collect_batch_declarations(table, source)?;
+        let total_bytes = ByteSum::of(header_bytes).plus(decl_bytes).get()
+            .ok_or_else(|| invalid("Transaction batch header size overflow"))?;
+        let pending_batch = PendingBatch {
+            preceding_events: self.tables.get(table).map_or(0, |pending| pending.events.len()),
             batch,
             can_concat: transaction_step::batch_can_concat(assembled_declarations.is_some()),
-        });
-        pending.reservations.push(reservation);
+        };
+        if let Some(pending) = self.tables.get_mut(table) {
+            pending.charge(&self.budget, total_bytes)?;
+            for (name, ty) in declarations {
+                pending.declared.insert(name, ty);
+            }
+            pending.batches.push(pending_batch);
+        } else {
+            let reservation = self.budget.reserve(total_bytes)?;
+            let pending = self.tables.entry(table.clone()).or_default();
+            for (name, ty) in declarations {
+                pending.declared.insert(name, ty);
+            }
+            pending.batches.push(pending_batch);
+            pending.reservation = Some(reservation);
+        }
         self.next_event_ordinal = end;
         Ok(())
     }
@@ -445,17 +480,20 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         &self,
         table: &TableRef,
         source: &StructFields<LogicalType>,
-    ) -> Result<Vec<(String, LogicalType, Arc<MemoryReservation>)>> {
+    ) -> Result<(Vec<(String, LogicalType)>, usize)> {
         let pending = self.tables.get(table);
         let mut declarations = Vec::new();
+        let mut total_bytes = 0usize;
         for (name, ty) in source {
             let existing = pending.and_then(|pending| pending.declared.get(name));
             if transaction_step::column_type_unchanged(existing.is_some(), existing == Some(ty)) { continue; }
-            let reservation = self.budget.reserve(document_type_bytes(name, ty, existing)?)?;
+            let bytes = document_type_bytes(name, ty, existing)?;
+            total_bytes = ByteSum::of(total_bytes).plus(bytes).get()
+                .ok_or_else(|| invalid("Declared schema size overflow"))?;
             let merged = existing.map_or_else(|| ty.clone(), |existing| existing.join(ty));
-            declarations.push((name.clone(), merged, reservation));
+            declarations.push((name.clone(), merged));
         }
-        Ok(declarations)
+        Ok((declarations, total_bytes))
     }
 
     pub fn has_pending_table(&self, table: &TableRef) -> bool { self.tables.contains_key(table) }
