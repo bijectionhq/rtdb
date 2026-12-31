@@ -392,6 +392,19 @@ impl DecisionLog for EmbeddedLog {
         Ok(Arc::new((self.session.clone(), delivery)))
     }
 
+    fn guarded_clock(&self) -> io::Result<Option<rtdb_local_log::ClockReading>> {
+        let _delivery = self.projection.images.guard()?;
+        let writer = self.active()?;
+        let db = self.projection.database;
+        let (reading, state) = self.projection.client.clock_with(move |log| async move {
+            log.state(db).await
+        })?;
+        if state.map_err(storage)? != Some(State::Writing(writer.generation())) {
+            return Err(stopped());
+        }
+        Ok(Some(reading))
+    }
+
     fn root(&self) -> (Tip, &[u8]) { (self.projection.root_tip, &self.projection.image) }
     fn tip(&self) -> Tip { self.tip }
     fn append_limit(&self) -> usize { MAX_BYTES - OVERHEAD }
