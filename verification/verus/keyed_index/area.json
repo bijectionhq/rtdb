@@ -1086,14 +1086,14 @@
     "proof::laws::persistent_empty": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_enter": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_leave": "verification/verus/keyed_index/laws.rs",
-    "proof::keyed_step::leaves_room": "rust/crates/storage-encoding/src/keyed_step.rs",
-    "proof::keyed_step::lower_edge": "rust/crates/storage-encoding/src/keyed_step.rs",
-    "proof::keyed_step::upper_edge": "rust/crates/storage-encoding/src/keyed_step.rs",
-    "proof::keyed_step::search_edges": "rust/crates/storage-encoding/src/keyed_step.rs",
-    "proof::keyed_step::bound": "rust/crates/storage-encoding/src/keyed_step.rs",
-    "proof::keyed_step::bounds": "rust/crates/storage-encoding/src/keyed_step.rs",
-    "proof::keyed_step::is_new": "rust/crates/storage-encoding/src/keyed_step.rs",
-    "proof::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed::keyed_step::leaves_room": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed::keyed_step::lower_edge": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed::keyed_step::upper_edge": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed::keyed_step::search_edges": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed::keyed_step::bound": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed::keyed_step::bounds": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed::keyed_step::is_new": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
     "proof::laws::database_numbers_are_ordered": "verification/verus/keyed_index/laws.rs",
     "alloc::collections::btree::set::BTreeSet::none": "rust/crates/storage-encoding/src/keyed.rs",
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/storage-encoding/src/keyed.rs",
@@ -1122,6 +1122,8 @@
     "proof::keyed::holds_named": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::leave_named": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::lookup_named": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::enter_persistent": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::leave_persistent": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::enter_named": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::replace_named": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::set_leave": "rust/crates/storage-encoding/src/keyed.rs",
@@ -5622,6 +5624,66 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "sample.0 == slot_members(rows) && sample.1 == slot_count(rows)", "replace": "sample.0 == slot_members(rows) || sample.1 == slot_count(rows)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "matches_group_sample", "category": "postcondition not satisfied"}]
     },
+    "tree_get_call_empty_hit": {
+      "defect": "Accept a fabricated hit when the tree is empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "found == slot_value(rows, key) && size == slot_count(rows)", "replace": "(size == 0 || found == slot_value(rows, key)) && size == slot_count(rows)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "tree_get_call", "category": "postcondition not satisfied"}]
+    },
+    "shared_get_call_stale_borrow": {
+      "defect": "Allow a live borrowed lookup to return the saved value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "hits.1 == hits.0 && hits.2 == slot_value(saved, key)", "replace": "(hits.1 == hits.0 || hits.1 == hits.2) && hits.2 == slot_value(saved, key)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_get_call", "category": "postcondition not satisfied"}]
+    },
+    "first_where_call_miss_visits": {
+      "defect": "Ignore skipped predicates when the scan misses.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "visits == examined_rows(rows, after, through, found), (found, visits)", "replace": "(found.is_none() || visits == examined_rows(rows, after, through, found)), (found, visits)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "first_where_call", "category": "postcondition not satisfied"}]
+    },
+    "shared_set_call_replay_extent": {
+      "defect": "Ignore an extra key outside the sampled slots after a repeated write.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "versions.2 == versions.0, versions", "replace": "versions.2.0 == versions.0.0, versions"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_set_call", "category": "postcondition not satisfied"}]
+    },
+    "shared_take_call_miss_frame": {
+      "defect": "Allow an absent removal to damage a sibling through both observations.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_map_sample(next, taken.1)", "replace": "(taken.0.is_none() || matches_map_sample(next, taken.1))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "shared_take_call", "category": "postcondition not satisfied"}]
+    },
+    "holds_call_borrowed_false_positive": {
+      "defect": "Allow a borrowed probe to invent membership on an owned miss.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "held.1 == held.0 && held.2 == slot_count(rows)", "replace": "(!held.0 || held.1) && held.2 == slot_count(rows)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "holds_call", "category": "postcondition not satisfied"}]
+    },
+    "none_call_borrowed_extent": {
+      "defect": "Ignore a nonzero borrowed group extent when the sampled keys are absent.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "borrowed == fresh, (fresh, borrowed)", "replace": "borrowed.0 == fresh.0, (fresh, borrowed)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "none_call", "category": "postcondition not satisfied"}]
+    },
+    "is_none_call_saved_borrow": {
+      "defect": "Allow the saved borrowed emptiness probe to reflect the live group.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "empty.3 == empty.2, empty", "replace": "(empty.3 == empty.2 || empty.3 == empty.0), empty"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "is_none_call", "category": "postcondition not satisfied"}]
+    },
+    "enter_call_standard_no_change": {
+      "defect": "Accept an unchecked standard enter whenever the adapter denies a change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_member_sample(rows, item, false, entered.0)", "replace": "(!entered.0.0 || matches_member_sample(rows, item, false, entered.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "enter_call", "category": "postcondition not satisfied"}]
+    },
+    "enter_call_persistent_no_change": {
+      "defect": "Accept an unchecked persistent enter whenever the adapter denies a change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_member_sample(rows, item, false, entered.1)", "replace": "(!entered.1.0 || matches_member_sample(rows, item, false, entered.1))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "enter_call", "category": "postcondition not satisfied"}]
+    },
+    "leave_call_standard_no_change": {
+      "defect": "Accept an unchecked standard leave whenever the adapter denies a change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_member_sample(rows, item, true, left.0)", "replace": "(!left.0.0 || matches_member_sample(rows, item, true, left.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "leave_call", "category": "postcondition not satisfied"}]
+    },
+    "leave_call_persistent_no_change": {
+      "defect": "Accept an unchecked persistent leave whenever the adapter denies a change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_member_sample(rows, item, true, left.1)", "replace": "(!left.1.0 || matches_member_sample(rows, item, true, left.1))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "leave_call", "category": "postcondition not satisfied"}]
+    },
     "tree_get_call_extent_fault": {
       "defect": "Ignore an incorrect tree size on a correct lookup.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": " && size == slot_count(rows), (found, size)", "replace": ", (found, size)"}],
@@ -8660,13 +8722,23 @@
         }
       ]
     },
+    "persistent_enter_inverted_displacement": {
+      "defect": "Insertion reports a replacement as a new member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    keyed_step::is_new(displaced)", "replace": "    keyed_step::was_present(displaced)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "enter_persistent", "category": "postcondition not satisfied"}]
+    },
+    "persistent_leave_inverted_displacement": {
+      "defect": "Removal reports a miss as a change.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    keyed_step::was_present(removed)", "replace": "    keyed_step::is_new(removed)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "leave_persistent", "category": "postcondition not satisfied"}]
+    },
     "persistent_enter_wrong_result": {
       "defect": "A replacement is mistaken for a first insertion.",
       "mutate": [
         {
           "file": "verification/verus/keyed_index/laws.rs",
-          "find": "    crate::keyed_step::is_new(replaced)",
-          "replace": "    crate::keyed_step::was_present(replaced)"
+          "find": "    crate::keyed::keyed_step::is_new(replaced)",
+          "replace": "    crate::keyed::keyed_step::was_present(replaced)"
         }
       ],
       "expect": [
@@ -8682,8 +8754,8 @@
       "mutate": [
         {
           "file": "verification/verus/keyed_index/laws.rs",
-          "find": "    crate::keyed_step::was_present(removed)",
-          "replace": "    crate::keyed_step::is_new(removed)"
+          "find": "    crate::keyed::keyed_step::was_present(removed)",
+          "replace": "    crate::keyed::keyed_step::is_new(removed)"
         }
       ],
       "expect": [

@@ -187493,6 +187493,90 @@
           "replace": "left.3 == (false, false), (left.0, (left.1.0, left.1.1, false, left.1.3), left.2, left.3)",
           "defect": "Hide a second membership change on the shared set after checking leave replay."
         },
+        "keyed_oracle_tree_get_call_empty_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::tree_get_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "found == slot_value(rows, key) && size == slot_count(rows)",
+          "replace": "(size == 0 || found == slot_value(rows, key)) && size == slot_count(rows)",
+          "defect": "Accept a fabricated hit when the tree is empty."
+        },
+        "keyed_oracle_shared_get_call_stale_borrow": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_get_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "hits.1 == hits.0 && hits.2 == slot_value(saved, key)",
+          "replace": "(hits.1 == hits.0 || hits.1 == hits.2) && hits.2 == slot_value(saved, key)",
+          "defect": "Allow a live borrowed lookup to return the saved value."
+        },
+        "keyed_oracle_first_where_call_miss_visits": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_where_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "visits == examined_rows(rows, after, through, found), (found, visits)",
+          "replace": "(found.is_none() || visits == examined_rows(rows, after, through, found)), (found, visits)",
+          "defect": "Ignore skipped predicates when the scan misses."
+        },
+        "keyed_oracle_shared_set_call_replay_extent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "versions.2 == versions.0, versions",
+          "replace": "versions.2.0 == versions.0.0, versions",
+          "defect": "Ignore an extra key outside the sampled slots after a repeated write."
+        },
+        "keyed_oracle_shared_take_call_miss_frame": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_map_sample(next, taken.1)",
+          "replace": "(taken.0.is_none() || matches_map_sample(next, taken.1))",
+          "defect": "Allow an absent removal to damage a sibling through both observations."
+        },
+        "keyed_oracle_holds_call_borrowed_false_positive": {
+          "function": "rtdb_storage_encoding::keyed::oracle::holds_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "held.1 == held.0 && held.2 == slot_count(rows)",
+          "replace": "(!held.0 || held.1) && held.2 == slot_count(rows)",
+          "defect": "Allow a borrowed probe to invent membership on an owned miss."
+        },
+        "keyed_oracle_none_call_borrowed_extent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::none_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "borrowed == fresh, (fresh, borrowed)",
+          "replace": "borrowed.0 == fresh.0, (fresh, borrowed)",
+          "defect": "Ignore a nonzero borrowed group extent when the sampled keys are absent."
+        },
+        "keyed_oracle_is_none_call_saved_borrow": {
+          "function": "rtdb_storage_encoding::keyed::oracle::is_none_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "empty.3 == empty.2, empty",
+          "replace": "(empty.3 == empty.2 || empty.3 == empty.0), empty",
+          "defect": "Allow the saved borrowed emptiness probe to reflect the live group."
+        },
+        "keyed_oracle_enter_call_standard_no_change": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_member_sample(rows, item, false, entered.0)",
+          "replace": "(!entered.0.0 || matches_member_sample(rows, item, false, entered.0))",
+          "defect": "Accept an unchecked standard enter whenever the adapter denies a change."
+        },
+        "keyed_oracle_enter_call_persistent_no_change": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_member_sample(rows, item, false, entered.1)",
+          "replace": "(!entered.1.0 || matches_member_sample(rows, item, false, entered.1))",
+          "defect": "Accept an unchecked persistent enter whenever the adapter denies a change."
+        },
+        "keyed_oracle_leave_call_standard_no_change": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_member_sample(rows, item, true, left.0)",
+          "replace": "(!left.0.0 || matches_member_sample(rows, item, true, left.0))",
+          "defect": "Accept an unchecked standard leave whenever the adapter denies a change."
+        },
+        "keyed_oracle_leave_call_persistent_no_change": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "matches_member_sample(rows, item, true, left.1)",
+          "replace": "(!left.1.0 || matches_member_sample(rows, item, true, left.1))",
+          "defect": "Accept an unchecked persistent leave whenever the adapter denies a change."
+        },
         "keyed_oracle_tree_get_call_reject_miss": {
           "function": "rtdb_storage_encoding::keyed::oracle::tree_get_call",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",

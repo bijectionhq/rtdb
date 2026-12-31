@@ -35,7 +35,7 @@ pub(super) open spec fn ends_after<K>(edge: Edge<K>, below: bool, at: bool) -> b
 
 /// A persistent set returns the old item on either kind of edit.
 // lean-link: keyed_edits = RTDB.Core.KeyedEdits.displacement
-pub(super) open spec fn displacement_changed<T>(old_item: Option<T>, removing: bool) -> bool {
+pub(crate) open spec fn displacement_changed<T>(old_item: Option<T>, removing: bool) -> bool {
     match old_item { Some(_) => removing, None => !removing }
 }
 
@@ -144,7 +144,7 @@ fn bound<K>(edge: Edge<K>) -> Bound<K> {
     out <==> replaced is None,
     out == displacement_changed(replaced, false),
 ))]
-pub(super) fn is_new<T>(replaced: Option<T>) -> bool {
+pub(crate) fn is_new<T>(replaced: Option<T>) -> bool {
     replaced.is_none()
 }
 
@@ -153,6 +153,6 @@ pub(super) fn is_new<T>(replaced: Option<T>) -> bool {
     out <==> removed is Some,
     out == displacement_changed(removed, true),
 ))]
-pub(super) fn was_present<T>(removed: Option<T>) -> bool {
+pub(crate) fn was_present<T>(removed: Option<T>) -> bool {
     removed.is_some()
 }

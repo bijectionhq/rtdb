@@ -669,10 +669,9 @@ trait KeyOf<S>: Lent<S> {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod conversion;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[path = "keyed_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod keyed_step;
+pub(crate) mod keyed_step;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use keyed_step::bounds;
@@ -862,7 +861,7 @@ fn enter_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, item: T) -> bool {
     fresh
 }
 
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 verus! {
 /// Interpret a displacement against any stored set consistent with the library's answer.
 /// The library still owes the insertion or removal of exactly this name.
@@ -977,7 +976,6 @@ proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>,
 }
 
 /// The library reports the displaced item. Only an empty displacement means a new member.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|name: S| #[trigger] call_requires(insert, (name,)),
     ensures exists|name: S, displaced: Option<S>| <T as Lent<S>>::lent(item, name)
@@ -1005,7 +1003,6 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
 }
 
 /// The removal must use a name lent by the caller and report whether it returned an item.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|probe: &S| #[trigger] call_requires(remove, (probe,)),
     ensures exists|name: S, removed: Option<S>| <T as Lent<S>>::lent(*item, name)

@@ -232,7 +232,7 @@ fn persistent_enter<S, T: Stored<S>, G: Contained<T>>(
             <T as Stored<S>>::same_name(member, other);
         }
     }
-    crate::keyed_step::is_new(replaced)
+    crate::keyed::keyed_step::is_new(replaced)
 }
 
 /// A successful removal changes exactly the caller's membership, even through a borrowed name.
@@ -254,7 +254,7 @@ fn persistent_leave<S, T: Stored<S>, G: Contained<T>>(
             <T as Stored<S>>::same_name(member, other);
         }
     }
-    crate::keyed_step::was_present(removed)
+    crate::keyed::keyed_step::was_present(removed)
 }
 
 /// All three representations of a key agree about an empty standard group.
