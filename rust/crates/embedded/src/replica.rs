@@ -16,6 +16,7 @@ use rtdb_value::error::Anomaly;
 
 use rtdb_client_api::SubmitError;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replica_step;
 use replica_step::{Admission, Turn};
 

@@ -9,6 +9,7 @@ use rtdb_client_api::{
 use rtdb_changes::changes::delivery;
 use tokio::sync::watch;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interest_step;
 use interest_step::{Contribution, Next};
 

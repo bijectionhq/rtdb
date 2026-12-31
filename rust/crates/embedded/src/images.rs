@@ -21,6 +21,7 @@ use crate::site::{Files, Session};
 use self::images_step::Filed;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod images_step;
 
 const ROOT: &str = ".root";

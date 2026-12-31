@@ -16,7 +16,7 @@ pub enum ScrubSeverity {
 }
 
 /// Structural findings only. An intact envelope can still fail authentication.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ScrubIssue<E, D> {
     Io(E),
@@ -34,7 +34,7 @@ pub enum ScrubIssue<E, D> {
     OrphanImage,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScrubFinding<P, E, D> {
     /// Relative to the requested directory. A dot denotes the directory itself.

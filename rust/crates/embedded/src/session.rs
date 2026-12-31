@@ -28,6 +28,7 @@ use self::session_step::{Asked, CutCheck, Fault, PageEnd, ReadTurn, Start};
 
 mod interests;
 mod replication;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod session_step;
 mod session_w40_step;
 

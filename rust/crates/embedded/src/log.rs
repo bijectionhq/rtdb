@@ -22,6 +22,7 @@ use crate::{
 };
 use self::log_step::{Admission, Ahead, Interrupted, Refused};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_step;
 
 const MAX_BYTES: usize = 16 << 20;

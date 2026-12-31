@@ -244,7 +244,7 @@ pub(super) fn opening(layout: Layout, profile: Profile) -> Opening {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn labels(profile: Profile) -> (Seq<char>, Seq<char>) {
+pub(crate) open spec fn labels(profile: Profile) -> (Seq<char>, Seq<char>) {
     match profile {
         Profile::Standalone => ("creating.standalone"@, "ready.standalone"@),
         Profile::Family => ("creating.family"@, "ready.family"@),

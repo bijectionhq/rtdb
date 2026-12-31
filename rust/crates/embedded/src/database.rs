@@ -19,7 +19,9 @@ use crate::{log::{self, Opened}, site::{self, AlreadyOpen, Site}};
 
 use crate::{local::SubmitError, replica};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_w40_step;
 mod database_w47_step;
 use database_w33_step::Opening;

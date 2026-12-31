@@ -11,6 +11,7 @@ use rtdb_local_log::{DiskFaults, Idle, LogDisk, Medium};
 use crate::site::{Files, ImageTurns, Profile, Session, Shelf, SimulatedCreation, Site};
 use self::simulation_step::{Creation, Opening, Publication};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod simulation_step;
 
 struct Media {

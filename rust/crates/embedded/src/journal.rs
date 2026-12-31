@@ -27,6 +27,7 @@ use self::{
 };
 
 pub(crate) mod contract;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod journal_step;
 mod journal_w34_step;
 mod object;

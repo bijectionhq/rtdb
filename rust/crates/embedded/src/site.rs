@@ -24,8 +24,10 @@ use rtdb_local_log::Medium;
 #[cfg(any(test, feature = "sim"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod image_turn_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod site_step;
 use site_step::Part;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod site_w40_step;
 use site_w40_step::{CACHE_LOCK, Claiming, IMAGE_LOCK, IMAGES, LOCK, LOG, Layout, Opening, Sighting, directory_named, file_named};
 pub use site_w40_step::Kind;
