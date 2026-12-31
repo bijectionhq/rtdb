@@ -136,6 +136,13 @@ fn section() -> SealedSectionCursor {
 }
 
 #[test]
+fn a_printed_section_cursor_tells_its_time_and_not_its_token() {
+    let printed = format!("{:?}", section());
+    assert!(printed.contains("time_micros: Some(100)"), "{printed}");
+    assert!(!printed.contains("token") && !printed.contains("sealed section position"), "{printed}");
+}
+
+#[test]
 fn codec_round_trips_an_indexed_key_in_and_its_residual() {
     use rtdb_read::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
 

@@ -496,12 +496,23 @@ pub struct ScanRequest {
 
 /// A passive, in-memory hold on the next cell of an admitted scan. Only the
 /// verifier issues one. A transport cursor alone cannot reconstruct the hold.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ScanContinuation {
     request: ScanRequest,
     incarnation: HomeLsn,
     token: Vec<u8>,
     start: u64,
+}
+
+/// Prints the scan and the cell it goes on at, and leaves the token out.
+impl std::fmt::Debug for ScanContinuation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScanContinuation")
+            .field("request", &self.request)
+            .field("incarnation", &self.incarnation)
+            .field("start", &self.start)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ScanRequest {
@@ -973,6 +984,20 @@ mod tests {
             digest: [0x88; 32],
             commitment: None,
         })
+    }
+
+    #[test]
+    fn a_printed_scan_continuation_tells_its_start_and_not_its_token() {
+        let held = super::ScanContinuation {
+            request: super::ScanRequest {
+                cut: rtdb_storage_encoding::coord::Cut::new([1; 16], 42), time_micros: None, query: [0; 32],
+                selection: default_selection(),
+            },
+            incarnation: HomeLsn(0), token: vec![201, 202, 203], start: 77,
+        };
+        let printed = format!("{held:?}");
+        assert!(printed.contains("start: 77"), "{printed}");
+        assert!(!printed.contains("token") && !printed.contains("201, 202, 203"), "{printed}");
     }
 
     fn default_selection() -> Selection {

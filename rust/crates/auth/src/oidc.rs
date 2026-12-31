@@ -28,7 +28,7 @@ mod oidc_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod proof_step;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct OidcConfig {
     pub issuer_url: String,
     pub issuer_anchors: TrustAnchors,
@@ -43,6 +43,25 @@ pub struct OidcConfig {
     pub rules: Vec<MethodRule>,
     /// Grants indexed by the exact UserInfo subject of this configured issuer.
     pub grants: Grants,
+}
+
+/// Tells how many clients may use the client credentials grant, and not which.
+impl std::fmt::Debug for OidcConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OidcConfig")
+            .field("issuer_url", &self.issuer_url)
+            .field("issuer_anchors", &self.issuer_anchors)
+            .field("endpoint_hosts", &self.endpoint_hosts)
+            .field("allow_private", &self.allow_private)
+            .field("audience", &self.audience)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &self.client_secret)
+            .field("max_proof_age", &self.max_proof_age)
+            .field("accepted_clients", &self.accepted_client_credentials.len())
+            .field("rules", &self.rules)
+            .field("grants", &self.grants)
+            .finish()
+    }
 }
 
 impl OidcConfig {
@@ -871,6 +890,15 @@ mod issuer_exchange_tests {
             rules: Vec::new(),
             grants: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_printed_config_counts_the_accepted_clients_and_names_none() {
+        let mut config = config();
+        config.accepted_client_credentials = ["batch-service".to_owned()].into();
+        let printed = format!("{config:?}");
+        assert!(printed.contains("accepted_clients: 1"), "{printed}");
+        assert!(!printed.contains("batch-service") && !printed.contains("configured"), "{printed}");
     }
 
     #[test]

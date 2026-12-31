@@ -1203,11 +1203,21 @@ fn supports_section_cursor(shape: &Shape) -> bool {
 }
 
 /// The existing authenticated section cursor, carried unchanged between replies and requests.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SealedSectionCursor {
     cut: Cut,
     time_micros: Option<i64>,
     token: Bytes,
+}
+
+/// Prints the cut and its time, and leaves the token out.
+impl std::fmt::Debug for SealedSectionCursor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SealedSectionCursor")
+            .field("cut", &self.cut)
+            .field("time_micros", &self.time_micros)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SealedSectionCursor {
