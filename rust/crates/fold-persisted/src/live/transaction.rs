@@ -5,7 +5,7 @@ use rtdb_storage_encoding::id::IidReader;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
+use arrow_array::{ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{
     EntityIdRef, FundedBatch, copy_event_cells,
@@ -39,6 +39,7 @@ pub(crate) mod transaction_step;
 mod write_order;
 
 pub use self::placement::{row_iid, sql_cell, sql_place, sql_place_key, sql_placed};
+pub use self::pending::PutDocument;
 use self::pending::*;
 use self::placing_step::{Placing, placing};
 use self::write_order::WritePosition;
@@ -47,6 +48,8 @@ pub trait TransactionBase: Clone {
     fn tx_basis(&self) -> Option<TransactionKey>;
     fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys;
     fn contains_table(&self, table: &TableRef) -> bool;
+    /// The existing committed live table in this base, if any, used to reuse its schema and put layout.
+    fn existing_table(&self, _table: &TableRef) -> Option<&LiveTable> { None }
     /// `table`'s placement class in this base: `Home` unless a committed write declared it placed.
     fn placement(&self, table: &TableRef) -> PlacementClass;
     fn with_transaction_segments(
@@ -67,11 +70,11 @@ pub trait TransactionBase: Clone {
     fn live_batch_hint(&self, _table: &TableRef) -> Option<Arc<IndexBatch>> { None }
 }
 
-pub struct TransactionBuffer<S> {
+pub struct TransactionBuffer<S, P = StructFields<Value>> {
     pub(crate) base: S,
     tx_key: TransactionKey,
     budget: Arc<MemoryBudget>,
-    tables: BTreeMap<TableRef, PendingTable>,
+    tables: BTreeMap<TableRef, PendingTable<P>>,
     /// The index edits of the transaction by table and name, in the order of its statements.
     index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
     pub(crate) sql_tables: Vec<SqlTable>,
@@ -82,6 +85,48 @@ pub struct TransactionBuffer<S> {
 
 impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn new(base: S, tx_key: TransactionKey, budget: Arc<MemoryBudget>) -> Result<Self> {
+        Self::new_with_doc(base, tx_key, budget)
+    }
+}
+
+impl<'a, S: TransactionBase> TransactionBuffer<S, std::borrow::Cow<'a, StructFields<Value>>> {
+    /// Creates a transaction buffer that can stage borrowed put documents without cloning their cells.
+    pub fn new_borrowed(base: S, tx_key: TransactionKey, budget: Arc<MemoryBudget>) -> Result<Self> {
+        Self::new_with_doc(base, tx_key, budget)
+    }
+
+    /// As [`Self::put_ref`], borrowing `document` without cloning unless calendar date admission mutates it.
+    pub fn put_borrowed(&mut self, table: &TableRef, document: &'a StructFields<Value>, valid_time: Interval) -> Result<()> {
+        let id = document.get("_id").ok_or_else(|| invalid("Put document has no _id"))?.entity_id()?;
+        let iid = self.row_iid(table, &id, Some(document))?;
+        self.append_pending_to(table, PendingEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid,
+            system_from: self.tx_key.system_time, valid_time,
+            operation: rtdb_format::event::Operation::Put(std::borrow::Cow::Borrowed(document)), recency: None,
+        })
+    }
+
+    /// As [`Self::put_byte_key_ref`], borrowing `document` without cloning unless calendar date admission mutates it.
+    pub fn put_byte_key_borrowed(&mut self, table: &TableRef, document: &'a StructFields<Value>, valid_time: Interval) -> Result<()> {
+        let Some(Value::Binary(key)) = document.get("_id") else {
+            return Err(invalid("An ordered byte-table put requires a binary _id"));
+        };
+        let iid = if self.placement(table).is_home() {
+            self.base.lineage_keys().binary_iid(table, key)
+        } else {
+            let id = EntityId::Binary(key.clone());
+            self.row_iid(table, &id, Some(document))?
+        };
+        self.append_pending_to(table, PendingEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid,
+            system_from: self.tx_key.system_time, valid_time,
+            operation: rtdb_format::event::Operation::Put(std::borrow::Cow::Borrowed(document)), recency: None,
+        })
+    }
+}
+
+impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
+    fn new_with_doc(base: S, tx_key: TransactionKey, budget: Arc<MemoryBudget>) -> Result<Self> {
         StagedWrite::new(tx_key, base.tx_basis(), BTreeMap::new())?;
         Ok(Self {
             base,
@@ -102,7 +147,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if let Some(batch) = pending.last_batch() {
             batch.headers().last().copied()
         } else {
-            pending.events.last().map(StoredEvent::header)
+            pending.events.last().map(PendingEvent::header)
         }
     }
 
@@ -112,13 +157,13 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let Some(encoded) = units.encoded() else { return Ok(()); };
         let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Delete units require their buffered delete"))?;
         let has_batch = pending.last_batch().is_some();
-        let last_plain_delete = pending.events.last().is_some_and(|event| event.operation == StoredOperation::DELETE);
+        let last_plain_delete = pending.events.last().is_some_and(|event| matches!(&event.operation, rtdb_format::event::Operation::Delete(u) if u.is_empty()));
         if !transaction_step::delete_event_accepts_units(has_batch, last_plain_delete) {
             return Err(invalid("Delete units require their buffered delete"));
         }
         pending.charge(&self.budget, encoded.len())?;
         let event = pending.events.last_mut().ok_or_else(|| invalid("Delete units require their buffered delete"))?;
-        event.operation = StoredOperation::Delete(units);
+        event.operation = rtdb_format::event::Operation::Delete(units);
         Ok(())
     }
 
@@ -324,7 +369,11 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
     pub fn append(&mut self, table: TableRef, event: StoredEvent) -> Result<()> { self.append_to(&table, event) }
     /// As `append`, copying the table reference only for the table's first write.
-    pub fn append_to(&mut self, table: &TableRef, mut event: StoredEvent) -> Result<()> {
+    pub fn append_to(&mut self, table: &TableRef, event: StoredEvent) -> Result<()> {
+        self.append_pending_to(table, PendingEvent::from(event))
+    }
+
+    fn append_pending_to(&mut self, table: &TableRef, mut event: PendingEvent<P>) -> Result<()> {
         self.validate_staged_event(&mut event)?;
         let bytes = event_charge_bytes(table, &event)?;
         let ordinal = self.next_event_ordinal;
@@ -343,7 +392,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         Ok(())
     }
 
-    fn validate_staged_event(&self, event: &mut StoredEvent) -> Result<()> {
+    fn validate_staged_event(&self, event: &mut PendingEvent<P>) -> Result<()> {
         if event.entity_key.is_some() {
             return Err(invalid("The transaction event has a retired entity-key layout"));
         }
@@ -353,8 +402,8 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if !transaction_step::event_positions_unassigned(event.commit_position.into(), event.position.is_some()) {
             return Err(invalid("The transaction buffer assigns commit and event positions"));
         }
-        if let StoredOperation::Put(document) = &mut event.operation {
-            document.values_mut().try_for_each(Value::admit_object_dates)?;
+        if let rtdb_format::event::Operation::Put(document) = &mut event.operation {
+            document.admit_object_dates()?;
         }
         Ok(())
     }
@@ -554,7 +603,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
     /// Appends what was written to `table` since its segment was last read.
     fn refresh_segment(
-        &self, segments: &mut BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>, table: &TableRef, pending: &PendingTable,
+        &self, segments: &mut BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>, table: &TableRef, pending: &PendingTable<P>,
     ) -> Result<Arc<LiveTable>> {
         let (segment, done, declared) = match segments.get(table) {
             Some((segment, done, declared)) => (Arc::clone(segment), *done, Some(declared)),
@@ -573,9 +622,19 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if let Ok(segments) = self.segments.get_mut() { segments.clear(); }
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let tables = self.tables.into_iter().map(|(table, pending)| {
-            let hint = self.base.live_batch_hint(&table);
-            let batch = pending.copy_since_with_hint(WritePosition::default(), hint.as_deref(), &self.budget)?;
-            let batch = if table == receipts {
+            let template = self.base.existing_table(&table).and_then(LiveTable::latest_batch).map(Arc::as_ref);
+            let is_receipts = table == receipts;
+            let horizons = if is_receipts && pending.batches.is_empty() {
+                let mut h = Vec::with_capacity(pending.events.len());
+                for event in &pending.events {
+                    h.push(crate::live::rows::receipt_horizon(event)?);
+                }
+                Some(h)
+            } else {
+                None
+            };
+            let batch = pending.copy_since_with_base(WritePosition::default(), template, horizons.as_deref(), &self.budget)?;
+            let batch = if is_receipts && horizons.is_none() {
                 batch.with_receipt_retry_horizons(&self.budget)?
             } else {
                 batch
@@ -590,8 +649,19 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub(crate) fn materialize(&self) -> Result<StagedWrite> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let tables = self.tables.iter().map(|(table, pending)| {
-            let batch = pending.copy_since_with_hint(WritePosition::default(), self.base.live_batch_hint(table).as_deref(), &self.budget)?;
-            let batch = if *table == receipts {
+            let template = self.base.existing_table(table).and_then(LiveTable::latest_batch).map(Arc::as_ref);
+            let is_receipts = *table == receipts;
+            let horizons = if is_receipts && pending.batches.is_empty() {
+                let mut h = Vec::with_capacity(pending.events.len());
+                for event in &pending.events {
+                    h.push(crate::live::rows::receipt_horizon(event)?);
+                }
+                Some(h)
+            } else {
+                None
+            };
+            let batch = pending.copy_since_with_base(WritePosition::default(), template, horizons.as_deref(), &self.budget)?;
+            let batch = if is_receipts && horizons.is_none() {
                 batch.with_receipt_retry_horizons(&self.budget)?
             } else {
                 batch
@@ -605,11 +675,11 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
 }
 
-fn event_charge_bytes(table: &TableRef, event: &StoredEvent) -> Result<usize> {
+fn event_charge_bytes<P: PutDocument>(table: &TableRef, event: &PendingEvent<P>) -> Result<usize> {
     let document_bytes = match &event.operation {
-        StoredOperation::Put(document) => Value::document_retained_bytes(document)?,
-        StoredOperation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
-        StoredOperation::Erase | StoredOperation::Redacted => 0,
+        rtdb_format::event::Operation::Put(document) => Value::document_retained_bytes(document.as_fields())?,
+        rtdb_format::event::Operation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
+        rtdb_format::event::Operation::Erase | rtdb_format::event::Operation::Redacted => 0,
     };
     transaction_step::event_admission_bytes(document_bytes, 0, table.schema.len(), table.table.len())
         .ok_or_else(|| invalid("Transaction event size overflow"))

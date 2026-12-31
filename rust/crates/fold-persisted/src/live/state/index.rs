@@ -309,6 +309,13 @@ impl LiveIndex {
     pub fn table_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> + 'a {
         std::iter::once(&self.active).chain(self.sealed.iter().rev()).filter_map(move |segment| segment.tables.get(table))
     }
+    /// The newest live segment of `table`, if any, borrowing only `&self`.
+    pub fn latest_table(&self, table: &TableRef) -> Option<&LiveTable> {
+        if let Some(live) = self.active.tables.get(table) {
+            return Some(live.as_ref());
+        }
+        self.sealed.iter().rev().find_map(|segment| segment.tables.get(table).map(Arc::as_ref))
+    }
     /// The head section of `key`'s index in each live segment that holds one, oldest first.
     /// Entries remain available to historical reads after maintenance of their projection stops.
     pub fn head_sections<'a>(&'a self, key: &'a rtdb_index::section::SectionKey) -> impl Iterator<Item = &'a rtdb_index::section::HeadSection> + 'a {

@@ -6,19 +6,144 @@ mod pending_step;
 
 use super::*;
 use super::write_order::{self, Piece};
+use rtdb_format::event::{DeleteUnits, EncodedEvent, Operation};
+use rtdb_storage_encoding::time::EventOrigin;
+use crate::live::PutEvent;
 
-#[derive(Default)]
-pub(super) struct PendingTable {
+/// Document storage for a buffered transaction put (owned [`StructFields<Value>`] or borrowed [`std::borrow::Cow`]).
+pub trait PutDocument: Sized {
+    fn from_owned(fields: StructFields<Value>) -> Self;
+    fn as_fields(&self) -> &StructFields<Value>;
+    fn admit_object_dates(&mut self) -> Result<()>;
+}
+
+impl PutDocument for StructFields<Value> {
+    fn from_owned(fields: StructFields<Value>) -> Self { fields }
+    fn as_fields(&self) -> &StructFields<Value> { self }
+    fn admit_object_dates(&mut self) -> Result<()> {
+        self.values_mut().try_for_each(Value::admit_object_dates)
+    }
+}
+
+impl<'a> PutDocument for std::borrow::Cow<'a, StructFields<Value>> {
+    fn from_owned(fields: StructFields<Value>) -> Self { std::borrow::Cow::Owned(fields) }
+    fn as_fields(&self) -> &StructFields<Value> { self.as_ref() }
+    fn admit_object_dates(&mut self) -> Result<()> {
+        if self.as_ref().values().any(Value::has_calendar_object) {
+            self.to_mut().values_mut().try_for_each(Value::admit_object_dates)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct PendingEvent<P> {
+    pub(super) position: Option<EventPosition>,
+    pub(super) origin: Option<EventOrigin>,
+    pub(super) entity_key: Option<Arc<[u8]>>,
+    pub(super) iid: Iid,
+    pub(super) system_from: Timestamp,
+    pub(super) commit_position: u32,
+    pub(super) valid_time: Interval,
+    pub(super) operation: Operation<P, DeleteUnits>,
+    pub(super) recency: Option<Timestamp>,
+}
+
+impl<P> PendingEvent<P> {
+    pub(super) fn header(&self) -> EventHeader {
+        let op = match &self.operation {
+            Operation::Put(_) => EventOp::Put,
+            Operation::Delete(_) => EventOp::Delete,
+            Operation::Erase => EventOp::Erase,
+            Operation::Redacted => EventOp::Redacted,
+        };
+        EventHeader {
+            position: self.position,
+            commit_position: self.commit_position,
+            iid: self.iid,
+            system_from: self.system_from,
+            valid_time: self.valid_time,
+            op,
+        }
+    }
+}
+
+impl<P: PutDocument> From<StoredEvent> for PendingEvent<P> {
+    fn from(event: StoredEvent) -> Self {
+        let operation = match event.operation {
+            StoredOperation::Put(doc) => Operation::Put(P::from_owned(doc)),
+            StoredOperation::Delete(units) => Operation::Delete(units),
+            StoredOperation::Erase => Operation::Erase,
+            StoredOperation::Redacted => Operation::Redacted,
+        };
+        Self {
+            position: event.position,
+            origin: event.origin,
+            entity_key: event.entity_key,
+            iid: event.iid,
+            system_from: event.system_from,
+            commit_position: event.commit_position,
+            valid_time: event.valid_time,
+            operation,
+            recency: event.recency,
+        }
+    }
+}
+
+impl<P: PutDocument> EncodedEvent for PendingEvent<P> {
+    fn header(&self) -> EventHeader { PendingEvent::header(self) }
+    fn recency(&self) -> Option<Timestamp> { self.recency }
+    fn entity_key(&self) -> Option<&[u8]> { self.entity_key.as_deref() }
+    fn origin(&self) -> Option<EventOrigin> { self.origin }
+    fn delete_units(&self) -> Option<&[u8]> {
+        match &self.operation { Operation::Delete(units) => units.encoded(), _ => None }
+    }
+    fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
+        match &self.operation {
+            Operation::Put(doc) => doc.as_fields().keys().all(|name| fields.contains_key(name)),
+            _ => true,
+        }
+    }
+    fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
+        match &self.operation {
+            Operation::Put(doc) => Ok(std::borrow::Cow::Borrowed(rtdb_columnar::struct_field_cell(doc.as_fields(), name, ty))),
+            _ => Err(invalid("Only a put event has document cells")),
+        }
+    }
+}
+
+impl<P: PutDocument> PutEvent for PendingEvent<P> {
+    fn put_document(&self) -> Option<&StructFields<Value>> {
+        match &self.operation {
+            Operation::Put(doc) => Some(doc.as_fields()),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct PendingTable<P> {
     pub(super) declared: StructFields<LogicalType>,
     pub(super) sql_declarations: StructFields<LogicalType>,
     /// The placement class this transaction declares for the table; `Home` declares none.
     pub(super) placement: PlacementClass,
-    pub(super) events: Vec<StoredEvent>,
+    pub(super) events: Vec<PendingEvent<P>>,
     pub(super) batches: Vec<PendingBatch>,
     pub(super) reservation: Option<Arc<MemoryReservation>>,
 }
 
-impl PendingTable {
+impl<P> Default for PendingTable<P> {
+    fn default() -> Self {
+        Self {
+            declared: StructFields::default(),
+            sql_declarations: StructFields::default(),
+            placement: PlacementClass::default(),
+            events: Vec::new(),
+            batches: Vec::new(),
+            reservation: None,
+        }
+    }
+}
+
+impl<P> PendingTable<P> {
     /// Adds `bytes` to this table's single retained reservation, avoiding per-event `Arc` and `Vec` allocations.
     pub(super) fn charge(&mut self, budget: &Arc<MemoryBudget>, bytes: usize) -> Result<()> {
         if let Some(res) = self.reservation.as_mut().and_then(Arc::get_mut) {
@@ -36,7 +161,7 @@ pub(super) struct PendingBatch {
     pub(super) can_concat: bool,
 }
 
-impl PendingTable {
+impl<P: PutDocument> PendingTable<P> {
     pub(super) fn position(&self) -> WritePosition {
         WritePosition { events: self.events.len(), batches: self.batches.len() }
     }
@@ -63,13 +188,13 @@ impl PendingTable {
         IndexBatch::concat_rows_of(runs.iter().map(|run| run.batch.as_ref()), budget)
     }
 
-    pub(super) fn copy_since_with_hint(
-        &self, written: WritePosition, hint: Option<&IndexBatch>, budget: &Arc<MemoryBudget>,
+    pub(super) fn copy_since_with_base(
+        &self, written: WritePosition, template: Option<&IndexBatch>, retry_horizons: Option<&[Option<Timestamp>]>, budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<IndexBatch>> {
-        if let Some(runs) = self.compatible_runs_since(written) {
+        if retry_horizons.is_none() && let Some(runs) = self.compatible_runs_since(written) {
             return Self::concat_runs(runs, budget);
         }
-        self.assemble_since(written, hint, budget)
+        self.assemble_since_with_base(written, template, retry_horizons, budget)
     }
 
     pub(super) fn append_since(
@@ -77,17 +202,19 @@ impl PendingTable {
     ) -> Result<LiveTable> {
         let now = self.position();
         let batch = if pending_step::changed(now.events, now.batches, written.events, written.batches) {
-            Some(self.copy_since_with_hint(written, segment.latest_batch().map(Arc::as_ref), budget)?)
+            Some(self.copy_since_with_base(written, segment.latest_batch().map(Arc::as_ref), None, budget)?)
         } else { None };
         segment.append(&TableWrite::new(self.declared.clone(), batch), system_time)
     }
 
-    pub(super) fn assemble_since(&self, written: WritePosition, hint: Option<&IndexBatch>, budget: &Arc<MemoryBudget>) -> Result<Arc<IndexBatch>> {
+    pub(super) fn assemble_since_with_base(
+        &self, written: WritePosition, template: Option<&IndexBatch>, retry_horizons: Option<&[Option<Timestamp>]>, budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<IndexBatch>> {
         let unwritten = || invalid("A write position is past the rows of its table");
         let events = self.events.get(written.events..).ok_or_else(unwritten)?;
         let batches = self.batches.get(written.batches..).ok_or_else(unwritten)?;
         if pending_step::events_only(batches.len()) {
-            return IndexBatch::copy_events_with_hint(events, &self.declared, hint, budget);
+            return IndexBatch::copy_events_with_template(events, &self.declared, template, retry_horizons, budget);
         }
         if let Some(batch) = self.reusable_batch(batches, written) { return Ok(batch); }
         let (event_count, _scratch) = Self::reserve_assembly(events, batches, budget)?;
@@ -109,7 +236,7 @@ impl PendingTable {
     }
 
     fn reserve_assembly(
-        events: &[StoredEvent], batches: &[PendingBatch], budget: &Arc<MemoryBudget>,
+        events: &[PendingEvent<P>], batches: &[PendingBatch], budget: &Arc<MemoryBudget>,
     ) -> Result<(usize, Arc<MemoryReservation>)> {
         let size_error = || invalid("Write batch size overflow");
         let event_count = batches.iter().try_fold(events.len(), |count, page| {
@@ -117,7 +244,7 @@ impl PendingTable {
         })?;
         let mut scratch = ByteSum::of(event_count).times(512).plus(4096);
         for event in events {
-            if let StoredOperation::Put(document) = &event.operation {
+            if let Some(document) = event.put_document() {
                 scratch = scratch.with(ByteSum::of(Value::document_retained_bytes(document)?).times(4));
             }
         }
@@ -152,7 +279,7 @@ impl PendingTable {
         let unwritten = || invalid("A write position is past the rows of its table");
         match piece {
             Piece::Events { from, upto } => for event in self.events.get(from..upto).ok_or_else(unwritten)? {
-                if let StoredOperation::Put(document) = &event.operation {
+                if let Some(document) = event.put_document() {
                     document_types.push(document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect());
                 }
             },

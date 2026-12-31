@@ -263,6 +263,21 @@ impl Value {
         }
     }
 
+    /// Whether [`Self::owned_entity_id`] would return `Ok`, without allocating.
+    pub fn is_owned_entity_id(&self) -> bool {
+        matches!(
+            self,
+            Self::Binary(_)
+                | Self::Utf8(_)
+                | Self::Keyword(_)
+                | Self::Uuid(_)
+                | Self::I8(_)
+                | Self::I16(_)
+                | Self::I32(_)
+                | Self::I64(_)
+        )
+    }
+
     pub fn logical_type(&self) -> LogicalType {
         match self {
             Self::List(values) => Self::list_type(values, ListKind::List),

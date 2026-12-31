@@ -13,7 +13,7 @@ pub(in crate::live) enum ErasedPut {
 
 #[derive(Clone, Debug)]
 pub struct LiveTable {
-    pub(super) table: TableRef,
+    pub(super) table: Arc<TableRef>,
     pub(super) relation: LiveRelation,
     pub(super) row_count: u32,
     pub(super) column_types: Arc<StructFields<LogicalType>>,
@@ -61,7 +61,6 @@ struct BinaryKeyRef<'a>(&'a [u8], Iid);
 impl BinaryKeyLike for BinaryKeyRef<'_> {
     fn key_parts(&self) -> (&[u8], Iid) { (self.0, self.1) }
 }
-
 /// Ordered nominations of binary entity identities held by a live table.
 /// The immutable directory shares its prefix between versions of the live relation.
 #[derive(Clone, Debug, Default)]
@@ -99,7 +98,21 @@ impl BinaryKeys {
         Some((union, tag, ids))
     }
 
+    fn contains_slice(&self, bytes: &[u8], iid: Iid) -> bool {
+        let needle = BinaryKeyRef(bytes, iid);
+        self.entries.contains_key(&needle as &dyn BinaryKeyLike)
+    }
+
+    fn insert_slice(&mut self, bytes: &[u8], iid: Iid) -> Option<usize> {
+        if self.contains_slice(bytes, iid) {
+            return None;
+        }
+        self.entries.insert(BinaryKey(Arc::<[u8]>::from(bytes), iid), ());
+        Some(bytes.len())
+    }
+
     fn collect_fast_keys(
+        &self,
         headers: &[EventHeader],
         union: &UnionArray,
         put_tag: i8,
@@ -110,12 +123,16 @@ impl BinaryKeys {
             if header.op != EventOp::Put || union.type_id(row) != put_tag { continue; }
             let offset = union.value_offset(row);
             if ids.is_null(offset) { return false; }
-            pending_keys.push((Arc::<[u8]>::from(ids.value(offset)), header.iid));
+            let bytes = ids.value(offset);
+            if !self.contains_slice(bytes, header.iid) {
+                pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
+            }
         }
         true
     }
 
     fn collect_slow_keys(
+        &self,
         batch: &IndexBatch,
         pending_keys: &mut Vec<(Arc<[u8]>, Iid)>,
     ) -> Result<bool> {
@@ -125,7 +142,9 @@ impl BinaryKeys {
             let Some((field, array, offset)) = event.put_column("_id") else { continue; };
             let id = rtdb_columnar::ColumnReader::new(field)?.read_owned_entity_id(array, offset)?;
             let Some(rtdb_columnar::EntityIdRef::Binary(bytes)) = id else { return Ok(false); };
-            pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
+            if !self.contains_slice(&bytes, header.iid) {
+                pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
+            }
         }
         Ok(true)
     }
@@ -156,14 +175,37 @@ impl BinaryKeys {
     }
 
     fn append_in_budget(&mut self, batches: &[&IndexBatch]) -> Result<bool> {
-        let Some(first) = batches.first() else { return Ok(true); };
+        let Some(&first) = batches.first() else { return Ok(true); };
         let memory = first.arrow_reservation().budget();
         let total_rows: usize = batches.iter().map(|b| b.len()).sum();
+        if batches.len() == 1 && total_rows == 1 {
+            let header = &first.headers()[0];
+            if header.op != EventOp::Put {
+                return Ok(true);
+            }
+            if let Some((union, put_tag, ids)) = Self::fast_put_id_column(first) {
+                if union.type_id(0) != put_tag {
+                    return Ok(true);
+                }
+                let offset = union.value_offset(0);
+                if ids.is_null(offset) {
+                    return Ok(false);
+                }
+                let bytes = ids.value(offset);
+                if let Some(key_len) = self.insert_slice(bytes, header.iid) {
+                    let deduped_bytes = table_step::binary_key_bytes_step(0, key_len);
+                    let reserved = memory.reserve(deduped_bytes)?;
+                    self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
+                    self.reservations.push_back(reserved);
+                }
+                return Ok(true);
+            }
+        }
         let mut pending_keys: Vec<(Arc<[u8]>, Iid)> = Vec::with_capacity(total_rows);
         for &batch in batches {
             let ok = match Self::fast_put_id_column(batch) {
-                Some((union, put_tag, ids)) => Self::collect_fast_keys(batch.headers(), union, put_tag, ids, &mut pending_keys),
-                None => Self::collect_slow_keys(batch, &mut pending_keys)?,
+                Some((union, put_tag, ids)) => self.collect_fast_keys(batch.headers(), union, put_tag, ids, &mut pending_keys),
+                None => self.collect_slow_keys(batch, &mut pending_keys)?,
             };
             if !ok { return Ok(false); }
         }
@@ -194,6 +236,10 @@ impl Clone for LocatedLeaves { fn clone(&self) -> Self { Self::default() } }
 
 impl LiveTable {
     pub fn new(table: TableRef, config: TrieConfig) -> Self {
+        Self::new_shared(Arc::new(table), config)
+    }
+
+    pub(crate) fn new_shared(table: Arc<TableRef>, config: TrieConfig) -> Self {
         let binary_keys = BinaryKeys::for_table(&table);
         Self { table, relation: LiveRelation::default(), row_count: 0, column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), binary_keys, last_system_time: None, located: LocatedLeaves::default() }
     }
@@ -215,7 +261,7 @@ impl LiveTable {
         self.batches().all(|batch| batch.has_canonical_iids(iids).unwrap_or(false))
     }
     pub fn batches(&self) -> impl Iterator<Item = &Arc<IndexBatch>> { self.relation.iter().map(|(_, batch)| batch) }
-    pub fn latest_batch(&self) -> Option<&Arc<IndexBatch>> { self.relation.iter().next_back().map(|(_, batch)| batch) }
+    pub fn latest_batch(&self) -> Option<&Arc<IndexBatch>> { self.relation.last().map(|(_, batch)| batch) }
 
     /// The unconsumed batches and the prefix to skip in the first one.
     /// A live table's growing relation preserves row addresses across appends.
@@ -527,7 +573,7 @@ impl LiveTable {
     }
 
     fn rebuild_masked_table(&self, events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
+        let mut rebuilt = Self::new_shared(Arc::clone(&self.table), self.trie.config());
         let types = match self.column_types.get("_id") {
             // A put that keeps its key alone is a document of one column, so every other column can be absent.
             Some(id) if events.iter().any(PageEvent::is_keyed_only) =>
@@ -643,7 +689,7 @@ impl LiveTable {
                 }
             }
         }
-        let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
+        let mut rebuilt = Self::new_shared(Arc::clone(&self.table), self.trie.config());
         rebuilt.column_types = Arc::new(types);
         rebuilt.declared_columns = Arc::clone(&self.declared_columns);
         rebuilt.last_system_time = self.last_system_time;
@@ -685,7 +731,7 @@ impl LiveTable {
             self.apply_group_write(&mut prev_time, &mut column_types, &mut declared_columns, write, system_time)?;
         }
         let next = Self {
-            table: self.table.clone(),
+            table: Arc::clone(&self.table),
             relation: self.relation.clone(),
             row_count: self.row_count,
             column_types,
@@ -719,7 +765,7 @@ impl LiveTable {
             Arc::new(merge_column_types(&self.column_types, column_types))
         };
         Ok(Self {
-            table: self.table.clone(), relation: self.relation.clone(), row_count: self.row_count,
+            table: Arc::clone(&self.table), relation: self.relation.clone(), row_count: self.row_count,
             column_types, declared_columns: Arc::clone(&self.declared_columns), trie: self.trie.clone(),
             binary_keys: self.binary_keys.clone(), last_system_time: Some(system_time), located: LocatedLeaves::default(),
         })
@@ -756,9 +802,16 @@ impl LiveTable {
             let chunks: Vec<(u32, &[EventHeader])> = self.relation.iter().map(|(start, batch)| (*start, batch.headers())).collect();
             self.trie.add_range(&FlatIids(&chunks), first, end - first)?
         };
-        let batches: Vec<&IndexBatch> = incoming.iter().map(|(_, batch)| batch.as_ref()).collect();
-        if let Some(keys) = &mut self.binary_keys && !keys.append_batches(&batches)? {
-            self.binary_keys = None;
+        if let Some(keys) = &mut self.binary_keys {
+            let ok = if let [(_, batch)] = incoming.as_slice() {
+                keys.append_batches(&[batch.as_ref()])?
+            } else {
+                let batches: Vec<&IndexBatch> = incoming.iter().map(|(_, batch)| batch.as_ref()).collect();
+                keys.append_batches(&batches)?
+            };
+            if !ok {
+                self.binary_keys = None;
+            }
         }
         Ok(self)
     }

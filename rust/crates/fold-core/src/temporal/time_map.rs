@@ -50,13 +50,21 @@ pub fn batches_columns() -> StructFields<LogicalType> {
 /// `{namespace, key, receipt, _units}`: the retry key's scope and bytes, the encoded `StoredReceipt`, and the erasure
 /// entries the receipt depends on.
 pub fn receipts_columns() -> StructFields<LogicalType> {
-    StructFields::from([
-        (RECEIPT_NAMESPACE.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(32))))),
-        (RECEIPT_KEY.to_owned(), LogicalType::Scalar(ScalarType::Binary)),
-        (RECEIPT_BODY.to_owned(), LogicalType::Scalar(ScalarType::Binary)),
-        (RECEIPT_UNITS.to_owned(), LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) }),
-        (RECEIPT_DECISION.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(64))))),
-    ])
+    receipts_columns_ref().clone()
+}
+
+/// Static cached reference to [`receipts_columns`], avoiding per-commit schema map reconstruction.
+pub fn receipts_columns_ref() -> &'static StructFields<LogicalType> {
+    static COLUMNS: std::sync::OnceLock<StructFields<LogicalType>> = std::sync::OnceLock::new();
+    COLUMNS.get_or_init(|| {
+        StructFields::from([
+            (RECEIPT_NAMESPACE.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(32))))),
+            (RECEIPT_KEY.to_owned(), LogicalType::Scalar(ScalarType::Binary)),
+            (RECEIPT_BODY.to_owned(), LogicalType::Scalar(ScalarType::Binary)),
+            (RECEIPT_UNITS.to_owned(), LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) }),
+            (RECEIPT_DECISION.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(64))))),
+        ])
+    })
 }
 
 /// The IID of `pos`'s row in `rtdb$batches`; IID order is position order, so a predecessor read in IID

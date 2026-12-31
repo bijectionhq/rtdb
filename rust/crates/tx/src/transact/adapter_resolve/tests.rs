@@ -1226,7 +1226,7 @@ async fn cached_registry_reuses_definitions_across_unrelated_commits_and_invalid
     let Resolved::Decided(append2) = crate::transact::tests::resolve_typed(&state, &buffers, &put1, 2, None).await? else { panic!() };
     assert_eq!(state.adopt_prepared(&append2)?.outcome, Outcome::Then);
     let cached_after_put1 = crate::typed::derive::cached_registry(state.head()).expect("registry cached after first unrelated put");
-    assert!(cached_after_put1.registry_only.contains_key(&table()));
+    assert!(cached_after_put1.registry_only().contains_key(&table()));
 
     let put2 = submit(3, vec![adapter::Guard::Unchanged {
         since: 2,
@@ -1243,7 +1243,7 @@ async fn cached_registry_reuses_definitions_across_unrelated_commits_and_invalid
     let Resolved::Decided(append3) = crate::transact::tests::resolve_typed(&state, &buffers, &put2, 3, None).await? else { panic!() };
     assert_eq!(state.adopt_prepared(&append3)?.outcome, Outcome::Then);
     let cached_after_put2 = crate::typed::derive::cached_registry(state.head()).expect("registry cache survives unrelated commit");
-    assert!(Arc::ptr_eq(&cached_after_put1.registry_only, &cached_after_put2.registry_only));
+    assert!(Arc::ptr_eq(&cached_after_put1.registry_only(), &cached_after_put2.registry_only()));
 
     let drop_req = submit(4, vec![], vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
     let Resolved::Decided(append4) = crate::transact::tests::resolve_typed(&state, &buffers, &drop_req, 4, None).await? else { panic!() };

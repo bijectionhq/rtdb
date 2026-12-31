@@ -19,7 +19,7 @@ use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{GROUP_COUNT_COLUMNS, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;
 use rtdb_storage_encoding::coord::{HOME_OWNER, TimedCut as Cut};
-use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
+use rtdb_fold_persisted::live::{PutDocument, TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, LineageErasures};
@@ -35,7 +35,7 @@ use super::row_step::RowStep;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_step;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns_ref};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
     rtdb_storage_encoding::{id::{Iid, PLACEMENT_LOCALITY, Place}, coord::Cut as Basis, position::TransactionKey},
@@ -86,7 +86,7 @@ pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
     if !typed_data_table(table) {
         return from;
     }
-    let bound = table.schema == rtdb_schema::model::OWN && rtdb_schema::model::is_own_table(&table.table);
+    let bound = rtdb_bounds::bound::is_bound_table_parts(&table.schema, &table.table);
     if writer_step::reads_all_valid_time(true, bound) { Timestamp::MIN } else { from }
 }
 
@@ -276,15 +276,22 @@ impl RowHistories for Reads<'_> {
     fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> { self.believed(table, iid, from) }
 
     fn standing(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
-        self.held(row_read(table, iid, from))?;
-        self.set.standing(table, iid, least_read(table, from))
+        let from = least_read(table, from);
+        if let Some(found) = self.set.try_standing(table, iid, from) {
+            return Ok(found);
+        }
+        self.misses.borrow_mut().insert(ReadKey::Believed { table: table.clone(), iid, from });
+        Err(need_reads())
     }
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
     fn retained(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-        self.held(history_read(table, iid))?;
-        self.set.retained(table, iid)
+        if let Ok(found) = self.set.retained(table, iid) {
+            return Ok(found);
+        }
+        self.misses.borrow_mut().insert(history_read(table, iid));
+        Err(need_reads())
     }
 
     fn aside_of(&self, table: &TableRef, events: &[StoredEvent]) -> BTreeSet<String> { self.set.aside_of(table, events) }
@@ -815,7 +822,7 @@ fn stage_over(
 ) -> Result<Staged> {
     let RecordBody { metadata, effects, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, .. } = record;
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
-    let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
+    let mut buffer = TransactionBuffer::new_borrowed(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &**base.meta;
     let address_admitted = address_enabled(before, address_source);
     declare_tables(metadata, &mut buffer)?;
@@ -859,7 +866,7 @@ fn address_enabled(before: &DbHead, address_source: RecordRowAddresses<'_>) -> b
     )
 }
 
-fn declare_tables(metadata: &super::Metadata, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
+fn declare_tables<P: PutDocument>(metadata: &super::Metadata, buffer: &mut TransactionBuffer<Snapshot, P>) -> Result<()> {
     // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
     for (table, definition) in metadata.defines() {
         let columns = definition.schema.columns().into_iter().collect::<Vec<_>>();
@@ -913,7 +920,7 @@ impl<'a> RowChanges<'a> {
 
     fn stage_effects(
         &mut self, base: &HeadState, record: RecordBody<'a>, cut: Cut, floor: Timestamp, memory: &Arc<MemoryBudget>,
-        histories: &dyn RowHistories, address_admitted: bool, buffer: &mut TransactionBuffer<Snapshot>, mut meta: DbHead,
+        histories: &dyn RowHistories, address_admitted: bool, buffer: &mut TransactionBuffer<Snapshot, std::borrow::Cow<'a, StructFields<Value>>>, mut meta: DbHead,
     ) -> Result<DbHead> {
         let RecordBody { effects, ended_labels: ended_source, erase_by, .. } = record;
         let mut rows = RowStep::at(buffer.staged_events());
@@ -936,7 +943,7 @@ impl<'a> RowChanges<'a> {
         Ok(meta)
     }
 
-    fn note_ledger(&mut self, buffer: &mut TransactionBuffer<Snapshot>, effect: &'a Effect) -> Result<()> {
+    fn note_ledger<P: PutDocument>(&mut self, buffer: &mut TransactionBuffer<Snapshot, P>, effect: &'a Effect) -> Result<()> {
         match effect.ledger_change() {
             LedgerChange::Places { table, placement } => {
                 buffer.declare_table(table.clone(), std::iter::empty::<String>())?;
@@ -950,7 +957,7 @@ impl<'a> RowChanges<'a> {
     }
 
     fn stage_effect(
-        &mut self, base: &HeadState, cut: Cut, floor: Timestamp, _memory: &Arc<MemoryBudget>, buffer: &mut TransactionBuffer<Snapshot>,
+        &mut self, base: &HeadState, cut: Cut, floor: Timestamp, _memory: &Arc<MemoryBudget>, buffer: &mut TransactionBuffer<Snapshot, std::borrow::Cow<'a, StructFields<Value>>>,
         mut meta: DbHead, effect: &'a Effect, typed_key: Option<&Vec<u8>>, erase_by: Option<Timestamp>,
     ) -> Result<DbHead> {
         let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
@@ -975,8 +982,8 @@ impl<'a> RowChanges<'a> {
     }
 
     fn put(
-        &mut self, mut meta: DbHead, buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef,
-        cells: &StructFields<Value>, valid: &Interval, typed_key: Option<&Vec<u8>>, erase_by: impl Fn() -> Result<Timestamp>,
+        &mut self, mut meta: DbHead, buffer: &mut TransactionBuffer<Snapshot, std::borrow::Cow<'a, StructFields<Value>>>, table: &TableRef,
+        cells: &'a StructFields<Value>, valid: &Interval, typed_key: Option<&Vec<u8>>, erase_by: impl Fn() -> Result<Timestamp>,
     ) -> Result<DbHead> {
         if crate::erased_units::is_marker_table(table) { meta = meta.record_erase(erase_by()?)?; }
         if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
@@ -985,15 +992,15 @@ impl<'a> RowChanges<'a> {
         // The id says how the row is stored, whoever decided the record. No untyped write has a byte id
         // ([`super::decide::author::ClearedArm`]).
         if typed_key.is_some() || matches!(cells.get("_id"), Some(Value::Binary(_))) {
-            buffer.put_byte_key_ref(table, cells.clone(), *valid)?;
+            buffer.put_byte_key_borrowed(table, cells, *valid)?;
         } else {
-            buffer.put_ref(table, cells.clone(), *valid)?;
+            buffer.put_borrowed(table, cells, *valid)?;
         }
         Ok(meta)
     }
 
-    fn count_group(
-        &mut self, buffer: &mut TransactionBuffer<Snapshot>, group: &rtdb_fold_persisted::history::CountedGroup,
+    fn count_group<P: PutDocument>(
+        &mut self, buffer: &mut TransactionBuffer<Snapshot, P>, group: &rtdb_fold_persisted::history::CountedGroup,
         count: &rtdb_fold_persisted::history::GroupCount,
     ) -> Result<()> {
         let table = group_counts_table();
@@ -1002,7 +1009,7 @@ impl<'a> RowChanges<'a> {
         Ok(())
     }
 
-    fn address(&mut self, base: &HeadState, address_admitted: bool, buffer: &TransactionBuffer<Snapshot>, effect: &Effect) -> Result<()> {
+    fn address<P: PutDocument>(&mut self, base: &HeadState, address_admitted: bool, buffer: &TransactionBuffer<Snapshot, P>, effect: &Effect) -> Result<()> {
         let Self { row_slots, keyed_rows, .. } = self;
         if address_admitted && let Some((table, header)) = addressed_event(buffer, effect)?
         {
@@ -1023,8 +1030,8 @@ impl<'a> RowChanges<'a> {
     }
 }
 
-fn stage_removal(
-    buffer: &mut TransactionBuffer<Snapshot>, mut meta: DbHead, effect: &Effect, erase_by: impl Fn() -> Result<Timestamp>,
+fn stage_removal<P: PutDocument>(
+    buffer: &mut TransactionBuffer<Snapshot, P>, mut meta: DbHead, effect: &Effect, erase_by: impl Fn() -> Result<Timestamp>,
 ) -> Result<DbHead> {
     match effect {
         Effect::Delete { table, id, valid, units } => {
@@ -1320,12 +1327,12 @@ pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
 }
 
 /// The count of staged events at the last one of `table`.
-fn table_end<S: TransactionBase>(buffer: &TransactionBuffer<S>, table: &TableRef) -> Option<u64> {
+fn table_end<S: TransactionBase, P: PutDocument>(buffer: &TransactionBuffer<S, P>, table: &TableRef) -> Option<u64> {
     buffer.last_buffered_event(table)?.position?.ordinal.checked_add(1)
 }
 
 /// [`table_end`] of the table in which `effect` stages its row.
-fn effect_table_end<S: TransactionBase>(buffer: &TransactionBuffer<S>, effect: &Effect) -> Option<u64> {
+fn effect_table_end<S: TransactionBase, P: PutDocument>(buffer: &TransactionBuffer<S, P>, effect: &Effect) -> Option<u64> {
     match effect {
         Effect::CountGroup { .. } => table_end(buffer, &group_counts_table()),
         _ => table_end(buffer, effect.written_table()?),
@@ -1333,8 +1340,8 @@ fn effect_table_end<S: TransactionBase>(buffer: &TransactionBuffer<S>, effect: &
 }
 
 /// What the row effect just staged takes from the readers of the stored row it names.
-fn taken_rows<'a, S: TransactionBase>(
-    buffer: &TransactionBuffer<S>, effect: &'a Effect,
+fn taken_rows<'a, S: TransactionBase, P: PutDocument>(
+    buffer: &TransactionBuffer<S, P>, effect: &'a Effect,
 ) -> Result<Option<(&'a TableRef, Iid, super::ended_labels::Ended<'a>)>> {
     use super::ended_labels::Ended;
     let staged = |table: &TableRef| buffer.last_buffered_event(table).ok_or_else(crate::errors::invalid_record);
@@ -1352,8 +1359,8 @@ fn taken_rows<'a, S: TransactionBase>(
 
 /// The payload-free address and original writer identity of the row event just staged by this effect.
 /// The identity is derived from the buffer's assigned header, which already accounts for writes with no address.
-fn addressed_event<'a, S: TransactionBase>(
-    buffer: &TransactionBuffer<S>, effect: &'a Effect,
+fn addressed_event<'a, S: TransactionBase, P: PutDocument>(
+    buffer: &TransactionBuffer<S, P>, effect: &'a Effect,
 ) -> Result<Option<(&'a TableRef, rtdb_storage_encoding::time::EventHeader)>> {
     let Some((table, _)) = keyed_slice(effect) else { return Ok(None) };
     if rtdb_domain::typed_tables::engine_table(&table.schema, &table.table) {
@@ -1585,15 +1592,16 @@ impl<'a> ReceiptRow<'a> {
     }
 
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
-    pub(super) fn append(&self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
+    pub(super) fn append<P: PutDocument>(&self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot, P>) -> Result<()> {
         let table = receipts_table();
-        let iid = buffer.iids(&table).at(self.anchor, &self.id());
+        let id = self.id();
+        let iid = buffer.iids(&table).at(self.anchor, &id);
         let cells = StructFields::from([
-            ("_id".into(), self.id().as_value()),
+            ("_id".into(), id.as_value()),
             (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
             (RECEIPT_KEY.into(), Value::Binary(self.key.as_bytes().to_vec())),
             (RECEIPT_BODY.into(), Value::Binary(self.encoded.clone())),
-            (RECEIPT_UNITS.into(), Value::list(self.units.iter().map(|unit| Value::Binary(unit.clone())).collect())),
+            (RECEIPT_UNITS.into(), Value::List(rtdb_storage_encoding::list_value::ListValue::from_binary_slices(self.units.iter().map(Vec::as_slice)))),
             (RECEIPT_DECISION.into(), self.decision.map_or(Value::Null, |binding| Value::FixedSizeBinary(binding.to_bytes().to_vec()))),
         ]);
         buffer.append(
@@ -1610,7 +1618,7 @@ impl<'a> ReceiptRow<'a> {
                 recency: None,
             },
         )?;
-        buffer.declare_document_types(&table, receipts_columns().iter())
+        buffer.declare_document_types(&table, receipts_columns_ref().iter())
     }
 }
 

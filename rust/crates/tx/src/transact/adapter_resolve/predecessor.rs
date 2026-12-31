@@ -911,13 +911,13 @@ pub(in crate::transact) fn definitions_arc(view: &View<'_>) -> Result<std::sync:
             return Ok(std::sync::Arc::clone(map));
         }
         let rows = view.reads.range(&registry, &[], &[])?;
-        let (registry_only, max_version, max_system_time) = decode_registry_rows_with_bounds(view, view.cut, &registry, rows)?;
-        let stored = crate::typed::derive::store_cached_registry(
+        let (with_ledger, max_version, max_system_time) = decode_registry_rows_with_bounds(view, view.cut, &registry, rows)?;
+        let stored = crate::typed::derive::store_cached_registry_with_ledger(
             &view.head.meta,
             view.head.snapshot(),
             max_version,
             max_system_time,
-            std::sync::Arc::new(registry_only),
+            std::sync::Arc::new(with_ledger),
         );
         let _ = slot.0.set((generation, std::sync::Arc::clone(&stored.with_ledger)));
         return Ok(stored.with_ledger);
@@ -946,7 +946,7 @@ fn decode_registry_rows_with_bounds(
     registry: &TableRef,
     rows: &[(Vec<u8>, Vec<StoredEvent>)],
 ) -> Result<(BTreeMap<TableName, Defined>, u64, Timestamp)> {
-    let mut definitions = BTreeMap::new();
+    let mut definitions = crate::typed::derive::ledger_definitions_base().clone();
     let mut max_version = 0u64;
     let mut max_system_time = Timestamp::MIN;
     for (_, events) in rows {
@@ -969,8 +969,7 @@ fn decode_definitions_from_rows(
     registry: &TableRef,
     rows: &[(Vec<u8>, Vec<StoredEvent>)],
 ) -> Result<BTreeMap<TableName, Defined>> {
-    let mut definitions: BTreeMap<TableName, Defined> = rtdb_bounds::bound::ledger_tables().into_iter()
-        .map(|def| (def.table.clone(), Defined::fresh(def))).collect();
+    let mut definitions = crate::typed::derive::ledger_definitions_base().clone();
     for (_, events) in rows {
         let history = unmasked(view, registry, events);
         let Some(StoredOperation::Put(stored)) = history.iter()

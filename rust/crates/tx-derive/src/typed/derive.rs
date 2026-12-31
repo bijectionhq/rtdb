@@ -74,7 +74,7 @@ pub trait RowHistories {
 }
 
 fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
-    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_bounds::bound::is_bound_table(&name));
+    let bound = rtdb_bounds::bound::is_bound_table_parts(&table.schema, &table.table);
     let typed = rtdb_domain::typed_tables::typed_table(&table.schema, &table.table);
     if crate::derive_step::reads_every_version(typed, bound) { Timestamp::MIN } else { from }
 }
@@ -189,16 +189,54 @@ fn apply_written_definitions(
 /// Decoded `sys.definitions` registry shared across commits while `sys.definitions` is unchanged.
 #[derive(Clone)]
 pub struct CachedRegistry {
-    /// Registry definitions without built-in ledger tables (used by `epoch_bootstrap_reads`).
-    pub registry_only: Arc<BTreeMap<TableName, Defined>>,
-    /// Registry definitions with `Arc<Defined>` values (used by `tx-derive` hot paths).
-    pub registry_shared: Arc<BTreeMap<TableName, Arc<Defined>>>,
-    /// Registry definitions merged over [`rtdb_bounds::bound::ledger_tables`] (used by `predecessor::definitions_arc`).
+    /// Registry definitions without built-in ledger tables (populated lazily when only `with_ledger` is supplied).
+    registry_only_slot: Arc<std::sync::OnceLock<Arc<BTreeMap<TableName, Defined>>>>,
+    /// Registry definitions merged over [`rtdb_bounds::bound::ledger_tables`] (used by `predecessor::definitions_arc` and `derive_write`).
     pub with_ledger: Arc<BTreeMap<TableName, Defined>>,
     /// Maximum event version across all rows in `sys.definitions` when decoded.
     pub max_version: u64,
     /// Maximum event system time across all rows in `sys.definitions` when decoded.
     pub max_system_time: Timestamp,
+}
+
+impl CachedRegistry {
+    /// Registry definitions without built-in ledger tables (used by `epoch_definitions_with_tx_puts`).
+    pub fn registry_only(&self) -> Arc<BTreeMap<TableName, Defined>> {
+        Arc::clone(self.registry_only_slot.get_or_init(|| {
+            let filtered: BTreeMap<TableName, Defined> = self
+                .with_ledger
+                .iter()
+                .filter(|(name, _)| !rtdb_bounds::bound::is_bound_table(name))
+                .map(|(name, defined)| (name.clone(), defined.clone()))
+                .collect();
+            Arc::new(filtered)
+        }))
+    }
+}
+
+/// Static cached map of the 5 intrinsic bound ledger definitions.
+pub fn ledger_definitions_base() -> &'static BTreeMap<TableName, Defined> {
+    static LEDGER: std::sync::OnceLock<BTreeMap<TableName, Defined>> = std::sync::OnceLock::new();
+    LEDGER.get_or_init(|| {
+        rtdb_bounds::bound::ledger_tables()
+            .into_iter()
+            .map(|def| (def.table.clone(), Defined::fresh(def)))
+            .collect()
+    })
+}
+
+enum DefinitionsView {
+    Owned(BTreeMap<TableName, Arc<Defined>>),
+    Shared(Arc<BTreeMap<TableName, Defined>>),
+}
+
+impl DefinitionsView {
+    fn get(&self, name: &TableName) -> Option<&Defined> {
+        match self {
+            Self::Owned(map) => map.get(name).map(Arc::as_ref),
+            Self::Shared(map) => map.get(name),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -233,6 +271,34 @@ pub fn cached_registry(base: &HeadState) -> Option<CachedRegistry> {
     cached_registry_parts(&base.meta, base.snapshot())
 }
 
+/// Stores decoded `sys.definitions` maps (already merged over ledger tables) in the head's cross-commit memo slot.
+pub fn store_cached_registry_with_ledger(
+    meta: &rtdb_fold_persisted::history::DbHead,
+    snapshot: &Snapshot,
+    max_version: u64,
+    max_system_time: Timestamp,
+    with_ledger: Arc<BTreeMap<TableName, Defined>>,
+) -> CachedRegistry {
+    let cached = CachedRegistry {
+        registry_only_slot: Arc::new(std::sync::OnceLock::new()),
+        with_ledger,
+        max_version,
+        max_system_time,
+    };
+    let registry = cells::definitions();
+    if let Some(identity) = snapshot.table_identity(&registry) {
+        let generation = meta.table(&registry).map_or(0, |definition| definition.generation);
+        let entry = CrossCommitRegistryMemo {
+            database_id: meta.head().basis.database_id(),
+            generation,
+            identity,
+            cached: cached.clone(),
+        };
+        *meta.registry_memo_slot().lock() = Some(Box::new(entry));
+    }
+    cached
+}
+
 /// Stores decoded `sys.definitions` maps in the head's cross-commit memo slot if `snapshot` is clean.
 pub fn store_cached_registry(
     meta: &rtdb_fold_persisted::history::DbHead,
@@ -241,18 +307,14 @@ pub fn store_cached_registry(
     max_system_time: Timestamp,
     registry_only: Arc<BTreeMap<TableName, Defined>>,
 ) -> CachedRegistry {
-    let mut with_ledger: BTreeMap<TableName, Defined> = rtdb_bounds::bound::ledger_tables()
-        .into_iter()
-        .map(|def| (def.table.clone(), Defined::fresh(def)))
-        .collect();
-    let mut registry_shared = BTreeMap::new();
+    let mut with_ledger = ledger_definitions_base().clone();
     for (name, defined) in registry_only.iter() {
         with_ledger.insert(name.clone(), defined.clone());
-        registry_shared.insert(name.clone(), Arc::new(defined.clone()));
     }
+    let slot = Arc::new(std::sync::OnceLock::new());
+    let _ = slot.set(registry_only);
     let cached = CachedRegistry {
-        registry_only,
-        registry_shared: Arc::new(registry_shared),
+        registry_only_slot: slot,
         with_ledger: Arc::new(with_ledger),
         max_version,
         max_system_time,
@@ -293,33 +355,31 @@ fn definitions_shared(
     base: &HeadState,
     write: &StagedWrite,
     histories: &dyn RowHistories,
-) -> Result<Arc<BTreeMap<TableName, Arc<Defined>>>> {
+) -> Result<DefinitionsView> {
     let registry = cells::definitions();
     if write.tables().get(&registry).and_then(|written| written.batch()).is_some() {
-        return definitions(write, histories).map(Arc::new);
+        return definitions(write, histories).map(DefinitionsView::Owned);
     }
     if let Some(cached) = cached_registry(base) {
-        return Ok(cached.registry_shared);
+        return Ok(DefinitionsView::Shared(cached.with_ledger));
     }
     let decoded = decode_registry(histories, &registry)?;
-    let count = decoded.shared.len();
-    let stored = store_cached_registry(
-        &base.meta, base.snapshot(), decoded.max_version, decoded.max_system_time, Arc::new(decoded.owned),
+    let stored = store_cached_registry_with_ledger(
+        &base.meta, base.snapshot(), decoded.max_version, decoded.max_system_time, Arc::new(decoded.with_ledger),
     );
-    Ok(if count == stored.registry_shared.len() { stored.registry_shared } else { Arc::new(decoded.shared) })
+    Ok(DefinitionsView::Shared(stored.with_ledger))
 }
 
 /// The registry as its rows hold it, with the newest version and time among all their events.
 struct DecodedRegistry {
-    shared: BTreeMap<TableName, Arc<Defined>>,
-    owned: BTreeMap<TableName, Defined>,
+    with_ledger: BTreeMap<TableName, Defined>,
     max_version: u64,
     max_system_time: Timestamp,
 }
 
 fn decode_registry(histories: &dyn RowHistories, registry: &TableRef) -> Result<DecodedRegistry> {
     let mut decoded = DecodedRegistry {
-        shared: BTreeMap::new(), owned: BTreeMap::new(), max_version: 0, max_system_time: Timestamp::MIN,
+        with_ledger: ledger_definitions_base().clone(), max_version: 0, max_system_time: Timestamp::MIN,
     };
     for events in histories.catalog_rows(registry)? {
         for event in events {
@@ -327,9 +387,8 @@ fn decode_registry(histories: &dyn RowHistories, registry: &TableRef) -> Result<
             decoded.max_system_time = decoded.max_system_time.max(event.system_from);
         }
         if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
-            let defined = cells::decode_definition_shared(stored)?;
-            decoded.owned.insert(defined.def.table.clone(), (*defined).clone());
-            decoded.shared.insert(defined.def.table.clone(), defined);
+            let defined = cells::decode_definition(stored)?;
+            decoded.with_ledger.insert(defined.def.table.clone(), defined);
         }
     }
     Ok(decoded)
@@ -555,11 +614,12 @@ fn forget_dropped_text_statistics(
 }
 
 fn begin_text_statistics(
-    write: &StagedWrite, definitions: &BTreeMap<TableName, Arc<Defined>>, histories: &dyn RowHistories, time: i64,
+    write: &StagedWrite, definitions: &DefinitionsView, histories: &dyn RowHistories, time: i64,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {
     let registry = cells::definitions();
     if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(()); }
+    let DefinitionsView::Owned(definitions) = definitions else { return Ok(()); };
     let previous = registry_definitions_shared(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
     forget_dropped_text_statistics(&previous, definitions, base, meta);
     for (name, next) in definitions {
@@ -1069,7 +1129,7 @@ fn author_text_target(
 
 #[allow(clippy::too_many_arguments)]
 fn derive_one_typed_table(
-    table: &TableRef, definitions: &BTreeMap<TableName, Arc<Defined>>, write: &StagedWrite, at: u64, time: i64,
+    table: &TableRef, definitions: &DefinitionsView, write: &StagedWrite, at: u64, time: i64,
     histories: &dyn RowHistories, base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
     routers: &[CommittedRouter], retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
     replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
@@ -1110,7 +1170,7 @@ fn finish_empty_typed_write(
     if let Some(expiries) = automatic_expiries && expiries.erases_typed_rows()
         && (base.snapshot().contains_table(&cells::definitions()) || write.tables().contains_key(&cells::definitions()))
     {
-        expiries.end_unwritten_rows(&*definitions_shared(base, write, histories)?, histories, base, meta)?;
+        expiries.end_unwritten_rows(&definitions_shared(base, write, histories)?, histories, base, meta)?;
     }
     Ok(())
 }
@@ -1133,7 +1193,7 @@ pub fn derive_write(
     mut text_publication: TextPublication<'_>,
     mut automatic_expiries: Option<ExpiryChanges<'_>>,
 ) -> Result<IndexDelta> {
-    let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
+    let typed: Vec<&TableRef> = write.tables().keys().filter(|table| rtdb_schema::model::typed_table(&table.schema, &table.table)).collect();
     let mut delta = IndexDelta::new();
     let replay = replay_projections(&text_publication);
     if typed.is_empty() {
@@ -1194,7 +1254,7 @@ impl<'a> ExpiryChanges<'a> {
 
     /// Moves the rows that lose versions and of which the record writes none. No table of the staged write names them.
     fn end_unwritten_rows(
-        mut self, definitions: &BTreeMap<TableName, Arc<Defined>>, histories: &dyn RowHistories, base: &HeadState,
+        mut self, definitions: &DefinitionsView, histories: &dyn RowHistories, base: &HeadState,
         meta: &rtdb_fold_persisted::history::DbHead,
     ) -> Result<()> {
         let left: Vec<(TableRef, Iid)> = self.erased.iter().filter(|(table, _)| {
@@ -1389,7 +1449,7 @@ fn erased_lineage_overlay(
 }
 
 fn republish_place_targets<'d>(
-    table: &TableRef, definitions: &'d BTreeMap<TableName, Arc<Defined>>, meta: &rtdb_fold_persisted::history::DbHead, cut: TimedCut,
+    table: &TableRef, definitions: &'d DefinitionsView, meta: &rtdb_fold_persisted::history::DbHead, cut: TimedCut,
 ) -> Option<(&'d Defined, Vec<IndexTarget<'d, ColumnDef>>)> {
     let name = TableName::new(&table.schema, &table.table)?;
     let defined = definitions.get(&name)?;
@@ -1397,13 +1457,13 @@ fn republish_place_targets<'d>(
     let generation = meta.table(table).map_or(0, |definition| definition.generation);
     let targets: Vec<_> = index_targets(defined, generation, cut.system_time.0)
         .filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
-    (!targets.is_empty()).then_some((defined.as_ref(), targets))
+    (!targets.is_empty()).then_some((defined, targets))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn republish_erased_places(
     places: &BTreeSet<(&TableRef, Vec<u8>)>, held: &BTreeSet<(&TableRef, Vec<u8>)>,
-    definitions: &BTreeMap<TableName, Arc<Defined>>, write: &StagedWrite, snapshot: &Snapshot,
+    definitions: &DefinitionsView, write: &StagedWrite, snapshot: &Snapshot,
     histories: &dyn RowHistories, erasures: &LineageErasures, cut: TimedCut,
     meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {

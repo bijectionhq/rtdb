@@ -666,7 +666,10 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let Some((changed, row_key)) = write.row_key() else { return Ok(moves) };
         if bound::is_bound_table(changed) { return Ok(moves); }
         let Some(def) = self.overlay.definition(changed)? else { return Ok(moves) };
+        let has_bounds = def.indexes.iter().any(|idx| matches!(idx.kind, rtdb_schema::model::IndexKind::Total { bound: Some(_), .. }));
         let staged = self.earlier_staged(changed)?;
+        if !has_bounds && staged.is_empty() { return Ok(moves); }
+        let def = def.clone();
         let totals = self.write_totals(&def, changed, &row_key, write, &staged)?;
         if totals.is_empty() { return Ok(moves); }
         Self::record_seeded_names(changed, &totals, seeded);
@@ -946,7 +949,7 @@ pub(super) fn spend<V: Predecessor>(
     view: &AtCommit<'_, V>, ordered: &OrderedWrites<'_>, reclaims: &mut Reclaims,
 ) -> Result<Spend, Refusal> {
     let plan = ordered.plan(view)?;
-    let held = plan.charges.spends(|key| Ok(maximum(plan.overlay.definition(&key.table)?.as_ref(), plan.staged(&key.table)?, &key.index)))?;
+    let held = plan.charges.spends(|key| Ok(maximum(plan.overlay.definition(&key.table)?, plan.staged(&key.table)?, &key.index)))?;
     let Charges { groups: plan, histories, active } = plan.charges;
     let mut crossed = gathered(plan.iter().map(|group| -> Result<_, Unread> {
         Ok(group.first_crossing(view, &histories)?.map(|denial| (group, denial)))
@@ -1080,7 +1083,7 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
     for table in defined_tables(writes) {
         let Some(committed) = view.definition(table)? else { continue };
         let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };
-        for index in bound::ending(&committed.def, next.as_ref()) {
+        for index in bound::ending(&committed.def, next) {
             let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;
             ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());
         }

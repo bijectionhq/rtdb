@@ -118,7 +118,7 @@ fn nested_value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
 pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
     let mut cells = StructFields::with_capacity(cells_step::cell_room(row.columns.len()).saturating_add(2));
     cells.insert(KEY_PREFIX.to_owned(), Stored::Binary(row.key.prefix.clone()));
-    cells.insert(UNITS.to_owned(), Stored::List(ListValue::try_from_cells(row.units.iter().map(|unit| Ok(Stored::Binary(unit.clone()))))?));
+    cells.insert(UNITS.to_owned(), Stored::List(ListValue::from_binary_slices(row.units.iter().map(Vec::as_slice))));
     if let Some(expires) = row.expires {
         cells.insert(EXPIRES.to_owned(), timestamp(expires));
     }

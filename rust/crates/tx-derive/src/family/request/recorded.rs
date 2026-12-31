@@ -36,6 +36,13 @@ use recorded_step::{self as step, precomputed_fields};
 const NATIVE_COMMITMENT: &[u8] = b"rtdb.tx/native-request/v1\0";
 
 pub fn commitments(submit: &Submit) -> Commitments {
+    commitments_and_arm(submit).0
+}
+
+/// Computes `submit`'s per-part commitments and the canonical `proto::RequestArm` bytes for
+/// `submit.ops` in a single pass, avoiding both intermediate `proto::Mutation` structs on the
+/// hot path and a second encoding pass when constructing [`RecordedRequest`].
+pub fn commitments_and_arm(submit: &Submit) -> (Commitments, Vec<u8>) {
     let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
     let mut scratch = Vec::new();
     let premises = (!submit.guards.is_empty()).then(|| {
@@ -51,26 +58,124 @@ pub fn commitments(submit: &Submit) -> Commitments {
         }
         hasher.finalize().into()
     });
-    let primary = {
-        let mut hasher = Part::Primary.commit(
+    let mut arm_bytes = Vec::with_capacity(submit.ops.len().saturating_mul(128));
+    for op in &submit.ops {
+        encode_mutation_entry(op, &mut arm_bytes);
+    }
+    let primary = Part::Primary
+        .commit(
             b"rtdb.data.v2/submit/",
             &submit.retry_key,
             blinding(Part::Primary).as_ref(),
-        );
-        for op in &submit.ops {
-            let msg = typed::mutation(op);
-            scratch.clear();
-            encode_length_delimited_msg(1, &msg, &mut scratch);
-            hasher.update(&scratch);
+        )
+        .chain_update(&arm_bytes)
+        .finalize()
+        .into();
+    (Commitments { premises, primary }, arm_bytes)
+}
+
+fn encode_instant(instant: rtdb_submit::submit::Instant, out: &mut Vec<u8>) {
+    match instant {
+        rtdb_submit::submit::Instant::At(at) => encode_varint_field(1, zigzag(at), out),
+        rtdb_submit::submit::Instant::CommitTime { plus_micros } => {
+            encode_varint_field(2, zigzag(plus_micros), out);
         }
-        hasher.finalize().into()
-    };
-    Commitments { premises, primary }
+    }
+}
+
+fn try_encode_put_mutation(table: &rtdb_schema::model::TableName, row: &rtdb_submit::submit::PutRow, out: &mut Vec<u8>) -> bool {
+    let saved = out.len();
+    let mut ok = true;
+    // RequestArm.ops = tag 1 -> Mutation.put = tag 3 -> Put { table = 1, row = 2 }
+    write_submessage(1, out, |mut_buf| {
+        write_submessage(3, mut_buf, |put_buf| {
+            write_submessage(1, put_buf, |tbl_buf| {
+                encode_bytes_field(1, table.schema.as_bytes(), tbl_buf);
+                encode_bytes_field(2, table.name.as_bytes(), tbl_buf);
+            });
+            write_submessage(2, put_buf, |row_buf| {
+                // Ascending prost tag order for PutRow:
+                // scope_keys(3), valid_from(4), valid_to(5), expires(6), columns(7), primary_key(8).
+                for unit in &row.units {
+                    encode_bytes_field(3, unit, row_buf);
+                }
+                if let Some(valid_from) = row.valid_from {
+                    write_submessage(4, row_buf, |buf| encode_instant(valid_from, buf));
+                }
+                if let Some(valid_to) = row.valid_to {
+                    write_submessage(5, row_buf, |buf| encode_instant(valid_to, buf));
+                }
+                if let Some(expires) = row.expires {
+                    write_submessage(6, row_buf, |buf| encode_instant(expires, buf));
+                }
+                for (name, term) in &row.columns {
+                    write_submessage(7, row_buf, |col_buf| {
+                        encode_bytes_field(1, name.as_bytes(), col_buf);
+                        write_submessage(2, col_buf, |term_buf| match term {
+                            rtdb_submit::submit::Term::Value(val) => {
+                                let val_start = term_buf.len();
+                                write_submessage(1, term_buf, |val_buf| {
+                                    if !encode_scalar_value(val, val_buf) {
+                                        ok = false;
+                                    }
+                                });
+                                if !ok {
+                                    term_buf.truncate(val_start);
+                                }
+                            }
+                            rtdb_submit::submit::Term::CommitTime { plus_micros } => {
+                                encode_varint_field(2, zigzag(*plus_micros), term_buf);
+                            }
+                            rtdb_submit::submit::Term::CommitPosition => {
+                                encode_bytes_field(3, &[], term_buf);
+                            }
+                        });
+                    });
+                    if !ok {
+                        break;
+                    }
+                }
+                if ok {
+                    rtdb_storage_encoding::row_key::with_row_key(&row.key.prefix, &row.key.suffix, |pk| {
+                        encode_bytes_field(8, pk, row_buf);
+                    });
+                }
+            });
+        });
+    });
+    if !ok {
+        out.truncate(saved);
+    }
+    ok
+}
+
+fn encode_mutation_entry(op: &Mutation, out: &mut Vec<u8>) {
+    if let Mutation::Put { table, row } = op && try_encode_put_mutation(table, row, out) {
+        return;
+    }
+    let msg = typed::mutation(op);
+    encode_length_delimited_msg(1, &msg, out);
+}
+
+fn encode_history_window(window: rtdb_submit::submit::HistoryWindow, out: &mut Vec<u8>) {
+    let msg = typed::history_window(window);
+    let _ = msg.encode_raw(out);
 }
 
 /// The commitment to one arm, from a request or from the record that keeps the arm.
 pub(crate) fn arm_commitment(key: &RetryIdentity, blinding: Option<&PartBlinding>, arm: &proto::RequestArm) -> Digest {
     commitment(Part::Primary, key, blinding, arm)
+}
+
+fn commit_primary_ops(key: &RetryIdentity, blinding: Option<&PartBlinding>, ops: &[Mutation]) -> Digest {
+    let mut hasher = Part::Primary.commit(b"rtdb.data.v2/submit/", key, blinding);
+    let mut scratch = Vec::with_capacity(256);
+    for op in ops {
+        scratch.clear();
+        encode_mutation_entry(op, &mut scratch);
+        hasher.update(&scratch);
+    }
+    hasher.finalize().into()
 }
 
 fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, content: &impl prost::Message) -> Digest {
@@ -383,7 +488,7 @@ impl RecordedSubmission {
     /// The commitment to every part, the kept arm's from the arm itself.
     pub(crate) fn commitments(&self) -> Result<Commitments> {
         let kept = || self.answered.kept()
-            .then(|| arm_commitment(&self.submit.retry_key, self.blinding.as_ref(), &self.arm()));
+            .then(|| commit_primary_ops(&self.submit.retry_key, self.blinding.as_ref(), &self.submit.ops));
         Ok(Commitments {
             premises: self.premises,
             primary: self.primary.or_else(kept).ok_or_else(invalid_record)?,
@@ -538,16 +643,73 @@ impl Recorded {
         })
     }
 
+    fn encode_with_arm(&self, precomputed_arm: Option<&[u8]>) -> RecordedRequest {
+        match &self.body {
+            Body::Typed(submission) => {
+                let mut payload = Vec::with_capacity(192 + precomputed_arm.map_or(0, <[u8]>::len));
+                encode_bytes_field(1, self.key.as_bytes(), &mut payload);
+                write_submessage(3, &mut payload, |sub_buf| {
+                    // Ascending prost tag order for RecordedSubmission:
+                    // 1 principal, 2 database_id, 3 retry_key, 4 within, 5 counter_actor,
+                    // 7 expected_incarnation, 8 publication_manifest, 9 publication_intent,
+                    // 10 premises, 11 primary, 13/15 kept, 17 blinding.
+                    encode_bytes_field(1, &submission.principal, sub_buf);
+                    encode_bytes_field(2, &submission.submit.database_id, sub_buf);
+                    encode_bytes_field(3, submission.submit.retry_key.as_bytes(), sub_buf);
+                    if let Some(within) = submission.submit.within {
+                        write_submessage(4, sub_buf, |buf| encode_history_window(within, buf));
+                    }
+                    if let Some(actor) = submission.counter_actor {
+                        encode_bytes_field(5, &actor.digest(), sub_buf);
+                    }
+                    if let Some(inc) = submission.expected_incarnation {
+                        encode_bytes_field(7, &inc.bytes(), sub_buf);
+                    }
+                    if let Some(manifest) = &submission.publication_manifest {
+                        encode_bytes_field(8, manifest, sub_buf);
+                    }
+                    if let Some(intent) = &submission.publication_intent {
+                        encode_bytes_field(9, intent, sub_buf);
+                    }
+                    if let Some(premises) = &submission.premises {
+                        encode_bytes_field(10, premises, sub_buf);
+                    }
+                    if let Some(primary) = &submission.primary {
+                        encode_bytes_field(11, primary, sub_buf);
+                    }
+                    let kept_tag = match submission.answered {
+                        Answered::Applied => Some(13u32),
+                        Answered::Full => Some(15u32),
+                        Answered::Refused => None,
+                    };
+                    if let Some(tag) = kept_tag {
+                        if let Some(arm_bytes) = precomputed_arm {
+                            encode_bytes_field(tag, arm_bytes, sub_buf);
+                        } else {
+                            write_submessage(tag, sub_buf, |arm_buf| {
+                                for op in &submission.submit.ops {
+                                    encode_mutation_entry(op, arm_buf);
+                                }
+                            });
+                        }
+                    }
+                    if let Some(blinding) = &submission.blinding {
+                        encode_bytes_field(17, blinding.expose(), sub_buf);
+                    }
+                });
+                RecordedRequest(bind_place(payload, self.anchor))
+            }
+            Body::Native(commitment) => {
+                let mut payload = Vec::with_capacity(self.key.as_bytes().len() + 40);
+                encode_bytes_field(1, self.key.as_bytes(), &mut payload);
+                encode_bytes_field(2, commitment, &mut payload);
+                RecordedRequest(bind_place(payload, self.anchor))
+            }
+        }
+    }
+
     fn encode(&self) -> RecordedRequest {
-        use proto::recorded_request::Body as Wire;
-        let payload = proto::RecordedRequest {
-            key: Some(self.key.as_bytes().to_vec()),
-            body: Some(match &self.body {
-                Body::Native(commitment) => Wire::Native(commitment.to_vec()),
-                Body::Typed(submission) => Wire::Submission(submission.message()),
-            }),
-        }.encode_to_vec();
-        RecordedRequest(bind_place(payload, self.anchor))
+        self.encode_with_arm(None)
     }
 
     fn decode(bytes: &[u8]) -> Result<Self> {
@@ -607,8 +769,16 @@ impl RecordedRequest {
     pub fn of_adapter_with_commitments_opened<Work, Replay>(
         request: &GuardedWrite<Work, Replay>, answered: Answered, commitments: Option<&Commitments>,
     ) -> Result<(Self, Recorded)> {
+        Self::of_adapter_with_commitments_and_arm_opened(request, answered, commitments, None)
+    }
+
+    /// As [`Self::of_adapter_with_commitments_opened`], reusing pre-encoded `RequestArm` bytes when available.
+    pub fn of_adapter_with_commitments_and_arm_opened<Work, Replay>(
+        request: &GuardedWrite<Work, Replay>, answered: Answered, commitments: Option<&Commitments>,
+        arm_bytes: Option<&[u8]>,
+    ) -> Result<(Self, Recorded)> {
         let decoded = Recorded::of(request, None, answered, commitments)?;
-        Ok((decoded.encode(), decoded))
+        Ok((decoded.encode_with_arm(arm_bytes), decoded))
     }
 
     /// An order of the database's own, which names its subject and carries nothing a client wrote.
@@ -724,6 +894,74 @@ mod tests {
         let expected_primary = arm_commitment(&submit.retry_key, None, &typed::primary_arm(&submit));
         assert_eq!(streamed.premises, expected_premises);
         assert_eq!(streamed.primary, expected_primary);
+    }
+
+    #[test]
+    fn streaming_put_arm_and_recorded_submission_match_prost_byte_for_byte() {
+        use rtdb_schema::model::{F64, PrimaryKey, Value};
+        use rtdb_submit::submit::{Blinding, HistoryWindow, Instant, PutRow, Term};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let table = TableName::new("app", "orders").unwrap();
+        let put = Mutation::Put {
+            table: table.clone(),
+            row: PutRow {
+                key: PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"order-42".to_vec() },
+                units: BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]),
+                valid_from: Some(Instant::At(100)),
+                valid_to: Some(Instant::CommitTime { plus_micros: 500 }),
+                expires: Some(Instant::At(999)),
+                columns: BTreeMap::from([
+                    ("a_null".into(), Term::Value(Value::Null)),
+                    ("b_bool".into(), Term::Value(Value::Bool(true))),
+                    ("c_int".into(), Term::Value(Value::Int64(-77))),
+                    ("d_f64".into(), Term::Value(Value::Float64(F64(1.5)))),
+                    ("e_str".into(), Term::Value(Value::Utf8("hello".into()))),
+                    ("f_bin".into(), Term::Value(Value::Binary(vec![1, 2, 3]))),
+                    ("g_ts".into(), Term::Value(Value::Timestamp(-12345))),
+                    ("h_id".into(), Term::Value(Value::Id(vec![9, 8, 7]))),
+                    ("i_time".into(), Term::CommitTime { plus_micros: -42 }),
+                    ("j_pos".into(), Term::CommitPosition),
+                ]),
+            },
+        };
+        let submit = Submit {
+            blinding: Some(Blinding::new([0x5A; 32])),
+            database_id: [1; 32],
+            retry_key: RetryIdentity::perpetual([3; 16]).unwrap(),
+            guards: vec![],
+            ops: vec![put, delete("k2")],
+            within: Some(HistoryWindow::between(rtdb_value::timestamp::Timestamp(10), rtdb_value::timestamp::Timestamp(20)).unwrap()),
+        };
+        let (parts, arm_bytes) = commitments_and_arm(&submit);
+        let expected_arm = typed::primary_arm(&submit).encode_to_vec();
+        assert_eq!(arm_bytes, expected_arm, "streamed RequestArm bytes must match prost byte-for-byte");
+        assert_eq!(
+            parts.primary,
+            arm_commitment(&submit.retry_key, submit.blinding.map(|b| b.of_part(Part::Primary)).as_ref(), &typed::primary_arm(&submit)),
+        );
+
+        let mut req = GuardedWrite::adapter([2; 32], submit);
+        let adapter = req.adapter.as_mut().unwrap();
+        adapter.expected_incarnation = Some(DatabaseIncarnation::from_bytes([0x11; 24]));
+        adapter.publication_manifest = Some([0x22; 32]);
+        adapter.publication_intent = Some([0x33; 32]);
+        for answered in [Answered::Applied, Answered::Full, Answered::Refused] {
+            let decoded = Recorded::of(&req, None, answered, Some(&parts)).unwrap();
+            let direct = decoded.encode_with_arm(Some(&arm_bytes));
+            let direct_no_arm = decoded.encode_with_arm(None);
+            let prost_bytes = {
+                use proto::recorded_request::Body as Wire;
+                let Body::Typed(ref sub) = decoded.body else { unreachable!() };
+                let payload = proto::RecordedRequest {
+                    key: Some(decoded.key.as_bytes().to_vec()),
+                    body: Some(Wire::Submission(sub.message())),
+                }.encode_to_vec();
+                RecordedRequest(bind_place(payload, decoded.anchor))
+            };
+            assert_eq!(direct, prost_bytes, "streamed RecordedRequest with precomputed arm must match prost ({answered:?})");
+            assert_eq!(direct_no_arm, prost_bytes, "streamed RecordedRequest without precomputed arm must match prost ({answered:?})");
+        }
     }
 
     #[test]

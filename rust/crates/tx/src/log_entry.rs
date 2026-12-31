@@ -664,8 +664,7 @@ fn derived_write(effect: &Effect, derived: &std::collections::BTreeSet<rtdb_stor
         Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } => (table, false),
         _ => return false,
     };
-    let bound = rtdb_schema::model::TableName::new(&table.schema, &table.table)
-        .is_some_and(|name| rtdb_bounds::bound::is_bound_table(&name));
+    let bound = rtdb_bounds::bound::is_bound_table_parts(&table.schema, &table.table);
     log_entry_step::erasure_write(bound, put, derived.contains(table))
 }
 

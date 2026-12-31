@@ -2571,7 +2571,7 @@ fn epoch_definitions_with_tx_puts(
     let registry = crate::typed::cells::definitions();
     let has_def_puts = tx.effects.iter().any(|effect| matches!(effect, Effect::Put { table, .. } if table == &registry));
     if !has_def_puts && let Some(cached) = crate::typed::derive::cached_registry(head) {
-        return Ok((cached.registry_only, BTreeMap::new()));
+        return Ok((cached.registry_only(), BTreeMap::new()));
     }
     let mut definitions = crate::typed::derive::registry_definitions(
         reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
@@ -2592,8 +2592,8 @@ fn effect_epoch_table_place<'e>(tx: &ResolvedTransact, effect: &'e Effect) -> Op
     if let Some(erased) = crate::text_erase::erased_epoch_place(effect).filter(|_| needs_legacy_typed_erase(tx, effect)) {
         return Some(erased);
     }
-    let (table, EntityId::Binary(id)) = effect.row_key()? else { return None };
-    let (place, _) = rtdb_storage_encoding::row_key::split_key(&id)?;
+    let (table, id) = effect.changed_row()?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(id)?;
     Some((table, place.to_vec()))
 }
 

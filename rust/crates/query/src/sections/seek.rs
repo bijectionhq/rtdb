@@ -91,19 +91,56 @@ pub type RowBatch<Edit, Note, Other> = posting::RowBatch<TableName, TableRef, Ed
 pub fn put_row<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, row: &Row, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
+    put_row_with_tables(
+        batch,
+        table,
+        &Index::Changes.of(table),
+        &Index::Places.of(table),
+        (!row.units.is_empty()).then(|| Index::Units.of(table)).as_ref(),
+        row.expires.is_some().then(|| Index::Expires.of(table)).as_ref(),
+        row,
+        edit,
+        note,
+        true,
+    )
+}
+
+/// As [`put_row`], reusing caller-cached index table references across rows of the same table.
+#[allow(clippy::too_many_arguments)]
+pub fn put_row_with_tables<Edit, Note: Copy, Other>(
+    batch: RowBatch<Edit, Note, Other>,
+    table: &TableName,
+    changes_index: &TableRef,
+    places_index: &TableRef,
+    units_index: Option<&TableRef>,
+    expires_index: Option<&TableRef>,
+    row: &Row,
+    edit: Edit,
+    note: Note,
+    placed: bool,
+) -> Option<RowBatch<Edit, Note, Other>> {
     let key = row.key();
     // The entry stands for every row of the place. It names none of them, so that it does not outlive an erase with one's key.
     let at = places_key(&row.key.prefix);
-    let places = Entry::Put { index: Index::Places.of(table), key: at.clone(), row: at, place: row.key.prefix.clone() };
-    let expires = row.expires.map(|at| (Index::Expires.of(table), at));
-    let digests = if row.units.is_empty() {
+    let places = Entry::Put {
+        index: places_index.clone(),
+        key: at.clone(),
+        row: at,
+        place: if placed { row.key.prefix.clone() } else { Vec::new() },
+    };
+    let entries = if row.units.is_empty() && row.expires.is_none() {
         Vec::new()
     } else {
-        let units_index = Index::Units.of(table);
-        posted_digests(row).map(|digest| (units_index.clone(), digest)).collect()
+        let expires = row.expires.map(|at| (expires_index.cloned().unwrap_or_else(|| Index::Expires.of(table)), at));
+        let digests = if row.units.is_empty() {
+            Vec::new()
+        } else {
+            let units_table = units_index.cloned().unwrap_or_else(|| Index::Units.of(table));
+            posted_digests(row).map(|digest| (units_table.clone(), digest)).collect()
+        };
+        row_postings::put_postings(digests, expires, &row.key.prefix, &row.key.suffix, &key)
     };
-    let entries = row_postings::put_postings(digests, expires, &row.key.prefix, &row.key.suffix, &key);
-    batch.change(table.clone(), Index::Changes.of(table), key, edit, note, Some(places), entries)
+    batch.change(table.clone(), changes_index.clone(), key, edit, note, Some(places), entries)
 }
 
 /// `batch`, then the delete or erase `edit` of the row at storage key `key` with the entries it writes. A delete posts its

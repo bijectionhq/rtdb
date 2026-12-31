@@ -278,6 +278,11 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
         Self { position, steps: Vec::new() }
     }
 
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out.at() == position, out.taken().len() == 0))]
+    pub fn with_capacity(position: u64, capacity: usize) -> Self {
+        Self { position, steps: Vec::with_capacity(capacity) }
+    }
+
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == self.at()))]
     pub fn position(&self) -> u64 { self.position }
 

@@ -19,6 +19,7 @@ mod state;
 
 pub use boundary::Boundary;
 pub use rows::{IndexBatch, LiveRelation, RowSource, receipt_horizon};
+pub(crate) use rows::PutEvent;
 pub use state::{
     BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows,
     SqlIndexEdit, SqlTable, StagedWrite, TableWrite, document_type_bytes, identical_types,
@@ -26,7 +27,7 @@ pub use state::{
 
 pub(crate) use state::absorbs_column_types;
 
-pub use transaction::{TransactionBase, TransactionBuffer, row_iid, sql_cell, sql_place, sql_place_key, sql_placed};
+pub use transaction::{PutDocument, TransactionBase, TransactionBuffer, row_iid, sql_cell, sql_place, sql_place_key, sql_placed};
 
 /// Evidence for one unflushed segment within the requested cut.
 pub(crate) enum LiveSectionRead<'a> {

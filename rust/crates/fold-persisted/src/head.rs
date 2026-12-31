@@ -946,6 +946,10 @@ impl crate::snapshot::ReadBasis for HeadState {
     fn undone_cap(&self, position: u64) -> Option<u64> { self.meta.undone_cap(position) }
     fn restored_by(&self, position: u64) -> u64 { self.meta.incarnation_at(position) }
 
+    fn all_resident(&self) -> bool {
+        self.catalog().tables().next().is_none()
+    }
+
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
         HeadState::unresident(self, tables)
     }

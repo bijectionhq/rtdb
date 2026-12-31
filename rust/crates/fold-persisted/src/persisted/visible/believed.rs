@@ -186,6 +186,14 @@ impl BelievedHistory {
 
     /// How many of `source`, the versions of one source newest first, stand beside those held.
     pub(in crate::persisted) fn wanted(&self, source: &[EventHeader]) -> usize {
+        if source.is_empty() {
+            return 0;
+        }
+        if self.events.is_empty() && self.erased.is_none()
+            && (source.len() == 1 || source.windows(2).all(|w| w[0].precedence() >= w[1].precedence()))
+        {
+            return standing(source, self.window).0;
+        }
         let erased = self.erased.map(order);
         let mut all: Vec<(EventHeader, bool)> = self.events.iter().map(|event| (event.header(), false))
             .chain(source.iter().filter(|header| step::above_erased(order(**header), erased)).map(|header| (*header, true)))
@@ -199,6 +207,13 @@ impl BelievedHistory {
     /// Adds versions that [`Self::wanted`] chose, as the masks leave them, and drops those that no longer stand.
     pub(in crate::persisted) fn take(&mut self, read: Vec<StoredEvent>) {
         self.events.extend(read);
+        if self.events.len() == 1 {
+            let header = self.events[0].header();
+            let (count, settled) = standing(std::slice::from_ref(&header), self.window);
+            self.events.truncate(count);
+            self.settled = settled;
+            return;
+        }
         self.events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
         let headers: Vec<EventHeader> = self.events.iter().map(StoredEvent::header).collect();
         let (count, settled) = standing(&headers, self.window);

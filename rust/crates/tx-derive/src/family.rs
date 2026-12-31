@@ -282,7 +282,7 @@ fn month_day_message(months: i32, days: i32, nanoseconds: i64) -> proto::Interva
 }
 
 /// `value` as the family carries it: its variant and payload exactly, a float as its bits.
-pub(crate) fn value_of(value: &Value) -> proto::Value {
+pub fn value_of(value: &Value) -> proto::Value {
     use proto::value::Kind;
     let kind = value_fields!(encode_fields, value, {
         Value::Time { value, unit, bit_width } => Kind::Time(proto::TimeValue {

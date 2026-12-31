@@ -425,6 +425,12 @@ fn check_lowering(tx: &ResolvedTransact, view: &HeadState, ops: &[adapter::Mutat
     // Match deletes over their exact valid-time interval as well as their keys.
     let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
     let closed = closed_units(ops);
+    if closed.is_empty()
+        && tx.metadata.defines().is_empty()
+        && check_plain_puts_fast(tx, view, writes, cut, from_commit, applied.cut.through.0)?
+    {
+        return Ok(());
+    }
     let placed = |table: &TableRef| view.snapshot().placement(table).placed_by_key_place();
     let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
     // Candidate::write may split a lowered put at the inherited table TTL.
@@ -441,6 +447,213 @@ fn check_lowering(tx: &ResolvedTransact, view: &HeadState, ops: &[adapter::Mutat
     crate::transact::decide::router::check_erased_models(rows, receipt.basis.version(), |id| models.of(id))?;
     check_remainders(tx, writes, &closed)?;
     check_applied_folds(tx, writes, &replay.declared)
+}
+
+fn table_matches_index(actual: &TableRef, table: &TableName, index: Index) -> bool {
+    actual.schema == table.schema
+        && actual.table.strip_prefix(table.name.as_str())
+            .and_then(|rest| rest.strip_prefix('$'))
+            == Some(index.suffix())
+}
+
+fn same_units_list(stored: &Value, expected: &BTreeSet<Vec<u8>>) -> bool {
+    let Value::List(list) = stored else { return false };
+    if list.len() != expected.len() { return false; }
+    let view = list.view();
+    expected.iter().enumerate().all(|(i, unit)| view.binary(i) == Some(unit.as_slice()))
+}
+
+fn same_typed_cell(stored: &Value, expected: &typed::Value) -> Result<bool> {
+    Ok(match expected {
+        typed::Value::Bool(b) => matches!(stored, Value::Bool(s) if s == b),
+        typed::Value::Int64(n) => matches!(stored, Value::I64(s) if s == n),
+        typed::Value::Float64(f) => matches!(stored, Value::F64(s) if *s == f.0 || (s.is_nan() && f.0.is_nan())),
+        typed::Value::Utf8(u) => matches!(stored, Value::Utf8(s) if s == u),
+        typed::Value::Binary(b) | typed::Value::Id(b) | typed::Value::Geometry(b) => {
+            matches!(stored, Value::Binary(s) if s == b)
+        }
+        typed::Value::Timestamp(t) => matches!(
+            stored,
+            Value::Timestamp { value, unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some(tz), .. }
+                if *value == *t && tz.as_str() == "UTC"
+        ),
+        _ => same_cell(stored, Some(&cells::stored(expected)?)),
+    })
+}
+
+fn same_row_put_direct(
+    stored: &StructFields<Value>, row: &typed::Row, key: &[u8], basis_bytes: &[u8],
+) -> Result<bool> {
+    let written_basis = SystemColumn::WrittenBasis.name();
+    let Some(Value::Binary(stored_id)) = stored.get("_id") else { return Ok(false) };
+    if stored_id.as_slice() != key { return Ok(false); }
+    let Some(Value::Binary(stored_basis)) = stored.get(written_basis) else { return Ok(false) };
+    if stored_basis.as_slice() != basis_bytes { return Ok(false); }
+    let Some(Value::Binary(stored_prefix)) = stored.get(typed::KEY_PREFIX) else { return Ok(false) };
+    if stored_prefix.as_slice() != row.key.prefix.as_slice() { return Ok(false); }
+    let Some(stored_units) = stored.get(typed::UNITS) else { return Ok(false) };
+    if !same_units_list(stored_units, &row.units) { return Ok(false); }
+    if let Some(expires) = row.expires {
+        let Some(stored_expires) = stored.get(typed::EXPIRES) else { return Ok(false) };
+        if !matches!(
+            stored_expires,
+            Value::Timestamp { value, unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone: Some(tz), .. }
+                if *value == expires && tz.as_str() == "UTC"
+        ) {
+            return Ok(false);
+        }
+    }
+    let mut non_null = 0usize;
+    for (name, val) in &row.columns {
+        if val.is_null() { continue; }
+        non_null += 1;
+        let Some(actual) = stored.get(name) else { return Ok(false) };
+        if !same_typed_cell(actual, val)? { return Ok(false); }
+    }
+    let expected_len = 4 + usize::from(row.expires.is_some()) + non_null;
+    Ok(stored.len() == expected_len)
+}
+
+fn check_index_entry_put(
+    actual: Option<&Effect>, view: &HeadState, basis: Basis, table: &TableName, index: Index,
+    from_commit: Interval, expected_id: &[u8], expected_row: &[u8], place: &[u8], is_placed: bool,
+    basis_bytes: &[u8],
+) -> Result<Option<()>> {
+    let Some(Effect::Put { table: put, valid, cells: stored }) = actual else {
+        return Err(invalid_record());
+    };
+    if view.meta.definition(put, basis).is_some_and(|d| d.ttl_micros.is_some()) {
+        return Ok(None);
+    }
+    if !table_matches_index(put, table, index) || *valid != from_commit {
+        return Err(invalid_record());
+    }
+    let written_basis = SystemColumn::WrittenBasis.name();
+    let expected_len = 3 + usize::from(is_placed);
+    if stored.len() != expected_len { return Err(invalid_record()); }
+    if !matches!(stored.get("_id"), Some(Value::Binary(b)) if b.as_slice() == expected_id) {
+        return Err(invalid_record());
+    }
+    if !matches!(stored.get(written_basis), Some(Value::Binary(b)) if b.as_slice() == basis_bytes) {
+        return Err(invalid_record());
+    }
+    if !matches!(stored.get(index::ROW_CELL), Some(Value::Binary(b)) if b.as_slice() == expected_row) {
+        return Err(invalid_record());
+    }
+    if is_placed && !matches!(stored.get(typed::KEY_PREFIX), Some(Value::Binary(b)) if b.as_slice() == place) {
+        return Err(invalid_record());
+    }
+    Ok(Some(()))
+}
+
+/// Zero-allocation streaming verification for pure non-bound `Write::Put` batches without TTLs.
+/// Returns `Ok(true)` if completely verified, `Ok(false)` to fall back to the general `lower` path.
+fn check_plain_puts_fast(
+    tx: &ResolvedTransact, view: &HeadState, writes: &[adapter::Write],
+    cut: Cut, from_commit: Interval, position: u64,
+) -> Result<bool> {
+    for write in writes {
+        match write {
+            adapter::Write::Put { table, row } => {
+                if rtdb_bounds::bound::is_bound_table(table)
+                    || row.columns.keys().any(|k| k.starts_with('_'))
+                {
+                    return Ok(false);
+                }
+            }
+            adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
+            _ => return Ok(false),
+        }
+    }
+    let basis_bytes = cut.basis.to_bytes();
+    let snapshot = view.snapshot();
+    let mut rows = tx.effects.iter().filter(|effect| effect.written_table().is_some());
+    let mut key_buf = Vec::new();
+    let mut entry_buf = Vec::new();
+    let mut cached_table: Option<(&TableName, bool)> = None;
+    for write in writes {
+        let adapter::Write::Put { table, row } = write else { continue };
+        let Some(Effect::Put { table: put, valid, cells: stored }) = rows.next() else {
+            return Err(invalid_record());
+        };
+        if view.meta.definition(put, cut.basis).is_some_and(|d| d.ttl_micros.is_some()) {
+            return Ok(false);
+        }
+        if put.schema != table.schema || put.table != table.name {
+            return Err(invalid_record());
+        }
+        let is_placed = match cached_table {
+            Some((t, p)) if t == table => p,
+            _ => {
+                let p = snapshot.placement(put).placed_by_key_place();
+                cached_table = Some((table, p));
+                p
+            }
+        };
+        let expected_valid = Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?;
+        if expected_valid.is_empty() || *valid != expected_valid {
+            return Err(invalid_record());
+        }
+        key_buf.clear();
+        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut key_buf);
+        key_buf.extend_from_slice(&row.key.suffix);
+        if !same_row_put_direct(stored, row, &key_buf, &basis_bytes)? {
+            return Err(invalid_record());
+        }
+        // 1. Places index entry
+        entry_buf.clear();
+        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
+        if check_index_entry_put(
+            rows.next(), view, cut.basis, table, Index::Places, from_commit,
+            &entry_buf, &entry_buf, &row.key.prefix, is_placed, &basis_bytes,
+        )?.is_none() {
+            return Ok(false);
+        }
+        // 2. Changes index entry
+        entry_buf.clear();
+        rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
+        entry_buf.extend_from_slice(&position.to_be_bytes());
+        entry_buf.extend_from_slice(&row.key.suffix);
+        if check_index_entry_put(
+            rows.next(), view, cut.basis, table, Index::Changes, from_commit,
+            &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
+        )?.is_none() {
+            return Ok(false);
+        }
+        // 3. Units index entries
+        for unit in &row.units {
+            let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
+            entry_buf.clear();
+            entry_buf.extend_from_slice(&digest);
+            entry_buf.extend_from_slice(&key_buf);
+            if check_index_entry_put(
+                rows.next(), view, cut.basis, table, Index::Units, from_commit,
+                &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
+            )?.is_none() {
+                return Ok(false);
+            }
+        }
+        // 4. Expires index entry
+        if let Some(at) = row.expires {
+            entry_buf.clear();
+            rtdb_storage_encoding::index_key::ordered_bytes(&row.key.prefix, &mut entry_buf);
+            entry_buf.extend_from_slice(&rtdb_storage_encoding::signed_word::ordered_instant(at));
+            entry_buf.extend_from_slice(&row.key.suffix);
+            if check_index_entry_put(
+                rows.next(), view, cut.basis, table, Index::Expires, from_commit,
+                &entry_buf, &key_buf, &row.key.prefix, is_placed, &basis_bytes,
+            )?.is_none() {
+                return Ok(false);
+            }
+        }
+    }
+    if rows.next().is_some() {
+        return Err(invalid_record());
+    }
+    let empty_closed = BTreeSet::new();
+    check_remainders(tx, writes, &empty_closed)?;
+    check_applied_folds(tx, writes, &BTreeMap::new())?;
+    Ok(true)
 }
 
 fn entity_id_matches_value(id: &EntityId, value: &Value) -> bool {

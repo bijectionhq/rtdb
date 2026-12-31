@@ -47,6 +47,10 @@ enum AllocationBacking {
         _buffer: Buffer,
         reservation: Arc<MemoryReservation>,
     },
+    AdoptedSingle {
+        _buffer: Buffer,
+        reservation: Arc<MemoryReservation>,
+    },
     Adopted {
         _buffers: Vec<Buffer>,
         reservation: Arc<MemoryReservation>,
@@ -164,7 +168,15 @@ impl FundedAllocation {
         if !funded_step::buffer_has_backing(buffer.capacity()) {
             return (buffer.clone(), None);
         }
-        let owner = Self::adopt_group(vec![buffer.clone()], reservation, custody);
+        let charged_bytes = reservation.bytes();
+        let owner = Arc::new(Self {
+            _backing: AllocationBacking::AdoptedSingle {
+                _buffer: buffer.clone(),
+                reservation,
+            },
+            custody,
+            charged_bytes,
+        });
         (Self::wrap_slice(&owner, buffer), Some(owner))
     }
 
@@ -215,8 +227,9 @@ impl FundedAllocation {
     /// The charge retained by this buffer, shared with any slices of its allocation.
     pub fn reservation(&self) -> &Arc<MemoryReservation> {
         match &self._backing {
-            AllocationBacking::Frozen { reservation, .. } => reservation,
-            AllocationBacking::Adopted { reservation, .. } => reservation,
+            AllocationBacking::Frozen { reservation, .. }
+            | AllocationBacking::AdoptedSingle { reservation, .. }
+            | AllocationBacking::Adopted { reservation, .. } => reservation,
         }
     }
 
@@ -224,7 +237,8 @@ impl FundedAllocation {
     pub fn adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
         match &self._backing {
             AllocationBacking::Frozen { .. } => None,
-            AllocationBacking::Adopted { reservation, .. } => Some(reservation),
+            AllocationBacking::AdoptedSingle { reservation, .. }
+            | AllocationBacking::Adopted { reservation, .. } => Some(reservation),
         }
     }
 }
@@ -360,7 +374,7 @@ impl FundedColumn {
             }
             None => None,
         };
-        let array = crate::schema::build_struct_array(fields, &arrays, row_count, null_buffer)?;
+        let array = crate::schema::build_struct_array_owned(fields, arrays, row_count, null_buffer)?;
         Ok(Self::from_parts(array, owners))
     }
 
@@ -406,6 +420,19 @@ impl FundedColumn {
         let array = UnionArray::try_new(fields, type_ids.0, offsets_buf, arrays)
             .map_err(super::arrow_error)?;
         Ok(Self::from_parts(Arc::new(array), owners))
+    }
+
+    /// Assembles a union column directly from child `ArrayRef`s whose buffers are covered by `shared_owners`.
+    pub fn from_union_arrays_with_owners(
+        fields: UnionFields,
+        type_ids: ScalarBuffer<i8>,
+        offsets: Option<ScalarBuffer<i32>>,
+        arrays: Vec<ArrayRef>,
+        shared_owners: Arc<[Arc<FundedAllocation>]>,
+    ) -> Result<Self> {
+        let array = UnionArray::try_new(fields, type_ids, offsets, arrays)
+            .map_err(super::arrow_error)?;
+        Ok(Self::from_shared_owners(Arc::new(array), shared_owners))
     }
 
     /// Assembles a union column whose type-id and offset buffers are owned by `shared_owners`,

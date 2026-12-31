@@ -142,14 +142,27 @@ fn extend_times(times: Option<(Timestamp, Timestamp)>, low: Timestamp, high: Tim
     (Timestamp(start), Timestamp(end))
 }
 
-fn schema_charge(events: &[StoredEvent], declared: &StructFields<LogicalType>) -> Result<usize> {
+pub(crate) trait PutEvent: EncodedEvent {
+    fn put_document(&self) -> Option<&StructFields<Value>>;
+}
+
+impl PutEvent for StoredEvent {
+    fn put_document(&self) -> Option<&StructFields<Value>> {
+        match &self.operation {
+            StoredOperation::Put(document) => Some(document),
+            _ => None,
+        }
+    }
+}
+
+fn schema_charge<E: PutEvent>(events: &[E], declared: &StructFields<LogicalType>) -> Result<usize> {
     let overflow = || invalid("Put schema allocation size overflow");
     let mut schema_bytes = ByteSum::of(4096);
     for (name, ty) in declared {
         schema_bytes = schema_bytes.plus(name.len()).plus(ty.retained_bytes().map_err(|_| overflow())?);
     }
     for event in events {
-        if let StoredOperation::Put(document) = &event.operation {
+        if let Some(document) = event.put_document() {
             schema_bytes = schema_bytes.plus(Value::document_retained_bytes(document)?);
         }
     }
@@ -275,7 +288,7 @@ impl IndexBatch {
     }
     #[cfg(test)]
     pub fn from_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::build_events(events, declared, None, EventBuild::Write, budget)
+        Self::build_events(events, declared, EventBuild::Write, budget)
     }
     /// `funded` with the charge for its schema where that is the shared one of this batch.
     fn share_schema(&self, funded: FundedBatch) -> (FundedBatch, Option<Arc<EventSchema>>) {
@@ -293,19 +306,30 @@ impl IndexBatch {
     /// Copies typed event cells, joining their exact types with declarations without numeric coercion.
     /// Raw decimal coefficients retain their parameters; returned arrays retain their reservation independently.
     pub fn copy_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::build_events(events, declared, None, EventBuild::CopyInferred, budget)
+        Self::build_events_with_template(events, declared, None, None, EventBuild::CopyInferred, budget)
     }
-    /// As [`Self::copy_events`], reusing `hint`'s precomputed `put_types` and `put_field_types` when `declared` is empty
-    /// and every put row matches `hint`'s exact column types.
+
+    /// As [`Self::copy_events`], reusing the put layout and Arrow schema of `template` when compatible
+    /// and optionally writing `retry_horizons` in the single batch build pass.
+    pub(crate) fn copy_events_with_template<E: PutEvent>(
+        events: &[E],
+        declared: &StructFields<LogicalType>,
+        template: Option<&IndexBatch>,
+        retry_horizons: Option<&[Option<Timestamp>]>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        Self::build_events_with_template(events, declared, template, retry_horizons, EventBuild::CopyInferred, budget)
+    }
+    /// As [`Self::copy_events`], reusing `hint`'s precomputed `put_types`, `put_field_types`, and Arrow schema when compatible.
     pub(crate) fn copy_events_with_hint(
         events: &[StoredEvent], declared: &StructFields<LogicalType>, hint: Option<&IndexBatch>, budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        Self::build_events(events, declared, hint, EventBuild::CopyInferred, budget)
+        Self::copy_events_with_template(events, declared, hint, None, budget)
     }
     /// Reconstructs stored event rows with the captured put schema and unchanged decimal parameters and coefficients.
     /// The returned arrays retain their reservation independently of this index batch.
     pub fn copy_events_with_put_schema(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::build_events(events, declared, None, EventBuild::CopyCaptured, budget)
+        Self::build_events(events, declared, EventBuild::CopyCaptured, budget)
     }
     /// Copies the rows of pages as they lie, with their admissions, delete units and retry horizons. No cell is decoded.
     pub fn copy_page_events(events: &[PageEvent], put_fields: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
@@ -440,14 +464,22 @@ impl IndexBatch {
                 };
                 item_binary && (0..list.len()).all(|i| list.view().binary(i).is_some())
             }
+            (Value::Set(items), LogicalType::List { kind: ListKind::Set, element }) => {
+                let item_binary = match element.as_ref() {
+                    LogicalType::Scalar(ScalarType::Binary) => true,
+                    LogicalType::Maybe(e) => matches!(e.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
+                    _ => false,
+                };
+                item_binary && items.iter().all(|v| matches!(v, Value::Binary(_)))
+            }
             _ => false,
         }
     }
 
-    fn puts_match_declared(events: &[StoredEvent], declared: &StructFields<LogicalType>) -> bool {
+    fn puts_match_declared<E: PutEvent>(events: &[E], declared: &StructFields<LogicalType>) -> bool {
         let mut puts = 0usize;
         for event in events {
-            let StoredOperation::Put(doc) = &event.operation else { continue; };
+            let Some(doc) = event.put_document() else { continue; };
             puts = puts.saturating_add(1);
             if doc.len() != declared.len()
                 || !doc.iter().zip(declared.iter()).all(|((k, v), (dk, dt))| k == dk && Self::value_absorbed_by_declared(v, dt))
@@ -482,10 +514,10 @@ impl IndexBatch {
         }
     }
 
-    fn puts_match_exact_types(events: &[StoredEvent], expected: &StructFields<LogicalType>) -> bool {
+    fn puts_match_exact_types<E: PutEvent>(events: &[E], expected: &StructFields<LogicalType>) -> bool {
         let mut puts = 0usize;
         for event in events {
-            let StoredOperation::Put(doc) = &event.operation else { continue; };
+            let Some(doc) = event.put_document() else { continue; };
             puts = puts.saturating_add(1);
             if doc.len() != expected.len()
                 || !doc.iter().zip(expected.iter()).all(|((k, v), (ek, et))| k == ek && Self::value_matches_exact_type(v, et))
@@ -527,19 +559,42 @@ impl IndexBatch {
         }))
     }
 
-    fn build_events(
-        events: &[StoredEvent], declared: &StructFields<LogicalType>, hint: Option<&IndexBatch>, mode: EventBuild, budget: &Arc<MemoryBudget>,
+    fn build_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, mode: EventBuild, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Self::build_events_with_template(events, declared, None, None, mode, budget)
+    }
+
+    fn build_events_with_template<E: PutEvent>(
+        events: &[E],
+        declared: &StructFields<LogicalType>,
+        template: Option<&IndexBatch>,
+        retry_horizons: Option<&[Option<Timestamp>]>,
+        mode: EventBuild,
+        budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let copy = !matches!(mode, EventBuild::Write);
-        if rows_step::may_take_hint(captured, declared.len()) && let Some(prev) = hint && Self::puts_match_exact_types(events, prev.put_types()) {
-            return Self::write_events(events, &prev.put_types, copy, hint, budget);
+        let template_compatible = |prev: &IndexBatch| {
+            !prev.put_types.is_empty()
+                && prev.put_types.values().all(Self::is_direct_roundtrip_type)
+                && if declared.is_empty() {
+                    Self::puts_match_exact_types(events, &prev.put_types)
+                } else {
+                    declared.len() == prev.put_types.len()
+                        && declared.iter().all(|(k, dt)| prev.put_types.get(k) == Some(dt))
+                        && Self::puts_match_declared(events, &prev.put_types)
+                }
+        };
+        if !captured
+            && let Some(prev) = template
+            && template_compatible(prev)
+        {
+            return Self::write_events(events, &prev.put_types, copy, retry_horizons, Some(prev), budget);
         }
+        let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         if !captured && Self::puts_match_declared(events, declared) {
-            return Self::write_events(events, &Arc::new(declared.clone()), copy, hint, budget);
+            return Self::write_events(events, &Arc::new(declared.clone()), copy, retry_horizons, template, budget);
         }
-        let rows = if captured { None } else { Self::inferred_event_put_types(events) };
+        let rows = if captured { None } else { event_column_types(events) };
         let has_put = rows_step::include_put(captured, rows.is_some(), !declared.is_empty());
         let fields = match rows {
             Some(rows) if declared.is_empty() => rows,
@@ -547,18 +602,26 @@ impl IndexBatch {
             None => declared.clone(),
         };
         if has_put && (!fields.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put)) {
-            return Self::write_events(events, &Arc::new(fields), copy, hint, budget);
+            return Self::write_events(events, &Arc::new(fields), copy, retry_horizons, template, budget);
         }
-        let funded = owned_event_batch_ref(events, None, copy, budget)?;
-        Self::from_written_headers(funded, events.iter().map(StoredEvent::header).collect(), budget)
+        let (funded, headers) = rtdb_format::batch::owned_event_batch_with_template_and_headers(
+            events, None, copy, retry_horizons, template.map(|t| t.arrow().schema_ref()), budget,
+        )?;
+        Self::from_written_headers(funded, headers, budget)
     }
 
     /// Writes `events` with the put columns `fields`, under the schema of `hint` where that has the same ones.
-    fn write_events(
-        events: &[StoredEvent], fields: &Arc<StructFields<LogicalType>>, copy: bool, hint: Option<&Self>, budget: &Arc<MemoryBudget>,
+    fn write_events<E: PutEvent>(
+        events: &[E],
+        fields: &Arc<StructFields<LogicalType>>,
+        copy: bool,
+        retry_horizons: Option<&[Option<Timestamp>]>,
+        hint: Option<&Self>,
+        budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        let headers = events.iter().map(StoredEvent::header).collect();
-        let (funded, schema) = owned_event_batch_sharing(events, fields, copy, hint.and_then(|batch| batch.schema.as_ref()), budget)?;
+        let (funded, headers, schema) = rtdb_format::batch::owned_event_batch_sharing_with_headers(
+            events, fields, copy, retry_horizons, hint.and_then(|batch| batch.schema.as_ref()), budget,
+        )?;
         let mut batch = match hint {
             Some(hint) if Arc::ptr_eq(funded.schema(), hint.arrow().schema_ref()) => return Self::from_rebound(hint, funded, headers, budget),
             Some(hint) if Arc::ptr_eq(fields, &hint.put_types) => Self::from_written_headers_with_hint(funded, headers, hint, budget)?,
@@ -817,6 +880,7 @@ impl LiveRelation {
     pub fn is_empty(&self) -> bool { self.batches.held.is_empty() }
     pub fn get(&self, index: usize) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.held.get(index) }
     pub fn first(&self) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.held.front() }
+    pub fn last(&self) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.held.back() }
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &(u32, Arc<IndexBatch>)> + Clone + '_ {
         self.batches.held.iter()
     }
@@ -847,11 +911,8 @@ impl LiveRelation {
 }
 
 /// `row_column_types` of the events' put documents, without collecting each document's types when they all match the first's.
-fn event_column_types(events: &[StoredEvent]) -> Option<StructFields<LogicalType>> {
-    let mut documents = events.iter().filter_map(|event| match &event.operation {
-        StoredOperation::Put(document) => Some(document),
-        _ => None,
-    });
+fn event_column_types<E: PutEvent>(events: &[E]) -> Option<StructFields<LogicalType>> {
+    let mut documents = events.iter().filter_map(PutEvent::put_document);
     let column_types = |document: &StructFields<Value>| {
         document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect::<StructFields<_>>()
     };

@@ -337,6 +337,37 @@ impl ListValue {
         Ok(builder.finish())
     }
 
+    /// Builds a non-null list of binary byte slices directly into packed Arrow storage
+    /// when Arrow is enabled, avoiding per-element `Vec<u8>` allocations and `Value` boxing.
+    pub fn from_binary_slices<'a>(items: impl ExactSizeIterator<Item = &'a [u8]> + Clone) -> Self {
+        let count = items.len();
+        if count == 0 {
+            return Self(Storage::Values(Vec::new()));
+        }
+        if count <= 2 {
+            return Self(Storage::Values(items.map(|item| Value::Binary(item.to_vec())).collect()));
+        }
+        #[cfg(feature = "arrow")]
+        {
+            static BINARY_ITEM: std::sync::OnceLock<Arc<Field>> = std::sync::OnceLock::new();
+            let total_bytes: usize = items.clone().map(<[u8]>::len).sum();
+            let mut builder = arrow_array::builder::BinaryBuilder::with_capacity(count, total_bytes);
+            for item in items {
+                builder.append_value(item);
+            }
+            let field = Arc::clone(BINARY_ITEM.get_or_init(|| Arc::new(Field::new("item", DataType::Binary, false))));
+            return Self(Storage::Scalars(ScalarList {
+                field,
+                array: Arc::new(builder.finish()),
+                scalar: Some(ScalarType::Binary),
+            }));
+        }
+        #[cfg(not(feature = "arrow"))]
+        {
+            Self(Storage::Values(items.map(|item| Value::Binary(item.to_vec())).collect()))
+        }
+    }
+
     pub fn from_f32(values: Float32Array) -> Self { Self(Storage::F32(Arc::new(values))) }
     pub fn from_f64(values: Float64Array) -> Self { Self(Storage::F64(Arc::new(values))) }
 

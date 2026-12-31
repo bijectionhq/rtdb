@@ -129,7 +129,7 @@ pub use funded::{
     retained_bytes_of,
 };
 pub use memory::{ChargedColumn, Selection};
-pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, build_struct_array, from_field, leg_name, to_field};
+pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, build_struct_array, build_struct_array_owned, from_field, leg_name, to_field};
 pub use text::{TextCell, binary_cell, selected_cell, text_cell};
 pub use values::{ColumnReader, build_list_array, pack_runs, read_execution_entity_id_as, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
 #[cfg(test)]

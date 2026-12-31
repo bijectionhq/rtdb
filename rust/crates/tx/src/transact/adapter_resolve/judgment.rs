@@ -52,7 +52,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
         Judged::Continue(ready) => ready,
     };
-    let (mut predecessor, resolution, time, commitments) = match judge_adapter(view, &input, adapter, admitted)? {
+    let (mut predecessor, resolution, time, commitments, arm_bytes) = match judge_adapter(view, &input, adapter, admitted)? {
         Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
         Judged::Continue(ordered) => ordered,
     };
@@ -60,7 +60,10 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
         Judged::Continue(batch) => batch,
     };
-    append_adapter(view, vacant, &input, adapter, admitted, &mut predecessor, batch, time, commitments.as_ref())
+    append_adapter(
+        view, vacant, &input, adapter, admitted, &mut predecessor, batch, time,
+        commitments.as_ref(), arm_bytes.as_deref(),
+    )
 }
 
 pub(super) fn incarnation_matches(
@@ -139,7 +142,7 @@ fn refuse_unlabelled(view: &View<'_>, request: &GuardedWrite, adapter: &AdapterS
 
 fn judge_adapter<'a, 'v>(
     view: &'a View<'v>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, admitted: Admitted<'_>,
-) -> Result<Judged<(ViewPredecessor<'a, 'v>, Resolution, AssignedTime, Option<adapter::Commitments>)>> {
+) -> Result<Judged<(ViewPredecessor<'a, 'v>, Resolution, AssignedTime, Option<adapter::Commitments>, Option<Vec<u8>>)>> {
     let (request, position, now, time, answer_replays) = (input.request, input.position, input.now, input.time, input.answer_replays);
     let assignment = match GrantedTime::at_head(view.cut, now, time) {
         Ok(assigned) => Ok(assigned),
@@ -152,27 +155,27 @@ fn judge_adapter<'a, 'v>(
         view, request.key.clone(), adapter, assigned, answer_replays, rows.map(Version),
     )?;
     predecessor.global_through = Version(globals);
-    let (resolved, commitments) = resolve_reads(view, &mut predecessor, adapter, admitted, now, position, assignment)?;
+    let (resolved, commitments, arm_bytes) = resolve_reads(view, &mut predecessor, adapter, admitted, now, position, assignment)?;
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(refusal) => return Ok(Judged::Answer(refused_answer(view, &mut predecessor, request, &adapter.submit, refusal)?)),
     };
     let time = assignment.map_err(crate::system_time::time_refusal)?;
-    Ok(Judged::Continue((predecessor, resolution, time, commitments)))
+    Ok(Judged::Continue((predecessor, resolution, time, commitments, arm_bytes)))
 }
 
 fn resolve_reads(
     view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, adapter: &AdapterSubmission, admitted: Admitted<'_>,
     now: Timestamp, position: u64, assignment: std::result::Result<AssignedTime, crate::system_time::TimeRefusal>,
-) -> Result<(std::result::Result<Resolution, Refusal>, Option<adapter::Commitments>)> {
+) -> Result<(std::result::Result<Resolution, Refusal>, Option<adapter::Commitments>, Option<Vec<u8>>)> {
     let visibility = &adapter.visibility;
     let assign = |_| assignment.map(AssignedTime::time).map_err(Refusal::from);
     let cached_fingerprint = std::cell::OnceCell::new();
     let fingerprint = |submit: &adapter::Submit| {
         cached_fingerprint
-            .get_or_init(|| crate::adapter::ordered_fingerprint_and_commitments(adapter, submit))
+            .get_or_init(|| crate::adapter::ordered_fingerprint_and_commitments_with_arm(adapter, submit))
             .as_ref()
-            .map(|(digest, _)| *digest)
+            .map(|(digest, _, _)| *digest)
             .map_err(Clone::clone)
     };
     loop {
@@ -188,8 +191,11 @@ fn resolve_reads(
                 predecessor.unique_counts.extend(counts);
             }
             resolved => {
-                let commitments = cached_fingerprint.into_inner().and_then(std::result::Result::ok).map(|(_, parts)| parts);
-                return Ok((resolved, commitments));
+                let (commitments, arm_bytes) = match cached_fingerprint.into_inner().and_then(std::result::Result::ok) {
+                    Some((_, parts, arm)) => (Some(parts), Some(arm)),
+                    None => (None, None),
+                };
+                return Ok((resolved, commitments, arm_bytes));
             }
         }
     }
@@ -257,7 +263,7 @@ fn ordered_frame(
 fn append_adapter<'v>(
     view: &View<'v>, vacant: Vacant<'v>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission,
     admitted: Admitted<'_>, predecessor: &mut ViewPredecessor<'_, '_>, mut batch: SubmitFrame, time: AssignedTime,
-    commitments: Option<&adapter::Commitments>,
+    commitments: Option<&adapter::Commitments>, arm_bytes: Option<&[u8]>,
 ) -> Result<Decision<'v>> {
     let (request, submit, position, now, census_moment) = (input.request, &adapter.submit, input.position, input.now, input.census_moment);
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
@@ -275,8 +281,8 @@ fn append_adapter<'v>(
         }
     };
     // The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
-    let (recorded, decoded_recorded) = RecordedRequest::of_adapter_with_commitments_opened(
-        request, Answered::of(batch.outcome()), commitments,
+    let (recorded, decoded_recorded) = RecordedRequest::of_adapter_with_commitments_and_arm_opened(
+        request, Answered::of(batch.outcome()), commitments, arm_bytes,
     )?;
     let requested_bytes = recorded.as_bytes().len().saturating_add(submit.guards.len().saturating_mul(128));
     batch.set_metadata_digest(metadata.submit_digest()?);

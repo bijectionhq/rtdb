@@ -1,4 +1,5 @@
 use super::*;
+use arrow_array::Array;
 
 mod differential;
 
@@ -379,7 +380,7 @@ fn batches_built_from_other_batches_rows_keep_the_headers_and_put_types_a_fresh_
         PendingBatch { preceding_events: 0, batch: Arc::clone(&first), can_concat: true },
         PendingBatch { preceding_events: 0, batch: Arc::clone(&second), can_concat: true },
     ];
-    let merged = PendingTable::concat_runs(&runs, &memory).unwrap();
+    let merged = PendingTable::<StructFields<Value>>::concat_runs(&runs, &memory).unwrap();
     assert_eq!(merged.len(), 5);
     same_as_fresh(merged.as_ref());
 
@@ -438,7 +439,7 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
     });
     let [first, second] = runs.each_ref().map(|run| run.batch.as_ref());
     let expected = [first.view().read_event(0).unwrap(), second.view().read_event(0).unwrap()];
-    let merged = PendingTable::concat_runs(&runs, &memory).unwrap();
+    let merged = PendingTable::<StructFields<Value>>::concat_runs(&runs, &memory).unwrap();
     let packed = IndexBatch::try_join_live_run(&[first, second]).unwrap();
     for batch in [merged, packed] {
         assert_eq!(batch.len(), expected.len());
@@ -524,6 +525,7 @@ fn table_write_declarations_join_the_written_types_as_declare_column_types_does(
 
 mod row_column_type_tests {
     use super::*;
+use arrow_array::Array;
     use rtdb_storage_encoding::logical::{ListKind, ScalarType};
 
     #[test]
@@ -582,6 +584,7 @@ mod row_column_type_tests {
 
 mod chunk_tests {
     use super::*;
+use arrow_array::Array;
     use rtdb_storage_encoding::id::EntityId;
 
 
@@ -843,6 +846,7 @@ mod chunk_tests {
 
 mod cut_tests {
     use super::*;
+use arrow_array::Array;
 
     fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(table, &EntityId::Integer(id)),

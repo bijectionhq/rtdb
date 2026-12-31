@@ -18,6 +18,16 @@ pub fn build_struct_array(
     length: usize,
     nulls: Option<arrow_buffer::NullBuffer>,
 ) -> Result<arrow_array::ArrayRef> {
+    build_struct_array_owned(fields, arrays.to_vec(), length, nulls)
+}
+
+/// As [`build_struct_array`], taking ownership of `arrays` without cloning the `Vec`.
+pub fn build_struct_array_owned(
+    fields: Fields,
+    arrays: Vec<arrow_array::ArrayRef>,
+    length: usize,
+    nulls: Option<arrow_buffer::NullBuffer>,
+) -> Result<arrow_array::ArrayRef> {
     if fields.is_empty() && arrays.is_empty() {
         if let Some(ref null_buf) = nulls
             && null_buf.len() != length
@@ -44,7 +54,7 @@ pub fn build_struct_array(
             .map_err(super::arrow_error)?;
         return Ok(arrow_array::make_array(data));
     }
-    let array = arrow_array::StructArray::try_new(fields, arrays.to_vec(), nulls)
+    let array = arrow_array::StructArray::try_new(fields, arrays, nulls)
         .map_err(super::arrow_error)?;
     Ok(Arc::new(array))
 }

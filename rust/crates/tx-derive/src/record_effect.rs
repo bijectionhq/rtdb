@@ -81,6 +81,17 @@ impl Effect {
         }
     }
 
+    /// Whether [`Self::row_key`] would return `Some`, without cloning the entity id.
+    pub fn has_row_key(&self) -> bool {
+        match self {
+            Self::Put { cells, .. } => cells.get("_id").is_some_and(Value::is_owned_entity_id),
+            Self::Delete { .. } | Self::Erase { .. } | Self::DeletePlaced { .. } | Self::EraseVersions { .. } => true,
+            Self::EraseIid { .. }
+            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
+            | Self::FoldExpired { .. } => false,
+        }
+    }
+
     /// The table and storage key signed in the commit for this row change.
     ///
     /// An erase that reached no version changed no row. A put without a typed key names no row, as do the effects that keep
@@ -172,7 +183,7 @@ fn version_entry(effect: &Effect) -> (Entry, Option<&TableRef>) {
     let marks = effect.marks_a_closure();
     let row = match effect {
         Effect::Put { .. } if marks => None,
-        Effect::Put { table, .. } => Some((table, effect.row_key().is_some())),
+        Effect::Put { table, .. } => Some((table, effect.has_row_key())),
         Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } | Effect::Erase { table, .. }
         | Effect::EraseIid { table, .. } | Effect::EraseVersions { table, .. } => Some((table, true)),
         Effect::Place { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. }

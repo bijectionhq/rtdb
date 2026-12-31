@@ -1044,6 +1044,10 @@ impl TransactionBase for Snapshot {
     fn tx_basis(&self) -> Option<TransactionKey> { self.tx_basis() }
     fn lineage_keys(&self) -> &LineageKeys { self.lineage_keys() }
     fn contains_table(&self, table: &TableRef) -> bool { self.contains_table(table) }
+    fn existing_table(&self, table: &TableRef) -> Option<&LiveTable> {
+        self.visible.layered.get(table).and_then(|v| v.last()).map(|layer| layer.rows.as_ref())
+            .or_else(|| self.visible.durable.latest_table(table))
+    }
     fn placement(&self, table: &TableRef) -> rtdb_storage_encoding::id::PlacementClass { self.placement(table).clone() }
 
     fn with_transaction_segments(

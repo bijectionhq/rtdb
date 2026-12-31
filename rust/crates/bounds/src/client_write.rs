@@ -13,13 +13,12 @@ use gate::{owner_of, Named, Owner};
 
 /// Who writes the rows of `schema.name`.
 pub fn owner(schema: &str, name: &str) -> Owner {
-    let own = (schema == OWN).then(|| TableName { schema: schema.to_owned(), name: name.to_owned() });
     owner_of(Named {
         engine: engine_table(schema, name),
         typed_schema: is_typed_schema(schema),
         registry: name.starts_with('_'),
         declared: typed_table(schema, name),
-        bound: own.as_ref().is_some_and(crate::bound::is_bound_table),
+        bound: crate::bound::is_bound_table_parts(schema, name),
     })
 }
 

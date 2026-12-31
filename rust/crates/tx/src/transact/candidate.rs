@@ -372,8 +372,8 @@ impl<'a> Candidate<'a> {
     }
 
     fn prepare_adapter_put(
-        &mut self, table: &TableRef, id: &EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
-    ) -> std::result::Result<(Interval, Option<Timestamp>), NotApplied> {
+        &mut self, table: &TableRef, id: EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
+    ) -> std::result::Result<(Interval, Option<Timestamp>, Option<EntityId>), NotApplied> {
         static EMPTY_TABLE: std::sync::OnceLock<BranchTable> = std::sync::OnceLock::new();
         validate_table(table)?;
         let is_changes = rtdb_query::sections::seek::is_changes(table);
@@ -388,16 +388,28 @@ impl<'a> Candidate<'a> {
         if cells.contains_key("_id") {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The put supplies its ID separately").into());
         }
-        validate_primary_key(definition, cells, id)?;
-        definition.schema.admit_key(id)?;
+        validate_primary_key(definition, cells, &id)?;
+        definition.schema.admit_key(&id)?;
         validate_cells(definition, cells)?;
-        cells.insert("_id".into(), id.as_value());
         let expires_at = definition.ttl_micros.map(|ttl| expiry(self.cut.system_time, ttl)).transpose()?;
-        if definition.visibility.is_some() {
-            let owned = definition.clone();
-            self.authorize_write(table, id, valid, &owned, Some(cells))?;
-        }
-        Ok((valid, expires_at))
+        let need_id_after = expires_at.is_some() || self.track_own || definition.visibility.is_some()
+            || self.placement_ref(table).column().is_some_and(|column| column != "_id");
+        let kept_id = if need_id_after {
+            cells.insert("_id".into(), id.as_value());
+            if definition.visibility.is_some() {
+                let owned = definition.clone();
+                self.authorize_write(table, &id, valid, &owned, Some(cells))?;
+            }
+            Some(id)
+        } else {
+            let value = match id {
+                EntityId::Binary(bytes) => Value::Binary(bytes),
+                other => other.as_value(),
+            };
+            cells.insert("_id".into(), value);
+            None
+        };
+        Ok((valid, expires_at, kept_id))
     }
 
     fn check_adapter_put_visibility(
@@ -477,8 +489,10 @@ impl<'a> Candidate<'a> {
         for op in ops {
             match op {
                 LoweredOp::Put { table, id, valid, mut cells } => {
-                    let (valid, expires_at) = self.prepare_adapter_put(&table, &id, valid, &mut cells, cut)?;
-                    self.key_placed(&table, &id, Some(&cells))?;
+                    let (valid, expires_at, kept_id) = self.prepare_adapter_put(&table, id, valid, &mut cells, cut)?;
+                    if let Some(ref id) = kept_id {
+                        self.key_placed(&table, id, Some(&cells))?;
+                    }
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
                     if let Some(unit_cell) = cells.get(rtdb_schema::model::UNITS) {
                         if let Value::List(list) = unit_cell
@@ -491,7 +505,11 @@ impl<'a> Candidate<'a> {
                             rtdb_query::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                         }
                     }
-                    self.write_owned_put(table, id, valid, cells, expires_at)?;
+                    if let Some(id) = kept_id {
+                        self.write_owned_put(table, id, valid, cells, expires_at)?;
+                    } else {
+                        self.write_plain_put_owned(table, valid, cells)?;
+                    }
                 }
                 LoweredOp::CloseUnits(units) => {
                     for unit in units {
@@ -789,6 +807,17 @@ impl<'a> Candidate<'a> {
         }
         self.touch(&table);
         self.effects.push(Effect::Put { table, valid, cells });
+        Ok(())
+    }
+
+    /// Fast path for a non-TTL, unplaced, untracked put that moves `table` directly into `Effect::Put`.
+    fn write_plain_put_owned(&mut self, table: TableRef, valid: Interval, mut cells: StructFields<Value>) -> Result<()> {
+        cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
+        let (live, _expired) = put_intervals(valid, None)?;
+        self.touch(&table);
+        if let Some(span) = live {
+            self.effects.push(Effect::Put { table, valid: span, cells });
+        }
         Ok(())
     }
 

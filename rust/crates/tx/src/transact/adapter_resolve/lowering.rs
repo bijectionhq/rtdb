@@ -117,7 +117,7 @@ pub(in crate::transact) fn lower(
     writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64, commit_time: Timestamp,
     placed: &dyn Fn(&TableRef) -> bool,
 ) -> Result<Lowered> {
-    let mut batch = TypedBatch::new(position);
+    let mut batch = TypedBatch::with_capacity(position, writes.len().saturating_mul(5).saturating_add(usize::from(!closed.is_empty())));
     if !closed.is_empty() {
         batch = batch.other(EngineOp::CloseUnits(closed.clone()));
     }
@@ -129,7 +129,7 @@ pub(super) fn lower_onto(
     mut batch: TypedBatch, writes: &[adapter::Write], commit_time: Timestamp,
     placed: &dyn Fn(&TableRef) -> bool,
 ) -> Result<TypedBatch> {
-    let mut lowering = Lowering { placed, defined_placed: BTreeSet::new(), commit_time };
+    let mut lowering = Lowering { placed, defined_placed: BTreeSet::new(), commit_time, cached_indexes: None };
     for write in writes {
         batch = lowering.lower_write(batch, write)?;
     }
@@ -141,9 +141,39 @@ struct Lowering<'p> {
     placed: &'p dyn Fn(&TableRef) -> bool,
     defined_placed: BTreeSet<TableRef>,
     commit_time: Timestamp,
+    /// Single-entry cache of `(table, changes, places, units, expires)` with lazy `units`/`expires`.
+    cached_indexes: Option<CachedIndexes>,
+}
+
+struct CachedIndexes {
+    table: TableName,
+    changes: TableRef,
+    places: TableRef,
+    units: Option<TableRef>,
+    expires: Option<TableRef>,
 }
 
 impl Lowering<'_> {
+    fn index_tables(&mut self, table: &TableName, need_units: bool, need_expires: bool) -> &CachedIndexes {
+        let hit = self.cached_indexes.as_ref().is_some_and(|cached| &cached.table == table);
+        if !hit {
+            self.cached_indexes = Some(CachedIndexes {
+                table: table.clone(),
+                changes: Index::Changes.of(table),
+                places: Index::Places.of(table),
+                units: need_units.then(|| Index::Units.of(table)),
+                expires: need_expires.then(|| Index::Expires.of(table)),
+            });
+        } else if let Some(cached) = self.cached_indexes.as_mut() {
+            if need_units && cached.units.is_none() {
+                cached.units = Some(Index::Units.of(table));
+            }
+            if need_expires && cached.expires.is_none() {
+                cached.expires = Some(Index::Expires.of(table));
+            }
+        }
+        self.cached_indexes.as_ref().unwrap()
+    }
     fn is_placed(&self, table: &TableName) -> bool {
         let table = table.table_ref();
         names_place((self.placed)(&table), self.defined_placed.contains(&table))
@@ -223,7 +253,7 @@ impl Lowering<'_> {
         batch.other(EngineOp::Undefine { id: cells::definition_id(table) })
     }
 
-    fn lower_put(&self, batch: TypedBatch, table: &TableName, row: &typed::Row) -> Result<TypedBatch> {
+    fn lower_put(&mut self, batch: TypedBatch, table: &TableName, row: &typed::Row) -> Result<TypedBatch> {
         let is_placed = self.is_placed(table);
         let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
         let stored = cells::cells(row)?;
@@ -232,7 +262,16 @@ impl Lowering<'_> {
     } else {
         let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
         let note = Placing { placed: is_placed };
-        rtdb_query::sections::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)
+        let need_units = !row.units.is_empty();
+        let need_expires = row.expires.is_some();
+        let cached = self.index_tables(table, need_units, need_expires);
+        rtdb_query::sections::seek::put_row_with_tables(
+            batch, table, &cached.changes, &cached.places,
+            need_units.then_some(cached.units.as_ref()).flatten(),
+            need_expires.then_some(cached.expires.as_ref()).flatten(),
+            row, edit(valid, stored), note, is_placed,
+        )
+            .ok_or_else(invalid_record)
     }
     }
 
@@ -287,22 +326,25 @@ pub(super) fn lowered(batch: TypedBatch) -> Result<Lowered> {
     batch.into_steps().into_iter().map(|step| match step {
         index::Step::Row(row, edit, note) => {
             let (table, key) = row.into_parts();
-            Ok(row_op(&table, key, edit, note.placed))
+            Ok(row_op_owned(table, key, edit, note.placed))
         }
         index::Step::Entry(entry, note) => entry_op(entry, note),
         index::Step::Other(op) => Ok(engine_op(op)),
     }).collect::<Result<Vec<_>>>().map(Lowered)
 }
 
-fn row_op(table: &TableName, key: Vec<u8>, edit: RowEdit, is_placed: bool) -> LoweredOp {
+fn row_op_owned(table: TableName, key: Vec<u8>, edit: RowEdit, is_placed: bool) -> LoweredOp {
+    let table_ref = TableRef { schema: table.schema, table: table.name };
     match edit {
-        RowEdit::Put { valid, cells } => LoweredOp::Put { table: table.table_ref(), id: EntityId::Binary(key), valid, cells },
+        RowEdit::Put { valid, cells } => LoweredOp::Put { table: table_ref, id: EntityId::Binary(key), valid, cells },
         RowEdit::Delete { valid, units } => {
-            let locality = rtdb_storage_encoding::row_key::split_key(&key).filter(|_| is_placed).map(|(place, _)| EntityId::Binary(place));
-            LoweredOp::Delete { table: table.table_ref(), id: EntityId::Binary(key), locality, valid, units }
+            let locality = rtdb_storage_encoding::row_key::split_key(&key)
+                .filter(|_| is_placed)
+                .map(|(place, _)| EntityId::Binary(place));
+            LoweredOp::Delete { table: table_ref, id: EntityId::Binary(key), locality, valid, units }
         }
         RowEdit::Erase { versions, ends_visible } =>
-            LoweredOp::EraseVersions { table: table.table_ref(), id: EntityId::Binary(key), versions, ends_visible },
+            LoweredOp::EraseVersions { table: table_ref, id: EntityId::Binary(key), versions, ends_visible },
     }
 }
 
@@ -313,7 +355,7 @@ fn engine_op(op: EngineOp) -> LoweredOp {
         EngineOp::Define { id, cells } => LoweredOp::Put { table: cells::definitions(), id: EntityId::Binary(id), valid: None, cells },
         EngineOp::Undefine { id } =>
             LoweredOp::Row(RowEffect::Delete { table: cells::definitions(), ids: vec![EntityId::Binary(id)], valid: None }),
-        EngineOp::Bound { row, edit, placed } => row_op(&row.table, row.key, edit, placed),
+        EngineOp::Bound { row, edit, placed } => row_op_owned(row.table, row.key, edit, placed),
         EngineOp::CloseUnits(units) => LoweredOp::CloseUnits(units),
         EngineOp::FoldExpired { table, place, projection, events } => LoweredOp::FoldExpired { table, place, projection, events },
     }

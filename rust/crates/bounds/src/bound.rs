@@ -76,10 +76,15 @@ impl OwnTable {
         }
     }
 
+    /// The own table that `schema.name` names, if any, without allocating a [`TableName`].
+    pub fn named_parts(schema: &str, name: &str) -> Option<Self> {
+        let found = Self::bound_table_named(name);
+        if bound_step::own_table_of_name(schema == rtdb_schema::model::OWN, found.is_some()) { found } else { None }
+    }
+
     /// The own table that `table` names, if any.
     pub fn named(table: &TableName) -> Option<Self> {
-        let found = Self::bound_table_named(table.name.as_str());
-        if bound_step::own_table_of_name(table.schema == rtdb_schema::model::OWN, found.is_some()) { found } else { None }
+        Self::named_parts(&table.schema, &table.name)
     }
 
     pub fn table(self) -> TableName {
@@ -176,6 +181,11 @@ pub fn ledger_tables() -> [TableDef; 5] {
 /// Whether `table` holds bounds, which only the commit judge writes.
 pub fn is_bound_table(table: &TableName) -> bool {
     OwnTable::named(table).is_some_and(|own| own.owner() == Owner::Bounds)
+}
+
+/// Whether `schema.name` holds bounds, without allocating a [`TableName`].
+pub fn is_bound_table_parts(schema: &str, name: &str) -> bool {
+    OwnTable::named_parts(schema, name).is_some_and(|own| own.owner() == Owner::Bounds)
 }
 
 /// How many leading bytes of a bound's identity name its table ([`table_prefix`]).

@@ -213,13 +213,301 @@ fn record_fields(tx: &ResolvedTransact, include_metadata: bool) -> Result<proto:
     })
 }
 
+mod wire_encode {
+    use super::*;
+    use prost::encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len};
+    use rtdb_storage_encoding::logical::TimeUnit;
+
+    #[inline]
+    fn zigzag_i64(v: i64) -> u64 {
+        ((v << 1) ^ (v >> 63)) as u64
+    }
+
+    #[inline]
+    fn opt_sint64_len(tag: u32, v: i64) -> usize {
+        key_len(tag) + encoded_len_varint(zigzag_i64(v))
+    }
+
+    #[inline]
+    fn write_opt_sint64(tag: u32, v: i64, buf: &mut Vec<u8>) {
+        encode_key(tag, WireType::Varint, buf);
+        encode_varint(zigzag_i64(v), buf);
+    }
+
+    #[inline]
+    fn opt_uint64_len(tag: u32, v: u64) -> usize {
+        key_len(tag) + encoded_len_varint(v)
+    }
+
+    #[inline]
+    fn write_opt_uint64(tag: u32, v: u64, buf: &mut Vec<u8>) {
+        encode_key(tag, WireType::Varint, buf);
+        encode_varint(v, buf);
+    }
+
+    #[inline]
+    fn opt_bytes_len(tag: u32, len: usize) -> usize {
+        key_len(tag) + encoded_len_varint(len as u64) + len
+    }
+
+    #[inline]
+    fn write_opt_bytes(tag: u32, bytes: &[u8], buf: &mut Vec<u8>) {
+        encode_key(tag, WireType::LengthDelimited, buf);
+        encode_varint(bytes.len() as u64, buf);
+        buf.extend_from_slice(bytes);
+    }
+
+    #[inline]
+    fn write_msg_header(tag: u32, body_len: usize, buf: &mut Vec<u8>) {
+        encode_key(tag, WireType::LengthDelimited, buf);
+        encode_varint(body_len as u64, buf);
+    }
+
+    #[inline]
+    fn time_unit_code(unit: TimeUnit) -> u64 {
+        match unit {
+            TimeUnit::Second => proto::TimeUnit::Second as i32 as u64,
+            TimeUnit::Millisecond => proto::TimeUnit::Millisecond as i32 as u64,
+            TimeUnit::Microsecond => proto::TimeUnit::Microsecond as i32 as u64,
+            TimeUnit::Nanosecond => proto::TimeUnit::Nanosecond as i32 as u64,
+        }
+    }
+
+    fn is_all_binary_list(list: &rtdb_storage_encoding::list_value::ListValue) -> bool {
+        let len = list.len();
+        if len == 0 { return true; }
+        let view = list.view();
+        (0..len).all(|i| view.binary(i).is_some())
+    }
+
+    fn value_body_len(value: &Value) -> usize {
+        match value {
+            Value::Undefined => opt_bytes_len(1, 0),
+            Value::Null => opt_bytes_len(2, 0),
+            Value::Bool(b) => opt_uint64_len(3, u64::from(*b)),
+            Value::I64(v) => opt_sint64_len(7, *v),
+            Value::F64(_) => key_len(14) + 8,
+            Value::Utf8(s) => opt_bytes_len(15, s.len()),
+            Value::Binary(b) => opt_bytes_len(16, b.len()),
+            Value::FixedSizeBinary(b) => opt_bytes_len(17, b.len()),
+            Value::Timestamp { value, unit, timezone, .. } => {
+                let mut inner = opt_sint64_len(1, *value) + opt_uint64_len(2, time_unit_code(*unit));
+                if let Some(tz) = timezone {
+                    inner += opt_bytes_len(3, tz.len());
+                }
+                opt_bytes_len(23, inner)
+            }
+            Value::List(list) if is_all_binary_list(list) => {
+                let view = list.view();
+                let mut inner = 0usize;
+                for i in 0..list.len() {
+                    if let Some(b) = view.binary(i) {
+                        let elem_len = opt_bytes_len(16, b.len());
+                        inner += opt_bytes_len(1, elem_len);
+                    }
+                }
+                opt_bytes_len(35, inner)
+            }
+            other => family::value_of(other).encoded_len(),
+        }
+    }
+
+    fn write_value_body(value: &Value, buf: &mut Vec<u8>) {
+        match value {
+            Value::Undefined => write_msg_header(1, 0, buf),
+            Value::Null => write_msg_header(2, 0, buf),
+            Value::Bool(b) => write_opt_uint64(3, u64::from(*b), buf),
+            Value::I64(v) => write_opt_sint64(7, *v, buf),
+            Value::F64(v) => {
+                encode_key(14, WireType::SixtyFourBit, buf);
+                buf.extend_from_slice(&v.to_bits().to_le_bytes());
+            }
+            Value::Utf8(s) => write_opt_bytes(15, s.as_bytes(), buf),
+            Value::Binary(b) => write_opt_bytes(16, b, buf),
+            Value::FixedSizeBinary(b) => write_opt_bytes(17, b, buf),
+            Value::Timestamp { value, unit, timezone, .. } => {
+                let mut inner = opt_sint64_len(1, *value) + opt_uint64_len(2, time_unit_code(*unit));
+                if let Some(tz) = timezone {
+                    inner += opt_bytes_len(3, tz.len());
+                }
+                write_msg_header(23, inner, buf);
+                write_opt_sint64(1, *value, buf);
+                write_opt_uint64(2, time_unit_code(*unit), buf);
+                if let Some(tz) = timezone {
+                    write_opt_bytes(3, tz.as_bytes(), buf);
+                }
+            }
+            Value::List(list) if is_all_binary_list(list) => {
+                let view = list.view();
+                let mut inner = 0usize;
+                for i in 0..list.len() {
+                    if let Some(b) = view.binary(i) {
+                        let elem_len = opt_bytes_len(16, b.len());
+                        inner += opt_bytes_len(1, elem_len);
+                    }
+                }
+                write_msg_header(35, inner, buf);
+                for i in 0..list.len() {
+                    if let Some(b) = view.binary(i) {
+                        let elem_len = opt_bytes_len(16, b.len());
+                        write_msg_header(1, elem_len, buf);
+                        write_opt_bytes(16, b, buf);
+                    }
+                }
+            }
+            other => {
+                let _ = family::value_of(other).encode(buf);
+            }
+        }
+    }
+
+    fn put_effect_body_len(table: &TableRef, valid: Interval, cells: &StructFields<Value>) -> (usize, usize, usize, usize) {
+        let table_len = opt_bytes_len(1, table.schema.len()) + opt_bytes_len(2, table.table.len());
+        let valid_len = opt_sint64_len(1, valid.lower().0) + opt_sint64_len(2, valid.upper().0);
+        let mut fields_len = 0usize;
+        for (name, val) in cells {
+            let v_len = value_body_len(val);
+            let f_len = opt_bytes_len(1, name.len()) + opt_bytes_len(2, v_len);
+            fields_len += opt_bytes_len(1, f_len);
+        }
+        let put_len = opt_bytes_len(1, table_len) + opt_bytes_len(2, valid_len) + opt_bytes_len(3, fields_len);
+        (put_len, table_len, valid_len, fields_len)
+    }
+
+    fn write_put_effect(table: &TableRef, valid: Interval, cells: &StructFields<Value>, buf: &mut Vec<u8>) {
+        let (put_len, table_len, valid_len, fields_len) = put_effect_body_len(table, valid, cells);
+        let effect_len = opt_bytes_len(1, put_len);
+        write_msg_header(4, effect_len, buf);
+        write_msg_header(1, put_len, buf);
+        write_msg_header(1, table_len, buf);
+        write_opt_bytes(1, table.schema.as_bytes(), buf);
+        write_opt_bytes(2, table.table.as_bytes(), buf);
+        write_msg_header(2, valid_len, buf);
+        write_opt_sint64(1, valid.lower().0, buf);
+        write_opt_sint64(2, valid.upper().0, buf);
+        write_msg_header(3, fields_len, buf);
+        for (name, val) in cells {
+            let v_len = value_body_len(val);
+            let f_len = opt_bytes_len(1, name.len()) + opt_bytes_len(2, v_len);
+            write_msg_header(1, f_len, buf);
+            write_opt_bytes(1, name.as_bytes(), buf);
+            write_msg_header(2, v_len, buf);
+            write_value_body(val, buf);
+        }
+    }
+
+    pub(super) fn encode_tx_direct(tx: &ResolvedTransact) -> Result<Vec<u8>> {
+        let Some(request) = &tx.request else {
+            return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its request"));
+        };
+        tx.check_unit_mints(tx.dated_units())?;
+        let metadata = tx.metadata.message()?;
+        let dated_units: Vec<_> = if tx.dated_units().is_empty() {
+            Vec::new()
+        } else {
+            tx.dated_units().iter().map(dated_work::unit_message).collect()
+        };
+        let other_effects: Vec<(usize, proto::Effect)> = tx.effects.iter().enumerate()
+            .filter_map(|(i, e)| (!matches!(e, Effect::Put { .. })).then(|| (i, effect(e))))
+            .collect();
+        let receipt_units_count = outcome_step::declared_count(tx.receipt_units.len());
+        let ended_labels_count = outcome_step::declared_count(tx.ended_labels.len());
+
+        let mut tail_len = 0usize;
+        if let Some(meta) = &metadata {
+            tail_len += opt_bytes_len(3, meta.encoded_len());
+        }
+        let mut other_idx = 0usize;
+        for (i, eff) in tx.effects.iter().enumerate() {
+            if let Effect::Put { table, valid, cells } = eff {
+                let (put_len, ..) = put_effect_body_len(table, *valid, cells);
+                let eff_len = opt_bytes_len(1, put_len);
+                tail_len += opt_bytes_len(4, eff_len);
+            } else {
+                let proto_eff = &other_effects[other_idx].1;
+                debug_assert_eq!(other_effects[other_idx].0, i);
+                other_idx += 1;
+                tail_len += opt_bytes_len(4, proto_eff.encoded_len());
+            }
+        }
+        if let Some(ns) = &tx.receipt_namespace {
+            tail_len += opt_bytes_len(5, ns.len());
+        }
+        tail_len += opt_sint64_len(6, tx.admitted_at.0);
+        tail_len += opt_sint64_len(7, tx.census_moment.0);
+        if let Some(frame) = &tx.adapter_frame {
+            tail_len += opt_bytes_len(9, frame.len());
+        }
+        for unit in &dated_units {
+            tail_len += opt_bytes_len(14, unit.encoded_len());
+        }
+        for unit in &tx.receipt_units {
+            tail_len += opt_bytes_len(15, unit.len());
+        }
+        for label in &tx.ended_labels {
+            tail_len += opt_bytes_len(16, label.len());
+        }
+        tail_len += opt_bytes_len(17, request.as_bytes().len());
+        if let Some(count) = receipt_units_count {
+            tail_len += opt_uint64_len(19, count);
+        }
+        if let Some(count) = ended_labels_count {
+            tail_len += opt_uint64_len(20, count);
+        }
+
+        let (length, write) = receipt_writer(&tx.receipt, false)?;
+        recorded::encode_record(&tx.fingerprint, length, tail_len, write, |mut bytes| {
+            let start = bytes.len();
+            if let Some(meta) = &metadata {
+                write_msg_header(3, meta.encoded_len(), &mut bytes);
+                meta.encode(&mut bytes).ok()?;
+            }
+            let mut other_idx = 0usize;
+            for eff in &tx.effects {
+                if let Effect::Put { table, valid, cells } = eff {
+                    write_put_effect(table, *valid, cells, &mut bytes);
+                } else {
+                    let proto_eff = &other_effects[other_idx].1;
+                    other_idx += 1;
+                    write_msg_header(4, proto_eff.encoded_len(), &mut bytes);
+                    proto_eff.encode(&mut bytes).ok()?;
+                }
+            }
+            if let Some(ns) = &tx.receipt_namespace {
+                write_opt_bytes(5, ns, &mut bytes);
+            }
+            write_opt_sint64(6, tx.admitted_at.0, &mut bytes);
+            write_opt_sint64(7, tx.census_moment.0, &mut bytes);
+            if let Some(frame) = &tx.adapter_frame {
+                write_opt_bytes(9, frame, &mut bytes);
+            }
+            for unit in &dated_units {
+                write_msg_header(14, unit.encoded_len(), &mut bytes);
+                unit.encode(&mut bytes).ok()?;
+            }
+            for unit in &tx.receipt_units {
+                write_opt_bytes(15, unit, &mut bytes);
+            }
+            for label in &tx.ended_labels {
+                write_opt_bytes(16, label, &mut bytes);
+            }
+            write_opt_bytes(17, request.as_bytes(), &mut bytes);
+            if let Some(count) = receipt_units_count {
+                write_opt_uint64(19, count, &mut bytes);
+            }
+            if let Some(count) = ended_labels_count {
+                write_opt_uint64(20, count, &mut bytes);
+            }
+            if bytes.len() - start != tail_len {
+                return None;
+            }
+            Some(bytes)
+        }).ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length"))
+    }
+}
+
 fn encode_tx(tx: &ResolvedTransact) -> Result<Vec<u8>> {
-    let message = record_fields(tx, true)?;
-    let (length, write) = receipt_writer(&tx.receipt, false)?;
-    recorded::encode_record(&tx.fingerprint, length, message.encoded_len(), write, |mut bytes| {
-        message.encode(&mut bytes).ok()?;
-        Some(bytes)
-    }).ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length"))
+    wire_encode::encode_tx_direct(tx)
 }
 
 // Freeze each generated payload once so sizing and emission share the same bytes.
@@ -1403,6 +1691,93 @@ mod tests {
         payload.payload = record.encode_to_vec();
         let refused = TransactionRecord::from_carried(payload.as_ref()).err().unwrap();
         assert_eq!(refused.code, rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED);
+    }
+
+    #[test]
+    fn direct_tx_wire_encoder_matches_prost_record_fields_byte_for_byte() {
+        use rtdb_storage_encoding::{
+            id::{EntityId, TableRef},
+            list_value::ListValue,
+            logical::TimeUnit,
+            ordered::StructFields,
+            value::Value,
+        };
+        use rtdb_value::time::Interval;
+
+        let mut fast_cells = StructFields::new();
+        fast_cells.insert("_id".into(), Value::Binary(vec![1, 2, 3, 4]));
+        fast_cells.insert("a_null".into(), Value::Null);
+        fast_cells.insert("b_bool".into(), Value::Bool(true));
+        fast_cells.insert("c_i64".into(), Value::I64(-987654321));
+        fast_cells.insert("d_u64".into(), Value::U64(42));
+        fast_cells.insert("e_f64".into(), Value::F64(3.25));
+        fast_cells.insert("f_utf8".into(), Value::Utf8("hello-world".into()));
+        fast_cells.insert("g_bin".into(), Value::Binary(vec![0xaa, 0xbb]));
+        fast_cells.insert("h_fixed".into(), Value::FixedSizeBinary(vec![7; 16]));
+        fast_cells.insert("i_ts_utc".into(), Value::instant(1_700_000_000_000_000, TimeUnit::Microsecond, "UTC"));
+        fast_cells.insert("j_ts_local".into(), Value::timestamp(1000, TimeUnit::Millisecond, None).unwrap());
+        fast_cells.insert("k_units_empty".into(), Value::List(ListValue::from_binary_slices(std::iter::empty())));
+        fast_cells.insert("l_units_small".into(), Value::List(ListValue::from_binary_slices([b"u1".as_slice(), b"u2".as_slice()].into_iter())));
+        fast_cells.insert("m_units_large".into(), Value::List(ListValue::from_binary_slices([b"a".as_slice(), b"b".as_slice(), b"c".as_slice()].into_iter())));
+
+        let mut fallback_cells = StructFields::new();
+        fallback_cells.insert("_id".into(), Value::Uuid([9; 16]));
+        fallback_cells.insert("nested".into(), Value::Struct(StructFields::from([("x".into(), Value::I32(-7))])));
+
+        let effects = vec![
+            Effect::Put {
+                table: TableRef::new("app", "orders"),
+                valid: Interval::from_micros(100, i64::MAX).unwrap(),
+                cells: fast_cells,
+            },
+            Effect::Put {
+                table: TableRef::new("app", "nested"),
+                valid: Interval::ALL,
+                cells: fallback_cells,
+            },
+            Effect::Delete {
+                table: TableRef::new("app", "orders"),
+                id: EntityId::Binary(vec![5, 6]),
+                valid: Interval::from_micros(-10, 50).unwrap(),
+                units: [b"del-u1".to_vec()].into_iter().collect(),
+            },
+            Effect::Erase {
+                table: TableRef::new("public", "raw"),
+                id: EntityId::String("gone".into()),
+            },
+        ];
+        let mut tx = record(effects.clone(), Metadata::default());
+        tx.receipt_namespace = Some([0x33; 32]);
+        tx.receipt_units = [b"ru1".to_vec(), b"ru2".to_vec()].into_iter().collect();
+        tx.ended_labels = [b"lbl-a".to_vec()].into_iter().collect();
+        tx.dated_units = vec![rtdb_query::erase::dated_work::DatedUnitAdmission::from_committed(
+            KeyId::of(b"del-u1"),
+            tx.receipt.basis.database,
+            tx.receipt.timed_cut(),
+            Timestamp(1234),
+        )];
+        tx.request = Some(crate::family::request::RecordedRequest::order(vec![0x11, 0x22, 0x33]));
+        tx.adapter_frame = Some(vec![0x44, 0x55]);
+
+        let prost_encode = |r: &ResolvedTransact| {
+            let message = record_fields(r, true).unwrap();
+            let (length, write) = receipt_writer(&r.receipt, false).unwrap();
+            recorded::encode_record(&r.fingerprint, length, message.encoded_len(), write, |mut bytes| {
+                message.encode(&mut bytes).ok()?;
+                Some(bytes)
+            }).unwrap()
+        };
+
+        let direct = wire_encode::encode_tx_direct(&tx).unwrap();
+        let prost_bytes = prost_encode(&tx);
+        assert_eq!(direct, prost_bytes, "wire_encode::encode_tx_direct must match prost::Message::encode byte-for-byte");
+
+        let clean = record(effects, Metadata::default());
+        let clean_direct = wire_encode::encode_tx_direct(&clean).unwrap();
+        let clean_prost = prost_encode(&clean);
+        assert_eq!(clean_direct, clean_prost);
+        let TransactionRecord::Tx(roundtripped) = TransactionRecord::decode(&clean_direct).unwrap();
+        assert_eq!(roundtripped.effects, clean.effects);
     }
 }
 

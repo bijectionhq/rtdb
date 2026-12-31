@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_fold_persisted::live::{PutDocument, TransactionBuffer};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_storage_encoding::coord::TimedCut as Cut;
@@ -32,11 +32,11 @@ pub fn count_constraints() -> TableRef { TableRef::new("xt", "count_constraints"
 /// Writes what one record's definitions `declared` change in the catalog tables and side-index declarations.
 /// `before` is the metadata the record started from: a definition updates only the declarations and count-constraint
 /// rows that it added, changed or removed since the one before it, which can be of the same record.
-pub(super) fn write_declarations(
+pub(super) fn write_declarations<P: PutDocument>(
     declared: &[(TableRef, BranchTable)],
     before: &DbHead,
     cut: Cut,
-    buffer: &mut TransactionBuffer<Snapshot>,
+    buffer: &mut TransactionBuffer<Snapshot, P>,
 ) -> Result<()> {
     let mut constraints_declared = false;
     let undefined = BranchTable::default();
@@ -87,7 +87,7 @@ pub(super) fn index_declaration_changes(
 fn text() -> LogicalType { LogicalType::Scalar(ScalarType::Utf8) }
 fn binary() -> LogicalType { LogicalType::Scalar(ScalarType::Binary) }
 
-fn declare_count_constraints(buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
+fn declare_count_constraints<P: PutDocument>(buffer: &mut TransactionBuffer<Snapshot, P>) -> Result<()> {
     let columns = StructFields::from([
         ("_id".into(), text()),
         ("schema_name".into(), text()),
@@ -107,11 +107,11 @@ fn declare_count_constraints(buffer: &mut TransactionBuffer<Snapshot>) -> Result
     buffer.declare_document_types(&count_constraints(), &columns)
 }
 
-fn remove(buffer: &mut TransactionBuffer<Snapshot>, table: TableRef, id: String) -> Result<()> {
+fn remove<P: PutDocument>(buffer: &mut TransactionBuffer<Snapshot, P>, table: TableRef, id: String) -> Result<()> {
     buffer.delete(table, &EntityId::String(id), Interval::ALL)
 }
 
-fn ensure_constraints_declared(buffer: &mut TransactionBuffer<Snapshot>, declared: &mut bool) -> Result<()> {
+fn ensure_constraints_declared<P: PutDocument>(buffer: &mut TransactionBuffer<Snapshot, P>, declared: &mut bool) -> Result<()> {
     if system_tables_step::needs_table(*declared) {
         declare_count_constraints(buffer)?;
         *declared = true;
@@ -119,8 +119,8 @@ fn ensure_constraints_declared(buffer: &mut TransactionBuffer<Snapshot>, declare
     Ok(())
 }
 
-fn write_constraints(
-    buffer: &mut TransactionBuffer<Snapshot>,
+fn write_constraints<P: PutDocument>(
+    buffer: &mut TransactionBuffer<Snapshot, P>,
     declared: &mut bool,
     table: &TableRef,
     previous: &BranchTable,

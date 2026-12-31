@@ -11,7 +11,7 @@ use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Result as Checked};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_tx_contract::proto;
-pub use crate::family::request::recorded::commitments;
+pub use crate::family::request::recorded::{commitments, commitments_and_arm};
 use crate::family::{request::RecordedSubmission, typed};
 use crate::model::AdapterSubmission;
 use rtdb_submit::submit::DatabaseIncarnation;
@@ -68,9 +68,18 @@ pub fn ordered_fingerprint<Work, Replay>(
 pub fn ordered_fingerprint_and_commitments<Work, Replay>(
     submission: &AdapterSubmission<Work, Replay>, submit: &Submit,
 ) -> Result<(Digest, Commitments), Refusal> {
-    let parts = commitments(submit);
+    ordered_fingerprint_and_commitments_with_arm(submission, submit)
+        .map(|(digest, parts, _)| (digest, parts))
+}
+
+/// Computes [`ordered_fingerprint`], the per-part [`Commitments`], and the canonical encoded
+/// `RequestArm` bytes of `submit.ops` in a single pass.
+pub fn ordered_fingerprint_and_commitments_with_arm<Work, Replay>(
+    submission: &AdapterSubmission<Work, Replay>, submit: &Submit,
+) -> Result<(Digest, Commitments, Vec<u8>), Refusal> {
+    let (parts, arm_bytes) = commitments_and_arm(submit);
     let base = bind_publication(committed(submit, &parts), submission.publication_manifest, submission.publication_intent);
-    Ok((bind_submit_premises(base, submission.expected_incarnation), parts))
+    Ok((bind_submit_premises(base, submission.expected_incarnation), parts, arm_bytes))
 }
 
 /// Computes the retained request fingerprint of an ordinary Submit for read-only recovery.

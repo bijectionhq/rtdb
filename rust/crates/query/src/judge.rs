@@ -571,14 +571,14 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
             rows: BTreeMap::new() }
     }
 
-    fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
+    fn definition(&self, table: &TableName) -> Result<Option<&TableDef>, Refusal> {
         match self.defs.get(table) {
-            Some(def) => Ok(def.clone()),
-            None => Ok(self.view.definition(table)?.map(|defined| defined.def.clone())),
+            Some(def) => Ok(def.as_ref()),
+            None => Ok(self.view.definition(table)?.map(|defined| &defined.def)),
         }
     }
 
-    fn defined(&self, table: &TableName) -> Result<TableDef, Refusal> {
+    fn defined(&self, table: &TableName) -> Result<&TableDef, Refusal> {
         self.definition(table)?.ok_or_else(|| Refusal::UnknownTable { table: table.clone() })
     }
 
