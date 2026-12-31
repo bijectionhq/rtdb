@@ -68318,8 +68318,8 @@
         "identity_shows_committed_1": {
           "function": "rtdb_fold_persisted::snapshot::snapshot_step::shows_committed",
           "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
-          "find": "floor == i64::MIN && !admitted && !drops\n",
-          "replace": "floor == i64::MIN && !admitted\n",
+          "find": "floor == i64::MIN && !drops\n",
+          "replace": "floor == i64::MIN\n",
           "defect": "Take a snapshot with dropped tables for the committed rows."
         },
         "identity_same_object_2": {

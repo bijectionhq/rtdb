@@ -251,12 +251,12 @@ pub fn cap_hides_nothing(cap: Option<i64>, basis: Option<i64>) -> bool {
     }
 }
 
-/// Whether a snapshot shows the committed rows and nothing else: no overlay, no cap, no floor, no admitted masks and no drops.
+/// Whether a snapshot shows the committed rows and nothing else: no overlay, no cap, no floor and no drops.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !overlays && !position_cap && time_open && floor == i64::MIN && !admitted && !drops,
+    ensures out <==> !overlays && !position_cap && time_open && floor == i64::MIN && !drops,
 ))]
-pub fn shows_committed(overlays: bool, position_cap: bool, time_open: bool, floor: i64, admitted: bool, drops: bool) -> bool {
-    !overlays && !position_cap && time_open && floor == i64::MIN && !admitted && !drops
+pub fn shows_committed(overlays: bool, position_cap: bool, time_open: bool, floor: i64, drops: bool) -> bool {
+    !overlays && !position_cap && time_open && floor == i64::MIN && !drops
 }
 
 /// Whether a weak handle still names the object at the same address. A freed address may hold another object.

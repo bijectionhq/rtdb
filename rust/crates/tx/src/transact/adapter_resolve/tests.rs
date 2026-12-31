@@ -1247,8 +1247,22 @@ async fn cached_registry_reuses_definitions_across_unrelated_commits_and_invalid
     let cached_after_put2 = crate::typed::derive::cached_registry(state.head()).expect("registry cache survives unrelated commit");
     assert!(Arc::ptr_eq(&cached_after_put1.registry_only(), &cached_after_put2.registry_only()));
 
-    let drop_req = submit(4, vec![], vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
-    let Resolved::Decided(append4) = crate::transact::tests::resolve_typed(&state, &buffers, &drop_req, 4, None).await? else { panic!() };
+    // An image and an erase install masks. The registry is read once under them, and kept from then on.
+    state.rebase(state.head().with_lineage_erasures(Arc::default()))?;
+    assert!(crate::typed::derive::cached_registry(state.head()).is_none(), "the registry was cached under other masks");
+    let mut under_masks = None;
+    for (tag, id) in [(4, 3), (5, 4)] {
+        let put = submit(tag, vec![], vec![put_row(id)]);
+        let Resolved::Decided(append) = crate::transact::tests::resolve_typed(&state, &buffers, &put, u64::from(tag), None).await? else { panic!() };
+        assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
+        let cached = crate::typed::derive::cached_registry(state.head()).expect("the registry is cached under masks");
+        if let Some(earlier) = under_masks.replace(Arc::clone(&cached.registry_only)) {
+            assert!(Arc::ptr_eq(&earlier, &cached.registry_only));
+        }
+    }
+
+    let drop_req = submit(6, vec![], vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
+    let Resolved::Decided(append4) = crate::transact::tests::resolve_typed(&state, &buffers, &drop_req, 6, None).await? else { panic!() };
     assert_eq!(state.adopt_prepared(&append4)?.outcome, Outcome::Then);
     assert!(crate::typed::derive::cached_registry(state.head()).is_none(), "writing sys.definitions invalidates cached registry");
     Ok(())

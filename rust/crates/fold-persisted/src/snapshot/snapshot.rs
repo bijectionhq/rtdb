@@ -98,7 +98,7 @@ struct RemaskHandle {
 const LEDGER_READS: usize = 16;
 
 /// Identity of one table's immutable committed storage state on a clean snapshot
-/// (no overlays, read caps, read floor, admitted masks, or table drops).
+/// (no overlays, read caps, read floor, or table drops).
 /// Holds `Weak` handles so allocation addresses cannot be ABA-reused while held.
 #[derive(Clone)]
 pub struct TableIdentity {
@@ -107,11 +107,13 @@ pub struct TableIdentity {
     tries: Vec<(rtdb_unit_contract::ObjectKey, rtdb_unit_contract::ObjectKey)>,
     /// `None` when the snapshot had no lineage erasures; `Some(weak)` otherwise.
     erased: Option<std::sync::Weak<LineageErasures>>,
+    /// The masks that the snapshot was admitted under. They hide no row, but a read may refuse a file that they do not cover.
+    admitted: Option<std::sync::Weak<LineageErasures>>,
 }
 
 impl TableIdentity {
     /// Whether `snap` still holds the exact same live segments, flushed tries, and lineage-erasure
-    /// state for `table` with no overlays, caps, read floor, admitted masks, or drops.
+    /// state for `table` under the same admitted masks, with no overlays, caps, read floor, or drops.
     pub fn matches(&self, snap: &Snapshot, table: &TableRef) -> bool {
         if !snap.is_clean_committed() {
             return false;
@@ -120,6 +122,14 @@ impl TableIdentity {
             snapshot_step::same_object(erased.strong_count(), erased.as_ptr() == Arc::as_ptr(&snap.visible.erased))
         });
         if !snapshot_step::same_erasures(held, snap.visible.erased.is_empty()) {
+            return false;
+        }
+        let admitted = self.admitted.as_ref().map(|admitted| {
+            snapshot_step::same_object(
+                admitted.strong_count(), snap.visible.admitted.as_ref().is_some_and(|now| admitted.as_ptr() == Arc::as_ptr(now)),
+            )
+        });
+        if !snapshot_step::same_erasures(admitted, snap.visible.admitted.is_none()) {
             return false;
         }
         let current_tries = snap.visible.trie_catalog.current_tries(table);
@@ -150,12 +160,12 @@ impl Snapshot {
         );
         snapshot_step::shows_committed(
             !visible.layered.is_empty(), visible.caps.position.is_some(), time_open, visible.read_floor.0,
-            visible.admitted.is_some(), visible.drops.is_some(),
+            visible.drops.is_some(),
         )
     }
 
     /// Captures the exact immutable live-segment and erasure identity for `table`
-    /// when this snapshot has no overlays, caps, read floor, admitted masks, or drops.
+    /// when this snapshot has no overlays, caps, read floor, or drops.
     pub fn table_identity(&self, table: &TableRef) -> Option<TableIdentity> {
         if !self.is_clean_committed() {
             return None;
@@ -173,6 +183,7 @@ impl Snapshot {
             segments: self.visible.applied_segments(table).map(Arc::downgrade).collect(),
             tries,
             erased,
+            admitted: self.visible.admitted.as_ref().map(Arc::downgrade),
         })
     }
 }
