@@ -68,7 +68,7 @@
       ],
       "require": {
         "a coverage read is answered from the signed sections at the cut, files and live segments": "crate::persisted::section_read::section_coverage\\(&reader\\.snapshot, &section, at\\.basis\\.position\\(\\)\\)",
-        "a write to the table touches its coverage read": "for \\(table, identity, generation\\) in self\\.coverages\\.keys\\(\\) \\{\\s*if written\\.iter\\(\\)\\.any\\(\\|write\\| write\\.meets_table\\(table\\)\\)"
+        "a write to the table touches its coverage read": "for TableCovKey\\(table, identity, generation\\) in self\\.coverages\\.keys\\(\\) \\{\\s*if written\\.iter\\(\\)\\.any\\(\\|write\\| write\\.meets_table\\(table\\)\\)"
       }
     },
     {
