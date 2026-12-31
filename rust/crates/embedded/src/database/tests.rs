@@ -494,6 +494,73 @@ fn ordinary_writes_bound_the_image_and_recovery_and_checkpoint_remeasure_it() {
 }
 
 #[test]
+fn struct_columns_bound_the_image_incrementally() {
+    use std::collections::BTreeMap;
+    use rtdb_schema::model::{ColumnDef, ColumnType, FieldType, PrimaryKey, TableDef, Value};
+    use rtdb_submit::submit::{PutRow, Term};
+
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = Standalone::open_local(&path, config()).unwrap();
+    let sizes = |database: &Standalone| {
+        let local = &database.running().unwrap().local;
+        let image = crate::checkpoint::Image::capture(&local.snapshot().unwrap(), local.tip().unwrap()).unwrap();
+        (crate::local::encode(&image).unwrap().len() as u64, local.image_bound().unwrap())
+    };
+    let inner_ty = ColumnType::Struct(vec![
+        FieldType { name: "label".into(), ty: ColumnType::Utf8, nullable: false },
+        FieldType { name: "score".into(), ty: ColumnType::Int64, nullable: false },
+    ]);
+    let outer_ty = ColumnType::Struct(vec![
+        FieldType { name: "inner".into(), ty: inner_ty.clone(), nullable: true },
+        FieldType { name: "note".into(), ty: ColumnType::Utf8, nullable: true },
+    ]);
+    let def = Mutation::Define(TableDef {
+        table: table(),
+        columns: vec![
+            ColumnDef { name: "meta".into(), ty: outer_ty, nullable: true, backfill: None },
+            ColumnDef { name: "items".into(), ty: ColumnType::List(Box::new(inner_ty)), nullable: true, backfill: None },
+        ],
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
+    });
+    let make_put = |tag: u8, with_struct: bool, payload_len: usize| {
+        let mut columns = BTreeMap::new();
+        if with_struct {
+            let inner = Value::Struct(BTreeMap::from([
+                ("label".into(), Value::Utf8("x".repeat(payload_len))),
+                ("score".into(), Value::Int64(tag as i64)),
+            ]));
+            columns.insert("meta".into(), Term::Value(Value::Struct(BTreeMap::from([
+                ("inner".into(), inner.clone()),
+                ("note".into(), Value::Utf8(format!("n-{tag}"))),
+            ]))));
+            columns.insert("items".into(), Term::Value(Value::List(vec![inner])));
+        }
+        Mutation::Put {
+            table: table(),
+            row: PutRow {
+                key: PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: vec![tag] },
+                columns,
+                units: Default::default(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+            },
+        }
+    };
+    decide(&mut database, &request(1, vec![def, make_put(1, true, 16)]));
+    let mut incremental = 0;
+    for tag in 2..12 {
+        let with_struct = tag != 5 && tag != 8;
+        decide(&mut database, &request(tag, vec![make_put(tag, with_struct, 128 * tag as usize)]));
+        let (actual, upper) = sizes(&database);
+        assert!(actual <= upper, "{tag}: {actual} > {upper}");
+        if actual < upper { incremental += 1; }
+    }
+    assert!(incremental >= 8, "expected incremental ImageBound for Struct columns, got {incremental}");
+}
+
+#[test]
 fn a_conservative_overrun_measures_the_successor_and_rejects_only_above_the_limit() {
     use crate::engine::{Decision, inline};
     use rtdb_frame_evidence::frame_header::DecisionKind;

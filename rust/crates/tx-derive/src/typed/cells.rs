@@ -44,7 +44,7 @@ use common::{decimal_value, invalid, type_mismatch};
 
 pub use rtdb_fold_persisted::typed_cell::stored;
 use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE, end_of, micros, timestamp};
-pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, decode_definition_bytes, definition_id, definitions, encode_definition};
+pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, decode_definition_bytes, decode_definition_bytes_shared, decode_definition_shared, definition_id, definitions, encode_definition};
 
 pub fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
     end_of(cells).map_err(|_| invalid("A stored expiry is not a timestamp"))

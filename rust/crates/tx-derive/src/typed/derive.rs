@@ -12,7 +12,7 @@
 //! A version written before its table's generation belongs to an earlier table, whose entries a reader never reads.
 
 use rtdb_read::summary_witness::SummaryWitness;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_index::occupancy;
 use rtdb_index::derive::{Asserted, Edit, IndexTarget, Timeline, carries_valid_slices, signed};
@@ -167,14 +167,14 @@ fn asserted(
 }
 
 fn apply_written_definitions(
-    batch: &rtdb_fold_persisted::live::IndexBatch, definitions: &mut BTreeMap<TableName, Defined>, named: &mut BTreeMap<Iid, TableName>,
+    batch: &rtdb_fold_persisted::live::IndexBatch, definitions: &mut BTreeMap<TableName, Arc<Defined>>, named: &mut BTreeMap<Iid, TableName>,
 ) -> Result<()> {
     for row in 0..batch.len() {
         let event = batch.view().borrow_event(row)?;
         let header = event.header();
         match header.op {
             EventOp::Put => {
-                let defined = cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?;
+                let defined = cells::decode_definition_bytes_shared(cells::event_binary(&event, cells::DEFINITION_CELL))?;
                 named.insert(header.iid, defined.def.table.clone());
                 definitions.insert(defined.def.table.clone(), defined);
             }
@@ -187,18 +187,42 @@ fn apply_written_definitions(
 }
 
 /// The typed definitions at the write's basis, with those the write itself puts or deletes in the registry.
-fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Defined>> {
+fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Arc<Defined>>> {
     let mut definitions = BTreeMap::new();
     let mut named: BTreeMap<Iid, TableName> = BTreeMap::new();
     for events in histories.catalog_rows(&cells::definitions())? {
         if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
-            let defined = cells::decode_definition(stored)?;
+            let defined = cells::decode_definition_shared(stored)?;
             named.insert(event.iid, defined.def.table.clone());
             definitions.insert(defined.def.table.clone(), defined);
         }
     }
     if let Some(batch) = write.tables().get(&cells::definitions()).and_then(|registry| registry.batch()) {
         apply_written_definitions(batch, &mut definitions, &mut named)?;
+    }
+    Ok(definitions)
+}
+
+/// The typed definitions for `needed` tables when `write` does not touch the registry; falls back to [`definitions`]
+/// when the registry itself is written.
+fn definitions_for(
+    write: &StagedWrite, histories: &dyn RowHistories, needed: &BTreeSet<Vec<u8>>,
+) -> Result<BTreeMap<TableName, Arc<Defined>>> {
+    if write.tables().get(&cells::definitions()).and_then(|registry| registry.batch()).is_some() {
+        return definitions(write, histories);
+    }
+    if needed.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut definitions = BTreeMap::new();
+    for events in histories.catalog_rows(&cells::definitions())? {
+        if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
+            if let Some(Stored::Binary(key)) = stored.get(ID) && !needed.contains(key.as_slice()) {
+                continue;
+            }
+            let defined = cells::decode_definition_shared(stored)?;
+            definitions.insert(defined.def.table.clone(), defined);
+        }
     }
     Ok(definitions)
 }
@@ -301,11 +325,11 @@ pub struct TextIndexes {
 }
 
 impl TextIndexes {
-    fn add_typed_indexes(&mut self, definitions: &BTreeMap<TableName, Defined>, meta: &rtdb_fold_persisted::history::DbHead, time: i64) {
+    fn add_typed_indexes<D: Borrow<Defined>>(&mut self, definitions: &BTreeMap<TableName, D>, meta: &rtdb_fold_persisted::history::DbHead, time: i64) {
         for (name, defined) in definitions {
             let table = name.table_ref();
             let generation = meta.table(&table).map_or(0, |definition| definition.generation);
-            self.typed.extend(index_targets(defined, generation, time)
+            self.typed.extend(index_targets(defined.borrow(), generation, time)
                 .filter(|target| matches!(target.projection.kind, Kind::Text { .. }))
                 .map(|target| statistics_names(&target.key, &target.projection)));
             self.tables.insert(table);
@@ -324,8 +348,8 @@ impl TextIndexes {
         }
     }
 
-    pub fn of(
-        definitions: &BTreeMap<TableName, Defined>, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
+    pub fn of<D: Borrow<Defined>>(
+        definitions: &BTreeMap<TableName, D>, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
     ) -> Self {
         let mut indexes = Self::default();
         indexes.add_typed_indexes(definitions, meta, time);
@@ -408,7 +432,7 @@ pub fn index_name(
 /// write folds into them ([`rtdb_fold_persisted::history::DbHead::begin_text_statistics`]), and those of every one that the
 /// registry of `write` no longer declares.
 fn forget_dropped_text_statistics(
-    previous: &BTreeMap<TableName, Defined>, definitions: &BTreeMap<TableName, Defined>,
+    previous: &BTreeMap<TableName, Arc<Defined>>, definitions: &BTreeMap<TableName, Arc<Defined>>,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
 ) {
     for (name, defined) in previous {
@@ -423,16 +447,16 @@ fn forget_dropped_text_statistics(
 }
 
 fn begin_text_statistics(
-    write: &StagedWrite, definitions: &BTreeMap<TableName, Defined>, histories: &dyn RowHistories, time: i64,
+    write: &StagedWrite, definitions: &BTreeMap<TableName, Arc<Defined>>, histories: &dyn RowHistories, time: i64,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {
     let registry = cells::definitions();
     if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(()); }
-    let previous = registry_definitions(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
+    let previous = registry_definitions_shared(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
     forget_dropped_text_statistics(&previous, definitions, base, meta);
     for (name, next) in definitions {
         let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
-        for key in begun_text_sections(previous.get(name), next, generation, time) { meta.begin_text_statistics(&key); }
+        for key in begun_text_sections(previous.get(name).map(Arc::as_ref), next, generation, time) { meta.begin_text_statistics(&key); }
     }
     Ok(())
 }
@@ -443,12 +467,12 @@ pub fn begun_text_tables(
 ) -> Result<Vec<Defined>> {
     let registry = cells::definitions();
     if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(Vec::new()); }
-    let previous = registry_definitions(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
+    let previous = registry_definitions_shared(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
     Ok(definitions(write, histories)?.into_iter().filter(|(name, next)| {
         let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
-        let begun = begun_text_sections(previous.get(name), next, generation, time);
+        let begun = begun_text_sections(previous.get(name).map(Arc::as_ref), next, generation, time);
         derive_step::begun_text_table_eligible(next.def.valid_time(), begun.is_empty())
-    }).map(|(_, next)| next).collect())
+    }).map(|(_, next)| (*next).clone()).collect())
 }
 
 pub use crate::due_room::DueRoom;
@@ -937,7 +961,7 @@ fn author_text_target(
 
 #[allow(clippy::too_many_arguments)]
 fn derive_one_typed_table(
-    table: &TableRef, definitions: &BTreeMap<TableName, Defined>, write: &StagedWrite, at: u64, time: i64,
+    table: &TableRef, definitions: &BTreeMap<TableName, Arc<Defined>>, write: &StagedWrite, at: u64, time: i64,
     histories: &dyn RowHistories, base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
     routers: &[CommittedRouter], retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
     replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
@@ -1009,7 +1033,12 @@ pub fn derive_write(
         return Ok(delta);
     }
     let retiring_places = retiring_places_of(&text_publication);
-    let definitions = definitions(write, histories)?;
+    let needed: BTreeSet<Vec<u8>> = typed.iter().copied()
+        .chain(automatic_expiries.as_ref().into_iter().flat_map(|expiries| expiries.erased.keys()))
+        .filter_map(|table| TableName::new(&table.schema, &table.table))
+        .map(|name| cells::definition_id(&name))
+        .collect();
+    let definitions = definitions_for(write, histories, &needed)?;
     let time = write.tx_key().system_time.0;
     begin_text_statistics(write, &definitions, histories, time, base, meta)?;
     let (mut consumed, mut unnamed) = (BTreeSet::new(), BTreeSet::new());
@@ -1062,7 +1091,7 @@ impl<'a> ExpiryChanges<'a> {
 
     /// Moves the rows that lose versions and of which the record writes none. No table of the staged write names them.
     fn end_unwritten_rows(
-        mut self, definitions: &BTreeMap<TableName, Defined>, histories: &dyn RowHistories, base: &HeadState,
+        mut self, definitions: &BTreeMap<TableName, Arc<Defined>>, histories: &dyn RowHistories, base: &HeadState,
         meta: &rtdb_fold_persisted::history::DbHead,
     ) -> Result<()> {
         let left: Vec<(TableRef, Iid)> = self.erased.iter().filter(|(table, _)| {
@@ -1116,10 +1145,10 @@ fn record_wholesale_definition_changes(
         let event = batch.view().borrow_event(row)?;
         let header = event.header();
         let definition = if header.op == EventOp::Put {
-            Some(cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?)
+            Some(cells::decode_definition_bytes_shared(cells::event_binary(&event, cells::DEFINITION_CELL))?)
         } else {
             histories.catalog_rows(&registry)?.into_iter().flatten().find_map(|prior| match (prior.iid == header.iid, &prior.operation) {
-                (true, StoredOperation::Put(stored)) => Some(cells::decode_definition(stored)),
+                (true, StoredOperation::Put(stored)) => Some(cells::decode_definition_shared(stored)),
                 _ => None,
             }).transpose()?
         };
@@ -1159,7 +1188,11 @@ pub fn candidate_changes(
     let at_version = rtdb_storage_encoding::coord::Version(at);
     let mut changes: BTreeMap<TableName, rtdb_submit::submit::TableChanges> = BTreeMap::new();
     record_wholesale_definition_changes(write, at_version, histories, &mut changes)?;
-    let definitions = definitions(write, histories)?;
+    let needed: BTreeSet<Vec<u8>> = write.tables().keys()
+        .filter_map(|table| TableName::new(&table.schema, &table.table))
+        .map(|name| cells::definition_id(&name))
+        .collect();
+    let definitions = definitions_for(write, histories, &needed)?;
     let erasures = base.snapshot().lineage_erasures();
     for (table, written) in write.tables() {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
@@ -1257,7 +1290,7 @@ fn erased_lineage_overlay(
 }
 
 fn republish_place_targets<'d>(
-    table: &TableRef, definitions: &'d BTreeMap<TableName, Defined>, meta: &rtdb_fold_persisted::history::DbHead, cut: TimedCut,
+    table: &TableRef, definitions: &'d BTreeMap<TableName, Arc<Defined>>, meta: &rtdb_fold_persisted::history::DbHead, cut: TimedCut,
 ) -> Option<(&'d Defined, Vec<IndexTarget<'d, ColumnDef>>)> {
     let name = TableName::new(&table.schema, &table.table)?;
     let defined = definitions.get(&name)?;
@@ -1265,13 +1298,13 @@ fn republish_place_targets<'d>(
     let generation = meta.table(table).map_or(0, |definition| definition.generation);
     let targets: Vec<_> = index_targets(defined, generation, cut.system_time.0)
         .filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
-    (!targets.is_empty()).then_some((defined, targets))
+    (!targets.is_empty()).then_some((defined.as_ref(), targets))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn republish_erased_places(
     places: &BTreeSet<(&TableRef, Vec<u8>)>, held: &BTreeSet<(&TableRef, Vec<u8>)>,
-    definitions: &BTreeMap<TableName, Defined>, write: &StagedWrite, snapshot: &Snapshot,
+    definitions: &BTreeMap<TableName, Arc<Defined>>, write: &StagedWrite, snapshot: &Snapshot,
     histories: &dyn RowHistories, erasures: &LineageErasures, cut: TimedCut,
     meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {
@@ -1337,6 +1370,35 @@ pub fn registry_definitions<'a>(events: impl IntoIterator<Item = &'a StoredEvent
         let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
         cells::decode_definition(stored)
     })
+}
+
+fn registry_definitions_shared<'a>(events: impl IntoIterator<Item = &'a StoredEvent>) -> Result<BTreeMap<TableName, Arc<Defined>>> {
+    registry_from_events_shared(events.into_iter().map(Ok), |event| event.header(), |event| {
+        let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
+        cells::decode_definition_shared(stored)
+    })
+}
+
+fn registry_from_events_shared<E>(
+    events: impl Iterator<Item = Result<E>>,
+    header: impl Fn(&E) -> rtdb_storage_encoding::time::EventHeader,
+    decode: impl Fn(&E) -> Result<Arc<Defined>>,
+) -> Result<BTreeMap<TableName, Arc<Defined>>> {
+    let mut newest: BTreeMap<Iid, E> = BTreeMap::new();
+    for event in events {
+        let event = event?;
+        let candidate = header(&event);
+        let existing = newest.get(&candidate.iid);
+        if derive_step::event_replaces_newest(existing.is_some(), existing.is_some_and(|held| header(held).precedence() < candidate.precedence())) {
+            newest.insert(candidate.iid, event);
+        }
+    }
+    let mut definitions = BTreeMap::new();
+    for event in newest.into_values().filter(|event| header(event).op == EventOp::Put) {
+        let defined = decode(&event)?;
+        definitions.insert(defined.def.table.clone(), defined);
+    }
+    Ok(definitions)
 }
 
 /// The typed registry read directly from the fork's retained pages.
