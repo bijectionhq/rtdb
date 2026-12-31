@@ -116,7 +116,7 @@ fn nested_value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
 
 /// The cells a typed row is stored with, `_id` excluded: the writer adds it from the entity id.
 pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
-    let mut cells = StructFields::with_capacity(cells_step::cell_room(row.columns.len()));
+    let mut cells = StructFields::with_capacity(cells_step::cell_room(row.columns.len()).saturating_add(2));
     cells.insert(KEY_PREFIX.to_owned(), Stored::Binary(row.key.prefix.clone()));
     cells.insert(UNITS.to_owned(), Stored::List(ListValue::try_from_cells(row.units.iter().map(|unit| Ok(Stored::Binary(unit.clone()))))?));
     if let Some(expires) = row.expires {

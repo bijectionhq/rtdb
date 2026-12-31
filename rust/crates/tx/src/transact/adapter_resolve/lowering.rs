@@ -326,7 +326,7 @@ fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> Result<L
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
     let put_entry = |index, key: Vec<u8>, row, place| {
-        let mut cells = StructFields::with_capacity(if placed { 2 } else { 1 });
+        let mut cells = StructFields::with_capacity(if placed { 4 } else { 3 });
         cells.insert(index::ROW_CELL.to_owned(), Value::Binary(row));
         if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }
         Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })

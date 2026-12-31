@@ -215,16 +215,12 @@ impl<'a> Candidate<'a> {
     }
 
     fn registered_cell(&self, table: &TableRef, id: &EntityId, cells: &StructFields<Value>) -> Result<RowCell> {
-        row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))
+        row_cell(self.view.head.snapshot().lineage_keys(), table, self.placement_ref(table), id, Some(cells))
     }
 
     /// `table`'s placement class: the one this arm declared, else the head's.
     fn placement_ref(&self, table: &TableRef) -> &rtdb_storage_encoding::id::PlacementClass {
         self.placements.get(table).unwrap_or_else(|| self.view.head.snapshot().placement(table))
-    }
-
-    fn placement(&self, table: &TableRef) -> rtdb_storage_encoding::id::PlacementClass {
-        self.placement_ref(table).clone()
     }
 
     /// Keys `id`'s row of a placed `table` at the place of its locality value, which `cells` holds for a put, so that
@@ -233,24 +229,24 @@ impl<'a> Candidate<'a> {
     /// Refuses [`rtdb_storage_encoding::id::PLACEMENT_LOCALITY`] for a delete or erase by id alone of a table placed by another
     /// column: its effect names the row by `_id`, from which staging cannot take the row's place.
     fn key_placed(&mut self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>) -> Result<()> {
-        let class = self.placement(table);
+        let class = self.placement_ref(table);
         match rtdb_storage_encoding::id::keyed(class.placed_by(), cells.is_some()) {
             Keyed::Nothing => return Ok(()),
             Keyed::Refused => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value"))),
             Keyed::Row => {}
         }
-        let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?;
+        let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, class, id, cells)?;
         let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };
         self.view.reads.note_keyed(table, id, iid, write)
     }
 
     /// Where a delete or an erase of `id`'s row of `table` addresses it.
     fn addressed(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Addressed<rtdb_storage_encoding::id::Iid> {
-        let class = self.placement(table);
+        let class = self.placement_ref(table);
         let by = class.placed_by();
         if by != PlacedBy::Column { return rtdb_storage_encoding::id::addressed(by, None, None); }
-        let iids = rtdb_storage_encoding::id::RowIids::new(self.view.head.snapshot().lineage_keys().table(table), class);
+        let iids = rtdb_storage_encoding::id::RowIids::new(self.view.head.snapshot().lineage_keys().table(table), class.clone());
         let named = locality.and_then(|locality| iids.of(id, Some(locality)));
         rtdb_storage_encoding::id::addressed(by, named, self.view.reads.placed_iid(table, id))
     }
@@ -299,9 +295,9 @@ impl<'a> Candidate<'a> {
     }
 
     fn place(&mut self, table: &TableRef, class: &rtdb_storage_encoding::id::PlacementClass) -> Result<()> {
-        let held = self.placement(table);
+        let held = self.placement_ref(table);
         let immutable = |message: String| Anomaly::from_code(rtdb_catalog::errors::PLACEMENT_IMMUTABLE, message);
-        match candidate_step::placement_transition(held == *class, held.is_home(), class.is_home()) {
+        match candidate_step::placement_transition(held == class, held.is_home(), class.is_home()) {
             PlacementTransition::NoOp => Ok(()),
             PlacementTransition::RefuseImmutable => Err(immutable(format!("Table {table} keeps the placement class it was declared with"))),
             PlacementTransition::Admit => {
@@ -707,12 +703,16 @@ impl<'a> Candidate<'a> {
         let cut = self.terms();
         self.check_put_row_visibility(definition, row)?;
         let valid = effective_valid(row.valid, cut.system_time)?;
-        let resolve = |(name, value): (&String, &Cell)| (name.clone(), value.resolve(cut));
-        let mut cells = if row.cells.keys().is_sorted() {
-            row.cells.iter().map(resolve).collect::<StructFields<_>>()
+        let mut cells = StructFields::with_capacity(row.cells.len() + 2);
+        if row.cells.keys().is_sorted() {
+            for (name, value) in &row.cells {
+                cells.insert(name.clone(), value.resolve(cut));
+            }
         } else {
-            row.cells.sorted().into_iter().map(resolve).collect()
-        };
+            for (name, value) in row.cells.sorted() {
+                cells.insert(name.clone(), value.resolve(cut));
+            }
+        }
         let expires_at = self.admit_put_cells(table, &row.id, valid, definition, &mut cells)?;
         Ok((valid, cells, expires_at))
     }

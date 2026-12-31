@@ -347,6 +347,11 @@ fn counter_lower(tx: &ResolvedTransact) -> Option<Timestamp> {
 }
 
 fn check_globals(tx: &ResolvedTransact, ops: &[adapter::Mutation], writes: &[adapter::Write]) -> Result<()> {
+    let has_op = ops.iter().any(|op| matches!(op, adapter::Mutation::SetGlobal { .. } | adapter::Mutation::InstantSeries(_)));
+    let has_write = writes.iter().any(|write| matches!(write, adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_)));
+    if !has_op && !has_write && tx.metadata.globals().is_none() && tx.metadata.instant_edits().is_empty() {
+        return Ok(());
+    }
     let receipt = &tx.receipt;
     let declared: BTreeMap<_, _> = ops.iter().filter_map(|op| match op {
         adapter::Mutation::SetGlobal { key, value_digest } => Some((key.clone(), *value_digest)),

@@ -49,7 +49,9 @@ impl Candidate<'_> {
 
     /// Keeps the versions of `id` that stood before this candidate's first write to it since the last fold.
     pub(super) fn remember(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
-        if !step::remember(self.tallied(table), self.before.contains_key(&(table.clone(), id.clone()))) { return Ok(()); }
+        let tallied = self.tallied(table);
+        let saved = tallied && !self.before.is_empty() && self.before.contains_key(&(table.clone(), id.clone()));
+        if !step::remember(tallied, saved) { return Ok(()); }
         let versions = self.standing(table, id, self.counted_from(table))?;
         self.before.insert((table.clone(), id.clone()), Before { versions, aside: Vec::new() });
         Ok(())
@@ -57,7 +59,9 @@ impl Candidate<'_> {
 
     /// As [`Self::remember`] for a write that erases versions of the row, which goes on whatever its cells hold.
     pub(super) fn remember_erased(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
-        if !step::remember(self.tallied(table), self.before.contains_key(&(table.clone(), id.clone()))) { return Ok(()); }
+        let tallied = self.tallied(table);
+        let saved = tallied && !self.before.is_empty() && self.before.contains_key(&(table.clone(), id.clone()));
+        if !step::remember(tallied, saved) { return Ok(()); }
         let before = self.tolerant(table, id)?;
         self.before.insert((table.clone(), id.clone()), before);
         Ok(())
