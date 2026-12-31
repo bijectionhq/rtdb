@@ -14390,7 +14390,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 28B, planner, witness, ingress, S3 and gRPC dependency cuts (unverified)
   - [ ] Compile the changed crates and their consumers with the locked graph, including provider, test-support and listener features.
   - [ ] Exercise query page lowering, deployment witness lost replies, S3 signed probes, cell peer authentication and cached channel replacement.
-  - [ ] Run the gRPC transport framing and route tests, admission and Flight deadline tests, and host wire tests.
+  - [x] At `2f26b564495` on 2026-12-31, all 12 request body and routing tests passed in `rtdb-grpc-transport` without the client feature.
+  - [ ] Run the admission and Flight deadline tests and host wire tests.
   - [x] At `f6a81884e0c` on 2026-12-31, Verus verified all 23 required functions in `grpc-transport` with the client feature, including `initial_stream` and `take_stream`.
     All 27 planted errors broke their declared contracts, including `a_large_body_reserves_as_a_small_one` in `charge_for`.
   - [ ] Replay plan_properties, w20_c13_steps and w22_c07_steps, the affected shell mutation controls and in-place verification for the other crates.
@@ -14451,8 +14452,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Replay affected Verus areas, in-place verification, shell controls and links for the moved modules.
 
 - [ ] Pass 29A, Control client and shared transport (unverified)
-  - [ ] Check the locked operator-client, adapter-services, deploy, gRPC and gRPC transport targets, including the transport without its client feature.
-  - [ ] Exercise the one-stream client, operator command round trips, failover, host mTLS and refused requests.
+  - [x] At `2f26b564495` on 2026-12-31, `rtdb-grpc-transport` built with the locked graph both with and without the client feature.
+    Both one-stream client tests passed, covering closure before connection and a single handoff of the open stream.
+  - [ ] Check the locked operator-client, adapter-services, deploy and gRPC targets.
+  - [ ] Exercise operator command round trips, failover, host mTLS and refused requests.
   - [ ] Replay w20_c05_steps, w21_c16_steps and w24_c08_steps, the affected shell checks and the moved clock, index-section and operator in-place controls.
 
 - [ ] fix(storage-encoding): allow manual_map and manual_range_contains on the verified keyed oracle (unverified)
