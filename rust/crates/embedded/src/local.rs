@@ -257,6 +257,10 @@ impl Local {
         if self.stopped { return Err(io::ErrorKind::NotConnected.into()); }
         self.log.guarded_clock()
     }
+    pub fn guarded_clock_and_cut(&self) -> io::Result<Option<(rtdb_local_log::ClockReading, TimedCut)>> {
+        if self.stopped { return Err(io::ErrorKind::NotConnected.into()); }
+        Ok(self.log.guarded_clock()?.map(|reading| (reading, self.db.cut())))
+    }
     pub fn current_cut(&self) -> io::Result<TimedCut> { self.guard().map(|_| self.db.cut()) }
     pub fn snapshot(&self) -> io::Result<Engine> { self.guard().map(|_| self.db.clone()) }
     /// Due by its size, or while a root holds what an erase took: all of it before the first image after the erase, and the key

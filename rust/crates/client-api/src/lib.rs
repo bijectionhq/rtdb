@@ -154,6 +154,21 @@ pub trait Database: Send + Sync {
     /// so it can show that something ended and never that something still stands. No clock of the caller has a part in it.
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly>;
 
+    /// Atomically observes the current head cut and keeper-witnessed lower/upper
+    /// time bounds bracketing that cut (`lower <= cut <= upper`).
+    ///
+    /// Implementations whose head state and clock witness are serialized under
+    /// one lock (such as `EmbeddedDatabase`) answer both from a single keeper
+    /// witness round; the default performs a witnessed lower bound, an empty
+    /// head read, and a witnessed upper bound.
+    async fn head_cut_and_time(&self) -> Result<(Cut, Timestamp, Timestamp), Anomaly> {
+        let lower = self.witnessed_time().await?;
+        let page = self.read(&ReadRequest::default()).await?;
+        let after = self.witnessed_time().await?;
+        let upper = Timestamp(page.cut.timestamp.0.max(after.0).max(lower.0));
+        Ok((page.cut, lower, upper))
+    }
+
     /// Takes every table of `schema` to its definition there, and returns once all of them stand. A table that stands is left as
     /// it is, so an application calls this at each start.
     ///

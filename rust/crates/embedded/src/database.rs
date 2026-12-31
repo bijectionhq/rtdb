@@ -588,6 +588,18 @@ impl Standalone {
         Ok(reading)
     }
 
+    /// Reads the keeper-witnessed clock and current head cut in a single guarded
+    /// keeper round while holding the database lock so no commit can interleave.
+    pub fn clock_and_cut(&self) -> io::Result<(ClockReading, TimedCut)> {
+        let running = self.running()?;
+        if let Some((reading, cut)) = running.local.guarded_clock_and_cut()? {
+            return Ok((reading, cut));
+        }
+        let reading = running.client.clock()?;
+        let (cut, _delivery) = self.guard_cut()?;
+        Ok((reading, cut))
+    }
+
     /// Goes by the host's clock again if that is within ten minutes of `about`, and returns whether it does. `about` is from
     /// an administrator, or a time that the host checked in what an authority signed. It is never the host's own clock.
     pub fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {

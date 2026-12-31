@@ -451,6 +451,15 @@ impl Database for EmbeddedDatabase {
         Ok(database.clock().map_err(storage)?.now)
     }
 
+    async fn head_cut_and_time(&self) -> Result<(rtdb_client_api::Cut, Timestamp, Timestamp), Anomaly> {
+        let mut database = self.shared.core.database.lock();
+        database.resume().map_err(storage)?;
+        let (reading, timed_cut) = database.clock_and_cut().map_err(storage)?;
+        let cut: rtdb_client_api::Cut = timed_cut.into();
+        let upper = Timestamp(cut.timestamp.0.max(reading.now.0));
+        Ok((cut, reading.now, upper))
+    }
+
     /// An index is whole when its preparation is decided, so this never waits. A bound over a table that has rows is counted
     /// only by a cell, and ends in [`SchemaError::Unbuilt`] here.
     async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> { schema::apply(self, self, schema).await }

@@ -2048,12 +2048,22 @@ impl TransactState {
     /// Adopts a decision that no writer has queued.
     pub fn adopt_prepared(&mut self, prepared: &PreparedAppend) -> Result<Receipt> {
         let TransactionRecord::Tx(tx) = prepared.record();
-        self.adopt(tx, prepared.write(), Arc::clone(prepared.meta()), prepared.cut())
+        self.adopt_with_proof(tx, prepared.write(), Arc::clone(prepared.meta()), prepared.cut(), Some(&prepared._appendable))
     }
 
     pub(crate) fn adopt(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
+        self.adopt_with_proof(tx, write, meta, cut, None)
+    }
+
+    fn adopt_with_proof(
+        &mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut,
+        appendable: Option<&Appendable>,
+    ) -> Result<Receipt> {
         let position = cut.basis.position();
-        let checked = Checked::after(self.head(), position, tx, &self.reports)?;
+        let checked = match appendable.and_then(|proof| Checked::from_appendable(self.head(), position, tx, proof, &self.reports)) {
+            Some(checked) => checked,
+            None => Checked::after(self.head(), position, tx, &self.reports)?,
+        };
         if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
             return Err(invalid_record());
         }

@@ -31,13 +31,17 @@ use crate::{errors::{EVIDENCE_NOT_READ, invalid_record}, record_effect::Effect};
 use rtdb_tx_contract::errors::{STORED_CONTRADICTION, UNRECORDABLE_DECISION};
 
 /// The proof that the record of a decision was checked before its append, over the head it follows.
-pub(super) struct Appendable(());
+pub(super) struct Appendable {
+    records: Records,
+}
 
 impl Appendable {
     pub(super) fn after(before: &HeadState, tx: &ResolvedTransact) -> Result<Self> {
         let refused = |cause| unrecordable(before, cause);
         units_are_posted(&tx.effects).map_err(refused)?;
-        check(before, tx.receipt.basis.position(), tx, None).map(|_| Self(())).map_err(refused)
+        check(before, tx.receipt.basis.position(), tx, None)
+            .map(|records| Self { records })
+            .map_err(refused)
     }
 }
 
@@ -120,6 +124,23 @@ impl<'a> Checked<'a> {
             );
         }
         Ok(Self { tx, records })
+    }
+
+    /// Reuses an `Appendable` proof already checked under the strictly stronger
+    /// `Occasion::BeforeAppend` rules over the exact same `before` cut and `position`.
+    pub(super) fn from_appendable(
+        before: &HeadState, position: u64, tx: &'a ResolvedTransact, appendable: &Appendable,
+        reports: &crate::unexplained::Reports,
+    ) -> Option<Self> {
+        if before.cut() != appendable.records.from_cut() || tx.receipt.basis.position() != position {
+            return None;
+        }
+        if is_early(tx) {
+            reports.report_early(
+                tx.receipt.basis.database_id(), position, tx.receipt.system_time, tx.census_moment,
+            );
+        }
+        Some(Self { tx, records: appendable.records.copy_span() })
     }
 
     pub(super) fn tx(&self) -> &'a ResolvedTransact { self.tx }

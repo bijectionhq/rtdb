@@ -154,8 +154,8 @@ impl Reader<'_> {
         let iids = rows.iids;
         let opening = rows.opening;
         for segment in self.snapshot.iter_segments(table) {
-            for (&iid, history) in iids.iter().zip(&mut rows.histories) {
-                let (leaf, range) = segment.iid_rows(iid, self.memory.is_prepaid().then_some(&self.memory))?;
+            let located_iids = segment.batch_iid_rows(iids, &self.memory)?;
+            for ((leaf, range), history) in located_iids.into_iter().zip(&mut rows.histories) {
                 let Some(leaf) = leaf else { continue; };
                 let headers = leaf.headers.get(range.clone()).ok_or_else(miss)?;
                 let locations = leaf.located.get(range).ok_or_else(miss)?;

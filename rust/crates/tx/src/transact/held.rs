@@ -65,6 +65,18 @@ impl Records {
         Self { from, through }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.span().0))]
+    pub(super) fn from_cut(&self) -> TimedCut {
+        self.from
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.span() == self.span()))]
+    pub(super) fn copy_span(&self) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
+        Self { from: self.from, through: self.through }
+    }
+
     /// These records and then `next`, which follows the last of them.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Some <==> next.span().0 == self.span().1,
