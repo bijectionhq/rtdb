@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-pub use tokio::task::JoinHandle;
+use tokio::task::JoinHandle;
 
 /// Starts `future` on the runtime of the caller. The task goes on when the handle is dropped, so an owner keeps it in an
 /// `AbortOnDropHandle`, or joins it.

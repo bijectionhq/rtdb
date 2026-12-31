@@ -186,7 +186,22 @@ pub mod gather;
 mod gather_step;
 
 pub use apply::ApplyPages;
-pub use batch::*;
+pub use batch::{
+    ApplyOuterSpans, ApplyRowSelection, ArrowVector, BatchCursor, BoxBatchCursor, Column, ColumnBatch,
+    ExpansionInput, FundedArrowCell, NullableSpanRuns, PageSpans, RowExpansion, SelectedColumn, SelectedRows,
+    StoredVector, UnnestRows, UnnestRun, arrow_cell_is_null, conform_column, copyable, distinct_charges,
+    expanded_column, expansion_source, finish_expression_page, flat_copy_bytes, fragment_column, gather_cells,
+    gather_column_cells, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_list_pages,
+    gather_nullable_column, gather_nullable_column_iter, ordinal_column, ordinal_column_by,
+    owned_projection_bytes, pack_evaluated_column, pack_scalar_values, pack_utf8_cells, pack_utf8_values,
+    plain_scalar, projection_page_bytes, readable_list_type, relayout_output, relayout_spatial_probe_output,
+    retain_list_spans, scalar_result_type, stable_encoded_result_layout, stable_read_layout, take_arrow_rows,
+    times,
+};
+#[cfg(test)]
+pub use batch::repeat_cell;
+#[cfg(test)]
+pub(crate) use batch::{joined_nullable, joined_union};
 pub use cells::{expression_value, periods};
 pub use float_vector::{FloatVector, nonnull, relayout};
 pub use float_vectors::{PackedFloatColumn, float_vector_kind, pack_float_vectors};

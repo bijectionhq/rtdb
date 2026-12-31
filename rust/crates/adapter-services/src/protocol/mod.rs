@@ -1,9 +1,65 @@
 //! Requests, replies, and refusals for the RTDB adapter protocol served by `rtdb.v1.Rtdb` and `rtdb.admin.v1.Admin`.
 
 pub mod proto {
-    pub use rtdb_adapter_api::peer::directory::v1::*;
-    pub use rtdb_adapter_api::peer::observation::v1::*;
-    pub use rtdb_adapter_api::v1::tables::*;
+    pub use rtdb_adapter_api::peer::directory::v1::{
+        ClosedRoutePool, DatabaseRoute, FeedPositionReply, FeedPositionRequest, PoolEnvelope,
+        PoolEnvelopeReply, PoolEnvelopeRequest, PoolFeedShardHorizon, PoolHeadroom, PoolLimits,
+        PoolWatchChange, PoolWatchDatabaseCursor, PoolWatchEnded, PoolWatchHead, PoolWatchLifecycle,
+        PoolWatchPage, PoolWatchPosition, PoolWatchReply, PoolWatchRequest, RouteBirthReserved, RouteChange,
+        RouteChangesPage, RouteChangesReply, RouteChangesRequest, RouteClaimed, RouteCursorExpired,
+        RouteGone, RouteMoveAborted, RouteMoveAdmitted, RouteMoveCancelled, RouteMoveReserved, RouteMoved,
+        RoutePoolClosed, RoutePoolDraining, RouteReply, RouteRequest, RouteSnapshotCursor,
+        RouteSnapshotPage, RouteSnapshotReply, RouteSnapshotRequest, RoutedDatabase, UnreadRoute,
+        UnreadRouteReason, feed_position_reply, pool_envelope_reply, pool_watch_ended, pool_watch_head,
+        pool_watch_lifecycle, pool_watch_reply, route_change, route_changes_reply, route_reply,
+        route_snapshot_page, route_snapshot_reply,
+    };
+    pub use rtdb_adapter_api::peer::observation::v1::{
+        AwakeHead, BirthEvidence, CapabilityKey, ConfirmScopesReply, ConfirmScopesRequest, Created,
+        CreatedBirthEvidence, DatabaseEndRequest, DropReply, DropRequest, Dropped, ForkBirthEvidence,
+        GenesisStart, HeadEvidence, HeadsRead, HeadsReply, HeadsRequest, Incarnation, IncarnationFloor,
+        LastRestoreEvidence, LifecycleMode, LostCut, ParkedHead, PinsLost, RestorableFloor,
+        RestorableFloors, RestoreChainPage, RestoreChainReply, RestoreChainRequest, RestoreCutEvidence,
+        RestoreDone, RestoreMarkerEvidence, RestoreReply, RestoreRequest, RestoredRecordOpening,
+        ResumeReply, ResumeRequest, ResumptionReceipt, Retirement, SealedFrames, SealedRestore,
+        SealsAfterPage, SealsAfterRequest, ServingScopeReply, ServingScopeRequest, SubscribeRequest,
+        SubscriptionChanged, SubscriptionEnded, SubscriptionEvent, SubscriptionRescan, SubscriptionRescoped,
+        SuspendReply, SuspendRequest, SuspensionReceipt, WriterContinuationRequest, birth_evidence,
+        drop_reply, head_evidence, heads_reply, incarnation, parked_head, restorable_floor,
+        restore_chain_page, restore_chain_reply, restore_cut_evidence, restore_reply, resume_reply,
+        seals_after_request, serving_scope_reply, subscription_event, suspend_reply,
+    };
+    pub use rtdb_adapter_api::v1::tables::{
+        AddResult, AdvanceRetentionFloorReply, AdvanceRetentionFloorRequest, Answer, AnswerErased,
+        AppendEnvelope, Applied, AtomicAdd, AuditRangeProof, AuditRecordOpening, AuditTreeRoot,
+        AuthorityEnded, AuthorityRefused, AuthorityRegistered, AuthorityRenewed, Busy, ByteRange,
+        CatalogPathProof, CellWindow, CertificateRequired, CertifiedIndex, ChangeEventPosition,
+        ChangeImages, ChangePageOptions, ChangeRangeCompleteness, ChangeWriterReceipt, ChangesOpen,
+        ChangesRestored, CommitProof, CommitTerm, CoordinateRange, CountContributorPage, Cut,
+        CutCertificate, CutRetired, CutUnsealable, Decided, DecisionEvidence, Delete, Described, DropTable,
+        Empty, EraseScope, EraseStatusReply, EraseStatusRequest, ErasedLate, ErasureCertificate,
+        ErasureIssuedByAncestor, FeedKeyInterval, Fenced, FloorClamp, FloorHolder, FrameEvidence, Guard,
+        HeadMoved, HeadQuery, HistoryPinOrder, HistoryPinReceipt, HistoryWindow, HoldingPins, IndexedQuery,
+        IndexedSealedChangesPage, InstantSeriesEdit, Interest, InterestAuthority, InterestEnded,
+        InterestRefused, InterestRegistered, JoinWork, LineageObservation, LiveRowProof, LogRegressed,
+        LookupRows, Moved, Mutation, NamedCut, NotResident, Overloaded, OwnerCompleteThrough, OwnerScope,
+        PageRowProof, PlanReceipt, PoolNotEmpty, Predicate, Projection, Put, Query, QueryWitness, QueryWork,
+        RaisedFloor, ReadAuditEvidence, ReadCutEvidence, ReadPage, Reason, RecordedRefusalEvidence,
+        Redirect, Refusal, RegisterAuthority, RegisterInterest, RenewAuthority, Replaced,
+        RestorableFloorsAdvanced, RetainedFloor, RetainedFloorAdvanced, RetainedFloorReply,
+        RetainedFloorRequest, Retract, RetryKey, RetryUnverifiable, RowAuditProof, RowChangeGroup,
+        RowChangePage, RowEvent, RowId, ScopeRef, SealEvidence, SealKind, SealUnavailable,
+        SealedChangesRegistryChanged, SealedChangesRegistryPin, SealedRange, SectionCursor, Selection,
+        ServingScope, SignedCut, SignedCutRequest, SpeculativeReadHeader, SubmitWork, SystemQuery, Table,
+        TableDef, TableRows, TableVersionExpectation, TableVersions, TypedValue, Unchanged, UniqueCondition,
+        Unsupported, ValidMode, ValidSelect, ValidTimeBound, Validated, VersionExpectation,
+        WitnessInvalidated, WriterEpochStale, advance_retention_floor_reply, answer, changes_open,
+        commit_term, cut_certificate, erase_status_reply, erasure_certificate, guard, history_pin_order,
+        history_pin_receipt, interest, lookup_rows, mutation, owner_frame, plan_receipt, projection, query,
+        query_work, read_cut_evidence, read_footprint, refusal, retained_floor_reply, retry_key,
+        row_audit_proof, row_event, sealed_range, system_query, table_def, typed_value, valid_select,
+        valid_time_bound,
+    };
 }
 
 pub mod change_feed;

@@ -64,11 +64,29 @@ mod write_step;
 pub(crate) use buffers::STREAM_ALIGNMENT;
 pub use buffers::{buffer_of, child_of, invalid, read_error, within, zeros};
 pub use file_layout::block_root;
-pub use admission::*;
+pub use admission::{
+    BufferLayoutError, FileLayout, Lz4FrameError, NOT_A_COUNT, PAGE_READ_COPIES, StreamAdmission, StreamFrame,
+    addressable, allocation_add, allocation_mul, block_message_bound, check_lz4_frame, checked_buffer_layout,
+    codec_workspace, codec_workspace_bytes, compressed_buffer_length, contains_dense_union, data_block,
+    decoded_buffer_span, dictionary_count, file_allocation_bound, footer_blocks, inspect_file,
+    inspect_file_reserved, record_batch_descriptor_bound, retained_stream_schema_bound, stream_allocation_bound,
+    stream_message, validate_lz4_batch, validate_lz4_frame, validate_lz4_lengths, visit_stream_frames,
+};
 pub use file::{BlockFault, FilePages, FileReader, block_header, file_block};
-pub use read::*;
+pub use read::{
+    ArrowStream, MessagePrefix, OwnedStream, StreamSource, adapt_stream_batch, align_ipc_block, align_ipc_body,
+    decode_schema_message, decode_stream_batch, ipc_body_aligned, message_fault, normalize_message_null_counts,
+    read_message_prefix, read_schema_header, read_schema_message, read_stream, revalidate_normalized_message,
+    schema_message_metadata, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
+};
 pub use record_spans::RecordSpans;
-pub use write::*;
+pub use write::{
+    ArrowFileBuffer, ArrowFileEncoder, ArrowFileWriter, PreparedArrowPage, UncompressedBuffer, encapsulate,
+    encode_schema_message, encode_stream_batch, encode_tracked_stream_batch, write_arrow_stream, write_file,
+    write_file_pages, write_file_pages_to, write_prefixed_arrow_stream, write_schema_header_with_options,
+    write_schema_message, write_schema_message_with_options, write_stream, write_stream_to,
+    write_uncompressed_stream_from_buffers,
+};
 
 #[cfg(test)]
 mod tests;

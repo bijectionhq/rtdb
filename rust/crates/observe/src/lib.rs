@@ -15,10 +15,10 @@ mod trace;
 pub mod errors;
 
 pub use catalog::{CatalogMetric, CatalogMetricUnit, CatalogMetrics, CatalogRows};
-pub use observer::*;
+pub use observer::{ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionSample, ExecutionTimer};
 pub use ports::{
     CounterCell, CounterHandle, GaugeCell, GaugeHandle, Incident, IncidentSink, InstrumentDescriptor,
     MeterProvider, MetricName, Observe, ReplicaFamilyTimers, TimerCell, TimerHandle,
     format_traceparent, parse_traceparent,
 };
-pub use trace::*;
+pub use trace::{SpanContext, TraceSpan, TraceValue, Tracer};

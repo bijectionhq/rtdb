@@ -5,10 +5,16 @@ use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, 
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raised;
-pub use raised::*;
+pub use raised::{
+    LOG_EXHAUSTED, LOG_REGRESSED, NO_WRITER, UNKNOWN_DATABASE, exhausted, no_head, no_writer, record_changed,
+    regressed, tip_regressed,
+};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refused;
-pub use refused::*;
+pub use refused::{
+    DATABASE_EXISTS, END_MISMATCH, LOG_CONFLICT, LOG_CORRUPTED, LOG_FORMAT, LOG_SCOPE, LOG_UNAVAILABLE,
+    LOG_UNKNOWN, RECORD_TOO_LARGE, REFUSED_INCORRECT, REFUSED_NOT_FOUND, SEGMENT_NEEDED, WRITER_FENCED,
+};
 
 pub const CHAIN_MISMATCH: Code = Code::new("rtdb/chain-mismatch", Kind::Fault(FaultKind::Internal));
 pub const CUT_EVIDENCE: Code = Code::new("rtdb.adapter/cut-evidence", Kind::Fault(FaultKind::Internal));
