@@ -187262,6 +187262,83 @@
           "replace": "empty.1 == empty.0 && empty.2 == empty.0",
           "defect": "Force the saved and live groups to agree on emptiness after a fork."
         },
+        "keyed_oracle_tree_get_call_wrong_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::tree_get_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let (found, size) = read(key);",
+          "replace": "let (found, size) = read(0);",
+          "defect": "Read the first slot regardless of the requested tree key."
+        },
+        "keyed_oracle_shared_get_call_wrong_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_get_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let hits = read(key);",
+          "replace": "let hits = read(u32::MAX);",
+          "defect": "Read both persistent versions at the last key regardless of the probe."
+        },
+        "keyed_oracle_first_where_call_wrong_cuts": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_where_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let (found, visits) = scan(after, through, odd);",
+          "replace": "let (found, visits) = scan(through, after, odd);",
+          "defect": "Reverse the bounds passed to the scan while checking the original interval."
+        },
+        "keyed_oracle_first_where_call_wrong_filter": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_where_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let (found, visits) = scan(after, through, odd);",
+          "replace": "let (found, visits) = scan(after, through, !odd);",
+          "defect": "Request the opposite predicate from the adapter."
+        },
+        "keyed_oracle_shared_set_call_wrong_arguments": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let versions = write(key, value);",
+          "replace": "let versions = write(value, key);",
+          "defect": "Transpose the persistent write key and payload."
+        },
+        "keyed_oracle_shared_take_call_wrong_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let taken = take(key);",
+          "replace": "let taken = take(0);",
+          "defect": "Remove the first key instead of the requested key."
+        },
+        "keyed_oracle_holds_call_wrong_item": {
+          "function": "rtdb_storage_encoding::keyed::oracle::holds_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let held = probe(item);",
+          "replace": "let held = probe(1);",
+          "defect": "Probe membership at a fixed item."
+        },
+        "keyed_oracle_enter_call_wrong_item": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let entered = enter(item);",
+          "replace": "let entered = enter(0);",
+          "defect": "Route both insertions to the first item."
+        },
+        "keyed_oracle_leave_call_wrong_item": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let left = leave(item);",
+          "replace": "let left = leave(u32::MAX);",
+          "defect": "Route both removals to the last item."
+        },
+        "keyed_oracle_none_call_duplicate_group": {
+          "function": "rtdb_storage_encoding::keyed::oracle::none_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let (fresh, borrowed) = create();",
+          "replace": "let (fresh, _) = create();\n    let borrowed = fresh;",
+          "defect": "Report the owned group twice and hide a nonempty borrowed group."
+        },
+        "keyed_oracle_is_none_call_swapped_snapshots": {
+          "function": "rtdb_storage_encoding::keyed::oracle::is_none_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let empty = inspect();",
+          "replace": "let (a, b, c, d) = inspect();\n    let empty = (c, d, a, b);",
+          "defect": "Exchange live and saved emptiness readings."
+        },
         "keyed_oracle_tree_get_call_key_as_value": {
           "function": "rtdb_storage_encoding::keyed::oracle::tree_get_call",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",

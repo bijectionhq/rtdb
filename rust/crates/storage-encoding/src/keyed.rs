@@ -3691,6 +3691,51 @@ mod tests {
     }
 
     #[test]
+    fn adapter_calls_forward_the_request_even_when_answers_coincide() {
+        let empty = (None, None, None);
+        let one = (None, Some(7), None);
+        let absent = ((false, false, false), 0);
+        let present = ((false, true, false), 1);
+        assert!(oracle::tree_get_call(empty, 1, |key| {
+            assert_eq!(key, 1);
+            (None, 0)
+        }).0);
+        assert!(oracle::shared_get_call(empty, empty, 1, |key| {
+            assert_eq!(key, 1);
+            (None, None, None, None)
+        }).0);
+        assert!(oracle::first_where_call(empty, Some(0), Some(1), true, |lo, hi, odd| {
+            assert_eq!((lo, hi, odd), (Some(0), Some(1), true));
+            (None, 0)
+        }).0);
+        assert!(oracle::shared_set_call(one, empty, 1, 7, |key, value| {
+            assert_eq!((key, value), (1, 7));
+            ((one, 1), ((empty, 0), (empty, 0)), (one, 1))
+        }).0);
+        assert!(oracle::shared_take_call(empty, empty, 1, |key| {
+            assert_eq!(key, 1);
+            (None, (empty, 0), ((empty, 0), (empty, 0)), None, (empty, 0))
+        }).0);
+        assert!(oracle::holds_call(empty, 0, |item| {
+            assert_eq!(item, 0);
+            (false, false, 0)
+        }).0);
+        assert!(oracle::enter_call(one, empty, 1, |item| {
+            assert_eq!(item, 1);
+            let unchanged = (false, present, false, present);
+            (unchanged, unchanged, (absent, absent), (true, true))
+        }).0);
+        assert!(oracle::leave_call(empty, empty, 1, |item| {
+            assert_eq!(item, 1);
+            let unchanged = (false, absent, false, absent);
+            (unchanged, unchanged, (absent, absent), (false, false))
+        }).0);
+        assert_eq!(oracle::none_call(|| (absent, present)), (false, (absent, present)));
+        let readings = (true, true, false, false);
+        assert_eq!(oracle::is_none_call(empty, one, || readings), (true, readings));
+    }
+
+    #[test]
     fn adapter_call_checks_reject_wrong_answers_replays_and_snapshot_leaks() {
         let empty = (None, None, None);
         let one = (Some(7), None, None);
