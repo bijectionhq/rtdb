@@ -195970,6 +195970,48 @@
           "replace": "persistent_edit::<S, S>(name, removed, true, !out)",
           "defect": "Reverses the reported change at the stored name passed to the persistent set."
         },
+        "keyed_enter_actual_boundary": {
+          "function": "rtdb_storage_encoding::keyed::enter_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "group_boundary(name, displaced, false, out)",
+          "replace": "group_boundary(name, displaced, false, !out)",
+          "defect": "Reverses the change bit when determining whether the stored group crossed its singleton boundary."
+        },
+        "keyed_enter_actual_undo": {
+          "function": "rtdb_storage_encoding::keyed::enter_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "restores_members(name, displaced, false, out)",
+          "replace": "restores_members(name, displaced, false, !out)",
+          "defect": "Reverses the stored edit on a no-op instead of on a change."
+        },
+        "keyed_enter_named_actual_undo": {
+          "function": "rtdb_storage_encoding::keyed::enter_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "(if out { final(set)@.remove(name) } else { final(set)@ }) == old(set)@",
+          "replace": "(if !out { final(set)@.remove(name) } else { final(set)@ }) == old(set)@",
+          "defect": "Undoes the edit at the actual tree key only when membership did not change."
+        },
+        "keyed_leave_actual_boundary": {
+          "function": "rtdb_storage_encoding::keyed::leave_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "group_boundary(name, removed, true, out)",
+          "replace": "group_boundary(name, removed, true, !out)",
+          "defect": "Reverses the change bit when determining whether the stored group crossed its singleton boundary."
+        },
+        "keyed_leave_actual_undo": {
+          "function": "rtdb_storage_encoding::keyed::leave_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "restores_members(name, removed, true, out)",
+          "replace": "restores_members(name, removed, true, !out)",
+          "defect": "Reverses the stored edit on a no-op instead of on a change."
+        },
+        "keyed_leave_named_actual_undo": {
+          "function": "rtdb_storage_encoding::keyed::leave_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "(if out { final(set)@.insert(*name) } else { final(set)@ }) == old(set)@",
+          "replace": "(if !out { final(set)@.insert(*name) } else { final(set)@ }) == old(set)@",
+          "defect": "Undoes the edit at the actual tree key only when membership did not change."
+        },
         "keyed_probe_named_inverted": {
           "function": "rtdb_storage_encoding::keyed::probe_named",
           "file": "rust/crates/storage-encoding/src/keyed.rs",

@@ -711,6 +711,7 @@ fn holds_named<S: Ord, T: KeyOf<S>>(set: &BTreeSet<S>, _item: &T, name: &S) -> b
             &&& btree_set_inv(final(set))
             &&& out == old(set)@.contains(*name)
             &&& final(set)@ == old(set)@.remove(*name)
+            &&& (if out { final(set)@.insert(*name) } else { final(set)@ }) == old(set)@
             &&& forall|other: T| #[trigger] final(set).has(other)
                 == edited_member(<T as Stored<S>>::stored(other) == *name, old(set).has(other), true)
         },
@@ -728,14 +729,16 @@ fn leave_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, _item: &T, name: &S) 
     let removed = set_leave(set, name);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if <T as Lent<S>>::lent(*_item, *name) && faithful_name::<S, T>(*_item)
-            && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
-            assert(*name == <T as Stored<S>>::stored(*_item));
+        if obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
             if removed {
                 assert(set@.insert(*name) =~= old(set)@);
             } else {
                 assert(set@ =~= old(set)@);
             }
+        }
+        if <T as Lent<S>>::lent(*_item, *name) && faithful_name::<S, T>(*_item)
+            && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
+            assert(*name == <T as Stored<S>>::stored(*_item));
             assert forall|other: T| #[trigger] set.has(other) == edited_member(other == *_item, old(set).has(other), true) by {
                 <T as Stored<S>>::same_name(*_item, other);
             }
@@ -825,6 +828,7 @@ fn replace_named<S, K: KeyOf<S>, V, F: FnOnce(S, V) -> Option<V>>(key: K, made: 
             &&& btree_set_inv(final(set))
             &&& out == !old(set)@.contains(name)
             &&& final(set)@ == old(set)@.insert(name)
+            &&& (if out { final(set)@.remove(name) } else { final(set)@ }) == old(set)@
             &&& forall|other: T| #[trigger] final(set).has(other)
                 == edited_member(<T as Stored<S>>::stored(other) == name, old(set).has(other), false)
         }),
@@ -841,13 +845,15 @@ fn enter_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, item: T) -> bool {
     let fresh = set_enter(set, name);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if faithful_name::<S, T>(item) && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
-            assert(name == <T as Stored<S>>::stored(item));
+        if obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
             if fresh {
                 assert(set@.remove(name) =~= old(set)@);
             } else {
                 assert(set@ =~= old(set)@);
             }
+        }
+        if faithful_name::<S, T>(item) && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
+            assert(name == <T as Stored<S>>::stored(item));
             assert forall|other: T| #[trigger] set.has(other) == edited_member(other == item, old(set).has(other), false) by {
                 <T as Stored<S>>::same_name(item, other);
             }
@@ -976,7 +982,9 @@ proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>,
     requires forall|name: S| #[trigger] call_requires(insert, (name,)),
     ensures exists|name: S, displaced: Option<S>| <T as Lent<S>>::lent(item, name)
         && #[trigger] call_ensures(insert, (name,), displaced) && out == (displaced is None)
-        && persistent_edit::<S, S>(name, displaced, false, out),
+        && persistent_edit::<S, S>(name, displaced, false, out)
+        && group_boundary(name, displaced, false, out)
+        && restores_members(name, displaced, false, out),
         faithful_name::<S, T>(item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(insert, (<T as Stored<S>>::stored(item),), prior) && out == (prior is None)
             && persistent_edit(item, prior, false, out)
@@ -1002,7 +1010,9 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
     requires forall|probe: &S| #[trigger] call_requires(remove, (probe,)),
     ensures exists|name: S, removed: Option<S>| <T as Lent<S>>::lent(*item, name)
         && #[trigger] call_ensures(remove, (&name,), removed) && out == (removed is Some)
-        && persistent_edit::<S, S>(name, removed, true, out),
+        && persistent_edit::<S, S>(name, removed, true, out)
+        && group_boundary(name, removed, true, out)
+        && restores_members(name, removed, true, out),
         faithful_name::<S, T>(*item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(remove, (&<T as Stored<S>>::stored(*item),), prior) && out == (prior is Some)
             && persistent_edit(*item, prior, true, out)

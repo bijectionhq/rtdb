@@ -1820,6 +1820,40 @@
         }
       ]
     },
+    "keyed_enter_named_actual_undo": {
+      "defect": "Undoes the edit at the actual tree key only when membership did not change.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "(if out { final(set)@.remove(name) } else { final(set)@ }) == old(set)@",
+          "replace": "(if !out { final(set)@.remove(name) } else { final(set)@ }) == old(set)@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "enter_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_leave_named_actual_undo": {
+      "defect": "Undoes the edit at the actual tree key only when membership did not change.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "(if out { final(set)@.insert(*name) } else { final(set)@ }) == old(set)@",
+          "replace": "(if !out { final(set)@.insert(*name) } else { final(set)@ }) == old(set)@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "leave_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_named_probe_is_inverted": {
       "defect": "A question or removal under a lent name reports the opposite of the library's answer.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    item.with_ref(operation)", "replace": "    !item.with_ref(operation)"}],
