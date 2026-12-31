@@ -291,20 +291,34 @@ impl LiveTable {
         self.copy_located_rows(&rows, reservation).map(Some)
     }
 
-    pub fn iid_rows(&self, iid: Iid, prepaid: Option<&Arc<MemoryBudget>>) -> Result<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)> {
-        use table_step::IidLookup;
+    fn leaf_for_iid(&self, iid: Iid) -> Result<Option<&rtdb_format::trie::Leaf>> {
         let mut node = self.trie.root().as_ref();
-        let leaf = loop {
+        loop {
             match node {
-                TrieNode::Leaf(leaf) => break Some(leaf),
+                TrieNode::Leaf(leaf) => return Ok(Some(leaf)),
                 TrieNode::Branch { path, children } => {
                     let bucket = base4_bucket(&iid.0, path.len()).ok_or_else(|| invalid("A trie branch lies below the last bit of an IID"))?;
                     let child = children.get(usize::from(bucket)).ok_or_else(|| invalid("A trie branch has no such bucket"))?;
-                    let Some(child) = child else { break None; };
+                    let Some(child) = child else { return Ok(None); };
                     node = child;
                 }
             }
-        };
+        }
+    }
+
+    fn iid_span(rows: Option<&Arc<LocatedRows>>, iid: Iid) -> Result<std::ops::Range<usize>> {
+        let counts = rows.map(|rows| {
+            let first = rows.headers.partition_point(|header| header.iid < iid);
+            let equal = rows.headers.split_at(first).1.partition_point(|header| header.iid == iid);
+            (rows.headers.len(), first, equal)
+        });
+        let (first, end) = table_step::iid_span_step(counts).ok_or_else(|| invalid("IID range exceeds the located rows"))?;
+        Ok(first..end)
+    }
+
+    pub fn iid_rows(&self, iid: Iid, prepaid: Option<&Arc<MemoryBudget>>) -> Result<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)> {
+        use table_step::IidLookup;
+        let leaf = self.leaf_for_iid(iid)?;
         let rows = match table_step::iid_lookup_step(leaf, prepaid) {
             IidLookup::Absent => None,
             IidLookup::Prepaid(leaf, memory) => Some(self.located_rows_in(leaf, memory)?),
@@ -313,13 +327,55 @@ impl LiveTable {
                 None => self.locate_single_iid_rows(leaf, iid, self.shared_located_budget())?,
             },
         };
-        let counts = rows.as_ref().map(|rows| {
-            let first = rows.headers.partition_point(|header| header.iid < iid);
-            let equal = rows.headers.split_at(first).1.partition_point(|header| header.iid == iid);
-            (rows.headers.len(), first, equal)
-        });
-        let (first, end) = table_step::iid_span_step(counts).ok_or_else(|| invalid("IID range exceeds the located rows"))?;
-        Ok((rows, first..end))
+        let span = Self::iid_span(rows.as_ref(), iid)?;
+        Ok((rows, span))
+    }
+
+    /// Locate every IID in `iids` in one pass per touched trie leaf, avoiding
+    /// O(K^2) repeated leaf sorts/scans when reading multiple IIDs from one segment.
+    pub fn batch_iid_rows(
+        &self, iids: &[Iid], memory: &Arc<MemoryBudget>,
+    ) -> Result<Vec<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)>> {
+        let prepaid = memory.is_prepaid().then_some(memory);
+        if iids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if iids.len() == 1 {
+            return Ok(vec![self.iid_rows(iids[0], prepaid)?]);
+        }
+        let mut leaves: Vec<Option<&rtdb_format::trie::Leaf>> = Vec::with_capacity(iids.len());
+        let mut by_leaf: BTreeMap<usize, (&rtdb_format::trie::Leaf, std::collections::BTreeSet<Iid>)> = BTreeMap::new();
+        for &iid in iids {
+            let leaf = self.leaf_for_iid(iid)?;
+            if let Some(leaf) = leaf {
+                let key = leaf as *const rtdb_format::trie::Leaf as usize;
+                by_leaf.entry(key).or_insert_with(|| (leaf, std::collections::BTreeSet::new())).1.insert(iid);
+            }
+            leaves.push(leaf);
+        }
+        let mut located_by_leaf: BTreeMap<usize, Option<Arc<LocatedRows>>> = BTreeMap::new();
+        for (key, (leaf, leaf_iids)) in by_leaf {
+            let rows = if let Some(memory) = prepaid {
+                Some(self.located_rows_of(leaf, &leaf_iids, memory)?)
+            } else if let Some(rows) = self.cached_located_rows(leaf)? {
+                Some(rows)
+            } else if leaf_iids.len() == 1 {
+                let only = *leaf_iids.iter().next().expect("non-empty leaf_iids");
+                self.locate_single_iid_rows(leaf, only, self.shared_located_budget())?
+            } else {
+                Some(self.located_rows(leaf)?)
+            };
+            located_by_leaf.insert(key, rows);
+        }
+        let mut out = Vec::with_capacity(iids.len());
+        for (&iid, leaf) in iids.iter().zip(leaves) {
+            let rows = leaf
+                .and_then(|leaf| located_by_leaf.get(&(leaf as *const rtdb_format::trie::Leaf as usize)))
+                .and_then(|entry| entry.as_ref().map(Arc::clone));
+            let span = Self::iid_span(rows.as_ref(), iid)?;
+            out.push((rows, span));
+        }
+        Ok(out)
     }
 
     /// Returns the stored headers for an IID in the live snapshot's history order.

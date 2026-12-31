@@ -1162,15 +1162,16 @@ impl<'a> Reader<'a> {
             for history in histories { history.enter_closure(); }
             return Ok(());
         }
-        let prepaid = self.memory.is_prepaid().then_some(&self.memory);
         let fast_single_eligible = segments.len() == 1 || allowance.is_none();
-        let mut located_by_iid = Vec::with_capacity(iids.len());
-        let mut plans = Vec::with_capacity(iids.len());
-        for (&iid, history) in iids.iter().zip(histories.iter()) {
-            let mut per_segment = Vec::with_capacity(segments.len());
-            for segment in &segments {
-                per_segment.push(segment.iid_rows(iid, prepaid)?);
+        let mut located_by_iid: Vec<Vec<(Option<Arc<crate::live::LocatedRows>>, std::ops::Range<usize>)>> =
+            (0..iids.len()).map(|_| Vec::with_capacity(segments.len())).collect();
+        for segment in &segments {
+            for (per_segment, entry) in located_by_iid.iter_mut().zip(segment.batch_iid_rows(iids, &self.memory)?) {
+                per_segment.push(entry);
             }
+        }
+        let mut plans = Vec::with_capacity(iids.len());
+        for (per_segment, history) in located_by_iid.iter().zip(histories.iter()) {
             let plan = if fast_single_eligible {
                 let mut best: Option<(usize, usize, EventHeader)> = None;
                 let mut admitted_count = 0usize;
@@ -1207,12 +1208,11 @@ impl<'a> Reader<'a> {
                         };
                         LivePlan::Single { segment, row_index, header, has_other_selected }
                     }
-                    Some(_) => LivePlan::Closure(self.live_positions(&per_segment, history)?),
+                    Some(_) => LivePlan::Closure(self.live_positions(per_segment, history)?),
                 }
             } else {
-                LivePlan::Closure(self.live_positions(&per_segment, history)?)
+                LivePlan::Closure(self.live_positions(per_segment, history)?)
             };
-            located_by_iid.push(per_segment);
             plans.push(plan);
         }
         for (at, segment) in segments.iter().enumerate() {
