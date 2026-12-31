@@ -89,7 +89,12 @@ pub struct DatabaseHandle {
     writes: Arc<WriterHandle>,
     reader: Option<Arc<dyn ScopeFilter>>,
     /// Where this handle's reads take their head from.
-    source: Source,
+    source: Source<Followed, Viewed>,
+}
+
+struct Viewed {
+    version: rtdb_storage_encoding::coord::Version,
+    head: UnopenedHead,
 }
 
 #[derive(Default)]
@@ -154,8 +159,16 @@ impl DatabaseHandle {
     /// (CV3), so a cut above the view's head refuses `rtdb/basis-ahead` at once. Every scoped read rechecks `scope`; a
     /// view of a recorded, sealed or ended head has none and checks its seat's own pool scope.
     pub async fn view(writes: Arc<WriterHandle>, scope: Option<Arc<dyn ScopeFilter>>) -> Result<Self> {
-        let head = Self::replayed(&writes).await?;
-        Ok(Self::assembled(writes, scope, Source::Viewed(head)))
+        let (version, head) = writes.replayed_head().await?;
+        Ok(Self::assembled(writes, scope, Source::Viewed(Viewed { version, head: UnopenedHead::from(head) })))
+    }
+
+    /// The stream version a cut view replayed to, including any non-transaction frames at the parked head.
+    pub fn replayed_version(&self) -> Option<rtdb_storage_encoding::coord::Version> {
+        match &self.source {
+            Source::Viewed(viewed) => Some(viewed.version),
+            Source::Seat | Source::Followed(_) => None,
+        }
     }
 
     /// The replayed head of a seat that writes nothing, closed until a read admission opens it.
@@ -192,7 +205,7 @@ impl DatabaseHandle {
     }
 
 
-    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ScopeFilter>>, source: Source) -> Self {
+    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ScopeFilter>>, source: Source<Followed, Viewed>) -> Self {
         let database_id = writes.database_id();
         let lineage_keys = writes.lineage_keys().clone();
         let monotonic = writes.monotonic();
@@ -249,7 +262,7 @@ impl DatabaseHandle {
     pub async fn applied_head(&self) -> Result<UnopenedHead> {
         match &self.source {
             Source::Followed(followed) => return followed.replica.head().map(UnopenedHead::from),
-            Source::Viewed(head) => return Ok(head.clone()),
+            Source::Viewed(viewed) => return Ok(viewed.head.clone()),
             Source::Seat => {}
         }
         let reply = ConfirmedHead::of(&self.writes).await;

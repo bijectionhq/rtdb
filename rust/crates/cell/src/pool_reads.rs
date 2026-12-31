@@ -209,16 +209,18 @@ impl PoolReads {
         let parked = before.log.clone();
         let view = self.views.open_cut_view(db_id, crate::cut_views::HeadSelector::Observed(before)).await?;
         let basis = view.handle().applied_head().await?.cut().basis;
+        let replayed = view.handle().replayed_version().unwrap_or(basis.version);
         // A writer that opens during replay changes the log, and taking the seat
         // changes the revision even if it parks again without appending.
         let Some(after) = Observed::read(&self.records, &self.cell, &self.log, db).await? else { return Ok(None) };
         match parked_step::replay_result(
-            revision, after.version(), parked == after.log, basis.version.0, version.0, basis.database == db_id,
+            revision, after.version(), parked == after.log, replayed.0, version.0, basis.database == db_id,
         ) {
             parked_step::Replay::Changed => Ok(None),
             parked_step::Replay::Damaged => Err(Anomaly::from_code(
                 rtdb_log::errors::HEAD_DAMAGED, "The read-only view disagrees with the parked head",
             )),
+            parked_step::Replay::Confirmed if basis.version.0 < minimum => Ok(None),
             parked_step::Replay::Confirmed => Ok(Some((view, basis))),
         }
     }
