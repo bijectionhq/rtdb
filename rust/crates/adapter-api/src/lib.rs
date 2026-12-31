@@ -367,7 +367,16 @@ pub mod maintenance {
 
 pub mod operator {
     pub mod v1 {
-        pub use rtdb_wire::operator::v1::*;
+        pub use rtdb_wire::operator::v1::{
+            AcceptQuarantineRequest, AccountEdit, Accounts, Completed, CreateRequest, Creation, DeclareLossRequest,
+            DrainRequest, DropRequest, Empty, FinishBlockReply, FinishBlockRequest, ForkRequest, FounderRequest,
+            HistoryResult, KekOrder, ListAccountsRequest, LostErasesResult, MembersRequest, Membership,
+            MovePoolRequest, MoveRequest, NameRequest, NodeTarget, PointsResult, PoolDraining, PoolKek, PoolRequest,
+            PoolRetired, PoolRetirementMode, PoolSignerRequest, QuarantineResult, RaiseBoundRequest, Resolved,
+            Restoration, RestoreRequest, RetirePoolRequest, RotatePoolKekRequest, RotateTrustRequest, RouteRequest,
+            RouteResult, SetAccountRequest, SetHistoryWindowRequest, SetStoreAdmissionRequest, SettleMemberRequest,
+            SettledMember, Signer, StaleWorkBound, StoreAdmission, TrustRotated,
+        };
         include!(concat!(env!("OUT_DIR"), "/rtdb.operator.v1.rs"));
     }
 }
