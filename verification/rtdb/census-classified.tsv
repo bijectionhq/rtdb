@@ -23087,6 +23087,7 @@ rust/crates/query/src/operators/apply.rs	tested	shell	gathers the mark of each r
 rust/crates/query/src/operators/apply.rs	tested_row	shell	reads the answer of a row for its kind; apply_step::keeps_row decides
 rust/crates/query/src/operators/apply.rs	values_copy	shell	asks copyable and captured_list_child about the declared type
 rust/crates/query/src/operators/apply.rs	when	shell	gives the step where it is admitted
+rust/crates/query/src/operators/apply.rs	invalid_input	shell	Refuses with APPLY_INPUT and the caller's reason.
 rust/crates/query/src/operators/batch_join.rs	anti_build_layout	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	anti_probe_compatible	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	anti_probe_hash	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
@@ -23178,6 +23179,8 @@ rust/crates/query/src/operators/batch_join.rs	value	shell	thin batch hash/disk/r
 rust/crates/query/src/operators/batch_join.rs	without_rows_or	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	write_spilled_build	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query/src/operators/batch_join.rs	write_spilled_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query/src/operators/batch_join.rs	tracks_build	shell	Asks extends_side about the build side, which is the left one exactly when the inputs are swapped.
+rust/crates/query/src/operators/batch_join.rs	is_whole	shell	Reads the span and the size of the probe batch; kept_rows_is_whole decides.
 rust/crates/query/src/operators/batches.rs	advance_limit	shell	Uses skip_pages and RowSlice::pass to consume complete input pages before reading
 rust/crates/query/src/operators/batches.rs	build	shell	Feeds the right cursor into BatchKeyIndex and opens the left-side seen index
 rust/crates/query/src/operators/batches.rs	captured_list	shell	Slices a captured Arrow child through child_span and field_charge or delegates scalar packing
@@ -23271,6 +23274,8 @@ rust/crates/query/src/operators/expression_execution.rs	scope	shell	thin express
 rust/crates/query/src/operators/expression_execution.rs	text_scores	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query/src/operators/expression_execution.rs	value	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query/src/operators/expression_execution.rs	with_invocation	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
+rust/crates/query/src/operators/expression_execution.rs	current_time	shell	Reads the clock of the statement instant.
+rust/crates/query/src/operators/expression_execution.rs	timezone	shell	Lends the zone name of the session.
 rust/crates/query/src/operators/expressions.rs	admitted	shell	fills the fields with the shared programs
 rust/crates/query/src/operators/expressions.rs	admitted_predicate_selection	shell	check_cancelled decides; then the program selects; open callees: check_cancelled (query/src/operators/morsel.rs or query/src/operators/spill.rs)
 rust/crates/query/src/operators/expressions.rs	arrow_backing	shell	gives the reservation of the cell of the row in a column
@@ -23459,6 +23464,7 @@ rust/crates/query/src/operators/join_key.rs	project_keys	shell	Routes each conju
 rust/crates/query/src/operators/join_key.rs	resolve_types	shell	Rebinds field types under check_column in input order and replaces the joined schemas under the charge from layout_bytes and resolved_bytes.
 rust/crates/query/src/operators/join_key.rs	row_by_row	shell	Runs split_programs with cancellation checks, dispatches key_failure, funds the mask and packs columns before gathering the picks and errors from failed_row.
 rust/crates/query/src/operators/join_key.rs	size_error	shell	Attaches JOIN_LAYOUT_SIZE to a rejected layout or mask reservation.
+rust/crates/query/src/operators/join_key.rs	has_failed	shell	Passes the mask, the first computed column and the column count; failed_key decides.
 rust/crates/query/src/operators/join_spill.rs	append	shell	counts a batch and queues its record, or writes its columns
 rust/crates/query/src/operators/join_spill.rs	arrays	shell	collects the array of each column; the step refuses a null without a place
 rust/crates/query/src/operators/join_spill.rs	compatible	shell	asks whether a type has a fixed layout
@@ -23612,6 +23618,8 @@ rust/crates/query/src/operators/mod.rs	cardinality_violation	shell	Constructs th
 rust/crates/query/src/operators/mod.rs	column_at	shell	Maps a missing batch column to ROW_WIDTH with the requested position
 rust/crates/query/src/operators/mod.rs	field_at	shell	Maps a missing schema field to RUNTIME_COLUMN with the requested position
 rust/crates/query/src/operators/mod.rs	sole	shell	Maps a failed Arc::get_mut to SHARED_ALLOCATION_RESERVATION
+rust/crates/query/src/operators/mod.rs	invalid	shell	Builds the anomaly of the code and message that the caller gives.
+rust/crates/query/src/operators/mod.rs	broken	shell	Refuses with QUERY_EXECUTION_FAILED and the caller's message.
 rust/crates/query/src/operators/list.rs	batch_from_packed_list	shell	Uses checked byte bounds to fund the Arrow field, settle its lease and retain any backing allocation.
 rust/crates/query/src/operators/list.rs	expression_page	shell	Reserves temporary values, checks cancellation and evaluates the page in order before packing.
 rust/crates/query/src/operators/list.rs	integer_page	shell	Passes the bounded page length and indexed series reader to ordinal_column_by.
@@ -23656,6 +23664,7 @@ rust/crates/query/src/operators/literals.rs	rows	shell	Projects the Arrow row co
 rust/crates/query/src/operators/literals.rs	same_pages	shell	Supplies the concrete source and ordered Arrow batch comparison to same_pages_step.
 rust/crates/query/src/operators/literals.rs	supports_literal_rows	shell	Supplies literal_support_step with gather_row membership checks and scalar_result_type for each column.
 rust/crates/query/src/operators/literals.rs	value	shell	Maps missing page_at or page_column results to the page source anomaly and delegates row decoding to read_value.
+rust/crates/query/src/operators/literals.rs	literal_pages	shell	Wraps the funded pages as the page source of a literal relation.
 rust/crates/query/src/operators/mark.rs	absorb_build_key	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query/src/operators/mark.rs	append_candidate_batch	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query/src/operators/mark.rs	append_keyed_candidate	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
@@ -23874,6 +23883,8 @@ rust/crates/query/src/operators/runtime_schema.rs	scalar_result_type	shell	Proje
 rust/crates/query/src/operators/runtime_schema.rs	scan_schema	shell	Emits fields chosen by scan_field_step and uses check_inputs_step for valid time, system time and then predicates.
 rust/crates/query/src/operators/runtime_schema.rs	source_schema	shell	Reads the planned schema, literal rows, scan, binding or list elements selected by schema_step
 rust/crates/query/src/operators/runtime_schema.rs	unary_type	shell	unary_rule of the verified schema_step decides; one answer for each rule
+rust/crates/query/src/operators/runtime_schema.rs	relation	shell	Lends the logical plan of the physical node.
+rust/crates/query/src/operators/runtime_schema.rs	typed	shell	Builds a reference to column 0 that carries the given type.
 rust/crates/query/src/operators/scalar_key.rs	bind	shell	binds Arrow storage using scalar_key_step metadata and nullability checks
 rust/crates/query/src/operators/scalar_key.rs	bind_plain	shell	binds Arrow storage using scalar_key_step metadata and nullability checks
 rust/crates/query/src/operators/scalar_key.rs	bloom_hashes	shell	passes stored bytes to the hash functions and uses scalar_key_step for Boolean hashes and lane order
@@ -24054,6 +24065,9 @@ rust/crates/query/src/operators/spill.rs	write_framed_parts	shell	thin spill wra
 rust/crates/query/src/operators/spill.rs	write_single_join_record	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query/src/operators/spill.rs	write_spanned_join_record	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query/src/operators/spill.rs	writer	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
+rust/crates/query/src/operators/spill.rs	spill_limit	shell	Refuses with SPILL_LIMIT and the caller's message.
+rust/crates/query/src/operators/spill.rs	replay_fault	shell	Refuses with SPILL_IO and the caller's message.
+rust/crates/query/src/operators/spill.rs	io_error	shell	Refuses with SPILL_IO and the text of the I/O error.
 rust/crates/query/src/operators/theta.rs	arrow	shell	reads_null and reads_counts decide how a cell is read
 rust/crates/query/src/operators/theta.rs	bind	shell	binds one comparison after another
 rust/crates/query/src/operators/theta.rs	borrowed	shell	lends each variant
@@ -24257,6 +24271,7 @@ rust/crates/query/src/operators/vectorized_filter.rs	try_eval_truth_with_config	
 rust/crates/query/src/operators/vectorized_filter.rs	try_filter_batch_parallel	shell	parallel_stages decides; runs filter_morsel over the morsels
 rust/crates/query/src/operators/vectorized_filter.rs	unwrap_literal_or_param	shell	projects the value of a literal or a bound parameter
 rust/crates/query/src/operators/vectorized_filter.rs	values_of	shell	downcasts an Arrow array to its cells
+rust/crates/query/src/operators/vectorized_filter.rs	equality_bits	shell	Passes the bits of the float to float_bits::numeric, which joins the zeros and the NaNs.
 rust/crates/query/src/operators/vectorized_join.rs	all_null	shell	identifies the null column representation
 rust/crates/query/src/operators/vectorized_join.rs	append_row	shell	applies row_link and next_count to the run builder
 rust/crates/query/src/operators/vectorized_join.rs	bind	shell	binds the Arrow column and applies probe_kind
@@ -24702,6 +24717,7 @@ rust/crates/query/src/catalog_relation.rs	validate_live_types	shell	checks every
 rust/crates/query/src/catalog_relation.rs	validate_pg_type	shell	Projects catalog metadata into budgeted Arrow pages around catalog_relation_step
 rust/crates/query/src/catalog_relation.rs	validate_trie_levels	shell	checks every shown trie level before a page is built
 rust/crates/query/src/catalog_relation.rs	visible_table	shell	Projects catalog metadata into budgeted Arrow pages around catalog_relation_step
+rust/crates/query/src/catalog_relation.rs	catalog_arrow	shell	Refuses with CATALOG_LAYOUT and the text of the Arrow error.
 rust/crates/query/src/context.rs	as_one_read	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	at	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	binding	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
@@ -24752,6 +24768,7 @@ rust/crates/query/src/context.rs	text_scores	shell	thin query context wrapper de
 rust/crates/query/src/context.rs	under_span	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	unobserved	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	while_served	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
+rust/crates/query/src/context.rs	execution_child	shell	Opens a memory scope under the parent's budget and gives it to execution_child_with_memory.
 rust/crates/query/src/context/admission.rs	binding	shell	lends each part of the admission; query_tracer decides whether the tracer goes along
 rust/crates/query/src/context/admission.rs	check_cancelled	shell	check_cancellation decides; open callees: check_cancellation (query/src/context.rs)
 rust/crates/query/src/context/admission.rs	check_default_instant	shell	gives each answer of instant_check its result
@@ -24767,6 +24784,7 @@ rust/crates/query/src/context/admission.rs	two_defaults	shell	the one refusal of
 rust/crates/query/src/context/admission.rs	with_default_valid_time	shell	instant_check decides whether the instant is taken
 rust/crates/query/src/context/admission.rs	with_default_valid_time_range	shell	defaults_agree decides whether the range is taken
 rust/crates/query/src/context/admission.rs	with_scan_iid_range	shell	range_is_reversed decides whether the range is taken
+rust/crates/query/src/context/admission.rs	with_search_path	shell	Replaces the asker by the same user looking names up in the given path; every other setting stays.
 rust/crates/query/src/context/held_judgement.rs	begins	shell	reads the clock of the holder
 rust/crates/query/src/context/held_judgement.rs	erased	shell	compares the code and the kind of an anomaly and hands both to is_erased
 rust/crates/query/src/context/held_judgement.rs	judged	shell	adds the interval to the begin of a judgement
@@ -24848,6 +24866,7 @@ rust/crates/query/src/context/snapshot.rs	without_partitions	shell	thin snapshot
 rust/crates/query/src/context/snapshot.rs	writes_in	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	writes_relation	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
 rust/crates/query/src/context/snapshot.rs	writes_schema	shell	thin snapshot catalog/OID/visibility shell delegating decisions to verified snapshot_step
+rust/crates/query/src/context/snapshot.rs	snapshots	shell	Lends the snapshot of every partition, in the order of the partitions.
 rust/crates/query/src/cursor.rs	allocation_bound	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	buffers_share_memory	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	build_column_input	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
@@ -24951,6 +24970,7 @@ rust/crates/query/src/cursor.rs	transaction_claim_footprint	shell	thin query cur
 rust/crates/query/src/cursor.rs	transaction_claim_footprint_arrow	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	try_view_parameter_array	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	with_settings	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	relation	shell	Lends the logical plan of the physical root.
 rust/crates/query/src/execution.rs	admit	shell	reserves execution_step::layout_bytes and what the types of the parent own
 rust/crates/query/src/execution.rs	bind	shell	types, evaluates and overlays the arguments in order; execution_step gives the sizes
 rust/crates/query/src/execution.rs	bound_column	shell	binds an argument that is a column of the outer row
@@ -24983,6 +25003,7 @@ rust/crates/query/src/external.rs	offered_filters	shell	walks the conjuncts of a
 rust/crates/query/src/external.rs	open_external_scan	shell	places each column of the scan and starts the read of the source
 rust/crates/query/src/external.rs	page	shell	funds a batch by ByteSum and borrows its columns
 rust/crates/query/src/external.rs	too_large	shell	names one anomaly
+rust/crates/query/src/external.rs	undeclared	shell	Refuses with EXTERNAL_BATCH and names what differs from the declared schema.
 rust/crates/query/src/external_catalog.rs	binding	shell	looks a table up by catalog and name and binds its stored columns
 rust/crates/query/src/external_catalog.rs	bindings	shell	binds each table of one catalog
 rust/crates/query/src/external_catalog.rs	holds	shell	asks one map for a key
@@ -25039,6 +25060,7 @@ rust/crates/query/src/join_statistics.rs	table_rows	shell	Exposes optional estim
 rust/crates/query/src/join_statistics.rs	table_rows_estimate	shell	Reads flushed and live counts for the partition fold.
 rust/crates/query/src/lib.rs	definition_ordinal	shell	reads the default catalog, and definition_search_step answers from the first partition in order that names the definition
 rust/crates/query/src/lib.rs	owned_charge	shell	Arc exclusivity decides the lease, and a shared charge takes the page allocation refusal
+rust/crates/query/src/lib.rs	invalid	shell	Builds the anomaly of the code and message that the caller gives.
 rust/crates/query/src/open_columns.rs	apply_plan	shell	gathers the parts of an apply plan with the binder of its dependent input
 rust/crates/query/src/open_columns.rs	batch_shape	shell	passes the node to batch_shape_at on a grown stack and keeps the answer
 rust/crates/query/src/open_columns.rs	batch_shape_at	shell	names the shape of an operator over one input and passes any other on
@@ -25213,6 +25235,8 @@ rust/crates/query/src/scan.rs	tested_columns	shell	narrows and is_testable decid
 rust/crates/query/src/scan.rs	total_literal	shell	lists the literals whose comparisons cannot fail; is_total_instant decides an instant
 rust/crates/query/src/scan.rs	total_scalar	shell	lists the types whose comparisons cannot fail; is_total_instant decides an instant
 rust/crates/query/src/scan.rs	value	shell	is_open_bound decides whether the default stands
+rust/crates/query/src/scan.rs	matches	shell	Passes the id to SelectionWalk::holds, which decides and advances the walk.
+rust/crates/query/src/scan.rs	zone	shell	Copies the zone of the session.
 rust/crates/query/src/scan/open.rs	accept_answer	shell	Routes an index answer by claim shape and refuses incompatible ordered streams.
 rust/crates/query/src/scan/open.rs	add_candidates	shell	Records the claimed path and queues a nonempty projection for local or ordered resolution.
 rust/crates/query/src/scan/open.rs	add_ordered	shell	Attaches the ordered stream and builds complementary present and NULL heads for sparse ordering.
@@ -25286,6 +25310,7 @@ rust/crates/query/src/temporal_join.rs	typed	shell	downcasts an Arrow array and 
 rust/crates/query/src/temporal_join.rs	validate	shell	visits input rows with past_end and predecessor before validating adjacent pairs
 rust/crates/query/src/temporal_join.rs	validate_pair	shell	compares partition keys and reports the in_order and overlaps decisions
 rust/crates/query/src/temporal_join.rs	value	shell	borrows the sort key at a row in its Arrow representation
+rust/crates/query/src/temporal_join.rs	input	shell	Refuses with TEMPORAL_JOIN_INPUT and the caller's message.
 rust/crates/query/src/text_score_admission.rs	add_columns	shell	files the columns of a scan and the aliases of a projection
 rust/crates/query/src/text_score_admission.rs	add_scores	shell	collects the arguments of each search score in the expressions
 rust/crates/query/src/text_score_admission.rs	bind_corpus	shell	refuses totals that score_step::are_counts does not admit
@@ -25302,6 +25327,7 @@ rust/crates/query/src/text_score_admission.rs	places	shell	hands out the places 
 rust/crates/query/src/text_score_admission.rs	probe_text	shell	takes the text out of a literal or a parameter, none for a null, and words any other
 rust/crates/query/src/text_score_admission.rs	select_epochs	shell	reads the published statistics of each place under one partition budget
 rust/crates/query/src/text_score_admission.rs	share	shell	charges and files a scorer under another name
+rust/crates/query/src/text_score_admission.rs	read	shell	Reads the held sections at the admitted versions, and refuses with section_missing where none is held.
 rust/crates/query/src/text_scores.rs	requires_index	shell	words one refusal
 rust/crates/query/src/text_scores.rs	score	shell	scores the document with the scorer that it finds, and refuses without one
 rust/crates/query/src/text_scores.rs	scorer	shell	looks up the scorer of a column, an analyzer and a probe
@@ -25316,6 +25342,7 @@ rust/crates/query/src/trace.rs	remaining	shell	Forward batch operations to the o
 rust/crates/query/src/trace.rs	skip_complete_pages	shell	Forward batch operations to the owned cursor and retain optional trace state
 rust/crates/query/src/trace.rs	start	shell	Open spans and attach plan evidence using trace_step reservation and startup rules
 rust/crates/query/src/trace.rs	wrap_batches	shell	Forward batch operations to the owned cursor and retain optional trace state
+rust/crates/query/src/trace.rs	context	shell	Gives the context of the query span.
 rust/crates/query/src/trace/cursor_metrics.rs	completed	shell	one call of record_duration with the elapsed time
 rust/crates/query/src/trace/cursor_metrics.rs	elapsed	shell	one reading of the clock less the start
 rust/crates/query/src/trace/cursor_metrics.rs	millis	shell	told_millis of the verified cursor_metrics_step decides
@@ -31745,6 +31772,7 @@ rust/crates/query/src/sections/count_contributors.rs	staged	shell	filters admitt
 rust/crates/query/src/sections/count_contributors.rs	start_count	shell	checks the split cursor address with cursor_address and obtains its starting ordinal from initial
 rust/crates/query/src/sections/count_contributors.rs	walk	shell	advances the place ranges from the settled key and truncates staged input at settled_lookahead
 rust/crates/query/src/sections/count_contributors.rs	window	shell	fetches one primary window, obtains its unresolved frontier and sends its rows to collect
+rust/crates/query/src/sections/count_contributors.rs	primary	shell	Projects the prefix, suffix and valid start of the row; primary_key puts them in order.
 rust/crates/query/src/erase.rs	check_units	shell	collect the borrowed units for open_in_ledger and translate its closed and unread failures under erased-units
 rust/crates/query/src/erase/dated_work.rs	admit	shell	Checks the request and its units, then uses finite, earliest_end and fixed_expiry to bound the work and date each first mint.
 rust/crates/query/src/erase/dated_work.rs	check_request	shell	compares the evidence of a request with the request; request_window decides its times
@@ -31777,6 +31805,8 @@ rust/crates/query/src/sections/filter/cells.rs	typed	shell	casts the array to it
 rust/crates/query/src/sections/filter/cells.rs	units	shell	casts the unit lists and their members
 rust/crates/query/src/sections/filter/cells.rs	unsupported	shell	gives the refusal
 rust/crates/query/src/sections/filter/cells.rs	valid	shell	takes the null mask of a column that the batch has
+rust/crates/query/src/sections/filter/cells.rs	invalid	shell	Refuses with INVALID_PREDICATE and the caller's message.
+rust/crates/query/src/sections/filter/cells.rs	float	shell	Reads the cell, nothing for a null, and wraps the float in F64.
 rust/crates/query/src/interest.rs	capture_interest	shell	checks the projection and predicate, resolves membership at the cut and attaches rows for a positioned observation
 rust/crates/query/src/interest.rs	captured_bytes	shell	measures both parts; interest_step::captured_bytes adds them
 rust/crates/query/src/interest.rs	drained	shell	no rows, or what scan::told_through says
@@ -32002,6 +32032,12 @@ rust/crates/query/src/sections/query/ranked.rs	required_distance_bound	shell	thi
 rust/crates/query/src/sections/query/ranked.rs	resolve_footprint	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
 rust/crates/query/src/sections/query/ranked.rs	text_after	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
 rust/crates/query/src/sections/query/ranked.rs	vector_side_bytes	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
+rust/crates/query/src/sections/query/ranked.rs	first_batch_len	shell	Passes the page limit; first_batch_window_len decides.
+rust/crates/query/src/sections/query/ranked.rs	page_boundary	shell	Lends the first position that the page turned away, as PageHits::next names it; none where it turned none away.
+rust/crates/query/src/sections/query/ranked.rs	last_place	shell	Projects the cell, id and place of the page boundary, in leaf order.
+rust/crates/query/src/sections/query/ranked.rs	position	shell	Copies the table, score, cell, key, version, ordinal and valid start of one hit into its position.
+rust/crates/query/src/sections/query/ranked.rs	lookahead	shell	Projects the score and cell of the page boundary.
+rust/crates/query/src/sections/query/ranked.rs	required_hits	shell	Passes the page limit and the recall target; recall_hits decides through target_hits.
 rust/crates/query/src/sections/query/spatial.rs	charge_candidate	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/query/src/sections/query/spatial.rs	competitive_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/query/src/sections/query/spatial.rs	cover	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
@@ -32327,6 +32363,7 @@ rust/crates/query/src/sections/read.rs	vector_routing	shell	thin constructor or 
 rust/crates/query/src/sections/read.rs	visibility_column	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	visible_rank_slice	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	walk_ordered	shell	Requests ordered fronts from Steps and constructs an OrderedMerge over the returned windows.
+rust/crates/query/src/sections/read.rs	section_time	shell	Pairs the section_window of the valid selection with the time of the read; none where the entry has no selection.
 rust/crates/query/src/sections/read/analytics.rs	arrow_scratch_bytes	shell	accumulates checked bitmap, alignment and column charges
 rust/crates/query/src/sections/read/analytics.rs	column_bytes	shell	routes each Arrow type to fixed width, bitmap or offset and payload charges
 rust/crates/query/src/sections/read/analytics.rs	mask	shell	routes scalar evaluation or builds the Arrow batch inside the scratch reservation
@@ -32335,6 +32372,7 @@ rust/crates/query/src/sections/read/analytics.rs	payload_bytes	shell	sums variab
 rust/crates/query/src/sections/read/analytics.rs	project_column	shell	materializes nullable typed Arrow arrays and rejects unexpected values
 rust/crates/query/src/sections/read/analytics.rs	projected_columns	shell	visits referenced fields and abandons projection on a rejected append
 rust/crates/query/src/sections/read/analytics.rs	scratch	shell	folds field charges over the actual range capacities and prefix size
+rust/crates/query/src/sections/read/analytics.rs	ceiling	shell	Passes the entry length and the length of both range ends; analytics_step's ceiling bounds the charge.
 rust/crates/query/src/sections/read/arrow_answer.rs	columns	shell	Compares the Arrow fields in order and pairs each admitted name with its declared column.
 rust/crates/query/src/sections/read/arrow_answer.rs	scores	shell	Downcasts the score column and checks completeness and each floating point classification.
 rust/crates/query/src/sections/read/arrow_answer.rs	system_column	shell	Groups native address, time and origin names for reserved.
@@ -32434,6 +32472,8 @@ rust/crates/query/src/sections/read/primary.rs	unwrap_window_read	shell	thin pri
 rust/crates/query/src/sections/read/primary.rs	value_matches_vectorized_column	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/query/src/sections/read/primary.rs	walk	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/query/src/sections/read/primary.rs	with_logical_id_column	shell	Reads Arrow ID cells, passes split_key suffixes to logical_id_cell and rebuilds the batch.
+rust/crates/query/src/sections/read/primary.rs	compare_slices	shell	Passes both slices and the direction to primary_cmp, the second one as a cursor with its start.
+rust/crates/query/src/sections/read/primary.rs	unbounded	shell	Refuses with ROW_PAGE_UNBOUNDED and the caller's message.
 rust/crates/query/src/sections/read/spatial_filter.rs	answer	shell	Applies addition_step to staged rows and passes the committed and staged candidates to row_answer_bounded.
 rust/crates/query/src/sections/read/spatial_filter.rs	candidates	shell	Uses the spatial index only with database access and passes admits_spatial_row to both indexed and partition reads.
 rust/crates/query/src/sections/read/spatial_filter.rs	evidence	shell	charges and captures committed versions and staged units for eligible spatial answers
@@ -32518,6 +32558,9 @@ rust/crates/query/src/sections/query_witness.rs	validate_fuse_len	shell	thin rec
 rust/crates/query/src/sections/query_witness.rs	validate_fuse_pairing	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/query/src/sections/query_witness.rs	validate_fuse_slot	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/query/src/sections/query_witness.rs	value_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/query/src/sections/query_witness.rs	new	shell	Lends each field of the row under its answer name; the exhaustive pattern leaves none out.
+rust/crates/query/src/sections/query_witness.rs	admits_series_replay	shell	Passes the position of the witness's basis and CHANGE_WINDOW; admits_series_replay_distance decides.
+rust/crates/query/src/sections/query_witness.rs	shown_page	shell	Lends the hits and the resume position; the exhaustive patterns name what the answer leaves out: footprint, meta, cut, generation and ranking.
 rust/crates/query/src/sections/index_seek.rs	admits_row	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	after_candidate	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	aggregate_candidate	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -32577,6 +32620,8 @@ rust/crates/query/src/sections/seek.rs	units_key	shell	thin seek shell delegatin
 rust/crates/query/src/sections/index_seek.rs	width_covers_filter	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	width_covers_measure	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	window_value	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/query/src/sections/index_seek.rs	place_rows	shell	Encodes the row key of the place with an empty id; prefixed gives the range that it begins.
+rust/crates/query/src/sections/index_seek.rs	place_entries	shell	Encodes the place as an ordered component; prefixed gives the range that it begins.
 rust/crates/query/src/sections/seek.rs	with_members	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/batch.rs	admit	shell	the default view prepares nothing and Redemption binds its single query with query_at
 rust/crates/query/src/sections/batch.rs	admits_direct	shell	independent_query and the query check decide; names the definition that a store may answer under
@@ -32594,6 +32639,10 @@ rust/crates/query/src/changes/feed.rs	page	shell	asks the store for its window a
 rust/crates/query/src/submit.rs	require_series_labels	shell	The default predecessor reports EvidenceUnavailable when it cannot check displaced series labels.
 rust/crates/query/src/submit.rs	unnamed_versions	shell	The default predecessor leaves no versions out of unit_versions.
 rust/crates/query/src/submit.rs	unread_cells	shell	The default predecessor reports no undecoded cells for the row.
+rust/crates/query/src/submit.rs	witness_checked	shell	Adds one to the witness checks under the lock; count saturates.
+rust/crates/query/src/submit.rs	receipt_checked	shell	Adds one to the receipt checks under the lock; count saturates.
+rust/crates/query/src/submit.rs	guard_checked	shell	Adds one to the guard checks under the lock; count saturates.
+rust/crates/query/src/submit.rs	mutation_checked	shell	Adds one to the mutation checks under the lock; count saturates.
 rust/crates/query/src/sections/text.rs	add_expansion	shell	text range and dictionary traversal over text_step and the ordered key codecs
 rust/crates/query/src/sections/text.rs	candidate_digest	shell	encodes the score, identity and slice of one text candidate into the cursor digest
 rust/crates/query/src/sections/text.rs	collect_document_rows	shell	text range and dictionary traversal over text_step and the ordered key codecs
@@ -32631,12 +32680,14 @@ rust/crates/query/src/sections/text.rs	statistics	shell	candidate and corpus ada
 rust/crates/query/src/sections/text.rs	summary	shell	text range and dictionary traversal over text_step and the ordered key codecs
 rust/crates/query/src/sections/text.rs	take_chunk	shell	candidate and corpus adapter over text_step, chunk_step and the text scorer
 rust/crates/query/src/sections/text.rs	with_filter	shell	text range and dictionary traversal over text_step and the ordered key codecs
+rust/crates/query/src/sections/text.rs	prefix	shell	Passes the score, id and place of the hit to rank_prefix.
 rust/crates/query/src/sections/total_basis.rs	admits_carry	shell	passes three facts to the verified admits_carry
 rust/crates/query/src/sections/total_basis.rs	carries_at	shell	joins the selection of the predicate, its members and admits_carry
 rust/crates/query/src/sections/total_basis.rs	counts	shell	joins is_open, the selection of the predicate, counts of the rule and reaches
 rust/crates/query/src/sections/total_basis.rs	new	shell	moved, is_measured and carry decide; the rest is copied
 rust/crates/query/src/sections/total_basis.rs	of_witness	shell	finds the followed section by its name and reads at clock_of
 rust/crates/query/src/sections/total_basis.rs	reaches	shell	passes two facts to the verified reaches; open callees: reaches (typed/src/query/ranked.rs)
+rust/crates/query/src/sections/total_basis.rs	window	shell	Gives the section_window of the valid selection.
 rust/crates/query/src/witness_expiry.rs	ends_answer	shell	Routes the footprint through expiry_by_row, applies witness_held at its row or section clock and returns the deadline on a matcher recheck.
 rust/crates/query/src/witness_expiry.rs	withdrawn	shell	Projects the valid span through changes::span and passes the whole withdrawal at the expiry stamp to signed for each target.
 rust/crates/budget/src/workspace.rs	absorb	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
@@ -34526,6 +34577,9 @@ rust/crates/query/src/scan_admission/identity.rs	identity_parameter_cell	shell	R
 rust/crates/query/src/scan_budget.rs	admit	shell	asks check_deadline and then the lane gate for a permit
 rust/crates/query/src/scan_budget.rs	check_deadline	shell	compares the clock with the deadline; scan_budget_step::deadline_result decides
 rust/crates/query/src/scan_budget.rs	default	shell	uses the host default capacity
+rust/crates/query/src/scan_budget.rs	new	shell	Opens a lane gate with the given limits.
+rust/crates/query/src/scan_budget.rs	with_capacity	shell	LaneConcurrencyLimits::from_total divides the places among the lanes; opens the budget with them.
+rust/crates/query/src/scan_budget.rs	snapshot	shell	Gives the lane gate's own snapshot.
 rust/crates/query/src/sections/covered.rs	matches	shell	typed image and covered field adapter over the index codecs
 rust/crates/query/src/sections/covered.rs	matches_row	shell	typed image and covered field adapter over the index codecs
 rust/crates/query/src/sections/covered.rs	new	shell	Collects top-level terms, flattening spatial conjunctions with conjuncts. covered_column and covered_term select the tests a posting can answer.
