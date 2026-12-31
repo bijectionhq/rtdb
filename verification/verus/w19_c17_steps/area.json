@@ -56,6 +56,7 @@
     "proof::refusals_step::keep_wait": "rust/crates/maintenance/src/jobs/refusals_step.rs",
     "proof::refusals_step::keep_pause": "rust/crates/maintenance/src/jobs/refusals_step.rs",
     "proof::attachment_step::marker_tag": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+    "proof::attachment_step::named_entry": "rust/crates/fold-core/src/erasure/attachment_step.rs",
     "proof::attachment_step::named_tag": "rust/crates/fold-core/src/erasure/attachment_step.rs",
     "proof::attachment_step::same_digest": "rust/crates/fold-core/src/erasure/attachment_step.rs",
     "proof::attachment_step::identify": "rust/crates/fold-core/src/erasure/attachment_step.rs",
@@ -1289,6 +1290,57 @@
           "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
           "function": "marker_tag",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "named_entry_swaps_its_tag": {
+      "defect": "A row entry carries the tag of its table's aggregate.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "out[head] = named_tag(subject);",
+          "replace": "out[head] = named_tag(!subject);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "named_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "named_entry_cuts_its_domain": {
+      "defect": "An entry loses the last byte of the reserved domain, so a request may name it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "while at < head {",
+          "replace": "while at + 1 < head {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "named_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "named_entry_cuts_its_hash": {
+      "defect": "Rows whose hashes differ only in the last byte share an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "while next < 32 {",
+          "replace": "while next < 31 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "named_entry",
+          "category": "invariant not satisfied before loop"
         }
       ]
     },

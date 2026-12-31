@@ -13016,10 +13016,13 @@ rust/crates/fold-core/src/erasure/dependency.rs	any	shell	records the explicit r
 rust/crates/fold-core/src/erasure/dependency.rs	any_digest	shell	reads the cached ANY unit digest
 rust/crates/fold-core/src/erasure/dependency.rs	entries	shell	materializes rows, widened tables and the marker selected by lists_rows, coverage, table_marker and names_tables
 rust/crates/fold-core/src/erasure/dependency.rs	extend	shell	unions the raw units, rows and tables and merges lineage scope with attachment_step::merge_scope
-rust/crates/fold-core/src/erasure/dependency.rs	named	shell	feeds both length-prefixed table names and the optional IID to the digest and prefixes the tag chosen by named_tag
+rust/crates/fold-core/src/erasure/dependency.rs	named	shell	copies the fixed-width entry of named_array into a vector
+rust/crates/fold-core/src/erasure/dependency.rs	named_array	shell	hands the hasher of the table names and the optional IID to named_array_from_hasher
+rust/crates/fold-core/src/erasure/dependency.rs	named_array_from_hasher	shell	appends the optional IID to the hashed names; attachment_step::named_entry lays out the domain, tag and hash
 rust/crates/fold-core/src/erasure/dependency.rs	reserved	shell	concatenates the fixed dependency domain with one tag byte
 rust/crates/fold-core/src/erasure/dependency.rs	row	shell	inserts the row in its table only when attachment_step::insert_row requests it
 rust/crates/fold-core/src/erasure/dependency.rs	subject_digest	shell	hashes the subject attachment for the supplied table and row
+rust/crates/fold-core/src/erasure/dependency.rs	table_hasher	shell	streams the schema and table names in order into SHA-256, each behind its big-endian length
 rust/crates/fold-core/src/erasure/dependency.rs	unresolved_digest	shell	reads the cached UNRESOLVED unit digest
 rust/crates/fold-core/src/erasure/dependency.rs	withheld	shell	passes the WITHHELD tag to reserved
 rust/crates/fold-core/src/erasure/dependency.rs	withheld_digest	shell	reads the cached WITHHELD unit digest

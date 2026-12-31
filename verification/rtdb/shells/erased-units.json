@@ -324,7 +324,7 @@
         "rust/crates/fold-core/src/erasure/dependency.rs"
       ],
       "require": {
-        "every reserved entry of a receipt starts with that prefix": "RECEIPT_DEPENDENCY as DOMAIN[\\s\\S]*?fn reserved\\(kind: u8\\) -> Vec<u8> \\{ \\[DOMAIN, &\\[kind\\]\\]\\.concat\\(\\) \\}[\\s\\S]*?\\[DOMAIN, &\\[kind\\], digest\\.finalize\\(\\)\\.as_slice\\(\\)\\]\\.concat\\(\\)"
+        "every reserved entry of a receipt starts with that prefix": "RECEIPT_DEPENDENCY as DOMAIN[\\s\\S]*?fn reserved\\(kind: u8\\) -> Vec<u8> \\{ \\[DOMAIN, &\\[kind\\]\\]\\.concat\\(\\) \\}[\\s\\S]*?attachment::named_entry\\(DOMAIN, iid\\.is_some\\(\\), &digest\\.finalize\\(\\)\\.into\\(\\)\\)"
       }
     },
     {

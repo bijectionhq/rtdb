@@ -64064,6 +64064,7 @@
         "rtdb_fold_core::erasure::attachment_step::insert_table": "rust/crates/fold-core/src/erasure/attachment_step.rs",
         "rtdb_fold_core::erasure::attachment_step::marker_tag": "rust/crates/fold-core/src/erasure/attachment_step.rs",
         "rtdb_fold_core::erasure::attachment_step::merge_scope": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::named_entry": "rust/crates/fold-core/src/erasure/attachment_step.rs",
         "rtdb_fold_core::erasure::attachment_step::named_tag": "rust/crates/fold-core/src/erasure/attachment_step.rs",
         "rtdb_fold_core::erasure::attachment_step::names_tables": "rust/crates/fold-core/src/erasure/attachment_step.rs",
         "rtdb_fold_core::erasure::attachment_step::same_digest": "rust/crates/fold-core/src/erasure/attachment_step.rs",
@@ -65185,6 +65186,27 @@
           "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
           "find": "{ *entry == *marker }",
           "replace": "{ true }"
+        },
+        "named_entry_swaps_its_tag": {
+          "function": "rtdb_fold_core::erasure::attachment_step::named_entry",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "out[head] = named_tag(subject);",
+          "replace": "out[head] = named_tag(!subject);",
+          "defect": "A row entry carries the tag of its table's aggregate."
+        },
+        "named_entry_cuts_its_domain": {
+          "function": "rtdb_fold_core::erasure::attachment_step::named_entry",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "while at < head {",
+          "replace": "while at + 1 < head {",
+          "defect": "An entry loses the last byte of the reserved domain, so a request may name it."
+        },
+        "named_entry_cuts_its_hash": {
+          "function": "rtdb_fold_core::erasure::attachment_step::named_entry",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "while next < 32 {",
+          "replace": "while next < 31 {",
+          "defect": "Rows whose hashes differ only in the last byte share an entry."
         },
         "lose_table_entries": {
           "function": "rtdb_fold_core::erasure::attachment_step::names_tables",

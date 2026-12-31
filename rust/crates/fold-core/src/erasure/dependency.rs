@@ -38,14 +38,8 @@ fn table_hasher(table: &TableRef) -> Sha256 {
 }
 
 fn named_array_from_hasher(mut digest: Sha256, iid: Option<Iid>) -> [u8; NAMED_LEN] {
-    let kind = attachment::named_tag(iid.is_some());
     if let Some(iid) = iid { digest.update(iid.0); }
-    let hash = digest.finalize();
-    let mut out = [0u8; NAMED_LEN];
-    out[..DOMAIN.len()].copy_from_slice(DOMAIN);
-    out[DOMAIN.len()] = kind;
-    out[DOMAIN.len() + 1..].copy_from_slice(&hash);
-    out
+    attachment::named_entry(DOMAIN, iid.is_some(), &digest.finalize().into())
 }
 
 fn named_array(table: &TableRef, iid: Option<Iid>) -> [u8; NAMED_LEN] {
@@ -187,6 +181,15 @@ mod tests {
         let mut tables = Dependencies::default();
         for table in 0..=MAX_NAMED { tables.aggregate(&TableRef::new("public", format!("t{table}"))); }
         assert_eq!(tables.entries(), BTreeSet::from([reserved(0)]));
+    }
+
+    #[test]
+    fn a_named_entry_is_the_domain_its_tag_and_the_hash_of_the_framed_names() {
+        let table = TableRef::new("ab", "c");
+        let names = [&2u64.to_be_bytes()[..], b"ab", &1u64.to_be_bytes(), b"c"].concat();
+        let entry = |tag: u8, hashed: &[u8]| [DOMAIN, &[tag], Sha256::digest(hashed).as_slice()].concat();
+        assert_eq!(named(&table, None), entry(2, &names));
+        assert_eq!(named(&table, Some(iid(7))), entry(1, &[&names[..], &iid(7).0].concat()));
     }
 
     #[test]

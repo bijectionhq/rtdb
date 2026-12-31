@@ -41,6 +41,44 @@ pub(super) fn marker_tag(marker: Marker) -> u8 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if subject { 1u8 } else { 2u8 }))]
 pub(super) fn named_tag(subject: bool) -> u8 { if subject { 1 } else { 2 } }
 
+/// The entry of a row or of a table's aggregate: the domain, the tag of its kind and the hash of what it names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires domain@.len() + 33 == N,
+    ensures out@ =~= domain@.push(if subject { 1u8 } else { 2u8 }) + hash@,
+))]
+pub(super) fn named_entry<const N: usize>(domain: &[u8], subject: bool, hash: &[u8; 32]) -> [u8; N] {
+    let head = domain.len();
+    let mut out = [0u8; N];
+    let mut next = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            head + 33 == N,
+            next <= 32,
+            forall|k: int| head < k < head + 1 + next ==> #[trigger] out@[k] == hash@[k - head - 1],
+        decreases 32 - next,
+    ))]
+    while next < 32 {
+        out[head + 1 + next] = hash[next];
+        next += 1;
+    }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            head == domain@.len(),
+            head + 33 == N,
+            at <= head,
+            forall|k: int| 0 <= k < at ==> #[trigger] out@[k] == domain@[k],
+            forall|k: int| head < k < N ==> #[trigger] out@[k] == hash@[k - head - 1],
+        decreases head - at,
+    ))]
+    while at < head {
+        out[at] = domain[at];
+        at += 1;
+    }
+    out[head] = named_tag(subject);
+    out
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> *entry == *marker))]
 pub(super) fn same_digest(entry: &[u8; 32], marker: &[u8; 32]) -> bool { *entry == *marker }
 

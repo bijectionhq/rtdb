@@ -1,6 +1,7 @@
 //! Pure logical-erasure values and decisions: masks, ledger marks, publication admission, and deployment
 //! erasure policy. No `async`, no store, no clock, and no ports.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attachment_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
