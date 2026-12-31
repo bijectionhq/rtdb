@@ -187364,7 +187364,7 @@
           "function": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "let versions = write(key, value);",
-          "replace": "let (live, retained, replay) = write(key, value);\n    let versions = (retained, live, replay);",
+          "replace": "let (live, retained, replay) = write(key, value);\n    let versions = (retained.0, (live, retained.1), replay);",
           "defect": "Exchange the live and retained map samples returned by a write."
         },
         "keyed_oracle_shared_take_call_predicted_payload": {
@@ -187408,6 +187408,90 @@
           "find": "let empty = inspect();",
           "replace": "let (owned, _, retained, owned_saved) = inspect();\n    let empty = (owned, owned, retained, owned_saved);",
           "defect": "Overwrite the borrowed emptiness result with the owned result before checking agreement."
+        },
+        "keyed_oracle_tree_get_call_report_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::tree_get_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "size == slot_count(rows), (found, size)",
+          "replace": "size == slot_count(rows), (found, 0usize)",
+          "defect": "Report a zero tree extent after checking the actual size."
+        },
+        "keyed_oracle_shared_get_call_report_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_get_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "hits.3 == hits.2, hits",
+          "replace": "hits.3 == hits.2, (hits.0, hits.1, hits.0, hits.1)",
+          "defect": "Return live reads in place of saved reads after checking both versions."
+        },
+        "keyed_oracle_first_where_call_report_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_where_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "visits == examined_rows(rows, after, through, found), (found, visits)",
+          "replace": "visits == examined_rows(rows, after, through, found), (found, 0usize)",
+          "defect": "Hide the predicate visit count after checking the scan."
+        },
+        "keyed_oracle_shared_set_call_report_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_set_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "versions.2 == versions.0, versions",
+          "replace": "versions.2 == versions.0, (versions.0, versions.1, versions.0)",
+          "defect": "Return the initial write sample in place of the replay."
+        },
+        "keyed_oracle_shared_take_call_report_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_take_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "taken.4 == taken.1, taken",
+          "replace": "taken.4 == taken.1, (taken.0, taken.1, taken.2, None, taken.4)",
+          "defect": "Suppress a second displacement in the reported replay."
+        },
+        "keyed_oracle_holds_call_report_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::holds_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "held.2 == slot_count(rows), held",
+          "replace": "held.2 == slot_count(rows), (held.0, held.1, 0usize)",
+          "defect": "Return zero for the observed set size after checking it."
+        },
+        "keyed_oracle_none_call_report_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::none_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "borrowed == fresh, (fresh, borrowed)",
+          "replace": "borrowed == fresh, (borrowed, fresh)",
+          "defect": "Exchange the owned and borrowed fresh groups in the report."
+        },
+        "keyed_oracle_is_none_call_report_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::is_none_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "empty.3 == empty.2, empty",
+          "replace": "empty.3 == empty.2, (empty.0, empty.1, empty.3, empty.2)",
+          "defect": "Transpose only the saved emptiness readings after checking them."
+        },
+        "keyed_oracle_enter_call_report_local": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "entered.3 == (true, true), entered",
+          "replace": "entered.3 == (true, true), ((entered.0.0, entered.0.1, false, entered.0.3), entered.1, entered.2, entered.3)",
+          "defect": "Hide a second membership change on the local set after checking enter replay."
+        },
+        "keyed_oracle_enter_call_report_shared": {
+          "function": "rtdb_storage_encoding::keyed::oracle::enter_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "entered.3 == (true, true), entered",
+          "replace": "entered.3 == (true, true), (entered.0, (entered.1.0, entered.1.1, false, entered.1.3), entered.2, entered.3)",
+          "defect": "Hide a second membership change on the shared set after checking enter replay."
+        },
+        "keyed_oracle_leave_call_report_local": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "left.3 == (false, false), left",
+          "replace": "left.3 == (false, false), ((left.0.0, left.0.1, false, left.0.3), left.1, left.2, left.3)",
+          "defect": "Hide a second membership change on the local set after checking leave replay."
+        },
+        "keyed_oracle_leave_call_report_shared": {
+          "function": "rtdb_storage_encoding::keyed::oracle::leave_call",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "left.3 == (false, false), left",
+          "replace": "left.3 == (false, false), (left.0, (left.1.0, left.1.1, false, left.1.3), left.2, left.3)",
+          "defect": "Hide a second membership change on the shared set after checking leave replay."
         },
         "keyed_oracle_tree_get_call_reject_miss": {
           "function": "rtdb_storage_encoding::keyed::oracle::tree_get_call",

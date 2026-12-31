@@ -3757,25 +3757,41 @@ mod tests {
             assert!(!oracle::enter_call(empty, empty, 0, |_| (added, added, snapshots, (true, true))).0);
             assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, snapshots, (false, false))).0);
         }
-        assert!(!oracle::enter_call(empty, empty, 0, |_| (added, (true, present, true, present), (absent, absent), (true, true))).0);
         assert!(!oracle::enter_call(empty, empty, 0, |_| ((true, absent, false, present), added, (absent, absent), (true, true))).0);
         assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, (absent, absent), (false, false))).0);
         assert!(!oracle::leave_call(one, one, 0, |_| (removed, (true, absent, false, present), (present, present), (false, false))).0);
         assert!(!oracle::none_call(|| (((false, false, false), 1), ((false, false, false), 1))).0);
         assert!(!oracle::is_none_call(empty, one, || (true, true, true, true)).0);
-        assert!(!oracle::tree_get_call(one, 0, |_| (Some(7), 2)).0);
-        assert!(!oracle::shared_get_call(empty, one, 0, |_| (None, None, Some(7), None)).0);
-        assert!(!oracle::first_where_call(one, None, None, false, |_, _, _| (Some((0, 7)), 2)).0);
-        assert!(!oracle::shared_set_call(empty, empty, 0, 7, |_, _| ((one, 1), ((empty, 0), (empty, 0)), (empty, 0))).0);
-        assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 0), ((one, 1), (one, 1)), Some(7), (empty, 0))).0);
+        let lookup = (Some(7), 2);
+        assert_eq!(oracle::tree_get_call(one, 0, |_| lookup), (false, lookup));
+        let reads = (None, None, Some(7), None);
+        assert_eq!(oracle::shared_get_call(empty, one, 0, |_| reads), (false, reads));
+        let scan = (Some((0, 7)), 2);
+        assert_eq!(oracle::first_where_call(one, None, None, false, |_, _, _| scan), (false, scan));
+        let write = ((one, 1), ((empty, 0), (empty, 0)), (empty, 0));
+        assert_eq!(oracle::shared_set_call(empty, empty, 0, 7, |_, _| write), (false, write));
+        let take = (Some(7), (empty, 0), ((one, 1), (one, 1)), Some(7), (empty, 0));
+        assert_eq!(oracle::shared_take_call(one, one, 0, |_| take), (false, take));
         assert!(!oracle::shared_take_call(one, one, 0, |_| (Some(7), (empty, 0), ((one, 1), (one, 1)), None, (one, 1))).0);
-        assert!(!oracle::holds_call(one, 0, |_| (true, true, 0)).0);
+        let probe = (true, true, 2);
+        assert_eq!(oracle::holds_call(one, 0, |_| probe), (false, probe));
+        let twice_added = (true, present, true, present);
+        let twice_removed = (true, absent, true, absent);
+        for (local, shared) in [(twice_added, added), (added, twice_added)] {
+            let insert = (local, shared, (absent, absent), (true, true));
+            assert_eq!(oracle::enter_call(empty, empty, 0, |_| insert), (false, insert));
+        }
+        for (local, shared) in [(twice_removed, removed), (removed, twice_removed)] {
+            let remove = (local, shared, (present, present), (false, false));
+            assert_eq!(oracle::leave_call(one, one, 0, |_| remove), (false, remove));
+        }
         for disagreement in [(false, true), (true, false)] {
             assert!(!oracle::enter_call(empty, empty, 0, |_| (added, added, (absent, absent), disagreement)).0);
             assert!(!oracle::leave_call(one, one, 0, |_| (removed, removed, (present, present), disagreement)).0);
         }
-        assert!(!oracle::none_call(|| (absent, present)).0);
-        assert!(!oracle::is_none_call(empty, one, || (true, true, false, true)).0);
+        assert_eq!(oracle::none_call(|| (absent, present)), (false, (absent, present)));
+        let readings = (true, true, false, true);
+        assert_eq!(oracle::is_none_call(empty, one, || readings), (false, readings));
     }
 
     #[test]
