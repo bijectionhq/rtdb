@@ -113,6 +113,25 @@ impl Worker {
         Ok(worker)
     }
 
+    /// Poll a read-only future once inline under the worker runtime context when
+    /// running outside deterministic stepped simulation. Avoids allocating a
+    /// tokio task, sync_channel, and cross-thread wakeup when the future completes
+    /// synchronously (e.g. local head-register reads).
+    fn try_run_inline<T, F: Future<Output = T>>(&self, work: impl FnOnce() -> F) -> Option<T> {
+        #[cfg(feature = "sim")]
+        if self.stepped.is_some() {
+            return None;
+        }
+        let runtime = self.runtime.as_ref()?;
+        let _entered = runtime.enter();
+        let fut = std::pin::pin!(work());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match fut.poll(&mut cx) {
+            std::task::Poll::Ready(value) => Some(value),
+            std::task::Poll::Pending => None,
+        }
+    }
+
     fn run<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
         &self, work: impl FnOnce() -> F + Send + 'static,
     ) -> io::Result<T> {
@@ -272,6 +291,9 @@ impl Client {
     }
 
     pub fn check_state(&self, probe: &rtdb_log::StateProbe) -> io::Result<Result<Option<rtdb_log::State>, rtdb_log::StorageRefusal>> {
+        if let Some(result) = self.worker.try_run_inline(|| probe.state()) {
+            return Ok(result);
+        }
         let probe = probe.clone();
         self.worker.run(move || async move { probe.state().await })
     }

@@ -112,13 +112,50 @@ pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> io::Result
     bincode::DefaultOptions::new().with_limit(bytes.len() as u64).reject_trailing_bytes().deserialize(bytes).map_err(|_| corrupt())
 }
 
+/// Byte-vector wrapper using serde `serialize_bytes`/`deserialize_byte_buf` so
+/// bincode sizes and copies the payload in O(1) instead of byte-by-byte while
+/// keeping an identical wire format to `Vec<u8>`.
+struct RawBytes(Vec<u8>);
+
+impl Serialize for RawBytes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for RawBytes {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct RawBytesVisitor;
+        impl<'de> serde::de::Visitor<'de> for RawBytesVisitor {
+            type Value = RawBytes;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a byte buffer")
+            }
+            fn visit_bytes<E: serde::de::Error>(self, value: &[u8]) -> Result<Self::Value, E> {
+                Ok(RawBytes(value.to_vec()))
+            }
+            fn visit_byte_buf<E: serde::de::Error>(self, value: Vec<u8>) -> Result<Self::Value, E> {
+                Ok(RawBytes(value))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(byte) = seq.next_element()? {
+                    out.push(byte);
+                }
+                Ok(RawBytes(out))
+            }
+        }
+        deserializer.deserialize_byte_buf(RawBytesVisitor)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 enum Entry {
-    Transaction(Vec<u8>),
-    Register(i64, Vec<u8>),
-    Collection(Vec<u8>),
+    Transaction(RawBytes),
+    Register(i64, RawBytes),
+    Collection(RawBytes),
     Witness(i64),
-    Answers(u64, Vec<Vec<u8>>),
+    Answers(u64, Vec<RawBytes>),
 }
 
 impl Entry {
@@ -134,17 +171,18 @@ impl Entry {
 
     fn apply(&self, db: &mut Engine) -> Result<(), Anomaly> {
         match self {
-            Self::Transaction(record) => inline(db.replay(record)),
+            Self::Transaction(record) => inline(db.replay(&record.0)),
             Self::Witness(time) => db.state.fold_control(|head| Ok(head.witnessed(Timestamp(*time)))),
-            Self::Register(at, bytes) => db.register(Timestamp(*at), bytes),
+            Self::Register(at, bytes) => db.register(Timestamp(*at), &bytes.0),
             Self::Collection(bytes) => {
-                let entry = rtdb_history::Entry::try_decode(bytes)?;
+                let entry = rtdb_history::Entry::try_decode(&bytes.0)?;
                 let [section] = entry.sections() else { return Err(invalid()) };
                 db.state.fold_control(|head| head.fold_control(section, head.head().basis.position()))
             }
             Self::Answers(at, bodies) => {
-                inline(db.restore_answers(*at, bodies))?;
-                db.held.entry(*at).or_insert_with(Vec::new).extend(bodies.iter().cloned());
+                let owned: Vec<Vec<u8>> = bodies.iter().map(|body| body.0.clone()).collect();
+                inline(db.restore_answers(*at, &owned))?;
+                db.held.entry(*at).or_insert_with(Vec::new).extend(owned);
                 Ok(())
             }
         }
@@ -401,8 +439,8 @@ impl Local {
     fn section(&mut self, now: Option<Timestamp>, section: Result<Framed, Anomaly>) -> io::Result<Result<(), Anomaly>> {
         match section.and_then(|section| rtdb_history::Entry::new(vec![section])?.encode()) {
             Ok(bytes) => self.control(match now {
-                Some(at) => Entry::Register(at.0, bytes),
-                None => Entry::Collection(bytes),
+                Some(at) => Entry::Register(at.0, RawBytes(bytes)),
+                None => Entry::Collection(RawBytes(bytes)),
             }),
             Err(error) => Ok(Err(error)),
         }
@@ -471,7 +509,7 @@ impl Local {
                 ));
                 let reducing = limits_step::removal_only(request.ops.len(), all_remove);
                 let redefined = next.redefined();
-                let tip = self.publish(Entry::Transaction(bytes), *next, reducing, Some(prepared))?;
+                let tip = self.publish(Entry::Transaction(RawBytes(bytes)), *next, reducing, Some(prepared))?;
                 self.declared = fold_step::activation_due(self.declared, redefined);
                 (evidence, Some(tip))
             }
@@ -496,7 +534,8 @@ impl Local {
                 added.push(body);
             }
             if !added.is_empty() {
-                self.publish(Entry::Answers(at, added), next, false, None).map_err(io::Error::other)?;
+                let wrapped = added.into_iter().map(RawBytes).collect();
+                self.publish(Entry::Answers(at, wrapped), next, false, None).map_err(io::Error::other)?;
             }
         }
         let _guard = self.guard()?;
@@ -817,7 +856,7 @@ mod tests {
 
     #[test]
     fn answer_growth_covers_both_new_positions_and_widening_lengths() {
-        use super::{Engine, Entry, Image, ImageBound, Tip, encode};
+        use super::{Engine, Entry, Image, ImageBound, RawBytes, Tip, encode};
         use rtdb_storage_encoding::coord::Version;
 
         let ports = rtdb_effects::system::effects();
@@ -825,12 +864,39 @@ mod tests {
         let mut tip = Tip::birth(Version(0));
         let mut bound = ImageBound::measure(&db, tip).unwrap().unwrap();
         for bodies in [vec![vec![3; 250]; 250], vec![vec![4; 251]], vec![vec![5; 65_536]]] {
-            let entry = Entry::Answers(0, bodies.clone());
+            let entry = Entry::Answers(0, bodies.iter().cloned().map(RawBytes).collect());
             bound = bound.answers(encode(&entry).unwrap().len() as u64).unwrap();
             db.held.entry(0).or_default().extend(bodies);
             tip = tip.after(entry.kind(), Version(0)).unwrap();
             assert!(encode(&Image::capture(&db, tip).unwrap()).unwrap().len() as u64 <= bound.bytes);
         }
+    }
+
+    #[test]
+    fn raw_bytes_entry_wire_matches_vec_u8() {
+        use super::{Entry, RawBytes, decode, encode};
+
+        #[allow(dead_code)]
+        #[derive(serde::Serialize)]
+        enum LegacyEntry {
+            Transaction(Vec<u8>),
+            Register(i64, Vec<u8>),
+            Collection(Vec<u8>),
+            Witness(i64),
+            Answers(u64, Vec<Vec<u8>>),
+        }
+
+        let payload = vec![1u8, 2, 3, 4, 250, 255];
+        let new_bytes = encode(&Entry::Transaction(RawBytes(payload.clone()))).unwrap();
+        let old_bytes = encode(&LegacyEntry::Transaction(payload.clone())).unwrap();
+        assert_eq!(new_bytes, old_bytes);
+        match decode::<Entry>(&old_bytes).unwrap() {
+            Entry::Transaction(RawBytes(decoded)) => assert_eq!(decoded, payload),
+            _ => panic!("expected Transaction"),
+        }
+        let new_answers = encode(&Entry::Answers(7, vec![RawBytes(payload.clone()), RawBytes(vec![])])).unwrap();
+        let old_answers = encode(&LegacyEntry::Answers(7, vec![payload.clone(), vec![]])).unwrap();
+        assert_eq!(new_answers, old_answers);
     }
 
     #[test]

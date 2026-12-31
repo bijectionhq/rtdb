@@ -248,6 +248,15 @@ impl EmbeddedDatabase {
 
     /// The same read as [`Database::read`] within the host's available allocation.
     pub fn read_bounded(&self, request: &ReadRequest, budget: usize) -> Result<ReadPage, Anomaly> {
+        if request.asks.is_empty()
+            && request.at == ReadAt::Head
+            && request.verify == Verify::No
+            && !request.record
+            && request.expect_versions.is_none()
+        {
+            let cut = self.held(Standalone::cut).map_err(storage)?;
+            return Ok(ReadPage { cut: cut.into(), versions: None, verified: None, answers: Vec::new() });
+        }
         let (read, versions, verified) = self.looked_up(request, budget)?;
         let observations = read.query_dependencies.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {

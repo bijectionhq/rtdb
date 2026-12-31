@@ -14,7 +14,7 @@ use crate::decision_log::Tip;
 use rtdb_history::Entry;
 use rtdb_index::section::IndexDelta;
 use rtdb_storage_encoding::{
-    coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::{ListKind, LogicalType}, ordered::StructFields,
+    coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields,
     position::TransactionKey, row_key::split_key, schema::Schema, time::EventOp, value::Value,
 };
 use rtdb_tx::{transact::TransactState, typed::{Index, places_key}};
@@ -36,6 +36,7 @@ pub(crate) struct ImageBound {
 struct StreamBound {
     schema: arrow_schema::SchemaRef,
     fields: Arc<BTreeSet<String>>,
+    put_fields: Arc<BTreeMap<String, arrow_schema::DataType>>,
     reserve: u64,
 }
 
@@ -149,6 +150,81 @@ impl ImageBound {
     }
 }
 
+fn put_struct_fields(schema: &arrow_schema::Schema) -> Option<&arrow_schema::Fields> {
+    let op = schema.field_with_name("op").ok()?;
+    let arrow_schema::DataType::Union(union_fields, _) = op.data_type() else { return None; };
+    for (_, field) in union_fields.iter() {
+        if field.name() == "put" {
+            if let arrow_schema::DataType::Struct(fields) = field.data_type() {
+                return Some(fields);
+            }
+        }
+    }
+    None
+}
+
+/// Conservative upper bound on `rtdb_format::page_limit::cell_bytes` for one
+/// absent/null cell of `ty` materialized when unifying a subset batch into the
+/// table's schema. Returns `None` for any non-additive or unexpected type so
+/// callers fall back to exact `copy_page_events`.
+fn absent_cell_bytes(ty: &LogicalType) -> Option<u64> {
+    match ty {
+        LogicalType::Nothing | LogicalType::Null => Some(0),
+        LogicalType::Maybe(inner) => absent_cell_bytes(inner),
+        LogicalType::Scalar(scalar) => {
+            let value_bytes: u64 = match scalar {
+                ScalarType::Bool | ScalarType::I8 | ScalarType::U8 => 1,
+                ScalarType::I16 | ScalarType::U16 | ScalarType::F16 => 2,
+                ScalarType::I32
+                | ScalarType::U32
+                | ScalarType::F32
+                | ScalarType::DateDay
+                | ScalarType::Utf8
+                | ScalarType::Binary
+                | ScalarType::Keyword
+                | ScalarType::Uri
+                | ScalarType::Oid
+                | ScalarType::RegClass
+                | ScalarType::RegProc => 4,
+                ScalarType::I64
+                | ScalarType::U64
+                | ScalarType::F64
+                | ScalarType::DateMilli
+                | ScalarType::Timestamp { .. }
+                | ScalarType::Duration(_) => 8,
+                ScalarType::Time { bit_width, .. } => u64::from(*bit_width).div_ceil(8),
+                ScalarType::FixedSizeBinary(width) => u64::try_from(*width).ok()?,
+                ScalarType::Decimal { bit_width, .. } => u64::from(*bit_width).div_ceil(8),
+                ScalarType::Interval(unit) => match unit {
+                    rtdb_storage_encoding::logical::IntervalUnit::YearMonth => 4,
+                    rtdb_storage_encoding::logical::IntervalUnit::DayTime => 8,
+                    rtdb_storage_encoding::logical::IntervalUnit::MonthDayNano => 16,
+                },
+                ScalarType::IntervalMonthDayMicro | ScalarType::Uuid => 16,
+            };
+            1u64.checked_add(value_bytes)
+        }
+        LogicalType::List { kind: ListKind::FixedSizeList(width), element } => {
+            let width = u64::try_from(*width).ok()?;
+            let elem = absent_cell_bytes(element)?;
+            1u64.checked_add(width.checked_mul(elem)?)
+        }
+        LogicalType::List {
+            kind: ListKind::List | ListKind::Set | ListKind::Map { .. } | ListKind::TimestampTzRange,
+            ..
+        } => Some(1 + 4),
+        LogicalType::Struct(fields) => {
+            fields.values().try_fold(1u64, |sum, field| sum.checked_add(absent_cell_bytes(field)?))
+        }
+        LogicalType::Union(legs) => {
+            let widest = legs.iter().try_fold(0u64, |max, leg| Some(max.max(absent_cell_bytes(leg)?)))?;
+            // 1 validity mark + 1 type tag + 4 dense offset + widest active leg
+            6u64.checked_add(widest)
+        }
+        LogicalType::RunEndEncoded { .. } => None,
+    }
+}
+
 impl StreamBound {
     /// IPC V5 writes one uncompressed batch with 64-byte buffer alignment.
     /// Reserve a full validity bitmap even for all-valid arrays (the first null
@@ -157,6 +233,9 @@ impl StreamBound {
     fn layout(rows: &IndexBatch) -> Option<Self> {
         let schema = rows.arrow().schema();
         let fields = schema.fields().iter().map(|field| field.name().clone()).collect();
+        let put_fields = put_struct_fields(schema.as_ref())
+            .map(|fields| fields.iter().map(|f| (f.name().clone(), f.data_type().clone())).collect())
+            .unwrap_or_default();
         let mut reserve = WORD; // bincode stream length
         for column in rows.arrow().columns() {
             let data = column.to_data();
@@ -167,7 +246,34 @@ impl StreamBound {
                 pending.extend(node.child_data());
             }
         }
-        Some(Self { schema, fields: Arc::new(fields), reserve })
+        Some(Self { schema, fields: Arc::new(fields), put_fields: Arc::new(put_fields), reserve })
+    }
+
+    /// Extra bytes per `Put` event when `rows`'s `put` struct is a strict-type
+    /// subset of `self.put_fields` (no column type widening), avoiding a full
+    /// `IndexBatch::copy_page_events` repack on steady-state commits.
+    fn subset_put_overhead(&self, rows: &IndexBatch, types: &StructFields<LogicalType>) -> Option<u64> {
+        let Some(row_put_fields) = put_struct_fields(rows.arrow().schema_ref().as_ref()) else {
+            return Some(0);
+        };
+        if self.put_fields.is_empty() {
+            return None;
+        }
+        for field in row_put_fields.iter() {
+            if self.put_fields.get(field.name()) != Some(field.data_type()) {
+                return None;
+            }
+        }
+        if row_put_fields.len() == types.len() {
+            return Some(0);
+        }
+        let mut extra = 0u64;
+        for (name, ty) in types {
+            if row_put_fields.find(name).is_none() {
+                extra = extra.checked_add(absent_cell_bytes(ty)?)?;
+            }
+        }
+        Some(extra)
     }
 
     /// Only additive layouts. Copy just the staged events under the table's
@@ -178,7 +284,13 @@ impl StreamBound {
         let events = Self::retained_events(db, name, rows)?;
         if rows.arrow().schema_ref().as_ref() == self.schema.as_ref() {
             if !limits_step::same_stream_layout(rows.view().has_redacted_leg(), true) { return None; }
-            return self.charge_page_events(&events);
+            return self.charge_page_events(&events, 0);
+        }
+        let top_known = rows.arrow().schema().fields().iter().all(|field| self.fields.contains(field.name()));
+        if limits_step::same_stream_layout(rows.view().has_redacted_leg(), top_known)
+            && let Some(extra_per_put) = self.subset_put_overhead(rows, types)
+        {
+            return self.charge_page_events(&events, extra_per_put);
         }
         let delta = IndexBatch::copy_page_events(&events, types, db.state.memory()).ok()?;
         // A new optional column or union leg would change the old rows' layout.
@@ -202,15 +314,21 @@ impl StreamBound {
     }
 
     fn charge_events(&mut self, delta: &IndexBatch) -> Option<u64> {
-        self.charge_page_events(&delta.view().page_events().ok()?)
+        self.charge_page_events(&delta.view().page_events().ok()?, 0)
     }
 
-    fn charge_page_events(&mut self, events: &[PageEvent]) -> Option<u64> {
+    fn charge_page_events(&mut self, events: &[PageEvent], extra_per_put: u64) -> Option<u64> {
         // stored_bytes charges the document recursively, including validity,
         // offsets and dense union tags, plus both variable evidence payloads
         // and 160 bytes per event for all fixed and optional header columns.
         events.iter().try_fold(std::mem::take(&mut self.reserve), |sum, event| {
-            sum.checked_add(event.stored_bytes().ok()? as u64)
+            let base = event.stored_bytes().ok()? as u64;
+            let total = if extra_per_put > 0 && event.header().op == EventOp::Put {
+                base.checked_add(extra_per_put)?
+            } else {
+                base
+            };
+            sum.checked_add(total)
         })
     }
 }
