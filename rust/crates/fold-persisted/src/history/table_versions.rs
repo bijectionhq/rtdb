@@ -40,9 +40,9 @@ pub struct TableVersionHistory(Arc<VersionLine>);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct VersionLine {
     /// The versions in force from the first cut that `changes` answers until its first change.
-    base: TableVersions,
+    base: Arc<TableVersions>,
     /// The oldest one folds into `base` when a new one needs its place.
-    changes: SteppedLine<VersionMask, VERSION_HISTORY>,
+    changes: SteppedLine<Arc<VersionMask>, VERSION_HISTORY>,
     head: TableVersions,
 }
 
@@ -84,7 +84,7 @@ impl TableVersionView {
 impl TableVersionHistory {
     /// A history that starts at `versions`, which a fork child takes from its parent.
     pub(crate) fn inherited(versions: TableVersions) -> Self {
-        Self(Arc::new(VersionLine { head: versions.clone(), base: versions, changes: SteppedLine::new() }))
+        Self(Arc::new(VersionLine { head: versions.clone(), base: Arc::new(versions), changes: SteppedLine::new() }))
     }
 
     /// The versions at the head.
@@ -103,7 +103,7 @@ impl TableVersionHistory {
             Reach::Retired => None,
             Reach::Head => Some(Cow::Borrowed(&line.head)),
             Reach::First(count) => {
-                let mut versions = line.base.clone();
+                let mut versions = (*line.base).clone();
                 for (_, mask) in line.changes.changes().iter().take(count) {
                     versions.advance(mask);
                 }
@@ -128,12 +128,12 @@ impl TableVersionHistory {
         let line = Arc::make_mut(&mut self.0);
         if let Some(folded) = line.changes.joined(version) {
             line.head.advance(&mask.without(folded));
-            let whole = folded.clone().union(&mask);
-            line.changes.restate(whole);
+            let whole = (**folded).clone().union(&mask);
+            line.changes.restate(Arc::new(whole));
         } else {
             line.head.advance(&mask);
-            if let Some(oldest) = line.changes.enter(version, mask) {
-                line.base.advance(&oldest);
+            if let Some(oldest) = line.changes.enter(version, Arc::new(mask)) {
+                Arc::make_mut(&mut line.base).advance(&oldest);
             }
         }
     }
@@ -145,7 +145,7 @@ impl TableVersionHistory {
     }
 
     fn is_genesis(&self) -> bool {
-        table_versions_step::genesis(self.0.changes == SteppedLine::new(), self.0.base == TableVersions::default())
+        table_versions_step::genesis(self.0.changes == SteppedLine::new(), *self.0.base == TableVersions::default())
     }
 }
 
@@ -230,13 +230,13 @@ impl Schema for TableVersionHistory {
             let at = Version(SNAPSHOT.required(change.version, "the cut of a change")?);
             let mask = change_of_wire(change)?;
             head.advance(&mask);
-            if !changes.enter(at, mask) {
+            if !changes.enter(at, Arc::new(mask)) {
                 return Err(unordered());
             }
         }
         let base_version = Version(SNAPSHOT.required(message.base_version, "the first cut of the versions")?);
         let changes = SteppedLine::restored(base_version, changes).ok_or_else(unordered)?;
-        let history = Self(Arc::new(VersionLine { base, changes, head }));
+        let history = Self(Arc::new(VersionLine { base: Arc::new(base), changes, head }));
         if history.is_genesis() {
             return Err(invalid("A history of the table versions without a change must be absent"));
         }

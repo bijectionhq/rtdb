@@ -1,5 +1,10 @@
 //! The stored typed table registry entry shared by the writer and retained reads.
 
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock, RwLock},
+};
+
 use rtdb_schema::model::{Defined, TableName};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::TableRef, ordered::StructFields, value::Value}};
 
@@ -7,6 +12,22 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::TableRef,
 mod envelope;
 
 pub const DEFINITION_CELL: &str = "def";
+
+const DEFINITION_CACHE_CAP: usize = 2048;
+
+fn definition_cache() -> &'static RwLock<BTreeMap<u64, (Arc<[u8]>, Arc<Defined>)>> {
+    static CACHE: OnceLock<RwLock<BTreeMap<u64, (Arc<[u8]>, Arc<Defined>)>>> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(BTreeMap::new()))
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
 
 pub fn definitions() -> TableRef { TableRef::new("rtdb", "_tables") }
 
@@ -21,18 +42,40 @@ pub fn encode_definition(defined: &Defined) -> Result<Value> {
 }
 
 pub fn decode_definition(cells: &StructFields<Value>) -> Result<Defined> {
-    decode_definition_bytes(match cells.get(DEFINITION_CELL) {
+    decode_definition_shared(cells).map(|defined| (*defined).clone())
+}
+
+pub fn decode_definition_shared(cells: &StructFields<Value>) -> Result<Arc<Defined>> {
+    decode_definition_bytes_shared(match cells.get(DEFINITION_CELL) {
         Some(Value::Binary(body)) => Some(body.as_slice()),
         _ => None,
     })
 }
 
 pub fn decode_definition_bytes(body: Option<&[u8]>) -> Result<Defined> {
+    decode_definition_bytes_shared(body).map(|defined| (*defined).clone())
+}
+
+pub fn decode_definition_bytes_shared(body: Option<&[u8]>) -> Result<Arc<Defined>> {
     let body = envelope::payload(body).map_err(|why| match why {
         envelope::Invalid::Missing => invalid("The typed registry row lacks a binary definition"),
         envelope::Invalid::Format => invalid("Unknown typed definition format"),
     })?;
-    serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))
+    let key = fnv1a_64(body);
+    if let Ok(cache) = definition_cache().read()
+        && let Some((raw, parsed)) = cache.get(&key)
+        && raw.as_ref() == body
+    {
+        return Ok(Arc::clone(parsed));
+    }
+    let parsed: Arc<Defined> = Arc::new(serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))?);
+    if let Ok(mut cache) = definition_cache().write() {
+        if cache.len() >= DEFINITION_CACHE_CAP {
+            cache.clear();
+        }
+        cache.insert(key, (Arc::<[u8]>::from(body), Arc::clone(&parsed)));
+    }
+    Ok(parsed)
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
