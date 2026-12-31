@@ -678,6 +678,7 @@ fn take_slot(
     held matches Some(held) ==> match out {
         // The hold keeps its cut, its class and its account, and ends no sooner.
         Ok(new) => one_hold(held, pin) && new.time == held.time && new.class == held.class && new.account == held.account
+            && (pin.account is None || pin.account == held.account)
             && held.expires.0 <= new.expires.0 && pin.expires.0 <= new.expires.0,
         Err(Refused::OtherHold) => !one_hold(held, pin),
         Err(Refused::OtherAccount) => pin.account is Some && pin.account != held.account,

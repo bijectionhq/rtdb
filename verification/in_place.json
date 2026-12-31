@@ -107813,8 +107813,8 @@
           "function": "rtdb_index::projection_step::cell_path_len_u8",
           "file": "rust/crates/index/src/projection_step.rs",
           "find": "    if len <= u8::MAX as usize {\n        len as u8",
-          "replace": "    if len < u8::MAX as usize {\n        len as u8",
-          "defect": "Clamps cell path length prematurely at u8::MAX - 1."
+          "replace": "    if len == 0 {\n        len as u8",
+          "defect": "Clamps every nonzero cell path length to u8::MAX."
         },
         "w12_proj_sql_exc_flip": {
           "function": "rtdb_index::projection_step::sql_vector_exception_tag",
@@ -205742,7 +205742,7 @@
           "function": "rtdb_telemetry::metrics::step::sample_step::turned_to",
           "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "    Meter { total, current: turn.current, previous: turn.previous,",
-          "replace": "    Meter { total, current: turn.current, previous: turn.current,"
+          "replace": "    Meter { total, current: turn.previous, previous: turn.current,"
         },
         "w25_c11_publication_counters": {
           "function": "rtdb_telemetry::metric_export::otlp::publication_step::counters",
