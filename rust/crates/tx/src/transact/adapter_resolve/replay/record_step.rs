@@ -75,3 +75,30 @@ pub(super) fn expiry_explained(deadline: i64, time: i64, row_ended: bool, versio
 pub(super) fn answers_operation(ordinal: u32, at: usize) -> bool {
     ordinal as usize == at
 }
+
+/// Whether a stored put has as many cells as its request, once the identity and the basis stand where the request left them out.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> stored == cells + (if has_id { 0int } else { 1int }) + (if has_basis { 0int } else { 1int }),
+))]
+pub(super) fn image_width(stored: usize, cells: usize, has_id: bool, has_basis: bool) -> bool {
+    let id: usize = if has_id { 0 } else { 1 };
+    let basis: usize = if has_basis { 0 } else { 1 };
+    stored >= id + basis && stored - (id + basis) == cells
+}
+
+#[cfg(test)]
+mod tests {
+    use super::image_width;
+
+    #[test]
+    fn a_stored_put_adds_only_the_cells_that_its_request_left_out() {
+        assert!(image_width(5, 3, false, false));
+        assert!(image_width(4, 3, true, false));
+        assert!(image_width(4, 3, false, true));
+        assert!(image_width(3, 3, true, true));
+        assert!(!image_width(4, 3, false, false));
+        assert!(!image_width(6, 3, false, false));
+        assert!(!image_width(1, 0, false, false));
+        assert!(!image_width(1, usize::MAX, false, false));
+    }
+}

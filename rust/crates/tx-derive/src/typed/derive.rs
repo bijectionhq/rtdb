@@ -220,10 +220,9 @@ pub fn cached_registry_parts(
     let database_id = meta.head().basis.database_id();
     let guard = meta.registry_memo_slot().lock();
     let memo = guard.as_deref()?.downcast_ref::<CrossCommitRegistryMemo>()?;
-    if memo.database_id == database_id
-        && memo.generation == generation
-        && memo.identity.matches(snapshot, &registry)
-    {
+    if derive_step::registry_memo_current(
+        memo.database_id == database_id, memo.generation, generation, memo.identity.matches(snapshot, &registry),
+    ) {
         return Some(memo.cached.clone());
     }
     None
@@ -302,32 +301,38 @@ fn definitions_shared(
     if let Some(cached) = cached_registry(base) {
         return Ok(cached.registry_shared);
     }
-    let mut decoded_shared = BTreeMap::new();
-    let mut decoded_owned = BTreeMap::new();
-    let mut max_version = 0u64;
-    let mut max_system_time = Timestamp::MIN;
-    for events in histories.catalog_rows(&registry)? {
+    let decoded = decode_registry(histories, &registry)?;
+    let count = decoded.shared.len();
+    let stored = store_cached_registry(
+        &base.meta, base.snapshot(), decoded.max_version, decoded.max_system_time, Arc::new(decoded.owned),
+    );
+    Ok(if count == stored.registry_shared.len() { stored.registry_shared } else { Arc::new(decoded.shared) })
+}
+
+/// The registry as its rows hold it, with the newest version and time among all their events.
+struct DecodedRegistry {
+    shared: BTreeMap<TableName, Arc<Defined>>,
+    owned: BTreeMap<TableName, Defined>,
+    max_version: u64,
+    max_system_time: Timestamp,
+}
+
+fn decode_registry(histories: &dyn RowHistories, registry: &TableRef) -> Result<DecodedRegistry> {
+    let mut decoded = DecodedRegistry {
+        shared: BTreeMap::new(), owned: BTreeMap::new(), max_version: 0, max_system_time: Timestamp::MIN,
+    };
+    for events in histories.catalog_rows(registry)? {
         for event in events {
-            match crate::record_effect::event_version(event) {
-                Some(v) => max_version = max_version.max(v),
-                None => max_version = u64::MAX,
-            }
-            max_system_time = max_system_time.max(event.system_from);
+            decoded.max_version = crate::record_effect::newest_version(decoded.max_version, event);
+            decoded.max_system_time = decoded.max_system_time.max(event.system_from);
         }
         if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
             let defined = cells::decode_definition_shared(stored)?;
-            decoded_owned.insert(defined.def.table.clone(), (*defined).clone());
-            decoded_shared.insert(defined.def.table.clone(), defined);
+            decoded.owned.insert(defined.def.table.clone(), (*defined).clone());
+            decoded.shared.insert(defined.def.table.clone(), defined);
         }
     }
-    let stored = store_cached_registry(
-        &base.meta,
-        base.snapshot(),
-        max_version,
-        max_system_time,
-        Arc::new(decoded_owned),
-    );
-    Ok(if decoded_shared.len() == stored.registry_shared.len() { stored.registry_shared } else { Arc::new(decoded_shared) })
+    Ok(decoded)
 }
 
 /// The text projections `next` maintains at `time` under `generation` and `previous`, the definition it replaces, did not.

@@ -205,3 +205,11 @@ pub(super) fn may_be_decided(fault: Fault) -> bool {
         Fault::Reserved | Fault::TooLarge | Fault::Rejected | Fault::Refused => false,
     }
 }
+
+/// The upper bound of the head's time beside a clock reading: no earlier than either.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= cut, out >= now, out == cut || out == now,
+))]
+pub(super) fn time_upper(cut: i64, now: i64) -> i64 {
+    if cut < now { now } else { cut }
+}

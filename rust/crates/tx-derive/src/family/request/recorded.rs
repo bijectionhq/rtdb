@@ -11,6 +11,7 @@
 
 use prost::Message as _;
 use rtdb_bounds::owner_counter::CounterActor;
+use rtdb_scalar::varint::zigzag;
 use rtdb_submit::submit::BatchOutcome;
 use rtdb_submit::submit::{Commitments, Mutation, Part, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use {rtdb_storage_encoding::{hash::Digest, id::Place}, rtdb_value::error::Result, rtdb_domain::retry_identity::RetryIdentity};
@@ -104,50 +105,44 @@ fn write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>
     }
 }
 
-fn encode_scalar_value(val: &rtdb_schema::model::Value, out: &mut Vec<u8>) -> bool {
-    use prost::encoding::{self, WireType};
+fn encode_bytes_field(tag: u32, bytes: &[u8], out: &mut Vec<u8>) {
+    prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, out);
+    prost::encoding::encode_varint(bytes.len() as u64, out);
+    out.extend_from_slice(bytes);
+}
+
+fn encode_varint_field(tag: u32, value: u64, out: &mut Vec<u8>) {
+    prost::encoding::encode_key(tag, prost::encoding::WireType::Varint, out);
+    prost::encoding::encode_varint(value, out);
+}
+
+/// The proto tag and the bytes of a scalar that is written as its bytes.
+fn scalar_bytes(val: &rtdb_schema::model::Value) -> Option<(u32, &[u8])> {
     use rtdb_schema::model::Value as TV;
     match val {
-        TV::Null => {
-            encoding::encode_key(1, WireType::LengthDelimited, out);
-            encoding::encode_varint(0, out);
-        }
-        TV::Bool(v) => {
-            encoding::encode_key(2, WireType::Varint, out);
-            encoding::encode_varint(u64::from(*v), out);
-        }
-        TV::Int64(v) => {
-            encoding::encode_key(3, WireType::Varint, out);
-            encoding::encode_varint(((*v << 1) ^ (*v >> 63)) as u64, out);
-        }
+        TV::Null => Some((1, &[])),
+        TV::Utf8(s) => Some((5, s.as_bytes())),
+        TV::Binary(b) => Some((6, b)),
+        TV::Id(b) => Some((8, b)),
+        TV::Geometry(b) => Some((14, b)),
+        _ => None,
+    }
+}
+
+fn encode_scalar_value(val: &rtdb_schema::model::Value, out: &mut Vec<u8>) -> bool {
+    use rtdb_schema::model::Value as TV;
+    if let Some((tag, bytes)) = scalar_bytes(val) {
+        encode_bytes_field(tag, bytes, out);
+        return true;
+    }
+    match val {
+        TV::Bool(v) => encode_varint_field(2, u64::from(*v), out),
+        TV::Int64(v) => encode_varint_field(3, zigzag(*v), out),
         TV::Float64(v) => {
-            encoding::encode_key(4, WireType::SixtyFourBit, out);
+            prost::encoding::encode_key(4, prost::encoding::WireType::SixtyFourBit, out);
             out.extend_from_slice(&v.0.to_bits().to_le_bytes());
         }
-        TV::Utf8(s) => {
-            encoding::encode_key(5, WireType::LengthDelimited, out);
-            encoding::encode_varint(s.len() as u64, out);
-            out.extend_from_slice(s.as_bytes());
-        }
-        TV::Binary(b) => {
-            encoding::encode_key(6, WireType::LengthDelimited, out);
-            encoding::encode_varint(b.len() as u64, out);
-            out.extend_from_slice(b);
-        }
-        TV::Timestamp(v) => {
-            encoding::encode_key(7, WireType::Varint, out);
-            encoding::encode_varint(((*v << 1) ^ (*v >> 63)) as u64, out);
-        }
-        TV::Id(b) => {
-            encoding::encode_key(8, WireType::LengthDelimited, out);
-            encoding::encode_varint(b.len() as u64, out);
-            out.extend_from_slice(b);
-        }
-        TV::Geometry(b) => {
-            encoding::encode_key(14, WireType::LengthDelimited, out);
-            encoding::encode_varint(b.len() as u64, out);
-            out.extend_from_slice(b);
-        }
+        TV::Timestamp(v) => encode_varint_field(7, zigzag(*v), out),
         _ => return false,
     }
     true
@@ -180,16 +175,16 @@ fn encode_valid_select(valid: rtdb_read::filter::ValidSelect, out: &mut Vec<u8>)
         }
         ValidSelect::At(t) => {
             encoding::encode_key(2, WireType::Varint, out);
-            encoding::encode_varint(((t << 1) ^ (t >> 63)) as u64, out);
+            encoding::encode_varint(zigzag(t), out);
         }
         ValidSelect::Overlaps(vt) => {
             write_submessage(3, out, |buf| {
                 encoding::encode_key(1, WireType::Varint, buf);
-                encoding::encode_varint(((vt.from << 1) ^ (vt.from >> 63)) as u64, buf);
+                encoding::encode_varint(zigzag(vt.from), buf);
                 match vt.to {
                     Some(to) => {
                         encoding::encode_key(2, WireType::Varint, buf);
-                        encoding::encode_varint(((to << 1) ^ (to >> 63)) as u64, buf);
+                        encoding::encode_varint(zigzag(to), buf);
                     }
                     None => {
                         encoding::encode_key(3, WireType::LengthDelimited, buf);
@@ -200,29 +195,32 @@ fn encode_valid_select(valid: rtdb_read::filter::ValidSelect, out: &mut Vec<u8>)
         }
         ValidSelect::Present(t) => {
             encoding::encode_key(4, WireType::Varint, out);
-            encoding::encode_varint(((t << 1) ^ (t >> 63)) as u64, out);
+            encoding::encode_varint(zigzag(t), out);
         }
     }
 }
 
-fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> bool {
-    use prost::encoding::{self, WireType};
-    use rtdb_read::filter::{Compare, Filter};
-    let Filter::Compare { column, op, value } = filter else { return false };
-    let op_code: i32 = match op {
+/// The proto number of a comparison.
+fn compare_code(op: rtdb_read::filter::Compare) -> u64 {
+    use rtdb_read::filter::Compare;
+    match op {
         Compare::Eq => 1,
         Compare::Ne => 2,
         Compare::Lt => 3,
         Compare::Le => 4,
         Compare::Gt => 5,
         Compare::Ge => 6,
-    };
+    }
+}
+
+fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> bool {
+    use rtdb_read::filter::Filter;
+    let Filter::Compare { column, op, value } = filter else { return false };
     let saved = out.len();
     let mut ok = true;
     write_submessage(1, out, |buf| {
         write_submessage(1, buf, |col_buf| encode_column(column, col_buf));
-        encoding::encode_key(2, WireType::Varint, buf);
-        encoding::encode_varint(op_code as u64, buf);
+        encode_varint_field(2, compare_code(*op), buf);
         let val_start = buf.len();
         write_submessage(3, buf, |val_buf| {
             ok = encode_scalar_value(value, val_buf);

@@ -951,10 +951,7 @@ fn decode_registry_rows_with_bounds(
     let mut max_system_time = Timestamp::MIN;
     for (_, events) in rows {
         for event in events {
-            match rtdb_tx_derive::record_effect::event_version(event) {
-                Some(v) => max_version = max_version.max(v),
-                None => max_version = u64::MAX,
-            }
+            max_version = rtdb_tx_derive::record_effect::newest_version(max_version, event);
             max_system_time = max_system_time.max(event.system_from);
         }
         let history = unmasked(view, registry, events);

@@ -215,6 +215,11 @@ pub fn event_version(event: &StoredEvent) -> Option<u64> {
     event.position.and_then(|position| crate::claim_step::numbered(position.transaction.0))
 }
 
+/// The newest version of `event` and of the events before it, whose newest is `newest`.
+pub fn newest_version(newest: u64, event: &StoredEvent) -> u64 {
+    effect_step::newest_version(newest, event_version(event))
+}
+
 fn written_after(position: Option<u64>, time: Timestamp, cut: TimedCut) -> bool {
     crate::claim_step::written_after(cut.basis.position(), cut.system_time.0, position, time.0)
 }

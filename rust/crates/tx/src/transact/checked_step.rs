@@ -30,6 +30,14 @@ pub(crate) fn early(committed: i64, floor: i64) -> bool {
     committed < floor
 }
 
+/// Whether a proof made before the append answers for the record that the log holds: over the same head, at the same place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_head && recorded == position),
+))]
+pub(crate) fn proof_stands(same_head: bool, recorded: u64, position: u64) -> bool {
+    same_head && recorded == position
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if internal { None } else { Some(cause) },
 ))]

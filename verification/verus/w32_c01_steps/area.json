@@ -15,6 +15,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::limits_step::slot_width": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::absent_list_bytes": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::event_charge": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::put_layout": "rust/crates/embedded/src/limits_step.rs",
     "proof::capability_step::support": "rust/crates/embedded/src/capability/capability_step.rs",
     "proof::capability_step::require": "rust/crates/embedded/src/capability/capability_step.rs",
     "proof::laws::only_a_missing_kind_can_still_arrive": "verification/verus/w32_c01_steps/laws.rs",
@@ -28,6 +32,41 @@
     "proof::laws::submission_fits": "verification/verus/w32_c01_steps/laws.rs"
   },
   "controls": {
+    "image_bound_negative_width_is_empty": {
+      "defect": "A negative declared width is charged as an empty value.",
+      "mutate": [{"file": "rust/crates/embedded/src/limits_step.rs", "find": "if declared < 0 { None }", "replace": "if declared < 0 { Some(0) }"}],
+      "expect": [{"file": "rust/crates/embedded/src/limits_step.rs", "function": "slot_width", "category": "postcondition not satisfied"}]
+    },
+    "image_bound_absent_list_loses_its_mark": {
+      "defect": "An absent fixed-size list is charged without its validity mark.",
+      "mutate": [{"file": "rust/crates/embedded/src/limits_step.rs", "find": "Some(slots) => slots.checked_add(1),", "replace": "Some(slots) => Some(slots),"}],
+      "expect": [{"file": "rust/crates/embedded/src/limits_step.rs", "function": "absent_list_bytes", "category": "postcondition not satisfied"}]
+    },
+    "image_bound_absent_list_wraps_unseen": {
+      "defect": "A list wider than the counter is charged one byte.",
+      "mutate": [{"file": "rust/crates/embedded/src/limits_step.rs", "find": "        Some(slots) => slots.checked_add(1),\n        None => None,", "replace": "        Some(slots) => slots.checked_add(1),\n        None => Some(1),"}],
+      "expect": [{"file": "rust/crates/embedded/src/limits_step.rs", "function": "absent_list_bytes", "category": "postcondition not satisfied"}]
+    },
+    "image_bound_charges_no_absent_cells": {
+      "defect": "A put of a subset batch is charged without the cells that the unified schema adds.",
+      "mutate": [{"file": "rust/crates/embedded/src/limits_step.rs", "find": "let absent = if put { extra } else { 0 };", "replace": "let absent = 0u64;"}],
+      "expect": [{"file": "rust/crates/embedded/src/limits_step.rs", "function": "event_charge", "category": "postcondition not satisfied"}]
+    },
+    "image_bound_forgets_earlier_events": {
+      "defect": "Only the last event of a batch is charged.",
+      "mutate": [{"file": "rust/crates/embedded/src/limits_step.rs", "find": "Some(event) => charged.checked_add(event),", "replace": "Some(event) => Some(event),"}],
+      "expect": [{"file": "rust/crates/embedded/src/limits_step.rs", "function": "event_charge", "category": "postcondition not satisfied"}]
+    },
+    "image_bound_trusts_foreign_columns": {
+      "defect": "A column that the measured stream lacks is charged as if it lay in it.",
+      "mutate": [{"file": "rust/crates/embedded/src/limits_step.rs", "find": "if !measured || !contained {", "replace": "if !measured {"}],
+      "expect": [{"file": "rust/crates/embedded/src/limits_step.rs", "function": "put_layout", "category": "postcondition not satisfied"}]
+    },
+    "image_bound_skips_missing_columns": {
+      "defect": "A subset batch is charged as if no column were absent.",
+      "mutate": [{"file": "rust/crates/embedded/src/limits_step.rs", "find": "} else if complete {", "replace": "} else if contained {"}],
+      "expect": [{"file": "rust/crates/embedded/src/limits_step.rs", "function": "put_layout", "category": "postcondition not satisfied"}]
+    },
     "restore_reported_missing": {
       "defect": "Classify restore as a missing capability that could still arrive.",
       "mutate": [{"file": "verification/verus/w32_c01_steps/laws.rs", "find": "is Missing <==> capability is MaintainedView,", "replace": "is Missing <==> capability is Restore,"}],

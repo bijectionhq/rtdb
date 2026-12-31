@@ -231,3 +231,26 @@ pub fn place_after_erase_takes_event(
 pub fn event_replaces_newest(has_existing: bool, existing_less: bool) -> bool {
     !has_existing || existing_less
 }
+
+/// Whether decoded definitions still are those of the registry: the same database and generation over the same rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (same_database && held_gen == registry_gen && same_rows),
+))]
+pub fn registry_memo_current(same_database: bool, held_gen: u64, registry_gen: u64, same_rows: bool) -> bool {
+    same_database && held_gen == registry_gen && same_rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::registry_memo_current;
+
+    #[test]
+    fn a_memo_of_another_database_generation_or_row_set_is_stale() {
+        assert!(registry_memo_current(true, 4, 4, true));
+        assert!(!registry_memo_current(false, 4, 4, true));
+        assert!(!registry_memo_current(true, 3, 4, true));
+        assert!(!registry_memo_current(true, 5, 4, true));
+        assert!(!registry_memo_current(true, 4, 4, false));
+    }
+}

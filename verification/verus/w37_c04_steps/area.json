@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::session_step::time_upper": "rust/crates/embedded/src/session/session_step.rs",
     "proof::session_step::fork_context": "rust/crates/embedded/src/session/session_step.rs",
     "proof::session_step::exact": "rust/crates/embedded/src/session/session_step.rs",
     "proof::session_step::least": "rust/crates/embedded/src/session/session_step.rs",
@@ -43,6 +44,11 @@
     "proof::session_step::fault_of": "rust/crates/embedded/src/session/session_step.rs"
   },
   "controls": {
+    "embedded_head_time_goes_back": {
+      "defect": "The upper bound falls below the time of the head.",
+      "mutate": [{"file": "rust/crates/embedded/src/session/session_step.rs", "find": "if cut < now { now } else { cut }", "replace": "now"}],
+      "expect": [{"file": "rust/crates/embedded/src/session/session_step.rs", "function": "time_upper", "category": "postcondition not satisfied"}]
+    },
     "fork_resets_owner": {
       "defect": "Reset the fork principal to the default owner.",
       "mutate": [

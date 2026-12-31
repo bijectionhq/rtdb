@@ -132,7 +132,7 @@ impl<'a> Checked<'a> {
         before: &HeadState, position: u64, tx: &'a ResolvedTransact, appendable: &Appendable,
         reports: &crate::unexplained::Reports,
     ) -> Option<Self> {
-        if before.cut() != appendable.records.from_cut() || tx.receipt.basis.position() != position {
+        if !step::proof_stands(before.cut() == appendable.records.from_cut(), tx.receipt.basis.position(), position) {
             return None;
         }
         if is_early(tx) {

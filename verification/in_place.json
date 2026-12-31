@@ -209055,6 +209055,7 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::image_width": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::page_step::no_earlier": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
         "rtdb_tx::transact::adapter_resolve::page_step::shorter": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
         "rtdb_tx::decide::decide_step::bounded_write": "rust/crates/tx/src/decide_step.rs",
@@ -209527,6 +209528,7 @@
         "rtdb_tx::transact::checked::checked_step::evidence_message": "rust/crates/tx/src/transact/checked_step.rs",
         "rtdb_tx::transact::checked::checked_step::evidence_subject": "rust/crates/tx/src/transact/checked_step.rs",
         "rtdb_tx::transact::checked::checked_step::preserved_cause": "rust/crates/tx/src/transact/checked_step.rs",
+        "rtdb_tx::transact::checked::checked_step::proof_stands": "rust/crates/tx/src/transact/checked_step.rs",
         "rtdb_tx::transact::checked::checked_step::server_fault": "rust/crates/tx/src/transact/checked_step.rs",
         "rtdb_tx::transact::checked::checked_step::visible_table": "rust/crates/tx/src/transact/checked_step.rs",
         "rtdb_tx::transact::checked::checked_step::writer_message": "rust/crates/tx/src/transact/checked_step.rs",
@@ -209854,6 +209856,34 @@
         "rtdb_tx::replay::replay_step::decode_anchor": "rust/crates/tx/src/replay/replay_step.rs"
       },
       "controls": {
+        "append_proof_stands_elsewhere": {
+          "function": "rtdb_tx::transact::checked::checked_step::proof_stands",
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    same_head && recorded == position\n",
+          "replace": "    same_head\n",
+          "defect": "A proof for one position answers for a record at another."
+        },
+        "append_proof_stands_over_another_head": {
+          "function": "rtdb_tx::transact::checked::checked_step::proof_stands",
+          "file": "rust/crates/tx/src/transact/checked_step.rs",
+          "find": "    same_head && recorded == position\n",
+          "replace": "    recorded == position\n",
+          "defect": "A proof over one head answers for a record over another."
+        },
+        "replayed_put_ignores_added_basis": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::image_width",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "let basis: usize = if has_basis { 0 } else { 1 };",
+          "replace": "let basis: usize = 0;",
+          "defect": "A stored put need not account for the basis that its request left out."
+        },
+        "replayed_put_accepts_extra_cells": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::image_width",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "stored - (id + basis) == cells",
+          "replace": "stored - (id + basis) >= cells",
+          "defect": "A stored put may hold cells that its request never named."
+        },
         "publication_routed_as_transaction": {
           "function": "rtdb_tx::decide::decide_step::dispatch_route",
           "file": "rust/crates/tx/src/decide_step.rs",
@@ -216585,6 +216615,8 @@
     },
     "rust/crates/tx-derive": {
       "required": {
+        "rtdb_tx_derive::record_effect::effect_step::newest_version": "rust/crates/tx-derive/src/record_effect/effect_step.rs",
+        "rtdb_tx_derive::typed::derive_step::registry_memo_current": "rust/crates/tx-derive/src/typed/derive_step.rs",
         "rtdb_tx_derive::record_codec::record_frame::field": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
         "rtdb_tx_derive::record_codec::record_frame::keep_prefix": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
         "rtdb_tx_derive::record_codec::record_frame::last_row": "rust/crates/tx-derive/src/record_codec/record_frame.rs",
@@ -216855,6 +216887,27 @@
         "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs"
       },
       "controls": {
+        "registry_newest_version_takes_the_last": {
+          "function": "rtdb_tx_derive::record_effect::effect_step::newest_version",
+          "file": "rust/crates/tx-derive/src/record_effect/effect_step.rs",
+          "find": "Some(at) => if at > newest { at } else { newest },",
+          "replace": "Some(at) => at,",
+          "defect": "An older event read later lowers the newest version."
+        },
+        "registry_newest_version_skips_unplaced": {
+          "function": "rtdb_tx_derive::record_effect::effect_step::newest_version",
+          "file": "rust/crates/tx-derive/src/record_effect/effect_step.rs",
+          "find": "None => u64::MAX,",
+          "replace": "None => newest,",
+          "defect": "An event without a version leaves the definitions valid for an earlier cut."
+        },
+        "registry_memo_ignores_generation": {
+          "function": "rtdb_tx_derive::typed::derive_step::registry_memo_current",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "same_database && held_gen == registry_gen && same_rows\n}",
+          "replace": "same_database && same_rows\n}",
+          "defect": "Definitions of an earlier registry generation answer for this one."
+        },
         "an_incarnation_ignores_its_marker": {
           "function": "rtdb_tx_derive::publication::admission::admission_step::agree_incarnation",
           "file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs",

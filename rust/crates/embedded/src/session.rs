@@ -465,7 +465,7 @@ impl Database for EmbeddedDatabase {
         database.resume().map_err(storage)?;
         let (reading, timed_cut) = database.clock_and_cut().map_err(storage)?;
         let cut: rtdb_client_api::Cut = timed_cut.into();
-        let upper = Timestamp(cut.timestamp.0.max(reading.now.0));
+        let upper = Timestamp(session_step::time_upper(cut.timestamp.0, reading.now.0));
         Ok((cut, reading.now, upper))
     }
 

@@ -14,14 +14,14 @@ use crate::decision_log::Tip;
 use rtdb_history::Entry;
 use rtdb_index::section::IndexDelta;
 use rtdb_storage_encoding::{
-    coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields,
+    coord::{TimedCut, Version}, hash::Digest, id::{PlacementClass, TableRef}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType}, ordered::StructFields,
     position::TransactionKey, row_key::split_key, schema::Schema, time::EventOp, value::Value,
 };
 use rtdb_tx::{transact::TransactState, typed::{Index, places_key}};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{engine::{Engine, invalid}, erased::Erased, fold_step, limits_step};
+use crate::{engine::{Engine, invalid}, erased::Erased, fold_step, limits_step::{self, PutLayout}};
 
 /// A bound on the same bincode image that capture would produce. Only the installed
 /// head owns it. A candidate shares the unchanged table layouts until the barrier.
@@ -171,57 +171,51 @@ fn absent_cell_bytes(ty: &LogicalType) -> Option<u64> {
     match ty {
         LogicalType::Nothing | LogicalType::Null => Some(0),
         LogicalType::Maybe(inner) => absent_cell_bytes(inner),
-        LogicalType::Scalar(scalar) => {
-            let value_bytes: u64 = match scalar {
-                ScalarType::Bool | ScalarType::I8 | ScalarType::U8 => 1,
-                ScalarType::I16 | ScalarType::U16 | ScalarType::F16 => 2,
-                ScalarType::I32
-                | ScalarType::U32
-                | ScalarType::F32
-                | ScalarType::DateDay
-                | ScalarType::Utf8
-                | ScalarType::Binary
-                | ScalarType::Keyword
-                | ScalarType::Uri
-                | ScalarType::Oid
-                | ScalarType::RegClass
-                | ScalarType::RegProc => 4,
-                ScalarType::I64
-                | ScalarType::U64
-                | ScalarType::F64
-                | ScalarType::DateMilli
-                | ScalarType::Timestamp { .. }
-                | ScalarType::Duration(_) => 8,
-                ScalarType::Time { bit_width, .. } => u64::from(*bit_width).div_ceil(8),
-                ScalarType::FixedSizeBinary(width) => u64::try_from(*width).ok()?,
-                ScalarType::Decimal { bit_width, .. } => u64::from(*bit_width).div_ceil(8),
-                ScalarType::Interval(unit) => match unit {
-                    rtdb_storage_encoding::logical::IntervalUnit::YearMonth => 4,
-                    rtdb_storage_encoding::logical::IntervalUnit::DayTime => 8,
-                    rtdb_storage_encoding::logical::IntervalUnit::MonthDayNano => 16,
-                },
-                ScalarType::IntervalMonthDayMicro | ScalarType::Uuid => 16,
-            };
-            1u64.checked_add(value_bytes)
-        }
-        LogicalType::List { kind: ListKind::FixedSizeList(width), element } => {
-            let width = u64::try_from(*width).ok()?;
-            let elem = absent_cell_bytes(element)?;
-            1u64.checked_add(width.checked_mul(elem)?)
-        }
-        LogicalType::List {
-            kind: ListKind::List | ListKind::Set | ListKind::Map { .. } | ListKind::TimestampTzRange,
-            ..
-        } => Some(1 + 4),
-        LogicalType::Struct(fields) => {
-            fields.values().try_fold(1u64, |sum, field| sum.checked_add(absent_cell_bytes(field)?))
-        }
-        LogicalType::Union(legs) => {
-            let widest = legs.iter().try_fold(0u64, |max, leg| Some(max.max(absent_cell_bytes(leg)?)))?;
-            // 1 validity mark + 1 type tag + 4 dense offset + widest active leg
-            6u64.checked_add(widest)
-        }
+        LogicalType::Scalar(scalar) => 1u64.checked_add(scalar_slot_bytes(scalar)?),
+        LogicalType::List { kind: ListKind::FixedSizeList(width), element } =>
+            limits_step::absent_list_bytes(limits_step::slot_width(*width)?, absent_cell_bytes(element)?),
+        LogicalType::List { kind: ListKind::List | ListKind::Set | ListKind::Map { .. } | ListKind::TimestampTzRange, .. } => Some(1 + 4),
+        LogicalType::Struct(fields) => absent_struct_bytes(fields.values()),
+        LogicalType::Union(legs) => absent_union_bytes(legs.iter()),
         LogicalType::RunEndEncoded { .. } => None,
+    }
+}
+
+/// One validity mark and every field.
+fn absent_struct_bytes<'a>(mut fields: impl Iterator<Item = &'a LogicalType>) -> Option<u64> {
+    fields.try_fold(1u64, |sum, field| sum.checked_add(absent_cell_bytes(field)?))
+}
+
+/// One validity mark, one type tag, a dense offset of four bytes and the widest leg.
+fn absent_union_bytes<'a>(mut legs: impl Iterator<Item = &'a LogicalType>) -> Option<u64> {
+    6u64.checked_add(legs.try_fold(0u64, |widest, leg| Some(widest.max(absent_cell_bytes(leg)?)))?)
+}
+
+/// The value slot of one scalar beside its validity mark. A variable value has only its offset.
+fn scalar_slot_bytes(scalar: &ScalarType) -> Option<u64> {
+    match scalar {
+        ScalarType::Time { bit_width, .. } => Some(u64::from(*bit_width).div_ceil(8)),
+        ScalarType::Decimal { bit_width, .. } => Some(u64::from(*bit_width).div_ceil(8)),
+        ScalarType::FixedSizeBinary(width) => limits_step::slot_width(*width),
+        ScalarType::Interval(IntervalUnit::YearMonth) => Some(4),
+        ScalarType::Interval(IntervalUnit::DayTime) => Some(8),
+        ScalarType::Interval(IntervalUnit::MonthDayNano) => Some(16),
+        _ => plain_slot_bytes(scalar),
+    }
+}
+
+/// The slot of a scalar whose kind alone fixes its width.
+fn plain_slot_bytes(scalar: &ScalarType) -> Option<u64> {
+    match scalar {
+        ScalarType::Bool | ScalarType::I8 | ScalarType::U8 => Some(1),
+        ScalarType::I16 | ScalarType::U16 | ScalarType::F16 => Some(2),
+        ScalarType::I32 | ScalarType::U32 | ScalarType::F32 | ScalarType::DateDay
+        | ScalarType::Utf8 | ScalarType::Binary | ScalarType::Keyword | ScalarType::Uri
+        | ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc => Some(4),
+        ScalarType::I64 | ScalarType::U64 | ScalarType::F64 | ScalarType::DateMilli
+        | ScalarType::Timestamp { .. } | ScalarType::Duration(_) => Some(8),
+        ScalarType::IntervalMonthDayMicro | ScalarType::Uuid => Some(16),
+        ScalarType::Time { .. } | ScalarType::Decimal { .. } | ScalarType::FixedSizeBinary(_) | ScalarType::Interval(_) => None,
     }
 }
 
@@ -256,16 +250,11 @@ impl StreamBound {
         let Some(row_put_fields) = put_struct_fields(rows.arrow().schema_ref().as_ref()) else {
             return Some(0);
         };
-        if self.put_fields.is_empty() {
-            return None;
-        }
-        for field in row_put_fields.iter() {
-            if self.put_fields.get(field.name()) != Some(field.data_type()) {
-                return None;
-            }
-        }
-        if row_put_fields.len() == types.len() {
-            return Some(0);
+        let contained = row_put_fields.iter().all(|field| self.put_fields.get(field.name()) == Some(field.data_type()));
+        match limits_step::put_layout(!self.put_fields.is_empty(), contained, row_put_fields.len() == types.len()) {
+            PutLayout::Unknown => return None,
+            PutLayout::Whole => return Some(0),
+            PutLayout::Missing => {}
         }
         let mut extra = 0u64;
         for (name, ty) in types {
@@ -322,13 +311,7 @@ impl StreamBound {
         // offsets and dense union tags, plus both variable evidence payloads
         // and 160 bytes per event for all fixed and optional header columns.
         events.iter().try_fold(std::mem::take(&mut self.reserve), |sum, event| {
-            let base = event.stored_bytes().ok()? as u64;
-            let total = if extra_per_put > 0 && event.header().op == EventOp::Put {
-                base.checked_add(extra_per_put)?
-            } else {
-                base
-            };
-            sum.checked_add(total)
+            limits_step::event_charge(sum, event.stored_bytes().ok()? as u64, extra_per_put, event.header().op == EventOp::Put)
         })
     }
 }

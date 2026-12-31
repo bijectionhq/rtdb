@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::record_step::image_width": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::history_pin_slot_step::class_slots": "rust/crates/history/src/history_pin_slot_step.rs",
     "proof::history_pin_slot_step::tombstone_end": "rust/crates/history/src/history_pin_slot_step.rs",
     "proof::history_pin_slot_step::victim_order": "rust/crates/history/src/history_pin_slot_step.rs",
@@ -67,6 +68,16 @@
     "proof::submit_step::frame_time_matches": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs"
   },
   "controls": {
+    "replayed_put_ignores_added_basis": {
+      "defect": "A stored put need not account for the basis that its request left out.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs", "find": "let basis: usize = if has_basis { 0 } else { 1 };", "replace": "let basis: usize = 0;"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs", "function": "image_width", "category": "postcondition not satisfied"}]
+    },
+    "replayed_put_accepts_extra_cells": {
+      "defect": "A stored put may hold cells that its request never named.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs", "find": "stored - (id + basis) == cells", "replace": "stored - (id + basis) >= cells"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs", "function": "image_width", "category": "postcondition not satisfied"}]
+    },
     "law_cross_nibbles": {
       "defect": "Compare the first low nibble with the second high nibble and leave the second low nibble unchecked.",
       "mutate": [{"file": "verification/verus/w16_c01_steps/laws.rs", "find": "digit(one_low) == history_pin_slot_step::digit(other_low)", "replace": "digit(one_low) == history_pin_slot_step::digit(other_high)"}],

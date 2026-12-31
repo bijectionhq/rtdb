@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::derive_step::registry_memo_current": "rust/crates/tx-derive/src/typed/derive_step.rs",
     "proof::family_typed_step::index_options_consistent": "rust/crates/tx-derive/src/family/typed_step.rs",
     "proof::family_typed_step::membership_group_conflicts_ordered": "rust/crates/tx-derive/src/family/typed_step.rs",
     "proof::family_typed_step::global_key_len_valid": "rust/crates/tx-derive/src/family/typed_step.rs",
@@ -128,6 +129,11 @@
     "proof::log_entry_step::reservation_sections": "rust/crates/tx/src/log_entry_step.rs"
   },
   "controls": {
+    "registry_memo_ignores_generation": {
+      "defect": "Definitions of an earlier registry generation answer for this one.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/typed/derive_step.rs", "find": "same_database && held_gen == registry_gen && same_rows\n}", "replace": "same_database && same_rows\n}"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/typed/derive_step.rs", "function": "registry_memo_current", "category": "postcondition not satisfied"}]
+    },
     "law_empty_expiry_place": {
       "defect": "Allow a zero-length place in a folded expiry key.",
       "mutate": [{"file": "verification/verus/w8_tx_steps/laws.rs", "find": "place_len >= 1 && place_len <= max_key_bytes", "replace": "place_len <= max_key_bytes"}],

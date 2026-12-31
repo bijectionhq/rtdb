@@ -459,16 +459,18 @@ fn same_put_image(stored: &StructFields<Value>, cells: &StructFields<Value>, id:
     if !entity_id_matches_value(id, stored_id) { return false; }
     let Some(Value::Binary(stored_basis)) = stored.get(written_basis) else { return false };
     if stored_basis.as_slice() != basis_bytes { return false; }
-    let expected_len = cells.len()
-        + usize::from(!cells.contains_key("_id"))
-        + usize::from(!cells.contains_key(written_basis));
-    stored.len() == expected_len && stored.iter().all(|(name, value)| {
-        if name == "_id" || name == written_basis { return true; }
-        cells.get(name).is_some_and(|other| match (value, other) {
-            (Value::Struct(one), Value::Struct(other)) => crate::record_effect::same_image(one, other),
-            _ => value == other || value.is_same(other),
-        })
-    })
+    record_step::image_width(
+        stored.len(), cells.len(), cells.contains_key("_id"), cells.contains_key(written_basis),
+    ) && stored.iter().all(|(name, value)| name == "_id" || name == written_basis || same_cell(value, cells.get(name)))
+}
+
+/// Whether a stored cell holds what the request wrote there. A struct compares by its image.
+fn same_cell(stored: &Value, written: Option<&Value>) -> bool {
+    match (stored, written) {
+        (Value::Struct(one), Some(Value::Struct(other))) => crate::record_effect::same_image(one, other),
+        (one, Some(other)) => one == other || one.is_same(other),
+        (_, None) => false,
+    }
 }
 
 pub(super) fn next_put(cut: Cut, actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid: Interval, cells: StructFields<Value>) -> Result<()> {

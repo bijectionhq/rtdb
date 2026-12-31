@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::checked_step::proof_stands": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::early": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::preserved_cause": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::visible_table": "rust/crates/tx/src/transact/checked_step.rs",
@@ -71,6 +72,16 @@
     "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
   },
   "controls": {
+    "append_proof_stands_elsewhere": {
+      "defect": "A proof for one position answers for a record at another.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/checked_step.rs", "find": "    same_head && recorded == position\n", "replace": "    same_head\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/checked_step.rs", "function": "proof_stands", "category": "postcondition not satisfied"}]
+    },
+    "append_proof_stands_over_another_head": {
+      "defect": "A proof over one head answers for a record over another.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/checked_step.rs", "find": "    same_head && recorded == position\n", "replace": "    recorded == position\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/checked_step.rs", "function": "proof_stands", "category": "postcondition not satisfied"}]
+    },
     "equal_hex_compares_only_the_last_byte": {
       "defect": "Conclude that two byte strings are equal from their last bytes.",
       "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "equal_bytes(left.drop_last(), right.drop_last());", "replace": ""}],
