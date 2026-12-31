@@ -221,9 +221,14 @@ def target_dir(root: Path, crate: str) -> str:
 
 
 def command(name: str, entry: dict, target: str, *arguments: str, offline: bool = False) -> list[str]:
-    # Never prefix with `name/`: Cargo resolves `name/feature` to a self-dev-dependency when one exists,
+    # Never prefix `verus` with `name/`: Cargo resolves `name/feature` to a self-dev-dependency when one exists,
     # leaving the target crate's own `verus` feature off during `cargo check`.
-    features = ",".join(["verus", *entry.get("features", [])])
+    # Extra crate features are scoped with `name/` when dev-dependencies are stripped so `cargo metadata` does not
+    # fail when an unrelated workspace member has an optional dependency with the same name (e.g. `rtdb-host` `dep:http`).
+    extra = entry.get("features", [])
+    if not verus_workspace.keep_dev_deps():
+        extra = [f if "/" in f else f"{name}/{f}" for f in extra]
+    features = ",".join(["verus", *extra])
     # `focus` proves this crate alone. Of the crates below it, it takes the exported contracts.
     return ["cargo", f"+{RUST}", "verus", "focus", "--locked",
             *(["--offline"] if offline else []),

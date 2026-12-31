@@ -19,7 +19,8 @@ pub(crate) open spec fn overfull(used: int, more: int, limit: int) -> bool { use
 
 }
 
-pub(super) const LEAF_ESTIMATE: usize = 64 << 10;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const LEAF_ESTIMATE: usize = 64 * 1024;
 
 /// The largest speculative prefix after the demand read that fits both limits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
