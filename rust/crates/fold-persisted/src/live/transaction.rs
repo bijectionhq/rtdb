@@ -531,7 +531,20 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn stage(mut self) -> Result<StagedWrite> {
         // The segments only served the transaction's own reads; the staged write supersedes them.
         if let Ok(segments) = self.segments.get_mut() { segments.clear(); }
-        self.materialize()
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let tables = self.tables.into_iter().map(|(table, pending)| {
+            let batch = pending.copy_since(WritePosition::default(), &self.budget)?;
+            let batch = if table == receipts {
+                batch.with_receipt_retry_horizons(&self.budget)?
+            } else {
+                batch
+            };
+            Ok((table, TableWrite::new(pending.declared, Some(batch))
+                .with_declarations(pending.sql_declarations).with_placement(pending.placement)))
+        }).collect::<Result<_>>()?;
+        Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?
+            .with_index_changes(self.index_changes)
+            .with_sql_tables(self.sql_tables))
     }
     pub(crate) fn materialize(&self) -> Result<StagedWrite> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();

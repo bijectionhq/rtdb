@@ -81,7 +81,7 @@ pub(super) fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<
         if !census_step::holds_rows(totals.live_keys) { return Err(invalid("A census entry requires a live row")); }
         if tables.insert(Iid(id), totals).is_some() { return Err(invalid("A census states a table more than once")); }
     }
-    Ok(Aggregate { tables })
+    Ok(Aggregate { tables: tables.into() })
 }
 
 pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -95,7 +95,7 @@ mod tests {
 
     fn one_row() -> Aggregate {
         let totals = Totals { live_keys: 1, logical_key_bytes: 2, logical_value_bytes: 3, index_bytes: 4 };
-        Aggregate { tables: BTreeMap::from([(Iid([1; 16]), totals)]) }
+        Aggregate { tables: BTreeMap::from([(Iid([1; 16]), totals)]).into() }
     }
 
     #[test]

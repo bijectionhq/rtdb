@@ -99,11 +99,16 @@ impl Dependencies {
     /// The attachment's entries. An erase that closes an entry closes whatever it widened to as well.
     pub fn entries(&self) -> BTreeSet<Vec<u8>> {
         let mut entries = self.units.clone();
-        let mut tables: BTreeSet<&TableRef> = self.tables.iter().collect();
         let rows = self.rows.values().map(BTreeSet::len).fold(0, attachment::count_rows);
-        if dependency_step::lists_rows(rows, MAX_NAMED) {
+        let list_rows = dependency_step::lists_rows(rows, MAX_NAMED);
+        if list_rows {
             entries.extend(self.rows.iter().flat_map(|(table, rows)| rows.iter().map(move |iid| named(table, Some(*iid)))));
-        } else {
+            if self.tables.is_empty() && !self.any {
+                return entries;
+            }
+        }
+        let mut tables: BTreeSet<&TableRef> = self.tables.iter().collect();
+        if !list_rows {
             tables.extend(self.rows.keys());
         }
         let coverage = dependency_step::coverage(self.any, tables.len(), MAX_NAMED);

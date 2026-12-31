@@ -99,7 +99,7 @@ impl From<RowSize> for Totals {
 /// answers a reader asks for the tables that the head names.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Aggregate {
-    tables: BTreeMap<Iid, Totals>,
+    tables: imbl::OrdMap<Iid, Totals>,
 }
 
 /// The totals of each table that has a live row, by its name.

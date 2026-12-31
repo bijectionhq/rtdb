@@ -324,7 +324,8 @@ fn the_same_publish_conflict_can_leave_different_stock_obligations() {
 fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     let units = BTreeSet::from([b"subject-unit".to_vec(), b"tenant-unit".to_vec()]);
     let expected_key = test_key(&[4; 16]);
-    let row = stored(expected_key.as_bytes()).row(&units).unwrap();
+    let receipt = stored(expected_key.as_bytes());
+    let row = receipt.row(&units).unwrap();
     let id = row.id();
     assert_eq!(id, receipt_id(Some([1; 32]), expected_key.as_bytes()));
     let cells = row.cells();
@@ -362,7 +363,8 @@ fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
     let mut body = stored(&[4; 16]);
     for namespace in [None, Some([1; 32]), Some([2; 32])] {
         body.receipt_namespace = namespace;
-        let row = body.row(&BTreeSet::new())?;
+        let empty = BTreeSet::new();
+        let row = body.row(&empty)?;
         let decoded = StoredReceipt::decode(&row.encoded, row.anchor)?;
         assert_eq!(row.namespace, decoded.receipt_namespace);
         assert_eq!(row.id(), receipt_id(namespace, body.receipt.key.as_bytes()));
@@ -372,7 +374,9 @@ fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
 
 #[test]
 fn an_unscoped_receipt_row_has_a_null_namespace() {
-    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_storage_encoding::id::Place::Home, units: BTreeSet::new(), decision: None };
+    let key = test_key(&[4; 16]);
+    let units = BTreeSet::new();
+    let row = ReceiptRow { namespace: None, key: &key, encoded: vec![1], anchor: rtdb_storage_encoding::id::Place::Home, units: &units, decision: None };
     assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
 }
 
@@ -407,7 +411,8 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     }
 
     let key = test_key(b"attempt");
-    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new(), decision: None };
+    let units = BTreeSet::new();
+    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: &key, encoded: vec![1], anchor, units: &units, decision: None };
     let home = row(Place::Home);
     let anchored = row(anchor);
     assert_eq!(home.id(), receipt_id(Some([1; 32]), key.as_bytes()));
@@ -3009,7 +3014,8 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
             publication_intent: None,
             anchor: Place::Home,
         };
-        let row = stored.row(&BTreeSet::new())?;
+        let empty = BTreeSet::new();
+        let row = stored.row(&empty)?;
         let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
             head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
         )?;
@@ -3155,7 +3161,8 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
         },
         fingerprint, receipt_namespace: None, publication_intent: None, anchor: Place::Home,
     };
-    let row = stored.row(&BTreeSet::new())?;
+    let empty = BTreeSet::new();
+    let row = stored.row(&empty)?;
     let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
         base.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
     )?;

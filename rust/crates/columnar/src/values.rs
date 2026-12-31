@@ -298,7 +298,7 @@ fn read(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> 
 fn read_struct(children: &StructFields<LogicalType>, field: &Field, array: &dyn Array, row: usize) -> Result<Value> {
     let array = downcast::<StructArray>(array)?;
     let DataType::Struct(fields) = field.data_type() else { return Err(layout_error()); };
-    let mut values = StructFields::new();
+    let mut values = StructFields::with_capacity(fields.len());
     for (i, child) in fields.iter().enumerate() {
         let child_type = children.get(child.name()).ok_or_else(layout_error)?;
         let value = if matches!(child_type, LogicalType::Nothing) { Value::Undefined }

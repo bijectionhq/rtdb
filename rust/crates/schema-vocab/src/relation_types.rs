@@ -53,11 +53,18 @@ pub fn merge_column_types(left: &StructFields<LogicalType>, right: &StructFields
 
 /// Joins declared column types into row-derived types; a declaration is not a row, so it adds no absence.
 pub fn declare_column_types(rows: &StructFields<LogicalType>, declared: &StructFields<LogicalType>) -> StructFields<LogicalType> {
-    let absent = absent_type(rows);
-    let mut types = rows.clone();
+    declare_column_types_into(rows.clone(), declared)
+}
+
+/// Joins declared column types into owned row-derived types in place, avoiding an intermediate clone.
+pub fn declare_column_types_into(mut types: StructFields<LogicalType>, declared: &StructFields<LogicalType>) -> StructFields<LogicalType> {
+    let absent = absent_type(&types);
     for (name, ty) in declared {
-        let joined = step::given(types.get(name), &absent).join(ty);
-        types.insert(name.clone(), joined);
+        if let Some(existing) = types.get_mut(name) {
+            *existing = existing.join(ty);
+        } else {
+            types.insert(name.clone(), absent.join(ty));
+        }
     }
     types
 }

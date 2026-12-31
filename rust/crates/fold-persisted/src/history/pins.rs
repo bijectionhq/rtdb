@@ -87,6 +87,24 @@ impl DbHead {
         }
     }
 
+    /// Like [`Self::settle_pins`], returning `meta` unchanged without cloning when no pin or fence is affected.
+    pub fn settle_pins_arc(meta: std::sync::Arc<Self>, transaction_key: &[u8], committed: bool) -> Result<std::sync::Arc<Self>> {
+        if meta.index.retention.pins.is_empty() && meta.index.retention.refused.is_empty() {
+            return Ok(meta);
+        }
+        let request = settling_key(transaction_key);
+        match register_step::receipt(committed, meta.request_refused(&request, None), meta.arms(&request)) {
+            Receipt::Contradicts => Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER,
+                "A transaction committed after the history pins armed on it were settled as its refusal")),
+            Receipt::Unchanged => Ok(meta),
+            Receipt::Settles => {
+                let mut head = (*meta).clone();
+                std::sync::Arc::make_mut(&mut head.index).retention.settle_pins(&request, committed);
+                Ok(std::sync::Arc::new(head))
+            }
+        }
+    }
+
     /// Whether a pin is armed on `request`, on either receipt.
     fn arms(&self, request: &[u8; 32]) -> bool {
         self.index.retention.pins.values().any(|pin| register_step::is_armed(pin.settling.map(|arm| arm.names(request))))

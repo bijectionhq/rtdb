@@ -20,12 +20,12 @@ mod selected;
 use std::sync::{Arc, OnceLock};
 
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, Float64Array, Int64Array, ListArray, NullArray, RecordBatch, StringArray, StructArray,
+    Array, ArrayRef, BinaryArray, BooleanArray, FixedSizeBinaryArray, Float64Array, Int64Array, ListArray, NullArray, RecordBatch, StringArray, StructArray,
     TimestampMicrosecondArray, UInt32Array, UnionArray,
     builder::{BinaryBuilder, FixedSizeBinaryBuilder},
     cast::AsArray,
 };
-use arrow_buffer::{Buffer, MutableBuffer, OffsetBuffer, ScalarBuffer};
+use arrow_buffer::{BooleanBuffer, Buffer, MutableBuffer, NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, FieldRef, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::{
@@ -104,6 +104,8 @@ pub struct EventBatch {
     put_type: std::sync::Arc<std::sync::OnceLock<LogicalType>>,
     /// Ordered field logical types for the put leg, derived once from `put_type`.
     put_field_types: std::sync::Arc<std::sync::OnceLock<Arc<[LogicalType]>>>,
+    /// Cached shared `EventPage` handle for this batch's `prepare_page_events` callers.
+    event_page: std::sync::Arc<std::sync::OnceLock<Arc<EventPage>>>,
 }
 
 fn leg_op(leg: Leg) -> EventOp {
@@ -160,7 +162,7 @@ impl EventBatch {
         IidView::new(batch.column(layout.iid).as_ref())?;
         Self::validate_mixed_positions(&batch, &schema, layout)?;
         Self::validate_filled_columns(&batch, &schema, layout)?;
-        let view = Self { batch, layout, put_type, put_field_types };
+        let view = Self { batch, layout, put_type, put_field_types, event_page: Arc::default() };
         view.validate_delete_units()?;
         Ok(view)
     }
@@ -220,17 +222,42 @@ impl EventBatch {
         &self,
         mut position_of: impl FnMut(EventHeader) -> Option<rtdb_storage_encoding::coord::Version>,
     ) -> Result<Option<crate::trie::Summary>> {
-        let read = self.prepare_page_events()?;
-        crate::trie::try_summarize((0..self.len()).map(|index| {
-            let event = read(index)?;
-            let header = event.header();
+        let union = self.operations()?;
+        let DataType::Union(fields, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
+        let ops = Self::build_op_lookup(fields, self.layout.has_put);
+        let iids = IidView::new(self.batch.column(self.layout.iid).as_ref())?;
+        let (system_from, valid_from, valid_to) = (
+            self.timestamp_values(self.layout.system_from)?,
+            self.timestamp_values(self.layout.valid_from)?,
+            self.timestamp_values(self.layout.valid_to)?,
+        );
+        let recency = self.layout.recency.map(|index| self.timestamp_values(index)).transpose()?;
+        let positions = self.positions();
+        let origins = self.origins()?;
+        let event_positions = self.fixed_column(self.layout.event_positions, "Event position array type changed")?;
+        crate::trie::try_summarize((0..self.len()).map(|row| {
+            let op = lookup_event_op(&ops, union.type_id(row))?;
+            let origin = Self::decode_origin(origins, row)?;
+            let valid_time = Interval::new(timestamp_at(valid_from, row)?, timestamp_at(valid_to, row)?)?;
+            let iid = iids.get(row)?;
+            let position = Self::decode_position(event_positions, row)?;
+            Self::require_redacted_position(op, origin, position, valid_time)?;
+            let system_from = timestamp_at(system_from, row)?;
+            let header = EventHeader {
+                position,
+                commit_position: positions.map_or(0, |positions| positions.value(row)),
+                iid,
+                system_from,
+                valid_time,
+                op,
+            };
             Ok(crate::trie::PieceHeader {
-                iid: header.iid,
-                valid_time: header.valid_time,
-                system_from: header.system_from,
-                recency: event.recency,
+                iid,
+                valid_time,
+                system_from,
+                recency: recency.map(|times| timestamp_at(times, row)).transpose()?,
                 position: position_of(header),
-                op: header.op,
+                op,
             })
         }))
     }
@@ -294,8 +321,14 @@ impl EventBatch {
     pub fn prepare_page_events(&self) -> Result<impl Fn(usize) -> Result<PageEvent> + '_> {
         let union = self.operations()?;
         let DataType::Union(fields, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
-        let put = self.prepare_put_page_info(union, fields)?;
-        let page = Arc::new(EventPage { put, keys: self.keys().cloned(), units: self.units().cloned() });
+        let page = match self.event_page.get() {
+            Some(page) => Arc::clone(page),
+            None => {
+                let put = self.prepare_put_page_info(union, fields)?;
+                let built = Arc::new(EventPage { put, keys: self.keys().cloned(), units: self.units().cloned() });
+                Arc::clone(self.event_page.get_or_init(|| built))
+            }
+        };
         let ops = Self::build_op_lookup(fields, self.layout.has_put);
         let iids = IidView::new(self.batch.column(self.layout.iid).as_ref())?;
         let (system_from, valid_from, valid_to) = (
@@ -873,6 +906,54 @@ impl EventSlab {
         batch_step::slab_span(start, self.bytes.len())
     }
 
+    fn push_bitmap(&mut self, rows: usize, mut bit: impl FnMut(usize) -> bool) -> SlabSpan {
+        let start = self.bytes.len();
+        let mut row = 0usize;
+        while row < rows {
+            let mut byte = 0u8;
+            let mut offset = 0u32;
+            while offset < 8 && row < rows {
+                if bit(row) {
+                    byte |= 1u8 << offset;
+                }
+                row += 1;
+                offset += 1;
+            }
+            self.bytes.push(byte);
+        }
+        batch_step::slab_span(start, self.bytes.len())
+    }
+
+    fn try_pack_entity_keys<E: EncodedEvent>(&mut self, events: &[E], budget: usize) -> Option<(SlabSpan, SlabSpan)> {
+        let mut total = 0usize;
+        for event in events {
+            let key = event.entity_key()?;
+            total = total.checked_add(key.len()).filter(|&n| n <= 4096)?;
+        }
+        let offsets_bytes = events.len().checked_add(1)?.checked_mul(4)?;
+        let needed = 4usize.checked_add(offsets_bytes)?.checked_add(total)?;
+        if self.bytes.len().checked_add(needed)? > budget {
+            return None;
+        }
+        self.align(4);
+        let off_start = self.bytes.len();
+        self.bytes.extend_from_slice(&0i32.to_ne_bytes());
+        let mut cur = 0i32;
+        for event in events {
+            let key = event.entity_key()?;
+            cur += key.len() as i32;
+            self.bytes.extend_from_slice(&cur.to_ne_bytes());
+        }
+        let offsets = batch_step::slab_span(off_start, self.bytes.len());
+        let data_start = self.bytes.len();
+        for event in events {
+            let key = event.entity_key()?;
+            self.bytes.extend_from_slice(key);
+        }
+        let data = batch_step::slab_span(data_start, self.bytes.len());
+        Some((offsets, data))
+    }
+
     fn len(&self) -> usize {
         self.bytes.len()
     }
@@ -1050,6 +1131,14 @@ impl FundedHeaders {
         Ok(())
     }
 
+    fn append_slab_keys(&mut self, offsets: SlabSpan, data: SlabSpan, rows: usize) -> Result<()> {
+        self.fields.push(static_entity_key_field());
+        let off = OffsetBuffer::new(ScalarBuffer::<i32>::new(self.buf.slice_with_length(offsets.0, offsets.1), 0, rows + 1));
+        let arr = BinaryArray::try_new(off, self.buf.slice_with_length(data.0, data.1), None).map_err(invalid)?;
+        self.columns.push(slab_column(Arc::new(arr), &self.owners));
+        Ok(())
+    }
+
     fn append_commits(&mut self, spans: &HeaderSpans, rows: usize) {
         if let Some(span) = spans.commits {
             self.fields.push(static_commit_position_field());
@@ -1108,12 +1197,23 @@ impl FundedHeaders {
 
 enum SlabPutColumn {
     Ready(ArrayRef),
-    Binary { offsets: SlabSpan, data: SlabSpan },
-    Utf8 { offsets: SlabSpan, data: SlabSpan },
-    I64 { span: SlabSpan },
-    F64 { span: SlabSpan },
-    Timestamp { span: SlabSpan, timezone: Option<Arc<str>> },
-    ListBinary { list_offsets: SlabSpan, child_offsets: SlabSpan, data: SlabSpan },
+    Null,
+    Binary { offsets: SlabSpan, data: SlabSpan, nulls: Option<SlabSpan> },
+    Utf8 { offsets: SlabSpan, data: SlabSpan, nulls: Option<SlabSpan> },
+    FixedSizeBinary { width: i32, span: SlabSpan, nulls: Option<SlabSpan> },
+    Boolean { values: SlabSpan, nulls: Option<SlabSpan> },
+    I64 { span: SlabSpan, nulls: Option<SlabSpan> },
+    F64 { span: SlabSpan, nulls: Option<SlabSpan> },
+    Timestamp { span: SlabSpan, timezone: Option<Arc<str>>, nulls: Option<SlabSpan> },
+    ListBinary { list_offsets: SlabSpan, child_offsets: SlabSpan, data: SlabSpan, nulls: Option<SlabSpan>, nullable_item: bool },
+}
+
+fn slab_fits(slab: &EventSlab, needed: usize, budget: usize) -> bool {
+    slab.len().checked_add(needed).is_some_and(|end| end <= budget)
+}
+
+fn slab_null_buffer(buf: &Buffer, nulls: Option<SlabSpan>, rows: usize) -> Option<NullBuffer> {
+    nulls.map(|span| NullBuffer::new(BooleanBuffer::new(buf.slice_with_length(span.0, span.1), 0, rows)))
 }
 
 fn try_pack_put_column_in_slab<E: EncodedEvent>(
@@ -1121,124 +1221,238 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
     documents: &[&E],
     name: &str,
     ty: &LogicalType,
+    budget: usize,
 ) -> Result<Option<SlabPutColumn>> {
     use rtdb_storage_encoding::logical::{ListKind, TimeUnit};
     if documents.is_empty() || documents.iter().any(|doc| doc.put_column(name).is_some()) {
         return Ok(None);
     }
+    let rows = documents.len();
+    let allow_null = matches!(ty, LogicalType::Maybe(_));
     let inner = match ty {
         LogicalType::Maybe(inner) => inner.as_ref(),
         other => other,
     };
+    let bitmap_bytes = rows.div_ceil(8);
     match inner {
+        LogicalType::Null => {
+            for doc in documents {
+                if !matches!(doc.put_cell(name, ty)?.as_ref(), Value::Null) { return Ok(None); }
+            }
+            Ok(Some(SlabPutColumn::Null))
+        }
         LogicalType::Scalar(ScalarType::Binary) => {
             let mut total = 0usize;
+            let mut any_null = false;
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Value::Binary(bytes) = cell.as_ref() else { return Ok(None) };
-                let Some(next) = total.checked_add(bytes.len()).filter(|&n| n <= 4096) else {
-                    return Ok(None);
-                };
-                total = next;
+                match cell.as_ref() {
+                    Value::Binary(bytes) => {
+                        let Some(next) = total.checked_add(bytes.len()).filter(|&n| n <= 4096) else { return Ok(None); };
+                        total = next;
+                    }
+                    Value::Null if allow_null => any_null = true,
+                    _ => return Ok(None),
+                }
             }
+            let needed = 4 + (rows + 1) * 4 + total + if any_null { bitmap_bytes } else { 0 };
+            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            let nulls = any_null.then(|| {
+                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+            });
             slab.align(4);
             let off_start = slab.bytes.len();
             slab.bytes.extend_from_slice(&0i32.to_ne_bytes());
             let mut cur = 0i32;
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Value::Binary(bytes) = cell.as_ref() else { return Ok(None) };
-                cur += bytes.len() as i32;
+                if let Value::Binary(bytes) = cell.as_ref() {
+                    cur += bytes.len() as i32;
+                }
                 slab.bytes.extend_from_slice(&cur.to_ne_bytes());
             }
             let offsets = batch_step::slab_span(off_start, slab.bytes.len());
             let data_start = slab.bytes.len();
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Value::Binary(bytes) = cell.as_ref() else { return Ok(None) };
-                slab.bytes.extend_from_slice(bytes);
+                if let Value::Binary(bytes) = cell.as_ref() {
+                    slab.bytes.extend_from_slice(bytes);
+                }
             }
             let data = batch_step::slab_span(data_start, slab.bytes.len());
-            Ok(Some(SlabPutColumn::Binary { offsets, data }))
+            Ok(Some(SlabPutColumn::Binary { offsets, data, nulls }))
         }
         LogicalType::Scalar(ScalarType::Utf8) => {
             let mut total = 0usize;
+            let mut any_null = false;
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Value::Utf8(s) = cell.as_ref() else { return Ok(None) };
-                let Some(next) = total.checked_add(s.len()).filter(|&n| n <= 4096) else {
-                    return Ok(None);
-                };
-                total = next;
+                match cell.as_ref() {
+                    Value::Utf8(s) => {
+                        let Some(next) = total.checked_add(s.len()).filter(|&n| n <= 4096) else { return Ok(None); };
+                        total = next;
+                    }
+                    Value::Null if allow_null => any_null = true,
+                    _ => return Ok(None),
+                }
             }
+            let needed = 4 + (rows + 1) * 4 + total + if any_null { bitmap_bytes } else { 0 };
+            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            let nulls = any_null.then(|| {
+                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+            });
             slab.align(4);
             let off_start = slab.bytes.len();
             slab.bytes.extend_from_slice(&0i32.to_ne_bytes());
             let mut cur = 0i32;
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Value::Utf8(s) = cell.as_ref() else { return Ok(None) };
-                cur += s.len() as i32;
+                if let Value::Utf8(s) = cell.as_ref() {
+                    cur += s.len() as i32;
+                }
                 slab.bytes.extend_from_slice(&cur.to_ne_bytes());
             }
             let offsets = batch_step::slab_span(off_start, slab.bytes.len());
             let data_start = slab.bytes.len();
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Value::Utf8(s) = cell.as_ref() else { return Ok(None) };
-                slab.bytes.extend_from_slice(s.as_bytes());
-            }
-            let data = batch_step::slab_span(data_start, slab.bytes.len());
-            Ok(Some(SlabPutColumn::Utf8 { offsets, data }))
-        }
-        LogicalType::Scalar(ScalarType::I64) => {
-            for doc in documents {
-                if !matches!(doc.put_cell(name, ty)?.as_ref(), Value::I64(_)) { return Ok(None); }
-            }
-            slab.align(8);
-            let start = slab.bytes.len();
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
-                let Value::I64(v) = cell.as_ref() else { return Ok(None) };
-                slab.bytes.extend_from_slice(&v.to_ne_bytes());
-            }
-            Ok(Some(SlabPutColumn::I64 { span: batch_step::slab_span(start, slab.bytes.len()) }))
-        }
-        LogicalType::Scalar(ScalarType::F64) => {
-            for doc in documents {
-                if !matches!(doc.put_cell(name, ty)?.as_ref(), Value::F64(_)) { return Ok(None); }
-            }
-            slab.align(8);
-            let start = slab.bytes.len();
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
-                let Value::F64(v) = cell.as_ref() else { return Ok(None) };
-                slab.bytes.extend_from_slice(&v.to_ne_bytes());
-            }
-            Ok(Some(SlabPutColumn::F64 { span: batch_step::slab_span(start, slab.bytes.len()) }))
-        }
-        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone }) => {
-            for doc in documents {
-                let cell = doc.put_cell(name, ty)?;
-                if !matches!(cell.as_ref(), Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. } if tz == timezone) {
-                    return Ok(None);
+                if let Value::Utf8(s) = cell.as_ref() {
+                    slab.bytes.extend_from_slice(s.as_bytes());
                 }
             }
+            let data = batch_step::slab_span(data_start, slab.bytes.len());
+            Ok(Some(SlabPutColumn::Utf8 { offsets, data, nulls }))
+        }
+        LogicalType::Scalar(ScalarType::FixedSizeBinary(width)) => {
+            let Ok(width_usize) = usize::try_from(*width) else { return Ok(None); };
+            let Some(total) = rows.checked_mul(width_usize).filter(|&n| n <= 4096) else { return Ok(None); };
+            let mut any_null = false;
+            for doc in documents {
+                let cell = doc.put_cell(name, ty)?;
+                match cell.as_ref() {
+                    Value::FixedSizeBinary(bytes) if bytes.len() == width_usize => {}
+                    Value::Null if allow_null => any_null = true,
+                    _ => return Ok(None),
+                }
+            }
+            let needed = total + if any_null { bitmap_bytes } else { 0 };
+            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            let nulls = any_null.then(|| {
+                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+            });
+            let start = slab.bytes.len();
+            for doc in documents {
+                let cell = doc.put_cell(name, ty)?;
+                match cell.as_ref() {
+                    Value::FixedSizeBinary(bytes) => slab.bytes.extend_from_slice(bytes),
+                    Value::Null => slab.bytes.extend_zeros(width_usize),
+                    _ => return Ok(None),
+                }
+            }
+            Ok(Some(SlabPutColumn::FixedSizeBinary { width: *width, span: batch_step::slab_span(start, slab.bytes.len()), nulls }))
+        }
+        LogicalType::Scalar(ScalarType::Bool) => {
+            let mut any_null = false;
+            for doc in documents {
+                let cell = doc.put_cell(name, ty)?;
+                match cell.as_ref() {
+                    Value::Bool(_) => {}
+                    Value::Null if allow_null => any_null = true,
+                    _ => return Ok(None),
+                }
+            }
+            let needed = bitmap_bytes + if any_null { bitmap_bytes } else { 0 };
+            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            let nulls = any_null.then(|| {
+                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+            });
+            let values = slab.push_bitmap(rows, |i| {
+                documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| matches!(c.as_ref(), Value::Bool(true)))
+            });
+            Ok(Some(SlabPutColumn::Boolean { values, nulls }))
+        }
+        LogicalType::Scalar(ScalarType::I64) => {
+            let mut any_null = false;
+            for doc in documents {
+                match doc.put_cell(name, ty)?.as_ref() {
+                    Value::I64(_) => {}
+                    Value::Null if allow_null => any_null = true,
+                    _ => return Ok(None),
+                }
+            }
+            let needed = 8 + rows * 8 + if any_null { bitmap_bytes } else { 0 };
+            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            let nulls = any_null.then(|| {
+                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+            });
             slab.align(8);
             let start = slab.bytes.len();
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Value::Timestamp { value, .. } = cell.as_ref() else { return Ok(None) };
+                let v = match cell.as_ref() { Value::I64(v) => *v, Value::Null => 0, _ => return Ok(None) };
+                slab.bytes.extend_from_slice(&v.to_ne_bytes());
+            }
+            Ok(Some(SlabPutColumn::I64 { span: batch_step::slab_span(start, slab.bytes.len()), nulls }))
+        }
+        LogicalType::Scalar(ScalarType::F64) => {
+            let mut any_null = false;
+            for doc in documents {
+                match doc.put_cell(name, ty)?.as_ref() {
+                    Value::F64(_) => {}
+                    Value::Null if allow_null => any_null = true,
+                    _ => return Ok(None),
+                }
+            }
+            let needed = 8 + rows * 8 + if any_null { bitmap_bytes } else { 0 };
+            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            let nulls = any_null.then(|| {
+                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+            });
+            slab.align(8);
+            let start = slab.bytes.len();
+            for doc in documents {
+                let cell = doc.put_cell(name, ty)?;
+                let v = match cell.as_ref() { Value::F64(v) => *v, Value::Null => 0.0, _ => return Ok(None) };
+                slab.bytes.extend_from_slice(&v.to_ne_bytes());
+            }
+            Ok(Some(SlabPutColumn::F64 { span: batch_step::slab_span(start, slab.bytes.len()), nulls }))
+        }
+        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone }) => {
+            let mut any_null = false;
+            for doc in documents {
+                let cell = doc.put_cell(name, ty)?;
+                match cell.as_ref() {
+                    Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. } if tz == timezone => {}
+                    Value::Null if allow_null => any_null = true,
+                    _ => return Ok(None),
+                }
+            }
+            let needed = 8 + rows * 8 + if any_null { bitmap_bytes } else { 0 };
+            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            let nulls = any_null.then(|| {
+                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+            });
+            slab.align(8);
+            let start = slab.bytes.len();
+            for doc in documents {
+                let cell = doc.put_cell(name, ty)?;
+                let value = match cell.as_ref() { Value::Timestamp { value, .. } => *value, Value::Null => 0, _ => return Ok(None) };
                 slab.bytes.extend_from_slice(&value.to_ne_bytes());
             }
             Ok(Some(SlabPutColumn::Timestamp {
                 span: batch_step::slab_span(start, slab.bytes.len()),
                 timezone: timezone.as_deref().map(Arc::from),
+                nulls,
             }))
         }
         LogicalType::List { kind: ListKind::List | ListKind::Set, element }
-            if matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary)) =>
+            if match element.as_ref() {
+                LogicalType::Scalar(ScalarType::Binary) => true,
+                LogicalType::Maybe(inner) => matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
+                _ => false,
+            } =>
         {
+            let nullable_item = matches!(element.as_ref(), LogicalType::Maybe(_));
             fn binary_list_len(val: &Value) -> Option<usize> {
                 match val {
                     Value::List(list) => Some(list.len()),
@@ -1258,8 +1472,13 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
             }
             let mut total_items = 0usize;
             let mut total_bytes = 0usize;
+            let mut any_null = false;
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
+                if allow_null && matches!(cell.as_ref(), Value::Null) {
+                    any_null = true;
+                    continue;
+                }
                 let Some(len) = binary_list_len(cell.as_ref()) else { return Ok(None) };
                 let Some(next_items) = total_items.checked_add(len).filter(|&n| n <= i32::MAX as usize) else {
                     return Ok(None);
@@ -1273,14 +1492,20 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
                     total_bytes = next_bytes;
                 }
             }
+            let needed = 4 + (rows + 1) * 4 + (total_items + 1) * 4 + total_bytes + if any_null { bitmap_bytes } else { 0 };
+            if !slab_fits(slab, needed, budget) { return Ok(None); }
+            let nulls = any_null.then(|| {
+                slab.push_bitmap(rows, |i| documents.get(i).and_then(|d| d.put_cell(name, ty).ok()).is_some_and(|c| !matches!(c.as_ref(), Value::Null)))
+            });
             slab.align(4);
             let list_off_start = slab.bytes.len();
             slab.bytes.extend_from_slice(&0i32.to_ne_bytes());
             let mut item_cur = 0i32;
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Some(len) = binary_list_len(cell.as_ref()) else { return Ok(None) };
-                item_cur += len as i32;
+                if let Some(len) = binary_list_len(cell.as_ref()) {
+                    item_cur += len as i32;
+                }
                 slab.bytes.extend_from_slice(&item_cur.to_ne_bytes());
             }
             let list_offsets = batch_step::slab_span(list_off_start, slab.bytes.len());
@@ -1289,25 +1514,27 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
             let mut byte_cur = 0i32;
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Some(len) = binary_list_len(cell.as_ref()) else { return Ok(None) };
-                for idx in 0..len {
-                    let Some(bytes) = binary_list_item(cell.as_ref(), idx) else { return Ok(None) };
-                    byte_cur += bytes.len() as i32;
-                    slab.bytes.extend_from_slice(&byte_cur.to_ne_bytes());
+                if let Some(len) = binary_list_len(cell.as_ref()) {
+                    for idx in 0..len {
+                        let Some(bytes) = binary_list_item(cell.as_ref(), idx) else { return Ok(None) };
+                        byte_cur += bytes.len() as i32;
+                        slab.bytes.extend_from_slice(&byte_cur.to_ne_bytes());
+                    }
                 }
             }
             let child_offsets = batch_step::slab_span(child_off_start, slab.bytes.len());
             let data_start = slab.bytes.len();
             for doc in documents {
                 let cell = doc.put_cell(name, ty)?;
-                let Some(len) = binary_list_len(cell.as_ref()) else { return Ok(None) };
-                for idx in 0..len {
-                    let Some(bytes) = binary_list_item(cell.as_ref(), idx) else { return Ok(None) };
-                    slab.bytes.extend_from_slice(bytes);
+                if let Some(len) = binary_list_len(cell.as_ref()) {
+                    for idx in 0..len {
+                        let Some(bytes) = binary_list_item(cell.as_ref(), idx) else { return Ok(None) };
+                        slab.bytes.extend_from_slice(bytes);
+                    }
                 }
             }
             let data = batch_step::slab_span(data_start, slab.bytes.len());
-            Ok(Some(SlabPutColumn::ListBinary { list_offsets, child_offsets, data }))
+            Ok(Some(SlabPutColumn::ListBinary { list_offsets, child_offsets, data, nulls, nullable_item }))
         }
         _ => Ok(None),
     }
@@ -1316,29 +1543,38 @@ fn try_pack_put_column_in_slab<E: EncodedEvent>(
 fn materialize_slab_put_column(col: SlabPutColumn, buf: &Buffer, rows: usize) -> Result<ArrayRef> {
     match col {
         SlabPutColumn::Ready(array) => Ok(array),
-        SlabPutColumn::Binary { offsets, data } => {
+        SlabPutColumn::Null => Ok(Arc::new(NullArray::new(rows))),
+        SlabPutColumn::Binary { offsets, data, nulls } => {
             let off = OffsetBuffer::new(ScalarBuffer::<i32>::new(buf.slice_with_length(offsets.0, offsets.1), 0, rows + 1));
-            let arr = BinaryArray::try_new(off, buf.slice_with_length(data.0, data.1), None).map_err(invalid)?;
+            let arr = BinaryArray::try_new(off, buf.slice_with_length(data.0, data.1), slab_null_buffer(buf, nulls, rows)).map_err(invalid)?;
             Ok(Arc::new(arr))
         }
-        SlabPutColumn::Utf8 { offsets, data } => {
+        SlabPutColumn::Utf8 { offsets, data, nulls } => {
             let off = OffsetBuffer::new(ScalarBuffer::<i32>::new(buf.slice_with_length(offsets.0, offsets.1), 0, rows + 1));
-            let arr = StringArray::try_new(off, buf.slice_with_length(data.0, data.1), None).map_err(invalid)?;
+            let arr = StringArray::try_new(off, buf.slice_with_length(data.0, data.1), slab_null_buffer(buf, nulls, rows)).map_err(invalid)?;
             Ok(Arc::new(arr))
         }
-        SlabPutColumn::I64 { span } => {
+        SlabPutColumn::FixedSizeBinary { width, span, nulls } => {
+            let arr = FixedSizeBinaryArray::try_new(width, buf.slice_with_length(span.0, span.1), slab_null_buffer(buf, nulls, rows)).map_err(invalid)?;
+            Ok(Arc::new(arr))
+        }
+        SlabPutColumn::Boolean { values, nulls } => {
+            let bits = BooleanBuffer::new(buf.slice_with_length(values.0, values.1), 0, rows);
+            Ok(Arc::new(BooleanArray::new(bits, slab_null_buffer(buf, nulls, rows))))
+        }
+        SlabPutColumn::I64 { span, nulls } => {
             let vals = ScalarBuffer::<i64>::new(buf.slice_with_length(span.0, span.1), 0, rows);
-            Ok(Arc::new(Int64Array::new(vals, None)))
+            Ok(Arc::new(Int64Array::new(vals, slab_null_buffer(buf, nulls, rows))))
         }
-        SlabPutColumn::F64 { span } => {
+        SlabPutColumn::F64 { span, nulls } => {
             let vals = ScalarBuffer::<f64>::new(buf.slice_with_length(span.0, span.1), 0, rows);
-            Ok(Arc::new(Float64Array::new(vals, None)))
+            Ok(Arc::new(Float64Array::new(vals, slab_null_buffer(buf, nulls, rows))))
         }
-        SlabPutColumn::Timestamp { span, timezone } => {
+        SlabPutColumn::Timestamp { span, timezone, nulls } => {
             let vals = ScalarBuffer::<i64>::new(buf.slice_with_length(span.0, span.1), 0, rows);
-            Ok(Arc::new(TimestampMicrosecondArray::new(vals, None).with_timezone_opt(timezone)))
+            Ok(Arc::new(TimestampMicrosecondArray::new(vals, slab_null_buffer(buf, nulls, rows)).with_timezone_opt(timezone)))
         }
-        SlabPutColumn::ListBinary { list_offsets, child_offsets, data } => {
+        SlabPutColumn::ListBinary { list_offsets, child_offsets, data, nulls, nullable_item } => {
             let list_off = OffsetBuffer::new(ScalarBuffer::<i32>::new(
                 buf.slice_with_length(list_offsets.0, list_offsets.1), 0, rows + 1,
             ));
@@ -1347,7 +1583,8 @@ fn materialize_slab_put_column(col: SlabPutColumn, buf: &Buffer, rows: usize) ->
                 buf.slice_with_length(child_offsets.0, child_offsets.1), 0, child_off_len,
             ));
             let child = Arc::new(BinaryArray::try_new(child_off, buf.slice_with_length(data.0, data.1), None).map_err(invalid)?);
-            let list = ListArray::try_new(static_list_binary_item_field(), list_off, child, None).map_err(invalid)?;
+            let item_field = if nullable_item { static_list_nullable_binary_item_field() } else { static_list_binary_item_field() };
+            let list = ListArray::try_new(item_field, list_off, child, slab_null_buffer(buf, nulls, rows)).map_err(invalid)?;
             Ok(Arc::new(list))
         }
     }
@@ -1364,6 +1601,7 @@ fn pack_put_columns_in_slab<E: EncodedEvent>(
     fields: &StructFields<LogicalType>,
     copy: bool,
     memory: &Arc<MemoryBudget>,
+    slab_budget: usize,
 ) -> Result<PackedPutSpec> {
     if documents.iter().any(|doc| !doc.put_within(fields)) {
         return Err(Anomaly::from_code(rtdb_columnar::errors::COLUMN_TYPE_MISMATCH, "Document has a field outside its declared layout"));
@@ -1372,7 +1610,7 @@ fn pack_put_columns_in_slab<E: EncodedEvent>(
     let mut columns = Vec::with_capacity(fields.len());
     for (name, ty) in fields {
         let field = put_column_field(name, ty)?;
-        let col = match try_pack_put_column_in_slab(slab, documents, name, ty)? {
+        let col = match try_pack_put_column_in_slab(slab, documents, name, ty, slab_budget)? {
             Some(packed) => packed,
             None => SlabPutColumn::Ready(build_single_put_column(documents, name, &field, ty, copy, Some(memory))?),
         };
@@ -1451,9 +1689,11 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
         &headers, recencies.as_deref(), ids.into_iter(), offsets.into_iter(),
         &layout, events.iter().filter_map(EncodedEvent::origin),
     );
+    let slab_budget = charge.bytes().saturating_sub(metadata);
     let packed_put = put_fields
-        .map(|fields| pack_put_columns_in_slab(&mut slab, &puts, fields, copy, memory))
+        .map(|fields| pack_put_columns_in_slab(&mut slab, &puts, fields, copy, memory, slab_budget))
         .transpose()?;
+    let slab_keys = if has_keys { slab.try_pack_entity_keys(events, slab_budget) } else { None };
     let slab_bytes = metadata.checked_add(slab.len()).ok_or_else(event_size)?;
     sole_grant(&mut charge)?.settle_to(slab_bytes)?;
     let (buf, owner) = slab.finish(charge);
@@ -1462,7 +1702,9 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
         packed_put, puts.len(), &buf, deletes, erases, redacted, redacted_leg,
     )?;
     let mut batch = FundedHeaders::from_slab(buf, shared_owners, &spans, rows, op_fields, op_children, empty_recency)?;
-    if has_keys {
+    if let Some((offsets, data)) = slab_keys {
+        batch.append_slab_keys(offsets, data, rows)?;
+    } else if has_keys {
         batch.append_keys(build_entity_keys_column(events, Some(memory))?, memory)?;
     }
     batch.append_commits(&spans, rows);
@@ -2091,6 +2333,11 @@ fn static_retry_horizon_field() -> FieldRef {
 fn static_list_binary_item_field() -> FieldRef {
     static FIELD: OnceLock<FieldRef> = OnceLock::new();
     Arc::clone(FIELD.get_or_init(|| Arc::new(Field::new("$data$", DataType::Binary, false))))
+}
+
+fn static_list_nullable_binary_item_field() -> FieldRef {
+    static FIELD: OnceLock<FieldRef> = OnceLock::new();
+    Arc::clone(FIELD.get_or_init(|| Arc::new(Field::new("$data$", DataType::Binary, true))))
 }
 
 fn operation_fields(put: Option<DataType>, redacted: bool) -> UnionFields {

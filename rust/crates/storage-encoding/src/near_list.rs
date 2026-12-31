@@ -290,13 +290,122 @@ pub fn join<T, F: Fn(&T, &T) -> bool + Copy>(list: &mut Vec<T>, other: Vec<T>, t
         forall|item: T| #[trigger] held(items@, ahead, item) ==> held(out@, ahead, item),
     decreases items@.len(),
 ))]
-pub fn arrange<T, F: Fn(&T, &T) -> bool + Copy>(items: Vec<T>, test: F) -> Vec<T> {
+pub fn arrange<T, F: Fn(&T, &T) -> bool + Copy>(mut items: Vec<T>, test: F) -> Vec<T> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost all = items@; }
     if items.len() <= 1 {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|i: int| 0 <= i < all.len() implies all.contains(#[trigger] all[i]) by {}
+        }
+        return items;
+    }
+    // Fast path for inputs already strictly ordered in either direction (e.g. sorted
+    // pages and live runs): zero heap allocations instead of O(n) merge-sort splits.
+    let mut is_already_near = true;
+    let mut is_strictly_forward = true;
+    let mut idx: usize = 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= idx <= items@.len(),
+            orders(ahead), tells(test, ahead),
+            items@ == all,
+            is_already_near ==> is_near(items@.take(idx as int), ahead),
+            is_strictly_forward ==> walks(items@.take(idx as int), ahead),
+        decreases items@.len() - idx,
+    ))]
+    while idx < items.len() && (is_already_near || is_strictly_forward) {
+        if is_already_near && !test(&items[idx], &items[idx - 1]) {
+            is_already_near = false;
+        }
+        if is_strictly_forward && !test(&items[idx - 1], &items[idx]) {
+            is_strictly_forward = false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if is_already_near {
+                assert(leads(ahead, items@[idx as int], items@[(idx - 1) as int]));
+                assert forall|i: int, j: int| 0 <= i < j < (idx + 1) as int
+                    implies leads(ahead, #[trigger] items@.take((idx + 1) as int)[j], #[trigger] items@.take((idx + 1) as int)[i]) by {
+                    if j == idx as int {
+                        if i < (idx - 1) as int {
+                            assert(leads(ahead, items@[(idx - 1) as int], items@[i]));
+                            through(ahead, items@[idx as int], items@[(idx - 1) as int], items@[i]);
+                        }
+                    } else {
+                        assert(leads(ahead, items@.take(idx as int)[j], items@.take(idx as int)[i]));
+                    }
+                }
+            }
+            if is_strictly_forward {
+                assert(leads(ahead, items@[(idx - 1) as int], items@[idx as int]));
+                assert forall|i: int, j: int| 0 <= i < j < (idx + 1) as int
+                    implies leads(ahead, #[trigger] items@.take((idx + 1) as int)[i], #[trigger] items@.take((idx + 1) as int)[j]) by {
+                    if j == idx as int {
+                        if i < (idx - 1) as int {
+                            assert(leads(ahead, items@[i], items@[(idx - 1) as int]));
+                            through(ahead, items@[i], items@[(idx - 1) as int], items@[idx as int]);
+                        }
+                    } else {
+                        assert(leads(ahead, items@.take(idx as int)[i], items@.take(idx as int)[j]));
+                    }
+                }
+            }
+        }
+        idx += 1;
+    }
+    if is_already_near {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(items@.take(items@.len() as int) =~= items@);
+            assert forall|i: int| 0 <= i < items@.len() implies all.contains(#[trigger] items@[i]) by {}
+            assert forall|item: T| #[trigger] held(all, ahead, item) implies held(items@, ahead, item) by {}
+        }
+        return items;
+    }
+    if is_strictly_forward {
+        let len = items.len();
+        let half_len = len / 2;
+        let mut lo: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                lo <= half_len,
+                items@.len() == len,
+                len == all.len(),
+                forall|k: int| 0 <= k < lo ==> items@[k] == all[len - 1 - k] && items@[len - 1 - k] == all[k],
+                forall|k: int| lo <= k < len - lo ==> items@[k] == all[k],
+            decreases half_len - lo,
+        ))]
+        while lo < half_len {
+            let hi = len - 1 - lo;
+            items.swap(lo, hi);
+            lo += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(all.take(all.len() as int) =~= all);
+            assert forall|k: int| 0 <= k < len implies items@[k] == all[len - 1 - k] by {
+                if k < half_len {
+                } else if k >= len - half_len {
+                    let m = len - 1 - k;
+                    assert(0 <= m < half_len);
+                } else {
+                    assert(k == len - 1 - k);
+                }
+            }
+            assert forall|i: int, j: int| 0 <= i < j < items@.len()
+                implies leads(ahead, #[trigger] items@[j], #[trigger] items@[i]) by {
+                assert(items@[i] == all[len - 1 - i]);
+                assert(items@[j] == all[len - 1 - j]);
+                assert(0 <= len - 1 - j < len - 1 - i < len);
+            }
+            assert forall|i: int| 0 <= i < items@.len() implies all.contains(#[trigger] items@[i]) by {
+                assert(items@[i] == all[len - 1 - i]);
+            }
+            assert forall|item: T| #[trigger] held(all, ahead, item) implies held(items@, ahead, item) by {
+                let k = choose|k: int| 0 <= k < all.len() && tie(ahead, #[trigger] all[k], item);
+                assert(items@[len - 1 - k] == all[k]);
+            }
         }
         return items;
     }

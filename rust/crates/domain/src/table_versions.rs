@@ -36,7 +36,6 @@ use table_versions_w41_step::{observed_erasure, version_in_effect};
 
 use {
     rtdb_value::error::Anomaly,
-    rtdb_scalar::lookup,
     rtdb_storage_encoding::id::TableRef,
 };
 
@@ -49,14 +48,17 @@ pub struct TableVersions {
     pub catalog: u64,
     pub erasure: u64,
     /// The tables that a commit wrote. A version that was given stays, also after its table is dropped.
-    tables: BTreeMap<TableRef, u64>,
+    /// Backed by a persistent ordered map so snapshots and `TableVersionHistory::advance` share unchanged subtrees in O(1).
+    tables: imbl::OrdMap<TableRef, u64>,
 }
 
 impl TableVersions {
-    pub fn new(catalog: u64, erasure: u64, tables: BTreeMap<TableRef, u64>) -> Self { Self { catalog, erasure, tables } }
+    pub fn new(catalog: u64, erasure: u64, tables: BTreeMap<TableRef, u64>) -> Self {
+        Self { catalog, erasure, tables: tables.into_iter().collect() }
+    }
 
     /// The version of `table`, 0 where no commit wrote it by this cut.
-    pub fn table(&self, table: &TableRef) -> u64 { version_in_effect(lookup::at(&self.tables, table).copied()) }
+    pub fn table(&self, table: &TableRef) -> u64 { version_in_effect(self.tables.get(table).copied()) }
 
     /// The tables that a commit wrote, each with its version.
     pub fn tables(&self) -> impl Iterator<Item = (&TableRef, u64)> { self.tables.iter().map(|(table, version)| (table, *version)) }
@@ -77,8 +79,11 @@ impl TableVersions {
         self.catalog = next_version(self.catalog, mask.catalog);
         self.erasure = next_version(self.erasure, mask.erasure);
         for table in &mask.tables {
-            let version = self.tables.entry(table.clone()).or_insert(0);
-            *version = next_version(*version, true);
+            if let Some(version) = self.tables.get_mut(table) {
+                *version = next_version(*version, true);
+            } else {
+                self.tables.insert(table.clone(), next_version(0, true));
+            }
         }
     }
 

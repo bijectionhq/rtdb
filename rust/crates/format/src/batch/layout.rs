@@ -28,13 +28,23 @@ impl Deref for EventLayout {
 
 impl EventLayout {
     pub(super) fn of(schema: &Schema) -> Result<Self> {
-        let heads: Vec<_> = schema.fields().iter().map(|field| Head {
-            column: event_columns::column_named(field.name()), kind: ColumnKind::of(field.data_type()), nullable: field.is_nullable(),
-        }).collect();
+        let fields = schema.fields();
         let widths = Widths {
             origin: u32::try_from(EventOrigin::WIDTH).map_err(invalid)?, position: u32::try_from(EventPosition::WIDTH).map_err(invalid)?,
         };
-        let places = event_columns::places(&heads, widths).map_err(refusal)?;
+        let to_head = |field: &Field| Head {
+            column: event_columns::column_named(field.name()), kind: ColumnKind::of(field.data_type()), nullable: field.is_nullable(),
+        };
+        let places = if fields.len() <= 16 {
+            let mut stack = [Head { column: EventColumn::Other, kind: None, nullable: false }; 16];
+            for (slot, field) in stack.iter_mut().zip(fields.iter()) {
+                *slot = to_head(field);
+            }
+            event_columns::places(stack.get(..fields.len()).unwrap_or(&[]), widths).map_err(refusal)?
+        } else {
+            let heads: Vec<_> = fields.iter().map(|field| to_head(field)).collect();
+            event_columns::places(&heads, widths).map_err(refusal)?
+        };
         Ok(Self { places, has_put: has_put_leg(schema.field(places.op))? })
     }
 }
@@ -89,10 +99,21 @@ fn has_put_leg(op: &Field) -> Result<bool> {
     let DataType::Union(legs, _) = op.data_type() else {
         return Err(invalid("Event operations must use a dense Arrow union"));
     };
-    let kinds: Vec<_> = legs.iter().map(|(tag, field)| (tag, page_rules::leg_of(field))).collect();
-    page_rules::has_put_leg(&kinds).map_err(|fault| invalid(match fault {
+    let map_fault = |fault| invalid(match fault {
         LegFault::Start => "Event operation unions start with delete and erase",
         LegFault::Put => "A put operation requires the canonical tag and a document struct",
         LegFault::Last => "The final event operation must be redacted with a null payload",
-    }))
+    });
+    if legs.len() <= 4 {
+        let mut stack = [(0i8, page_rules::LegKind::Other); 4];
+        let mut count = 0usize;
+        for ((tag, field), slot) in legs.iter().zip(stack.iter_mut()) {
+            *slot = (tag, page_rules::leg_of(field));
+            count += 1;
+        }
+        page_rules::has_put_leg(stack.get(..count).unwrap_or(&[])).map_err(map_fault)
+    } else {
+        let kinds: Vec<_> = legs.iter().map(|(tag, field)| (tag, page_rules::leg_of(field))).collect();
+        page_rules::has_put_leg(&kinds).map_err(map_fault)
+    }
 }

@@ -20,7 +20,7 @@ use {rtdb_value::{
     ordered::{OrderedSet, StructFields},
     value::Value,
 }};
-use rtdb_schema_vocab::relation_types::{absent_type, declare_column_types};
+use rtdb_schema_vocab::relation_types::{absent_type, declare_column_types_into};
 
 /// Open the deadline on a receipt before any masking, removal or summary.
 /// A readable key must agree with the column. A redacted row has only the
@@ -299,22 +299,35 @@ impl IndexBatch {
         row_column_types(documents)
     }
     fn is_direct_roundtrip_type(ty: &LogicalType) -> bool {
-        use rtdb_storage_encoding::logical::{ListKind, ScalarType};
+        use rtdb_storage_encoding::logical::{ListKind, ScalarType, TimeUnit};
         fn is_simple_scalar(s: &ScalarType) -> bool {
-            matches!(s, ScalarType::Binary | ScalarType::Utf8 | ScalarType::Bool | ScalarType::I64 | ScalarType::F64)
+            matches!(
+                s,
+                ScalarType::Binary
+                    | ScalarType::Utf8
+                    | ScalarType::Bool
+                    | ScalarType::I64
+                    | ScalarType::F64
+                    | ScalarType::FixedSizeBinary(_)
+                    | ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }
+            )
+        }
+        fn is_simple_binary_list(kind: &ListKind, element: &LogicalType) -> bool {
+            matches!(kind, ListKind::List | ListKind::Set)
+                && match element {
+                    LogicalType::Scalar(ScalarType::Binary) => true,
+                    LogicalType::Maybe(inner) => matches!(inner.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
+                    _ => false,
+                }
         }
         match ty {
             LogicalType::Scalar(s) => is_simple_scalar(s),
             LogicalType::Maybe(inner) => match inner.as_ref() {
                 LogicalType::Scalar(s) => is_simple_scalar(s),
-                LogicalType::List { kind: ListKind::List | ListKind::Set, element } => {
-                    matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary))
-                }
+                LogicalType::List { kind, element } => is_simple_binary_list(kind, element),
                 _ => false,
             },
-            LogicalType::List { kind: ListKind::List | ListKind::Set, element } => {
-                matches!(element.as_ref(), LogicalType::Scalar(ScalarType::Binary))
-            }
+            LogicalType::List { kind, element } => is_simple_binary_list(kind, element),
             _ => false,
         }
     }
@@ -350,17 +363,77 @@ impl IndexBatch {
             headers: (headers.into_boxed_slice(), header_reservation),
         }))
     }
+    fn value_absorbed_by_declared(value: &Value, declared: &LogicalType) -> bool {
+        use rtdb_storage_encoding::logical::{ListKind, ScalarType, TimeUnit};
+        let (allow_null, inner) = match declared {
+            LogicalType::Maybe(inner) => (true, inner.as_ref()),
+            other => (false, other),
+        };
+        if allow_null && matches!(value, Value::Null) {
+            return true;
+        }
+        match (value, inner) {
+            (Value::Binary(_), LogicalType::Scalar(ScalarType::Binary))
+            | (Value::Utf8(_), LogicalType::Scalar(ScalarType::Utf8))
+            | (Value::Bool(_), LogicalType::Scalar(ScalarType::Bool))
+            | (Value::I64(_), LogicalType::Scalar(ScalarType::I64))
+            | (Value::F64(_), LogicalType::Scalar(ScalarType::F64)) => true,
+            (Value::FixedSizeBinary(bytes), LogicalType::Scalar(ScalarType::FixedSizeBinary(w))) => {
+                usize::try_from(*w).is_ok_and(|w| bytes.len() == w)
+            }
+            (Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. }, LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone })) => {
+                tz == timezone
+            }
+            (Value::List(list), LogicalType::List { kind: ListKind::List, element }) => {
+                let item_binary = match element.as_ref() {
+                    LogicalType::Scalar(ScalarType::Binary) => true,
+                    LogicalType::Maybe(e) => matches!(e.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
+                    _ => false,
+                };
+                item_binary && (0..list.len()).all(|i| list.view().binary(i).is_some())
+            }
+            _ => false,
+        }
+    }
+
+    fn puts_match_declared(events: &[StoredEvent], declared: &StructFields<LogicalType>) -> bool {
+        if declared.is_empty() {
+            return false;
+        }
+        let mut saw_put = false;
+        for event in events {
+            let StoredOperation::Put(doc) = &event.operation else { continue; };
+            saw_put = true;
+            if doc.len() != declared.len() {
+                return false;
+            }
+            if !doc.iter().zip(declared.iter()).all(|((k, v), (dk, dt))| k == dk && Self::value_absorbed_by_declared(v, dt)) {
+                return false;
+            }
+        }
+        saw_put
+    }
+
     fn build_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, mode: EventBuild, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         let captured = matches!(mode, EventBuild::CopyCaptured);
+        let copy = !matches!(mode, EventBuild::Write);
+        if !captured && Self::puts_match_declared(events, declared) {
+            let funded = owned_event_batch_ref(events, Some(declared), copy, budget)?;
+            return Self::from_written_headers_with_known_types(
+                funded,
+                events.iter().map(StoredEvent::header).collect(),
+                Some(declared.clone()),
+                budget,
+            );
+        }
         let rows = if captured { None } else { Self::inferred_event_put_types(events) };
         let has_put = rows_step::include_put(captured, rows.is_some(), !declared.is_empty());
         let fields = match rows {
             Some(rows) if declared.is_empty() => rows,
-            Some(rows) => declare_column_types(&rows, declared),
+            Some(rows) => declare_column_types_into(rows, declared),
             None => declared.clone(),
         };
-        let copy = !matches!(mode, EventBuild::Write);
         let put_fields = has_put.then_some(fields);
         let funded = owned_event_batch_ref(events, put_fields.as_ref(), copy, budget)?;
         let known = put_fields.filter(|f| !f.is_empty() || events.iter().any(|event| event.header().op == EventOp::Put));

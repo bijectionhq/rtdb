@@ -83,8 +83,11 @@ pub(crate) fn row_read(table: &TableRef, iid: Iid, from: Timestamp) -> ReadKey {
 /// A row of a typed table is read over all of valid time. Its definition may let it expire, and then a slice that the write
 /// leaves alone decides too. A row of a bound never expires.
 pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
+    if !typed_data_table(table) {
+        return from;
+    }
     let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_bounds::bound::is_bound_table(&name));
-    if writer_step::reads_all_valid_time(typed_data_table(table), bound) { Timestamp::MIN } else { from }
+    if writer_step::reads_all_valid_time(true, bound) { Timestamp::MIN } else { from }
 }
 
 /// The read of the row `iid` of `table` that tells what changed in it after the position `since`, and what stood there. A row
@@ -708,7 +711,7 @@ pub(super) fn admits_text_erase(head: &DbHead) -> bool {
 /// a record is folded into, the writer's own candidates included, settles them alike.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
-    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow, floor: Timestamp,
+    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow<'_>, floor: Timestamp,
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let staged = stage_unsettled(base, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories)?;
@@ -724,28 +727,28 @@ fn settled_pins(meta: Arc<DbHead>, receipt: &rtdb_tx_contract::receipt::Receipt)
         matches!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then),
         receipt.adapter.as_ref().is_none_or(rtdb_submit::submit::Evidence::applied),
     );
-    Ok(Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed)?))
+    DbHead::settle_pins_arc(meta, receipt.key.as_bytes(), committed)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn stage_unsettled(
-    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow, floor: Timestamp,
+    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow<'_>, floor: Timestamp,
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let catalog = base.snapshot().table_catalog();
     let addressed: BTreeSet<&TableRef> = record.metadata.addressed_table().into_iter().collect();
     let renewed = renewed_tables(&base.meta, record.metadata);
     if writer_step::stage_single_pass(renewed.is_empty(), addressed.iter().all(|table| catalog.entry(table).is_some())) {
-        return stage_over(base, catalog, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects));
+        return stage_over(base, catalog, cut, census_moment, record, &receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects));
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let defined = record.metadata.defines().iter().map(|(table, _)| table);
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(defined.chain(record.effects.iter().filter_map(Effect::written_table)).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, census_moment, record, receipt.clone(), floor, memory, adapter_frame, histories, DueRoom::beside(record.effects))?;
+    let staged = stage_over(base, &estimate, cut, census_moment, record, &receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects))?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects))?;
+    let restaged = stage_over(base, &written, cut, census_moment, record, &receipt, floor, memory, adapter_frame, histories, DueRoom::beside(record.effects))?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::from_code(crate::errors::UNSTABLE_OIDS, "Restaging a record changed the tables its write registers"));
     }
@@ -783,7 +786,7 @@ struct StagedIndexes {
 
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: &ReceiptRow<'_>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
     mut due: DueRoom,
 ) -> Result<Staged> {
@@ -799,7 +802,7 @@ fn stage_over(
     meta = changes.stage_effects(base, record, cut, floor, memory, histories, address_admitted, &mut buffer, meta)?;
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
     let rows = RowStep::at(buffer.staged_events());
-    receipt.clone().append(cut, &mut buffer)?;
+    receipt.append(cut, &mut buffer)?;
     rows.after(true, buffer.staged_events(), table_end(&buffer, &receipts_table())).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
     let RowChanges { row_slots, keyed_rows, reindexed, masked, labels, mut ended, .. } = changes;
@@ -1501,16 +1504,16 @@ fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<Table
 /// an application row's: it registers no unit, owes no erase ledger entry and is never checked against closed units.
 /// Its `decision` column holds what the commitment in the decision's frame binds besides the outcome, and a redaction removes it too.
 #[derive(Clone)]
-pub(crate) struct ReceiptRow {
+pub(crate) struct ReceiptRow<'a> {
     pub(crate) namespace: Option<[u8; 32]>,
-    pub(crate) key: rtdb_domain::retry_identity::RetryIdentity,
+    pub(crate) key: &'a rtdb_domain::retry_identity::RetryIdentity,
     pub(crate) encoded: Vec<u8>,
     pub(crate) anchor: Place,
-    pub(crate) units: BTreeSet<Vec<u8>>,
+    pub(crate) units: &'a BTreeSet<Vec<u8>>,
     pub(crate) decision: Option<rtdb_submit::submit::decision::Binding>,
 }
 
-impl ReceiptRow {
+impl<'a> ReceiptRow<'a> {
     pub(crate) fn read_key(namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity) -> ReadKey {
         Self::read_key_at(Place::Home, namespace, key)
     }
@@ -1554,17 +1557,25 @@ impl ReceiptRow {
         StructFields::from([
             ("_id".into(), self.id().as_value()),
             (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
-            (RECEIPT_KEY.into(), Value::Binary(self.key.into_bytes())),
+            (RECEIPT_KEY.into(), Value::Binary(self.key.as_bytes().to_vec())),
             (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
-            (RECEIPT_UNITS.into(), Value::list(self.units.into_iter().map(Value::Binary).collect())),
+            (RECEIPT_UNITS.into(), Value::list(self.units.iter().map(|unit| Value::Binary(unit.clone())).collect())),
             (RECEIPT_DECISION.into(), self.decision.map_or(Value::Null, |binding| Value::FixedSizeBinary(binding.to_bytes().to_vec()))),
         ])
     }
 
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
-    pub(super) fn append(self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
+    pub(super) fn append(&self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
         let table = receipts_table();
         let iid = buffer.iids(&table).at(self.anchor, &self.id());
+        let cells = StructFields::from([
+            ("_id".into(), self.id().as_value()),
+            (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
+            (RECEIPT_KEY.into(), Value::Binary(self.key.as_bytes().to_vec())),
+            (RECEIPT_BODY.into(), Value::Binary(self.encoded.clone())),
+            (RECEIPT_UNITS.into(), Value::list(self.units.iter().map(|unit| Value::Binary(unit.clone())).collect())),
+            (RECEIPT_DECISION.into(), self.decision.map_or(Value::Null, |binding| Value::FixedSizeBinary(binding.to_bytes().to_vec()))),
+        ]);
         buffer.append(
             table.clone(),
             StoredEvent {
@@ -1575,7 +1586,7 @@ impl ReceiptRow {
                 system_from: cut.system_time,
                 commit_position: 0,
                 valid_time: Interval::ALL,
-                operation: StoredOperation::Put(self.cells()),
+                operation: StoredOperation::Put(cells),
                 recency: None,
             },
         )?;

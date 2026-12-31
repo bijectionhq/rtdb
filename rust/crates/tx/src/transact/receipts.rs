@@ -77,11 +77,11 @@ impl<R: std::borrow::Borrow<Receipt>> StoredReceipt<R> {
 
     /// The receipt's row under its encoded namespace, at the anchor place its request named, attached to the erasure `units` its
     /// transaction depends on ([`ResolvedTransact::receipt_units`]).
-    pub(super) fn row(&self, units: &BTreeSet<Vec<u8>>) -> Result<ReceiptRow> {
+    pub(super) fn row<'a>(&'a self, units: &'a BTreeSet<Vec<u8>>) -> Result<ReceiptRow<'a>> {
         let receipt: &Receipt = self.receipt.borrow();
         Ok(ReceiptRow {
-            namespace: self.receipt_namespace, key: receipt.key.clone(), encoded: self.encode()?,
-            anchor: self.anchor, units: units.clone(),
+            namespace: self.receipt_namespace, key: &receipt.key, encoded: self.encode()?,
+            anchor: self.anchor, units,
             decision: receipt.decision,
         })
     }
