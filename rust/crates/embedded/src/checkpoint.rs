@@ -207,9 +207,13 @@ fn additive(ty: &LogicalType) -> bool {
     match ty {
         LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_) => true,
         LogicalType::Maybe(value) => additive(value),
-        LogicalType::List { kind: ListKind::List | ListKind::Set, element } => additive(element),
+        LogicalType::List {
+            kind: ListKind::List | ListKind::Set | ListKind::Map { .. } | ListKind::FixedSizeList(_) | ListKind::TimestampTzRange,
+            element,
+        } => additive(element),
+        LogicalType::Struct(fields) => fields.values().all(additive),
         LogicalType::Union(legs) => legs.iter().all(additive),
-        LogicalType::Struct(_) | LogicalType::List { .. } | LogicalType::RunEndEncoded { .. } => false,
+        LogicalType::RunEndEncoded { .. } => false,
     }
 }
 
