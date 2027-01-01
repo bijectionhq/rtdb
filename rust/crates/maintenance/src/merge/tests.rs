@@ -888,6 +888,55 @@ fn a_pruning_merge_keeps_whole_only_the_rows_an_archived_run_holds_from_before_t
     assert_eq!(later, BTreeMap::from([(Iid([3; 16]), row(3, &[3]))]), "the version that starts at the horizon is still told");
 }
 
+#[test]
+fn archived_fragments_are_judged_by_version_and_valid_start_on_both_sides_of_the_horizon() -> Result<()> {
+    let mut row = versions(&[
+        (i64::MAX, StoredOperation::DELETE), (0, StoredOperation::DELETE), (0, StoredOperation::DELETE),
+        (0, StoredOperation::DELETE), (i64::MIN, StoredOperation::DELETE),
+    ]);
+    row[1].commit_position = 1;
+    row[2].valid_time = Interval::from_micros(1, 2)?;
+    let identity = |event: &StoredEvent| (event.header().version(), event.valid_time.lower());
+    for _ in 0..row.len() {
+        row.rotate_left(1);
+        for mask in 0_u32..(1 << row.len()) {
+            let read: BTreeSet<_> = row.iter().enumerate().filter(|(i, _)| mask & (1_u32 << *i) != 0)
+                .map(|(_, event)| identity(event)).collect();
+            let missing: Vec<_> = row.iter().filter(|event| !read.contains(&identity(event))).cloned().collect();
+            for floor in [i64::MIN, 0, 1, i64::MAX] {
+                let mut held = BTreeMap::from([(row[0].iid, row.clone())]);
+                let later = keep_rows_held_outside(&mut held, &read, Timestamp(floor));
+                if missing.iter().any(|event| event.system_from.0 < floor) {
+                    assert_eq!(held[&row[0].iid], row);
+                    assert!(later.is_empty());
+                } else {
+                    assert!(held.is_empty());
+                    assert_eq!(later.get(&row[0].iid).map_or(&[][..], Vec::as_slice), missing.as_slice());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn pruning_reuses_complete_histories_and_stably_joins_outputs_with_later_archive_events() -> Result<()> {
+    let event = |id, time| StoredEvent { iid: Iid([id; 16]), ..versions(&[(time, StoredOperation::DELETE)]).remove(0) };
+    let whole = BTreeMap::from([(Iid([1; 16]), vec![event(1, 5), event(1, 1)])]);
+    let fragment = StoredEvent { valid_time: Interval::from_micros(3, 5)?, ..event(2, 4) };
+    let later = BTreeMap::from([(Iid([2; 16]), vec![fragment.clone()]), (Iid([3; 16]), vec![event(3, 4)])]);
+    let before = whole[&Iid([1; 16])].as_ptr();
+    let mut histories = RowHistories::new();
+    add_output_history(&mut histories, &whole, &[event(1, 5), event(2, 4), event(2, 1)]);
+    add_output_history(&mut histories, &whole, &[event(1, 1), event(2, 6)]);
+    assert_eq!(histories, BTreeMap::from([(Iid([2; 16]), vec![event(2, 4), event(2, 1), event(2, 6)])]));
+    complete_histories(&mut histories, whole, later);
+    assert_eq!(histories[&Iid([1; 16])].as_ptr(), before);
+    assert_eq!(histories[&Iid([3; 16])], [event(3, 4)]);
+    assert_eq!(histories[&Iid([2; 16])], [event(2, 6), event(2, 4), fragment, event(2, 1)]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn compaction_keeps_versions_superseded_at_the_time_floor() -> Result<()> {
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};

@@ -216,12 +216,12 @@ fn held_outside(
     read: &std::collections::BTreeSet<(rtdb_storage_encoding::time::RowVersion, Timestamp)>, horizon: Timestamp,
 ) -> HeldOutside {
     let outside = |event: &rtdb_format::event::StoredEvent| !read.contains(&(event.header().version(), event.valid_time.lower()));
-    let earliest = history.iter().filter(|event| outside(event)).map(|event| event.system_from).min();
-    let Some(earliest) = earliest else { return HeldOutside::Nothing };
-    if !rtdb_catalog::holds_none_below(earliest.0, horizon.0) { return HeldOutside::Whole; }
+    let later = |event: &rtdb_format::event::StoredEvent| rtdb_catalog::holds_none_below(event.system_from.0, horizon.0);
+    // Probe each identity at most once. An older archive event protects the row before any of it is removed.
+    if history.iter().rev().any(|event| !later(event) && outside(event)) { return HeldOutside::Whole; }
     let mut events = std::mem::take(history);
-    events.retain(outside);
-    HeldOutside::Later(events)
+    events.retain(|event| later(event) && outside(event));
+    if events.is_empty() { HeldOutside::Nothing } else { HeldOutside::Later(events) }
 }
 
 pub(crate) struct MergeOutput {
@@ -663,6 +663,15 @@ fn histories_outside(outside: Option<&mut OutsideRows>) -> (RowHistories, RowHis
     match outside {
         Some((held, later)) => (std::mem::take(&mut held.histories), std::mem::take(later)),
         None => (BTreeMap::new(), BTreeMap::new()),
+    }
+}
+
+/// A row that the archive keeps whole already has its history, including the versions on this page.
+fn add_output_history(histories: &mut RowHistories, whole: &RowHistories, events: &[rtdb_format::event::StoredEvent]) {
+    for group in events.chunk_by(|a, b| a.iid == b.iid) {
+        let Some(first) = group.first() else { continue };
+        if whole.contains_key(&first.iid) { continue; }
+        histories.entry(first.iid).or_insert_with(|| Vec::with_capacity(group.len())).extend_from_slice(group);
     }
 }
 
@@ -1310,9 +1319,7 @@ impl SegmentCompactor {
         for (index, events) in dealt {
             let (stored, charge) = self.write_dealt_page(outputs, index, &events, path, cancellation)?;
             if projections.retained.is_none() {
-                for event in &stored {
-                    rtdb_storage_encoding::rows::push_under(&mut histories, event.iid, event.clone());
-                }
+                add_output_history(&mut histories, &outside, &stored);
             }
             output_events.push((index, stored));
             charges.push(charge);
