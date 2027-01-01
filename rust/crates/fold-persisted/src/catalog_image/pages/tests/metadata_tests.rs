@@ -39,8 +39,9 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
         meta.census_fold_mut().put(row_id(n), at, valid, size)?;
     }
     let first = empty.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
-    let pages = first.write_delta(&empty, Lsn(1))?.pages.len();
-    assert!((17..32).contains(&pages), "the first digit should split 4096 rows across 16 leaves, got {pages} pages");
+    let mut pages = Vec::new();
+    first.root.census.write(&|_| true, &mut pages);
+    assert_eq!(pages.len(), 17, "one branch and sixteen leaves of 256 rows each");
     let root = written(&first, &empty, &store).await;
     let reopened = BoundedCatalog::install(root, store.clone(), keys, cache, &crate::BaseHead).await?;
     assert!(first.section_sizes().on(RootPage::Registers) > 0);
@@ -51,6 +52,9 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     meta.census_fold_mut().erase(row_id(4))?;
     let next = reopened.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
     let delta = next.write_delta(&reopened, Lsn(2))?;
+    let (mut removed, mut added) = (Default::default(), Default::default());
+    reopened.root.census.changes(&next.root.census, &mut removed, &mut added);
+    assert_eq!((removed.len(), added.len()), (2, 2), "only the branch and the changed leaf are replaced");
     assert!(delta.pages.len() < 8);
     assert_eq!(delta.life_edges()?.len(), delta.pages.len());
     let changes = reopened.changes_to(&next).await?;
