@@ -170,19 +170,7 @@ async fn retained_writes(
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
             let Some(event) = rtdb_fold_persisted::erasure::masked_stored_event(erased, &table, event) else { return Ok(()) };
-            let point = LinePoint {
-                version: recorded_position(&event),
-                time: event.system_from.0,
-            };
-            if !point.in_window(window.after, window.upper, window.from.0, window.through.0) {
-                return Ok(());
-            }
-            admission.charge(event_bytes(&event)?)?;
-            match point.version {
-                Some(position) => placed.push((position, table.clone(), event)),
-                None => unplaced.push((table.clone(), event)),
-            }
-            Ok(())
+            keep_window_write(&table, event, &window, admission, &mut placed, &mut unplaced)
         };
         visit_table_writes(snapshot, storage, memory, &table, &window, &cancellation, &mut keep).await?;
     }
@@ -190,15 +178,41 @@ async fn retained_writes(
     Ok(placed)
 }
 
-async fn visit_table_writes(
-    snapshot: &rtdb_fold_persisted::read::Read, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>,
-    table: &TableRef, window: &Window, cancellation: &CancellationToken, mut keep: impl FnMut(StoredEvent) -> Result<()>,
+fn keep_window_write(
+    table: &TableRef, event: StoredEvent, window: &Window, admission: &mut ReadBudget,
+    placed: &mut Vec<PlacedWrite>, unplaced: &mut Vec<(TableRef, StoredEvent)>,
+) -> Result<()> {
+    let point = LinePoint {
+        version: recorded_position(&event),
+        time: event.system_from.0,
+    };
+    if !point.in_window(window.after, window.upper, window.from.0, window.through.0) {
+        return Ok(());
+    }
+    admission.charge(event_bytes(&event)?)?;
+    match point.version {
+        Some(position) => placed.push((position, table.clone(), event)),
+        None => unplaced.push((table.clone(), event)),
+    }
+    Ok(())
+}
+
+fn visit_segment_writes(
+    snapshot: &rtdb_fold_persisted::read::Read, table: &TableRef, keep: &mut impl FnMut(StoredEvent) -> Result<()>,
 ) -> Result<()> {
     for segment in snapshot.iter_segments(table) {
         for row in segment.ordered_events()? {
             keep(row.source.event()?)?;
         }
     }
+    Ok(())
+}
+
+async fn visit_table_writes(
+    snapshot: &rtdb_fold_persisted::read::Read, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>,
+    table: &TableRef, window: &Window, cancellation: &CancellationToken, mut keep: impl FnMut(StoredEvent) -> Result<()>,
+) -> Result<()> {
+    visit_segment_writes(snapshot, table, &mut keep)?;
     let Some(entry) = snapshot.table_entry(table) else { return Ok(()) };
     // An offloaded historical run still holds writes of the positions it covers: a feed resuming before it reads it too.
     let cold = rtdb_fold_persisted::persisted::load_cold_tries_covering(
@@ -287,13 +301,20 @@ async fn identities(
         .collect::<BTreeSet<_>>();
     if keys.is_empty() { return Ok(ids); }
     let histories = storage.read_under(head, &keys, admission).await?;
-    for ((table, iid), name) in &mut ids {
+    fill_missing_ids(&mut ids, &histories)?;
+    Ok(ids)
+}
+
+fn fill_missing_ids(
+    ids: &mut BTreeMap<(TableRef, Iid), Option<EntityId>>, histories: &rtdb_fold_persisted::persisted::ReadSet,
+) -> Result<()> {
+    for ((table, iid), name) in ids {
         if name.is_none() {
             *name = histories.point(table, *iid)?.iter()
                 .find_map(|event| batch_step::retain_id(None, decoded_id(event)));
         }
     }
-    Ok(ids)
+    Ok(())
 }
 
 fn decoded_id(event: &StoredEvent) -> Option<Result<EntityId>> {

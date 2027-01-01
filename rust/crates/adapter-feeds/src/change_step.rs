@@ -222,3 +222,40 @@ fn a_reader_stops_on_the_first_erase_and_resumes_in_its_own_order() {
     assert!(!shows_after(ChangeImages::None));
     assert!(shows_before(ChangeImages::Both) && shows_after(ChangeImages::Both));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (erase || redacted),
+))]
+pub fn reports_erased_write(erase: bool, redacted: bool) -> bool {
+    erase || redacted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (if implicit { None } else { Some(present) }),
+))]
+pub fn selected_table(implicit: bool, present: bool) -> Option<bool> {
+    if implicit { None } else { Some(present) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (!descending && after < upper),
+))]
+pub fn checks_drops(descending: bool, after: u64, upper: u64) -> bool {
+    !descending && after < upper
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn explicit_tables_and_drop_boundaries_are_distinct() {
+    assert_eq!(selected_table(true, false), None);
+    assert_eq!(selected_table(false, false), Some(false));
+    assert_eq!(selected_table(false, true), Some(true));
+    assert!(!checks_drops(false, 7, 7));
+    assert!(checks_drops(false, 7, 8));
+    assert!(!checks_drops(true, 7, 8));
+    assert!(reports_erased_write(false, true));
+    assert!(!reports_erased_write(false, false));
+}

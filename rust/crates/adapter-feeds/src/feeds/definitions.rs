@@ -84,14 +84,16 @@ pub(super) async fn add_schema_touches(
     let name = &request.table;
     let Some(table) = TableName::new(&name.schema, &name.table) else { return Ok(()) };
     let receipt = schema_change_key(name);
-    let meta = &head.fold().meta;
-    let start = request.stands_at();
-    let commits = meta.index().definition_history(name).filter_map(|(at, _)| {
-        let cursor = page_span::schema_receipt(start, through, at, receipt)?;
-        owed(cursor).then_some(at)
-    }).collect::<BTreeSet<_>>();
+    let commits = schema_commits(head, request, through, receipt, owed);
     if commits.is_empty() { return Ok(()); }
     let registered = Registered::read(head, storage, &table).await?;
+    append_schema_touches(&registered, head, name, receipt, commits, budget, touches)
+}
+
+fn append_schema_touches(
+    registered: &Registered, head: &CapturedHead, name: &TableRef, receipt: [u8; 32], commits: BTreeSet<Version>,
+    budget: &mut ReadBudget, touches: &mut Vec<AdapterTouch>,
+) -> Result<()> {
     for at in commits {
         if !registered.has_schema_touch(head, name, at) { continue; }
         charge_touch(budget, &[], 0)?;
@@ -102,6 +104,18 @@ pub(super) async fn add_schema_touches(
     }
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
     Ok(())
+}
+
+fn schema_commits(
+    head: &CapturedHead, request: &AdapterChangesRequest, through: WriterChangeCursor, receipt: [u8; 32],
+    owed: impl Fn(WriterChangeCursor) -> bool,
+) -> BTreeSet<Version> {
+    let meta = &head.fold().meta;
+    let start = request.stands_at();
+    meta.index().definition_history(&request.table).filter_map(|(at, _)| {
+        let cursor = page_span::schema_receipt(start, through, at, receipt)?;
+        owed(cursor).then_some(at)
+    }).collect()
 }
 
 /// Each registered definition of one table that the history holds, newest first, with the commit that wrote it. A drop

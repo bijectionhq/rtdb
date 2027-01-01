@@ -6005,7 +6005,10 @@
         "rtdb_adapter_feeds::feeds::adapter_changes_step::row_marker_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes_step::empty_before_closing": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_changes_step::first_addressed": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
-        "rtdb_adapter_feeds::feeds::adapter_changes_step::nomination_full": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs"
+        "rtdb_adapter_feeds::feeds::adapter_changes_step::nomination_full": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+        "rtdb_adapter_feeds::change_step::checks_drops": "rust/crates/adapter-feeds/src/change_step.rs",
+        "rtdb_adapter_feeds::change_step::reports_erased_write": "rust/crates/adapter-feeds/src/change_step.rs",
+        "rtdb_adapter_feeds::change_step::selected_table": "rust/crates/adapter-feeds/src/change_step.rs"
       },
       "controls": {
         "definitions_answer_below_their_events": {
@@ -8178,6 +8181,27 @@
           "find": "    match wanted { Some(limit) => held == limit, None => false }\n}",
           "replace": "    match wanted { Some(limit) => held > limit, None => false }\n}",
           "defect": "Fails to reserve the extra frontier receipt at capacity."
+        },
+        "feeds_checks_drops": {
+          "function": "rtdb_adapter_feeds::change_step::checks_drops",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
+          "find": "    !descending && after < upper\n}",
+          "replace": "    after < upper\n}",
+          "defect": "Stops a descending page on a drop."
+        },
+        "feeds_reports_erased_write": {
+          "function": "rtdb_adapter_feeds::change_step::reports_erased_write",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
+          "find": "    erase || redacted\n}",
+          "replace": "    erase\n}",
+          "defect": "Treats a redacted write as an ordinary image."
+        },
+        "feeds_selected_table": {
+          "function": "rtdb_adapter_feeds::change_step::selected_table",
+          "file": "rust/crates/adapter-feeds/src/change_step.rs",
+          "find": "    if implicit { None } else { Some(present) }\n}",
+          "replace": "    if implicit { Some(false) } else { Some(present) }\n}",
+          "defect": "Turns an implicit table selection into a rejection."
         }
       }
     },

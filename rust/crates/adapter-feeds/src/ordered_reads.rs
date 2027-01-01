@@ -270,18 +270,22 @@ impl<'a> RangeErasures<'a> {
 
     /// The receiving version and whether a surviving image must follow the erase notification.
     pub fn boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (u64, bool, EraseLine)> + '_ {
-        use rtdb_fold_core::erasure::LedgerTarget;
-
         self.named_rows().ok().flatten().and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten()
             .filter_map(move |boundary| {
                 let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;
-                let has_image = step::notice_has_image(
-                    matches!(&boundary.target, LedgerTarget::Exact(_)),
-                    step::issued_here(boundary.issuer, self.order.head().basis.database_id()),
-                    self.order.shared_ancestor_through(boundary.issuer), boundary.version.0,
-                );
+                let has_image = self.notice_image(boundary);
                 Some((at.0, has_image, self.line(boundary)))
             })
+    }
+
+    fn notice_image(&self, boundary: &rtdb_fold_core::erasure::LedgerBoundary) -> bool {
+        use rtdb_fold_core::erasure::LedgerTarget;
+
+        step::notice_has_image(
+            matches!(&boundary.target, LedgerTarget::Exact(_)),
+            step::issued_here(boundary.issuer, self.order.head().basis.database_id()),
+            self.order.shared_ancestor_through(boundary.issuer), boundary.version.0,
+        )
     }
 
     pub fn hides(&self, event: &StoredEvent) -> bool { self.slot(event).is_some() }

@@ -419,11 +419,15 @@ fn check_selector_floor(head: &CapturedHead, cut: Basis, floor: Basis) -> Result
     let (held, undone, behind, err) = floor_held_flags(
         head.fold().meta.floor_held(head.fold().applied_version().0, cut.position(), floor.position()),
     );
-    match (floor_check_action(held, undone, behind), err) {
+    apply_floor_action(floor_check_action(held, undone, behind), err, cut, floor)
+}
+
+fn apply_floor_action(action: FloorAction, err: Option<Anomaly>, cut: Basis, floor: Basis) -> Result<()> {
+    match (action, err) {
         (FloorAction::Allow, _) => Ok(()),
         (FloorAction::ReturnUndone, Some(err)) => Err(err),
         (FloorAction::ReturnBasisAhead, _) => Err(basis_ahead()),
-        _ => Err(snapshot_before_floor(cut, floor)),
+        (FloorAction::ReturnBeforeFloor, _) | (FloorAction::ReturnUndone, None) => Err(snapshot_before_floor(cut, floor)),
     }
 }
 

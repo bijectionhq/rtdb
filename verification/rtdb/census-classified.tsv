@@ -1392,22 +1392,34 @@ rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	scan_start	shell
 rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	scan_work	shell	Assembles the work record of a whole-table scan from its measured counts and time.
 rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	strict_shape	shell	Projects the cells, projection and limit of a strict scan query and refuses every other shape.
 rust/crates/adapter-feeds/src/feeds/definitions.rs	add_schema_touches	shell	Filters the declaration history by schema_receipt and the caller's lane predicate, then charges and orders one schema event per changed commit.
+rust/crates/adapter-feeds/src/feeds/definitions.rs	append_schema_touches	shell	Charges changed declarations before appending and ordering their events.
 rust/crates/adapter-feeds/src/feeds/definitions.rs	at	shell	projects the optional definition at the first qualifying index from definition_index, including an explicit drop
 rust/crates/adapter-feeds/src/feeds/definitions.rs	has_schema_touch	shell	Projects the adjacent definitions through shows_rows_as and passes both stamps and visibility agreement to same_declaration and schema_touch.
 rust/crates/adapter-feeds/src/feeds/definitions.rs	read	shell	Loads registry histories or the built-in definition, resolves missing batch positions by time and decodes each registration or removal.
 rust/crates/adapter-feeds/src/feeds/definitions.rs	read_applied_feed_definition	shell	passes the applied position to read_feed_definition, which selects the definition and page boundary
 rust/crates/adapter-feeds/src/feeds/definitions.rs	read_feed_definition	shell	folds generation_end over the table history, reads the selected version and maps a missing registration through known_without_definition
+rust/crates/adapter-feeds/src/feeds/definitions.rs	schema_commits	shell	Collects distinct declaration versions admitted by schema_receipt and the caller.
 rust/crates/adapter-feeds/src/feeds/feed.rs	after	shell	finds the entity and partitions its sorted history by NewestEvent::covers on the same precedence keys
 rust/crates/adapter-feeds/src/feeds/feed.rs	append_change_rows	shell	slices the valid time of the event at slice_boundaries; superseded, close_plan and the change steps decide each row
+rust/crates/adapter-feeds/src/feeds/feed.rs	append_live_slices	shell	Applies superseded and close_slice before emitting the opened image of each slice.
+rust/crates/adapter-feeds/src/feeds/feed.rs	backfill_row	shell	Reads definitions at image_limit and applies the backfills that stand for the image.
+rust/crates/adapter-feeds/src/feeds/feed.rs	batch_position	shell	Projects the position of the batch cut.
 rust/crates/adapter-feeds/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (adapter-feeds/src/retained_batches.rs)
+rust/crates/adapter-feeds/src/feeds/feed.rs	batches_before_stop	shell	Iterates in page order while before_stop admits each batch.
 rust/crates/adapter-feeds/src/feeds/feed.rs	change_page	shell	bounds the page, reads its batches and its stop, and gathers its groups; page_end and resumes_at decide how it ends; open callees: page_groups (adapter-feeds/src/feeds/feed.rs)
+rust/crates/adapter-feeds/src/feeds/feed.rs	change_selection	shell	Passes set membership to selected_table.
 rust/crates/adapter-feeds/src/feeds/feed.rs	close_slice	shell	close_plan decides; shows the previous image only while its lifetime goes on
 rust/crates/adapter-feeds/src/retained_batches.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
 rust/crates/adapter-feeds/src/feeds/feed.rs	drop_end	shell	selects the minimum over oldest-first histories using follows, drops_within and the supplied may_hold predicate
+rust/crates/adapter-feeds/src/feeds/feed.rs	earlier_put	shell	Checks preceding batches for put_for_table.
 rust/crates/adapter-feeds/src/feeds/feed.rs	erase_end	shell	visits the erases of the followed tables in order until is_past or erase_ends stops it
 rust/crates/adapter-feeds/src/feeds/feed.rs	erase_ends	shell	read_erased and erase_notice decide for each row that the erase took
+rust/crates/adapter-feeds/src/feeds/feed.rs	erased_write	shell	Supplies stored operation tags to reports_erased_write.
 rust/crates/adapter-feeds/src/feeds/feed.rs	erases_within	shell	gathers the erases that within admits; earliest keeps the first one whose rows no record names
 rust/crates/adapter-feeds/src/feeds/feed.rs	exposed_writes	shell	Collects the writes exposed by the source at the batch cut and system time.
+rust/crates/adapter-feeds/src/feeds/feed.rs	first_ending_erase	shell	Visits named erasures until is_past or erase_ends stops the page.
+rust/crates/adapter-feeds/src/feeds/feed.rs	first_held_drop	shell	Finds the first definition passing drops_within and the reader predicate.
+rust/crates/adapter-feeds/src/feeds/feed.rs	follows_change_table	shell	Passes the optional selection and time map flag to follows.
 rust/crates/adapter-feeds/src/feeds/feed.rs	group_rows	shell	reads what stood before each write and appends its change rows
 rust/crates/adapter-feeds/src/feeds/feed.rs	image_at	shell	finds the newest covering interval via Interval::contains and projects the put and recorded_position without searching past a removal
 rust/crates/adapter-feeds/src/feeds/feed.rs	images	shell	Pairs each optional image with its corresponding written position and chains the two iterators.
@@ -1415,11 +1427,14 @@ rust/crates/adapter-feeds/src/feeds/feed.rs	images_typed_rows	shell	Visits the p
 rust/crates/adapter-feeds/src/feeds/feed.rs	in_order	shell	Adapts the applied slice to the requested forward or reverse iterator without changing its elements.
 rust/crates/adapter-feeds/src/feeds/feed.rs	live_at	shell	passes the stored expiry and the time to expiry_live_at
 rust/crates/adapter-feeds/src/feeds/feed.rs	of	shell	groups events by table and IID and sorts each entity by EventHeader::precedence
+rust/crates/adapter-feeds/src/feeds/feed.rs	open_change_row	shell	Copies the opened image only under shows_after.
 rust/crates/adapter-feeds/src/feeds/feed.rs	opened_image	shell	keeps the cells of a put that live_at finds live
 rust/crates/adapter-feeds/src/feeds/feed.rs	page_drop	shell	told_of_drop, before_drop and put_for_table decide which drop ends the page
 rust/crates/adapter-feeds/src/feeds/feed.rs	page_erase	shell	reports_erase decides whether a batch of the page shows the erase
 rust/crates/adapter-feeds/src/feeds/feed.rs	page_goes_on	shell	words the end that page_end decided
 rust/crates/adapter-feeds/src/feeds/feed.rs	page_groups	shell	Walks batches in request order until before_stop or group_step ends the page and loads prior images only for emitted groups.
+rust/crates/adapter-feeds/src/feeds/feed.rs	page_positions	shell	Checks cursor ownership and expiry before validating the upper bound.
+rust/crates/adapter-feeds/src/feeds/feed.rs	page_stops	shell	Applies has_ended and checks_drops to the loaded erase boundary.
 rust/crates/adapter-feeds/src/feeds/feed.rs	page_through	shell	words the bound that page_bound decided
 rust/crates/adapter-feeds/src/feeds/feed.rs	require_limit	shell	Translates the admits_groups verdict to CHANGE_LIMIT.
 rust/crates/adapter-feeds/src/feeds/feed.rs	show_backfills	shell	visits the images of the page; image_limit and stands_for decide which backfill each one shows
@@ -1427,6 +1442,7 @@ rust/crates/adapter-feeds/src/feeds/feed.rs	slice_boundaries	shell	gathers the e
 rust/crates/adapter-feeds/src/feeds/feed.rs	table_dropped	shell	Formats the fixed cursor expiry anomaly using the version and optional table name already supplied by the caller.
 rust/crates/adapter-feeds/src/feeds/feed.rs	table_images	shell	projects the prefix of newest-first history accepted by of_generation at the cut
 rust/crates/adapter-feeds/src/feeds/feed.rs	through	shell	Reads the position of the captured cut.
+rust/crates/adapter-feeds/src/feeds/feed.rs	unnamed_stop	shell	Folds the earliest closing that erase_notice says ends the page.
 rust/crates/adapter-feeds/src/ordered_reads.rs	adapter_read_cut	shell	resolves the cut that a caller names; asked, cut_time and cut_retired of the verified ordered_reads_step decide
 rust/crates/adapter-feeds/src/ordered_reads.rs	boundaries	shell	lists the boundaries that stand on the history of the reader
 rust/crates/adapter-feeds/src/ordered_reads.rs	boundaries_of	shell	lists the boundaries of one row; notice_has_image and issued_here of the verified ordered_reads_step decide the image
@@ -1445,6 +1461,7 @@ rust/crates/adapter-feeds/src/ordered_reads.rs	line	shell	Constructs the erase l
 rust/crates/adapter-feeds/src/ordered_reads.rs	line_at	shell	makes the erase line of one position
 rust/crates/adapter-feeds/src/ordered_reads.rs	named_rows	shell	takes the boundaries by row from the erasures
 rust/crates/adapter-feeds/src/ordered_reads.rs	new	shell	borrows the order and the erasures of a head
+rust/crates/adapter-feeds/src/ordered_reads.rs	notice_image	shell	Passes issuer, target and ancestor coverage to notice_has_image.
 rust/crates/adapter-feeds/src/ordered_reads.rs	observe	shell	Feeds event precedence into the visibility accumulator.
 rust/crates/adapter-feeds/src/ordered_reads.rs	of	shell	gathers the range erases that a history shows
 rust/crates/adapter-feeds/src/ordered_reads.rs	open	shell	opens the head of a cut over its storage and erasures
@@ -1472,6 +1489,7 @@ rust/crates/adapter-feeds/src/read_capture.rs	admit_local_write	shell	Uses opene
 rust/crates/adapter-feeds/src/read_capture.rs	all_tables	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	analytical_read_only_refusal	shell	Builds the typed follower refusal for writes through a stateless analytical reader.
 rust/crates/adapter-feeds/src/read_capture.rs	analytical_read_only_refusal	shell	Constructs the typed follower-source anomaly for a stateless reader without writer tenure.
+rust/crates/adapter-feeds/src/read_capture.rs	apply_floor_action	shell	Maps floor_check_action to the typed read anomaly or success.
 rust/crates/adapter-feeds/src/read_capture.rs	check_answer_erasure	shell	Forwards answer evidence and its version to the folded head for validation.
 rust/crates/adapter-feeds/src/read_capture.rs	check_erasure_pending	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
 rust/crates/adapter-feeds/src/read_capture.rs	check_not_undone	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step
@@ -1626,9 +1644,11 @@ rust/crates/adapter-feeds/src/retained_batches.rs	decoded_id	shell	Projects the 
 rust/crates/adapter-feeds/src/retained_batches.rs	end_time	shell	Reads the recorded clock and consults reads_batch_time for a missing upper clock.
 rust/crates/adapter-feeds/src/retained_batches.rs	event_bytes	shell	Projects the retained document or delete payload and entity key lengths into event_charge.
 rust/crates/adapter-feeds/src/retained_batches.rs	feed_tables	shell	Expands an empty table selection from the snapshot excluding the time map schema, otherwise copies the named tables.
+rust/crates/adapter-feeds/src/retained_batches.rs	fill_missing_ids	shell	Looks up only absent identifiers and decodes them through retain_id.
 rust/crates/adapter-feeds/src/retained_batches.rs	group_writes	shell	Groups writes with resolved entity identities by position and attaches the corresponding pair from batch_cuts.
 rust/crates/adapter-feeds/src/retained_batches.rs	identities	shell	Folds retain_id per table and entity, reads only unresolved keys and takes the first retained name in newest-first history.
 rust/crates/adapter-feeds/src/retained_batches.rs	interval	shell	Asks Interval for the readable interval and maps told_restore to the refusal on a rejected interval.
+rust/crates/adapter-feeds/src/retained_batches.rs	keep_window_write	shell	Charges each in-window write before separating stamped and unstamped events.
 rust/crates/adapter-feeds/src/retained_batches.rs	place_by_time	shell	Looks up each missing position in batch history once per timestamp.
 rust/crates/adapter-feeds/src/retained_batches.rs	read_applied_batches	shell	Opens the retained_upper window at the captured cut after resume and pending-erasure checks, then groups its admitted writes.
 rust/crates/adapter-feeds/src/stored_event.rs	recorded_position	shell	Projects the written basis and transaction number into recorded_version.
@@ -1636,6 +1656,7 @@ rust/crates/adapter-feeds/src/retained_batches.rs	restore	shell	Asks the same ca
 rust/crates/adapter-feeds/src/retained_batches.rs	retained_writes	shell	Applies masked_stored_event and LinePoint::in_window before charging each write and resolving missing positions.
 rust/crates/adapter-feeds/src/retained_batches.rs	start_time	shell	Uses starts_at_birth to select the minimum timestamp or read the cursor clock.
 rust/crates/adapter-feeds/src/retained_batches.rs	visit_file_writes	shell	Decodes each row and forwards the events retained by the trie fork cap to the supplied visitor.
+rust/crates/adapter-feeds/src/retained_batches.rs	visit_segment_writes	shell	Forwards ordered segment events to the retained write visitor.
 rust/crates/adapter-feeds/src/retained_batches.rs	visit_table_writes	shell	Visits the live segments and both resident and cold tries covering the same position window.
 rust/crates/adapter-feeds/src/scope_filter.rs	scope_column_at_cut	shell	Looks up the visibility column of the definition at the captured version.
 rust/crates/adapter-feeds/src/stored_event.rs	valid_slice	shell	Copies interval endpoints into the stored valid time.
