@@ -17,7 +17,7 @@ use {rtdb_storage_encoding::{hash::Digest, key_id::KeyId}, rtdb_value::{error::{
 
 use super::{
     balance::{Refusal, retire, revise},
-    directory_step::{self, DispositionTag},
+    directory_step::{self, DispositionTag, exact_key_range},
     stock::part_charge,
 };
 use crate::publication_step::release_stands;
@@ -495,9 +495,13 @@ impl<'a> Directory<'a> {
         let range = staging_range(key);
         let prefix = range.start.clone();
         rtdb_cow_tree::visit(self.pages, directory, range, self.memory, |row| {
-            if !row.key.starts_with(&prefix) { return Err(invalid("A staged part key is outside its publication")); }
+            if !rtdb_storage_encoding::object::path::starts(&row.key, &prefix) {
+                return Err(invalid("A staged part key is outside its publication"));
+            }
             let (receipt_key, address) = parse_entry(&row.key)?;
-            if receipt_key != key { return Err(invalid("A staged part key is outside its publication")); }
+            if !directory_step::receipt_matches(receipt_key, key) {
+                return Err(invalid("A staged part key is outside its publication"));
+            }
             visit(address, StagingPartRef::decode(&row.value)?);
             Ok(true)
         }).await
@@ -685,13 +689,6 @@ fn release_scan_end(prefix: &[u8], named: usize) -> Result<Vec<u8>> {
     end.extend_from_slice(prefix);
     end.resize(target_len, u8::MAX);
     Ok(end)
-}
-
-fn exact_key_range(key: &[u8]) -> std::ops::Range<Vec<u8>> {
-    let mut end = Vec::with_capacity(key.len().saturating_add(1));
-    end.extend_from_slice(key);
-    end.push(0);
-    key.to_vec()..end
 }
 
 fn release_position_suffix(row_key: &[u8], receipt: &[u8], by_caller: bool, named: usize) -> Result<[u8; 8]> {

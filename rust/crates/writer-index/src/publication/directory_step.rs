@@ -10,6 +10,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A point scan stops before even the shortest extension of the key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.start@ == key@, out.end@ == key@.push(0u8),
+))]
+pub(super) fn exact_key_range(key: &[u8]) -> std::ops::Range<Vec<u8>> {
+    let mut start = Vec::with_capacity(key.len());
+    start.extend_from_slice(key);
+    let mut end = Vec::with_capacity(key.len().saturating_add(1));
+    end.extend_from_slice(key);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(start@ =~= key@);
+        assert(end@ =~= key@);
+    }
+    end.push(0);
+    start..end
+}
+
+/// The decoded receipt must identify the requested publication in full.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (receipt@ == requested@),
+))]
+pub(super) fn receipt_matches(receipt: &[u8], requested: &[u8]) -> bool {
+    receipt == requested
+}
+
 /// Pure discriminator of `StagingDisposition` for refusal mapping.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

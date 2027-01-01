@@ -41752,6 +41752,7 @@ rust/crates/writer-index/src/publication/directory.rs	stage_new_part	shell	Revis
 rust/crates/writer-index/src/publication/directory.rs	stock_refusal	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_body	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_charge	shell	part_charge decides
+rust/crates/writer-index/src/publication/directory.rs	visit_entries	shell	Streams CoW rows, checks the scan prefix with path::starts and the parsed receipt with receipt_matches, then decodes and visits each part.
 rust/crates/writer-retention/src/parked_floor.rs	committed	shell	passes the root admitted by admit_root to image lookup and opens the cold head with lineage-confined catalogs
 rust/crates/writer-retention/src/parked_floor.rs	parked_image	shell	reads the image that the given root names; cold_image refuses a root that names none
 rust/crates/writer-retention/src/parked_floor.rs	readable_window	shell	opens the checked head and reads its declared history window
