@@ -12,6 +12,7 @@ use rtdb_value::error::Result;
 use rtdb_schema_vocab::copy_format::CopyFormat;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ControlValue<E = Expr> {
     Default,
     Expression(E),
@@ -97,6 +98,12 @@ impl<E> ControlStatement<E> {
             Self::SetClockTime(value) => ControlStatement::SetClockTime(
                 map_control_value(value, map_clock)?,
             ),
+            other => return other.map_arguments(map),
+        })
+    }
+
+    fn map_arguments<T>(self, mut map: impl FnMut(E) -> Result<T>) -> Result<ControlStatement<T>> {
+        Ok(match self {
             Self::SetAwaitToken(value) => ControlStatement::SetAwaitToken(map(value)?),
             Self::SetParameter { name, value } => ControlStatement::SetParameter { name, value: map(value)? },
             Self::Execute { name, arguments } => ControlStatement::Execute { name, arguments: arguments.into_iter().map(map).collect::<Result<_>>()? },
@@ -110,15 +117,21 @@ impl<E> ControlStatement<E> {
             Self::Rollback => ControlStatement::Rollback,
             Self::CloseAll => ControlStatement::CloseAll,
             Self::UnlistenAll => ControlStatement::UnlistenAll,
+            other => other.map_settings(),
+        }
+    }
+
+    fn map_settings<T>(self) -> ControlStatement<T> {
+        match self {
             Self::SetSessionCharacteristics(access) => ControlStatement::SetSessionCharacteristics(access),
+            Self::Reset(target) => ControlStatement::Reset(target),
+            Self::Discard(target) => ControlStatement::Discard(target),
             other => other.map_command(),
         }
     }
 
     fn map_command<T>(self) -> ControlStatement<T> {
         match self {
-            Self::Reset(target) => ControlStatement::Reset(target),
-            Self::Discard(target) => ControlStatement::Discard(target),
             Self::Show { name } => ControlStatement::Show { name },
             Self::ShowTransactionIsolationLevel => ControlStatement::ShowTransactionIsolationLevel,
             Self::Prepare { name, source } => ControlStatement::Prepare { name, source },
@@ -174,9 +187,20 @@ impl<E> TransactionOptions<E> {
     }
 }
 
-fn map_control_value<E, T>(
-    value: ControlValue<E>, map: impl FnOnce(E) -> Result<ControlValue<T>>,
-) -> Result<ControlValue<T>> {
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires value matches ControlValue::Expression(expr) ==> call_requires(map, (expr,)),
+    ensures
+    value is Default ==> out == Ok(ControlValue::Default),
+    value matches ControlValue::TimestampLiteral(text) ==> out == Ok(ControlValue::TimestampLiteral(text)),
+    value matches ControlValue::Expression(expr) ==> call_ensures(map, (expr,), out),
+))]
+fn map_control_value<E, T, Error, F: FnOnce(E) -> core::result::Result<ControlValue<T>, Error>>(
+    value: ControlValue<E>, map: F,
+) -> core::result::Result<ControlValue<T>, Error> {
     match value {
         ControlValue::Default => Ok(ControlValue::Default),
         ControlValue::TimestampLiteral(text) => Ok(ControlValue::TimestampLiteral(text)),
@@ -192,8 +216,7 @@ impl ControlStatement {
         match self {
             Self::Begin(options) | Self::SetTransaction(options) => options.expressions(),
             Self::SetTimeZone(expr) | Self::SetAwaitToken(expr) | Self::SetParameter { value: expr, .. } => step::single(expr),
-            Self::SetClockTime(ControlValue::Expression(expr)) => step::single(expr),
-            Self::SetClockTime(ControlValue::Default | ControlValue::TimestampLiteral(_)) => Vec::new(),
+            Self::SetClockTime(value) => step::append(Vec::new(), expression(Some(value))),
             Self::Execute { arguments, .. } => arguments.iter().collect(),
             _ => Vec::new(),
         }

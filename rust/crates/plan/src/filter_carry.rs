@@ -207,3 +207,18 @@ fn only_copied_filters_use_computed_columns() {
         assert_eq!(computed_step(mode, 1, 0), 0);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match accepted {
+        Some(Ok(found)) => Ok(!found),
+        Some(Err(error)) => Err(error),
+        None => Ok(true),
+    },
+))]
+pub(crate) fn try_other_side<E>(accepted: Option<Result<bool, E>>) -> Result<bool, E> {
+    match accepted {
+        Some(Ok(found)) => Ok(!found),
+        Some(Err(error)) => Err(error),
+        None => Ok(true),
+    }
+}

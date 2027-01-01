@@ -34,16 +34,10 @@ impl FilterCarry<'_> {
 pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize, output: &'a Schema) -> FilterCarry<'a> {
     use PhysicalOperator as Op;
     let (over, computed): (Operator, &'a [NamedExpr]) = match operator {
-        Op::Join { kind, .. } => (Operator::Join { passes: filter_passes(*kind, child == 0) }, &[]),
-        Op::Extend { expressions } => (Operator::Extend { copies: expressions.iter().all(NamedExpr::is_positional) }, &[]),
         Op::Project { expressions } | Op::Rename { expressions, .. } =>
             (Operator::Project { copies: passes_rows(expressions) }, expressions),
         Op::Aggregate { groups, .. } => (Operator::Aggregate, groups),
-        Op::Filter { .. } | Op::Sort { .. } | Op::SortLimit { .. } | Op::Distinct | Op::Set { .. } | Op::Unnest { .. }
-        | Op::Limit { .. } | Op::Window { .. } | Op::Ordinality { .. } | Op::Mark { .. } | Op::Apply { .. }
-        | Op::Let { .. } | Op::Effect { .. } | Op::PatchGaps { .. } | Op::Values { .. } | Op::LiteralPages { .. }
-        | Op::ArrowLiteralPages { .. } | Op::List { .. } | Op::ColumnTable { .. } | Op::Scan { .. }
-        | Op::Reference { .. } => (pass_through_operator(operator), &[]),
+        _ => (input_operator(operator, child), &[]),
     };
     let carry = carry(over);
     let computed = crate::filter_carry::computed_step(carry, computed, &[]);
@@ -57,6 +51,13 @@ fn pass_through_operator(operator: &PhysicalOperator<'_>) -> Operator {
         Op::Sort { .. } => Operator::Sort { bounded: false },
         Op::SortLimit { offset, fetch, .. } =>
             Operator::Sort { bounded: !is_whole_sort(offset.is_some(), fetch.is_some()) },
+        _ => set_operator(operator),
+    }
+}
+
+fn set_operator(operator: &PhysicalOperator<'_>) -> Operator {
+    use PhysicalOperator as Op;
+    match operator {
         Op::Distinct => Operator::Distinct,
         Op::Set { .. } => Operator::Set,
         Op::Unnest { .. } => Operator::Unnest,
@@ -92,12 +93,7 @@ pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
                 visit(left, build, probe, accept)?;
                 visit(right, build, probe, accept)?;
             }
-            JoinTerm::Equality(pairs) => {
-                for (expression, candidate) in pairs {
-                    if let Some(field) = probe_field(candidate, expression, build, probe)
-                        && accept(expression, field)? { break; }
-                }
-            }
+            JoinTerm::Equality(pairs) => visit_equality(pairs, build, probe, accept)?,
             JoinTerm::Other => {}
         }
         Ok(())
@@ -161,4 +157,33 @@ mod tests {
         let distinct = filter_carry(&PhysicalOperator::Distinct, 0, &output);
         assert_eq!(distinct.column(ColumnId(2), &output), Some(ColumnId(2)));
     }
+}
+
+fn input_operator(operator: &PhysicalOperator<'_>, child: usize) -> Operator {
+    use PhysicalOperator as Op;
+    match operator {
+        Op::Join { kind, .. } => Operator::Join { passes: filter_passes(*kind, child == 0) },
+        Op::Extend { expressions } => Operator::Extend { copies: expressions.iter().all(NamedExpr::is_positional) },
+        _ => pass_through_operator(operator),
+    }
+}
+
+fn visit_equality(
+    pairs: [(&Expr, &Expr); 2], build: &Schema, probe: &Schema,
+    accept: &mut impl FnMut(&Expr, &Field) -> Result<bool>,
+) -> Result<()> {
+    for (expression, candidate) in pairs {
+        let accepted = probe_field(candidate, expression, build, probe).map(|field| accept(expression, field));
+        if !crate::filter_carry::try_other_side(accepted)? { break; }
+    }
+    Ok(())
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn equality_stops_on_acceptance_or_error() {
+    use crate::filter_carry::try_other_side;
+    assert_eq!(try_other_side::<u8>(None), Ok(true));
+    assert_eq!(try_other_side::<u8>(Some(Ok(true))), Ok(false));
+    assert_eq!(try_other_side(Some(Err(7))), Err(7));
 }

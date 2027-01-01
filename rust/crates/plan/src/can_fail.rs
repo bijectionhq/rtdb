@@ -53,9 +53,7 @@ fn asked(expression: &Expr) -> bool {
         Expr::Binary { op, left, right } => crate::failure_step::binary_step(asked_of_two_kind(*op), |asks| {
             never_fails(asks, &[known(asks, left), known(asks, right)])
         }),
-        Expr::Field { expr, .. } => single(Asks::Values, expr),
-        Expr::Cast { expr, plan } => single(Asks::Cast { total: plan.is_total_for(&expr.data_type()) }, expr),
-        _ => asked_by_test(expression),
+        _ => asked_by_value(expression),
     }
 }
 
@@ -81,13 +79,9 @@ fn asked_by_test(expression: &Expr) -> bool {
             &[known(Asks::Bounds, operand), known(Asks::Bounds, low), known(Asks::Bounds, high)],
         ),
         Expr::Like { expr, pattern, escape, .. } => {
-            let dangling = match pattern.as_ref() {
-                Expr::Literal(Value::Utf8(text)) => Some(escapes_its_end(text, *escape)),
-                _ => None,
-            };
+            let dangling = pattern_escape(pattern, *escape);
             step::like_step(dangling, || never_fails(Asks::Texts, &[known(Asks::Texts, expr)]))
         }
-        Expr::Call { dispatch, args, .. } if dispatch.is_total() => asked_of_many(Asks::Texts, args.iter()),
         _ => asked_of_parts(expression),
     }
 }
@@ -100,6 +94,12 @@ fn asked_of_parts(expression: &Expr) -> bool {
             || asked_of_many(Asks::Values, branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()])),
         ),
         Expr::List(items) | Expr::Coalesce(items) => asked_of_many(Asks::Values, items.iter()),
+        _ => asked_of_fields(expression),
+    }
+}
+
+fn asked_of_fields(expression: &Expr) -> bool {
+    match expression {
         Expr::Case { branches, otherwise } => asked_of_many(Asks::Values,
             branches.iter().flat_map(|(condition, value)| [condition, value]).chain([otherwise.as_ref()])),
         Expr::Struct(fields) => asked_of_many(Asks::Values, fields.iter().map(|(_, value)| value)),
@@ -127,10 +127,7 @@ pub(crate) fn aggregates_infallibly(aggregate: &AggregateExpr) -> bool {
     let mut operands = aggregate.argument.iter().chain(&aggregate.filter).chain(aggregate.order_by.iter().map(|order| &order.expr));
     let totality = match aggregate.function {
         A::Count | A::CountStar | A::ArrayAgg => Totality::Always,
-        // A binary value may fail geometry admission even when the argument is total.
-        A::StExtent | A::StCollect | A::StUnion | A::StMakeLine => Totality::Unknown,
-        A::Min | A::Max => Totality::WhereKept { held: keeps(aggregate.argument.as_ref(), |scalar| matches!(scalar,
-            ScalarType::Bool | ScalarType::I64 | ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Uuid | ScalarType::DateDay)) },
+        A::Min | A::Max => Totality::WhereKept { held: keeps(aggregate.argument.as_ref(), ordered_scalar) },
         A::Every | A::Any => Totality::WhereKept { held: keeps(aggregate.argument.as_ref(), |scalar| *scalar == ScalarType::Bool) },
         _ => Totality::Unknown,
     };
@@ -142,7 +139,10 @@ fn keeps(argument: Option<&Expr>, scalars: fn(&ScalarType) -> bool) -> bool {
     argument.is_some_and(|argument| {
         let legs = argument.data_type().legs();
         let kinds: Vec<_> = legs.iter().filter(|leg| !matches!(leg, LogicalType::Null)).collect();
-        let kept = kinds.first().is_some_and(|leg| matches!(leg, LogicalType::Scalar(scalar) if scalars(scalar)));
+        let kept = match kinds.first() {
+            Some(LogicalType::Scalar(scalar)) => scalars(scalar),
+            _ => false,
+        };
         step::surely_of_type(open(argument), step::sole_kind(kinds.len(), kept))
     })
 }
@@ -155,13 +155,10 @@ fn holds_only(data_type: &LogicalType, scalar: &ScalarType) -> bool {
 /// Whether a value of the type holds no interval, at any depth of a list or a struct. A set is refused as an operand of `=`,
 /// and an element of unknown type can be either.
 fn holds_no_interval(data_type: &LogicalType) -> bool {
-    let known = |inner: &LogicalType| step::inner_free(*inner == LogicalType::Nothing, holds_no_interval(inner));
     data_type.all_legs_match(|leg| match leg {
         LogicalType::Null => true,
-        LogicalType::Scalar(scalar) => !matches!(scalar, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro),
-        LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => known(element),
-        LogicalType::Struct(fields) => fields.into_iter().all(|(_, field)| known(field)),
-        _ => false,
+        LogicalType::Scalar(scalar) => interval_free_scalar(scalar),
+        _ => interval_free_children(leg),
     })
 }
 
@@ -171,10 +168,7 @@ fn open(expression: &Expr) -> bool {
         Expr::Parameter { .. } | Expr::Correlated { .. } => true,
         Expr::List(items) | Expr::Coalesce(items) => any_open(items),
         Expr::Struct(fields) => any_open(fields.iter().map(|(_, value)| value)),
-        Expr::Field { expr, .. } => open(expr),
-        Expr::Case { branches, otherwise } | Expr::SimpleCase { branches, otherwise, .. } =>
-            any_open(branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()])),
-        _ => expression.data_type() == LogicalType::Nothing,
+        _ => open_result(expression),
     })
 }
 
@@ -288,26 +282,17 @@ impl Tests {
 /// The conjuncts of a selection, each with its stage. A conjunct that can fail must be tested after those of an earlier
 /// stage. The conjuncts of one WHERE have one stage, so that they may be tested in any order.
 pub(crate) fn staged_conjuncts(predicate: Expr) -> Vec<(usize, Expr)> {
-    enum Step { Test(Expr), NextStage }
     let (mut stage, mut conjuncts) = (0, Vec::new());
-    let mut pending = vec![Step::Test(predicate)];
-    while let Some(step) = pending.pop() {
-        match step {
-            Step::NextStage => stage += 1,
-            Step::Test(Expr::Binary { op: BinaryOp::And, left, right }) => pending.extend([Step::Test(*right), Step::Test(*left)]),
-            // A selection passes the same rows with the test for true and without it, where the operand is a truth value. So
-            // an equality comes back as itself, and a join can take it for a key.
-            Step::Test(Expr::Unary { op: UnaryOp::IsTrue, expr })
-                if step::test_falls(matches!(expr.as_ref(), Expr::Binary { op: BinaryOp::And, .. }), of_type(&expr, &ScalarType::Bool)) =>
-                pending.extend([Step::NextStage, Step::Test(*expr)]),
-            Step::Test(conjunct) => {
-                let after = step::conjunct_stage(decides(&conjunct), stage);
-                // What stands before a test for true that stays must be asked before what can fail behind it.
-                let fence = matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
-                conjuncts.push((after, conjunct));
-                stage = step::stage_behind(stage, fence);
+    let mut pending = vec![PendingTest::Test(predicate)];
+    while let Some(task) = pending.pop() {
+        stage = match task {
+            PendingTest::NextStage => step::stage_behind(stage, true),
+            PendingTest::Test(Expr::Binary { op: BinaryOp::And, left, right }) => {
+                pending.extend([PendingTest::Test(*right), PendingTest::Test(*left)]);
+                stage
             }
-        }
+            PendingTest::Test(test) => stage_test(test, stage, &mut pending, &mut conjuncts),
+        };
     }
     conjuncts
 }
@@ -449,4 +434,76 @@ mod tests {
         }
         assert_eq!(staged_conjuncts(Expr::binary(BinaryOp::And, positive(0), divides(1))), [(0, positive(0)), (0, divides(1))]);
     }
+}
+
+fn asked_by_value(expression: &Expr) -> bool {
+    let single = |asks, expr: &Expr| never_fails(asks, &[known(asks, expr)]);
+    match expression {
+        Expr::Field { expr, .. } => single(Asks::Values, expr),
+        Expr::Cast { expr, plan } => single(Asks::Cast { total: plan.is_total_for(&expr.data_type()) }, expr),
+        Expr::Call { dispatch, args, .. } if dispatch.is_total() => asked_of_many(Asks::Texts, args.iter()),
+        _ => asked_by_test(expression),
+    }
+}
+
+fn pattern_escape(pattern: &Expr, escape: Option<char>) -> Option<bool> {
+    match pattern {
+        Expr::Literal(Value::Utf8(text)) => Some(escapes_its_end(text, escape)),
+        _ => None,
+    }
+}
+
+fn ordered_scalar(scalar: &ScalarType) -> bool {
+    matches!(scalar, ScalarType::Bool | ScalarType::I64 | ScalarType::F32 | ScalarType::F64
+        | ScalarType::Utf8 | ScalarType::Uuid | ScalarType::DateDay)
+}
+
+fn interval_free_scalar(scalar: &ScalarType) -> bool {
+    !matches!(scalar, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro)
+}
+
+fn interval_free_children(leg: &LogicalType) -> bool {
+    let known = |inner: &LogicalType| step::inner_free(*inner == LogicalType::Nothing, holds_no_interval(inner));
+    match leg {
+        LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => known(element),
+        LogicalType::Struct(fields) => fields.into_iter().all(|(_, field)| known(field)),
+        _ => false,
+    }
+}
+
+fn open_result(expression: &Expr) -> bool {
+    match expression {
+        Expr::Field { expr, .. } => open(expr),
+        Expr::Case { branches, otherwise } | Expr::SimpleCase { branches, otherwise, .. } =>
+            any_open(branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()])),
+        _ => expression.data_type() == LogicalType::Nothing,
+    }
+}
+
+enum PendingTest { Test(Expr), NextStage }
+
+fn stage_test(test: Expr, stage: usize, pending: &mut Vec<PendingTest>, conjuncts: &mut Vec<(usize, Expr)>) -> usize {
+    match test {
+        Expr::Unary { op: UnaryOp::IsTrue, expr } if truth_test_falls(&expr) =>
+            pending.extend([PendingTest::NextStage, PendingTest::Test(*expr)]),
+        conjunct => {
+            let fence = matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
+            let (after, next) = step::stage_transition(decides(&conjunct), stage, fence);
+            conjuncts.push((after, conjunct));
+            return next;
+        }
+    }
+    stage
+}
+
+fn truth_test_falls(expr: &Expr) -> bool {
+    step::test_falls(matches!(expr, Expr::Binary { op: BinaryOp::And, .. }), of_type(expr, &ScalarType::Bool))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_total_truth_fence_runs_first_and_delays_later_failures() {
+    assert_eq!(step::stage_transition(true, 3, true), (0, 4));
+    assert_eq!(step::stage_transition(false, 3, false), (3, 3));
+    assert_eq!(step::stage_transition(false, usize::MAX, true), (usize::MAX, usize::MAX));
 }

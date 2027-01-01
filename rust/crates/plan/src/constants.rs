@@ -23,19 +23,11 @@ pub struct Assuming { pub plan: Arc<Relation>, pub constants: Vec<Expr> }
 /// The plan of [`crate::prepare`], with the constants that it assumes to have a value.
 pub fn prepare_assuming_constants(relation: Arc<Relation>, decorrelates: bool) -> Result<Assuming> {
     if !has_candidate_constant(&relation, false) {
-        return Ok(Assuming { plan: crate::prepare(relation, decorrelates)?, constants: Vec::new() });
+        return without_constants(relation, decorrelates);
     }
     let mut held = Held::over(&relation)?;
     let assumed = held.hold(&relation, false)?;
-    let used = assumed.parameter_indices();
-    held.constants.retain(|index, _| used.contains(index));
-    if held.constants.is_empty() { return Ok(Assuming { plan: crate::prepare(relation, decorrelates)?, constants: Vec::new() }); }
-    let plan = held.give_back(&crate::prepare(assumed, decorrelates)?)?;
-    // A constant that a rule put where `give_back` does not look has no value there.
-    if constants_step::escaped(held.first, plan.parameter_indices().last().copied()) {
-        return Ok(Assuming { plan: crate::prepare(relation, decorrelates)?, constants: Vec::new() });
-    }
-    Ok(Assuming { plan, constants: held.constants.into_values().collect() })
+    held.finish(relation, assumed, decorrelates)
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -50,10 +42,9 @@ fn local_candidate(node: &RelationNode, candidates: bool) -> bool {
     match node {
         RelationNode::Mark { condition, comparison, .. } =>
             condition.iter().chain([comparison]).any(expr_has_fallible_constant),
-        RelationNode::Filter { predicate, .. } => expr_has_fallible_constant(predicate),
-        RelationNode::Join { condition, .. } => condition.as_ref().is_some_and(expr_has_fallible_constant),
-        RelationNode::Values { rows } if candidates =>
-            rows.iter().flat_map(|row| row.iter()).any(expr_has_fallible_constant),
+        RelationNode::Filter { predicate, .. } | RelationNode::Join { condition: Some(predicate), .. } =>
+            expr_has_fallible_constant(predicate),
+        RelationNode::Values { rows } => candidate_values(rows, candidates),
         _ => false,
     }
 }
@@ -62,16 +53,7 @@ fn local_candidate(node: &RelationNode, candidates: bool) -> bool {
 /// fallible row-independent constant. If `false`, [`prepare_assuming_constants`] skips cloning the relation tree.
 fn has_candidate_constant(relation: &Relation, candidates: bool) -> bool {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
-        if local_candidate(relation.node(), candidates) { return true; }
-        match relation.node() {
-            RelationNode::Mark { input, dependent, .. } =>
-                has_candidate_constant(input, candidate_scope(candidates, false))
-                    || has_candidate_constant(dependent, candidate_scope(candidates, true)),
-            RelationNode::Filter { input, .. } => has_candidate_constant(input, candidates),
-            RelationNode::Join { left, right, .. } =>
-                has_candidate_constant(left, candidates) || has_candidate_constant(right, candidates),
-            _ => relation.children().into_iter().any(|child| has_candidate_constant(child, candidates)),
-        }
+        local_candidate(relation.node(), candidates) || child_candidate(relation, candidates)
     })
 }
 
@@ -86,15 +68,9 @@ fn reads_row(seen: bool, column: bool, correlated: bool, row_copy: bool) -> bool
 fn expr_has_fallible_constant(expression: &Expr) -> bool {
     let mut found = false;
     expression.visit(&mut |sub| {
-        if !constants_step::inspect(found, matches!(sub, Expr::Parameter { .. })) || infallible(sub) || sub.is_volatile() {
-            return;
+        if constants_step::inspect(found, matches!(sub, Expr::Parameter { .. })) {
+            found = constants_step::holdable(infallible(sub), || stable_constant(sub));
         }
-        let mut dependent = false;
-        sub.visit(&mut |inner| {
-            dependent = reads_row(dependent, matches!(inner, Expr::Column { .. }),
-                matches!(inner, Expr::Correlated { .. }), matches!(inner, Expr::RowCopy(_)));
-        });
-        found = !dependent;
     });
     found
 }
@@ -105,6 +81,17 @@ fn exhausted() -> Anomaly { Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "
 struct Held { first: usize, next: usize, bound: BTreeSet<usize>, constants: BTreeMap<usize, Expr> }
 
 impl Held {
+    fn finish(mut self, relation: Arc<Relation>, assumed: Arc<Relation>, decorrelates: bool) -> Result<Assuming> {
+        let used = assumed.parameter_indices();
+        self.constants.retain(|index, _| used.contains(index));
+        if self.constants.is_empty() { return without_constants(relation, decorrelates); }
+        let plan = self.give_back(&crate::prepare(assumed, decorrelates)?)?;
+        if constants_step::escaped(self.first, plan.parameter_indices().last().copied()) {
+            return without_constants(relation, decorrelates);
+        }
+        Ok(Assuming { plan, constants: self.constants.into_values().collect() })
+    }
+
     fn over(relation: &Relation) -> Result<Self> {
         let bound: BTreeSet<usize> = relation.nodes().into_iter().flat_map(|relation| match relation.node() {
             RelationNode::Apply { arguments, .. } | RelationNode::Mark { arguments, .. } => arguments.as_slice(),
@@ -124,8 +111,7 @@ impl Held {
         if expression.is_volatile() { return false; }
         let mut constant = true;
         expression.visit(&mut |expression| {
-            let reads_row = reads_row(false, matches!(expression, Expr::Column { .. }),
-                matches!(expression, Expr::Correlated { .. }), matches!(expression, Expr::RowCopy(_)));
+            let reads_row = row_read(expression);
             let bound = matches!(expression, Expr::Parameter { index, .. } if self.bound.contains(index));
             constant = constants_step::row_independent(constant, reads_row, bound);
         });
@@ -133,19 +119,32 @@ impl Held {
     }
 
     /// Replaces the largest constants in `expression` that can fail. An outer one takes the place of those inside it.
+    fn reserve_constant(&mut self, expression: &mut Expr) -> Result<()> {
+        let next = constants_step::advance(self.next).ok_or_else(exhausted)?;
+        let index = std::mem::replace(&mut self.next, next);
+        let held = Expr::Parameter { index, data_type: expression.data_type() };
+        let constant = self.give_back_in(std::mem::replace(expression, held));
+        self.constants.insert(index, constant);
+        Ok(())
+    }
+
+    fn hold_input(&mut self, relation: Arc<Relation>, candidates: bool) -> Result<Arc<Relation>> {
+        let predicate = matches!(relation.node(), RelationNode::Filter { .. } | RelationNode::Join { condition: Some(_), .. });
+        let values = matches!(relation.node(), RelationNode::Values { .. });
+        if constants_step::rewrite_input(predicate, values, candidates) {
+            mapped(&relation, &mut |expression| self.hold_in(expression))
+        } else {
+            Ok(relation)
+        }
+    }
+
     fn hold_in(&mut self, mut expression: Expr) -> Result<Expr> {
         let mut failed = None;
         expression.rewrite(&mut |expression| {
             if !constants_step::inspect(failed.is_some(), matches!(expression, Expr::Parameter { .. })) { return; }
-            if infallible(expression) || !self.constant(expression) { return; }
-            let Some(next) = constants_step::advance(self.next) else {
-                failed = Some(exhausted());
-                return;
-            };
-            let index = std::mem::replace(&mut self.next, next);
-            let held = Expr::Parameter { index, data_type: expression.data_type() };
-            let constant = self.give_back_in(std::mem::replace(expression, held));
-            self.constants.insert(index, constant);
+            if constants_step::holdable(infallible(expression), || self.constant(expression)) {
+                failed = self.reserve_constant(expression).err();
+            }
         });
         match failed { Some(error) => Err(error), None => Ok(expression) }
     }
@@ -170,13 +169,7 @@ impl Held {
                 });
             }
             let relation = with_children(relation, |input| self.hold(input, candidates))?;
-            let predicate = matches!(relation.node(), RelationNode::Filter { .. } | RelationNode::Join { condition: Some(_), .. });
-            let values = matches!(relation.node(), RelationNode::Values { .. });
-            if constants_step::rewrite_input(predicate, values, candidates) {
-                mapped(&relation, &mut |expression| self.hold_in(expression))
-            } else {
-                Ok(relation)
-            }
+            self.hold_input(relation, candidates)
         })
     }
 
@@ -209,14 +202,7 @@ fn mapped(relation: &Arc<Relation>, f: &mut impl FnMut(Expr) -> Result<Expr>) ->
             RelationNode::Scan(scan)
         }
         RelationNode::Filter { input, predicate } => RelationNode::Filter { input: Arc::clone(input), predicate: f(predicate.clone())? },
-        RelationNode::Join { left, right, kind, condition } => RelationNode::Join {
-            left: Arc::clone(left), right: Arc::clone(right), kind: *kind, condition: condition.clone().map(f).transpose()?,
-        },
-        RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => RelationNode::Mark {
-            input: Arc::clone(input), dependent: Arc::clone(dependent), arguments: arguments.clone(),
-            condition: condition.clone().map(&mut *f).transpose()?, comparison: f(comparison.clone())?, output: output.clone(),
-        },
-        _ => return mapped_output(relation, f),
+        _ => return mapped_join(relation, f),
     };
     rebuilt(relation, node)
 }
@@ -231,11 +217,6 @@ fn mapped_output(relation: &Arc<Relation>, f: &mut impl FnMut(Expr) -> Result<Ex
         RelationNode::Rename { input, prefix, expressions } => RelationNode::Rename {
             input: Arc::clone(input), prefix: prefix.clone(), expressions: named(expressions, f)?,
         },
-        RelationNode::Aggregate { input, groups, aggregates } => {
-            let mut aggregates = aggregates.clone();
-            for aggregate in &mut aggregates { aggregate.filter = aggregate.filter.take().map(&mut *f).transpose()?; }
-            RelationNode::Aggregate { input: Arc::clone(input), groups: groups.clone(), aggregates }
-        }
         _ => return Ok(Arc::clone(relation)),
     };
     rebuilt(relation, node)
@@ -306,4 +287,60 @@ mod tests {
         let held = Held { first: 1, next: 1, bound: BTreeSet::from([0]), constants: BTreeMap::new() };
         assert!(!held.constant(&cast(parameter(0))));
     }
+}
+
+fn without_constants(relation: Arc<Relation>, decorrelates: bool) -> Result<Assuming> {
+    Ok(Assuming { plan: crate::prepare(relation, decorrelates)?, constants: Vec::new() })
+}
+
+fn candidate_values(rows: &[Vec<Expr>], candidates: bool) -> bool {
+    candidates && rows.iter().flatten().any(expr_has_fallible_constant)
+}
+
+fn child_candidate(relation: &Relation, candidates: bool) -> bool {
+    match relation.node() {
+        RelationNode::Mark { input, dependent, .. } =>
+            has_candidate_constant(input, candidate_scope(candidates, false))
+                || has_candidate_constant(dependent, candidate_scope(candidates, true)),
+        _ => {
+            let mut found = false;
+            relation.for_each_child(|child| found = found || has_candidate_constant(child, candidates));
+            found
+        }
+    }
+}
+
+fn row_read(expression: &Expr) -> bool {
+    reads_row(false, matches!(expression, Expr::Column { .. }),
+        matches!(expression, Expr::Correlated { .. }), matches!(expression, Expr::RowCopy(_)))
+}
+
+fn stable_constant(sub: &Expr) -> bool {
+    if sub.is_volatile() { return false; }
+    let mut dependent = false;
+    sub.visit(&mut |inner| dependent |= row_read(inner));
+    !dependent
+}
+
+fn mapped_join(relation: &Arc<Relation>, f: &mut impl FnMut(Expr) -> Result<Expr>) -> Result<Arc<Relation>> {
+    let node = match relation.node() {
+        RelationNode::Join { left, right, kind, condition } => RelationNode::Join {
+            left: Arc::clone(left), right: Arc::clone(right), kind: *kind, condition: condition.clone().map(f).transpose()?,
+        },
+        RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => RelationNode::Mark {
+            input: Arc::clone(input), dependent: Arc::clone(dependent), arguments: arguments.clone(),
+            condition: condition.clone().map(&mut *f).transpose()?, comparison: f(comparison.clone())?, output: output.clone(),
+        },
+        RelationNode::Aggregate { input, groups, aggregates } => RelationNode::Aggregate {
+            input: Arc::clone(input), groups: groups.clone(), aggregates: mapped_aggregates(aggregates, f)?,
+        },
+        _ => return mapped_output(relation, f),
+    };
+    rebuilt(relation, node)
+}
+
+fn mapped_aggregates(items: &[crate::AggregateExpr], f: &mut impl FnMut(Expr) -> Result<Expr>) -> Result<Vec<crate::AggregateExpr>> {
+    let mut aggregates = items.to_vec();
+    for aggregate in &mut aggregates { aggregate.filter = aggregate.filter.take().map(&mut *f).transpose()?; }
+    Ok(aggregates)
 }

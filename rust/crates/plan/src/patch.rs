@@ -135,10 +135,8 @@ impl PatchEndpoint {
     /// Converts this endpoint into an expression for downstream temporal scan bounds / COALESCE.
     pub fn to_expr(self, lower: bool) -> Result<Expr> {
         Ok(match self {
-            Self::Default | Self::CurrentTime => match clock(matches!(self, Self::CurrentTime), lower) {
-                Clock::End(micros) => Expr::Literal(Value::instant(micros, TimeUnit::Microsecond, "UTC")),
-                Clock::Now => Expr::call(crate::ScalarId::CurrentTimestamp, vec![])?,
-            },
+            Self::Default => clock_expression(clock(false, lower))?,
+            Self::CurrentTime => clock_expression(clock(true, lower))?,
             Self::At(dt) => dt.to_expr()?,
             Self::Parameter(idx) => Expr::Parameter {
                 index: idx.0,
@@ -154,4 +152,11 @@ fn far_date() -> Anomaly {
 
 fn invalid_endpoint() -> Anomaly {
     Anomaly::from_code(crate::errors::PATCH_ENDPOINT, "Patch gap endpoints require a datetime literal, parameter or current timestamp")
+}
+
+fn clock_expression(value: Clock) -> Result<Expr> {
+    match value {
+        Clock::End(micros) => Ok(Expr::Literal(Value::instant(micros, TimeUnit::Microsecond, "UTC"))),
+        Clock::Now => Expr::call(crate::ScalarId::CurrentTimestamp, vec![]),
+    }
 }

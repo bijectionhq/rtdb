@@ -76,3 +76,13 @@ pub(crate) fn rewrite_input(predicate: bool, values: bool, candidates: bool) -> 
 pub(crate) fn needs_restore(found: bool, held: bool) -> bool {
     found || held
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !infallible ==> call_requires(stable, ()),
+    ensures
+        infallible ==> !out,
+        !infallible ==> call_ensures(stable, (), out),
+))]
+pub(super) fn holdable<F: FnOnce() -> bool>(infallible: bool, stable: F) -> bool {
+    if infallible { false } else { stable() }
+}

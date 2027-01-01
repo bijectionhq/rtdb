@@ -23908,7 +23908,9 @@ rust/crates/plan/src/allocation.rs	arguments_bound	shell	Accumulates expression 
 rust/crates/plan/src/allocation.rs	between_bound	shell	Combines operand and both bounds with the expression overhead in evaluation order
 rust/crates/plan/src/allocation.rs	case_bound	shell	Charges each condition and value together before the otherwise expression
 rust/crates/plan/src/allocation.rs	expression_allocation_bound	shell	Grows the caller stack around expression_bound_at
+rust/crates/plan/src/allocation.rs	expression_base	shell	Charge expression operands with the checked allocation routines.
 rust/crates/plan/src/allocation.rs	expression_bound_at	shell	Dispatches each expression to its checked leaf size or ordered operand and member charges
+rust/crates/plan/src/allocation.rs	expression_fields	shell	Fold member and copied field bounds.
 rust/crates/plan/src/allocation.rs	expression_members	shell	Visits the remaining arguments, branches or record fields with the accumulated bound
 rust/crates/plan/src/allocation.rs	expression_metadata	shell	Adds cast, field or function metadata after any initial operand
 rust/crates/plan/src/allocation.rs	field_bound	shell	Measures the qualifier and type before combining owned_bytes and qualified_name with field_bytes
@@ -23916,6 +23918,7 @@ rust/crates/plan/src/allocation.rs	local_relation_allocation_bound	shell	Charges
 rust/crates/plan/src/allocation.rs	operator_expressions	shell	Accumulates charges in the relation visitor's order and preserves the first error
 rust/crates/plan/src/allocation.rs	oversized	shell	Constructs the fixed RUNTIME_SCHEMA_SIZE anomaly for ByteSum
 rust/crates/plan/src/allocation.rs	relation_allocation_bound	shell	Accumulates local and descendant bounds including the target of a reference
+rust/crates/plan/src/allocation.rs	relation_name_bytes	shell	Project names onto their contracted allocation charge.
 rust/crates/plan/src/allocation.rs	relation_storage	shell	Charges page capacities, aggregate functions and retained binding names using checked bounds
 rust/crates/plan/src/allocation.rs	scan_bound	shell	Charges the temporal filters and predicates before scan storage
 rust/crates/plan/src/allocation.rs	scan_storage	shell	Measures table names, columns, backfill and points with the checked scan bounds
@@ -23950,6 +23953,8 @@ rust/crates/plan/src/can_fail.rs	any	shell	asks the given predicate of each conj
 rust/crates/plan/src/can_fail.rs	any_open	shell	asks open of each expression
 rust/crates/plan/src/can_fail.rs	asked	shell	Passes fixed operand facts to never_fails and the binary demand to binary_step
 rust/crates/plan/src/can_fail.rs	asked_by_test	shell	Reads membership, range and total function operands and supplies literal escape status to like_step
+rust/crates/plan/src/can_fail.rs	asked_by_value	shell	Project field, cast and total call operands to the failure rules.
+rust/crates/plan/src/can_fail.rs	asked_of_fields	shell	Dispatch structured values and searched cases to the operand checker.
 rust/crates/plan/src/can_fail.rs	asked_of_one	shell	names what each operator over one operand asks
 rust/crates/plan/src/can_fail.rs	asked_of_parts	shell	Collects component values and passes comparisons and lazy results to simple_case_step
 rust/crates/plan/src/can_fail.rs	asked_of_many	shell	Collects operand facts in expression order for never_fails
@@ -23961,6 +23966,8 @@ rust/crates/plan/src/can_fail.rs	holds_no_interval	shell	inner_free decides each
 rust/crates/plan/src/can_fail.rs	holds_only	shell	leg_is decides each leg of the type
 rust/crates/plan/src/can_fail.rs	in_stages	shell	runs_behind decides each stage
 rust/crates/plan/src/can_fail.rs	infallible	shell	Supplies backfill recognition and lazy operator inspection to infallible_step
+rust/crates/plan/src/can_fail.rs	interval_free_children	shell	Check list and struct children with inner_free.
+rust/crates/plan/src/can_fail.rs	interval_free_scalar	shell	Inspect scalar interval variants.
 rust/crates/plan/src/can_fail.rs	into_conjuncts	shell	held_before and stands_alone decide what each conjunct holds
 rust/crates/plan/src/can_fail.rs	keeps	shell	sole_kind and surely_of_type decide over the legs of the type
 rust/crates/plan/src/can_fail.rs	known	shell	type_matters decides; copies what the type of the operand says
@@ -23968,11 +23975,16 @@ rust/crates/plan/src/can_fail.rs	map	shell	changes each conjunct and keeps its s
 rust/crates/plan/src/can_fail.rs	of	shell	keeps the staged conjuncts of the predicate
 rust/crates/plan/src/can_fail.rs	of_type	shell	surely_of_type decides
 rust/crates/plan/src/can_fail.rs	open	shell	names the expressions whose type says nothing, and asks the parts of the others
+rust/crates/plan/src/can_fail.rs	open_result	shell	Follow field and conditional result types.
+rust/crates/plan/src/can_fail.rs	ordered_scalar	shell	Identify scalar representations supported by extrema.
+rust/crates/plan/src/can_fail.rs	pattern_escape	shell	Inspect a literal LIKE pattern for an unmatched escape.
 rust/crates/plan/src/can_fail.rs	split	shell	rising decides which tests go above
 rust/crates/plan/src/can_fail.rs	stage_expr	shell	joins the tests of one stage with AND
+rust/crates/plan/src/can_fail.rs	stage_test	shell	Stack conjuncts and emit the stage chosen by stage_transition.
 rust/crates/plan/src/can_fail.rs	staged_conjuncts	shell	test_falls, conjunct_stage and stage_behind decide; walks the conjunctions
 rust/crates/plan/src/can_fail.rs	tested_in_order	shell	reduces the conjuncts with then
 rust/crates/plan/src/can_fail.rs	then	shell	needs_test decides for two tests, first_above and raised_stage for two lists of them
+rust/crates/plan/src/can_fail.rs	truth_test_falls	shell	Supply conjunction shape and operand type to test_falls.
 rust/crates/plan/src/can_fail.rs	try_map	shell	changes each conjunct and keeps its stage, or gives nothing
 rust/crates/plan/src/candidates.rs	build	shell	reserves reservation_bytes and appends the fixed-width ids in order
 rust/crates/plan/src/candidates.rs	candidate	shell	reads a row admitted by row_at in big-endian IID order
@@ -24065,28 +24077,40 @@ rust/crates/plan/src/catalog.rs	two_part_tables	shell	Build candidate tables und
 rust/crates/plan/src/catalog.rs	unqualified	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	unquoted	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	validate_schema_field	shell	Report duplicate IDs before validating a field type.
+rust/crates/plan/src/constants.rs	candidate_values	shell	Visit candidate row cells for fallible constants.
+rust/crates/plan/src/constants.rs	child_candidate	shell	Visit children in order under the mark candidate scope.
 rust/crates/plan/src/constants.rs	constant	shell	folds row dependencies across nonvolatile expressions
 rust/crates/plan/src/constants.rs	exhausted	shell	constructs the typed parameter exhaustion refusal
 rust/crates/plan/src/constants.rs	expr_has_fallible_constant	shell	Uses inspect to skip parameters and completed searches, then folds reads_row over fallible nonvolatile expressions.
+rust/crates/plan/src/constants.rs	finish	shell	Retain used constants and reprepare when restored parameters escape.
 rust/crates/plan/src/constants.rs	give_back	shell	restores held expressions after rewriting children
 rust/crates/plan/src/constants.rs	give_back_in	shell	restores expressions in the allocated parameter range
 rust/crates/plan/src/constants.rs	has_candidate_constant	shell	Walks relation children with candidate_scope for the two sides of a mark and checks local_candidate first.
 rust/crates/plan/src/constants.rs	hold	shell	walks mark candidates and maps eligible relation inputs
 rust/crates/plan/src/constants.rs	hold_in	shell	replaces eligible expressions and records allocation failures
+rust/crates/plan/src/constants.rs	hold_input	shell	Map only the inputs admitted by rewrite_input.
 rust/crates/plan/src/constants.rs	local_candidate	shell	Visits mark, filter and join predicates and the values in candidate scope.
 rust/crates/plan/src/constants.rs	mapped	shell	maps expressions in input and predicate nodes
+rust/crates/plan/src/constants.rs	mapped_aggregates	shell	Map present filters on cloned aggregate descriptors.
+rust/crates/plan/src/constants.rs	mapped_join	shell	Rebuild join, aggregate and mark predicates in written order.
 rust/crates/plan/src/constants.rs	mapped_output	shell	maps projections and aggregate filters
 rust/crates/plan/src/constants.rs	named	shell	retains field metadata when mapping named expressions
 rust/crates/plan/src/constants.rs	over	shell	collects bound indices and allocates the first temporary slot
 rust/crates/plan/src/constants.rs	prepare_assuming_constants	shell	retains used constants and replans if a slot escapes
 rust/crates/plan/src/constants.rs	rebuilt	shell	rebuilds the relation with its original schema
+rust/crates/plan/src/constants.rs	reserve_constant	shell	Install the checked parameter and record its restored expression.
+rust/crates/plan/src/constants.rs	row_read	shell	Project expression variants onto reads_row.
+rust/crates/plan/src/constants.rs	stable_constant	shell	Check volatility and collect references to row values.
+rust/crates/plan/src/constants.rs	without_constants	shell	Prepare a relation with no held constants.
 rust/crates/plan/src/control.rs	default	shell	constructs absent transaction options
 rust/crates/plan/src/control.rs	expression	shell	collects expression references in resolution order and folds the parameter upper bound
 rust/crates/plan/src/control.rs	expressions	shell	collects expression references in resolution order and folds the parameter upper bound
 rust/crates/plan/src/control.rs	is_show	shell	projects statement variants and setting names into the SHOW rules
+rust/crates/plan/src/control.rs	map_arguments	shell	Map the command arguments with the supplied binder.
 rust/crates/plan/src/control.rs	map_command	shell	translates statement variants and applies the supplied binders in resolution order
 rust/crates/plan/src/control.rs	map_control_value	shell	translates statement variants and applies the supplied binders in resolution order
 rust/crates/plan/src/control.rs	map_session	shell	translates statement variants and applies the supplied binders in resolution order
+rust/crates/plan/src/control.rs	map_settings	shell	Transfer session settings and reset targets.
 rust/crates/plan/src/control.rs	map_transfer	shell	translates statement variants and applies the supplied binders in resolution order
 rust/crates/plan/src/control.rs	parameter_count	shell	collects expression references in resolution order and folds the parameter upper bound
 rust/crates/plan/src/control.rs	requires_read_transaction	shell	projects statement variants and setting names into the SHOW rules
@@ -24431,6 +24455,7 @@ rust/crates/plan/src/parameters.rs	bind_slot	shell	Projects supplied values and 
 rust/crates/plan/src/parameters.rs	get	shell	Delegates slot lookup to bound_value and formats its missing parameter number.
 rust/crates/plan/src/parameters.rs	parameter	shell	Projects the existing parameter index from Fixed or returns None for a literal
 rust/crates/plan/src/patch.rs	at_timestamp	shell	Wraps the converted timestamp in the At endpoint.
+rust/crates/plan/src/patch.rs	clock_expression	shell	Materialize a clock decision as a timestamp or call.
 rust/crates/plan/src/patch.rs	far_date	shell	Builds the DATE_OUT_OF_RANGE anomaly for date_literal overflow
 rust/crates/plan/src/patch.rs	from_date	shell	Copies the civil epoch day into the date variant.
 rust/crates/plan/src/patch.rs	from_local_datetime	shell	Copies the civil epoch day and nanoseconds into the local datetime variant.
@@ -24441,6 +24466,7 @@ rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
 rust/crates/plan/src/physical.rs	bind	shell	Passes scalar metadata to layout_step or numeric_storage_step and supplies order columns for numeric_order
 rust/crates/plan/src/physical.rs	field_type	shell	Supplies the declared type and execution conversion to field_type_step
+rust/crates/plan/src/physical.rs	limit_operand	shell	Project window predicate operands into numbered_limit.
 rust/crates/plan/src/physical.rs	literal_rows	shell	Supplies each row and its literal cell checks to replay_all_step.
 rust/crates/plan/src/physical.rs	lower	shell	Uses ScanPath::planned as the scan selector for lower_with_scan_paths.
 rust/crates/plan/src/physical.rs	lower_with_scan_paths	shell	Uses the stack budget from stack_growth to lower each relation child in order with the same scan selector before calling with_inputs.
@@ -24457,10 +24483,13 @@ rust/crates/plan/src/physical.rs	window_order	shell	Supplies sort flags to order
 rust/crates/plan/src/physical.rs	with_inputs	shell	Supplies scan, filter and window planners to inputs_step for the operator selected by shape_step
 rust/crates/plan/src/pushdown.rs	column	shell	Looks up the copied source and both schema positions for source_column and hands_down
 rust/crates/plan/src/pushdown.rs	filter_carry	shell	Projects the physical operator and expression metadata into filter_passes, is_whole_sort and carry, retaining the borrowed outputs for copies
+rust/crates/plan/src/pushdown.rs	input_operator	shell	Supply join side and positional extension facts to carry.
 rust/crates/plan/src/pushdown.rs	join_key_bound	shell	Walks the conjunction tree and passes both child capacities or a leaf to key_slots
 rust/crates/plan/src/pushdown.rs	pass_through_operator	shell	Projects pass-through operator shape and delegates sort bounds to is_whole_sort
 rust/crates/plan/src/pushdown.rs	probe_field	shell	Looks up the probe column and requires build_operand for the opposite side
+rust/crates/plan/src/pushdown.rs	set_operator	shell	Classify set and unnest operators for filter carry.
 rust/crates/plan/src/pushdown.rs	visit	shell	Traverses both children or tries the orientations from join_term, checking build_operand before invoking the callback.
+rust/crates/plan/src/pushdown.rs	visit_equality	shell	Ask for the other orientation only when the acceptance step permits it.
 rust/crates/plan/src/pushdown.rs	visit_join_keys	shell	Borrows the callback for the nested visit traversal.
 rust/crates/plan/src/relation.rs	append_apply_field	shell	Materialize the selected scalar field and concatenate schemas.
 rust/crates/plan/src/relation.rs	apply_kind_tag	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step

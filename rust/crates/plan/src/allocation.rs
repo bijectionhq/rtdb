@@ -31,15 +31,7 @@ fn expression_bound_at(expr: &Expr) -> Result<usize> {
         Expr::Literal(value) => return step::typed_expression(value.retained_bytes()?).ok_or_else(oversized),
         Expr::Column { data_type, .. } | Expr::Parameter { data_type, .. } | Expr::Correlated { data_type, .. } =>
             return step::typed_expression(data_type.retained_bytes()?).ok_or_else(oversized),
-        Expr::Unary { expr: first, .. } | Expr::Cast { expr: first, .. } | Expr::Field { expr: first, .. }
-        | Expr::In { expr: first, .. } | Expr::SimpleCase { operand: first, .. } =>
-            add(2048, expression_allocation_bound(first)?)?,
-        Expr::Binary { left, right, .. } | Expr::Subscript { expr: left, index: right, .. }
-        | Expr::Like { expr: left, pattern: right, .. } =>
-            return add(add(2048, expression_allocation_bound(left)?)?, expression_allocation_bound(right)?),
-        Expr::Between { operand, low, high, .. } => return between_bound(operand, low, high),
-        Expr::DurationLiteral(_) | Expr::Call { .. } | Expr::Coalesce(_) | Expr::List(_)
-        | Expr::Case { .. } | Expr::Struct(_) | Expr::RowCopy(_) => 2048,
+        _ => expression_base(expr)?,
     };
     let bytes = expression_metadata(expr, bytes)?;
     expression_members(expr, bytes)
@@ -84,12 +76,7 @@ fn expression_members(expr: &Expr, bytes: usize) -> Result<usize> {
             arguments_bound(bytes, args),
         Expr::Case { branches, otherwise } | Expr::SimpleCase { branches, otherwise, .. } =>
             case_bound(bytes, branches, otherwise),
-        Expr::Struct(fields) => fields.iter().try_fold(bytes, |bytes, (name, value)| {
-            let name = step::expanded_bytes(name.len()).ok_or_else(oversized)?;
-            add(bytes, add(name, expression_allocation_bound(value)?)?)
-        }),
-        Expr::RowCopy(fields) => fields.iter().try_fold(bytes, |bytes, field| add(bytes, field_bound(field)?)),
-        _ => Ok(bytes),
+        _ => expression_fields(expr, bytes),
     }
 }
 
@@ -127,10 +114,7 @@ fn relation_storage(bytes: usize, node: &RelationNode) -> Result<usize> {
         RelationNode::Aggregate { aggregates, .. } => aggregates.iter().try_fold(bytes, |bytes, aggregate| {
             add(bytes, step::expanded_bytes(aggregate.function.retained_bytes()?).ok_or_else(oversized)?)
         }),
-        RelationNode::Rename { prefix, .. } => add(bytes, step::expanded_bytes(prefix.len()).ok_or_else(oversized)?),
-        RelationNode::Let { binding, .. } | RelationNode::Reference { binding } =>
-            add(bytes, step::expanded_bytes(binding.name.len()).ok_or_else(oversized)?),
-        _ => Ok(bytes),
+        _ => relation_name_bytes(bytes, node),
     }
 }
 
@@ -169,4 +153,44 @@ pub fn relation_allocation_bound(relation: &Relation) -> Result<usize> {
     for child in relation.children() { bytes = add(bytes, relation_allocation_bound(child)?)?; }
     if let RelationNode::Reference { binding } = relation.node() { bytes = add(bytes, relation_allocation_bound(&binding.relation)?)?; }
     Ok(bytes)
+}
+
+fn expression_base(expr: &Expr) -> Result<usize> {
+    match expr {
+        Expr::Binary { left, right, .. } | Expr::Subscript { expr: left, index: right, .. }
+        | Expr::Like { expr: left, pattern: right, .. } =>
+            add(add(2048, expression_allocation_bound(left)?)?, expression_allocation_bound(right)?),
+        Expr::Between { operand, low, high, .. } => between_bound(operand, low, high),
+        Expr::Unary { expr: first, .. } | Expr::Cast { expr: first, .. } | Expr::Field { expr: first, .. }
+        | Expr::In { expr: first, .. } | Expr::SimpleCase { operand: first, .. } =>
+            add(2048, expression_allocation_bound(first)?),
+        _ => Ok(2048),
+    }
+}
+
+fn expression_fields(expr: &Expr, bytes: usize) -> Result<usize> {
+    match expr {
+        Expr::Struct(fields) => fields.iter().try_fold(bytes, |bytes, (name, value)| {
+            let name = step::expanded_bytes(name.len()).ok_or_else(oversized)?;
+            add(bytes, add(name, expression_allocation_bound(value)?)?)
+        }),
+        Expr::RowCopy(fields) => fields.iter().try_fold(bytes, |bytes, field| add(bytes, field_bound(field)?)),
+        _ => Ok(bytes),
+    }
+}
+
+fn relation_name_bytes(bytes: usize, node: &RelationNode) -> Result<usize> {
+    let len = match node {
+        RelationNode::Rename { prefix, .. } => prefix.len(),
+        RelationNode::Let { binding, .. } | RelationNode::Reference { binding } => binding.name.len(),
+        _ => return Ok(bytes),
+    };
+    step::charge_name(bytes, len).ok_or_else(oversized)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn name_charge_includes_the_base_and_refuses_overflow() {
+    assert_eq!(step::charge_name(5, 3), Some(29));
+    assert_eq!(step::charge_name(usize::MAX - 7, 1), None);
 }

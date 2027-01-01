@@ -202,12 +202,7 @@ impl WindowRowNumberLimit {
             (expr.field.id.0, expr.function == WindowFunction::RowNumber)
         })?;
         let Expr::Binary { op, left, right } = predicate else { return None; };
-        let operand = |expr: &Expr| match expr {
-            Expr::Column { id, .. } => Operand::Column(id.0),
-            Expr::Literal(Value::I64(n)) => Operand::Bound(*n),
-            _ => Operand::Other,
-        };
-        let count = numbered_limit(*op, operand(left), operand(right), numbered, partition_by.len())?;
+        let count = numbered_limit(*op, limit_operand(left), limit_operand(right), numbered, partition_by.len())?;
         let input = window.children().first()?;
         let order = WindowNumericOrder::bind(input.schema(), order_by)?;
         physical_step::replayable_limit(count, order, replayable(input))
@@ -767,5 +762,13 @@ mod tests {
         };
         let input_order = input_order.expect("physical planner recognises presorted window input");
         assert_eq!(input_order.keys, vec![(0, WindowKeyLayout::I64), (1, WindowKeyLayout::I64)]);
+    }
+}
+
+fn limit_operand(expr: &Expr) -> Operand {
+    match expr {
+        Expr::Column { id, .. } => Operand::Column(id.0),
+        Expr::Literal(Value::I64(n)) => Operand::Bound(*n),
+        _ => Operand::Other,
     }
 }

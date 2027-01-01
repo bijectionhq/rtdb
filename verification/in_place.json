@@ -128283,6 +128283,11 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::allocation::allocation_step::charge_name": "rust/crates/plan/src/allocation_step.rs",
+        "rtdb_plan::can_fail::can_fail_step::stage_transition": "rust/crates/plan/src/can_fail_step.rs",
+        "rtdb_plan::constants::constants_step::holdable": "rust/crates/plan/src/constants_step.rs",
+        "rtdb_plan::control::map_control_value": "rust/crates/plan/src/control.rs",
+        "rtdb_plan::filter_carry::try_other_side": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::optimize::optimize_step::condition_push": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::finish_join": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::input_plan": "rust/crates/plan/src/optimize_step.rs",
@@ -128868,6 +128873,41 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_charge_name_mutant": {
+          "function": "rtdb_plan::allocation::allocation_step::charge_name",
+          "file": "rust/crates/plan/src/allocation_step.rs",
+          "find": "    base.checked_add(extra)\n}",
+          "replace": "    Some(base)\n}",
+          "defect": "Leave the expanded name bytes uncharged."
+        },
+        "plan_holdable_mutant": {
+          "function": "rtdb_plan::constants::constants_step::holdable",
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    if infallible { false } else { stable() }",
+          "replace": "    if infallible { true } else { stable() }",
+          "defect": "Hold infallible expressions as failure candidates."
+        },
+        "plan_map_control_value_mutant": {
+          "function": "rtdb_plan::control::map_control_value",
+          "file": "rust/crates/plan/src/control.rs",
+          "find": "        ControlValue::TimestampLiteral(text) => Ok(ControlValue::TimestampLiteral(text)),",
+          "replace": "        ControlValue::TimestampLiteral(text) => Ok(ControlValue::Default),",
+          "defect": "Drop a timezone-dependent clock literal."
+        },
+        "plan_stage_transition_mutant": {
+          "function": "rtdb_plan::can_fail::can_fail_step::stage_transition",
+          "file": "rust/crates/plan/src/can_fail_step.rs",
+          "find": "    (conjunct_stage(total, stage), stage_behind(stage, fence))",
+          "replace": "    (conjunct_stage(total, stage), stage_behind(stage, !fence))",
+          "defect": "Advance past non-fences while ignoring tests for truth."
+        },
+        "plan_try_other_side_mutant": {
+          "function": "rtdb_plan::filter_carry::try_other_side",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "        Some(Ok(found)) => Ok(!found),\n        Some(Err(error)) => Err(error),\n        None => Ok(true),\n    }\n}",
+          "replace": "        Some(Ok(found)) => Ok(found),\n        Some(Err(error)) => Err(error),\n        None => Ok(true),\n    }\n}",
+          "defect": "Probe the second orientation after a key has already been accepted."
+        },
         "plan_captured_slot_mutant": {
           "function": "rtdb_plan::side_index::spatial_step::captured_slot",
           "file": "rust/crates/plan/src/side_index/spatial_step.rs",

@@ -76,3 +76,14 @@ pub(crate) fn typed_expression(retained: usize) -> Option<usize> {
     let Some(value) = owned_bytes(retained) else { return None };
     value.checked_add(2048)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some(total) => total == base + expanded_cost(len as int),
+        None => base + expanded_cost(len as int) > usize::MAX,
+    },
+))]
+pub(super) fn charge_name(base: usize, len: usize) -> Option<usize> {
+    let Some(extra) = expanded_bytes(len) else { return None };
+    base.checked_add(extra)
+}

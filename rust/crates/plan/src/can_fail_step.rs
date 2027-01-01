@@ -191,3 +191,11 @@ pub(super) fn test_falls(conjunction: bool, truth: bool) -> bool {
 pub(super) fn surely_of_type(open: bool, only: bool) -> bool {
     !open && only
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if total { 0usize } else { stage },
+    out.1 == if fence { capped(stage + 1) } else { stage as int },
+))]
+pub(super) fn stage_transition(total: bool, stage: usize, fence: bool) -> (usize, usize) {
+    (conjunct_stage(total, stage), stage_behind(stage, fence))
+}
