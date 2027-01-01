@@ -160,8 +160,8 @@ impl LeafStatistics<'_> {
     /// The bounds of the leaf's times. Reads skip pages by them, and a rewrite holds the rows to them.
     pub fn times(&self) -> crate::LeafTimes {
         let (mut from, mut to, mut system) = (None, None, None);
-        for column in self.columns() {
-            let slot = match column.name() {
+        for (_, name, column) in self.column_entries() {
+            let slot = match name {
                 Some("_valid_from") => &mut from,
                 Some("_valid_to") => &mut to,
                 Some("_system_from") => &mut system,
@@ -210,19 +210,41 @@ impl LeafStatistics<'_> {
         }))
     }
 
-    fn columns(&self) -> impl Iterator<Item = ColumnStatistics<'_>> {
-        (0..self.len()).filter_map(|position| self.column_at(position))
+    fn direct_names(&self) -> Option<(&arrow_array::StringArray, usize)> {
+        let StatisticsSource::Records { records, rows, .. } = &self.0 else { return None };
+        let (index, field) = records.fields().find("col-name")?;
+        if field.data_type() != &DataType::Utf8 || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
+            return None;
+        }
+        let names = records.column(index).as_any().downcast_ref::<arrow_array::StringArray>()?;
+        (rows.end <= names.len()).then_some((names, rows.start))
+    }
+
+    fn column_entries(&self) -> impl Iterator<Item = (usize, Option<&str>, ColumnStatistics<'_>)> {
+        let names = self.direct_names();
+        (0..self.len()).filter_map(move |position| {
+            let column = self.column_at(position)?;
+            let name = match names {
+                Some((names, start)) => {
+                    let row = start + position;
+                    names.is_valid(row).then(|| names.value(row))
+                }
+                None => column.name(),
+            };
+            Some((position, name, column))
+        })
     }
 
     pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = ColumnStatistics<'a>> {
-        self.columns().filter(move |column| column.name() == Some(name))
+        self.column_entries().filter_map(move |(_, found, column)| (found == Some(name)).then_some(column))
     }
 
     pub fn root_column(&self, name: &str) -> Option<ColumnStatistics<'_>> { self.placed_root(name).map(|(_, column)| column) }
 
     fn placed_root(&self, name: &str) -> Option<(usize, ColumnStatistics<'_>)> {
-        (0..self.len()).filter_map(|position| Some((position, self.column_at(position)?)))
-            .find(|(_, column)| column.name() == Some(name) && column.flag("root-col?") == Some(true))
+        self.column_entries().find_map(|(position, found, column)| {
+            (found == Some(name) && column.flag("root-col?") == Some(true)).then_some((position, column))
+        })
     }
 
     /// Resolves the element column summary of a root list or set column (such as `_units`), if one summary covers every
@@ -240,7 +262,9 @@ impl LeafStatistics<'_> {
 
     /// Whether a column other than `_iid`, whose bloom every leaf carries, carries one: whether the leaf's writer
     /// calculated blooms, as a leaf rebuilt in its place does.
-    pub fn has_blooms(&self) -> bool { self.columns().any(|column| column.name() != Some("_iid") && column.bloom().is_some()) }
+    pub fn has_blooms(&self) -> bool {
+        self.column_entries().any(|(_, name, column)| name != Some("_iid") && column.bloom().is_some())
+    }
 
     pub fn has_redacted_assertions(&self) -> bool {
         self.root_column("_system_from").and_then(|column| column.flag("redacted?")) == Some(true)
@@ -2315,6 +2339,39 @@ mod metadata_wave_tests {
             }
         }
 
+    }
+
+    #[test]
+    fn a_name_scan_keeps_unnamed_rows_and_the_first_root_after_nested_matches() {
+        use rtdb_storage_encoding::logical::{RunEndWidth, ScalarType};
+
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        let runs = text.clone().run_end_encoded(RunEndWidth::I32).unwrap();
+        for (ty, direct) in [(text, true), (runs, false)] {
+            let names = ["left", "v", "v", "v", "v", "tail"].map(|name| Value::Utf8(name.to_owned()));
+            let records = StructArray::try_new(Fields::from(vec![
+                Field::new("root-col?", DataType::Boolean, false),
+                rtdb_columnar::to_field("col-name", &ty).unwrap(),
+            ]), vec![
+                Arc::new(BooleanArray::from(vec![true, false, false, true, true, true])),
+                rtdb_columnar::build_array(&ty, &names).unwrap(),
+            ], None).unwrap();
+            let field = Field::new("item", records.data_type().clone(), false);
+            let statistics = LeafStatistics(StatisticsSource::stored(&field, &records, 1..5));
+            assert_eq!(statistics.direct_names().is_some(), direct);
+            assert_eq!(statistics.named("v").count(), 4);
+            assert_eq!(statistics.placed_root("v").unwrap().0, 2);
+            assert!(statistics.root_column("left").is_none());
+            assert!(statistics.root_column("tail").is_none());
+        }
+
+        let records = StructArray::try_new(Fields::from(vec![Field::new("col-name", DataType::Utf8, true)]),
+            vec![Arc::new(arrow_array::StringArray::from(vec![None, Some(""), Some("a")]))], None).unwrap();
+        let field = Field::new("item", records.data_type().clone(), false);
+        let statistics = LeafStatistics(StatisticsSource::stored(&field, &records, 0..3));
+        let names = statistics.column_entries().map(|(_, name, _)| name).collect::<Vec<_>>();
+        assert_eq!(names, [None, Some(""), Some("a")]);
+        assert_eq!(statistics.named("").count(), 1);
     }
 
     #[test]
