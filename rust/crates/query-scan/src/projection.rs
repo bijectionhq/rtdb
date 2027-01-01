@@ -9,7 +9,7 @@ use arrow_array::{Array, StructArray, UnionArray, builder::{BinaryBuilder, Fixed
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::from_field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_persisted::live::IndexBatch;
+use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
 use rtdb_plan::Field;
 use rtdb_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, materialize_cells, nested_layout, times};
 use rtdb_fold_core::temporal::ResolvedRow;
@@ -56,6 +56,7 @@ pub fn gather(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], 
 }
 
 struct BatchLegs<'a> {
+    batch: &'a IndexBatch,
     op: &'a UnionArray,
     first: Option<(i8, usize)>,
     others: Vec<(i8, usize)>,
@@ -63,7 +64,7 @@ struct BatchLegs<'a> {
 type FundedColumn = (Column, Option<Arc<MemoryReservation>>);
 
 fn resolve_cell<'a>(
-    batch: &mut BatchLegs<'a>, row_batch: &'a IndexBatch, sources: &mut Vec<Source<'a>>, position: usize,
+    batch: &mut BatchLegs<'a>, sources: &mut Vec<Source<'a>>, position: usize,
 ) -> Result<(usize, usize)> {
     let op = batch.op;
     if !projection_step::within_batch(position, op.len()) {
@@ -76,7 +77,7 @@ fn resolve_cell<'a>(
         None => {
             let put = op.child(leg).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"))?;
             let source = sources.len();
-            sources.push(Source { batch: row_batch, put, custody: None });
+            sources.push(Source { batch: batch.batch, put, custody: None });
             if batch.first.is_none() { batch.first = Some((leg, source)); }
             else { batch.others.push((leg, source)); }
             source
@@ -173,62 +174,79 @@ fn fund_column(
 fn resolve_sources<'a>(
     rows: &[ResolvedRow<(u32, u32)>], sources_in: &'a [Arc<IndexBatch>],
 ) -> Result<PutCells<'a>> {
-    let capacity = rows.len().min(sources_in.len());
+    resolve_locations(rows.len(), sources_in.len(), rows.iter().map(|row| Ok(row.source)), |handle| {
+        sources_in.get(handle).map(Arc::as_ref)
+    })
+}
+
+fn resolve_locations<'a>(
+    len: usize, batch_count: usize, rows: impl Iterator<Item = Result<(u32, u32)>>,
+    source: impl Fn(usize) -> Option<&'a IndexBatch>,
+) -> Result<PutCells<'a>> {
+    let capacity = len.min(batch_count);
     let mut sources = Vec::with_capacity(capacity);
     // Each batch's operation union, and the sources its put legs became, found once per batch rather than per row.
     let mut batches = Vec::with_capacity(capacity);
-    let mut index = vec![None; sources_in.len()];
+    let mut index = vec![None; batch_count];
     let mut span = 0..0;
     let mut picks = Vec::new();
     for row in rows {
-        let (handle, position) = (row.source.0 as usize, row.source.1 as usize);
-        let (row_batch, known) = sources_in.get(handle).zip(index.get_mut(handle)).ok_or_else(no_batch)?;
+        let (handle, position) = row?;
+        let known = index.get_mut(handle as usize).ok_or_else(no_batch)?;
         let batch = match *known {
             None => {
-                batches.push(BatchLegs { op: row_batch.view().operations()?, first: None, others: Vec::new() });
+                let batch = source(handle as usize).ok_or_else(no_batch)?;
+                batches.push(BatchLegs { batch, op: batch.view().operations()?, first: None, others: Vec::new() });
                 *known = Some(batches.len() - 1);
                 batches.len() - 1
             }
             Some(batch) => batch,
         };
         let batch = batches.get_mut(batch).ok_or_else(no_batch)?;
-        let (source, offset) = resolve_cell(batch, row_batch, &mut sources, position)?;
+        let (source, offset) = resolve_cell(batch, &mut sources, position as usize)?;
         // Dense union offsets can be contiguous even when the event positions are not.
         if picks.is_empty() && source == 0 && (span.is_empty() || span.end == offset) {
             if span.is_empty() { span.start = offset; }
             span.end = offset.checked_add(1).ok_or_else(size_error)?;
         } else {
             if picks.is_empty() {
-                picks.reserve_exact(rows.len());
+                picks.reserve_exact(len);
                 picks.extend(span.clone().map(|row| (0, row)));
             }
             picks.push((source, offset));
         }
     }
+    let resolved = if picks.is_empty() { span.len() } else { picks.len() };
+    if resolved != len { return Err(no_batch()); }
     if picks.is_empty() && !span.is_empty() {
         return Ok(PutCells::Span(sources.pop().ok_or_else(no_batch)?, span));
     }
     Ok(PutCells::Picks { sources, cells: Arc::new(picks) })
 }
 
-pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], columns: &[Field],
-    memory: &Arc<MemoryBudget>,
-    mut derived: impl FnMut(usize) -> Result<Option<(Column, Option<Arc<MemoryReservation>>)>>) -> Result<ColumnBatch> {
-    let mut cells = None;
+fn gather_columns(len: usize, columns: &[Field], memory: &Arc<MemoryBudget>,
+    mut build: impl FnMut(usize, &Field) -> Result<FundedColumn>) -> Result<ColumnBatch> {
     let base = projection_step::reserve_bytes(columns.len(), size_of::<Column>(), 256).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(base)?;
     let mut output = Vec::with_capacity(columns.len());
     let mut appended = Vec::new();
     for (position, field) in columns.iter().enumerate() {
-        let (column, charge) = if let Some(derived) = derived(position)? {
-            derived
-        } else {
-            project(&field.name, rows, sources_in, &mut cells, memory)?
-        };
+        let (column, charge) = build(position, field)?;
         let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "A column page's charge is shared"))?;
         fund_column(&column, charge, columns.len(), position, lease, &mut appended, memory)?;
         output.push(column);
     }
+    Ok(ColumnBatch::from_funded_parts(output, len, reservation, appended))
+}
+
+pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], columns: &[Field],
+    memory: &Arc<MemoryBudget>,
+    mut derived: impl FnMut(usize) -> Result<Option<(Column, Option<Arc<MemoryReservation>>)>>) -> Result<ColumnBatch> {
+    let mut cells = None;
+    let output = gather_columns(rows.len(), columns, memory, |position, field| {
+        if let Some(derived) = derived(position)? { return Ok(derived); }
+        project(&field.name, rows, sources_in, &mut cells, memory)
+    })?;
     if cells.is_none() {
         // Header-only and fully reused projections still have to name visible puts.
         // Opening the operation union here would materialize every compact document.
@@ -241,7 +259,32 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
             }
         }
     }
-    Ok(ColumnBatch::from_funded_parts(output, rows.len(), reservation, appended))
+    Ok(output)
+}
+
+/// A whole admitted leaf needs no temporal fragments for stored columns. Its immutable
+/// locations already name the source batches, with each IID's winning put first.
+pub(crate) fn gather_live_puts(
+    table: &LiveTable, rows: &LocatedRows, winners: usize, columns: &[Field], memory: &Arc<MemoryBudget>,
+    check: impl Fn(usize) -> Result<()>,
+) -> Result<Option<ColumnBatch>> {
+    let relation = table.relation();
+    if relation.len() > winners || columns.iter().any(|field| !matches!(SystemColumn::from_name(&field.name), None | Some(SystemColumn::Id))) {
+        return Ok(None);
+    }
+    let source_bytes = size_of::<Option<usize>>() + size_of::<BatchLegs<'_>>() + size_of::<Source<'_>>();
+    let base = projection_step::reserve_bytes(relation.len(), source_bytes, 0).ok_or_else(size_error)?;
+    let bytes = projection_step::reserve_bytes(winners, size_of::<(usize, usize)>(), base).ok_or_else(size_error)?;
+    let Some(_scratch) = memory.try_reserve(bytes) else { return Ok(None); };
+    let distinct = winners == rows.headers().len();
+    let mut previous = None;
+    let locations = rows.locations().iter().zip(rows.headers()).enumerate().filter_map(|(at, (&location, header))| {
+        if let Err(error) = check(at) { return Some(Err(error)); }
+        if !distinct && previous.replace(header.iid) == Some(header.iid) { return None; }
+        Some(Ok(location))
+    });
+    let mut cells = resolve_locations(winners, relation.len(), locations, |handle| relation.get(handle).map(|(_, batch)| batch.as_ref()))?;
+    gather_columns(winners, columns, memory, |_, field| stored(&mut cells, &field.name, memory)).map(Some)
 }
 
 fn stored_child(source: &Source<'_>, name: &str) -> Option<ArrowVector> {

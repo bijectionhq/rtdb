@@ -334,6 +334,7 @@ Each read checks the position cut, table and unit masks, generation, statement a
 If the newest put wins at the requested instant, the temporal cut also admits every earlier put, so the first put per IID wins with its own system start.
 Otherwise the read resolves each version as usual.
 When the admitted page covers the entire leaf and the scan needs neither a predicate nor any columns, its output length is the distinct IID count.
+For a projection of stored columns alone, the first location per IID can feed the Arrow gather directly without materializing per-row temporal fragments.
 Partial ranges and probes still select individual winners.
 Restart from the same captured version with fresh staging or resume strictly beyond the last processed event with the full resolver state.
 Version admission precedes time admission for tied instants.

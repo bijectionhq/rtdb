@@ -357,6 +357,41 @@ async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
 }
 
 #[tokio::test]
+async fn whole_live_puts_and_temporal_projection_select_the_same_winners_in_iid_order() {
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let table = TableRef::new("public", "docs");
+    let memory = MemoryBudget::new(1 << 22);
+    for (version, updates) in [(0, vec![(3, 30), (1, 10), (2, 20)]), (1, vec![(2, 25), (4, 40)])] {
+        let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(99 + version) };
+        let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
+        for (id, value) in updates {
+            write.append(table.clone(), StoredEvent {
+                position: None, origin: None, commit_position: 0, entity_key: None,
+                iid: Iid([id; 16]), system_from: key.system_time, valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: None,
+            }).unwrap();
+        }
+        state.apply(&write.stage().unwrap()).unwrap();
+    }
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
+    (scan.valid_time, scan.system_time) = (TemporalFilter::Default, TemporalFilter::Default);
+    for with_time in [false, true] {
+        if with_time {
+            let start = rtdb_schema_vocab::SystemColumn::SystemFrom;
+            scan.columns.push(Field { id: ColumnId(1), name: start.name().into(), data_type: start.logical_type().unwrap(),
+                ..scan.columns[0].clone() });
+        }
+        let mut cursor = ScanCursor::open(scan.clone(), execution.clone(), None).await.unwrap();
+        let mut values = Vec::new();
+        while let Some(page) = cursor.next_page().await.unwrap() {
+            for row in page.rows() { values.push(row.values[0].clone()); }
+        }
+        assert_eq!(values, [10, 25, 30, 40].map(Value::I64));
+    }
+}
+
+#[tokio::test]
 async fn one_page_as_of_stops_at_deletes_and_keeps_corrections_local_to_their_iid() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");

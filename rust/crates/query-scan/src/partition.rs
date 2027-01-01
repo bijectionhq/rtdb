@@ -1449,15 +1449,24 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         {
             let start = head.rank.4;
             if cap.cap.is_none()
-                && let ActiveRows::Live { rows: live, .. } = rows
+                && let ActiveRows::Live { rows: live, table } = rows
                 && let Some(puts) = live.puts()
                 && let Some(fragment) = self.visible_put_span(puts.newest, puts.through)?
             {
                 let full = start == 0 && live.headers().last().is_some_and(|last| last.iid <= range_upper);
-                if full && self.filter.is_none() && self.read.scan.columns.is_empty() {
-                    // This group's initial reservation can fund the zero-column batch directly.
-                    let charge = group_reservations.pop().ok_or_else(row_past_page)?;
-                    return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), puts.iid_count, charge)));
+                if full && self.filter.is_none() {
+                    if self.read.scan.columns.is_empty() {
+                        // This group's initial reservation can fund the zero-column batch directly.
+                        let charge = group_reservations.pop().ok_or_else(row_past_page)?;
+                        return Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), puts.iid_count, charge)));
+                    }
+                    if self.read.scan.nullness.is_empty() && !self.observation.observes_projection()
+                        && let Some(output) = crate::projection::gather_live_puts(
+                            table, live, puts.iid_count, &self.read.scan.columns, self.read.evaluator.memory(),
+                            |at| self.read.evaluator.check_cancelled_at(at),
+                        )? {
+                        return Ok(ResolvedScanTask::Projected(output));
+                    }
                 }
                 *batches = self.resolve_put_span(rows, live, start, range_upper, puts, fragment, group, group_reservations)?;
             } else {
