@@ -1333,35 +1333,56 @@ fn build_split_job(
     }))
 }
 
-fn historical_window_eligible(run: &[CompactionInput; 4], last: &TrieKey, withheld: &BTreeSet<ObjectName>, target: u64) -> Result<bool> {
+/// The scan position and cost of one validated file.
+/// Only the chosen four need their sections, artefacts and filters opened together.
+struct WindowFile<'a> {
+    source: &'a CatalogFile,
+    key: TrieKey,
+    capped: bool,
+    data_file_size: i64,
+    metadata_file_size: Option<u64>,
+}
+
+impl<'a> WindowFile<'a> {
+    fn project(source: &'a CatalogFile, input: CompactionInput) -> Self {
+        Self {
+            source, capped: input.cap().is_some(), key: input.trie.key,
+            data_file_size: input.trie.data_file_size, metadata_file_size: input.trie.metadata_file_size,
+        }
+    }
+
+    fn name(&self) -> ObjectName { self.source.meta.object.name }
+}
+
+fn historical_window_eligible(run: &[WindowFile<'_>; 4], last: &TrieKey, withheld: &BTreeSet<ObjectName>, target: u64) -> Result<bool> {
     let Some(date) = last.recency() else { return Ok(false) };
     let matches_run = run.iter().all(|file| {
-        let key = &file.trie.key;
+        let key = &file.key;
         let beside = (key.level(), key.part(), key.recency()) == (last.level(), last.part(), Some(date));
-        job_plan_step::joins_window(file.meta.class == FileClass::Historical, withheld.contains(&file.name()), file.cap().is_some(), beside)
+        job_plan_step::joins_window(file.source.meta.class == FileClass::Historical, withheld.contains(&file.name()), file.capped, beside)
     });
     if !matches_run { return Ok(false); }
     let mut sizes = [0; 4];
     for (size, file) in sizes.iter_mut().zip(run) {
-        *size = u64::try_from(file.trie.data_file_size).map_err(crate::invalid)?;
+        *size = u64::try_from(file.data_file_size).map_err(crate::invalid)?;
     }
     Ok(merge_together(&sizes, target))
 }
 
-fn historical_window_cost(run: &[CompactionInput], nominated: u64, index: usize) -> (bool, usize, i128) {
-    let missing = run.iter().filter(|file| file.trie.metadata_file_size.is_none()).count();
-    let known = run.iter().map(|file| i128::from(file.trie.data_file_size) + i128::from(file.trie.metadata_file_size.unwrap_or_default())).sum::<i128>();
+fn historical_window_cost(run: &[WindowFile<'_>; 4], nominated: u64, index: usize) -> (bool, usize, i128) {
+    let missing = run.iter().filter(|file| file.metadata_file_size.is_none()).count();
+    let known = run.iter().map(|file| i128::from(file.data_file_size) + i128::from(file.metadata_file_size.unwrap_or_default())).sum::<i128>();
     (nominated != index as u64 + 1, missing, known)
 }
 
 /// The cheapest run of four neighbours that one file can replace, the nominated one before any other, and the earliest of equals.
 fn cheapest_window<'a>(
-    files: &'a [CompactionInput], nominated: u64, withheld: &BTreeSet<ObjectName>, target: u64,
+    files: &'a [WindowFile<'_>], nominated: u64, withheld: &BTreeSet<ObjectName>, target: u64,
 ) -> Result<Option<(usize, &'a TrieKey)>> {
     let mut best = None;
     for (index, run) in files.array_windows::<4>().enumerate() {
         let [_, _, _, end] = run;
-        let last = &end.trie.key;
+        let last = &end.key;
         if !historical_window_eligible(run, last, withheld, target)? { continue; }
         let cost = historical_window_cost(run, nominated, index);
         if best.as_ref().is_none_or(|(least, _, _)| cost < *least) {
@@ -1372,14 +1393,17 @@ fn cheapest_window<'a>(
 }
 
 fn plan_historical_consolidation(
-    table: &TableRef, mut files: Vec<CompactionInput>, base: Version, withheld: &BTreeSet<ObjectName>, turn: u64, target: u64,
+    table: &TableRef, mut files: Vec<WindowFile<'_>>, base: Version, fold: Option<&DbHead>,
+    withheld: &BTreeSet<ObjectName>, turn: u64, target: u64,
 ) -> Result<Option<CompactionJob>> {
     let Some(nominated) = job_plan_step::historical_window_nominated(turn, files.len()) else { return Ok(None) };
-    files.sort_by(|a, b| a.trie.key.scan_precedence().cmp(&b.trie.key.scan_precedence()));
+    files.sort_unstable_by(|a, b| a.key.scan_precedence().cmp(&b.key.scan_precedence()).then_with(|| a.name().cmp(&b.name())));
     let Some((start, last)) = cheapest_window(&files, nominated, withheld, target)? else { return Ok(None) };
     let output = last.renewed()?;
     let mut inputs = Vec::with_capacity(4);
-    inputs.extend(files.into_iter().skip(start).take(4));
+    for file in files.into_iter().skip(start).take(4) {
+        inputs.push(CompactionInput::from_file(file.source, table, fold)?);
+    }
     Ok(Some(CompactionJob {
         table: table.clone(), base, inputs, part: output.part().to_vec(),
         output, recency_mode: RecencyMode::Preserve,
@@ -1428,22 +1452,25 @@ fn plan_l0_rollup(
 
 /// Validate the remaining readable files in catalog order before returning any split or split error.
 /// A checked position was opened successfully, even when its group could not split.
-fn readable_inputs(
-    tries: &TableTries, masked: bool, fold: Option<&DbHead>, checked: &[bool], historical: bool,
-) -> Result<Vec<CompactionInput>> {
-    let mut files = Vec::new();
+fn readable_inputs<'a>(
+    tries: &'a TableTries, masked: bool, fold: Option<&DbHead>, checked: &[bool], historical: bool,
+) -> Result<Option<Vec<WindowFile<'a>>>> {
+    let mut files = historical.then(|| Vec::with_capacity(tries.files().len()));
     for (file, &checked) in tries.files().iter().zip(checked) {
         if !masked && file.tainted { continue; }
         if checked && !historical { continue; }
         let input = CompactionInput::from_file(file, tries.table(), fold)?;
-        if historical { files.push(input); }
+        if let Some(files) = &mut files { files.push(WindowFile::project(file, input)); }
     }
-    files.sort_by_key(CompactionInput::name);
     Ok(files)
 }
 
-fn has_historical_window(files: &[CatalogFile]) -> bool {
-    files.iter().filter(|file| file.meta.class == FileClass::Historical).take(4).count() == 4
+fn has_historical_window(files: &[CatalogFile], masked: bool, jobs_empty: bool) -> bool {
+    if !jobs_empty { return false; }
+    let four = files.iter().filter(|file| file.meta.class == FileClass::Historical).take(4).count() == 4;
+    if !four { return false; }
+    let readable = if masked { files.len() } else { files.iter().filter(|file| !file.tainted).count() };
+    job_plan_step::historical_consolidation_eligible(jobs_empty, readable, files.len(), four)
 }
 
 /// Ordinary roll-up, current level splits and historical consolidation.
@@ -1459,11 +1486,11 @@ pub fn plan_compaction_jobs(
     if let Some(job) = plan_l0_rollup(tries, base, masked, fold, withheld)? { return Ok(vec![job]); }
     let mut checked = vec![false; tries.files().len()];
     let splits = plan_current_splits(tries, base, masked, fold, withheld, &mut checked);
-    let historical = splits.as_ref().is_ok_and(Vec::is_empty) && has_historical_window(tries.files());
+    let historical = has_historical_window(tries.files(), masked, splits.as_ref().is_ok_and(Vec::is_empty));
     let files = readable_inputs(tries, masked, fold, &checked, historical)?;
     let mut jobs = splits?;
-    if job_plan_step::historical_consolidation_eligible(jobs.is_empty(), files.len(), tries.files().len(), historical)
-        && let Some(job) = plan_historical_consolidation(tries.table(), files, base, withheld, turn, target)?
+    if let Some(files) = files
+        && let Some(job) = plan_historical_consolidation(tries.table(), files, base, fold, withheld, turn, target)?
     {
         jobs.push(job);
     }
@@ -1506,38 +1533,44 @@ pub(crate) mod tests {
         }
     }
 
-    #[test]
-    fn historical_choice_keeps_raw_nominations_stable_ties_and_errors_after_the_winner() {
+    #[tokio::test]
+    async fn historical_choice_keeps_raw_nominations_stable_ties_and_errors_after_the_winner() {
         use rtdb_storage_encoding::calendar::CivilDate;
 
+        let table = TableRef::new("app", "logs");
         let day = CivilDate::from_epoch_day(2).unwrap();
-        let mut files: Vec<_> = (1..=8).map(|seq| {
-            let mut file = input(seq, FileClass::Historical, None);
-            file.trie.key = TrieKey::new(1, Some(day), vec![2], Version(seq)).unwrap();
-            file.meta.part = vec![2];
-            file.trie.data_file_size = if (2..=6).contains(&seq) { 10 } else { 20 };
-            file.trie.metadata_file_size = Some(2);
+        let descriptors = (1..=8).map(|seq| {
+            let mut file = test_descriptor(seq, TrieKey::new(1, Some(day), vec![2], Version(seq)).unwrap());
+            file.data.as_mut().unwrap().length = Some(if (2..=6).contains(&seq) { 10 } else { 20 });
+            file.metadata.as_mut().unwrap().length = Some(2);
             file
         }).collect();
+        let tries = test_tries(&table, descriptors, true).await;
         let held = BTreeSet::new();
-        let selected = |files: &[CompactionInput], nominated, held: &BTreeSet<ObjectName>| {
+        assert!(plan_compaction_jobs(&tries, Version(9), false, None, &held, 4, 21).unwrap().is_empty());
+        let nominated = plan_compaction_jobs(&tries, Version(9), true, None, &held, 4, 21).unwrap();
+        assert_eq!(nominated[0].names().map(|name| name.seq).collect::<Vec<_>>(), [4, 5, 6, 7]);
+        let mut files = readable_inputs(&tries, true, None, &[false; 8], true).unwrap().unwrap();
+        assert!(files.iter().zip(tries.files()).all(|(file, source)| std::ptr::eq(file.source, source)));
+        files.sort_by_key(WindowFile::name);
+        let selected = |files: &[WindowFile<'_>], nominated, held: &BTreeSet<ObjectName>| {
             cheapest_window(files, nominated, held, 21).unwrap().map(|(start, _)| start)
         };
         assert_eq!(selected(&files, 0, &held), Some(1));
         for nominated in 1..=5 {
             assert_eq!(selected(&files, nominated, &held), Some(nominated as usize - 1));
         }
-        files[1].trie.metadata_file_size = None;
+        files[1].metadata_file_size = None;
         assert_eq!(selected(&files, 0, &held), Some(2));
         assert_eq!(selected(&files, 5, &BTreeSet::from([files[5].name()])), Some(1));
-        files[7].trie.data_file_size = -1;
+        files[7].data_file_size = -1;
         assert!(cheapest_window(&files, 1, &held, 21).is_err());
-        files[7].trie.data_file_size = 20;
-        let original = files[2].trie.key.part().as_ptr();
+        files[7].data_file_size = 20;
+        let original = CompactionInput::from_file(files[2].source, &table, None).unwrap();
         files.reverse();
-        let job = plan_historical_consolidation(&TableRef::new("app", "logs"), files, Version(8), &held, 0, 21).unwrap().unwrap();
+        let job = plan_historical_consolidation(&table, files, Version(9), None, &held, 0, 21).unwrap().unwrap();
         assert_eq!(job.names().map(|name| name.seq).collect::<Vec<_>>(), vec![3, 4, 5, 6]);
-        assert_eq!(job.inputs[0].trie.key.part().as_ptr(), original);
+        assert_eq!(job.inputs[0], original);
         assert_eq!((job.output.through(), job.output.epoch(), job.output.recency()), (Version(6), 1, Some(day)));
     }
 
