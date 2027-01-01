@@ -511,7 +511,7 @@ impl VectorizedAccumulator {
             AccStorage::ExactFloat { sums, .. } => emit_exact_float(&sums, average, sql_sum, field, memory),
             AccStorage::I64 { values, valid } => emit_valid::<Int64Type>(values, valid, field, self.reservation),
             AccStorage::F64 { values, valid } => emit_valid::<Float64Type>(values, valid, field, self.reservation),
-            AccStorage::Utf8 { values, .. } => emit_text(&values, memory),
+            AccStorage::Utf8 { values, string_bytes } => emit_text(&values, string_bytes, memory),
         }
     }
 
@@ -760,11 +760,7 @@ fn merge_utf8_extremum(values: &mut [Option<String>], string_bytes: &mut usize, 
     for (lgid, candidate) in src_vals.into_iter().enumerate() {
         let Some(cand) = candidate else { continue; };
         let g = mapped_group(id_map, lgid);
-        let beats = extremum::replaces(
-            values[g].as_ref().map(|prev| Order::from(lex_native::compare(cand.as_bytes(), prev.as_bytes()))),
-            is_min,
-        );
-        if beats { byte_delta += replace_text(&mut values[g], cand); }
+        if beats_text(&cand, values[g].as_deref(), is_min) { byte_delta += replace_text(&mut values[g], cand); }
     }
     if byte_delta != 0 { *string_bytes = (*string_bytes as isize + byte_delta) as usize; }
     byte_delta != 0
@@ -800,7 +796,7 @@ fn primitive_result<T: ArrowPrimitiveType>(
 }
 
 /// The column of one text for each group, or of nulls when no group has one.
-fn emit_text(values: &[Option<String>], memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
+fn emit_text(values: &[Option<String>], total_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
     let present = values.iter().flatten().count();
     let logical = match vectorized_agg_step::text_emit_nullability(present, values.len()) {
         TextNullability::AllNull => LogicalType::Null,
@@ -812,7 +808,6 @@ fn emit_text(values: &[Option<String>], memory: &Arc<MemoryBudget>) -> Result<(C
         let charge = memory.reserve(256)?;
         return Ok((Column::Arrow { array: Arc::new(NullArray::new(values.len())), field, logical: Some(logical) }, charge));
     }
-    let total_bytes: usize = values.iter().flatten().map(String::len).sum();
     if !vectorized_agg_step::text_emit_total_valid(total_bytes) {
         return Err(agg_size_error());
     }
@@ -924,6 +919,19 @@ fn replace_text(kept: &mut Option<String>, text: String) -> isize {
     grown
 }
 
+fn copy_winning_text(kept: &mut Option<String>, text: &str) -> isize {
+    if let Some(previous) = kept && previous.len() == text.len() {
+        previous.clear();
+        previous.push_str(text);
+        return 0;
+    }
+    replace_text(kept, text.to_owned())
+}
+
+fn beats_text(text: &str, kept: Option<&str>, is_min: bool) -> bool {
+    extremum::replaces(kept.map(|kept| Order::from(lex_native::compare(text.as_bytes(), kept.as_bytes()))), is_min)
+}
+
 /// Returns net delta in retained string bytes across all groups. Each row is decided by `extremum::replaces` over the
 /// byte order of the text, as `accumulate_extremum` decides numbers.
 #[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
@@ -935,23 +943,46 @@ fn accumulate_extremum_utf8(
     is_min: bool,
     work: &impl BatchWork,
 ) -> Result<isize> {
-    let beats = |text: &str, kept: Option<&str>| extremum::replaces(
-        kept.map(|kept| Order::from(lex_native::compare(text.as_bytes(), kept.as_bytes()))), is_min,
-    );
     if let GroupMapping::Global(_) = mapping {
         // The winner stays borrowed over the batch, so a batch copies at most one text.
         let mut winner: Option<&str> = None;
         for_each_kept(arr.len(), arr.nulls(), mapping, filter, work, |row, _| {
             let text = arr.value(row);
-            if beats(text, winner.or(out[0].as_deref())) { winner = Some(text); }
+            if beats_text(text, winner.or(out[0].as_deref()), is_min) { winner = Some(text); }
         })?;
-        return Ok(winner.map_or(0, |text| replace_text(&mut out[0], text.to_owned())));
+        return Ok(winner.map_or(0, |text| copy_winning_text(&mut out[0], text)));
     }
+
+    // Keep candidates borrowed until the page ends. For sparse pages avoid initializing
+    // more entries than there are contributors, especially as the group table grows.
     let mut byte_delta = 0isize;
+    let mut inline: [Option<&str>; 32] = [None; 32];
+    let _charge;
+    let mut heap;
+    let winners = if out.len() <= inline.len() {
+        &mut inline[..out.len()]
+    } else if out.len() <= filter.map_or(arr.len(), PredicateSelection::count)
+        && let Some(scratch) = vectorized_agg_step::flat_pair_bytes(out.len(), size_of::<Option<&str>>())
+            .and_then(|bytes| work.memory().try_reserve(bytes))
+    {
+        _charge = scratch;
+        heap = vec![None; out.len()];
+        heap.as_mut_slice()
+    } else {
+        for_each_kept(arr.len(), arr.nulls(), mapping, filter, work, |row, group| {
+            let text = arr.value(row);
+            if beats_text(text, out[group].as_deref(), is_min) { byte_delta += copy_winning_text(&mut out[group], text); }
+        })?;
+        return Ok(byte_delta);
+    };
     for_each_kept(arr.len(), arr.nulls(), mapping, filter, work, |row, group| {
         let text = arr.value(row);
-        if beats(text, out[group].as_deref()) { byte_delta += replace_text(&mut out[group], text.to_owned()); }
+        if beats_text(text, winners[group].or(out[group].as_deref()), is_min) { winners[group] = Some(text); }
     })?;
+    for (group, (slot, &winner)) in out.iter_mut().zip(winners.iter()).enumerate() {
+        work.check_cancelled_at(group)?;
+        if let Some(text) = winner { byte_delta += copy_winning_text(slot, text); }
+    }
     Ok(byte_delta)
 }
 
@@ -1361,6 +1392,55 @@ mod tests {
             id: rtdb_plan::ColumnId(0), name: "answer".into(), qualifier: None, qualified_only: false,
             unnamed: false, data_type: LogicalType::Scalar(ty),
         }
+    }
+
+    #[test]
+    fn text_extrema_borrow_page_winners_and_preserve_filtered_groups_and_byte_counts() {
+        let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+        let memory = exec.memory();
+        let baseline = memory.used_bytes();
+        for groups in [1, 5, 32, 33, 99, 500] {
+            for minimum in [true, false] {
+                let mut out = vec![None; groups];
+                let mut bytes = 0;
+                let mut expected = vec![None::<String>; groups];
+                for pass in 0..3 {
+                    let cells = (0..221).map(|row| {
+                        (row % 13 != 5).then(|| format!("é/{pass}/{row:03}/{}", "x".repeat(row % 7)))
+                    }).collect::<Vec<_>>();
+                    let array = StringArray::from_iter(cells.iter().map(Option::as_deref));
+                    let filter = PredicateSelection::from_bits((0..221).map(|row| row % 5 != 3), memory).unwrap();
+                    let ordinals = (0..221).map(|row| (row % groups) as i32).collect::<Vec<_>>();
+                    let mapping = if groups == 1 { GroupMapping::Global(array.len()) } else { GroupMapping::Grouped(&ordinals) };
+                    let held = (pass == 2).then(|| memory.reserve(memory.available_bytes()).unwrap());
+                    let before = memory.used_bytes();
+                    let changed = accumulate_utf8_storage(&mut out, &mut bytes, &array, mapping, Some(&filter), minimum, &exec).unwrap();
+                    assert_eq!(memory.used_bytes(), before);
+                    drop(held);
+                    for (row, text) in cells.iter().enumerate() {
+                        if row % 5 == 3 { continue; }
+                        let Some(text) = text else { continue; };
+                        let slot = &mut expected[row % groups];
+                        if slot.as_ref().is_none_or(|old| if minimum { text < old } else { text > old }) {
+                            *slot = Some(text.clone());
+                        }
+                    }
+                    assert_eq!(out, expected);
+                    assert_eq!(bytes, expected.iter().flatten().map(String::len).sum::<usize>());
+                    if pass == 0 { assert!(changed); }
+                }
+                let (column, charge) = emit_text(&out, bytes, memory).unwrap();
+                let Column::Arrow { array, .. } = column else { panic!() };
+                assert_eq!(array.as_string::<i32>().iter().collect::<Vec<_>>(), expected.iter().map(Option::as_deref).collect::<Vec<_>>());
+                drop((array, charge));
+                assert_eq!(memory.used_bytes(), baseline);
+            }
+        }
+        let mut winner = Some(String::from("stale"));
+        let ptr = winner.as_ref().unwrap().as_ptr();
+        assert_eq!(copy_winning_text(&mut winner, "fresh"), 0);
+        assert_eq!(winner.as_deref(), Some("fresh"));
+        assert_eq!(winner.as_ref().unwrap().as_ptr(), ptr);
     }
 
     #[test]
