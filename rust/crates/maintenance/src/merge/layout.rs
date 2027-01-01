@@ -1,6 +1,8 @@
 use rtdb_format::run_index::RunIndexRef;
 use rtdb_format::page_directory::PageDirectory;
 use rtdb_format::zone_map::{IndexedPage, IndexedZoneMaps, PageZoneMapBuilder, derive_zone_map_salt};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, binary_heap::PeekMut};
 use std::io::BufWriter;
 use std::ops::Range;
 use std::sync::Arc;
@@ -755,16 +757,7 @@ fn write_cells(
     output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, input: &MergeOutput, limit: PageLimit,
     first: Timestamp, width: i64,
 ) -> Result<()> {
-    // Replay only pages that can reach the current cell. One trie owns buffered rows at a time,
-    // even if the partition spans a year and every recency cell has an open leaf.
-    let mut children = Vec::new();
-    let mut next = Some(first);
-    while let Some(boundary) = next.take() {
-        let mut cell = Cell { boundary, width, next: None, trie: StreamingTrie::new(input.part.len(), limit, output.memory)? };
-        for leaf in &input.leaves { cell.add_leaf(output, read, leaf)?; }
-        next = cell.next;
-        children.push((boundary, cell.trie.finish(output)?));
-    }
+    let children = replay_cells(output, read, input, limit, first, width)?;
     let mut child = output.metadata.write_recency_branch(children)?;
     for bucket in input.part.iter().rev() {
         let mut children = [None; 4]; place(&mut children, usize::from(*bucket), child)?;
@@ -773,27 +766,80 @@ fn write_cells(
     Ok(())
 }
 
-/// The recency cell that is written, and the next one that holds a row.
+/// Only one trie holds rows.
+/// Each leaf with later rows waits at its first remaining cell, ordered there by its position in the merge.
+fn replay_cells(
+    output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, input: &MergeOutput, limit: PageLimit,
+    first: Timestamp, width: i64,
+) -> Result<Vec<(Timestamp, usize)>> {
+    let memory = output.memory;
+    let start = |boundary| StreamingTrie::new(input.part.len(), limit, memory).map(|trie| Cell { boundary, width, trie });
+    let mut cell = start(first)?;
+    let mut pending = cell.first_pass(output, read, &input.leaves)?;
+    let mut children = Vec::new();
+    while let Some(mut head) = pending.visits.peek_mut() {
+        let Reverse((boundary, index)) = *head;
+        if boundary != cell.boundary {
+            children.push((cell.boundary, cell.trie.finish(output)?));
+            cell = start(boundary)?;
+        }
+        let leaf = input.leaves.get(index).ok_or_else(|| crate::invalid("Historical spill is missing a scheduled leaf"))?;
+        match cell.add_leaf(output, read, leaf)? {
+            Some(next) => *head = Reverse((next, index)),
+            None => { let _ = PeekMut::pop(head); }
+        }
+    }
+    children.push((cell.boundary, cell.trie.finish(output)?));
+    Ok(children)
+}
+
+struct PendingCells {
+    visits: BinaryHeap<Reverse<(Timestamp, usize)>>,
+    _charge: Arc<MemoryReservation>,
+}
+
+/// The recency cell that is written.
 struct Cell {
     boundary: Timestamp,
     width: i64,
-    next: Option<Timestamp>,
     trie: StreamingTrie,
 }
 
 impl Cell {
-    fn add_leaf(&mut self, output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaf: &Leaf) -> Result<()> {
+    /// Only leaves ending after the first boundary need a slot.
+    /// Later visits replace or remove their slot, so the heap never grows.
+    fn first_pass(
+        &mut self, output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf],
+    ) -> Result<PendingCells> {
+        let later = leaves.iter().filter(|leaf| leaf.recency.is_some_and(|(_, high)| high > self.boundary)).count();
+        let charge = output.memory.reserve(later.saturating_mul(size_of::<Reverse<(Timestamp, usize)>>()))?;
+        let mut waiting = Vec::with_capacity(later);
+        for (index, leaf) in leaves.iter().enumerate() {
+            if let Some(next) = self.add_leaf(output, read, leaf)? {
+                if waiting.len() == later { return Err(crate::invalid("Historical spill exceeds its leaf recency bounds")); }
+                waiting.push(Reverse((next, index)));
+            }
+        }
+        Ok(PendingCells { visits: BinaryHeap::from(waiting), _charge: charge })
+    }
+
+    /// Returns only this leaf's next occupied cell, even if other leaves have rows in the gap.
+    fn add_leaf(
+        &mut self, output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaf: &Leaf,
+    ) -> Result<Option<Timestamp>> {
         crate::unless_closed(output.cancellation)?;
         let (first, last) = self.cells_of(leaf)?;
         match layout_step::visit(first.0, last.0, self.boundary.0) {
-            Visit::Passed => {}
-            Visit::Later => self.wait_for(first),
+            Visit::Passed => Ok(None),
+            Visit::Later => Ok(Some(first)),
             Visit::Here => {
                 let (memory, cancellation) = (output.memory, output.cancellation);
-                page_events(&read(leaf.page)?, leaf, memory, cancellation, |event| self.add_row(event, output))?;
+                let mut next = None;
+                page_events(&read(leaf.page)?, leaf, memory, cancellation, |event| self.add_row(event, output, &mut next))?;
+                if next.is_some_and(|time| time > last) { return Err(crate::invalid("Historical row exceeds its leaf recency bounds")); }
+                Ok(next)
             }
         }
-        Ok(())
     }
 
     /// The cells of the oldest and the newest row of `leaf`.
@@ -803,24 +849,81 @@ impl Cell {
         Ok((cell_boundary(lower, self.width)?, cell_boundary(upper, self.width)?))
     }
 
-    fn add_row(&mut self, event: PageEvent, output: &mut FinalWriter<'_>) -> Result<()> {
+    fn add_row(&mut self, event: PageEvent, output: &mut FinalWriter<'_>, next: &mut Option<Timestamp>) -> Result<()> {
         let cell = cell_boundary(event.recency.ok_or_else(|| crate::invalid("Historical row has no recency"))?, self.width)?;
         match layout_step::visit(cell.0, cell.0, self.boundary.0) {
             Visit::Passed => {}
-            Visit::Later => self.wait_for(cell),
+            Visit::Later => *next = Some(Timestamp(layout_step::earlier(next.as_ref().map(|known| known.0), cell.0))),
             Visit::Here => self.trie.add(event, output)?,
         }
         Ok(())
-    }
-
-    fn wait_for(&mut self, cell: Timestamp) {
-        self.next = Some(Timestamp(layout_step::earlier(self.next.map(|known| known.0), cell.0)));
     }
 }
 
 #[cfg(test)]
 mod recency_cell_tests {
     use super::*;
+
+    #[test]
+    fn sparse_leaves_replay_only_at_occupied_cells_in_original_leaf_order() -> Result<()> {
+        use rtdb_format::{
+            event::{EventPositionLayout, StoredEvent, StoredOperation},
+            ipc::ArrowFile, metadata::{MetadataFile, MetadataNode},
+        };
+        use rtdb_storage_encoding::{calendar::CivilDate, logical::RunEndWidth};
+        use rtdb_value::time::Interval;
+        const WIDTH: i64 = 6 * 3_600_000_000;
+        let memory = MemoryBudget::new(32 << 20);
+        let cancel = CancellationToken::new();
+        let schema = OutputSchema {
+            put: None, iid_encoding: Some(RunEndWidth::I32), recency: true,
+            include_origins: false, include_units: false, include_retry_horizons: false,
+            positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+        };
+        let spill = rtdb_scratch::ScratchRegion::in_directory(
+            rtdb_effects::system::entropy().as_ref(), &std::env::temp_dir(), u64::MAX,
+        ).unwrap();
+        let mut input = MergeOutput::pending(spill, Some(CivilDate::from_epoch_day(1)?), &[], schema);
+        let mut batches = Vec::new();
+        let mut expected = Vec::new();
+        for (page, times) in [[0, 3 * WIDTH], [2 * WIDTH, 2 * WIDTH], [-WIDTH, 3 * WIDTH - 1], [1, WIDTH + 1]].into_iter().enumerate() {
+            let rows = (0..10).map(|row| StoredEvent {
+                position: None, origin: None, commit_position: 0, entity_key: None,
+                iid: Iid([(page * 64 + row) as u8; 16]), system_from: Timestamp(-2 * WIDTH), valid_time: Interval::ALL,
+                recency: Some(Timestamp(times[row % 2])), operation: StoredOperation::DELETE,
+            }).collect::<Vec<_>>();
+            for row in &rows { expected.push((cell_boundary(row.recency.unwrap(), WIDTH)?, row.iid, row.recency)); }
+            let batch = rtdb_format::batch::build_event_batch(&rows, None, Some(RunEndWidth::I32))?;
+            input.record_leaf(&[page as u8], &EventBatch::new(batch.clone())?.page_events()?)?;
+            batches.push(FundedBatch::admit_raw(batch, &memory)?);
+        }
+        let mut reads = Vec::new();
+        let target = ColdTarget::arrow(2);
+        let normalized = normalize_to_files(
+            &input, &TableRef::new("public", "rows"), target, &memory, rtdb_keys::memory::stats_seed(), &cancel, |output| {
+                normalize_pages(output, |page| {
+                    reads.push(page);
+                    Ok(batches[page].clone())
+                }, &input, PageLimit::of_rows(target.row_group_rows))
+            },
+        )?;
+        assert_eq!(reads, [2, 0, 3, 1, 3, 0, 2]);
+        let metadata = MetadataFile::read_reader(normalized.metadata.open().unwrap())?;
+        let Some(MetadataNode::RecencyBranch(cells)) = metadata.nodes().last() else { panic!() };
+        assert!(cells.iter().map(|(time, _)| time.0).eq([-WIDTH, 0, WIDTH, 2 * WIDTH, 3 * WIDTH]));
+        let mut data = ArrowFile::open(normalized.data.read_all().unwrap().into(), None)?;
+        let mut actual = Vec::new();
+        for page in 0..data.page_count() {
+            for event in EventBatch::new(data.read_page(page)?)?.page_events()? {
+                actual.push((cell_boundary(event.recency.unwrap(), WIDTH)?, event.iid, event.recency));
+            }
+        }
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
+        drop((batches, normalized));
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
 
     #[test]
     fn historical_page_replay_funds_one_event_and_observes_cancellation_inside_a_large_leaf() -> Result<()> {
