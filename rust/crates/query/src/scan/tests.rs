@@ -123,13 +123,16 @@ async fn live_point_batch_reads_each_requested_winner_once_across_leaves() {
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
     scan.access.restrict([events[0].iid, events[2].iid, Iid::MAX].into());
-    (scan.valid_time, scan.system_time) = (TemporalFilter::Default, TemporalFilter::Default);
-    let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
-    let mut values = Vec::new();
-    while let Some(page) = cursor.next_page().await.unwrap() {
-        values.extend(page.rows().iter().map(|row| row.values[0].clone()));
+    scan.valid_time = TemporalFilter::Default;
+    for (time, expected) in [(99, vec![]), (100, vec![Value::I64(1), Value::I64(3)])] {
+        scan.system_time = TemporalFilter::At(Box::new(Expr::Literal(Value::instant(time, TimeUnit::Microsecond, "UTC"))));
+        let mut cursor = ScanCursor::open(scan.clone(), execution.clone(), None).await.unwrap();
+        let mut values = Vec::new();
+        while let Some(page) = cursor.next_page().await.unwrap() {
+            values.extend(page.rows().iter().map(|row| row.values[0].clone()));
+        }
+        assert_eq!(values, expected);
     }
-    assert_eq!(values, [Value::I64(1), Value::I64(3)]);
 }
 
 #[tokio::test]

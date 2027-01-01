@@ -8,7 +8,7 @@ use rtdb_query_scan::{PointPages, PointSettling};
 use rtdb_format::entity_history::{self, HistoryPage, HistoryRange, HistoryRoot};
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_format_keys::table_keys::TableSlug;
-use rtdb_fold_persisted::live::RowSource;
+use rtdb_fold_persisted::live::{LiveTable, LocatedRows, RowSource};
 use rtdb_unit_contract::key::ObjectKey;
 use rtdb_unit_store::{
     cache::{BufferPool, CacheLease},
@@ -184,39 +184,85 @@ impl Gathered {
 async fn read_history(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool, pages: Option<&PointPages>,
 ) -> Result<Option<Vec<ResolvedPointRow>>> {
-    let Some(mut settling) = request.settling(keys)? else { return Ok(None); };
     let mut gathered = Gathered::new(request.memory, keys.len())?;
-    if !gather_live(request, keys, &mut settling, &mut gathered)? { return Ok(None); }
-    if !gather_files(request, keys, read_ahead, pages, &mut settling, &mut gathered).await? { return Ok(None); }
+    let files = last_written_first(request)?;
+    let mut segments = request.snapshot.iter_segments(&request.scan.table.name.table).peekable();
+    let ordered;
+    let ids = if keys.len() == 1 && let Some(key) = keys.first() {
+        std::slice::from_ref(key)
+    } else {
+        ordered = keys.iter().copied().collect::<Vec<_>>();
+        ordered.as_slice()
+    };
+    let first = if let Some(segment) = segments.next() {
+        if request.cancellation.is_cancelled() { return Err(cancelled()); }
+        let positions = segment.batch_iid_rows(ids, request.memory)?;
+        if files.is_empty() && segments.peek().is_none() && positions.iter().all(|(_, span)| span.len() <= 1) {
+            return resolve_single_versions(request, segment, positions);
+        }
+        Some((segment, positions))
+    } else { None };
+    let Some(mut settling) = request.settling(keys)? else { return Ok(None); };
+    if let Some((segment, positions)) = first
+        && !gather_segment(request, segment, positions, &mut settling, &mut gathered)? { return Ok(None); }
+    for segment in segments {
+        if request.cancellation.is_cancelled() { return Err(cancelled()); }
+        let positions = segment.batch_iid_rows(ids, request.memory)?;
+        if !gather_segment(request, segment, positions, &mut settling, &mut gathered)? { return Ok(None); }
+    }
+    if !files.is_empty() && !gather_files(request, keys, files, read_ahead, pages, &mut settling, &mut gathered).await? {
+        return Ok(None);
+    }
     request.resolve_point(gathered.histories)
         .map(|rows| rows.map(|rows| rows.into_iter().map(|(row, _)| row).collect()))
 }
 
-/// Gathers the live versions. False where the entity history cannot answer.
+type LiveSpans = Vec<(Option<Arc<LocatedRows>>, Range<usize>)>;
+
+/// One segment, no files, at most one version per requested IID. In key order there is
+/// nothing to merge, no other identity to compare and no stop position to retain.
 #[allow(clippy::indexing_slicing, reason = "Each span from batch_iid_rows lies inside both vectors of its located leaf.")]
-fn gather_live(
-    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, settling: &mut PointSettling, gathered: &mut Gathered,
-) -> Result<bool> {
-    let keys: Vec<_> = keys.iter().copied().collect();
-    for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
+fn resolve_single_versions(
+    request: &ScanRequest<'_>, segment: &LiveTable, positions: LiveSpans,
+) -> Result<Option<Vec<ResolvedPointRow>>> {
+    let basis = request.basis.temporal_basis(request.bounds.system_time.upper())?;
+    let Some(mut resolver) = rtdb_query_scan::point_resolver(request.bounds, request.scan.clamp_valid_time, basis)?
+        else { return Ok(None); };
+    let mut visible = Vec::with_capacity(positions.len());
+    for (rows, mut range) in positions {
         if request.cancellation.is_cancelled() { return Err(cancelled()); }
-        let positions = segment.batch_iid_rows(&keys, request.memory)?;
-        // Each span belongs to a different IID. Settle the segment once, then open only
-        // the surviving versions, using the same leaf positions for both passes.
-        for (rows, range) in &positions {
-            if request.cancellation.is_cancelled() { return Err(cancelled()); }
-            let Some(rows) = rows else { continue; };
-            for index in range.clone() { settling.offer(rows.headers()[index]); }
+        let (Some(rows), Some(index)) = (rows, range.next()) else { continue; };
+        let header = rows.headers()[index];
+        if !request.snapshot.admits_event_position(&header) { continue; }
+        let source = segment.row_at(rows.locations()[index])?;
+        let origin = source.batch.view().origin(source.row)?;
+        if let std::ops::ControlFlow::Break(Some(visibility)) = resolver.resolve(header)? {
+            visible.push(ResolvedPointRow {
+                version: header.version(), origin, location: PointRowLocation::Live(source), visibility,
+            });
         }
-        settling.settle()?;
-        for (rows, range) in positions {
-            if request.cancellation.is_cancelled() { return Err(cancelled()); }
-            let Some(rows) = rows else { continue; };
-            for index in range {
-                let header = rows.headers()[index];
-                if settling.keeps(header) && !gathered.take_live(header, segment.row_at(rows.locations()[index])?)? {
-                    return Ok(false);
-                }
+    }
+    Ok(Some(visible))
+}
+
+/// Settle one segment as a unit, then open only the surviving versions from the same leaf positions.
+#[allow(clippy::indexing_slicing, reason = "Each span from batch_iid_rows lies inside both vectors of its located leaf.")]
+fn gather_segment(
+    request: &ScanRequest<'_>, segment: &LiveTable, positions: LiveSpans, settling: &mut PointSettling, gathered: &mut Gathered,
+) -> Result<bool> {
+    for (rows, range) in &positions {
+        if request.cancellation.is_cancelled() { return Err(cancelled()); }
+        let Some(rows) = rows else { continue; };
+        for index in range.clone() { settling.offer(rows.headers()[index]); }
+    }
+    settling.settle()?;
+    for (rows, range) in positions {
+        if request.cancellation.is_cancelled() { return Err(cancelled()); }
+        let Some(rows) = rows else { continue; };
+        for index in range {
+            let header = rows.headers()[index];
+            if settling.keeps(header) && !gathered.take_live(header, segment.row_at(rows.locations()[index])?)? {
+                return Ok(false);
             }
         }
     }
@@ -225,11 +271,10 @@ fn gather_live(
 
 /// Gathers the versions of the files, several files at a time. False where the entity history cannot answer.
 async fn gather_files(
-    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool, pages: Option<&PointPages>,
+    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, files: Vec<&CatalogTrie>, read_ahead: bool, pages: Option<&PointPages>,
     settling: &mut PointSettling, gathered: &mut Gathered,
 ) -> Result<bool> {
-    let mut sources = last_written_first(request)?.into_iter();
-    if sources.len() == 0 { return Ok(true); }
+    let mut sources = files.into_iter();
     let slug = request.snapshot.table_entry(&request.scan.table.name.table).map(|entry| &entry.slug);
     let mut reads = futures::stream::FuturesOrdered::new();
     loop {
