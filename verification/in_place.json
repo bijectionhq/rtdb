@@ -61289,7 +61289,9 @@
         "rtdb_erasure::passes::collection::collection_w50_step::closure_witness": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::possibly_active": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::release_missing": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
-        "rtdb_erasure::passes::collection::collection_w50_step::tail_outstanding": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
+        "rtdb_erasure::passes::collection::collection_w50_step::tail_outstanding": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::expired_claim": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::leaf_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64705,6 +64707,20 @@
           "find": "Some(last) => position > last, None => true",
           "replace": "Some(last) => position >= last, None => true",
           "defect": "Retain a tail at the covered position."
+        },
+        "erasure_expired_claim": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::expired_claim",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    expires != 0 && lapsed\n",
+          "replace": "    lapsed\n",
+          "defect": "Expire a claim with no lease."
+        },
+        "erasure_leaf_custody": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::leaf_custody",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "if stored || released { Some(stored) }",
+          "replace": "if stored && released { Some(stored) }",
+          "defect": "Withhold a stored object from owner accounting."
         }
       },
       "left_out": {

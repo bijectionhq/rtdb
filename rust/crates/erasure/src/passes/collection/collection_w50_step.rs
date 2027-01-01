@@ -503,3 +503,33 @@ fn a_short_listing_only_keeps_the_issuers_unretired_positions() {
     assert!(!possibly_active(true, 8, Some(8)));
     assert!(possibly_active(true, 8, Some(7)));
 }
+
+/// Only an absent object with a release witness may be omitted from owner accounting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(true)) <==> stored,
+    (out == Some(false)) <==> !stored && released,
+    out.is_none() <==> !stored && !released,
+))]
+pub(super) fn leaf_custody(stored: bool, released: bool) -> Option<bool> {
+    if stored || released { Some(stored) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> expires == 0 || !lapsed))]
+pub(super) fn expired_claim(expires: u64, lapsed: bool) -> bool {
+    expires != 0 && lapsed
+}
+
+#[test]
+fn an_absence_without_release_stops_leaf_accounting() {
+    assert_eq!(leaf_custody(false, false), None);
+    assert_eq!(leaf_custody(false, true), Some(false));
+    assert_eq!(leaf_custody(true, false), Some(true));
+    assert_eq!(leaf_custody(true, true), Some(true));
+}
+
+#[test]
+fn the_unleased_sentinel_cannot_expire() {
+    assert!(!expired_claim(0, true));
+    assert!(!expired_claim(1, false));
+    assert!(expired_claim(1, true));
+}
