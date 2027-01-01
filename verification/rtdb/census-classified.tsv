@@ -1783,6 +1783,7 @@ rust/crates/embedded/src/database.rs	finish_erase	shell	Reclaims an applied eras
 rust/crates/embedded/src/database.rs	simulation_time	shell	Reads the cut only for a volatile erase submission.
 rust/crates/embedded/src/database.rs	start_recipe	shell	Executes the opening plan for a validated recipe.
 rust/crates/embedded/src/engine.rs	answer_work	shell	Projects the requested witness mode into witness_work.
+rust/crates/embedded/src/engine.rs	append_answers	shell	Appends the supplied bodies to the persistent vector held at the cut.
 rust/crates/embedded/src/engine.rs	commit_fields	shell	Decodes a verified commit body into the timestamp and digest.
 rust/crates/embedded/src/engine.rs	commit_time	shell	Uses retained commit time or reads it from the batch.
 rust/crates/embedded/src/engine.rs	dispatch_reads	shell	Prefetches the requested keys and pending replay reads until dispatch completes.

@@ -383,12 +383,7 @@ impl Engine {
     }
 
     pub(crate) fn append_answers(&mut self, at: u64, bodies: &AnswerBodies) {
-        let held = self.held.entry(at).or_default();
-        if held.is_empty() {
-            *held = bodies.clone();
-        } else {
-            held.extend(bodies.iter().cloned());
-        }
+        self.held.entry(at).or_default().append(bodies.clone());
     }
 
     pub(crate) async fn read(
