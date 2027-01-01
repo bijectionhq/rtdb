@@ -1691,6 +1691,39 @@ rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensi
 rust/crates/adapter-server/src/lib.rs	register	shell	Registers the admitted RTDB, peer directory and admin services on the shared router.
 rust/crates/adapter-services/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
 rust/crates/adapter-services/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
+rust/crates/embedded/src/checkpoint.rs	all_retained	shell	Checks each event mask for an unchanged event.
+rust/crates/embedded/src/checkpoint.rs	charge_stream	shell	Executes the stream charge plan and copies when subset costs are unknown.
+rust/crates/embedded/src/checkpoint.rs	charge_write	shell	Charges addresses, batch metadata and tables for an incremental write.
+rust/crates/embedded/src/checkpoint.rs	compact_candidate	shell	Reads the oldest held answer for can_compact_volatile.
+rust/crates/embedded/src/checkpoint.rs	compact_keys	shell	Copies binary keys from compact batches.
+rust/crates/embedded/src/checkpoint.rs	composite_cell_bytes	shell	Dispatches struct and union costs and refuses encoded layouts.
+rust/crates/embedded/src/checkpoint.rs	copy_charge	shell	Copies events under the unified schema and checks the resulting stream layout.
+rust/crates/embedded/src/checkpoint.rs	discard_rewritten	shell	Drops the cached layout after a mask changes a table.
+rust/crates/embedded/src/checkpoint.rs	filter_table	shell	Applies covers to events of one active index table.
+rust/crates/embedded/src/checkpoint.rs	filter_tables	shell	Replaces filtered tables in the private live index.
+rust/crates/embedded/src/checkpoint.rs	filter_unnamed	shell	Collects reached tables at the floor before filtering active indexes.
+rust/crates/embedded/src/checkpoint.rs	freeze_at	shell	Seals the live index and applies settled and active erasures.
+rust/crates/embedded/src/checkpoint.rs	install_compacted	shell	Installs retained metadata after census refresh and rebuilds omitted sections.
+rust/crates/embedded/src/checkpoint.rs	interval_bytes	shell	Projects Arrow interval units to their physical widths.
+rust/crates/embedded/src/checkpoint.rs	keep_key	shell	Records a surviving key and its decoded place.
+rust/crates/embedded/src/checkpoint.rs	list_cell_bytes	shell	Projects list width and element cost into absent_list_bytes.
+rust/crates/embedded/src/checkpoint.rs	masked_head	shell	Masks active tables and carries the omission flag alongside the candidate head.
+rust/crates/embedded/src/checkpoint.rs	missing_bytes	shell	Sums checked absent cell costs for omitted columns.
+rust/crates/embedded/src/checkpoint.rs	page_keys	shell	Decodes put keys from page events.
+rust/crates/embedded/src/checkpoint.rs	put_layout	shell	Projects measured field membership and count to limits_step.
+rust/crates/embedded/src/checkpoint.rs	put_leg	shell	Projects the struct fields of a put union leg.
+rust/crates/embedded/src/checkpoint.rs	refresh_census	shell	Rebuilds the selected census and restores its moment time.
+rust/crates/embedded/src/checkpoint.rs	replace_registers	shell	Replaces the register charge with checked subtraction and addition.
+rust/crates/embedded/src/checkpoint.rs	reserve_bytes	shell	Visits each Arrow node and accumulates reserve_node charges.
+rust/crates/embedded/src/checkpoint.rs	restore_floor	shell	Applies the catalog floor and installs restored lineage masks.
+rust/crates/embedded/src/checkpoint.rs	retained_commits	shell	Copies commits selected by retained.
+rust/crates/embedded/src/checkpoint.rs	retained_erasures	shell	Projects the retained part of each erase into the image.
+rust/crates/embedded/src/checkpoint.rs	run_events	shell	Decodes version runs spanning multiple batches.
+rust/crates/embedded/src/checkpoint.rs	section_delta	shell	Reads predecessor section coverage for batch_delta.
+rust/crates/embedded/src/checkpoint.rs	stream_runs	shell	Groups decoded runs and restores a declaration at declaration_at.
+rust/crates/embedded/src/checkpoint.rs	validate_batches	shell	Checks the last transaction and unconsumed writes with complete_batches.
+rust/crates/embedded/src/checkpoint.rs	visible_events	shell	Collects page events outside the omitted index entries.
+rust/crates/embedded/src/checkpoint.rs	wide_slot_bytes	shell	Maps wide fixed scalar slots to their Arrow widths.
 rust/crates/fold-persisted/src/census.rs	measure_compact_batch_put	shell	Reads compact cells through the batch schema and applies census_step field and index predicates and the existing value size codecs.
 rust/crates/fold-persisted/src/census/fold.rs	check_advance_at	shell	Maps fold_step::check_clocks to the typed cut and commit time anomalies.
 rust/crates/fold-persisted/src/live/rows.rs	append_one	shell	Applies append_extent to the physical batch length and hands nonempty groups to relation::add_group.
@@ -11181,10 +11214,10 @@ rust/crates/effects/src/task.rs	capture	shell	Executor wraps Tokio's current han
 rust/crates/embedded/src/checkpoint.rs	absent_cell_bytes	shell	Recurses through nested types with checked arithmetic; slot_width and absent_list_bytes of limits_step charge a fixed-size list, and run-end encoding has no bound.
 rust/crates/embedded/src/checkpoint.rs	absent_struct_bytes	shell	Adds the validity mark and the absent cost of every field with checked arithmetic.
 rust/crates/embedded/src/checkpoint.rs	absent_union_bytes	shell	Adds the validity mark, type tag and dense offset to the widest absent leg with checked arithmetic.
-rust/crates/embedded/src/checkpoint.rs	additive	shell	Restricts incremental IPC accounting to scalar slots, nullable values, variable lists and sets and dense unions of those layouts.
+rust/crates/embedded/src/checkpoint.rs	additive	shell	Checks every type with is_unencoded and requires a nonempty layout.
 rust/crates/embedded/src/checkpoint.rs	advance	shell	Checks same_checkpoint_base and incremental_write, replaces the register charge and accumulates the transaction charges.
 rust/crates/embedded/src/checkpoint.rs	answers	shell	Charges the encoded answer entry and the maximum widening of the tip, map and list counters.
-rust/crates/embedded/src/checkpoint.rs	append	shell	Charges retained events of additive types under the measured schema, or with subset_put_overhead for a subset batch, and else copies them under the unified schema; same_stream_layout guards each path.
+rust/crates/embedded/src/checkpoint.rs	append	shell	Gathers layout evidence for stream_charge and charges retained events.
 rust/crates/embedded/src/checkpoint.rs	capture	shell	Copies the image at the retained floor and encodes table events left by covers when checkpoint_stream selects a stream.
 rust/crates/embedded/src/checkpoint.rs	capture_frozen	shell	Copies batch metadata, delegates signed entries to capture_sections and excludes rewritten or filtered layouts from incremental accounting.
 rust/crates/embedded/src/checkpoint.rs	capture_into	shell	Collects the retained registers, masked tables, batches, commits, erases and answers together with their stream layouts.

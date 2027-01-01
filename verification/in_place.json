@@ -58616,7 +58616,15 @@
         "rtdb_embedded::journal::contract::journal_step::names_write": "rust/crates/embedded/src/journal/contract/journal_step.rs",
         "rtdb_embedded::journal::contract::journal_step::next_decision": "rust/crates/embedded/src/journal/contract/journal_step.rs",
         "rtdb_embedded::site::image_turn_step::may_share": "rust/crates/embedded/src/site/image_turn_step.rs",
-        "rtdb_embedded::site::image_turn_step::may_take": "rust/crates/embedded/src/site/image_turn_step.rs"
+        "rtdb_embedded::site::image_turn_step::may_take": "rust/crates/embedded/src/site/image_turn_step.rs",
+        "rtdb_embedded::checkpoint_step::batch_delta": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::checkpoint_step::reserve_node": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::checkpoint_step::byte_width": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::checkpoint_step::additive": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::checkpoint_step::stream_charge": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::checkpoint_step::omitted_rows": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::checkpoint_step::any_omission": "rust/crates/embedded/src/checkpoint_step.rs",
+        "rtdb_embedded::checkpoint_step::declaration_at": "rust/crates/embedded/src/checkpoint_step.rs"
       },
       "controls": {
         "volatile_rejects_exact_fit": {
@@ -58695,6 +58703,62 @@
           "find": "{ Some(end + 1) } else",
           "replace": "{ Some(end) } else",
           "defect": "An append takes the position of the decision before it."
+        },
+        "embedded_batch_delta": {
+          "function": "rtdb_embedded::checkpoint_step::batch_delta",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "    current && (!has_sections || covered)",
+          "replace": "    current && (!has_sections && covered)",
+          "defect": "Reject a fresh section without predecessor coverage."
+        },
+        "embedded_reserve_node": {
+          "function": "rtdb_embedded::checkpoint_step::reserve_node",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "let aligned = (buffers as u128 + 1) * 64;",
+          "replace": "let aligned = buffers as u128 * 64;",
+          "defect": "Omit the validity buffer alignment."
+        },
+        "embedded_byte_width": {
+          "function": "rtdb_embedded::checkpoint_step::byte_width",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "(bits as u64 + 7) / 8",
+          "replace": "bits as u64 / 8",
+          "defect": "Truncate a partial byte."
+        },
+        "embedded_additive": {
+          "function": "rtdb_embedded::checkpoint_step::additive",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "columns != 0 && unencoded",
+          "replace": "columns != 0 || unencoded",
+          "defect": "Charge an encoded layout incrementally."
+        },
+        "embedded_stream_charge": {
+          "function": "rtdb_embedded::checkpoint_step::stream_charge",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "} else if known && !redacted {",
+          "replace": "} else if known || !redacted {",
+          "defect": "Skip copying a batch with unknown fields."
+        },
+        "embedded_omitted_rows": {
+          "function": "rtdb_embedded::checkpoint_step::omitted_rows",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "    count != original",
+          "replace": "    count > original",
+          "defect": "Miss a reduction in row count."
+        },
+        "embedded_any_omission": {
+          "function": "rtdb_embedded::checkpoint_step::any_omission",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "    prior || skipped",
+          "replace": "    prior && skipped",
+          "defect": "Forget the first omission."
+        },
+        "embedded_declaration_at": {
+          "function": "rtdb_embedded::checkpoint_step::declaration_at",
+          "file": "rust/crates/embedded/src/checkpoint_step.rs",
+          "find": "if stream { None } else { Some(version) }",
+          "replace": "if stream { Some(version) } else { None }",
+          "defect": "Emit a declaration only for populated streams."
         }
       }
     },

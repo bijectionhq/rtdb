@@ -11,7 +11,8 @@ use rtdb_fold_persisted::{
     BaseHead, HeadExtension, live::{FrozenLive, LiveTable, IndexBatch, StagedWrite, TableWrite, identical_types}, persisted::rebuild_census,
 };
 use rtdb_format::event::{EncodedEvent, PageEvent};
-use crate::decision_log::Tip;
+use crate::{checkpoint_step::{self, StreamCharge}, decision_log::Tip};
+use rtdb_fold_persisted::{HeadState, live::LiveIndex};
 use rtdb_history::Entry;
 use rtdb_index::section::IndexDelta;
 use rtdb_storage_encoding::{
@@ -83,16 +84,25 @@ impl ImageBound {
         ) {
             return None;
         }
-        let registers = head.meta.checkpoint_bytes_without_addresses().ok()?;
+        self.replace_registers(next)?;
+        let Some(write) = write else { return Some(self) };
+        self.charge_write(db, next, write)?;
+        Some(self)
+    }
+
+    fn replace_registers(&mut self, next: &Engine) -> Option<()> {
+        let registers = next.head().meta.checkpoint_bytes_without_addresses().ok()?;
         // The register vector length and both tip counters may widen.
         self.bytes = self.bytes.checked_sub(self.registers_without_addresses)?.checked_add(registers)?.checked_add(3 * WORD)?;
         self.registers_without_addresses = registers;
-        let Some(write) = write else { return Some(self) };
+        Some(())
+    }
+
+    fn charge_write(&mut self, db: &Engine, next: &Engine, write: &StagedWrite) -> Option<()> {
         if !limits_step::incremental_write(next.redefined(), write.renews_tables()) { return None; }
         self.charge_addresses(next)?;
         self.charge_batch(db, next, write)?;
-        self.charge_tables(db, next, write)?;
-        Some(self)
+        self.charge_tables(db, next, write)
     }
 
     fn charge_addresses(&mut self, next: &Engine) -> Option<()> {
@@ -121,16 +131,16 @@ impl ImageBound {
     // An index delta belongs wholly to this batch.
     // Never charge a section repair as a delta.
     fn check_delta(db: &Engine, at: Version, index: &IndexDelta) -> Option<()> {
-        for (key, entries) in index {
-            if entries.iter().any(|entry| entry.at != at.0) { return None; }
-            let live = db.head().live();
-            if live.head_sections(key).any(|s| !s.is_empty())
-                && live.section_coverage(key, db.cut().basis.position()).0 == 0
-            {
-                return None;
-            }
-        }
-        Some(())
+        let live = db.head().live();
+        index.iter().all(|(key, entries)| {
+            let current = entries.iter().all(|entry| entry.at == at.0);
+            Self::section_delta(live, key, db.cut().basis.position(), current)
+        }).then_some(())
+    }
+
+    fn section_delta(live: &LiveIndex, key: &rtdb_index::section::SectionKey, cut: u64, current: bool) -> bool {
+        let sections = live.head_sections(key).any(|s| !s.is_empty());
+        checkpoint_step::batch_delta(current, sections, sections && live.section_coverage(key, cut).0 != 0)
     }
 
     fn charge_tables(&mut self, db: &Engine, next: &Engine, write: &StagedWrite) -> Option<()> {
@@ -155,16 +165,15 @@ impl ImageBound {
 }
 
 fn put_struct_fields(schema: &arrow_schema::Schema) -> Option<&arrow_schema::Fields> {
-    let op = schema.field_with_name("op").ok()?;
+    let Ok(op) = schema.field_with_name("op") else { return None };
     let arrow_schema::DataType::Union(union_fields, _) = op.data_type() else { return None; };
-    for (_, field) in union_fields.iter() {
-        if field.name() == "put" {
-            if let arrow_schema::DataType::Struct(fields) = field.data_type() {
-                return Some(fields);
-            }
-        }
-    }
-    None
+    union_fields.iter().find_map(|(_, field)| put_leg(field))
+}
+
+fn put_leg(field: &arrow_schema::Field) -> Option<&arrow_schema::Fields> {
+    if field.name() != "put" { return None; }
+    let arrow_schema::DataType::Struct(fields) = field.data_type() else { return None };
+    Some(fields)
 }
 
 /// Conservative upper bound on `rtdb_format::page_limit::cell_bytes` for one
@@ -176,12 +185,25 @@ fn absent_cell_bytes(ty: &LogicalType) -> Option<u64> {
         LogicalType::Nothing | LogicalType::Null => Some(0),
         LogicalType::Maybe(inner) => absent_cell_bytes(inner),
         LogicalType::Scalar(scalar) => 1u64.checked_add(scalar_slot_bytes(scalar)?),
-        LogicalType::List { kind: ListKind::FixedSizeList(width), element } =>
+        LogicalType::List { kind, element } => list_cell_bytes(kind, element),
+        LogicalType::Struct(_) | LogicalType::Union(_) | LogicalType::RunEndEncoded { .. } => composite_cell_bytes(ty),
+    }
+}
+
+fn list_cell_bytes(kind: &ListKind, element: &LogicalType) -> Option<u64> {
+    match kind {
+        ListKind::FixedSizeList(width) =>
             limits_step::absent_list_bytes(limits_step::slot_width(*width)?, absent_cell_bytes(element)?),
-        LogicalType::List { kind: ListKind::List | ListKind::Set | ListKind::Map { .. } | ListKind::TimestampTzRange, .. } => Some(1 + 4),
+        ListKind::List | ListKind::Set | ListKind::Map { .. } | ListKind::TimestampTzRange => Some(5),
+    }
+}
+
+fn composite_cell_bytes(ty: &LogicalType) -> Option<u64> {
+    match ty {
         LogicalType::Struct(fields) => absent_struct_bytes(fields.values()),
         LogicalType::Union(legs) => absent_union_bytes(legs.iter()),
-        LogicalType::RunEndEncoded { .. } => None,
+        LogicalType::Nothing | LogicalType::Null | LogicalType::Maybe(_) | LogicalType::Scalar(_)
+        | LogicalType::List { .. } | LogicalType::RunEndEncoded { .. } => None,
     }
 }
 
@@ -198,13 +220,18 @@ fn absent_union_bytes<'a>(mut legs: impl Iterator<Item = &'a LogicalType>) -> Op
 /// The value slot of one scalar beside its validity mark. A variable value has only its offset.
 fn scalar_slot_bytes(scalar: &ScalarType) -> Option<u64> {
     match scalar {
-        ScalarType::Time { bit_width, .. } => Some(u64::from(*bit_width).div_ceil(8)),
-        ScalarType::Decimal { bit_width, .. } => Some(u64::from(*bit_width).div_ceil(8)),
+        ScalarType::Time { bit_width, .. } => Some(checkpoint_step::byte_width(u16::from(*bit_width))),
+        ScalarType::Decimal { bit_width, .. } => Some(checkpoint_step::byte_width(*bit_width)),
         ScalarType::FixedSizeBinary(width) => limits_step::slot_width(*width),
-        ScalarType::Interval(IntervalUnit::YearMonth) => Some(4),
-        ScalarType::Interval(IntervalUnit::DayTime) => Some(8),
-        ScalarType::Interval(IntervalUnit::MonthDayNano) => Some(16),
         _ => plain_slot_bytes(scalar),
+    }
+}
+
+fn interval_bytes(unit: &IntervalUnit) -> u64 {
+    match unit {
+        IntervalUnit::YearMonth => 4,
+        IntervalUnit::DayTime => 8,
+        IntervalUnit::MonthDayNano => 16,
     }
 }
 
@@ -216,11 +243,25 @@ fn plain_slot_bytes(scalar: &ScalarType) -> Option<u64> {
         ScalarType::I32 | ScalarType::U32 | ScalarType::F32 | ScalarType::DateDay
         | ScalarType::Utf8 | ScalarType::Binary | ScalarType::Keyword | ScalarType::Uri
         | ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc => Some(4),
+        _ => wide_slot_bytes(scalar),
+    }
+}
+
+fn wide_slot_bytes(scalar: &ScalarType) -> Option<u64> {
+    match scalar {
         ScalarType::I64 | ScalarType::U64 | ScalarType::F64 | ScalarType::DateMilli
         | ScalarType::Timestamp { .. } | ScalarType::Duration(_) => Some(8),
         ScalarType::IntervalMonthDayMicro | ScalarType::Uuid => Some(16),
-        ScalarType::Time { .. } | ScalarType::Decimal { .. } | ScalarType::FixedSizeBinary(_) | ScalarType::Interval(_) => None,
+        ScalarType::Interval(unit) => Some(interval_bytes(unit)),
+        ScalarType::Time { .. } | ScalarType::Decimal { .. } | ScalarType::FixedSizeBinary(_)
+        | ScalarType::Bool | ScalarType::I8 | ScalarType::U8 | ScalarType::I16 | ScalarType::U16 | ScalarType::F16
+        | ScalarType::I32 | ScalarType::U32 | ScalarType::F32 | ScalarType::DateDay | ScalarType::Utf8 | ScalarType::Binary
+        | ScalarType::Keyword | ScalarType::Uri | ScalarType::Oid | ScalarType::RegClass | ScalarType::RegProc => None,
     }
+}
+
+fn additive(types: &StructFields<LogicalType>) -> bool {
+    checkpoint_step::additive(types.len(), types.values().all(LogicalType::is_unencoded))
 }
 
 impl StreamBound {
@@ -234,17 +275,21 @@ impl StreamBound {
         let put_fields = put_struct_fields(schema.as_ref())
             .map(|fields| fields.iter().map(|f| (f.name().clone(), f.data_type().clone())).collect())
             .unwrap_or_default();
+        let reserve = Self::reserve_bytes(rows)?;
+        Some(Self { schema, fields: Arc::new(fields), put_fields: Arc::new(put_fields), reserve })
+    }
+
+    fn reserve_bytes(rows: &IndexBatch) -> Option<u64> {
         let mut reserve = WORD; // bincode stream length
         for column in rows.arrow().columns() {
             let data = column.to_data();
             let mut pending = vec![&data];
             while let Some(node) = pending.pop() {
-                let buffers = (node.buffers().len() as u64).checked_add(1)?;
-                reserve = reserve.checked_add(buffers.checked_mul(64)?)?.checked_add(node.len().div_ceil(8) as u64)?;
+                reserve = checkpoint_step::reserve_node(reserve, node.buffers().len() as u64, node.len() as u64)?;
                 pending.extend(node.child_data());
             }
         }
-        Some(Self { schema, fields: Arc::new(fields), put_fields: Arc::new(put_fields), reserve })
+        Some(reserve)
     }
 
     /// Extra bytes per `Put` event when `rows`'s `put` struct is a strict-type
@@ -254,37 +299,49 @@ impl StreamBound {
         let Some(row_put_fields) = put_struct_fields(rows.arrow().schema_ref().as_ref()) else {
             return Some(0);
         };
-        let contained = row_put_fields.iter().all(|field| self.put_fields.get(field.name()) == Some(field.data_type()));
-        match limits_step::put_layout(!self.put_fields.is_empty(), contained, row_put_fields.len() == types.len()) {
-            PutLayout::Unknown => return None,
-            PutLayout::Whole => return Some(0),
-            PutLayout::Missing => {}
+        match self.put_layout(row_put_fields, types.len()) {
+            PutLayout::Unknown => None,
+            PutLayout::Whole => Some(0),
+            PutLayout::Missing => Self::missing_bytes(types, row_put_fields),
         }
-        let mut extra = 0u64;
-        for (name, ty) in types {
-            if row_put_fields.find(name).is_none() {
-                extra = extra.checked_add(absent_cell_bytes(ty)?)?;
-            }
-        }
-        Some(extra)
+    }
+
+    fn missing_bytes(types: &StructFields<LogicalType>, fields: &arrow_schema::Fields) -> Option<u64> {
+        types.into_iter().filter(|(name, _)| fields.find(name).is_none())
+            .try_fold(0u64, |sum, (_, ty)| sum.checked_add(absent_cell_bytes(ty)?))
+    }
+
+    fn put_layout(&self, fields: &arrow_schema::Fields, columns: usize) -> PutLayout {
+        let contained = fields.iter().all(|field| self.put_fields.get(field.name()) == Some(field.data_type()));
+        limits_step::put_layout(!self.put_fields.is_empty(), contained, fields.len() == columns)
     }
 
     /// Only additive layouts. Copy just the staged events under the table's
     /// unified schema so absent cells and widened value slots cost their full width.
     fn append(&mut self, db: &Engine, name: &TableRef, table: &LiveTable, rows: &IndexBatch) -> Option<u64> {
         let types = table.column_types();
-        if types.is_empty() || !types.values().all(additive) { return None; }
+        if !additive(types) { return None; }
         let events = Self::retained_events(db, name, rows)?;
-        if rows.arrow().schema_ref().as_ref() == self.schema.as_ref() {
-            if !limits_step::same_stream_layout(rows.view().has_redacted_leg(), true) { return None; }
-            return self.charge_page_events(&events, 0);
+        let same = rows.arrow().schema_ref().as_ref() == self.schema.as_ref();
+        let known = same || rows.arrow().schema().fields().iter().all(|field| self.fields.contains(field.name()));
+        let charge = checkpoint_step::stream_charge(same, rows.view().has_redacted_leg(), known);
+        self.charge_stream(charge, rows, types, events, db)
+    }
+
+    fn charge_stream(&mut self, charge: StreamCharge, rows: &IndexBatch, types: &StructFields<LogicalType>,
+        events: Vec<PageEvent>, db: &Engine) -> Option<u64> {
+        match charge {
+            StreamCharge::Reject => None,
+            StreamCharge::Direct => self.charge_page_events(&events, 0),
+            StreamCharge::Subset => match self.subset_put_overhead(rows, types) {
+                Some(extra) => self.charge_page_events(&events, extra),
+                None => self.copy_charge(events, types, db),
+            },
+            StreamCharge::Copy => self.copy_charge(events, types, db),
         }
-        let top_known = rows.arrow().schema().fields().iter().all(|field| self.fields.contains(field.name()));
-        if limits_step::same_stream_layout(rows.view().has_redacted_leg(), top_known)
-            && let Some(extra_per_put) = self.subset_put_overhead(rows, types)
-        {
-            return self.charge_page_events(&events, extra_per_put);
-        }
+    }
+
+    fn copy_charge(&mut self, events: Vec<PageEvent>, types: &StructFields<LogicalType>, db: &Engine) -> Option<u64> {
         let delta = IndexBatch::copy_page_events(&events, types, db.state.memory()).ok()?;
         // A new optional column or union leg would change the old rows' layout.
         let known = delta.arrow().schema().fields().iter().all(|field| self.fields.contains(field.name()));
@@ -294,16 +351,16 @@ impl StreamBound {
 
     fn retained_events(db: &Engine, name: &TableRef, rows: &IndexBatch) -> Option<Vec<PageEvent>> {
         let memory = db.state.memory();
-        let events = rows.view().page_events().ok()?;
+        let Ok(events) = rows.view().page_events() else { return None };
         let masks = db.head().snapshot().lineage_erasures();
-        if !masks.is_empty() {
-            for event in &events {
-                if !matches!(rtdb_fold_persisted::erasure::page_event_mask(masks, name, event, memory).ok()?, EventMask::Retain) {
-                    return None;
-                }
-            }
-        }
-        Some(events)
+        if masks.is_empty() { return Some(events); }
+        Self::all_retained(events, masks, name, memory)
+    }
+
+    fn all_retained(events: Vec<PageEvent>, masks: &LineageErasures, name: &TableRef, memory: &Arc<MemoryBudget>) -> Option<Vec<PageEvent>> {
+        events.iter().all(|event| matches!(
+            rtdb_fold_persisted::erasure::page_event_mask(masks, name, event, memory), Ok(EventMask::Retain)
+        )).then_some(events)
     }
 
     fn charge_events(&mut self, delta: &IndexBatch) -> Option<u64> {
@@ -317,20 +374,6 @@ impl StreamBound {
         events.iter().try_fold(std::mem::take(&mut self.reserve), |sum, event| {
             limits_step::event_charge(sum, event.stored_bytes().ok()? as u64, extra_per_put, event.header().op == EventOp::Put)
         })
-    }
-}
-
-fn additive(ty: &LogicalType) -> bool {
-    match ty {
-        LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_) => true,
-        LogicalType::Maybe(value) => additive(value),
-        LogicalType::List {
-            kind: ListKind::List | ListKind::Set | ListKind::Map { .. } | ListKind::FixedSizeList(_) | ListKind::TimestampTzRange,
-            element,
-        } => additive(element),
-        LogicalType::Struct(fields) => fields.values().all(additive),
-        LogicalType::Union(legs) => legs.iter().all(additive),
-        LogicalType::RunEndEncoded { .. } => false,
     }
 }
 
@@ -374,19 +417,15 @@ impl Image {
         let registers = BaseHead.checkpoint(&head.meta, &BaseHead.inventory()?)?.encode()?;
         let mut tables = BTreeMap::new();
         let mut batches = BTreeMap::new();
-        let memory = db.state.memory();
         let floor = db.retained_floor().0;
         if let Some(hi) = head.live().latest_completed_tx() {
-            // An erase below the floor is told to nobody any more, so its rows lose their keys too.
-            let settled = restore_masks(db.erased.range(..=floor), db.id().0);
-            let frozen = head.live().seal_merged()?.freeze(hi)?
-                .masking_erased(&settled, memory)?.keeping_keys(head.snapshot().lineage_erasures(), memory)?;
+            let frozen = freeze_at(db, hi, floor)?;
             let unnamed = Unnamed::of(&frozen, db.erased.range(..=floor).flat_map(|(_, erased)| erased.tables()), floor)?;
             capture_frozen(&frozen, db, &unnamed, &mut batches, &mut tables, streams)?;
         }
-        let commits = db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect();
-        let answers = db.held.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, bodies)| (at, bodies.clone())).collect();
-        let erased = db.erased.iter().filter_map(|(&at, erased)| erased.in_image(at, floor).map(|kept| (at, kept))).collect();
+        let commits = retained_commits(db, floor);
+        let answers = db.held.range(floor..).map(|(&at, bodies)| (at, bodies.clone())).collect();
+        let erased = retained_erasures(db, floor);
         Ok(Self {
             sequence: tip.sequence, ordinal: tip.ordinal, registers, batches, tables, commits, erases: db.erases.clone(), erased, answers,
         })
@@ -402,17 +441,9 @@ impl Image {
         let memory = db.state.memory().clone();
         let writes = table_writes(self.tables, tip.version, &memory)?;
         let staged = stage(self.batches, writes, tip)?;
-        let mut head = db.head().recorded(&staged.iter().collect::<Vec<_>>(), Arc::new(meta))?.with_applied_version(tip.version);
-        if let Some(floor) = head.meta.raised_floor() {
-            let catalog = head.catalog().with_floor_raised(floor.time);
-            head = head.with_catalog(Arc::new(catalog));
-        }
-        head = head.with_lineage_erasures(Arc::new(restore_masks(&self.erased, db.id().0)));
-        if !fold_step::is_genesis(tip.version.0) {
-            let mut census = rebuild_census(&head, db.buffers(), &memory, cut).await?;
-            census.advance_moment_time(head.meta.census_fold().moment_time());
-            head = head.with_census(census);
-        }
+        let head = db.head().recorded(&staged.iter().collect::<Vec<_>>(), Arc::new(meta))?.with_applied_version(tip.version);
+        let head = restore_floor(head, &self.erased, db.id().0);
+        let head = refresh_census(db, head, cut, !fold_step::is_genesis(tip.version.0)).await?;
         db.state = TransactState::new(head, memory);
         db.imaged = tip.version;
         db.erased = self.erased;
@@ -422,6 +453,37 @@ impl Image {
         restore_held_answers(db, self.answers).await?;
         db.build_sections().await
     }
+}
+
+fn freeze_at(db: &Engine, hi: TransactionKey, floor: u64) -> Result<FrozenLive> {
+    let head = db.head();
+    let memory = db.state.memory();
+    let settled = restore_masks(db.erased.range(..=floor), db.id().0);
+    head.live().seal_merged()?.freeze(hi)?
+        .masking_erased(&settled, memory)?.keeping_keys(head.snapshot().lineage_erasures(), memory)
+}
+
+fn retained_erasures(db: &Engine, floor: u64) -> imbl::OrdMap<u64, Erased> {
+    db.erased.iter().filter_map(|(&at, erased)| erased.in_image(at, floor).map(|kept| (at, kept))).collect()
+}
+
+fn retained_commits(db: &Engine, floor: u64) -> imbl::OrdMap<u64, (Timestamp, Digest)> {
+    db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect()
+}
+
+fn restore_floor(mut head: HeadState, erased: &imbl::OrdMap<u64, Erased>, id: [u8; 16]) -> HeadState {
+    if let Some(raised) = head.meta.raised_floor() {
+        let catalog = head.catalog().with_floor_raised(raised.time);
+        head = head.with_catalog(Arc::new(catalog));
+    }
+    head.with_lineage_erasures(Arc::new(restore_masks(erased, id)))
+}
+
+async fn refresh_census(db: &Engine, head: HeadState, cut: TimedCut, rebuild: bool) -> Result<HeadState> {
+    if !rebuild { return Ok(head); }
+    let mut census = rebuild_census(&head, db.buffers(), db.state.memory(), cut).await?;
+    census.advance_moment_time(head.meta.census_fold().moment_time());
+    Ok(head.with_census(census))
 }
 
 /// In-place volatile checkpoint compaction: masks erased rows and prunes
@@ -435,65 +497,48 @@ pub(crate) async fn compact_volatile(db: &mut Engine, tip: Tip) -> Result<bool> 
         return Err(invalid());
     }
     let floor = db.retained_floor().0;
-    let oldest_held = db.held.iter().next().map(|(&at, _)| at);
+    let Some((head, omitted)) = compact_candidate(db, head, floor)? else { return Ok(false) };
+    install_compacted(db, head, floor, tip, omitted).await?;
+    Ok(true)
+}
+
+fn compact_candidate(db: &Engine, head: HeadState, floor: u64) -> Result<Option<(HeadState, bool)>> {
+    let oldest_held = db.held.keys().next().copied();
     if !fold_step::can_compact_volatile(head.live().sealed_is_empty(), oldest_held, floor) {
-        return Ok(false);
+        return Ok(None);
     }
-    let memory = db.state.memory().clone();
-    let mut omitted = false;
-    let live = if head.live().latest_completed_tx().is_some() {
-        let settled = restore_masks(db.erased.range(..=floor), db.id().0);
-        let Some(mut live) = head.live().mask_active_tables(&settled, head.snapshot().lineage_erasures(), &memory)? else {
-            return Ok(false);
-        };
-        if db.erased.range(..=floor).next().is_some() {
-            let unnamed = Unnamed::of_live(
-                &live,
-                db.erased.range(..=floor).flat_map(|(_, erased)| erased.tables()),
-                floor,
-            )?;
-            if !unnamed.kept.is_empty() {
-                let table_names: Vec<TableRef> = live.tables().keys().map(|t| (**t).clone()).collect();
-                for name in table_names {
-                    let Some(entries) = unnamed.of_index(&name) else { continue };
-                    let Some(table) = live.tables().get(&name).cloned() else { continue };
-                    if let Some(filtered) = live.filter_active_table(&name, |event| Ok(!entries.covers(&table, event)?), &memory)? {
-                        live = filtered;
-                        omitted = true;
-                    }
-                }
-            }
-        }
-        Some(live)
-    } else {
-        None
-    };
-    let commits = db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect();
-    let erased: imbl::OrdMap<u64, Erased> = db.erased.iter().filter_map(|(&at, erased)| erased.in_image(at, floor).map(|kept| (at, kept))).collect();
-    let mut next_head = match live {
-        Some(live) => head.with_live(live),
-        None => head,
-    };
-    if let Some(raised) = next_head.meta.raised_floor() {
-        let catalog = next_head.catalog().with_floor_raised(raised.time);
-        next_head = next_head.with_catalog(Arc::new(catalog));
-    }
-    next_head = next_head.with_lineage_erasures(Arc::new(restore_masks(&erased, db.id().0)));
-    if fold_step::rebuild_after_compaction(omitted, tip.version.0) {
-        let cut = next_head.meta.head();
-        let mut census = rebuild_census(&next_head, db.buffers(), &memory, cut).await?;
-        census.advance_moment_time(next_head.meta.census_fold().moment_time());
-        next_head = next_head.with_census(census);
-    }
-    db.state = TransactState::new(next_head, memory);
+    masked_head(db, head, floor)
+}
+
+fn masked_head(db: &Engine, head: HeadState, floor: u64) -> Result<Option<(HeadState, bool)>> {
+    if head.live().latest_completed_tx().is_none() { return Ok(Some((head, false))); }
+    let settled = restore_masks(db.erased.range(..=floor), db.id().0);
+    let Some(mut live) = head.live().mask_active_tables(&settled, head.snapshot().lineage_erasures(), db.state.memory())?
+        else { return Ok(None) };
+    let omitted = filter_unnamed(db, &mut live, floor)?;
+    Ok(Some((head.with_live(live), omitted)))
+}
+
+fn filter_unnamed(db: &Engine, live: &mut LiveIndex, floor: u64) -> Result<bool> {
+    if db.erased.range(..=floor).next().is_none() { return Ok(false); }
+    let unnamed = Unnamed::of_live(live, db.erased.range(..=floor).flat_map(|(_, erased)| erased.tables()), floor)?;
+    if unnamed.kept.is_empty() { return Ok(false); }
+    unnamed.filter_tables(live, db.state.memory())
+}
+
+async fn install_compacted(db: &mut Engine, head: HeadState, floor: u64, tip: Tip, omitted: bool) -> Result<()> {
+    let commits = retained_commits(db, floor);
+    let erased = retained_erasures(db, floor);
+    let head = restore_floor(head, &erased, db.id().0);
+    let cut = head.meta.head();
+    let head = refresh_census(db, head, cut, fold_step::rebuild_after_compaction(omitted, tip.version.0)).await?;
+    db.state = TransactState::new(head, db.state.memory().clone());
     db.imaged = tip.version;
     db.erased = erased;
     db.commits = commits;
     db.checkpoint_floor = db.retained_floor();
-    if omitted {
-        db.build_sections().await?;
-    }
-    Ok(true)
+    if omitted { db.build_sections().await?; }
+    Ok(())
 }
 
 async fn restore_held_answers(db: &mut Engine, answers: BTreeMap<u64, Vec<Vec<u8>>>) -> Result<()> {
@@ -547,6 +592,20 @@ impl Unnamed {
         Ok(Self { floor, kept })
     }
 
+    fn filter_tables(&self, live: &mut LiveIndex, memory: &Arc<MemoryBudget>) -> Result<bool> {
+        let names: Vec<TableRef> = live.tables().keys().map(|t| (**t).clone()).collect();
+        let mut omitted = false;
+        for name in names {
+            let Some(entries) = self.of_index(&name) else { continue };
+            let filtered = entries.filter_table(live, &name, memory)?;
+            if let Some(next) = filtered {
+                *live = next;
+                omitted = true;
+            }
+        }
+        Ok(omitted)
+    }
+
     fn collect_table_keys(
         table: &LiveTable,
         keys: &mut BTreeSet<Vec<u8>>,
@@ -554,20 +613,30 @@ impl Unnamed {
     ) -> Result<()> {
         for batch in table.batches() {
             if batch.is_compact() {
-                for row in 0..batch.len() {
-                    let Some(key) = batch.compact_binary_id(row) else { continue };
-                    if let Some((place, _)) = split_key(key) { places.insert(places_key(&place)); }
-                    keys.insert(key.to_vec());
-                }
-                continue;
-            }
-            for event in batch.view().page_events()? {
-                let Some(key) = put_id(&event, table)? else { continue };
-                if let Some((place, _)) = split_key(&key) { places.insert(places_key(&place)); }
-                keys.insert(key);
+                Self::compact_keys(batch, keys, places);
+            } else {
+                Self::page_keys(table, &batch.view().page_events()?, keys, places)?;
             }
         }
         Ok(())
+    }
+
+    fn compact_keys(batch: &IndexBatch, keys: &mut BTreeSet<Vec<u8>>, places: &mut BTreeSet<Vec<u8>>) {
+        for key in (0..batch.len()).filter_map(|row| batch.compact_binary_id(row)) {
+            Self::keep_key(key.to_vec(), keys, places);
+        }
+    }
+
+    fn page_keys(table: &LiveTable, events: &[PageEvent], keys: &mut BTreeSet<Vec<u8>>, places: &mut BTreeSet<Vec<u8>>) -> Result<()> {
+        for event in events {
+            if let Some(key) = put_id(event, table)? { Self::keep_key(key, keys, places); }
+        }
+        Ok(())
+    }
+
+    fn keep_key(key: Vec<u8>, keys: &mut BTreeSet<Vec<u8>>, places: &mut BTreeSet<Vec<u8>>) {
+        if let Some((place, _)) = split_key(&key) { places.insert(places_key(&place)); }
+        keys.insert(key);
     }
 
     /// The entries that go of the index table `name`. None where such an erase did not reach the table that it indexes.
@@ -586,6 +655,11 @@ struct UnnamedEntries<'a> {
 }
 
 impl UnnamedEntries<'_> {
+    fn filter_table(&self, live: &LiveIndex, name: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Option<LiveIndex>> {
+        let Some(table) = live.tables().get(name) else { return Ok(None) };
+        live.filter_active_table(name, |event| Ok(!self.covers(table, event)?), memory)
+    }
+
     fn covers(&self, index: &LiveTable, event: &PageEvent) -> Result<bool> {
         let at = event.header().version().transaction_version().0;
         let Some((keys, places)) = fold_step::index_candidate(Some(self.reached), at, self.floor) else { return Ok(false) };
@@ -605,20 +679,24 @@ fn put_id(event: &PageEvent, table: &LiveTable) -> Result<Option<Vec<u8>>> {
 }
 
 impl Table {
+    fn visible_events(table: &LiveTable, unnamed: Option<UnnamedEntries<'_>>) -> Result<Vec<PageEvent>> {
+        let mut events = Vec::new();
+        for batch in table.batches() {
+            for event in batch.view().page_events()? {
+                let covered = unnamed.as_ref().map_or(Ok(false), |entries| entries.covers(table, &event))?;
+                if !covered { events.push(event); }
+            }
+        }
+        Ok(events)
+    }
+
     fn capture(
         name: &TableRef, table: &LiveTable, unnamed: &Unnamed, placement: PlacementClass, memory: &Arc<MemoryBudget>,
         streams: &mut Streams,
     ) -> Result<(Self, bool)> {
         // A table's physical batches can have different schemas. Unify their cells using the fold's own copier.
-        let mut events = Vec::new();
-        let unnamed = unnamed.of_index(name);
-        for batch in table.batches() {
-            for event in batch.view().page_events()? {
-                let covered = match &unnamed { Some(entries) => entries.covers(table, &event)?, None => false };
-                if !covered { events.push(event); }
-            }
-        }
-        let omitted = events.len() != table.row_count() as usize;
+        let events = Self::visible_events(table, unnamed.of_index(name))?;
+        let omitted = checkpoint_step::omitted_rows(events.len(), table.row_count() as usize);
         let stream = if !fold_step::checkpoint_stream(events.len()) {
             None
         } else {
@@ -646,23 +724,27 @@ fn capture_frozen(
 ) -> Result<()> {
     let snapshot = db.head().snapshot();
     let memory = db.state.memory();
-    for (&at, batch) in frozen.batches() {
-        batches.insert(at, Batch { time: batch.t, labels: batch.labels.clone(), index: Default::default() });
-    }
+    batches.extend(frozen.batches().iter().map(|(&at, batch)| (at, Batch {
+        time: batch.t, labels: batch.labels.clone(), index: Default::default(),
+    })));
     let mut omitted = false;
     for (name, table) in frozen.tables() {
         let (captured, skipped) = Table::capture(name, table, unnamed, snapshot.placement(name).clone(), memory, streams)?;
-        omitted |= skipped;
+        omitted = checkpoint_step::any_omission(omitted, skipped);
         tables.insert(name.clone(), captured);
         // A mask rewrite can change the put schema.
-        if !db.head().live().tables().get(name).is_some_and(|live| Arc::ptr_eq(live, table)) {
-            streams.remove(name);
-        }
+        discard_rewritten(db, name, table, streams);
         capture_sections(frozen, name, batches)?;
     }
     // A surviving key can bring back old index events filtered by Unnamed in another table.
     if omitted { streams.clear(); }
     Ok(())
+}
+
+fn discard_rewritten(db: &Engine, name: &TableRef, table: &Arc<LiveTable>, streams: &mut Streams) {
+    if !db.head().live().tables().get(name).is_some_and(|live| Arc::ptr_eq(live, table)) {
+        streams.remove(name);
+    }
 }
 
 fn capture_sections(frozen: &FrozenLive, name: &TableRef, batches: &mut BTreeMap<u64, Batch>) -> Result<()> {
@@ -706,40 +788,49 @@ fn rows_of_version(runs: &[Run], types: &StructFields<LogicalType>, memory: &Arc
     match runs {
         [] => Ok(None),
         [(source, rows)] => source.slice(rows.clone(), memory).map(Some),
-        _ => {
-            let mut events = Vec::new();
-            for (source, rows) in runs {
-                let event = source.view().prepare_page_events()?;
-                for row in rows.clone() { events.push(event(row)?); }
-            }
-            IndexBatch::copy_page_events(&events, types, memory).map(Some)
-        }
+        [_, _, ..] => IndexBatch::copy_page_events(&run_events(runs)?, types, memory).map(Some),
     }
+}
+
+fn run_events(runs: &[Run]) -> Result<Vec<PageEvent>> {
+    let mut events = Vec::new();
+    for (source, rows) in runs {
+        let event = source.view().prepare_page_events()?;
+        for row in rows.clone() { events.push(event(row)?); }
+    }
+    Ok(events)
 }
 
 type TableWrites = BTreeMap<u64, BTreeMap<TableRef, TableWrite>>;
 
+fn stream_runs(stream: Option<Vec<u8>>, version: Version, memory: &Arc<MemoryBudget>) -> Result<BTreeMap<u64, Vec<Run>>> {
+    let mut rows: BTreeMap<u64, Vec<Run>> = checkpoint_step::declaration_at(stream.is_some(), version.0)
+        .into_iter().map(|at| (at, Vec::new())).collect();
+    if let Some(stream) = stream {
+        for source in stream_batches(stream, memory)? {
+            for (at, run) in version_runs(&source) {
+                rows.entry(at).or_default().push((source.clone(), run));
+            }
+        }
+    }
+    Ok(rows)
+}
+
 fn table_writes(tables: BTreeMap<TableRef, Table>, version: Version, memory: &Arc<MemoryBudget>) -> Result<TableWrites> {
     let mut writes: BTreeMap<u64, BTreeMap<TableRef, TableWrite>> = BTreeMap::new();
     for (name, table) in tables {
-        let mut rows: BTreeMap<u64, Vec<Run>> = BTreeMap::new();
-        if let Some(stream) = table.stream {
-            for source in stream_batches(stream, memory)? {
-                for (at, run) in version_runs(&source) { rows.entry(at).or_default().push((source.clone(), run)); }
-            }
-        } else {
-            rows.insert(version.0, vec![]);
-        }
+        let rows = stream_runs(table.stream, version, memory)?;
         let declarations = Arc::new(table.declarations);
         // The rows of one stream batch share their types, and so do the writes of its transactions.
         let mut last: Option<TableWrite> = None;
         for (position, runs) in rows {
             let batch = rows_of_version(&runs, &table.types, memory)?;
             let shared = batch.as_ref().and_then(|rows| last.as_ref()?.with_rows_of_same_types(rows));
-            let write = shared.unwrap_or_else(|| {
-                TableWrite::new(table.types.clone(), batch).with_declarations(Arc::clone(&declarations))
-                    .with_placement(table.placement.clone())
-            });
+            let write = match shared {
+                Some(shared) => shared,
+                None => TableWrite::new(table.types.clone(), batch).with_declarations(Arc::clone(&declarations))
+                    .with_placement(table.placement.clone()),
+            };
             last = Some(write.clone());
             writes.entry(position).or_default().insert(name.clone(), write);
         }
@@ -757,9 +848,14 @@ fn stage(batches: BTreeMap<u64, Batch>, mut writes: TableWrites, tip: Tip) -> Re
         staged.push(write);
         predecessor = Some(key);
     }
+    validate_batches(predecessor, &writes, tip)?;
+    Ok(staged)
+}
+
+fn validate_batches(predecessor: Option<TransactionKey>, writes: &TableWrites, tip: Tip) -> Result<()> {
     let last = predecessor.map(|key| key.tx_id.0 as u64);
     if !fold_step::complete_batches(!writes.is_empty(), last, tip.version.0) { return Err(invalid()); }
-    Ok(staged)
+    Ok(())
 }
 
 #[cfg(test)]
