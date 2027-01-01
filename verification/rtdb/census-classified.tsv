@@ -42833,6 +42833,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	materialize_decision	shell	proj
 rust/crates/writer/src/pipeline/writer/append.rs	member_charge	shell	gives back the charge of one frame
 rust/crates/writer/src/pipeline/writer/append.rs	missed_deadline	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	new	shell	orchestrates frame encoding and checks the sealed positions and final digest
+rust/crates/writer/src/pipeline/writer/append.rs	note_bound_markers	shell	Projects borrowed put table names through OwnTable and writes_marker, applying append_step::accumulate_markers until append_step::both_markers holds.
 rust/crates/writer/src/pipeline/writer/append.rs	only_witnesses	shell	Reads whether every anchor is a clock witness.
 rust/crates/writer/src/pipeline/writer/append.rs	owed_append	shell	gives the families of the first record to LogAppend::owed, which decides
 rust/crates/writer/src/pipeline/writer/append.rs	poll	shell	passes the call on with its own arguments

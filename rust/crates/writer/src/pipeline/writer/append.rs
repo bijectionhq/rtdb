@@ -935,11 +935,14 @@ impl PublicationEffects {
         use rtdb_bounds::bound::own_write::OwnTable;
 
         for effect in effects {
-            if self.ends_bound && self.begins_seed { break; }
+            if append_step::both_markers(self.ends_bound, self.begins_seed) { break; }
             let rtdb_tx::record_effect::Effect::Put { table, .. } = effect else { continue };
             let own = OwnTable::named_parts(&table.schema, &table.table);
-            self.ends_bound |= writes_marker(own.map(|name| matches!(name, OwnTable::Ends)));
-            self.begins_seed |= writes_marker(own.map(|name| matches!(name, OwnTable::Seeds)));
+            (self.ends_bound, self.begins_seed) = append_step::accumulate_markers(
+                (self.ends_bound, self.begins_seed),
+                writes_marker(own.map(|name| matches!(name, OwnTable::Ends))),
+                writes_marker(own.map(|name| matches!(name, OwnTable::Seeds))),
+            );
         }
     }
 
@@ -1325,9 +1328,15 @@ mod tests {
             Effect::Erase { table: end.clone(), id: rtdb_storage_encoding::id::EntityId::Integer(1) },
         ]);
         assert!(!group.ends_bound && !group.begins_seed);
-        group.note_bound_markers(&[put(seed)]);
+        group.note_bound_markers(&[put(seed.clone())]);
         assert!(!group.ends_bound && group.begins_seed);
-        group.note_bound_markers(&[put(end), Effect::RowsOwed { subjects: 1 }]);
+        group.note_bound_markers(&[put(end.clone()), Effect::RowsOwed { subjects: 1 }]);
+        assert!(group.ends_bound && group.begins_seed);
+
+        let mut group = PublicationEffects::collect_effects(&[]);
+        group.note_bound_markers(&[put(end)]);
+        assert!(group.ends_bound && !group.begins_seed);
+        group.note_bound_markers(&[put(seed)]);
         assert!(group.ends_bound && group.begins_seed);
     }
 

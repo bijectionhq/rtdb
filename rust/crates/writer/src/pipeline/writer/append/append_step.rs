@@ -16,6 +16,22 @@ pub(crate) open spec fn can_offload(parallel: bool, frames: usize) -> bool {
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ends_bound && begins_seed),
+))]
+pub(crate) fn both_markers(ends_bound: bool, begins_seed: bool) -> bool {
+    ends_bound && begins_seed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 <==> (seen.0 || put_end),
+        out.1 <==> (seen.1 || put_seed),
+))]
+pub(crate) fn accumulate_markers(seen: (bool, bool), put_end: bool, put_seed: bool) -> (bool, bool) {
+    (seen.0 || put_end, seen.1 || put_seed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         decision matches Some(body) ==> out == body,
         decision is None ==> out == entry,

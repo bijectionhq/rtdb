@@ -240414,6 +240414,8 @@
         "rust/crates/writer/src/pipeline/writer/stages/answer.rs"
       ],
       "required": {
+        "rtdb_writer::pipeline::writer::append::append_step::accumulate_markers": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+        "rtdb_writer::pipeline::writer::append::append_step::both_markers": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::restore_plan::admit_step::awaits_register": "rust/crates/writer/src/restore_plan/admit_step.rs",
         "rtdb_writer::restore_plan::admit_step::looks_up_time": "rust/crates/writer/src/restore_plan/admit_step.rs",
         "rtdb_writer::restore_plan::admit_step::seat_stands": "rust/crates/writer/src/restore_plan/admit_step.rs",
@@ -242625,6 +242627,20 @@
           "find": "pub(super) fn cut(&self) -> TimedCut { self.cut }",
           "replace": "pub(super) fn cut(&self) -> TimedCut { let mut cut = self.cut; cut.basis.version = Version(0); cut }",
           "defect": "Report version zero when reading a staged decision cut."
+        },
+        "writer_accumulate_markers": {
+          "function": "rtdb_writer::pipeline::writer::append::append_step::accumulate_markers",
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    (seen.0 || put_end, seen.1 || put_seed)\n",
+          "replace": "    (seen.0 || put_end, put_seed)\n",
+          "defect": "Forget a previous seed when a later put targets another table."
+        },
+        "writer_both_markers": {
+          "function": "rtdb_writer::pipeline::writer::append::append_step::both_markers",
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "    ends_bound && begins_seed\n",
+          "replace": "    ends_bound || begins_seed\n",
+          "defect": "Stop the scan after either marker alone."
         },
         "writer_confirm_previous_position": {
           "function": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::through",
