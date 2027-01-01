@@ -79,15 +79,16 @@ pub fn partial_with_contributors(
     read: &IndexRead<'_>, ranges: &[KeyRange], window: ValidSlice, now: i64, sums: usize,
 ) -> (WideSummary, ContributorDigest) {
     ranges.iter().fold((WideSummary::zero(sums), ContributorDigest::default()), |(total, contributors), range| {
-        let (values, selected) = read.summary_evidence(range, Some((window, now)), sums);
-        (total.add(&values), contributors.combine(selected))
+        read.add_summary_evidence(range, Some((window, now)), (total, contributors))
     })
 }
 
 /// The exact combination of every owner's partial. Addition in wide form is associative and exact, so the order and the
 /// grouping of the owners cannot change the total.
 pub fn combine<'a>(parts: impl IntoIterator<Item = &'a WideSummary>, sums: usize) -> WideSummary {
-    parts.into_iter().fold(WideSummary::zero(sums), |total, part| total.add(part))
+    let mut total = WideSummary::zero(sums);
+    for part in parts { total += part; }
+    total
 }
 
 pub fn answer(
@@ -125,6 +126,67 @@ mod tests {
     fn total(parts: &[WideSummary], overflow: Overflow) -> Result<Total> { finish(combine(parts, 1), overflow) }
 
     fn max() -> Coefficient { coefficient::widen(i128::MAX) }
+
+    #[test]
+    fn ranges_reuse_one_wide_total_and_add_only_their_admitted_contributors() {
+        use crate::{projection::VersionId, section::{EraseMask, Section, Sign, SignedEntry, Summary}};
+
+        let window = ValidSlice { from: -5, to: 5 };
+        let row = |id, sign, at, value| {
+            let version = VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: 0 };
+            let mut key = vec![id];
+            version.encode(&mut key);
+            window.append(&mut key);
+            SignedEntry {
+                key, version, at, time: 1, sign, payload: 9i64.to_be_bytes().to_vec(),
+                summary: Summary { rows: 1, length: 4, sums: vec![value] },
+            }
+        };
+        let first = row(1, Sign::Plus, 1, i128::MAX);
+        let second = row(2, Sign::Plus, 1, 1);
+        let hidden = row(3, Sign::Plus, 1, i128::MIN);
+        let mask = EraseMask::new([hidden.version]);
+        let sections = [Section::new(vec![first.clone(), second, hidden]), Section::new(vec![row(2, Sign::Minus, 2, 1)])];
+        let ranges = [(vec![1], vec![2]), (vec![2], vec![4]), (vec![5], vec![])];
+        for cut in [1, 2] {
+            let read = IndexRead::new(&sections, cut, &mask);
+            for now in [8, 9] {
+                let mut held = (WideSummary::zero(2), ContributorDigest::default());
+                let buffer = held.0.sums.as_ptr();
+                let mut expected = held.clone();
+                for range in &ranges {
+                    let frame = Some((window, now));
+                    let (values, evidence) = read.summary_evidence(range, frame, 2);
+                    expected = (expected.0.add(&values), expected.1.combine(evidence));
+                    held = read.add_summary_evidence(range, frame, held);
+                    assert_eq!(held.0.sums.as_ptr(), buffer);
+                    assert_eq!(held, expected);
+                }
+                assert_eq!(partial_with_contributors(&read, &ranges, window, now, 2), expected);
+                assert_eq!(held.0.rows, if now == 9 { 0 } else if cut == 1 { 2 } else { 1 });
+                if now == 8 && cut == 2 { assert_eq!(held.1, ContributorDigest::signed(&first)); }
+            }
+        }
+    }
+
+    #[test]
+    fn owner_partials_extend_to_the_widest_measures_and_keep_narrow_prefixes() {
+        let wide = WideSummary { rows: 2, length: 3, sums: vec![max(), coefficient::widen(-7)] };
+        let parts = [part(1, max()), wide, part(-1, coefficient::negate(max()))];
+        for sums in 0..=3 {
+            let mut expected = WideSummary::zero(sums);
+            let mut total = expected.clone();
+            for part in &parts {
+                let old = total.sums.as_ptr();
+                let fits = total.sums.len() >= part.sums.len();
+                expected = expected.add(part);
+                total += part;
+                assert_eq!(total, expected);
+                if fits { assert_eq!(total.sums.as_ptr(), old); }
+            }
+            assert_eq!(combine(&parts, sums), expected);
+        }
+    }
 
     #[test]
     fn a_total_keeps_the_unsigned_row_count_domain() {

@@ -176,6 +176,12 @@ impl WideSummary {
     }
 }
 
+impl std::ops::AddAssign<&WideSummary> for WideSummary {
+    fn add_assign(&mut self, other: &Self) {
+        self.add_values(other.rows, other.length, other.sums.iter().copied());
+    }
+}
+
 /// One signed entry: its key, the version it derives from, the commit position and system time that wrote it, its sign,
 /// the payload the scan checks (filter fields and the kind's residual input), and its summary contribution.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -328,8 +334,7 @@ impl SectionSummary {
     }
 
     fn add_prefix(&mut self, prefix: &Self) {
-        let values = &prefix.values;
-        self.values.add_values(values.rows, values.length, values.sums.iter().copied());
+        self.values += &prefix.values;
         self.contributors = self.contributors.combine(prefix.contributors);
     }
 }
@@ -1758,13 +1763,13 @@ impl<'a> IndexRead<'a> {
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
     /// contribution, with no netting needed.
     pub fn summary(&self, range: &KeyRange, sums: usize) -> WideSummary {
-        self.summarize_sections(range, sums, None).values
+        self.summary_evidence(range, None, sums).0
     }
 
     /// Exact signed totals for ranked entries at the same system cut and valid instant as `scan_valid`.
     pub fn summary_valid(&self, range: &KeyRange, window: ValidSlice, now: i64) -> WideSummary {
         if section_w35_step::sums_answer(window.width()) {
-            return self.summarize_sections(range, 0, Some((window, now))).values;
+            return self.summary_evidence(range, Some((window, now)), 0).0;
         }
         let mut total = WideSummary::default();
         for entry in self.scan_valid(range, window, now) { total.add_stored(&entry.summary, Sign::Plus); }
@@ -1774,7 +1779,7 @@ impl<'a> IndexRead<'a> {
     /// Totals whose retractions name the whole asserted slice.
     /// At any valid window a retraction removes exactly the contribution of the slice it names.
     pub fn summary_slices(&self, range: &KeyRange, window: ValidSlice, now: i64, sums: usize) -> WideSummary {
-        self.summarize_sections(range, sums, Some((window, now))).values
+        self.summary_evidence(range, Some((window, now)), sums).0
     }
 
     /// Count and contributor evidence use the same cut, validity and erase admission.
@@ -1785,16 +1790,18 @@ impl<'a> IndexRead<'a> {
 
     /// The value and occurrences from a single admitted signed fold.
     pub fn summary_evidence(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>, sums: usize) -> (WideSummary, ContributorDigest) {
-        let summary = self.summarize_sections(range, sums, window);
-        (summary.values, summary.contributors)
+        self.add_summary_evidence(range, window, (WideSummary::zero(sums), ContributorDigest::default()))
     }
 
-    fn summarize_sections(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> SectionSummary {
-        let mut total = SectionSummary { values: WideSummary::zero(sums), ..SectionSummary::default() };
+    /// Add this range to the same wide totals and signed occurrence digest as the preceding ranges.
+    pub fn add_summary_evidence(
+        &self, range: &KeyRange, window: Option<(ValidSlice, i64)>, (values, contributors): (WideSummary, ContributorDigest),
+    ) -> (WideSummary, ContributorDigest) {
+        let mut total = SectionSummary { values, contributors };
         for section in self.active_sections() {
             section.summarize(range, self, window, &mut total);
         }
-        total
+        (total.values, total.contributors)
     }
 }
 
