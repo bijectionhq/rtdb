@@ -43319,6 +43319,20 @@ rust/crates/xtql/src/bind.rs	validate_temporal	shell	Translates the plan volatil
 rust/crates/xtql/src/bind.rs	where_tail	shell	Applies the Where tail and restores visible columns.
 rust/crates/xtql/src/bind.rs	without_tail	shell	Applies the Without tail and restores visible columns.
 rust/crates/xtql/src/bind.rs	parameter_type	shell	Projects the supplied type or the unknown parameter type.
+rust/crates/xtql/src/bind.rs	collection_value	shell	Binds collection elements in order and constructs their list or set.
+rust/crates/xtql/src/bind.rs	group_columns	shell	Resolves the grouping columns before aggregate arguments are projected.
+rust/crates/xtql/src/bind.rs	join_clause	shell	Binds dependent arguments and projects the requested outputs before joining.
+rust/crates/xtql/src/bind.rs	joined_variables	shell	Applies join_dependent_wins while making outer-side fields nullable.
+rust/crates/xtql/src/bind.rs	queue_clause	shell	Queues each binding and predicate separately for unify_clause_priority.
+rust/crates/xtql/src/bind.rs	rewrite_call	shell	Rewrites an aggregate or visits arguments of a scalar call.
+rust/crates/xtql/src/bind.rs	scalar_column_type	shell	Makes the one column admitted by scalar_subquery_width_valid nullable.
+rust/crates/xtql/src/bind.rs	subquery_arguments	shell	Binds each explicit or implicit argument in the outer scope after subquery_arity_valid.
+rust/crates/xtql/src/bind.rs	unify_source	shell	Refuses star expansion before joining a source in unify.
+rust/crates/xtql/src/bind.rs	variable_expr	shell	Looks up lexical parameters before fields only for ordinary variables.
+rust/crates/xtql/src/bind.rs	bind_cast	shell	Validates the bound source before attaching the session timezone.
+rust/crates/xtql/src/bind.rs	bind_field	shell	Binds the object and looks up the projected field type.
+rust/crates/xtql/src/bind.rs	scope_result	shell	Maps aggregate_scope to the corresponding typed expression error.
+rust/crates/xtql/src/bind.rs	shared_fields	shell	Pairs same-name fields in left input order for join conditions.
 rust/crates/xtql/src/ast.rs	column_tail	shell	Dispatches non-window tails using the binding operator table.
 rust/crates/xtql/src/ast.rs	function_call	shell	Reads the non-conversion call arguments from the operator table.
 rust/crates/xtql/src/ast.rs	query_operator	shell	Dispatches the query_op action for a named form.

@@ -329,3 +329,37 @@ pub(crate) fn output_action<T>(previous: Option<(T, bool)>) -> OutputAction<T> {
 pub(crate) fn projection_source<T>(unify: bool, existing: Option<T>) -> Option<T> {
     if unify { existing } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> index == 0 && applies,
+))]
+pub(crate) fn first_argument(index: usize, applies: bool) -> bool {
+    index == 0 && applies
+}
+
+pub(crate) enum Scope { Missing, Ungrouped, Valid }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if missing { Scope::Missing }
+        else if ungrouped { Scope::Ungrouped }
+        else { Scope::Valid }),
+))]
+pub(crate) fn aggregate_scope(missing: bool, ungrouped: bool) -> Scope {
+    if missing { Scope::Missing }
+    else if ungrouped { Scope::Ungrouped }
+    else { Scope::Valid }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !aggregate && !grouped,
+))]
+pub(crate) fn needs_group(aggregate: bool, grouped: bool) -> bool {
+    !aggregate && !grouped
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> grouped && array,
+))]
+pub(crate) fn grouped_array(grouped: bool, array: bool) -> bool {
+    grouped && array
+}

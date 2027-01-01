@@ -250791,7 +250791,11 @@
         "rtdb_xtql::bind_step::named_call": "rust/crates/xtql/src/bind_step.rs",
         "rtdb_xtql::bind_step::parameter_position": "rust/crates/xtql/src/bind_step.rs",
         "rtdb_xtql::bind_step::output_action": "rust/crates/xtql/src/bind_step.rs",
-        "rtdb_xtql::bind_step::projection_source": "rust/crates/xtql/src/bind_step.rs"
+        "rtdb_xtql::bind_step::projection_source": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::first_argument": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::aggregate_scope": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::needs_group": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::grouped_array": "rust/crates/xtql/src/bind_step.rs"
       },
       "controls": {
         "a_closing_brace_is_a_token": {
@@ -251509,6 +251513,34 @@
           "find": "    if unify { existing } else { None }",
           "replace": "    if unify { None } else { existing }",
           "defect": "Constrains replacement projections instead of unification."
+        },
+        "xtql_first_argument_mutant": {
+          "function": "rtdb_xtql::bind_step::first_argument",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    index == 0 && applies\n}",
+          "replace": "    index != 0 && applies\n}",
+          "defect": "Applies first-argument demand to later arguments."
+        },
+        "xtql_aggregate_scope_mutant": {
+          "function": "rtdb_xtql::bind_step::aggregate_scope",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    if missing { Scope::Missing }\n    else",
+          "replace": "    if missing { Scope::Valid }\n    else",
+          "defect": "Accepts a missing aggregate input."
+        },
+        "xtql_needs_group_mutant": {
+          "function": "rtdb_xtql::bind_step::needs_group",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    !aggregate && !grouped\n}",
+          "replace": "    !aggregate || !grouped\n}",
+          "defect": "Requires a grouping key for an aggregate result."
+        },
+        "xtql_grouped_array_mutant": {
+          "function": "rtdb_xtql::bind_step::grouped_array",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    grouped && array\n}",
+          "replace": "    grouped || array\n}",
+          "defect": "Retypes scalar aggregates as grouped arrays."
         }
       }
     }
