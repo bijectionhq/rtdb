@@ -59,6 +59,30 @@ fn lags_an_erase(error: &Anomaly) -> bool {
     )
 }
 
+fn after_refusal(refused: &Anomaly, reserve_lent: bool, waited: bool, budget: u64) -> decision_step::ResolutionRetryAction {
+    let too_large = refused.code == rtdb_log::errors::RECORD_TOO_LARGE;
+    let reads_too_long = refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG;
+    decision_step::resolution_retry_action(too_large, reserve_lent, waited, reads_too_long, budget, LEAST_PART_BYTES)
+}
+
+/// Gives the next try a smaller budget. Answers `refused` once a smaller one cannot help.
+fn shrink_part(part: &mut FamilyResolution, refused: Anomaly) -> Result<()> {
+    part.budget = smaller_part(part.budget, LEAST_PART_BYTES).ok_or(refused)?;
+    Ok(())
+}
+
+/// Whether a wave of `taken` writes may take `input` too. The wave validates every candidate against one predecessor, and a
+/// later check of the versions must see what the preceding members have staged.
+fn joins_prefix(input: &DecisionInput<'_>, index: usize, taken: usize, room: usize) -> bool {
+    !resolution_step::needs_staged_versions(index, input.premises.versions.is_some())
+        && decisions_w29_step::wave_takes(taken, room, input.wave_eligible())
+}
+
+/// A write that a reservation holds or that was rewritten is decided afresh.
+fn takes_prepared(checked: Option<&rtdb_tx::reservation::book::Check>, kernel: Option<&Request>) -> bool {
+    decisions_w30_step::takes_prepared(checked.is_some(), kernel.is_some())
+}
+
 fn needs_erasure_admit(request: &GuardedWrite) -> bool {
     request.uses_erasure()
 }
@@ -294,22 +318,14 @@ impl DecisionInput<'_> {
     }
 
     fn wave_evidence(&self, basis: &WaveBasis) -> Option<(&Prefetched, &PreResolved)> {
-        let request = self.request;
         let prepared = self.prefetched.as_ref()?;
-        if !decisions_w30_step::shares_basis(prepared.mark.generation == basis.generation, prepared.durable.cut() == basis.durable_cut) {
-            return None;
-        }
-        let authority = self.order.authority();
-        let namespace = authority.map(|scope| scope.receipt_namespace);
-        let receipt_key = TransactState::anchored_receipt_read_key(
-            &request.key, namespace, request.anchor,
-        );
+        if !decisions_w30_step::shares_basis(prepared.mark.generation == basis.generation, prepared.durable.cut() == basis.durable_cut) { return None; }
+        let namespace = self.order.authority().map(|scope| scope.receipt_namespace);
+        let receipt_key = TransactState::anchored_receipt_read_key(&self.request.key, namespace, self.request.anchor);
         if !prepared.durable.contains(&receipt_key) { return None; }
         let resolved = prepared.resolved.as_ref()?;
         if !decisions_w30_step::joins_wave(resolved.mark == prepared.mark, resolved.is_parallel_adapter_eligible()) { return None; }
-        if needs_erasure_admit(request) {
-            return None;
-        }
+        if needs_erasure_admit(self.request) { return None; }
         Some((prepared, resolved))
     }
 }
@@ -379,6 +395,11 @@ pub(super) fn inherited(meta: &rtdb_fold_persisted::history::DbHead) -> u64 {
     meta.inherited_birth_version().map_or(0, |version| version.0)
 }
 
+/// The version that a recovery of the region reaches. Without a recovery image, that is what the database was born with.
+fn covered_version(covered: Option<u64>, meta: &rtdb_fold_persisted::history::DbHead) -> u64 {
+    match covered { Some(covered) => covered, None => inherited(meta) }
+}
+
 impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
@@ -409,15 +430,13 @@ impl WriteView<'_> {
     /// An erasure passes: a legal duty does not wait for a recovery image.
     fn require_covered(&self, request: &GuardedWrite, ahead: usize) -> Result<()> {
         let coverage = self.database.db_log.fence().coverage(self.database.options.database);
-        let Some((coverage, limit)) = coverage.and_then(|coverage| Some((coverage, coverage.limit?.get()))) else { return Ok(()) };
+        let Some((covered, limit)) = coverage.and_then(|coverage| Some((coverage.covered, coverage.limit?.get()))) else { return Ok(()) };
         if matches!(transact_kind(request), RequestKind::Erasure) { return Ok(()); }
-        let writer = self.database.seat.phase.serving().ok_or_else(no_writer)?;
-        let head = writer.pipeline.predecessor().basis.version().0;
-        let covered = coverage.covered.unwrap_or_else(|| inherited(writer.pipeline.meta()));
+        let pipeline = &self.database.seat.phase.serving().ok_or_else(no_writer)?.pipeline;
+        let (head, covered) = (pipeline.predecessor().basis.version().0, covered_version(covered, pipeline.meta()));
         if uncovered::admits_uncovered(head, ahead as u64, covered, limit) { return Ok(()); }
         Err(Anomaly::from_code(rtdb_log::errors::REGION_UNCOVERED, format!(
-            "The newest recovery image covers version {covered} and the head is at {head}: the loss of the region would cost more than the {limit} commits this cell allows",
-        )))
+            "The newest recovery image covers version {covered} and the head is at {head}: the loss of the region would cost more than the {limit} commits this cell allows")))
     }
 
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
@@ -466,21 +485,11 @@ impl Writes<'_> {
         started: bijection_effects::Tick,
     ) -> Result<()> {
         let reserve_lent = refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT;
-        let waited = if reserve_lent { self.database.waits_for_reserve(started).await } else { false };
-        match decision_step::resolution_retry_action(
-            refused.code == rtdb_log::errors::RECORD_TOO_LARGE,
-            reserve_lent,
-            waited,
-            refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG,
-            part.budget,
-            LEAST_PART_BYTES,
-        ) {
+        let waited = reserve_lent && self.database.waits_for_reserve(started).await;
+        match after_refusal(&refused, reserve_lent, waited, part.budget) {
             decision_step::ResolutionRetryAction::WaitAndRetry => Ok(()),
             decision_step::ResolutionRetryAction::ClampToLeast => { part.budget = LEAST_PART_BYTES; Ok(()) }
-            decision_step::ResolutionRetryAction::ShrinkBudget => match smaller_part(part.budget, LEAST_PART_BYTES) {
-                Some(budget) => { part.budget = budget; Ok(()) }
-                None => Err(refused),
-            },
+            decision_step::ResolutionRetryAction::ShrinkBudget => shrink_part(part, refused),
             decision_step::ResolutionRetryAction::Stop => Err(refused),
         }
     }
@@ -705,12 +714,7 @@ impl Writes<'_> {
         kernel: &Request,
         write_ctx: rtdb_tx::decide::WriteContext<'_>,
     ) -> Result<Planned> {
-        use decision_step::ValidationTime;
-        let now = match decision_step::validation_time_step(witnessed, request.window.not_before.is_some(), request.retry_horizon().is_some()) {
-            ValidationTime::Witnessed(time) => time.lower().timestamp(),
-            ValidationTime::Keeper => self.database.keeper_time().await?.lower().timestamp(),
-            ValidationTime::Durable => self.database.durable_transactions()?.cut().system_time,
-        };
+        let now = self.validation_time(request, witnessed).await?;
         let mut validating = match self.database.seat.phase.serving() {
             Some(_) => None,
             None => Some(self.database.write_view().new_pipeline()?),
@@ -739,29 +743,43 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let decisions = Vec::with_capacity(requests.len());
-        let closure = match self.database.erasure_work().hold_family_closure().await {
-            Ok(()) => self.database.family_hold_mask_read(),
-            Err(error) => Err(error),
-        };
+        let closure = self.family_closure().await;
         let mut pass = GroupPass {
             features, buffers, decisions, closure, clock: GroupClock::default(), deferred_drops: Vec::new(), missed: false,
         };
         let mut remaining = requests.into_iter();
-        while !remaining.as_slice().is_empty() {
-            if let Some(last) = self.install_group_wave(remaining.as_mut_slice(), &mut pass).await {
-                remaining.nth(last);
-                continue;
-            }
-            let Some(input) = remaining.next() else { break };
-            if resolution_step::stop_at_pinned(pass.missed, input.preparation == Preparation::Pinned) {
-                break;
-            }
-            self.decide_member(input, &mut pass).await;
-        }
+        while !remaining.as_slice().is_empty() && self.advance_group(&mut remaining, &mut pass).await {}
         if !pass.deferred_drops.is_empty() {
             bijection_effects::release(self.database.options.monotonic.as_ref(), pass.deferred_drops);
         }
         pass.decisions
+    }
+
+    /// The time that a validation is judged at.
+    async fn validation_time(&mut self, request: &GuardedWrite, witnessed: Option<TimeWindow>) -> Result<Timestamp> {
+        use decision_step::ValidationTime;
+        Ok(match decision_step::validation_time_step(witnessed, request.window.not_before.is_some(), request.retry_horizon().is_some()) {
+            ValidationTime::Witnessed(time) => time.lower().timestamp(),
+            ValidationTime::Keeper => self.database.keeper_time().await?.lower().timestamp(),
+            ValidationTime::Durable => self.database.durable_transactions()?.cut().system_time,
+        })
+    }
+
+    async fn family_closure(&mut self) -> Result<rtdb_fold_core::erasure::LedgerMark> {
+        self.database.erasure_work().hold_family_closure().await?;
+        self.database.family_hold_mask_read()
+    }
+
+    /// Decides the next write of the group, or the next run of writes together. Answers whether the group goes on.
+    async fn advance_group(&mut self, remaining: &mut std::vec::IntoIter<DecisionInput<'_>>, pass: &mut GroupPass) -> bool {
+        if let Some(last) = self.install_group_wave(remaining.as_mut_slice(), pass).await {
+            remaining.nth(last);
+            return true;
+        }
+        let Some(input) = remaining.next() else { return false };
+        if resolution_step::stop_at_pinned(pass.missed, input.preparation == Preparation::Pinned) { return false; }
+        self.decide_member(input, pass).await;
+        true
     }
 
     async fn install_group_wave(&mut self, requests: &mut [DecisionInput<'_>], pass: &mut GroupPass) -> Option<usize> {
@@ -775,15 +793,9 @@ impl Writes<'_> {
     }
 
     fn stale_member(&self, input: &DecisionInput<'_>) -> bool {
-        if input.preparation != Preparation::Pinned
-            && let Some(writer) = self.database.seat.phase.serving()
-            && self.database.require_locally_clear().is_ok()
-            && self.database.durable_transactions()
-                .is_ok_and(|durable| input.needs_receipt_refresh(writer.pipeline.generation(), durable))
-        {
-            return true;
-        }
-        false
+        if input.preparation == Preparation::Pinned || self.database.require_locally_clear().is_err() { return false; }
+        let Some(writer) = self.database.seat.phase.serving() else { return false };
+        self.database.durable_transactions().is_ok_and(|durable| input.needs_receipt_refresh(writer.pipeline.generation(), durable))
     }
 
     async fn decide_member(&mut self, input: DecisionInput<'_>, pass: &mut GroupPass) {
@@ -831,48 +843,25 @@ impl Writes<'_> {
         prefetched: &mut Option<Prefetched>, preparation: Preparation, ordered: OrderedMember,
         buffers: &Arc<BufferPool>, family_mask_read: &rtdb_fold_core::erasure::LedgerMark, deferred_drops: &mut Vec<Prefetched>,
     ) -> Result<MemberResult> {
-        let OrderedMember {
-            mut admission, request_matched, writer_epoch, stream, member_clock, checked, kernel, features,
-        } = ordered;
-        let authority = order.authority();
+        let OrderedMember { mut admission, request_matched, writer_epoch, stream, member_clock, checked, kernel, features } = ordered;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
-        let census_moment = Timestamp(decision_step::member_moment(member_clock.census_moment.0, writer.pipeline.meta().census_fold().moment_time().0));
-        let grant = writer.grant_at_floor(stream, census_moment.max(member_clock.now), rtdb_tx::time_window::TimeWindow::of(request))?;
-        let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment)
-            .with_witnessed_upper(member_clock.ceiling);
-        let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
-            .with_counter_epoch(writer_epoch.epoch);
-        if decisions_w30_step::takes_prepared(checked.is_some(), kernel.is_some())
-            && let Some(candidate) = try_resolve_preresolved(
-                &writer.pipeline,
-                prefetched,
-                request,
-                request_matched,
-                rtdb_tx::decide::DecisionContext::for_write(frame, member_clock.now, write),
-                writer_epoch.epoch,
-                &mut admission,
-                deferred_drops,
-            )?
-        {
+        let (grant, frame) = frame_member(writer, stream, &member_clock, request)?;
+        let (now, epoch, mask) = (member_clock.now, writer_epoch.epoch, family_mask_read.clone());
+        let write = rtdb_tx::decide::WriteContext::new(features, claims, order.authority()).with_visibility(order.visibility()).with_counter_epoch(epoch);
+        let (context, takes) = (rtdb_tx::decide::DecisionContext::for_write(frame, now, write), takes_prepared(checked.as_ref(), kernel.as_ref()));
+        let prepared = takes.then(|| try_resolve_preresolved(
+            &writer.pipeline, prefetched, request, request_matched, context, epoch, &mut admission, deferred_drops)).transpose()?.flatten();
+        if let Some(candidate) = prepared {
             let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
-            let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
-                writer_epoch, stream, family_mask_read.clone())?;
+            let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant, writer_epoch, stream, mask)?;
             tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
             return Ok(MemberResult::Planned(planned.holding(admission)));
         }
-        let reads = OrderedReads { admission, checked, kernel, frame, now: member_clock.now, write, preparation };
-        let resolution = reads.resolve_group_reads(
-            &writer.pipeline, request, prefetched, buffers, &self.database.options.memory,
-        ).await?;
-        let (decision, admission) = match resolution {
-            Resolution::Complete(decision, admission) => (decision, admission),
-            Resolution::Incomplete(round, charge) => {
-                let repair = build_repair(&writer.pipeline, &self.database.options.memory, round, &charge);
-                return Ok(MemberResult::Missed(repair));
-            }
-        };
-        let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
-        Ok(MemberResult::Planned(planned.holding(admission)))
+        let (reads, memory) = (OrderedReads { admission, checked, kernel, frame, now, write, preparation }, &self.database.options.memory);
+        match reads.resolve_group_reads(&writer.pipeline, request, prefetched, buffers, memory).await? {
+            Resolution::Complete(decision, charge) => Ok(MemberResult::Planned(stage_ordered(writer, decision, grant, writer_epoch, stream, mask)?.holding(charge))),
+            Resolution::Incomplete(round, charge) => Ok(MemberResult::Missed(build_repair(&writer.pipeline, memory, round, &charge))),
+        }
     }
 
     /// Deterministically orders a contiguous prefix of strictly disjoint, pre-resolved plain adapter
@@ -889,16 +878,23 @@ impl Writes<'_> {
         base_features: &'static [&'static str],
         family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
     ) -> usize {
-        let Ok(Some(basis)) = self.wave_basis(requests) else { return 0 };
-        let Ok(Some(window)) = self.wave_window(requests, basis, clock, base_features).await else { return 0 };
-        let prefix = self.fund_wave(requests, &window).await;
-        if !decisions_w29_step::wave_repays(prefix.candidates.len()) { return 0; }
+        let Some((window, prefix)) = self.funded_wave(requests, clock, base_features).await else { return 0 };
         let Some(writer) = self.database.seat.phase.serving() else { return 0 };
         let Ok(grants) = Self::wave_grants(writer, &window, prefix.candidates.len()) else { return 0 };
         let Some(jobs) = Self::wave_jobs(writer, requests, &window, &grants, &prefix.candidates) else { return 0 };
         let memory = Arc::clone(writer.pipeline.durable().memory());
         let results = self.rebind_jobs(jobs, memory, window.member_clock.now).await;
         self.install_rebound(requests, decisions, deferred_drops, &window, &grants, prefix.candidates, results, family_mask_read)
+    }
+
+    /// The writes at the front of `requests` that are worth rebinding together, and the window that they are decided in.
+    async fn funded_wave(
+        &mut self, requests: &mut [DecisionInput<'_>], clock: &mut GroupClock, base_features: &'static [&'static str],
+    ) -> Option<(WaveWindow, WavePrefix)> {
+        let Ok(Some(basis)) = self.wave_basis(requests) else { return None };
+        let Ok(Some(window)) = self.wave_window(requests, basis, clock, base_features).await else { return None };
+        let prefix = self.fund_wave(requests, &window).await;
+        decisions_w29_step::wave_repays(prefix.candidates.len()).then_some((window, prefix))
     }
 
     fn wave_basis(&self, requests: &[DecisionInput<'_>]) -> Result<Option<WaveBasis>> {
@@ -941,17 +937,20 @@ impl Writes<'_> {
             ..WavePrefix::default()
         };
         for (index, input) in requests.iter().enumerate() {
-            // The wave validates every candidate against one predecessor. A later
-            // check of the versions must see what the preceding members have staged.
-            if resolution_step::needs_staged_versions(index, input.premises.versions.is_some()) { break; }
-            if !decisions_w29_step::wave_takes(prefix.candidates.len(), room, input.wave_eligible()) { break; }
-            let Some((prepared, resolved)) = input.wave_evidence(&window.basis) else { break };
-            let Ok(Some(candidate)) = self.admit_wave_member(input, prepared, resolved, index, &prefix, window).await else { break };
-            prefix.identities.insert(candidate.identity.clone());
-            prefix.footprints.record_at_position(index as u64 + 1, resolved.footprint(), resolved.write());
-            prefix.candidates.push(candidate);
+            if !self.extend_wave(input, index, &mut prefix, window).await { break; }
         }
         prefix
+    }
+
+    /// Adds `input` to the wave, and answers whether it joined.
+    async fn extend_wave(&mut self, input: &DecisionInput<'_>, index: usize, prefix: &mut WavePrefix, window: &WaveWindow) -> bool {
+        if !joins_prefix(input, index, prefix.candidates.len(), window.room) { return false; }
+        let Some((prepared, resolved)) = input.wave_evidence(&window.basis) else { return false };
+        let Ok(Some(candidate)) = self.admit_wave_member(input, prepared, resolved, index, prefix, window).await else { return false };
+        prefix.identities.insert(candidate.identity.clone());
+        prefix.footprints.record_at_position(index as u64 + 1, resolved.footprint(), resolved.write());
+        prefix.candidates.push(candidate);
+        true
     }
 
     async fn admit_wave_member(
@@ -1037,29 +1036,30 @@ impl Writes<'_> {
         results: impl Iterator<Item = Result<Option<rtdb_tx::transact::ReboundAppend>>>,
         family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
     ) -> usize {
-        let grants = span.grants;
         // Sequentially fold census + advance DbHead + stage in exact commit order.
         let mut installed = 0usize;
-        for ((cand, (grant, _)), outcome) in candidates.into_iter().zip(grants).zip(results) {
-            let payload = match outcome {
-                Ok(Some(payload)) if decisions_w31_step::fits_room(payload.retained_batch_bytes(), cand.admission.staging_room()) => payload,
-                _ => break,
-            };
+        for ((cand, (grant, _)), outcome) in candidates.into_iter().zip(span.grants).zip(results) {
             let Some(input) = requests.get_mut(cand.index) else { break };
-            let Ok(planned) = self.stage_rebound(window, span, cand, grant, payload, input.request, family_mask_read) else { break };
-            if let Some(prepared) = input.prefetched.take() {
-                deferred_drops.push(prepared);
-            }
+            let Ok(Some(planned)) = self.stage_fitting(window, span, cand, grant, outcome, input.request, family_mask_read) else { break };
+            deferred_drops.extend(input.prefetched.take());
             decisions.push(GroupDecision::Decided(Ok(planned)));
             installed += 1;
         }
-        if installed > 0 {
-            tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = installed as u64, parallel_rebound_writes = installed as u64);
-        }
+        trace_rebound(installed);
         installed
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Stages a rebound append. `None` where there is none, or the bytes that its member was admitted for do not hold it.
+    #[allow(clippy::too_many_arguments)]
+    fn stage_fitting(
+        &mut self, window: &WaveWindow, span: &WaveGrants, cand: WaveCandidate, grant: crate::pipeline::sequencer::Grant,
+        outcome: Result<Option<rtdb_tx::transact::ReboundAppend>>, request: &GuardedWrite, family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
+    ) -> Result<Option<Planned>> {
+        let Some(payload) = fitting(outcome, &cand.admission) else { return Ok(None) };
+        self.stage_rebound(window, span, cand, grant, payload, request, family_mask_read).map(Some)
+    }
+
     fn stage_rebound(
         &mut self, window: &WaveWindow, span: &WaveGrants, cand: WaveCandidate, grant: crate::pipeline::sequencer::Grant,
         payload: rtdb_tx::transact::ReboundAppend, request: &GuardedWrite, family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
@@ -1075,10 +1075,30 @@ impl Writes<'_> {
     }
 }
 
+/// The rebound append, where the bytes that its member was admitted for hold it.
+fn fitting(
+    outcome: Result<Option<rtdb_tx::transact::ReboundAppend>>, admission: &Admission,
+) -> Option<rtdb_tx::transact::ReboundAppend> {
+    let Ok(Some(payload)) = outcome else { return None };
+    decisions_w31_step::fits_room(payload.retained_batch_bytes(), admission.staging_room()).then_some(payload)
+}
+
+fn trace_rebound(installed: usize) {
+    if installed > 0 {
+        tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = installed as u64, parallel_rebound_writes = installed as u64);
+    }
+}
+
 async fn enrich_group_request(database: &WriterCore, request: &GuardedWrite) -> Result<Option<Request>> {
     if !needs_erasure_admit(request) { return Ok(None); }
     let admitted = Box::pin(database.erasure().admit_erase_ancestry(request)).await?;
     Ok(Some(Request::Write(Box::new(admitted))))
+}
+
+/// Takes the append that was prepared with the reads, where both were made at the same head.
+fn take_eligible(prepared: &mut Prefetched) -> Option<PreResolved> {
+    let resolved = prepared.resolved.take()?;
+    decision_step::preresolved_eligible(true, true, resolved.mark == prepared.mark).then_some(resolved)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1093,27 +1113,14 @@ fn try_resolve_preresolved(
     deferred_drops: &mut Vec<Prefetched>,
 ) -> Result<Option<UnpublishedDecision>> {
     let Some(prepared) = prefetched.as_mut() else { return Ok(None); };
-    let Some(resolved) = prepared.resolved.take() else { return Ok(None); };
-    if !decision_step::preresolved_eligible(true, true, resolved.mark == prepared.mark) {
-        return Ok(None);
-    }
+    let Some(resolved) = take_eligible(prepared) else { return Ok(None); };
     let charge = evidence_charge(
         prepared.reads.bytes() as u64, prepared.admission.charged(), prepared.reads.cut() == pipeline.predecessor(),
     );
-    let Some(candidate) = pipeline.judge_preresolved(
-        resolved,
-        &mut prepared.reads,
-        request,
-        request_matched,
-        context,
-        epoch,
-        decisions_w30_step::room_after(admission.staging_room(), charge),
-    )? else {
-        return Ok(None);
-    };
-    if let Some(prepared) = prefetched.take() {
-        deferred_drops.push(prepared);
-    }
+    let room = decisions_w30_step::room_after(admission.staging_room(), charge);
+    let judged = pipeline.judge_preresolved(resolved, &mut prepared.reads, request, request_matched, context, epoch, room)?;
+    let Some(candidate) = judged else { return Ok(None) };
+    deferred_drops.extend(prefetched.take());
     admission.charge(charge)?;
     Ok(Some(candidate))
 }
@@ -1134,10 +1141,15 @@ fn build_repair(
         generation: pipeline.generation(),
         position: pipeline.predecessor().basis.position(),
     };
-    // Never carry unpublished-write credit into the preparation task.
-    let mut admission = Admission::read(memory).ok()?;
-    admission.charge(resolution_step::repair_charge(charge.charged(), reads.bytes() as u64)).ok()?;
+    let admission = repair_admission(memory, resolution_step::repair_charge(charge.charged(), reads.bytes() as u64)).ok()?;
     Some(Repair { mark, reads, missing, admission })
+}
+
+/// Admits the reads of a repair afresh. Unpublished-write credit is never carried into the preparation task.
+fn repair_admission(memory: &Arc<rtdb_budget::memory::MemoryBudget>, bytes: u64) -> Result<Admission> {
+    let mut admission = Admission::read(memory)?;
+    admission.charge(bytes)?;
+    Ok(admission)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1176,6 +1188,22 @@ impl ReadRound {
     }
 }
 
+type Carried<'a> = (
+    Prefetched, Vec<&'a rtdb_fold_persisted::persisted::ReadFootprint>, Vec<&'a rtdb_fold_persisted::live::StagedWrite>,
+);
+
+/// The prepared reads that the kept decisions can bring forward to `head`, with those decisions.
+fn carried_reads<'a>(
+    pipeline: &'a SpeculativeHead, head: &HeadState, kernel: &Request, prefetched: Option<Prefetched>,
+) -> Option<Carried<'a>> {
+    let prepared = prefetched?;
+    let (written, staged) = pipeline.staged_since(prepared.mark)?;
+    let (reads, mark) = (&prepared.reads, prepared.mark);
+    let carries = brings_forward(reads.cut().basis.position(), mark.position, reads.cut() == head.cut(), !written.is_empty())
+        && reads.covers_valid_from(rtdb_tx::decide::read_valid_from(head, kernel));
+    carries.then_some((prepared, written, staged))
+}
+
 /// Validate the complete suffix before transferring any prepared evidence to the write.
 fn first_reads(
     pipeline: &SpeculativeHead,
@@ -1186,19 +1214,10 @@ fn first_reads(
     admission: &mut Admission,
 ) -> Result<ReadRound> {
     let cut = head.cut();
-    let Some(Prefetched { mark, mut reads, durable, admission: snapshot_admission, .. }) = prefetched else {
+    let Some((prepared, written, staged)) = carried_reads(pipeline, head, kernel, prefetched) else {
         return Ok(ReadRound::missing(head, keys));
     };
-    let Some((written, staged)) = pipeline.staged_since(mark) else {
-        return Ok(ReadRound::missing(head, keys));
-    };
-    if !brings_forward(reads.cut().basis.position(), mark.position, reads.cut() == cut, !written.is_empty()) {
-        return Ok(ReadRound::missing(head, keys));
-    }
-    let valid_from = rtdb_tx::decide::read_valid_from(head, kernel);
-    if !reads.covers_valid_from(valid_from) {
-        return Ok(ReadRound::missing(head, keys));
-    }
+    let Prefetched { mark, mut reads, durable, admission: snapshot_admission, .. } = prepared;
     let touched = reads.touched(mark.position, &written);
     admission.charge(evidence_charge(reads.bytes() as u64, snapshot_admission.charged(), reads.cut() == cut))?;
     drop(durable);
@@ -1206,6 +1225,32 @@ fn first_reads(
     let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
     stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
     Ok(ReadRound { reads, missing: stale })
+}
+
+/// The grant of one member behind the staged writes, and the frame that it is decided in.
+fn frame_member(
+    writer: &Speculation, stream: FrameCoordinates, clock: &MemberClock, request: &GuardedWrite,
+) -> Result<(crate::pipeline::sequencer::Grant, Frame)> {
+    let census_moment = Timestamp(decision_step::member_moment(clock.census_moment.0, writer.pipeline.meta().census_fold().moment_time().0));
+    let grant = writer.grant_at_floor(stream, census_moment.max(clock.now), rtdb_tx::time_window::TimeWindow::of(request))?;
+    let frame = grant.frame().with_witnessed_lower(clock.now).with_census_moment(census_moment).with_witnessed_upper(clock.ceiling);
+    Ok((grant, frame))
+}
+
+/// A validation that was judged waits for the writes before it.
+fn awaiting(planned: Planned) -> Planned {
+    match planned {
+        Planned::Answer(Unsent::Judged(receipt)) => Planned::Answer(Unsent::Waiting(receipt)),
+        planned => planned,
+    }
+}
+
+/// The order that a typed submit gives under its grant, or under the epoch that it is bound to.
+fn typed_order(epoch: u64, grant: Option<&rtdb_submit::submit::SubmitGrant>) -> TransactionOrder<'static> {
+    match grant {
+        Some(grant) => TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },
+        None => TransactionOrder::Bound { epoch },
+    }
 }
 
 /// The frame of a validation, which takes no position: its witness bounds it where it has one.
@@ -1258,10 +1303,7 @@ async fn resolve_reads(
             PreparedRound::Deferred(pending, budget) => return Ok(Resolution::Incomplete(pending, budget)),
         }
         match pipeline.decide_kernel(kernel, &reads, context, resident, admission.room_to_stage())? {
-            SpeculationDecision::NeedReads(more) => {
-                replay = answer_replays.cloned();
-                round = ReadRound { reads, missing: more };
-            }
+            SpeculationDecision::NeedReads(more) => (replay, round) = (answer_replays.cloned(), ReadRound { reads, missing: more }),
             SpeculationDecision::Append(candidate) => {
                 order_local_candidate(&candidate, reservation, &reads, &head)?;
                 drop(reads);
@@ -1281,7 +1323,7 @@ enum PreparedRound {
 impl ReadRound {
     #[allow(clippy::too_many_arguments)]
     async fn prepare_reads(
-        self, head: &HeadState, buffers: &Arc<BufferPool>, kernel: &Request, mut admission: Admission,
+        self, head: &HeadState, buffers: &Arc<BufferPool>, kernel: &Request, admission: Admission,
         answers: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>>,
         preparation: Preparation,
     ) -> Result<PreparedRound> {
@@ -1298,18 +1340,20 @@ impl ReadRound {
             ReadAction::Defer => return Ok(PreparedRound::Deferred(ReadRound { reads, missing }, admission)),
             ReadAction::Fetch => {}
         }
-        let base = head.clone();
-        let storage = Arc::clone(buffers);
-        let valid_from = rtdb_tx::decide::read_valid_from(&base, kernel);
-        Box::pin(read_task(async move {
-            if let Some(replays) = answers {
-                replays.read_pending(&storage, &mut admission).await?;
-            }
-            let fresh = rtdb_fold_persisted::persisted::prefetch_from(&base, &storage, &missing, cut, valid_from, &mut admission).await?;
-            let complete = reads.rebase(cut, fresh)?;
-            Ok(PreparedRound::Ready(complete, admission))
-        })).await
+        let valid_from = rtdb_tx::decide::read_valid_from(head, kernel);
+        Box::pin(read_task(fetch_missing(head.clone(), Arc::clone(buffers), reads, missing, valid_from, admission, answers))).await
     }
+}
+
+/// Reads the missing keys of a round at `base`, and what its replayed answers still need.
+async fn fetch_missing(
+    base: HeadState, storage: Arc<BufferPool>, reads: ReadSet, missing: BTreeSet<ReadKey>, valid_from: Timestamp,
+    mut admission: Admission, answers: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>>,
+) -> Result<PreparedRound> {
+    if let Some(replays) = answers { replays.read_pending(&storage, &mut admission).await?; }
+    let cut = base.cut();
+    let fresh = rtdb_fold_persisted::persisted::prefetch_from(&base, &storage, &missing, cut, valid_from, &mut admission).await?;
+    Ok(PreparedRound::Ready(reads.rebase(cut, fresh)?, admission))
 }
 
 /// A held candidate is decided over the same read set as its effects, before taking its position.
@@ -1320,6 +1364,13 @@ fn order_local_candidate(
     if member_step::reservation_expired(candidate.cut().system_time.0, check.lapse.map(|end| end.0)) {
         return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_tx_contract::reservation::ticket::Refusal::Expired));
     }
+    defer_to_rivals(candidate, check, reads, base)
+}
+
+/// Refuses a candidate that touches what a reservation before it is about.
+fn defer_to_rivals(
+    candidate: &UnpublishedDecision, check: &rtdb_tx::reservation::book::Check, reads: &ReadSet, base: &HeadState,
+) -> Result<()> {
     if check.rivals.is_empty() { return Ok(()); }
     let at = candidate.cut().basis.position();
     let write = candidate.write();
@@ -1418,29 +1469,34 @@ impl WriterCore {
         }
     }
 
+    /// Refuses a maintenance write outside its permit, and a public submit of a maintenance operation.
+    fn require_order_permits(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
+        if let TransactionOrder::Maintenance(permit) = order {
+            permit.check(self, request)?;
+            self.settled_prefix()?;
+        } else if let Some((_, submit)) = request.adapter_submit() {
+            maintenance_authority::require_public_submit(submit)?;
+        }
+        Ok(())
+    }
+
+    /// What the receipts say of an earlier write under the key of `request`: its answer, or the other write that has the key.
+    async fn recorded_verdict(
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, prepared: Option<&Prefetched>,
+    ) -> Result<Option<std::result::Result<Answer, Receipt>>> {
+        let recorded = self.write_view().retry_receipt(request, order.authority(), prepared).await?;
+        let Some(recorded) = recorded else { return Ok(None) };
+        Answer::retried(recorded, &self.current_receipts().await?).map(Some)
+    }
+
     /// Compares the receipt at the durable owner before admitting a fresh order.
     async fn retry_or_order(
         &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>, prepared: Option<&Prefetched>,
     ) -> Result<Option<Answer>> {
-        match order {
-            TransactionOrder::Maintenance(permit) => {
-                permit.check(self, request)?;
-                self.settled_prefix()?;
-            }
-            _ => {
-                if let Some((_, submit)) = request.adapter_submit() {
-                    maintenance_authority::require_public_submit(submit)?;
-                }
-            }
-        }
-        let view = self.write_view();
-        let verdict = match view.retry_receipt(request, order.authority(), prepared).await? {
-            Some(recorded) => Some(Answer::retried(recorded, &self.current_receipts().await?)?),
-            None => None,
-        };
-        match verdict {
+        self.require_order_permits(request, order)?;
+        match self.recorded_verdict(request, order, prepared).await? {
             Some(Ok(receipt)) => Ok(Some(receipt)),
-            Some(Err(receipt)) => Err(Box::pin(view.retry_conflict(receipt)).await),
+            Some(Err(receipt)) => Err(Box::pin(self.write_view().retry_conflict(receipt)).await),
             None => {
                 self.require_unfenced(request)?;
                 self.require_fresh_transaction_order(request, order).await?;
@@ -1459,21 +1515,19 @@ impl WriterCore {
     ///
     /// A write that alone holds more than the limit of unpublished bytes is refused for good here, and not inside the decision,
     /// where work may still do with less. No receipt records it.
-    pub(super) async fn answer_decided(&self, request: &GuardedWrite, decided: Result<Planned>) -> Result<Planned> {
-        let decided = decided.map_err(|refused| {
-            let ended = rtdb_budget::memory::end_of_write(refused.clone());
-            if ended.code != refused.code {
-                tracing::warn!(database = %self.options.database, sizes = ?refused.context,
-                    "A write alone needs more than the limit of unpublished bytes");
-            }
-            ended
-        });
-        if request.validates_only() {
-            return decided.map(|planned| match planned {
-                Planned::Answer(Unsent::Judged(receipt)) => Planned::Answer(Unsent::Waiting(receipt)),
-                planned => planned,
-            });
+    /// The refusal that the caller hears. An operator is told of a write that alone exceeds the limit.
+    fn end_of_write(&self, refused: &Anomaly) -> Anomaly {
+        let ended = rtdb_budget::memory::end_of_write(refused.clone());
+        if ended.code != refused.code {
+            tracing::warn!(database = %self.options.database, sizes = ?refused.context,
+                "A write alone needs more than the limit of unpublished bytes");
         }
+        ended
+    }
+
+    pub(super) async fn answer_decided(&self, request: &GuardedWrite, decided: Result<Planned>) -> Result<Planned> {
+        let decided = decided.map_err(|refused| self.end_of_write(&refused));
+        if request.validates_only() { return decided.map(awaiting); }
         match decided {
             Ok(Planned::Answer(unsent)) => unsent.opened(self).await.map(Planned::Answer),
             Err(refused) => Err(self.refused_after_miss(self.missed_prefix(), refused).await),
@@ -1507,11 +1561,7 @@ impl WriterCore {
                 if let Some(scope) = scope {
                     Box::pin(self.require_scope_in_pool(scope.epoch, scope.pool.as_deref())).await.map_err(Anomaly::with_prior_use_unknown)?;
                 }
-                let order = match grant {
-                    Some(grant) => TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },
-                    None => TransactionOrder::Bound { epoch },
-                };
-                (order, require_dedicated_turn)
+                (typed_order(epoch, grant), require_dedicated_turn)
             }
             order => (order, false),
         };
@@ -1580,6 +1630,15 @@ impl WriterCore {
         self.resolve_admitted_serial_transaction(request, order, premises).await
     }
 
+    /// Checks the order again once the write is planned. A refusal takes an append that was staged back.
+    async fn require_order_of(&mut self, planned: &Planned, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
+        let Err(error) = self.require_fresh_transaction_order(request, order).await else { return Ok(()) };
+        Err(match planned {
+            Planned::Answer(_) => error,
+            Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
+        })
+    }
+
     async fn resolve_admitted_serial_transaction(
         &mut self,
         request: &GuardedWrite,
@@ -1595,12 +1654,7 @@ impl WriterCore {
             }
             planned => planned,
         };
-        if let Err(error) = self.require_fresh_transaction_order(request, order).await {
-            return Err(match planned {
-                Planned::Answer(_) => error,
-                Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
-            });
-        }
+        self.require_order_of(&planned, request, order).await?;
         match planned {
             Planned::Answer(unsent) => self.settle_serial_answer(request, unsent).await,
             Planned::Append(write) => self.commit_serial_write(request, order, write).await,
@@ -1668,25 +1722,25 @@ impl WriterCore {
         Ok(())
     }
 
+    /// Refuses a staged write that was not decided for `request`, and takes it back.
+    fn require_own_write(&mut self, request: &GuardedWrite, order: TransactionOrder<'_>, write: &Append) -> Result<()> {
+        let namespace = order.authority().map(|authority| authority.receipt_namespace);
+        if write.matches_request(self.database_id(), request, namespace) { return Ok(()); }
+        let error = order_error("The staged decision belongs to another request");
+        Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)))
+    }
+
     async fn commit_serial_write(
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, write: Append,
     ) -> Result<SerialReceipt> {
         let writer_epoch = self.authority()?;
-        let namespace = order.authority().map(|authority| authority.receipt_namespace);
-        if !write.matches_request(self.database_id(), request, namespace) {
-            let error = order_error("The staged decision belongs to another request");
-            return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
-        }
+        self.require_own_write(request, order, &write)?;
         let original = write.at;
         let erases = request.uses_erasure();
-        if erases {
-            self.prepare_serial_erase(&write).await?;
-        }
+        if erases { self.prepare_serial_erase(&write).await?; }
         let receipts = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = submission::applied_receipt(&request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?;
-        if erases {
-            self.acknowledge_serial_erase(&receipt).await?;
-        }
+        if erases { self.acknowledge_serial_erase(&receipt).await?; }
         Ok(SerialReceipt { new_position: Some(receipt.position()), receipt })
     }
 

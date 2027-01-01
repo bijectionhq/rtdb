@@ -229,43 +229,84 @@ impl WriterControl {
         let Some(ctrl) = self.execute_group_1(db, status).await else { return };
         let Some(ctrl) = ctrl.execute_group_2(db, status).await else { return };
         let Some(ctrl) = ctrl.execute_group_3(db, status).await else { return };
-        ctrl.execute_group_4(db, status).await;
+        let Some(ctrl) = ctrl.execute_group_4(db, status).await else { return };
+        ctrl.exec_census_and_retention(db, status).await;
     }
 
     async fn execute_group_1(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
-        let ctrl = self.exec_job_and_reads(db, status).await?;
-        let ctrl = ctrl.exec_planned_and_status(db, status).await?;
-        let ctrl = ctrl.exec_head_and_custody(db, status).await?;
-        ctrl.exec_follower_and_erase(db, status).await
+        let ctrl = self.exec_job_root(db, status).await?;
+        let ctrl = ctrl.exec_job_uploads(db, status).await?;
+        let ctrl = ctrl.exec_end_reads(db, status).await?;
+        let ctrl = ctrl.exec_custody(db, status).await?;
+        let ctrl = ctrl.exec_head_and_receipt(db, status).await?;
+        let ctrl = ctrl.exec_follower(db, status).await?;
+        ctrl.exec_erase_and_tip(db, status).await
     }
 
     async fn execute_group_2(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         let ctrl = self.exec_adapter_seals(db, status).await?;
-        let ctrl = ctrl.exec_cut_openings_and_pins(db, status).await?;
+        let ctrl = ctrl.exec_cut_openings(db, status).await?;
+        let ctrl = ctrl.exec_feed_pins(db, status).await?;
         ctrl.exec_erasure_and_seat_ops(db, status).await
     }
 
     async fn execute_group_3(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         let ctrl = self.exec_window_and_masks(db, status).await?;
+        let ctrl = ctrl.exec_hold_leases(db, status).await?;
         let ctrl = ctrl.exec_restore_points_and_due(db, status).await?;
-        let ctrl = ctrl.exec_pins_and_open(db, status).await?;
+        let ctrl = ctrl.exec_key_upkeep(db, status).await?;
+        let ctrl = ctrl.exec_pins(db, status).await?;
+        let ctrl = ctrl.exec_openings(db, status).await?;
         ctrl.exec_seat_controls(db, status).await
     }
 
-    async fn execute_group_4(self, db: &mut WriterCore, status: &Observations) {
-        let Some(ctrl) = self.exec_refresh_and_roots(db, status).await else { return };
-        let Some(ctrl) = ctrl.exec_fork_births(db, status).await else { return };
-        let Some(ctrl) = ctrl.exec_restore_queries(db, status).await else { return };
-        ctrl.exec_census_and_retention(db, status).await;
+    async fn execute_group_4(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        let ctrl = self.exec_refresh(db, status).await?;
+        let ctrl = ctrl.exec_roots(db, status).await?;
+        let ctrl = ctrl.exec_fork_births(db, status).await?;
+        ctrl.exec_restore_queries(db, status).await
     }
 
-    async fn exec_job_and_reads(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn confirm_read(db: &mut WriterCore, end: Lsn) -> Result<Lsn> {
+        db.seat_lifecycle().confirm_end(end).await.map(|read| Lsn(read.through()))
+    }
+
+    async fn planned_head(db: &mut WriterCore, end: Lsn) -> Result<(HeadState, rtdb_fold_core::erasure::LedgerMark)> {
+        if !matches!(db.role(), Role::Writer(_)) { return Err(no_writer()); }
+        let mut seat = db.seat_lifecycle();
+        let read = seat.confirm_end(end).await?;
+        seat.confirmed_head(read)
+    }
+
+    async fn applied_basis(db: &mut WriterCore) -> Result<HeadState> {
+        db.read_erases_once().await?;
+        db.require_prefix()?.capture_basis(db.applied_head()?)
+    }
+
+    async fn read_restore_points(db: &mut WriterCore) -> Result<(Timestamp, Duration, RestorableRange, Version)> {
+        let range = db.fork_history().restorable_range().await?;
+        let last_commit = db.require_prefix()?.transactions.head().cut().basis.version();
+        Ok((db.history_floor()?, db.history_window()?, range, last_commit))
+    }
+
+    async fn exec_job_root(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::PublicationBasis(reply) => send_reply(reply, db.flush_read().publication_basis()),
             Self::JobRoot(reply) => {
                 let result = db.flush_read().job_root_leased().await;
                 finish(db, status, reply, result);
             }
+            Self::RetirementOwners(reply) => {
+                let result = db.flush_read().retirement_owners_leased().await;
+                finish(db, status, reply, result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_job_uploads(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
             Self::UploadDeadline(reply) => {
                 let result = db.flush_read().upload_lease_expires().await;
                 finish(db, status, reply, result);
@@ -278,38 +319,17 @@ impl WriterControl {
                 let result = db.flush_read().has_upload_lease_margin(expires).await;
                 finish(db, status, reply, result);
             }
-            Self::RetirementOwners(reply) => {
-                let result = db.flush_read().retirement_owners_leased().await;
-                finish(db, status, reply, result);
-            }
             other => return Some(other),
         }
         None
     }
 
-    async fn exec_planned_and_status(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn exec_end_reads(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ConfirmRead { end, reply } => {
-                let result = db.seat_lifecycle().confirm_end(end).await.map(|read| Lsn(read.through()));
-                finish(db, status, reply, result);
-            }
+            Self::ConfirmRead { end, reply } => { let r = Self::confirm_read(db, end).await; finish(db, status, reply, r); }
             Self::Leased(read) => read.execute(db, status).await,
-            Self::CertifyReadIndex { end, scope, reply } => {
-                let result = db.seat_lifecycle().certify_read_index(end, scope).await;
-                finish(db, status, reply, result);
-            }
-            Self::PlannedHead { end, reply } => {
-                let database = db;
-                let result = async {
-                    if !matches!(database.role(), Role::Writer(_)) {
-                        return Err(no_writer());
-                    }
-                    let mut seat = database.seat_lifecycle();
-                    let read = seat.confirm_end(end).await?;
-                    seat.confirmed_head(read)
-                }.await;
-                finish(database, status, reply, result);
-            }
+            Self::CertifyReadIndex { end, scope, reply } => { let r = db.seat_lifecycle().certify_read_index(end, scope).await; finish(db, status, reply, r); }
+            Self::PlannedHead { end, reply } => { let r = Self::planned_head(db, end).await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -327,7 +347,7 @@ impl WriterControl {
         Ok((version, state.capture_basis(db.applied_head()?)?))
     }
 
-    async fn exec_head_and_custody(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn exec_custody(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::TxStatusAt { key, namespace, anchor, wanted, reply } => {
                 let result = db.writes().anchored_receipt(&key, namespace, anchor, wanted).await;
@@ -335,20 +355,29 @@ impl WriterControl {
             }
             Self::PinRead { at, reply } => finish(db, status, reply, db.pin_read(at)),
             Self::AnswerCustody { capture, reply } => finish(db, status, reply, capture(db)),
-            Self::AppliedHead(reply) => {
-                let result = async {
-                    db.read_erases_once().await?;
-                    db.require_prefix()?.capture_basis(db.applied_head()?)
-                }.await;
-                finish(db, status, reply, result);
-            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_head_and_receipt(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
+            Self::AppliedHead(reply) => { let r = Self::applied_basis(db).await; finish(db, status, reply, r); }
             Self::AuthenticatedHeadMeta(reply) => {
                 let result = db.durable_transactions().map(|state| Arc::clone(&state.head().meta));
+                finish(db, status, reply, result);
+            }
+            Self::TxStatus { key, reply } => {
+                let result = db.writes().tx_status(&key).await;
                 finish(db, status, reply, result);
             }
             other => return Some(other),
         }
         None
+    }
+
+    async fn erase_ends(erasure: &super::super::erasure::ErasureView<'_>, position: u64, admitted: Timestamp) -> Result<Timestamp> {
+        erasure.recorded_deadline(position, admitted).await
     }
 
     async fn exec_erase_inflight(
@@ -365,11 +394,9 @@ impl WriterControl {
         let head = db.applied_head()?;
         let own = head.erases_since(held, restore)?;
         let erasure = db.erasure();
-        let mut earliest: Option<Timestamp> = None;
-        for (position, admitted) in own {
-            let deadline = erasure.recorded_deadline(position, admitted).await?;
-            earliest = Some(earliest.map_or(deadline, |held| held.min(deadline)));
-        }
+        let mut ends = Vec::with_capacity(own.len());
+        for (position, admitted) in own { ends.push(Self::erase_ends(&erasure, position, admitted).await?); }
+        let earliest = ends.into_iter().min();
         let masks = Arc::clone(db.erasure_reader.require_reading()?.erasures());
         let own_retired = db.erasure_reader.retired_through(db.options.database);
         let ancestor_retired = head.meta.ancestors().iter().map(|ancestor| {
@@ -379,7 +406,7 @@ impl WriterControl {
         Ok((Arc::clone(&head.meta), earliest, Arc::clone(db.log()), masks, own_retired, ancestor_retired))
     }
 
-    async fn exec_follower_and_erase(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn exec_follower(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::ReplayedHead(reply) => {
                 let result = Self::exec_replayed_head(db).await;
@@ -389,12 +416,19 @@ impl WriterControl {
                 let result = db.open_replica_follower(&owner).await;
                 finish(db, status, reply, result);
             }
-            Self::EraseInflight { held, restore, reply } => {
-                let result = Self::exec_erase_inflight(db, held, restore).await;
-                finish(db, status, reply, result);
-            }
             Self::TimeSource(reply) => {
                 let result = Ok(Arc::clone(db.log()));
+                finish(db, status, reply, result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_erase_and_tip(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
+            Self::EraseInflight { held, restore, reply } => {
+                let result = Self::exec_erase_inflight(db, held, restore).await;
                 finish(db, status, reply, result);
             }
             Self::AdapterWriter(reply) => {
@@ -424,17 +458,17 @@ impl WriterControl {
                 let result = db.write_view().read_cut_opening(position).await;
                 finish(db, status, reply, result);
             }
-            Self::PositionHolder { position, reply } => {
-                let result = db.write_view().position_holder(position).await;
-                finish(db, status, reply, result);
-            }
             other => return Some(other),
         }
         None
     }
 
-    async fn exec_cut_openings_and_pins(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn exec_cut_openings(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
+            Self::PositionHolder { position, reply } => {
+                let result = db.write_view().position_holder(position).await;
+                finish(db, status, reply, result);
+            }
             Self::BirthsFrom { issuer, reply } => {
                 let result = db.write_view().births_from(issuer).await;
                 finish(db, status, reply, result);
@@ -443,6 +477,13 @@ impl WriterControl {
                 let result = db.require_scope_in_pool(writer_epoch, pool.as_deref()).await;
                 finish(db, status, reply, result);
             }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_feed_pins(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
             Self::HoldFeed { name, after, until, class, terms, reply } => {
                 let result = db.forks().pin_feed(&name, after, until, class, terms).await;
                 finish(db, status, reply, result);
@@ -475,6 +516,13 @@ impl WriterControl {
             Self::SetHistoryWindow { window, reply } => { let r = db.set_history_window(window).await; finish(db, status, reply, r); }
             Self::ApplyLineageMasks(reply) => { let r = db.apply_lineage_masks().await; finish(db, status, reply, r); }
             Self::FinishErases(reply) => { let r = db.erasure_work().finish_erases().await; finish(db, status, reply, r); }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_hold_leases(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
             Self::SettleHoldLease(reply) => { let r = db.settle_hold_lease().await; finish(db, status, reply, r); }
             Self::SettleLeftHold(reply) => { let r = db.settle_left_family_hold().await; finish(db, status, reply, r); }
             other => return Some(other),
@@ -492,19 +540,19 @@ impl WriterControl {
 
     async fn exec_restore_points_and_due(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::RestorePoints(reply) => {
-                let result = async {
-                    let range = db.fork_history().restorable_range().await?;
-                    let last_commit = db.require_prefix()?.transactions.head().cut().basis.version();
-                    Ok((db.history_floor()?, db.history_window()?, range, last_commit))
-                }.await;
-                finish(db, status, reply, result);
-            }
+            Self::RestorePoints(reply) => { let r = Self::read_restore_points(db).await; finish(db, status, reply, r); }
             Self::HistoryFloor(reply) => finish(db, status, reply, db.history_floor()),
             Self::DueReport { disposition, reply } => {
                 let result = Self::exec_due_report(db, disposition).await;
                 finish(db, status, reply, result);
             }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_key_upkeep(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
             Self::ReclaimKeys(reply) => { let r = db.erasure_work().reclaim_keys().await; finish(db, status, reply, r); }
             Self::ReplaceDamagedRoot { damaged, reply } => {
                 let r = db.erasure_work().replace_damaged_root(damaged).await;
@@ -526,7 +574,7 @@ impl WriterControl {
         }
     }
 
-    async fn exec_pins_and_open(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn exec_pins(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::PinTime { name, time, expires, reply } => {
                 let r = db.forks().pin_time(&name, time, expires).await;
@@ -537,6 +585,13 @@ impl WriterControl {
                 let r = db.forks().refuse_pin_request(&transaction_key).await;
                 finish(db, status, reply, r);
             }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_openings(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
             Self::Look(reply) => { let r = db.seat_lifecycle().look().await; finish(db, status, reply, r); }
             Self::OpenWriter { writer, reply } => { let r = db.seat_lifecycle().open_writer(writer).await; finish(db, status, reply, r); }
             Self::OpenWriterWithGrant { writer, grant, reply } => {
@@ -550,10 +605,6 @@ impl WriterControl {
 
     async fn exec_seat_controls(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::TxStatus { key, reply } => {
-                let result = db.writes().tx_status(&key).await;
-                finish(db, status, reply, result);
-            }
             Self::SeatGrant(reply) => { let r = Ok(db.seat_lifecycle().seat_grant()); finish(db, status, reply, r); }
             Self::CommittedTenure { epoch, through, reply } => {
                 let r = db.seat_status().committed_tenure(epoch, through).await;
@@ -565,16 +616,23 @@ impl WriterControl {
         None
     }
 
-    async fn exec_refresh_and_roots(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn exec_refresh(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::Refresh(reply) => { let r = db.refresh().await; finish(db, status, reply, r); }
-            Self::LoadBirthRoot(reply) => { let r = db.forks().load_birth_root().await; finish(db, status, reply, r); }
-            Self::LoadNewestRoot(reply) => { let r = db.forks().load_newest_root().await; finish(db, status, reply, r); }
+            Self::PendingLineageMasks(reply) => { let r = db.pending_lineage_masks().await; finish(db, status, reply, r); }
             Self::DropParkedHistory { log, seal, reply } => {
                 let r = db.write_view().drop_parked_history(log.as_ref(), &seal).await;
                 finish(db, status, reply, r);
             }
-            Self::PendingLineageMasks(reply) => { let r = db.pending_lineage_masks().await; finish(db, status, reply, r); }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_roots(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
+            Self::LoadBirthRoot(reply) => { let r = db.forks().load_birth_root().await; finish(db, status, reply, r); }
+            Self::LoadNewestRoot(reply) => { let r = db.forks().load_newest_root().await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -632,19 +690,21 @@ impl WriterControl {
 
 impl AfterCutControl {
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
-        let Some(ctrl) = self.exec_publications(db, status).await else { return };
-        let Some(ctrl) = ctrl.exec_lifecycle(db, status).await else { return };
-        let Some(ctrl) = ctrl.exec_forks_and_restore(db, status).await else { return };
+        let Some(ctrl) = self.execute_cuts(db, status).await else { return };
         ctrl.exec_jobs(db, status).await;
     }
 
-    async fn exec_publications(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn execute_cuts(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        let ctrl = self.exec_parts(db, status).await?;
+        let ctrl = ctrl.exec_commit_ends(db, status).await?;
+        let ctrl = ctrl.exec_lifecycle(db, status).await?;
+        let ctrl = ctrl.exec_fork_points(db, status).await?;
+        let ctrl = ctrl.exec_restores(db, status).await?;
+        ctrl.exec_fork_jobs(db, status).await
+    }
+
+    async fn exec_parts(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ActivateIndexStage { permit, reply } => { let r = permit.execute(db).await; finish(db, status, reply, r); }
-            Self::RedeemConflict { epoch, conflict, deadline, reply } => {
-                let r = db.redeem_local_conflict(epoch, conflict, deadline).await;
-                finish(db, status, reply, r);
-            }
             Self::StagePart { admission, id, key, expected, body, visibility, reply } => {
                 let staging_limit = db.options.staging_stock_bytes;
                 let result = db.stage_stored_part(admission, &id, key, expected, body, staging_limit, &visibility).await;
@@ -657,6 +717,18 @@ impl AfterCutControl {
                     db.write_view().submit_packet(receipt, requirement).await.map_err(Anomaly::from)
                 }.await;
                 finish(db, status, reply.into_reply(), result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_commit_ends(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
+            Self::ActivateIndexStage { permit, reply } => { let r = permit.execute(db).await; finish(db, status, reply, r); }
+            Self::RedeemConflict { epoch, conflict, deadline, reply } => {
+                let r = db.redeem_local_conflict(epoch, conflict, deadline).await;
+                finish(db, status, reply, r);
             }
             Self::AbandonParts { admission, id, manifest, reply } => {
                 let r = db.abandon_publication(admission, &id, manifest).await;
@@ -692,6 +764,25 @@ impl AfterCutControl {
                 let r = db.seat_lifecycle().park_cold().await;
                 finish(db, status, reply, r);
             }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_fork_points(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
+            Self::ForkRoot { child, from, reply } => { let r = db.forks().fork_root(child, from).await; finish(db, status, reply, r); }
+            Self::PinForkRoot { time, reply } => { let r = db.forks().fork_point(time).await; finish(db, status, reply, r); }
+            Self::RetainedRoot { at, reply } => { let r = db.forks().retained_root(at).await; finish(db, status, reply, r); }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn exec_restores(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+        match self {
+            Self::RestoreTo { time, reply } => { let r = db.forks().restore_to(time).await; finish(db, status, reply, r); }
+            Self::RestoreCut { to, scope, reply } => { let r = db.forks().restore_cut(to, scope).await; finish(db, status, reply, r); }
             Self::ForkImage { child, from, window, terms, reply } => {
                 let result = Self::exec_fork_image(db, child, from, window, terms).await;
                 finish(db, status, reply, result);
@@ -701,13 +792,10 @@ impl AfterCutControl {
         None
     }
 
-    async fn exec_forks_and_restore(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
+    async fn exec_fork_jobs(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ForkRoot { child, from, reply } => { let r = db.forks().fork_root(child, from).await; finish(db, status, reply, r); }
-            Self::PinForkRoot { time, reply } => { let r = db.forks().fork_point(time).await; finish(db, status, reply, r); }
-            Self::RetainedRoot { at, reply } => { let r = db.forks().retained_root(at).await; finish(db, status, reply, r); }
-            Self::RestoreTo { time, reply } => { let r = db.forks().restore_to(time).await; finish(db, status, reply, r); }
-            Self::RestoreCut { to, scope, reply } => { let r = db.forks().restore_cut(to, scope).await; finish(db, status, reply, r); }
+            Self::ForkScan(reply) => send_reply(reply, db.flush_writer().fork_scan()),
+            Self::MaterializeFork(prepared, reply) => { let r = db.flush_writer().materialize_fork(*prepared).await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -715,8 +803,6 @@ impl AfterCutControl {
 
     async fn exec_jobs(self, db: &mut WriterCore, status: &Observations) {
         match self {
-            Self::ForkScan(reply) => send_reply(reply, db.flush_writer().fork_scan()),
-            Self::MaterializeFork(prepared, reply) => { let r = db.flush_writer().materialize_fork(*prepared).await; finish(db, status, reply, r); }
             Self::JobCheckpoint(reply) => { let r = db.flush_writer().job_checkpoint().await; finish(db, status, reply, r); }
             Self::TrimJobLog(epoch, prepared, reply) => {
                 let r = db.flush_writer().trim_prepared(epoch, *prepared).await;
@@ -776,20 +862,14 @@ impl WriterHandle {
         within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_tx_contract::reservation::Turn,
         require_turn_support: bool,
     ) -> Result<(Receipt, Option<CommittedPacket>)> {
-        let mut reordering = super::Reordering::new(super::reorder_caller_end(within, admission.grant));
-        let looked_up = Arc::new(OwnAnswers::new(&self.memory));
+        let caller_end = super::reorder_caller_end(within, admission.grant);
+        let (looked_up, mut reordering) = (Arc::new(OwnAnswers::new(&self.memory)), super::Reordering::new(caller_end));
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_publication(|reply| AfterCutControl::PublishParts {
-                admission, requirement, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
-                turn: turn.clone(), require_turn_support,
-                looked_up: Arc::clone(&looked_up), reply,
-            }).await;
-            if let super::Attempt::Answered(result) = self.finish_attempt(
-                result, &mut reordering, &mut applied, &looked_up,
-            ).await? {
-                return result;
-            }
+                admission, requirement, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(), turn: turn.clone(),
+                require_turn_support, looked_up: Arc::clone(&looked_up), reply }).await;
+            if let super::Attempt::Answered(result) = self.finish_attempt(result, &mut reordering, &mut applied, &looked_up).await? { return result; }
         }
     }
 
@@ -1049,22 +1129,23 @@ impl WriterHandle {
         Ok(super::super::floor_of(&standing).position)
     }
 
+    /// The published snapshot while this writer serves, its input is open and the snapshot holds a committed head.
+    fn standing_snapshot(&self) -> Option<Arc<super::PublishedSnapshot>> {
+        let (is_writer, has_failure) = {
+            let status = self.status.borrow();
+            (matches!(status.role, Role::Writer(_)), status.failure.is_some())
+        };
+        if !ports_step::local_head_status_ok(self.input.is_closed(), is_writer, has_failure) { return None; }
+        let snapshot = self.snapshot.borrow().clone()?;
+        ports_step::local_head_stand_ok(snapshot.committed.is_some(), snapshot.seat.closed(), snapshot.seat.unsettled()).then_some(snapshot)
+    }
+
     /// The writer's latest locally published durable head, without a Logkeeper quorum round.
     /// Returns `None` unless the writer is seated and healthy, has no owed erasure notice,
     /// has not observed a fence or unknown append outcome, and its exact mirror covers
     /// both the local restorable floor and the published acknowledged cut.
     pub fn local_committed_head(&self) -> Option<HeadState> {
-        let (is_writer, has_failure) = {
-            let status = self.status.borrow();
-            (matches!(status.role, Role::Writer(_)), status.failure.is_some())
-        };
-        if !ports_step::local_head_status_ok(self.input.is_closed(), is_writer, has_failure) {
-            return None;
-        }
-        let snapshot = self.snapshot.borrow().clone()?;
-        if !ports_step::local_head_stand_ok(snapshot.committed.is_some(), snapshot.seat.closed(), snapshot.seat.unsettled()) {
-            return None;
-        }
+        let snapshot = self.standing_snapshot()?;
         let head = self.exact_mirror().probe(Basis::new(self.database_id, 0))?.head;
         let position = head.cut().basis.position();
         ports_step::local_head_covers_floors(

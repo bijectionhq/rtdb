@@ -576,15 +576,46 @@ fn classify_submission(
     deciding: Tick,
     input_open: &mut bool,
 ) {
+    let Some(submission) = submission else {
+        *input_open = false;
+        return;
+    };
     match submission {
-        Some(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
-            *barrier = Some(Submission::Write(work));
+        Submission::Write(work) if begins_batch(side, &work) => *pending_first = Some((Box::new(work), limit, deciding)),
+        submission => *barrier = Some(submission),
+    }
+}
+
+/// Whether a batch may begin with `work`. While a refresh runs, only a write that may pass it does.
+fn begins_batch(side: &SideRefresh, work: &Work) -> bool { (side.is_empty() || can_bypass(work)) && work.batchable() }
+
+/// Waits for what the log says of one batch in flight, and answers the failure where it did not land.
+async fn quorum_failure(
+    sent: Sent, sent_at: Tick, time: &mut BurstTime, clock: &dyn bijection_effects::Monotonic,
+) -> Option<AppendFailed> {
+    let waiting = clock.now();
+    let failed = sent.await.err();
+    let observed = clock.now();
+    time.quorum += observed - waiting;
+    time.settled(sent_at, observed);
+    failed
+}
+
+fn committed_behind_failure() -> AppendFailed {
+    AppendFailed::Unknown(AttemptError::Local(order_error("A batch committed behind one that failed")))
+}
+
+/// Whether one of the batches did not fit the log's segment, and goes again under the next generation.
+fn holds_rolled(failures: &[(Vec<Work>, AppendFailed)]) -> bool {
+    failures.iter().any(|(_, failed)| matches!(failed, AppendFailed::Rolled(_)))
+}
+
+/// Puts the batches that the log does not hold ahead of those that were prepared behind them, in position order.
+fn requeue(unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>, failures: Vec<(Vec<Work>, AppendFailed)>) {
+    for (waiters, failed) in failures.into_iter().rev() {
+        if let AppendFailed::Definite { batch, .. } | AppendFailed::Rolled(batch) = failed {
+            unclaimed.push_front((waiters, *batch));
         }
-        Some(Submission::Write(work)) if work.batchable() => {
-            *pending_first = Some((Box::new(work), limit, deciding));
-        }
-        Some(submission) => *barrier = Some(submission),
-        None => *input_open = false,
     }
 }
 
@@ -621,14 +652,10 @@ async fn drain_failed_appends(
     // Every later batch in flight fails behind it, in position order.
     let mut failures = vec![(waiters, failed)];
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
-        let waiting = clock.now();
-        let failed = match sent.await {
-            Err(failed) => failed,
-            Ok(_) => AppendFailed::Unknown(AttemptError::Local(order_error("A batch committed behind one that failed"))),
+        let failed = match quorum_failure(sent, sent_at, time, clock).await {
+            Some(failed) => failed,
+            None => committed_behind_failure(),
         };
-        let observed = clock.now();
-        time.quorum += observed - waiting;
-        time.settled(sent_at, observed);
         failures.push((waiters, failed));
     }
     let ends: Vec<Ended> = failures.iter().map(|(_, failed)| ended(failed)).collect();
@@ -638,6 +665,10 @@ async fn drain_failed_appends(
         FrontierEvent::Unknown.report(database, claimed);
     }
     (failures, ends)
+}
+
+fn adopt_generation(database: &WriterCore) {
+    if let Some(seat) = database.db_log.seat() { seat.adopt_generation(); }
 }
 
 async fn reopen_after_refusal(
@@ -703,16 +734,12 @@ fn handle_append_failure<'a>(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
     Box::pin(async move {
         let (failures, ends) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
-        let rolled = failures.iter().any(|(_, failed)| matches!(failed, AppendFailed::Rolled(_)));
+        let rolled = holds_rolled(&failures);
         if let Some(next_resent) = retry_step(&ends, rolled, *resent, stage.is_stopped()) {
-            if rolled && let Some(seat) = database.db_log.seat() { seat.adopt_generation(); }
+            if rolled { adopt_generation(database); }
             reopen_after_refusal(database, stage, unclaimed).await;
             *resent = next_resent;
-            for (waiters, failed) in failures.into_iter().rev() {
-                if let AppendFailed::Definite { batch, .. } | AppendFailed::Rolled(batch) = failed {
-                    unclaimed.push_front((waiters, *batch));
-                }
-            }
+            requeue(unclaimed, failures);
             return true;
         }
         let (waiters, failed) = withdraw_failed_tail(status, stage, joined, unclaimed, side, failures).await;
@@ -765,21 +792,13 @@ async fn abandon(
     clock: &dyn bijection_effects::Monotonic,
 ) {
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
-        let waiting = clock.now();
-        let error = match sent.await {
-            Err(failed) => failed_behind(failed),
-            Ok(_) => interrupted(order_error("The batch landed after the writer stopped publishing")),
+        let error = match quorum_failure(sent, sent_at, time, clock).await {
+            Some(failed) => failed_behind(failed),
+            None => interrupted(order_error("The batch landed after the writer stopped publishing")),
         };
-        let observed = clock.now();
-        time.quorum += observed - waiting;
-        time.settled(sent_at, observed);
-        for work in waiters {
-            joined.fail(work, error.clone());
-        }
+        joined.fail_all(waiters, &error);
     }
-    for work in pending_waiters {
-        joined.fail(work, withdrawn());
-    }
+    joined.fail_all(pending_waiters, &withdrawn());
     withdraw_unclaimed(joined, unclaimed);
 }
 
@@ -810,9 +829,8 @@ async fn stage_ready(
     let mut admitted = queued.len();
     let seal = loop {
         stage_batch_boxed(database, staged, joined, queued, side).await;
-        if let Some(seal) = spent(admitted, limit, budget.full(), barrier.is_some()) { break seal_name(seal); }
-        if !database.takes_group() { break "family_erase"; }
-        if let Some(seal) = waiting_seal(database, input, controls, side) { break seal_name(seal); }
+        let ended = spent(admitted, limit, budget.full(), barrier.is_some()).map(seal_name);
+        if let Some(seal) = ended.or_else(|| held_back(database, input, controls, side)) { break seal; }
         let mut arrivals = Vec::new();
         let window = decision_window(database, limit - admitted);
         if window == 0 { break "unpublished_pressure"; }
@@ -821,8 +839,7 @@ async fn stage_ready(
         admitted += arrivals.len();
         queued = arrivals;
     };
-    tracing::debug!(target: "rtdb::writer::commit", seal, ready_at_seal = input.len() as u64,
-        staged_at_seal = staged.len() as u64);
+    tracing::debug!(target: "rtdb::writer::commit", seal, ready_at_seal = input.len() as u64, staged_at_seal = staged.len() as u64);
     admitted
 }
 
@@ -831,6 +848,14 @@ fn waiting_seal(
 ) -> Option<Seal> {
     let expiry = duty_step::is_due(database.row_expiry_delay().map(|delay| delay.as_nanos()));
     gives_way(side.has_priority(), input.is_empty(), !controls.is_empty(), expiry)
+}
+
+/// What the group gives way to although it has room.
+fn held_back(
+    database: &WriterCore, input: &mpsc::Receiver<Submission>, controls: &mpsc::Receiver<Control>, side: &SideRefresh,
+) -> Option<&'static str> {
+    if !database.takes_group() { return Some("family_erase"); }
+    waiting_seal(database, input, controls, side).map(seal_name)
 }
 
 fn seal_name(seal: Seal) -> &'static str {
@@ -863,13 +888,10 @@ fn fill(
     budget: &mut GroupBudget,
 ) {
     while intake_step::can_fill(queued.len(), limit, budget.full(), barrier.is_some(), side.has_priority()) {
-        match input.try_recv() {
-            Ok(Submission::Write(work)) if joins_intake(side, &work) => {
-                budget.admit(&work);
-                queued.push(work);
-            }
-            Ok(submission) => *barrier = Some(submission),
-            Err(_) => break,
+        let Ok(submission) = input.try_recv() else { break };
+        match submission {
+            Submission::Write(work) if joins_intake(side, &work) => { budget.admit(&work); queued.push(work); }
+            submission => *barrier = Some(submission),
         }
     }
 }
@@ -915,6 +937,24 @@ impl StagingStart {
     }
 }
 
+/// Routes every write of `queued`, and stages those of distinct keys up to each key that comes again. Answers the rest.
+async fn stage_up_to_last(
+    database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
+    side: &mut SideRefresh, deferred: &mut Deferred, deciding: Tick,
+) -> Vec<Work> {
+    let (mut distinct, mut keys) = (Vec::new(), BTreeSet::new());
+    for mut work in queued {
+        work.observe_queue(deciding);
+        let key = work.key();
+        if keys.contains(&key) {
+            Box::pin(stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct), deferred)).await;
+            keys.clear();
+        }
+        route_work(database, joined, side, deferred, &mut keys, &mut distinct, (key, work));
+    }
+    distinct
+}
+
 pub(super) async fn stage_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
     side: &mut SideRefresh,
@@ -930,18 +970,8 @@ pub(super) async fn stage_batch(
         unpublished: database.write_state.unpublished.unpublished(), staged: staged.len(), deciding,
         operations: queued.iter().map(|work| mutations(&work.request)).fold(0u64, u64::saturating_add),
     };
-    let mut distinct = Vec::new();
-    let mut keys = BTreeSet::new();
     let mut deferred = Deferred::default();
-    for mut work in queued {
-        work.observe_queue(deciding);
-        let key = work.key();
-        if keys.contains(&key) {
-            Box::pin(stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct), &mut deferred)).await;
-            keys.clear();
-        }
-        route_work(database, joined, side, &mut deferred, &mut keys, &mut distinct, (key, work));
-    }
+    let distinct = stage_up_to_last(database, staged, joined, queued, side, &mut deferred, deciding).await;
     if !distinct.is_empty() {
         stage_distinct_batch(database, staged, joined, distinct, &mut deferred).await;
     }
@@ -953,29 +983,27 @@ pub(super) async fn stage_batch(
 
 fn route_work(
     database: &WriterCore, joined: &mut JoinedRetries, side: &mut SideRefresh, deferred: &mut Deferred,
-    keys: &mut BTreeSet<TxKey>, distinct: &mut Vec<Work>, (key, mut work): (TxKey, Work),
+    keys: &mut BTreeSet<TxKey>, distinct: &mut Vec<Work>, (key, work): (TxKey, Work),
 ) {
-    // A staged key already passed retained-receipt lookup and stays reserved through settlement.
-    let standing = Standing {
-        deciding: database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key)),
-        held: !deferred.held.is_empty(),
-        missed: !deferred.missed.is_empty(),
-        passes: can_bypass(&work),
-        refreshing: side.blocked_keys.contains_key(&key),
-        blocked: deferred.blocked_keys.contains(&key),
-    };
-    match route(standing) {
-        Route::Join => {
-            drop(work.prefetched.take());
-            joined.retries.entry(key).or_default().push(work);
-        }
+    match route(standing(database, side, deferred, &key, &work)) {
+        Route::Join => joined.join(key, work),
         Route::Hold => deferred.held.push(work),
         Route::Wait => side.blocked_keys.entry(key).or_default().push(work),
         Route::Miss => deferred.missed.push((work, None)),
-        Route::Decide => {
-            keys.insert(key);
-            distinct.push(work);
-        }
+        Route::Decide => { keys.insert(key); distinct.push(work); }
+    }
+}
+
+/// Where the key of `work` stands among the writes before it. A staged key already passed retained-receipt lookup and
+/// stays reserved through settlement.
+fn standing(database: &WriterCore, side: &SideRefresh, deferred: &Deferred, key: &TxKey, work: &Work) -> Standing {
+    Standing {
+        deciding: database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(key)),
+        held: !deferred.held.is_empty(),
+        missed: !deferred.missed.is_empty(),
+        passes: can_bypass(work),
+        refreshing: side.blocked_keys.contains_key(key),
+        blocked: deferred.blocked_keys.contains(key),
     }
 }
 
@@ -1026,23 +1054,28 @@ impl SideRefresh {
         if !missed.is_empty() {
             tracing::debug!(target: "rtdb::writer::commit", side_refresh_deferred = missed.len() as u64,
                 deferred_writes = missed.len() as u64);
-            for (work, repair) in missed {
-                use std::collections::btree_map::Entry;
-                match self.blocked_keys.entry(work.key()) {
-                    Entry::Vacant(slot) => {
-                        slot.insert(Vec::new());
-                        self.pending.push((work, repair));
-                    }
-                    Entry::Occupied(mut slot) => slot.get_mut().push(work),
-                }
-            }
+            for (work, repair) in missed { self.defer(work, repair); }
         }
-        if !held.is_empty() {
-            // The pinned member closes intake and precedes any trailing chunks of this round.
-            self.held.splice(..0, held);
-            if let Some(job) = &mut self.active { job.hold_tail = true; }
-        }
+        if !held.is_empty() { self.hold(held); }
         self.start_pending(database);
+    }
+
+    /// Holds the writes behind a pinned member, which closes intake and precedes any trailing chunks of this round.
+    fn hold(&mut self, held: Vec<Work>) {
+        self.held.splice(..0, held);
+        if let Some(job) = &mut self.active { job.hold_tail = true; }
+    }
+
+    /// Lets `work` wait for a refresh, or for the write that already refreshes its key.
+    fn defer(&mut self, work: Work, repair: Option<decisions::Repair>) {
+        use std::collections::btree_map::Entry;
+        match self.blocked_keys.entry(work.key()) {
+            Entry::Vacant(slot) => {
+                slot.insert(Vec::new());
+                self.pending.push((work, repair));
+            }
+            Entry::Occupied(mut slot) => slot.get_mut().push(work),
+        }
     }
 
     fn start_pending(&mut self, database: &WriterCore) {
@@ -1113,6 +1146,11 @@ impl SideRefresh {
         let (next_remaining, done) = submission_step::side_refresh_advance(job.remaining, batch.len());
         job.remaining = next_remaining;
         if done { self.active = None; }
+        self.release_batch(batch, hold_tail)
+    }
+
+    /// Returns a refreshed batch to ordering with the retries of its keys. Nothing goes back while the tail is held.
+    fn release_batch(&mut self, batch: Vec<Work>, hold_tail: bool) -> Vec<Work> {
         let mut queued = Vec::new();
         for work in batch { self.release(work, &mut queued); }
         if hold_tail {
@@ -1123,9 +1161,9 @@ impl SideRefresh {
     }
 
     fn fail_pending_and_held(&mut self, error: &Anomaly) {
-        for (work, _) in self.pending.drain(..) { work.origin.fail(error.clone()); }
-        for retry in std::mem::take(&mut self.blocked_keys).into_values().flatten() { retry.origin.fail(error.clone()); }
-        for work in self.held.drain(..) { work.origin.fail(error.clone()); }
+        let pending = std::mem::take(&mut self.pending).into_iter().map(|(work, _)| work);
+        let blocked = std::mem::take(&mut self.blocked_keys).into_values().flatten();
+        for work in pending.chain(blocked).chain(std::mem::take(&mut self.held)) { work.origin.fail(error.clone()); }
     }
 
     async fn withdraw(&mut self) {
@@ -1144,7 +1182,7 @@ async fn stage_distinct_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, mut queued: Vec<Work>,
     deferred: &mut Deferred,
 ) {
-    if queued.iter().any(|work| work.request.publication_live_until().is_some()) {
+    if holds_publication(&queued) {
         Box::pin(stage_distinct_batch_individual(database, staged, joined, queued)).await;
         return;
     }
@@ -1155,14 +1193,7 @@ async fn stage_distinct_batch(
         #[allow(clippy::expect_used, reason = "`decide_group` answers each request at most once. A decision with no request may be staged with no caller, so the writer must stop.")]
         let work = works.next().expect("each decision belongs to one request");
         match decision {
-            decisions::GroupDecision::Decided(result) => {
-                if !deferred.missed.is_empty() {
-                    tracing::debug!(target: "rtdb::writer::commit", occ_bypasses = 1u64);
-                }
-                if let Some(unsent) = stage_sync(database, staged, joined, work, result) {
-                    Box::pin(joined.answer_unsent(database, unsent)).await;
-                }
-            }
+            decisions::GroupDecision::Decided(result) => stage_decided(database, staged, joined, !deferred.missed.is_empty(), work, result).await,
             decisions::GroupDecision::Missed(repair) => {
                 deferred.blocked_keys.insert(work.key());
                 deferred.missed.push((work, repair));
@@ -1170,6 +1201,21 @@ async fn stage_distinct_batch(
         }
     }
     deferred.held.extend(works);
+}
+
+fn holds_publication(queued: &[Work]) -> bool {
+    queued.iter().any(|work| work.request.publication_live_until().is_some())
+}
+
+/// Stages one decision of a group. `bypasses` says that it passes a write of the group that waits for a refresh.
+async fn stage_decided(
+    database: &WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, bypasses: bool, work: Work,
+    result: Result<Planned>,
+) {
+    if bypasses { tracing::debug!(target: "rtdb::writer::commit", occ_bypasses = 1u64); }
+    if let Some(unsent) = stage_sync(database, staged, joined, work, result) {
+        Box::pin(joined.answer_unsent(database, unsent)).await;
+    }
 }
 
 fn group_inputs<'a>(database: &WriterCore, queued: &'a mut [Work]) -> Vec<decisions::DecisionInput<'a>> {
@@ -1207,18 +1253,23 @@ async fn stage_distinct_batch_individual(
     }
 }
 
+/// The position that the receipt of `prepared` was read at, where the kept decisions can bring it forward to the durable cut.
+fn receipt_position(
+    prepared: &Prefetched, generation: SpeculativeGeneration, durable_cut: rtdb_storage_encoding::coord::TimedCut,
+) -> Option<u64> {
+    let read = prepared.durable.cut();
+    let pos = read.basis.position();
+    submission_step::receipt_position_candidate(
+        prepared.mark.generation == generation, read == durable_cut, pos, durable_cut.basis.position(),
+    ).then_some(pos)
+}
+
 fn collect_receipt_positions(pipeline: &SpeculativeHead, queued: &[Work]) -> Vec<u64> {
     let durable_cut = pipeline.durable().cut();
-    let durable_pos = durable_cut.basis.position();
     let generation = pipeline.generation();
     let mut positions: Vec<u64> = queued.iter()
         .filter_map(|work| work.prefetched.as_ref())
-        .filter_map(|p| {
-            let pos = p.durable.cut().basis.position();
-            submission_step::receipt_position_candidate(
-                p.mark.generation == generation, p.durable.cut() == durable_cut, pos, durable_pos,
-            ).then_some(pos)
-        })
+        .filter_map(|prepared| receipt_position(prepared, generation, durable_cut))
         .collect();
     positions.sort_unstable();
     positions.dedup();
@@ -1235,20 +1286,31 @@ fn rebase_untouched_receipt(
     let Some(prepared) = work.prefetched.as_mut() else { return true };
     let from = prepared.durable.cut();
     if from == durable_cut { return true; }
-    let from_pos = from.basis.position();
-    if !submission_step::receipt_fast_advance_eligible(prepared.mark.generation == generation, examined.covers(from_pos), untouched) {
-        return false;
-    }
-    let namespace = work.origin.receipt_namespace();
-    if !prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut) {
-        return false;
-    }
+    let (same_generation, covered) = (prepared.mark.generation == generation, examined.covers(from.basis.position()));
+    let (anchor, namespace, key) = (work.request.anchor, work.origin.receipt_namespace(), work.request.key.as_bytes());
+    submission_step::receipt_fast_advance_eligible(same_generation, covered, untouched)
+        && rebase_receipt(prepared, (anchor, namespace, key), durable_cut)
+}
+
+/// Moves the receipt reads that nothing wrote since to `cut`. Reads that refuse that stay, and the write needs a new snapshot.
+fn rebase_receipt(
+    prepared: &mut Prefetched, (anchor, namespace, key): (rtdb_storage_encoding::id::Place, Option<[u8; 32]>, &[u8]),
+    cut: rtdb_storage_encoding::coord::TimedCut,
+) -> bool {
+    if !prepared.durable.advance_untouched_receipt(anchor, namespace, key, cut) { return false; }
+    let from = prepared.durable.cut();
     let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
-    match reads.rebase(durable_cut, ReadSet::empty(durable_cut)) {
-        Ok(current) => prepared.durable = current,
+    install_advanced(prepared, reads.rebase(cut, ReadSet::empty(cut)).map(Some));
+    true
+}
+
+/// Keeps the receipt reads that were brought forward. Without them the write needs a new snapshot.
+fn install_advanced(prepared: &mut Prefetched, advanced: Result<Option<ReadSet>>) {
+    match advanced {
+        Ok(Some(current)) => prepared.durable = current,
+        Ok(None) => {}
         Err(error) => tracing::debug!(code = error.code.name, "Receipt preparation needs a new snapshot"),
     }
-    true
 }
 
 fn indexed_advance_one(
@@ -1265,6 +1327,15 @@ fn indexed_advance_one(
     rebase_untouched_receipt(work, durable_cut, untouched, generation, examined)
 }
 
+/// The first of `positions` from which on the footprint index knows each decision that is kept.
+fn indexed_from(pipeline: &SpeculativeHead, positions: &[u64], durable_pos: u64) -> Option<u64> {
+    let generation = pipeline.generation();
+    positions.iter().copied().find(|&min_pos| {
+        pipeline.has_retained_range(SnapshotMark { generation, position: min_pos }, durable_pos)
+            && !pipeline.footprint_index().has_everything_after(min_pos)
+    })
+}
+
 fn try_indexed_receipt_advance(
     pipeline: &SpeculativeHead,
     queued: &mut [Work],
@@ -1273,20 +1344,25 @@ fn try_indexed_receipt_advance(
     let durable_cut = pipeline.durable().cut();
     let durable_pos = durable_cut.basis.position();
     let generation = pipeline.generation();
-    let Some(min_pos) = positions.iter().copied().find(|&min_pos| {
-        pipeline.has_retained_range(SnapshotMark { generation, position: min_pos }, durable_pos)
-            && !pipeline.footprint_index().has_everything_after(min_pos)
-    }) else {
-        return false;
-    };
+    let Some(min_pos) = indexed_from(pipeline, positions, durable_pos) else { return false };
     let examined = Examined { from: min_pos, through: durable_pos, any: 0 };
     let mut all_advanced = true;
     for work in queued.iter_mut() {
-        if !indexed_advance_one(pipeline, work, durable_cut, generation, examined) {
-            all_advanced = false;
-        }
+        all_advanced &= indexed_advance_one(pipeline, work, durable_cut, generation, examined);
     }
     all_advanced
+}
+
+/// Notes the receipts that the decision at `pos` wrote, or that nothing read before it may be brought past it.
+fn scan_write(
+    write: &rtdb_fold_persisted::live::StagedWrite, pos: u64, receipts_table: &rtdb_storage_encoding::id::TableRef,
+    receipt_pos: &mut std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>, unsafe_pos: &mut u64,
+) {
+    if submission_step::receipt_write_invalidates_scan(!write.index_changes().is_empty(), write.renews_tables()) {
+        *unsafe_pos = pos;
+        return;
+    }
+    if let Some(ledger) = write.tables().get(receipts_table) { record_receipt_headers(ledger, pos, receipt_pos, unsafe_pos); }
 }
 
 fn scan_receipt_range(
@@ -1302,13 +1378,7 @@ fn scan_receipt_range(
     for (footprint, write) in written.into_iter().zip(staged.into_iter()) {
         let pos = footprint.position();
         if submission_step::receipt_scan_past_durable(pos, durable_pos) { break; }
-        if submission_step::receipt_write_invalidates_scan(!write.index_changes().is_empty(), write.renews_tables()) {
-            unsafe_pos = pos;
-            continue;
-        }
-        if let Some(ledger) = write.tables().get(receipts_table) {
-            record_receipt_headers(ledger, pos, &mut receipt_pos, &mut unsafe_pos);
-        }
+        scan_write(write, pos, receipts_table, &mut receipt_pos, &mut unsafe_pos);
     }
     Some((Examined { from: min_pos, through: durable_pos, any: unsafe_pos }, receipt_pos))
 }
@@ -1358,19 +1428,14 @@ fn advance_single_receipt(
     work: &mut Work,
     summary: Option<&(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)>,
 ) {
-    if let Some(summary) = summary && try_summary_receipt_advance(pipeline, work, summary) {
-        return;
-    }
+    if let Some(summary) = summary && try_summary_receipt_advance(pipeline, work, summary) { return; }
     let durable_cut = pipeline.durable().cut();
     let Some(prepared) = work.prefetched.as_mut() else { return };
     let from = prepared.durable.cut();
     if from == durable_cut { return; }
     let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
-    match pipeline.advance_receipts(prepared.mark.generation, reads, &mut prepared.admission) {
-        Ok(Some(current)) => prepared.durable = current,
-        Ok(None) => {}
-        Err(error) => tracing::debug!(code = error.code.name, "Receipt preparation needs a new snapshot"),
-    }
+    let advanced = pipeline.advance_receipts(prepared.mark.generation, reads, &mut prepared.admission);
+    install_advanced(prepared, advanced);
 }
 
 /// Advances prefetched durable receipt reads across intervening acknowledged commits in O(H + N)
@@ -1394,18 +1459,22 @@ fn fail_staged_work(joined: &mut JoinedRetries, work: Work, error: Anomaly) {
     JoinedRetries::fail_parts(joined.retries.remove(&key), work.origin, error);
 }
 
+fn stage_append(database: &WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, mut work: Work, write: Append) {
+    if let Some(timing) = &mut work.timing { timing.decide(database.options.monotonic.now()); }
+    if database.leased_receipts().is_none() { joined.unleased.insert(work.key()); }
+    staged.push_back(Staged { work, write });
+}
+
 fn stage_sync(
     database: &WriterCore,
     staged: &mut VecDeque<Staged>,
     joined: &mut JoinedRetries,
-    mut work: Work,
+    work: Work,
     decision: Result<Planned>,
 ) -> Option<Held> {
     match decision {
         Ok(Planned::Append(write)) => {
-            if let Some(timing) = &mut work.timing { timing.decide(database.options.monotonic.now()); }
-            if database.leased_receipts().is_none() { joined.unleased.insert(work.key()); }
-            staged.push_back(Staged { work, write });
+            stage_append(database, staged, joined, work, write);
             None
         }
         Ok(Planned::Answer(unsent)) => {
@@ -1550,12 +1619,8 @@ impl JoinedRetries {
 
     /// A retry that joined made no lookup of its own, and the error speaks of the write it joined. A successor can have
     /// recorded the key between that write's decision and the retry, so the retry's key stays unknown.
-    fn fail_parts(retries: Option<Vec<Work>>, origin: Origin, error: Anomaly) {
-        if let Some(retries) = retries {
-            for retry in retries {
-                retry.origin.fail(error.clone().with_prior_use_unknown());
-            }
-        }
+    fn fail_parts(joined: Option<Vec<Work>>, origin: Origin, error: Anomaly) {
+        for work in joined.into_iter().flatten() { work.origin.fail(error.clone().with_prior_use_unknown()); }
         origin.fail(error);
     }
 
@@ -1564,26 +1629,38 @@ impl JoinedRetries {
     #[cold]
     async fn answer_joined_retries(database: &WriterCore, retries: Vec<Work>) {
         let current = database.current_receipts().await;
-        for retry in retries {
-            let view = database.write_view();
-            let scope = retry.origin.transaction().authority();
-            // Joining reserves a turn, not an outcome. The committed row at the retry's anchor
-            // decides even when a later member of the acknowledged group redacted the body.
-            let answer = async {
-                let current = current.as_ref().map_err(Clone::clone)?;
-                let verdict = view.retry_receipt(&retry.request, scope, None).await.map_err(Anomaly::with_prior_use_unknown)?;
-                let replayed = match verdict.map(|recorded| Answer::retried(recorded, current)).transpose()? {
-                    Some(Ok(found)) => found,
-                    Some(Err(found)) =>
-                        return Err(view.retry_conflict(found).await),
-                    None => return Err(Anomaly::from_code(rtdb_tx_contract::errors::UNKNOWN_TRANSACTION,
-                        "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
-                };
-                Ok(replayed)
-            }.await;
-            if let Some(timing) = retry.timing { timing.report(database.options.monotonic.now()); }
-            retry.origin.reply(database, answer).await;
+        for work in retries { Self::answer_joined(database, work, &current).await; }
+    }
+
+    async fn answer_joined(database: &WriterCore, work: Work, current: &Result<crate::pipeline::receipt_evidence::ReceiptsNow>) {
+        let answer = Self::replayed(database, &work, current).await;
+        if let Some(timing) = work.timing { timing.report(database.options.monotonic.now()); }
+        work.origin.reply(database, answer).await;
+    }
+
+    /// What a write that joined hears. Joining reserves a turn, not an outcome. The committed row at the anchor of the
+    /// write decides even when a later member of the acknowledged group redacted the body.
+    async fn replayed(database: &WriterCore, work: &Work, current: &Result<crate::pipeline::receipt_evidence::ReceiptsNow>) -> Result<Answer> {
+        let view = database.write_view();
+        let scope = work.origin.transaction().authority();
+        let current = current.as_ref().map_err(Clone::clone)?;
+        let verdict = view.retry_receipt(&work.request, scope, None).await.map_err(Anomaly::with_prior_use_unknown)?;
+        match verdict.map(|recorded| Answer::retried(recorded, current)).transpose()? {
+            Some(Ok(found)) => Ok(found),
+            Some(Err(found)) => Err(view.retry_conflict(found).await),
+            None => Err(Anomaly::from_code(rtdb_tx_contract::errors::UNKNOWN_TRANSACTION,
+                "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
         }
+    }
+
+    /// Lets `work` wait for the outcome of the write that holds its key.
+    fn join(&mut self, key: TxKey, mut work: Work) {
+        drop(work.prefetched.take());
+        self.retries.entry(key).or_default().push(work);
+    }
+
+    fn fail_all(&mut self, works: Vec<Work>, error: &Anomaly) {
+        for work in works { self.fail(work, error.clone()); }
     }
 
     /// Fails a write the burst staged and did not see stored.
@@ -1604,9 +1681,7 @@ async fn fail(
 ) {
     let error = database.writes().begin_write_recovery(error);
     status.publish(database);
-    for work in waiters {
-        joined.fail(work, error.clone());
-    }
+    joined.fail_all(waiters, &error);
     for Staged { work, .. } in staged.drain(..) {
         joined.fail(work, withdrawn());
     }
