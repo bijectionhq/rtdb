@@ -508,11 +508,12 @@ impl FlatKind {
     }
 }
 
-/// A literal that compares with the cells of a column of its kind.
+/// A scalar retains its kind until it meets the column, including the unit of an instant.
 #[derive(Clone, Copy)]
 enum FlatScalar<'a> {
     Null,
-    Ticks(i64),
+    Integer(i64),
+    Instant(i64, TimeUnit),
     Float(f64),
     Bool(bool),
     Text(&'a str),
@@ -520,21 +521,37 @@ enum FlatScalar<'a> {
 }
 
 impl<'a> FlatScalar<'a> {
-    fn from_value(value: &'a Value, expected: FlatKind) -> Option<Self> {
-        match (value, expected) {
-            (Value::Null | Value::Undefined, _) => Some(Self::Null),
-            (Value::I64(v), FlatKind::Int64) => Some(Self::Ticks(*v)),
-            (Value::F64(v), FlatKind::Float64) => Some(Self::Float(*v)),
-            (Value::Bool(v), FlatKind::Bool) => Some(Self::Bool(*v)),
-            (Value::Utf8(v), FlatKind::Utf8) => Some(Self::Text(v)),
-            (Value::Binary(v), FlatKind::Binary) => Some(Self::Bytes(v)),
-            _ => instant_ticks(value, expected).map(Self::Ticks),
+    fn bind(node: &'a ProgramNode, execution: &'a ExpressionExecution) -> Option<Self> {
+        Some(match unwrap_literal_or_param(node, execution)? {
+            Value::Null | Value::Undefined => Self::Null,
+            Value::I64(v) => Self::Integer(*v),
+            Value::F64(v) => Self::Float(*v),
+            Value::Bool(v) => Self::Bool(*v),
+            Value::Utf8(v) => Self::Text(v),
+            Value::Binary(v) => Self::Bytes(v),
+            Value::Timestamp { value, unit, timezone: Some(_) } => Self::Instant(*value, *unit),
+            _ => return None,
+        })
+    }
+
+    fn compares_with(self, kind: Option<FlatKind>) -> bool {
+        let Some(expected) = kind else { return true };
+        match self {
+            Self::Null => true,
+            Self::Integer(_) => expected == FlatKind::Int64,
+            Self::Instant(_, unit) => expected == FlatKind::Timestamp(unit),
+            Self::Float(_) => expected == FlatKind::Float64,
+            Self::Bool(_) => expected == FlatKind::Bool,
+            Self::Text(_) => expected == FlatKind::Utf8,
+            Self::Bytes(_) => expected == FlatKind::Binary,
         }
     }
 
     fn is_null(self) -> bool { matches!(self, Self::Null) }
 
-    fn ticks(self) -> Option<i64> { if let Self::Ticks(ticks) = self { Some(ticks) } else { None } }
+    fn ticks(self) -> Option<i64> {
+        match self { Self::Integer(ticks) | Self::Instant(ticks, _) => Some(ticks), _ => None }
+    }
 
     fn float(self) -> Option<f64> { if let Self::Float(float) = self { Some(float) } else { None } }
 
@@ -545,33 +562,7 @@ impl<'a> FlatScalar<'a> {
     fn bytes(self) -> Option<&'a [u8]> { if let Self::Bytes(bytes) = self { Some(bytes) } else { None } }
 }
 
-/// The ticks of an instant in the unit of its column.
-fn instant_ticks(value: &Value, expected: FlatKind) -> Option<i64> {
-    match value {
-        Value::Timestamp { value, unit, timezone: Some(_), .. } if expected == FlatKind::Timestamp(*unit) => Some(*value),
-        _ => None,
-    }
-}
-
 fn is_sql_null(value: &Value) -> bool { matches!(value, Value::Null | Value::Undefined) }
-
-/// Whether a column of nulls declared as `kind` compares with `value` without a type error that `ProgramRun` reports.
-fn compares_with_absent(value: &Value, kind: Option<FlatKind>) -> bool {
-    match kind {
-        Some(kind) => FlatScalar::from_value(value, kind).is_some(),
-        None => matches!(
-            value,
-            Value::Null
-                | Value::Undefined
-                | Value::I64(_)
-                | Value::F64(_)
-                | Value::Bool(_)
-                | Value::Utf8(_)
-                | Value::Binary(_)
-                | Value::Timestamp { timezone: Some(_), .. }
-        ),
-    }
-}
 
 /// The Arrow column at `index`, and the logical type its page declares, where a kernel may read its cells.
 fn arrow_column<'a>(
@@ -681,7 +672,7 @@ fn unwrap_literal_or_param<'a>(node: &'a ProgramNode, execution: &'a ExpressionE
 
 enum Operand<'a> {
     Col(FlatCol<'a>),
-    Val(&'a Value),
+    Val(FlatScalar<'a>),
 }
 
 fn bind_operand<'a>(
@@ -692,7 +683,7 @@ fn bind_operand<'a>(
     if let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = node {
         return bind_flat_col(batch, *index, data_type).map(Operand::Col);
     }
-    unwrap_literal_or_param(node, execution).map(Operand::Val)
+    FlatScalar::bind(node, execution).map(Operand::Val)
 }
 
 fn try_eval_truth_bits(
@@ -842,7 +833,7 @@ fn eval_text_like(
     let matched = match pattern {
         LikePattern::Compiled(program) => matched_text(cells, execution, |text| program.is_match(text))?,
         LikePattern::Dynamic(node) => {
-            let Some(Value::Utf8(pattern)) = unwrap_literal_or_param(node, execution) else { return Ok(None) };
+            let Some(FlatScalar::Text(pattern)) = FlatScalar::bind(node, execution) else { return Ok(None) };
             let run = pattern.trim_matches('%');
             let test = step::text_test(
                 case_insensitive, escape.is_some_and(|marker| pattern.contains(marker)),
@@ -914,20 +905,17 @@ fn eval_comparison(
 fn eval_col_vs_scalar(
     admits: Admits,
     col: FlatCol<'_>,
-    val: &Value,
+    literal: FlatScalar<'_>,
     len: usize,
     execution: &ExpressionExecution,
 ) -> Result<Option<FundedTruth>> {
     let memory = execution.context.memory();
-    if col.is_absent() && !compares_with_absent(val, col.kind) {
+    if !literal.compares_with(col.kind) {
         return Ok(None);
     }
-    if step::answer_unknown(is_sql_null(val), col.is_absent()) {
+    if step::answer_unknown(literal.is_null(), col.is_absent()) {
         return Ok(FundedTruth::constant(len, None, memory));
     }
-    let Some(literal) = col.kind.and_then(|kind| FlatScalar::from_value(val, kind)) else {
-        return Ok(None);
-    };
     let Some(reservation) = FundedTruth::charge(len, step::column_bitmaps(col.has_nulls()), memory) else {
         return Ok(None);
     };
@@ -946,7 +934,7 @@ fn matched_scalar(
     execution: &ExpressionExecution,
 ) -> Result<Option<Vec<u64>>> {
     let matched = match (cells, literal) {
-        (Cells::Ticks(cells), FlatScalar::Ticks(literal)) => {
+        (Cells::Ticks(cells), FlatScalar::Integer(literal) | FlatScalar::Instant(literal, _)) => {
             integers_against(cells, literal, admits, || execution.context.check_cancelled())?
         }
         (Cells::Floats(cells), FlatScalar::Float(literal)) => {
@@ -1085,7 +1073,7 @@ fn eval_in_set(
 
     if col.is_absent() {
         let comparable = values.iter().all(|node| {
-            unwrap_literal_or_param(node, execution).is_some_and(|value| compares_with_absent(value, col.kind))
+            FlatScalar::bind(node, execution).is_some_and(|value| value.compares_with(col.kind))
         });
         return Ok(if comparable { FundedTruth::constant(len, None, memory) } else { None });
     }
@@ -1127,7 +1115,7 @@ fn flat_members<'a>(
 ) -> Option<Vec<FlatScalar<'a>>> {
     let mut members = Vec::with_capacity(listed.len());
     for node in listed {
-        members.push(FlatScalar::from_value(unwrap_literal_or_param(node, execution)?, kind)?);
+        members.push(FlatScalar::bind(node, execution).filter(|value| value.compares_with(Some(kind)))?);
     }
     Some(members)
 }
