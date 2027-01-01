@@ -196,3 +196,60 @@ pub(crate) fn leading_unit(units: Option<usize>) -> bool {
         None => false,
     }
 }
+
+pub(crate) enum Source { From, Rel, Unify, UnionAll }
+
+pub(crate) enum QueryOp { Quote, Function, Pipeline, Source(Source) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if quote { Some(QueryOp::Quote) }
+        else if function { Some(QueryOp::Function) }
+        else if pipeline { Some(QueryOp::Pipeline) }
+        else if from { Some(QueryOp::Source(Source::From)) }
+        else if rel { Some(QueryOp::Source(Source::Rel)) }
+        else if unify { Some(QueryOp::Source(Source::Unify)) }
+        else if union { Some(QueryOp::Source(Source::UnionAll)) }
+        else { None }),
+))]
+pub(crate) fn query_op(quote: bool, function: bool, pipeline: bool, from: bool, rel: bool, unify: bool, union: bool) -> Option<QueryOp> {
+    if quote { Some(QueryOp::Quote) }
+    else if function { Some(QueryOp::Function) }
+    else if pipeline { Some(QueryOp::Pipeline) }
+    else if from { Some(QueryOp::Source(Source::From)) }
+    else if rel { Some(QueryOp::Source(Source::Rel)) }
+    else if unify { Some(QueryOp::Source(Source::Unify)) }
+    else if union { Some(QueryOp::Source(Source::UnionAll)) }
+    else { None }
+}
+
+pub(crate) enum Conversion { Text, Cast, Session, Interval }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if text { Some(Conversion::Text) }
+        else if cast { Some(Conversion::Cast) }
+        else if session { Some(Conversion::Session) }
+        else if interval { Some(Conversion::Interval) }
+        else { None }),
+))]
+pub(crate) fn conversion(text: bool, cast: bool, session: bool, interval: bool) -> Option<Conversion> {
+    if text { Some(Conversion::Text) }
+    else if cast { Some(Conversion::Cast) }
+    else if session { Some(Conversion::Session) }
+    else if interval { Some(Conversion::Interval) }
+    else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if order { Some(Window::Order) }
+        else if limit { Some(Window::Limit) }
+        else if offset { Some(Window::Offset) }
+        else { None }),
+))]
+pub(crate) fn row_window(order: bool, limit: bool, offset: bool) -> Option<Window> {
+    if order { Some(Window::Order) }
+    else if limit { Some(Window::Limit) }
+    else if offset { Some(Window::Offset) }
+    else { None }
+}
+
+pub(crate) enum Window { Order, Limit, Offset }

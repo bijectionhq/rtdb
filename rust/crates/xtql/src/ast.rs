@@ -74,21 +74,13 @@ pub fn parse_query_in(form: &Edn, _memory: &std::sync::Arc<MemoryBudget>) -> Res
 #[derive(Clone, Copy)]
 struct Syntax { anonymous: bool }
 
-#[derive(Clone, Copy)]
-enum QueryOp { Quote, Function, Pipeline, From, Rel, Unify, UnionAll }
-
-const QUERY_OPS: &[(&str, QueryOp)] = &[
-    ("quote", QueryOp::Quote), ("fn", QueryOp::Function), ("fn*", QueryOp::Function), ("->", QueryOp::Pipeline),
-    ("from", QueryOp::From), ("rel", QueryOp::Rel), ("unify", QueryOp::Unify), ("union-all", QueryOp::UnionAll),
-];
+use step::{QueryOp, Source};
 
 /// The calls with a syntax of their own. Every other name calls a function.
 #[derive(Clone, Copy)]
-enum CallOp { Text, Cast, SessionCast, IntervalCast, Interval { multiple: bool }, Get, Query(SubqueryKind) }
+enum CallOp { Interval { multiple: bool }, Get, Query(SubqueryKind) }
 
 const CALL_OPS: &[(&str, CallOp)] = &[
-    ("str", CallOp::Text), ("cast", CallOp::Cast), ("cast-tstz", CallOp::SessionCast), ("cast_tstz", CallOp::SessionCast),
-    ("cast-interval", CallOp::IntervalCast), ("cast_interval", CallOp::IntervalCast),
     ("single-field-interval", CallOp::Interval { multiple: false }), ("single_field_interval", CallOp::Interval { multiple: false }),
     ("multi-field-interval", CallOp::Interval { multiple: true }), ("multi_field_interval", CallOp::Interval { multiple: true }),
     (".", CallOp::Get), ("q", CallOp::Query(SubqueryKind::Scalar)), ("exists?", CallOp::Query(SubqueryKind::Exists)),
@@ -97,12 +89,11 @@ const CALL_OPS: &[(&str, CallOp)] = &[
 
 /// The tails that bind columns differ only in what they make of the bindings.
 #[derive(Clone, Copy)]
-enum TailOp { Where, Bindings(fn(Vec<Binding>) -> Tail), Without, Unnest, OrderBy, Limit, Offset }
+enum TailOp { Where, Bindings(fn(Vec<Binding>) -> Tail), Without, Unnest }
 
 const TAIL_OPS: &[(&str, TailOp)] = &[
     ("where", TailOp::Where), ("with", TailOp::Bindings(Tail::With)), ("return", TailOp::Bindings(Tail::Return)),
     ("aggregate", TailOp::Bindings(Tail::Aggregate)), ("without", TailOp::Without), ("unnest", TailOp::Unnest),
-    ("order-by", TailOp::OrderBy), ("limit", TailOp::Limit), ("offset", TailOp::Offset),
 ];
 
 #[derive(Clone, Copy)]
@@ -139,14 +130,26 @@ fn symbol_name(&self, name: &str) -> Result<String> {
 fn parse_query(&self, form: &Edn) -> Result<Query> {
     if let EdnKind::AnonymousFunction(body) = &form.kind { return self.anonymous_function(body); }
     let (op, args) = form_list(form, crate::errors::MALFORMED_QUERY)?;
-    match operator(QUERY_OPS, op).ok_or_else(|| unknown_query(op))? {
+    self.query_operator(op, args)
+}
+
+fn query_operator(&self, op: &str, args: &[Edn]) -> Result<Query> {
+    let kind = step::query_op(op == "quote", matches!(op, "fn" | "fn*"), op == "->",
+        op == "from", op == "rel", op == "unify", op == "union-all");
+    match kind.ok_or_else(|| unknown_query(op))? {
         QueryOp::Quote => self.quoted(args),
         QueryOp::Function => self.query_function(args),
         QueryOp::Pipeline => self.pipeline(args),
-        QueryOp::From => self.parse_from(args).map(Query::From),
-        QueryOp::Rel => self.relation(args),
-        QueryOp::Unify => self.unify(args),
-        QueryOp::UnionAll => self.union_all(args),
+        QueryOp::Source(source) => self.parse_source(source, args),
+    }
+}
+
+fn parse_source(&self, source: Source, args: &[Edn]) -> Result<Query> {
+    match source {
+        Source::From => self.parse_from(args).map(Query::From),
+        Source::Rel => self.relation(args),
+        Source::Unify => self.unify(args),
+        Source::UnionAll => self.union_all(args),
     }
 }
 
@@ -211,6 +214,12 @@ fn parse_expr(&self, form: &Edn) -> Result<Expr> {
     match &form.kind {
         EdnKind::Symbol(name) => self.symbol(name),
         EdnKind::List(_) => self.call(form),
+        _ => self.collection_expr(form),
+    }
+}
+
+fn collection_expr(&self, form: &Edn) -> Result<Expr> {
+    match &form.kind {
         EdnKind::Vector(values) => self.parse_exprs(values).map(Expr::List),
         EdnKind::Set(values) => self.parse_exprs(values).map(Expr::Set),
         EdnKind::Map(entries) => self.map_expr(entries),
@@ -227,17 +236,31 @@ fn symbol(&self, name: &str) -> Result<Expr> {
 
 fn call(&self, form: &Edn) -> Result<Expr> {
     let (op, args) = form_list(form, crate::errors::MALFORMED_CALL)?;
+    if let Some(kind) = step::conversion(op == "str", op == "cast",
+        ["cast-tstz", "cast_tstz"].contains(&op), ["cast-interval", "cast_interval"].contains(&op)) {
+        return self.convert(kind, args);
+    }
+    self.function_call(op, args)
+}
+
+fn function_call(&self, op: &str, args: &[Edn]) -> Result<Expr> {
     let Some(call) = operator(CALL_OPS, op) else {
         return Ok(Expr::Call { function: op.into(), arguments: self.parse_exprs(args)? });
     };
     match call {
-        CallOp::Text => self.text_call(args),
-        CallOp::Cast => self.cast(args),
-        CallOp::SessionCast => self.temporal_cast(args, crate::cast::session_timestamp),
-        CallOp::IntervalCast => self.temporal_cast(args, crate::cast::interval_alias),
         CallOp::Interval { multiple } => self.interval(args, multiple),
         CallOp::Get => self.field_access(args),
         CallOp::Query(kind) => self.subquery(args, kind),
+    }
+}
+
+fn convert(&self, kind: step::Conversion, args: &[Edn]) -> Result<Expr> {
+    use step::Conversion;
+    match kind {
+        Conversion::Text => self.text_call(args),
+        Conversion::Cast => self.cast(args),
+        Conversion::Session => self.temporal_cast(args, crate::cast::session_timestamp),
+        Conversion::Interval => self.temporal_cast(args, crate::cast::interval_alias),
     }
 }
 
@@ -301,16 +324,22 @@ fn map_expr(&self, entries: &[(Edn, Edn)]) -> Result<Expr> {
 fn parse_from(&self, args: &[Edn]) -> Result<From> {
     let Some(table_form) = args.first() else { return Err(error(crate::errors::MALFORMED_FROM, "`table` must be a keyword or map")); };
     if step::excess_options(args.len()) { return Err(error(crate::errors::MALFORMED_TABLE_OPTS, "Malformed table opts")); }
-    let (database, table) = if table_form.map().is_some() { named_table(table_form)? } else { (None, table_ref(table_form, false)?) };
-    let options = args.get(1).filter(|form| !is_nil(form)).ok_or_else(missing_bind)?;
-    let (bindings, valid_time, system_time) = if options.map().is_some() {
-        self.table_options(options)?
-    } else {
-        (options.vector().ok_or_else(|| error(crate::errors::MALFORMED_TABLE_OPTS, "Malformed table opts"))?, None, None)
-    };
+    let (database, table) = source_table(table_form)?;
+    self.from_bindings(database, table, args.get(1))
+}
+
+fn from_bindings(&self, database: Option<String>, table: TableRef, options: Option<&Edn>) -> Result<From> {
+    let options = options.filter(|form| !is_nil(form)).ok_or_else(missing_bind)?;
+    let (bindings, valid_time, system_time) = self.source_options(options)?;
     let star = bindings.iter().any(is_star);
     let bindings = self.binding_forms(bindings.iter().filter(|value| !is_star(value)), BindingSpec::Output)?;
     Ok(From { database, table, bindings, star, valid_time, system_time })
+}
+
+fn source_options<'a>(&self, options: &'a Edn) -> Result<(&'a [Edn], Option<TemporalFilter>, Option<TemporalFilter>)> {
+    if options.map().is_some() { return self.table_options(options); }
+    let bindings = options.vector().ok_or_else(|| error(crate::errors::MALFORMED_TABLE_OPTS, "Malformed table opts"))?;
+    Ok((bindings, None, None))
 }
 
 /// The binding vector of an option map, and its filters of valid time and of system time.
@@ -331,6 +360,11 @@ fn malformed_parameters() -> Anomaly { error(crate::errors::MALFORMED_FN_PARAMS,
 fn is_star(form: &Edn) -> bool { form.symbol() == Some("*") }
 
 /// The database and the table that an option map names.
+fn source_table(form: &Edn) -> Result<(Option<String>, TableRef)> {
+    if form.map().is_some() { return named_table(form); }
+    Ok((None, table_ref(form, false)?))
+}
+
 fn named_table(form: &Edn) -> Result<(Option<String>, TableRef)> {
     let table = form.option("table").filter(|table| !is_falsy(table))
         .ok_or_else(|| error(crate::errors::MALFORMED_FROM, "`table` key must be present in `table` map"))?;
@@ -363,6 +397,12 @@ pub(crate) fn table_ref(form: &Edn, in_options: bool) -> Result<TableRef> {
             Ok(TableRef::new(schema.to_lowercase().replace('-', "_"), table.to_lowercase().replace('-', "_")))
         }
         EdnKind::Tagged { tag, value } if tag == "xt/table" => table_ref(value, true),
+        other => option_table(other, in_options),
+    }
+}
+
+fn option_table(kind: &EdnKind, in_options: bool) -> Result<TableRef> {
+    match kind {
         EdnKind::String(name) | EdnKind::Symbol(name) if in_options => {
             let (schema, table) = schema_and_table(name);
             Ok(TableRef::new(schema, table))
@@ -374,14 +414,26 @@ pub(crate) fn table_ref(form: &Edn, in_options: bool) -> Result<TableRef> {
 impl Syntax {
 fn parse_tail(&self, form: &Edn) -> Result<Tail> {
     let (op, args) = form_list(form, crate::errors::MALFORMED_QUERY_TAIL)?;
+    if let Some(window) = step::row_window(op == "order-by", op == "limit", op == "offset") {
+        return self.window(window, args);
+    }
+    self.column_tail(op, args)
+}
+
+fn column_tail(&self, op: &str, args: &[Edn]) -> Result<Tail> {
     match operator(TAIL_OPS, op).ok_or_else(|| error(crate::errors::UNKNOWN_QUERY_TAIL, format!("Unknown query tail: {op}")))? {
         TailOp::Where => self.predicates(args).map(Tail::Where),
         TailOp::Bindings(tail) => self.binding_forms(args.iter(), BindingSpec::Column).map(tail),
         TailOp::Without => args.iter().map(dropped_column).collect::<Result<_>>().map(Tail::Without),
         TailOp::Unnest => self.unnest(args, BindingSpec::Column).map(Tail::Unnest),
-        TailOp::OrderBy => args.iter().map(|arg| self.order_spec(arg)).collect::<Result<_>>().map(Tail::OrderBy),
-        TailOp::Limit => self.row_count(args, || error(crate::errors::LIMIT, "Limit can only take a single value")).map(Tail::Limit),
-        TailOp::Offset => self.row_count(args, || error(crate::errors::OFFSET, "Offset can only take a single value")).map(Tail::Offset),
+    }
+}
+
+fn window(&self, window: step::Window, args: &[Edn]) -> Result<Tail> {
+    match window {
+        step::Window::Order => args.iter().map(|arg| self.order_spec(arg)).collect::<Result<_>>().map(Tail::OrderBy),
+        step::Window::Limit => self.row_count(args, || error(crate::errors::LIMIT, "Limit can only take a single value")).map(Tail::Limit),
+        step::Window::Offset => self.row_count(args, || error(crate::errors::OFFSET, "Offset can only take a single value")).map(Tail::Offset),
     }
 }
 
@@ -425,12 +477,20 @@ fn join(&self, args: &[Edn], left: bool) -> Result<Clause> {
 }
 
 fn query_arguments(&self, form: &Edn) -> Result<(Query, Option<Vec<Expr>>)> {
+    let (query, arguments) = self.query_application(form)?;
+    let (function, count) = match &query {
+        Query::Function { parameters, .. } => (true, parameters.len()),
+        _ => (false, 0),
+    };
+    if !subquery_arity_valid(function, count, arguments.as_ref().map(Vec::len)) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "Subquery arity error")); }
+    Ok((query, arguments))
+}
+
+fn query_application(&self, form: &Edn) -> Result<(Query, Option<Vec<Expr>>)> {
     let (query, arguments) = if let Some(forms) = form.vector() {
         let Some((query, arguments)) = forms.split_first() else { return Err(error(crate::errors::MALFORMED_SUBQUERY, "Empty query application")); };
         (self.parse_query(query)?, Some(arguments.iter().map(|argument| self.parse_expr(argument)).collect::<Result<Vec<_>>>()?))
     } else { (self.parse_query(form)?, None) };
-    let parameters = if let Query::Function { parameters, .. } = &query { Some(parameters.len()) } else { None };
-    if !subquery_arity_valid(parameters.is_some(), parameters.unwrap_or(0), arguments.as_ref().map(Vec::len)) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "Subquery arity error")); }
     Ok((query, arguments))
 }
 
@@ -443,17 +503,25 @@ fn output_bindings(&self, form: &Edn) -> Result<Vec<Binding>> {
     self.binding_forms(form.vector().ok_or_else(malformed_bind)?.iter(), BindingSpec::Output)
 }
 
+fn symbol_binding(&self, name: &str, spec: BindingSpec) -> Result<Binding> {
+    if !step::takes_symbol(spec) { return Err(malformed_spec(spec)); }
+    let name = self.symbol_name(name)?;
+    Ok(Binding { expression: Expr::LogicVariable(name.clone()), name })
+}
+
+fn map_bindings(&self, entries: &[(Edn, Edn)], spec: BindingSpec, result: &mut Vec<Binding>) -> Result<()> {
+    for (key, value) in entries {
+        result.push(Binding { name: self.bound_name(key, spec)?, expression: self.parse_expr(value)? });
+    }
+    Ok(())
+}
+
 fn binding_forms<'a>(&self, forms: impl IntoIterator<Item = &'a Edn>, spec: BindingSpec) -> Result<Vec<Binding>> {
     let mut result = Vec::new();
     for form in forms {
         match &form.kind {
-            EdnKind::Symbol(name) if step::takes_symbol(spec) => {
-                let name = self.symbol_name(name)?;
-                result.push(Binding { expression: Expr::LogicVariable(name.clone()), name });
-            }
-            EdnKind::Map(entries) => for (key, value) in entries {
-                result.push(Binding { name: self.bound_name(key, spec)?, expression: self.parse_expr(value)? });
-            },
+            EdnKind::Symbol(name) => result.push(self.symbol_binding(name, spec)?),
+            EdnKind::Map(entries) => self.map_bindings(entries, spec, &mut result)?,
             _ => return Err(malformed_spec(spec)),
         }
     }
@@ -480,8 +548,14 @@ fn unnest(&self, args: &[Edn], spec: BindingSpec) -> Result<Binding> {
 fn parse_temporal(&self, form: &Edn) -> Result<TemporalFilter> {
     if form.keyword() == Some("all-time") { return Ok(TemporalFilter::All); }
     let (op, args) = form_list(form, crate::errors::MALFORMED_TEMPORAL_FILTER)?;
+    if let ("at", [at]) = (op, args) {
+        return Ok(TemporalFilter::At(self.temporal_time(at)?.unwrap_or_else(current_time)));
+    }
+    self.temporal_range(op, args)
+}
+
+fn temporal_range(&self, op: &str, args: &[Edn]) -> Result<TemporalFilter> {
     Ok(match (op, args) {
-        ("at", [at]) => TemporalFilter::At(self.temporal_time(at)?.unwrap_or_else(current_time)),
         ("in", [from, to]) => TemporalFilter::In { from: self.temporal_time(from)?, to: self.temporal_time(to)? },
         ("from", [from]) => TemporalFilter::In { from: self.temporal_time(from)?, to: None },
         ("to", [to]) => TemporalFilter::In { from: None, to: self.temporal_time(to)? },
@@ -530,7 +604,8 @@ fn expression_map_key(form: &Edn) -> Result<String> {
 
 fn keyword<'a>(form: &'a Edn, code: rtdb_value::error::Code) -> Result<&'a str> { form.keyword().ok_or_else(|| error(code, "Expected a keyword")) }
 fn check_options(form: &Edn, allowed: &[&str]) -> Result<()> {
-    for (key, _) in form.map().unwrap_or_default() {
+    let Some(options) = form.map() else { return Ok(()); };
+    for (key, _) in options {
         if !key.keyword().is_some_and(|key| allowed.contains(&key)) { return Err(error(crate::errors::INVALID_OPT_KEYS, "Invalid keys provided to option map")); }
     }
     Ok(())
@@ -547,6 +622,13 @@ fn anonymous_parameters(form: &Edn, maximum: &mut usize) -> Result<()> {
     match &form.kind {
         EdnKind::Symbol(name) if name.starts_with('%') => *maximum = step::needed(*maximum, anonymous_index(name)?),
         EdnKind::List(values) | EdnKind::Vector(values) | EdnKind::Set(values) => for value in values { anonymous_parameters(value, maximum)?; },
+        _ => return nested_parameters(form, maximum),
+    }
+    Ok(())
+}
+
+fn nested_parameters(form: &Edn, maximum: &mut usize) -> Result<()> {
+    match &form.kind {
         EdnKind::Map(entries) => for (key, value) in entries { anonymous_parameters(key, maximum)?; anonymous_parameters(value, maximum)?; },
         EdnKind::Tagged { value, .. } => anonymous_parameters(value, maximum)?,
         EdnKind::AnonymousFunction(_) => return Err(error(crate::errors::MALFORMED_FN_PARAMS, "Nested anonymous query functions are not supported by the EDN reader")),

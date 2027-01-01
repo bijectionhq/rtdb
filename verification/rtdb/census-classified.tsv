@@ -43234,6 +43234,22 @@ rust/crates/xtql/src/cast.rs	nested_type	shell	Checks the XTQL type tag before r
 rust/crates/xtql/src/cast.rs	scalar_text	shell	Prints boolean and null payloads or delegates to numeral_text.
 rust/crates/xtql/src/cast.rs	target_layout	shell	Projects the run-end width and the represented value type.
 rust/crates/xtql/src/cast.rs	temporal_or_fixed	shell	Passes timed types to temporal_precision and preserves other layouts.
+rust/crates/xtql/src/ast.rs	column_tail	shell	Dispatches non-window tails using the binding operator table.
+rust/crates/xtql/src/ast.rs	function_call	shell	Reads the non-conversion call arguments from the operator table.
+rust/crates/xtql/src/ast.rs	query_operator	shell	Dispatches the query_op action for a named form.
+rust/crates/xtql/src/ast.rs	symbol_binding	shell	Constructs a logic variable only where takes_symbol permits shorthand.
+rust/crates/xtql/src/ast.rs	collection_expr	shell	Recursively reads collection elements or delegates to the literal reader.
+rust/crates/xtql/src/ast.rs	convert	shell	Invokes the cast reader selected by conversion.
+rust/crates/xtql/src/ast.rs	from_bindings	shell	Separates star from the output binding forms.
+rust/crates/xtql/src/ast.rs	map_bindings	shell	Reads each bound name before its expression.
+rust/crates/xtql/src/ast.rs	nested_parameters	shell	Traverses map keys, values and tags within one anonymous parameter scope.
+rust/crates/xtql/src/ast.rs	option_table	shell	Reads the unnormalized table name from options.
+rust/crates/xtql/src/ast.rs	parse_source	shell	Reads arguments of the source selected by query_op.
+rust/crates/xtql/src/ast.rs	query_application	shell	Parses an optional query argument vector before subquery_arity_valid.
+rust/crates/xtql/src/ast.rs	source_options	shell	Projects a binding vector or parses the table option map.
+rust/crates/xtql/src/ast.rs	source_table	shell	Reads a named or a direct table reference.
+rust/crates/xtql/src/ast.rs	temporal_range	shell	Reads one or both bounds of an interval filter.
+rust/crates/xtql/src/ast.rs	window	shell	Reads the ordering or count chosen by row_window.
 rust/crates/xtql/src/ast.rs	anonymous_function	shell	names the parameters that anonymous_parameters counted
 rust/crates/xtql/src/ast.rs	anonymous_index	shell	reads the number of a placeholder; slot decides
 rust/crates/xtql/src/ast.rs	anonymous_parameters	shell	walks the form; needed decides how many parameters it takes
