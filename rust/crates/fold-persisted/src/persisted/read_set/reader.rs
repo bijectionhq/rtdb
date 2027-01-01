@@ -349,12 +349,17 @@ impl<'a> Reader<'a> {
                 None => batch.read_event_with_put_columns(row, source_columns),
                 Some(_) => batch.read_event(row),
             };
-            let read = match aside.as_deref_mut() {
-                Some(aside) => aside.read(table, batch, row, source_columns, read),
-                None => read,
-            };
-            let judge = |event| self.judge(erased, table, trie, materialized(event));
-            let judged = crate::unread_cell::judged_row(batch, row, trie, read, judge)?.map(|mut event| {
+            let judged = if batch.is_compact() && trie.is_none() {
+                Ok(self.judge(erased, table, None, materialized(read?)))
+            } else {
+                let ev = batch.as_event_batch();
+                let read = match aside.as_deref_mut() {
+                    Some(aside) => aside.read(table, ev, row, source_columns, read),
+                    None => read,
+                };
+                let judge = |event| self.judge(erased, table, trie, materialized(event));
+                crate::unread_cell::judged_row(ev, row, trie, read, judge)
+            }?.map(|mut event| {
                 if let StoredOperation::Put(cells) = &mut event.operation {
                     for column in &extra { let _ = cells.remove(*column); }
                 }
@@ -379,7 +384,7 @@ impl<'a> Reader<'a> {
         &self,
         masks: &rtdb_fold_core::erasure::LineageErasures,
         table: &TableRef,
-        batch: &EventBatch,
+        batch: SourceBatch<'_>,
         row: usize,
         trie: Option<&CatalogTrie>,
         nominating: bool,
@@ -401,7 +406,7 @@ impl<'a> Reader<'a> {
         masks: &rtdb_fold_core::erasure::LineageErasures,
         table: &TableRef,
         header: EventHeader,
-        batch: &EventBatch,
+        batch: SourceBatch<'_>,
         row: usize,
         trie: Option<&CatalogTrie>,
         identity: &[String],
@@ -427,7 +432,7 @@ impl<'a> Reader<'a> {
         columns: Option<&[String]>,
         identity: &[String],
         nominating: bool,
-        batch: &EventBatch,
+        batch: SourceBatch<'_>,
         row: usize,
         trie: Option<&CatalogTrie>,
         visit: &mut Visit<'_>,
@@ -486,7 +491,7 @@ impl<'a> Reader<'a> {
     /// segment itself so masks, cut checks and nomination multiplicity still apply.
     fn visit_segment(
         &self, segment: &crate::live::LiveTable, selected: EventSelection<'_>, captured: bool,
-        visit: &mut impl FnMut(&EventBatch, usize, Option<&CatalogTrie>) -> Result<()>,
+        visit: &mut impl FnMut(SourceBatch<'_>, usize, Option<&CatalogTrie>) -> Result<()>,
     ) -> Result<()> {
         let mut candidates = [Iid::MIN; 8];
         let nominated = self.nominate(segment, selected, &mut candidates)?;
@@ -496,7 +501,7 @@ impl<'a> Reader<'a> {
                 for located in segment.iid_sources(iid, &self.memory)? {
                     let (_, row) = located?;
                     self.note_live_route(captured, size_of::<EventHeader>());
-                    visit(row.batch.view(), row.row, None)?;
+                    visit(SourceBatch::Live(&row.batch), row.row, None)?;
                 }
             }
             return Ok(());
@@ -504,7 +509,7 @@ impl<'a> Reader<'a> {
         for row in segment.ordered_events()? {
             self.note_live_route(captured, size_of::<EventHeader>());
             if selected.meets(row.header.iid, row.header.iid) {
-                visit(row.source.batch.view(), row.source.row, None)?;
+                visit(SourceBatch::Live(&row.source.batch), row.source.row, None)?;
             }
         }
         Ok(())
@@ -549,7 +554,7 @@ impl<'a> Reader<'a> {
         captured_cold: Option<&[CatalogTrie]>, written_after: Option<u64>,
         zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
-        mut visit: impl FnMut(&EventBatch, usize, Option<&CatalogTrie>) -> Result<()> + Send,
+        mut visit: impl FnMut(SourceBatch<'_>, usize, Option<&CatalogTrie>) -> Result<()> + Send,
     ) -> Result<()> {
         let written_after = written_after.map(Version);
         for segment in self.snapshot.iter_segments(table) {
@@ -596,7 +601,7 @@ impl<'a> Reader<'a> {
         mut routed: crate::persisted::page_reader::RoutedPages, selected: EventSelection<'_>, source_columns: Option<&[String]>,
         zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
         stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
-        visit: &mut (impl FnMut(&EventBatch, usize, Option<&CatalogTrie>) -> Result<()> + Send),
+        visit: &mut (impl FnMut(SourceBatch<'_>, usize, Option<&CatalogTrie>) -> Result<()> + Send),
     ) -> Result<()> {
         if let EventSelection::Intervals { keys, .. } = selected {
             routed.retain_feed_keys(trie, &self.memory, keys).await?;
@@ -611,7 +616,7 @@ impl<'a> Reader<'a> {
         crate::persisted::page_reader::visit_routed_rows(
             routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(),
             zone_map_filter, stats, self.prefetch,
-            |batch, row| visit(batch, row, Some(trie)),
+            |batch, row| visit(SourceBatch::Page(batch), row, Some(trie)),
         ).await?;
         if let Some(route) = learning { evidence.publish(route); }
         Ok(())
@@ -622,6 +627,9 @@ impl<'a> Reader<'a> {
         let mut events = Vec::new();
         self.visit(table, span, &mut |event| {
             charge(&event)?;
+            if events.is_empty() {
+                events.reserve_exact(1);
+            }
             events.push(event);
             Ok(())
         }).await?;
@@ -844,14 +852,12 @@ impl<'a> Reader<'a> {
                 LiveNameRead::Skip => continue,
                 LiveNameRead::IdOnly => {
                     if crate::erasure::hides_put_header_when_unmasked(erased, table, row.header) { continue; }
-                    let Some(id) = row.source.batch.view().read_put_cell_with_types(
-                        row.source.row, "_id", row.source.batch.put_field_types(),
-                    )? else { continue };
+                    let Some(id) = row.source.batch.read_put_cell(row.source.row, "_id")? else { continue };
                     hold.add(0)?;
                     names.push((id, row.header.iid));
                 }
                 LiveNameRead::WithUnits => {
-                    let event = row.source.batch.view().read_event_with_put_columns(row.source.row, Some(identity))?;
+                    let event = row.source.batch.read_event_with_put_columns(row.source.row, Some(identity))?;
                     let id = event.operation.document().and_then(|cells| cells.get("_id"));
                     let Some(id) = reader_step::masked_live_name_step(
                         id, hides_stored_event(erased, table, &event), self.admits(&event),
@@ -1023,7 +1029,7 @@ impl<'a> Reader<'a> {
             let header = source.header().map_err(Some)?;
             if header.iid < lo { continue; }
             if header.iid > hi || found.passes(number(header.iid)) { return Err(None); }
-            let event = source.batch.view().read_event_with_put_columns(source.row, Some(columns)).map_err(Some)?;
+            let event = source.batch.read_event_with_put_columns(source.row, Some(columns)).map_err(Some)?;
             self.consider_prefix_event(table, found, event);
         }
         Ok(())
@@ -2056,6 +2062,8 @@ impl<E: HistoryEvent + Send> ProjectedSeek<'_, '_, '_, E> {
         match &self.live {
             LiveNames::Ordered => {
                 let (lo, hi) = seek.payload().ok_or_else(miss)?;
+                let count = reader.snapshot.iter_segments(table).count();
+                runs.reserve_exact(count);
                 for segment in reader.snapshot.iter_segments(table) {
                     let mut keys = segment.binary_ids(lo, hi);
                     let reverse = seek.reverse;
@@ -2460,7 +2468,64 @@ pub(super) fn collect_matching_page_rows(
     collect_generic_matching_rows(trie, events, page_iids, targets, start, admitted)
 }
 
-fn feed_row_outside_intervals(selected: EventSelection<'_>, batch: &EventBatch, row: usize) -> Result<bool> {
+#[derive(Clone, Copy)]
+pub(super) enum SourceBatch<'a> {
+    Live(&'a crate::live::IndexBatch),
+    Page(&'a EventBatch),
+}
+
+impl<'a> SourceBatch<'a> {
+    fn is_compact(self) -> bool {
+        match self {
+            Self::Live(batch) => batch.is_compact(),
+            Self::Page(_) => false,
+        }
+    }
+
+    fn as_event_batch(self) -> &'a EventBatch {
+        match self {
+            Self::Live(batch) => batch.view(),
+            Self::Page(batch) => batch,
+        }
+    }
+
+    fn header(self, row: usize) -> Result<EventHeader> {
+        match self {
+            Self::Live(batch) => batch.header(row),
+            Self::Page(batch) => batch.header(row),
+        }
+    }
+
+    fn read_event(self, row: usize) -> Result<StoredEvent> {
+        match self {
+            Self::Live(batch) => batch.read_event(row),
+            Self::Page(batch) => batch.read_event(row),
+        }
+    }
+
+    fn read_event_with_put_columns(self, row: usize, columns: Option<&[String]>) -> Result<StoredEvent> {
+        match self {
+            Self::Live(batch) => batch.read_event_with_put_columns(row, columns),
+            Self::Page(batch) => batch.read_event_with_put_columns(row, columns),
+        }
+    }
+
+    fn put_binary_cell(self, row: usize, name: &str) -> Result<Option<&'a [u8]>> {
+        match self {
+            Self::Live(batch) => batch.put_binary_cell(row, name),
+            Self::Page(batch) => batch.put_binary_cell(row, name),
+        }
+    }
+
+    fn reserve_event_read(self, row: usize, columns: Option<&[String]>, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+        match self {
+            Self::Live(batch) => batch.reserve_event_read(row, columns, memory),
+            Self::Page(batch) => batch.reserve_event_read(row, columns, memory),
+        }
+    }
+}
+
+fn feed_row_outside_intervals(selected: EventSelection<'_>, batch: SourceBatch<'_>, row: usize) -> Result<bool> {
     if let EventSelection::Intervals { keys, .. } = selected && let Some(key) = batch.put_binary_cell(row, "_id")? {
         return Ok(!super::feed::contains(keys, key));
     }

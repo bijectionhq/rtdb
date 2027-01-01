@@ -443,6 +443,19 @@ fn try_read_packed_list(
     child_field: &Arc<Field>,
     values: &dyn Array,
 ) -> Result<Option<Value>> {
+    if matches!(kind, ListKind::List)
+        && child_field.metadata().is_empty()
+        && matches!(
+            match element { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty },
+            LogicalType::Scalar(ScalarType::Binary)
+        )
+        && let Some(array) = values.as_any().downcast_ref::<BinaryArray>()
+        && array.null_count() == 0
+    {
+        return Ok(Some(Value::List(ListValue::from_binary_slices(
+            (0..array.len()).map(|i| array.value(i)),
+        ))));
+    }
     if let Some(list) = try_read_float_list(element, child_field, values)? {
         return Ok(Some(wrap_list_value(kind, list)));
     }

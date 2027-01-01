@@ -1990,7 +1990,9 @@ impl TransactState {
     /// The keys a first resolve round of `request` reads. Rounds that depend on earlier reads
     /// (derives, closure folds) ask for the rest through [`Resolved::NeedReads`]. A scoped
     /// request passes its authority: its receipt lives in the admitted namespace.
-    pub fn read_keys(&self, request: &GuardedWrite, authority: Option<WriteAuthority>) -> BTreeSet<ReadKey> {
+    pub fn read_keys<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+        &self, request: &GuardedWriteOf<S>, authority: Option<WriteAuthority>,
+    ) -> BTreeSet<ReadKey> {
         read_keys(&self.head().meta, self.head().snapshot(), request, authority)
     }
 
@@ -2376,7 +2378,8 @@ pub(super) fn resolve(
     head: &HeadState, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
     input: Input<'_>,
 ) -> Result<Resolved> {
-    prepare(head, memory, set, WriteDecision { input, adapter_receipt_retention })
+    let request = input.request;
+    prepare_for_request(head, memory, set, WriteDecision { input, adapter_receipt_retention }, Some(request))
 }
 
 /// What [`prepare`] runs at the view it builds. The method holds for every `'v`, so the lookup that a decision appends
@@ -2399,7 +2402,7 @@ impl Decide for WriteDecision<'_> {
 }
 
 /// The signed decision covers a typed refusal as well as an applied write.
-pub(crate) fn bind_decision(decision: &mut super::decide::Decision<'_>, request: &GuardedWrite) -> Result<()> {
+pub(crate) fn bind_decision<S>(decision: &mut super::decide::Decision<'_>, request: &GuardedWriteOf<S>) -> Result<()> {
     let super::decide::Decision::Append { tx, .. } = decision else { return Ok(()) };
     tx.receipt.decision = state_w47_step::receipt_binding(request.adapter.as_ref().map(|adapter| adapter.decision));
     tx.check_owner_sections()
@@ -2407,6 +2410,13 @@ pub(crate) fn bind_decision(decision: &mut super::decide::Decision<'_>, request:
 
 pub(crate) fn prepare(
     head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet, decide: impl Decide,
+) -> Result<Resolved> {
+    prepare_for_request::<rtdb_submit::submit::Submit>(head, memory, set, decide, None)
+}
+
+pub(crate) fn prepare_for_request<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet, decide: impl Decide,
+    request: Option<&GuardedWriteOf<S>>,
 ) -> Result<Resolved> {
     let reads = Reads::new(set, head);
     let view = View { head, cut: head_cut(head), reads: &reads };
@@ -2437,7 +2447,23 @@ pub(crate) fn prepare(
             }
             let (judged, (meta, sections)) = judged.map_err(|cause| unrecordable(head, cause))?;
             let TransactionRecord::Tx(recorded) = judged.record();
-            let appendable = Appendable::after(head, recorded)?;
+            let author = request.and_then(|req| {
+                let adapter = req.adapter.as_ref()?;
+                let commitments = recorded.opened.author_commitments()?;
+                let submit = adapter.submit.borrow();
+                let fingerprint = rtdb_tx_derive::adapter::fingerprint_from_commitments(adapter, submit, commitments);
+                Some(super::adapter_resolve::AuthorSubmission {
+                    key: &req.key,
+                    principal: adapter.principal,
+                    expected_incarnation: adapter.expected_incarnation,
+                    counter_actor: adapter.counter_actor,
+                    publication_manifest: adapter.publication_manifest,
+                    fingerprint,
+                    has_premises: commitments.premises.is_some(),
+                    submit,
+                })
+            });
+            let appendable = Appendable::after_with_author(head, recorded, author.as_ref())?;
             Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up, _appendable: appendable }))
         }
     }
@@ -2512,10 +2538,10 @@ fn needs_legacy_typed_erase(tx: &ResolvedTransact, effect: &Effect) -> bool {
     })
 }
 
-pub fn read_keys_for_write(
+pub fn read_keys_for_write<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
     meta: &DbHead,
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
-    request: &GuardedWrite,
+    request: &GuardedWriteOf<S>,
     authority: Option<WriteAuthority>,
 ) -> BTreeSet<ReadKey> {
     read_keys(meta, snapshot, request, authority)
@@ -2597,9 +2623,9 @@ fn effect_epoch_table_place<'e>(tx: &ResolvedTransact, effect: &'e Effect) -> Op
     Some((table, place.to_vec()))
 }
 
-fn guard_read_keys(
+fn guard_read_keys<S>(
     meta: &DbHead, lineage_keys: &rtdb_keys::lineage::LineageKeys, head_time: Timestamp,
-    request: &GuardedWrite, keys: &mut BTreeSet<ReadKey>,
+    request: &GuardedWriteOf<S>, keys: &mut BTreeSet<ReadKey>,
 ) {
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {
@@ -2696,8 +2722,8 @@ fn row_effect_read_keys(
 /// its guards and writes name, and the tables its whole-table predicates scan.
 /// A written row of a placed table is read at the place its locality value gives it (SHARD-v1 §7); one whose locality
 /// value the request does not name is left to the decision, which refuses it or asks for the read it keyed.
-pub(super) fn read_keys(
-    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWrite, authority: Option<WriteAuthority>,
+pub(super) fn read_keys<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWriteOf<S>, authority: Option<WriteAuthority>,
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
     let head_time = meta.head().system_time;
@@ -2710,7 +2736,7 @@ pub(super) fn read_keys(
         super::adapter_resolve::read_keys(lineage_keys, &|table| snapshot.placement(table).clone(), adapter, meta, Some(snapshot), &mut keys);
         router_reads(snapshot, &mut keys);
         if meta.tables(meta.head().basis).any(|(_, def)| !def.constraints.is_empty()) {
-            for table in adapter.submit.tables() { constrained(meta, &table.table_ref(), &mut keys); }
+            for table in adapter.submit.borrow().tables() { constrained(meta, &table.table_ref(), &mut keys); }
         }
     }
     for branch in [&request.then, &request.otherwise] {

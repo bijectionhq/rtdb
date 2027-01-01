@@ -45,11 +45,11 @@ pub async fn prefetch_from(
     if let Some(position) = prefetch_step::checks_undone(at == head.cut(), at.basis.position()) {
         head.check_not_undone(position)?;
     }
-    let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
-    let missing = head.unresident(&named);
+    let missing = head.unresident(keys.iter().map(ReadKey::table_ref));
     let resident;
     let head = if prefetch_step::is_resident(missing.len()) { head } else {
-        let needed: Vec<_> = named.iter().cloned().collect();
+        let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
+        let needed: Vec<_> = named.into_iter().collect();
         resident = head.make_resident(&needed).await?;
         &resident
     };
@@ -129,8 +129,12 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             keys.next();
         }
         let histories = reader.point_histories(table, &iids, &mut set.aside, &mut |event| charge.event(event)).await?;
+        let slot = match set.points.get_mut(table) {
+            Some(rows) => rows,
+            None => set.points.entry(table.clone()).or_default(),
+        };
         for (iid, events) in iids.into_iter().zip(histories) {
-            set.points.insert(TableIidKey(table.clone(), iid), events);
+            slot.insert(iid, events);
         }
         Ok(())
     }
@@ -145,9 +149,16 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             keys.next();
         }
         let histories = reader.standing_histories(table, &rows, &mut |event| charge.event(event)).await?;
+        let slot = match set.believed.get_mut(table) {
+            Some(existing) => existing,
+            None => set.believed.entry(table.clone()).or_default(),
+        };
         for ((iid, from), (events, aside)) in rows.into_iter().zip(histories) {
             for (header, columns) in aside { set.aside.note(table, iid, &header, columns); }
-            set.hold_standing(TableIidKey(table.clone(), iid), Standing { from, events });
+            let read = Standing { from, events };
+            if read_set_step::replaces(slot.get(&iid).map(|held| held.from.0), read.from.0) {
+                slot.insert(iid, read);
+            }
         }
         Ok(())
     }
@@ -158,14 +169,18 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         let mut rows = vec![(iid, since)];
         let later = collect_since(keys, table, &mut rows);
         let histories = reader.histories_since(table, &rows, &mut |event| charge.event(event)).await?;
+        let slot = match set.since.get_mut(table) {
+            Some(existing) => existing,
+            None => set.since.entry(table.clone()).or_default(),
+        };
         for (row, since) in later {
             let ((iid, _), events) = (numbered(&rows, row, miss)?, numbered(&histories, row, miss)?);
             let events = visible::changed_since(events, since);
             for event in events { charge.event(event)?; }
-            set.since.insert(TableSinceKey(table.clone(), *iid, since), events.to_vec());
+            slot.insert((*iid, since), events.to_vec());
         }
         for ((iid, since), events) in rows.into_iter().zip(histories) {
-            set.since.insert(TableSinceKey(table.clone(), iid, since), events);
+            slot.insert((iid, since), events);
         }
         Ok(())
     }
@@ -193,8 +208,12 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             keys.next();
         }
         let found = reader.keys(table, &bounds, charge).await?;
+        let slot = match set.keys.get_mut(table) {
+            Some(existing) => existing,
+            None => set.keys.entry(table.clone()).or_default(),
+        };
         for ((lo, hi), found) in bounds.into_iter().zip(found) {
-            set.keys.insert(TableSpanKey(table.clone(), lo.to_vec(), hi.to_vec()), found);
+            slot.insert(SpanKey(lo.to_vec(), hi.to_vec()), found);
         }
         Ok(())
     }
@@ -224,19 +243,27 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
             && let Some((entries, charged_bytes)) = lookup_cached_definitions_range(self.reader.storage, &self.reader.snapshot, self.reader.cut, table)
         {
             self.charge.hold(charged_bytes)?;
-            self.set.ranges.insert(TableSpanKey(table.clone(), Vec::new(), Vec::new()), entries);
+            let slot = match self.set.ranges.get_mut(table) {
+                Some(existing) => existing,
+                None => self.set.ranges.entry(table.clone()).or_default(),
+            };
+            slot.insert(SpanKey(Vec::new(), Vec::new()), entries);
             return Ok(());
         }
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
         let before = charge.bytes;
         let results = reader.ranges(table, &bounds, &mut |event| charge.event(event)).await?;
         let charged_bytes = charge.bytes.saturating_sub(before);
+        let slot = match set.ranges.get_mut(table) {
+            Some(existing) => existing,
+            None => set.ranges.entry(table.clone()).or_default(),
+        };
         for ((lo, hi), entries) in bounds.into_iter().zip(results) {
             let entries = Arc::new(entries);
             if cacheable_defs {
                 store_cached_definitions_range(reader.storage, &reader.snapshot, reader.cut, table, Arc::clone(&entries), charged_bytes);
             }
-            set.ranges.insert(TableSpanKey(table.clone(), lo.to_vec(), hi.to_vec()), entries);
+            slot.insert(SpanKey(lo.to_vec(), hi.to_vec()), entries);
         }
         Ok(())
     }
@@ -255,9 +282,13 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
         let versions = SeekVersions::decided_on(table, reader.cut.system_time);
         let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, versions, None, &mut |event| charge.event(event)).await?;
+        let slot = match set.seeks.get_mut(table) {
+            Some(existing) => existing,
+            None => set.seeks.entry(table.clone()).or_default(),
+        };
         for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
             let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
-            set.seeks.insert(TableSpanKey(table.clone(), lo.to_vec(), hi.to_vec()), Arc::new(entries));
+            slot.insert(SpanKey(lo.to_vec(), hi.to_vec()), Arc::new(entries));
         }
         Ok(())
     }

@@ -577,7 +577,7 @@ fn make_subject<'a, 'v, V: Predecessor>(
 impl<'v, V: Predecessor> Plan<'v, V> {
     fn new(view: &'v AtCommit<'v, V>, position: u64) -> Self {
         Self {
-            overlay: Overlay::new(view), addresses: BTreeMap::new(), evolved: BTreeMap::new(),
+            overlay: Overlay::new(view, true), addresses: BTreeMap::new(), evolved: BTreeMap::new(),
             charges: Charges::new(), position,
         }
     }

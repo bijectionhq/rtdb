@@ -370,9 +370,10 @@ impl<'a> FeedReader<'a> {
         let mut set = ReadSet::new(self.reader.cut);
         if iids.is_empty() { return Ok(set); }
         let histories = self.page_histories(&iids).await?;
+        let slot = set.points.entry(self.table.clone()).or_default();
         for (iid, events) in iids.into_iter().zip(histories) {
             self.charge.hold(256 + self.table.schema.len() + self.table.table.len())?;
-            set.points.insert(TableIidKey(self.table.clone(), iid), events);
+            slot.insert(iid, events);
         }
         set.account.charge(std::mem::take(&mut self.charge.bytes));
         Ok(set)

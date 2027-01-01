@@ -420,6 +420,20 @@ impl LiveIndex {
     /// neighbouring batches.
     fn with_writes(&self, writes: &[&StagedWrite], pack: bool) -> Result<Self> {
         let mut next = self.clone();
+        if let [staged] = writes {
+            let system_time = staged.tx_key().system_time;
+            for (table, write) in &staged.tables {
+                let updated = match next.active.tables.get_mut(table) {
+                    Some(slot) => {
+                        *slot = Arc::new(slot.append_group(&[(write, system_time)], pack)?);
+                        continue;
+                    }
+                    None => Arc::new(LiveTable::new(table.clone(), self.config).append_group(&[(write, system_time)], pack)?),
+                };
+                next.active.tables.insert(Arc::new(table.clone()), updated);
+            }
+            return Ok(next);
+        }
         let shared_keys: Vec<Vec<(Arc<TableRef>, (&TableWrite, Timestamp))>> = writes.iter().map(|&staged| {
             staged.tables.iter().map(|(table, write)| {
                 let key = self.active.tables.get_key_value(table)
@@ -453,16 +467,24 @@ impl LiveIndex {
         };
         let (clock, positions) = self.clock.group(staged_writes, |staged| staged.order).map_err(invalid_order)?;
         let mut next = self.with_writes(staged_writes, staged_writes.len() == 1)?;
-        let placed: Vec<(&StagedWrite, u64)> = staged_writes.iter().copied().zip(positions).collect();
+        let single_placed;
+        let many_placed;
+        let placed: &[(&StagedWrite, u64)] = if let ([staged], [at]) = (staged_writes, positions.as_slice()) {
+            single_placed = [(*staged, *at)];
+            &single_placed
+        } else {
+            many_placed = staged_writes.iter().copied().zip(positions).collect::<Vec<_>>();
+            &many_placed
+        };
 
-        self.apply_section_deltas(&mut next, &placed);
+        self.apply_section_deltas(&mut next, placed);
 
         // The tables of the active segment have the rows already (`with_writes`). A write changes no other part of the index.
         let Self {
             clock: next_clock, active: LiveSegment { span, rows, tables: _, last_rows_at, sections: _ }, last_writes, batches, batch_times,
             sealed: _, config: _, history: _, point_routes: _,
         } = &mut next;
-        for &(staged, at) in &placed {
+        for &(staged, at) in placed {
             let TransactionKey { system_time, .. } = staged.tx_key();
             record_table_writes(staged, at, last_writes, last_rows_at);
             *rows = index_step::merged_row_count(*rows, staged.row_count()?)
@@ -479,9 +501,33 @@ impl LiveIndex {
         if self.active.sections.is_empty() && placed.iter().all(|&(staged, _)| staged.index.is_empty()) {
             return;
         }
+        if let &[(staged, _)] = placed {
+            for key in self.active.sections.keys() {
+                let delta = staged.index.get(key.as_ref()).map(Vec::as_slice);
+                if delta.is_none() && !staged.tables.contains_key(&key.table) {
+                    continue;
+                }
+                if let Some(updated) = self.next_live_section(key, delta, placed) {
+                    if let Some(slot) = next.active.sections.get_mut(key.as_ref()) {
+                        *slot = updated;
+                    } else {
+                        next.active.sections.insert(Arc::clone(key), updated);
+                    }
+                }
+            }
+            for (key, delta) in &staged.index {
+                if self.active.sections.contains_key(key) {
+                    continue;
+                }
+                if let Some(updated) = self.next_live_section(key, Some(delta.as_slice()), placed) {
+                    next.active.sections.insert(Arc::new(key.clone()), updated);
+                }
+            }
+            return;
+        }
         let deltas = collect_section_deltas(placed);
         for key in self.active.sections.keys() {
-            let delta = deltas.get(key.as_ref());
+            let delta = deltas.get(key.as_ref()).map(Cow::as_ref);
             if delta.is_none() && !placed.iter().any(|&(staged, _)| staged.tables.contains_key(&key.table)) {
                 continue;
             }
@@ -497,7 +543,7 @@ impl LiveIndex {
             if self.active.sections.contains_key(key) {
                 continue;
             }
-            if let Some(updated) = self.next_live_section(key, Some(delta), placed) {
+            if let Some(updated) = self.next_live_section(key, Some(delta.as_ref()), placed) {
                 next.active.sections.insert(Arc::new(key.clone()), updated);
             }
         }
@@ -506,7 +552,7 @@ impl LiveIndex {
     fn next_live_section(
         &self,
         key: &rtdb_index::section::SectionKey,
-        delta: Option<&Cow<'_, [rtdb_index::section::SignedEntry]>>,
+        delta: Option<&[rtdb_index::section::SignedEntry]>,
         placed: &[(&StagedWrite, u64)],
     ) -> Option<LiveSection> {
         let section = self.active.sections.get(key);

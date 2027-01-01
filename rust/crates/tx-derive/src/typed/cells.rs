@@ -235,6 +235,81 @@ pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<
     )
 }
 
+/// Decodes one typed row directly from a compact [`rtdb_fold_persisted::live::IndexBatch`] without materializing Arrow.
+pub fn compact_batch_row(
+    defined: &Defined,
+    batch: &rtdb_fold_persisted::live::IndexBatch,
+    row: usize,
+    key: &[u8],
+) -> Result<Row> {
+    use rtdb_fold_persisted::live::CompactCellRef;
+    let header = batch.header(row)?;
+    let place = match batch.compact_cell(row, KEY_PREFIX) {
+        Some(CompactCellRef::Binary(b)) => Some(b),
+        _ => None,
+    };
+    let written = match batch.compact_cell(row, SystemColumn::WrittenBasis.name()) {
+        Some(CompactCellRef::Binary(b)) => Basis::from_bytes(b).ok().map(|basis| basis.position()),
+        _ => None,
+    };
+    read_row(
+        defined,
+        key,
+        header.valid_time,
+        place,
+        || match batch.compact_cell(row, UNITS) {
+            Some(CompactCellRef::BinaryList(list)) => Ok(list.iter().map(<[u8]>::to_vec).collect()),
+            Some(CompactCellRef::Null) | None => Ok(BTreeSet::new()),
+            _ => Err(invalid(format!("A row of {} holds units that are not a list", defined.def.table))),
+        },
+        || match batch.compact_cell(row, EXPIRES) {
+            Some(CompactCellRef::Timestamp { value, .. }) => Ok(Some(value)),
+            Some(CompactCellRef::Null) | None => Ok(None),
+            _ => Err(invalid("A stored expiry cell must be a timestamp")),
+        },
+        written,
+        None,
+        |_| Ok(()),
+        |name, ty| match batch.compact_cell(row, name) {
+            None | Some(CompactCellRef::Null) => Ok(Value::Null),
+            Some(CompactCellRef::Bool(b)) => match ty {
+                ColumnType::Bool => Ok(Value::Bool(b)),
+                _ => Err(invalid(format!("Column {name} does not match Bool"))),
+            },
+            Some(CompactCellRef::I64(v)) => match ty {
+                ColumnType::Int64 => Ok(Value::Int64(v)),
+                _ => Err(invalid(format!("Column {name} does not match Int64"))),
+            },
+            Some(CompactCellRef::F64(v)) => match ty {
+                ColumnType::Float64 => Ok(Value::Float64(F64(v))),
+                _ => Err(invalid(format!("Column {name} does not match Float64"))),
+            },
+            Some(CompactCellRef::Timestamp { value, .. }) => match ty {
+                ColumnType::Timestamp => Ok(Value::Timestamp(value)),
+                _ => Err(invalid(format!("Column {name} does not match Timestamp"))),
+            },
+            Some(CompactCellRef::Utf8(s)) => match ty {
+                ColumnType::Utf8 => Ok(Value::Utf8(s.to_owned())),
+                _ => Err(invalid(format!("Column {name} does not match Utf8"))),
+            },
+            Some(CompactCellRef::Binary(b)) | Some(CompactCellRef::FixedSizeBinary(b)) => match ty {
+                ColumnType::Binary => Ok(Value::Binary(b.to_vec())),
+                ColumnType::Id => Ok(Value::Id(b.to_vec())),
+                ColumnType::Geometry => Ok(Value::Geometry(b.to_vec())),
+                _ => {
+                    let stored = Stored::Binary(b.to_vec());
+                    value(ty, &stored)
+                }
+            },
+            Some(CompactCellRef::BinaryList(_)) | Some(CompactCellRef::BinarySet(_)) => {
+                // Fall back to EventBatch for non-scalar list user columns if ever encountered.
+                let event = batch.view().borrow_event(row)?;
+                columnar::event_column_value(&event, name, ty)
+            }
+        },
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn read_row(
     defined: &Defined, key: &[u8], valid: Interval, place: Option<&[u8]>,

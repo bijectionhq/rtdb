@@ -26,7 +26,7 @@ use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId};
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};
 
-use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::Piece, held::Records, record_shape};
+use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::{AuthorSubmission, Piece}, held::Records, record_shape};
 use crate::{errors::{EVIDENCE_NOT_READ, invalid_record}, record_effect::Effect};
 use rtdb_tx_contract::errors::{STORED_CONTRADICTION, UNRECORDABLE_DECISION};
 
@@ -37,9 +37,15 @@ pub(super) struct Appendable {
 
 impl Appendable {
     pub(super) fn after(before: &HeadState, tx: &ResolvedTransact) -> Result<Self> {
+        Self::after_with_author(before, tx, None)
+    }
+
+    pub(super) fn after_with_author(
+        before: &HeadState, tx: &ResolvedTransact, author: Option<&AuthorSubmission<'_>>,
+    ) -> Result<Self> {
         let refused = |cause| unrecordable(before, cause);
         units_are_posted(&tx.effects).map_err(refused)?;
-        check(before, tx.receipt.basis.position(), tx, None)
+        check_with_author(before, tx.receipt.basis.position(), tx, None, author)
             .map(|records| Self { records })
             .map_err(refused)
     }
@@ -159,6 +165,13 @@ impl<'a> Checked<'a> {
 /// The checks a record must pass at `position`, right after `before`. A follower holds no read set, so a check that
 /// needs prior rows or receipts is the leader's, made when it resolved.
 fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, reports: Option<&crate::unexplained::Reports>) -> Result<Records> {
+    check_with_author(before, position, tx, reports, None)
+}
+
+fn check_with_author(
+    before: &HeadState, position: u64, tx: &ResolvedTransact, reports: Option<&crate::unexplained::Reports>,
+    author: Option<&AuthorSubmission<'_>>,
+) -> Result<Records> {
     tx.check_owner_sections()?;
     let receipt = &tx.receipt;
     let has_erase = tx.effects.iter().any(Effect::is_erase);
@@ -178,7 +191,7 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, reports: Opti
     }
     // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
     let records = Records::of(&order);
-    super::adapter_resolve::check_record(tx, before, order, reports)?;
+    super::adapter_resolve::check_record_with_author(tx, before, order, reports, author)?;
     Ok(records)
 }
 

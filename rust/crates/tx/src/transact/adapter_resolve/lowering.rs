@@ -117,7 +117,10 @@ pub(in crate::transact) fn lower(
     writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64, commit_time: Timestamp,
     placed: &dyn Fn(&TableRef) -> bool,
 ) -> Result<Lowered> {
-    let mut batch = TypedBatch::with_capacity(position, writes.len().saturating_mul(5).saturating_add(usize::from(!closed.is_empty())));
+    let mut batch = TypedBatch::with_capacity(
+        position,
+        writes.len().saturating_mul(4).saturating_add(usize::from(!closed.is_empty())),
+    );
     if !closed.is_empty() {
         batch = batch.other(EngineOp::CloseUnits(closed.clone()));
     }
@@ -129,7 +132,10 @@ pub(super) fn lower_onto(
     mut batch: TypedBatch, writes: &[adapter::Write], commit_time: Timestamp,
     placed: &dyn Fn(&TableRef) -> bool,
 ) -> Result<TypedBatch> {
-    let mut lowering = Lowering { placed, defined_placed: BTreeSet::new(), commit_time, cached_indexes: None };
+    let mut lowering = Lowering {
+        placed, defined_placed: BTreeSet::new(), commit_time,
+        cached_indexes: [const { None }; 4], next_cache_slot: 0,
+    };
     for write in writes {
         batch = lowering.lower_write(batch, write)?;
     }
@@ -141,12 +147,14 @@ struct Lowering<'p> {
     placed: &'p dyn Fn(&TableRef) -> bool,
     defined_placed: BTreeSet<TableRef>,
     commit_time: Timestamp,
-    /// Single-entry cache of `(table, changes, places, units, expires)` with lazy `units`/`expires`.
-    cached_indexes: Option<CachedIndexes>,
+    /// Small inline cache of `(table, is_placed, changes, places, units, expires)` with lazy `units`/`expires`.
+    cached_indexes: [Option<CachedIndexes>; 4],
+    next_cache_slot: usize,
 }
 
 struct CachedIndexes {
     table: TableName,
+    is_placed: bool,
     changes: TableRef,
     places: TableRef,
     units: Option<TableRef>,
@@ -155,19 +163,28 @@ struct CachedIndexes {
 
 impl Lowering<'_> {
     fn index_tables(&mut self, table: &TableName, need_units: bool, need_expires: bool) -> &CachedIndexes {
-        let cached = match self.cached_indexes.take() {
-            Some(cached) if cached.table == *table => cached,
-            _ => CachedIndexes {
-                table: table.clone(),
-                changes: Index::Changes.of(table),
-                places: Index::Places.of(table),
-                units: None,
-                expires: None,
-            },
-        };
-        let units = cached.units.or_else(|| need_units.then(|| Index::Units.of(table)));
-        let expires = cached.expires.or_else(|| need_expires.then(|| Index::Expires.of(table)));
-        self.cached_indexes.insert(CachedIndexes { units, expires, ..cached })
+        if let Some(pos) = self.cached_indexes.iter().position(|slot| slot.as_ref().is_some_and(|c| &c.table == table)) {
+            let cached = self.cached_indexes[pos].as_mut().unwrap();
+            if need_units && cached.units.is_none() {
+                cached.units = Some(Index::Units.of(table));
+            }
+            if need_expires && cached.expires.is_none() {
+                cached.expires = Some(Index::Expires.of(table));
+            }
+            return self.cached_indexes[pos].as_ref().unwrap();
+        }
+        let is_placed = self.is_placed(table);
+        let slot = self.next_cache_slot;
+        self.next_cache_slot = (self.next_cache_slot + 1) % self.cached_indexes.len();
+        self.cached_indexes[slot] = Some(CachedIndexes {
+            table: table.clone(),
+            is_placed,
+            changes: Index::Changes.of(table),
+            places: Index::Places.of(table),
+            units: need_units.then(|| Index::Units.of(table)),
+            expires: need_expires.then(|| Index::Expires.of(table)),
+        });
+        self.cached_indexes[slot].as_ref().unwrap()
     }
 
     fn is_placed(&self, table: &TableName) -> bool {
@@ -226,7 +243,14 @@ impl Lowering<'_> {
                 batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: placed_table, change: Declaration::Place(class.clone()) }));
             }
         }
-        if declared { self.defined_placed.insert(table.clone()); }
+        if declared {
+            self.defined_placed.insert(table.clone());
+            for slot in &mut self.cached_indexes {
+                if let Some(cached) = slot.as_mut() && cached.table == def.table {
+                    cached.is_placed = true;
+                }
+            }
+        }
         batch = batch.other(EngineOp::TypedStorage { table: table.clone(), columns: system_schema() });
         if let Some(visibility) = visibility {
             batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare {
@@ -250,17 +274,18 @@ impl Lowering<'_> {
     }
 
     fn lower_put(&mut self, batch: TypedBatch, table: &TableName, row: &typed::Row) -> Result<TypedBatch> {
-        let is_placed = self.is_placed(table);
         let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
         let stored = cells::cells(row)?;
     if let Some(bound) = rtdb_bounds::bound::is_bound_table(table).then(|| BoundRow { table: table.clone(), key: row.key() }) {
+        let is_placed = self.is_placed(table);
         Ok(batch.other(EngineOp::Bound { row: bound, edit: edit(self.from_commit()?, stored), placed: is_placed }))
     } else {
         let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
-        let note = Placing { placed: is_placed };
         let need_units = !row.units.is_empty();
         let need_expires = row.expires.is_some();
         let cached = self.index_tables(table, need_units, need_expires);
+        let is_placed = cached.is_placed;
+        let note = Placing { placed: is_placed };
         rtdb_query::sections::seek::put_row_with_tables(
             batch, table, &cached.changes, &cached.places,
             need_units.then_some(cached.units.as_ref()).flatten(),

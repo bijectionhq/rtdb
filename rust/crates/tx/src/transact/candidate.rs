@@ -86,6 +86,7 @@ impl From<NotApplied> for Anomaly {
 pub(super) struct Candidate<'a> {
     view: &'a View<'a>,
     meta: DbHead,
+    meta_advanced: bool,
     cut: Cut,
     /// The metadata this arm takes, which its record carries beside its effects.
     metadata: Metadata,
@@ -111,6 +112,8 @@ pub(super) struct Candidate<'a> {
     closing: BTreeSet<[u8; 32]>,
     /// Whether `self.own` may be read during this candidate's execution (false for pure-Put adapter batches without visibility/tallies).
     track_own: bool,
+    /// Whether `self.touched` needs to record written tables (true when non-Put ops may run or any table has constraints).
+    track_touched: bool,
 }
 
 /// What one arm decided: its metadata, its effects in the order its record carries them, and who wrote them.
@@ -206,15 +209,28 @@ impl rtdb_query::erase::ErasedUnits for Candidate<'_> {
 impl<'a> Candidate<'a> {
     /// `cut` is the decision's: the arm's definitions take effect there.
     pub(super) fn new(view: &'a View<'a>, cut: Cut) -> Result<Self> {
+        let meta_advanced = cut == view.meta().head();
+        if !meta_advanced {
+            view.meta().check_advance(cut)?;
+        }
         Ok(Self {
-            view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
+            view, meta: view.meta().clone(), meta_advanced,
             cut, metadata: Metadata::default(), effects: Vec::new(), author: Author::Nobody, own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(),
             affected_labels: BTreeSet::new(), single_scope: false, before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
             closing: BTreeSet::new(),
             track_own: true,
+            track_touched: true,
         })
+    }
+
+    fn ensure_meta_advanced(&mut self) -> Result<()> {
+        if !self.meta_advanced {
+            self.meta = self.meta.advance(self.cut)?;
+            self.meta_advanced = true;
+        }
+        Ok(())
     }
 
     fn registered_cell(&self, table: &TableRef, id: &EntityId, cells: &StructFields<Value>) -> Result<RowCell> {
@@ -330,6 +346,7 @@ impl<'a> Candidate<'a> {
 
     /// Sets `definition` of `table` at the arm's cut, above the head's history floor, as staging the record folds it.
     fn define(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
+        self.ensure_meta_advanced()?;
         let floor = self.view.head.catalog().fold().read_floor();
         self.meta = self.meta.define(table.clone(), definition.clone(), floor)?;
         self.metadata.define(table.clone(), definition.clone());
@@ -355,7 +372,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn touch(&mut self, table: &TableRef) {
-        if !self.touched.contains(table) {
+        if self.track_touched && !self.touched.contains(table) {
             self.touched.insert(table.clone());
         }
     }
@@ -484,6 +501,8 @@ impl<'a> Candidate<'a> {
                 LoweredOp::Put { table, .. } => self.tallied(table),
                 _ => true,
             });
+        self.track_touched = self.track_own
+            || self.meta.tables(self.cut.basis).any(|(_, definition)| !definition.constraints.is_empty());
         self.effects.reserve(ops.len());
         let cut = self.terms();
         for op in ops {

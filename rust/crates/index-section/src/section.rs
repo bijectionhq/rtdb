@@ -414,23 +414,77 @@ impl Default for Section {
     }
 }
 
-type EntryOrder = (Arc<[u8]>, VersionId, u64, Sign);
+trait EntryOrderKey {
+    fn key_parts(&self) -> (&[u8], VersionId, u64, Sign);
+}
+
+impl PartialEq for dyn EntryOrderKey + '_ {
+    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
+}
+
+impl Eq for dyn EntryOrderKey + '_ {}
+
+impl PartialOrd for dyn EntryOrderKey + '_ {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for dyn EntryOrderKey + '_ {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.key_parts().cmp(&other.key_parts())
+    }
+}
+
+#[derive(Clone, Debug)]
+struct OrderedEntry(Arc<SignedEntry>);
+
+impl EntryOrderKey for OrderedEntry {
+    fn key_parts(&self) -> (&[u8], VersionId, u64, Sign) { self.0.order() }
+}
+
+impl<'a> std::borrow::Borrow<dyn EntryOrderKey + 'a> for OrderedEntry {
+    fn borrow(&self) -> &(dyn EntryOrderKey + 'a) { self }
+}
+
+impl PartialEq for OrderedEntry {
+    fn eq(&self, other: &Self) -> bool { self.0.order() == other.0.order() }
+}
+
+impl Eq for OrderedEntry {}
+
+impl PartialOrd for OrderedEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for OrderedEntry {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0.order().cmp(&other.0.order()) }
+}
+
+struct EntryOrderRef<'a>(&'a [u8], VersionId, u64, Sign);
+
+impl EntryOrderKey for EntryOrderRef<'_> {
+    fn key_parts(&self) -> (&[u8], VersionId, u64, Sign) { (self.0, self.1, self.2, self.3) }
+}
 
 /// One live segment's head section of one index: its entries in key order, shared copy-on-write across snapshots.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct HeadSection {
-    entries: imbl::OrdMap<EntryOrder, Arc<SignedEntry>>,
+    entries: imbl::OrdSet<OrderedEntry>,
 }
+
+impl PartialEq for HeadSection {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries.len() == other.entries.len() && self.entries().eq(other.entries())
+    }
+}
+
+impl Eq for HeadSection {}
 
 impl HeadSection {
     /// This section with `delta`, one commit's entries, added incrementally in key order.
     pub fn applied(&self, delta: &[SignedEntry]) -> Self {
         let mut entries = self.entries.clone();
         for entry in delta {
-            entries.insert(
-                (Arc::from(entry.key.as_slice()), entry.version, entry.at, entry.sign),
-                Arc::new(entry.clone()),
-            );
+            entries.insert(OrderedEntry(Arc::new(entry.clone())));
         }
         Self { entries }
     }
@@ -438,15 +492,12 @@ impl HeadSection {
     /// Adds `delta` in place in key order.
     pub fn apply(&mut self, delta: &[SignedEntry]) {
         for entry in delta {
-            self.entries.insert(
-                (Arc::from(entry.key.as_slice()), entry.version, entry.at, entry.sign),
-                Arc::new(entry.clone()),
-            );
+            self.entries.insert(OrderedEntry(Arc::new(entry.clone())));
         }
     }
 
     /// Every entry in key order, as an immutable section.
-    pub fn section(&self) -> Section { Section::sorted(self.entries.values().map(|entry| (**entry).clone()).collect()) }
+    pub fn section(&self) -> Section { Section::sorted(self.entries.iter().map(|entry| (*entry.0).clone()).collect()) }
 
     /// The entries whose keys lie in `range`, as an immutable section.
     pub fn within(&self, range: &KeyRange) -> Section {
@@ -459,14 +510,21 @@ impl HeadSection {
     }
 
     /// Every entry in key order.
-    pub fn entries(&self) -> impl Iterator<Item = &SignedEntry> { self.entries.values().map(Arc::as_ref) }
+    pub fn entries(&self) -> impl Iterator<Item = &SignedEntry> { self.entries.iter().map(|entry| entry.0.as_ref()) }
 
     /// The entries whose keys lie in `range`, in key order.
     pub fn entries_in<'a>(&'a self, range: &'a KeyRange) -> impl Iterator<Item = &'a SignedEntry> {
-        let start = (Arc::from(range.0.as_slice()), VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 }, 0, Sign::Minus);
-        self.entries.range(start..)
-            .take_while(move |((key, ..), _)| KeySpan::of(range).reaches(key))
-            .map(|(_, entry)| entry.as_ref())
+        let start = EntryOrderRef(
+            range.0.as_slice(),
+            VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 },
+            0,
+            Sign::Minus,
+        );
+        let lower: std::ops::Bound<&dyn EntryOrderKey> = std::ops::Bound::Included(&start);
+        let upper: std::ops::Bound<&dyn EntryOrderKey> = std::ops::Bound::Unbounded;
+        self.entries.range::<_, dyn EntryOrderKey>((lower, upper))
+            .take_while(move |entry| KeySpan::of(range).reaches(&entry.0.key))
+            .map(|entry| entry.0.as_ref())
     }
 
     /// This section without the entries of versions its flush masks.
@@ -477,8 +535,7 @@ impl HeadSection {
     /// This section keeping only the entries accepted by `keep`.
     pub fn retaining(&self, mut keep: impl FnMut(&SignedEntry) -> bool) -> Self {
         Self {
-            entries: self.entries.iter().filter(|(_, entry)| keep(entry))
-                .map(|(order, entry)| (order.clone(), Arc::clone(entry))).collect(),
+            entries: self.entries.iter().filter(|entry| keep(&entry.0)).cloned().collect(),
         }
     }
 

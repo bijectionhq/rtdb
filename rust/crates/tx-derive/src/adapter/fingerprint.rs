@@ -58,24 +58,32 @@ pub fn recorded_fingerprint(submission: &RecordedSubmission) -> Checked<Digest> 
     Ok(bind_submit_premises(base, submission.expected_incarnation))
 }
 
-pub fn ordered_fingerprint<Work, Replay>(
-    submission: &AdapterSubmission<Work, Replay>, submit: &Submit,
+pub fn ordered_fingerprint<Work, Replay, S>(
+    submission: &AdapterSubmission<Work, Replay, S>, submit: &Submit,
 ) -> Result<Digest, Refusal> {
     ordered_fingerprint_and_commitments(submission, submit).map(|(digest, _)| digest)
 }
 
 /// Computes both [`ordered_fingerprint`] and the per-part [`Commitments`] of `submit` in a single pass.
-pub fn ordered_fingerprint_and_commitments<Work, Replay>(
-    submission: &AdapterSubmission<Work, Replay>, submit: &Submit,
+pub fn ordered_fingerprint_and_commitments<Work, Replay, S>(
+    submission: &AdapterSubmission<Work, Replay, S>, submit: &Submit,
 ) -> Result<(Digest, Commitments), Refusal> {
     ordered_fingerprint_and_commitments_with_arm(submission, submit)
         .map(|(digest, parts, _)| (digest, parts))
 }
 
+/// Computes [`ordered_fingerprint`] from precomputed [`Commitments`] without re-encoding or allocating.
+pub fn fingerprint_from_commitments<Work, Replay, S>(
+    submission: &AdapterSubmission<Work, Replay, S>, submit: &Submit, parts: &Commitments,
+) -> Digest {
+    let base = bind_publication(committed(submit, parts), submission.publication_manifest, submission.publication_intent);
+    bind_submit_premises(base, submission.expected_incarnation)
+}
+
 /// Computes [`ordered_fingerprint`], the per-part [`Commitments`], and the canonical encoded
 /// `RequestArm` bytes of `submit.ops` in a single pass.
-pub fn ordered_fingerprint_and_commitments_with_arm<Work, Replay>(
-    submission: &AdapterSubmission<Work, Replay>, submit: &Submit,
+pub fn ordered_fingerprint_and_commitments_with_arm<Work, Replay, S>(
+    submission: &AdapterSubmission<Work, Replay, S>, submit: &Submit,
 ) -> Result<(Digest, Commitments, Vec<u8>), Refusal> {
     let (parts, arm_bytes) = commitments_and_arm(submit);
     let base = bind_publication(committed(submit, &parts), submission.publication_manifest, submission.publication_intent);

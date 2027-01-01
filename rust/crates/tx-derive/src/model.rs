@@ -153,10 +153,10 @@ impl AnswerFloor {
 
 pub type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>;
 
-impl<Work, Replay> GuardedWrite<Work, Replay> {
+impl<Work, Replay, S: std::borrow::Borrow<rtdb_submit::submit::Submit>> GuardedWrite<Work, Replay, S> {
     pub fn with_counter_actor(mut self, actor: Option<rtdb_bounds::owner_counter::CounterActor>) -> Self {
         if let Some(adapter) = &mut self.adapter {
-            adapter.counter_actor = counter_actor_for(actor, adapter.submit.adds_owner_counters());
+            adapter.counter_actor = counter_actor_for(actor, adapter.submit.borrow().adds_owner_counters());
         }
         self
     }
@@ -165,7 +165,7 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
     /// units. Such a request is decided only at a keeper-witnessed grant, where its time is stamped at the witness
     /// ceiling (`rtdb_tx::time_window::erase_stamp`).
     pub fn uses_erasure(&self) -> bool {
-        self.effect_use().erases || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
+        self.effect_use().erases || self.adapter_submit().is_some_and(|(_, submit)| submit.borrow().erases())
     }
 
     /// What the effects of both branches do. A typed submission names its own.
@@ -203,7 +203,7 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
 
     /// Whether authority must accompany this request to a decision that evaluates user-supplied conditions.
     pub fn owner_counter_settlement(&self) -> Option<&rtdb_bounds::owner_counter::Settlement> {
-        self.adapter_submit()?.1.owner_counter_settlement()
+        self.adapter_submit()?.1.borrow().owner_counter_settlement()
     }
 
     pub fn reads_for_decision(&self) -> bool {
@@ -226,8 +226,21 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
     /// admission.
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.then.tables().cloned()
-            .chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.tables().into_iter().map(|table| table.table_ref())))
+            .chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.borrow().tables().into_iter().map(|table| table.table_ref())))
             .collect()
+    }
+
+    /// The publication intent retained in a typed Publish receipt.
+    pub fn retained_publication_intent(&self) -> Option<[u8; 32]> {
+        let adapter = self.adapter.as_ref()?;
+        adapter.publication_intent
+    }
+
+    /// Judges its key as one no receipt answers ([`rtdb_tx_contract::ledger::admit_key`]).
+    pub fn admit_key(
+        &self, witnessed_lower: Timestamp, meta: &rtdb_fold_persisted::history::DbHead,
+    ) -> std::result::Result<(), rtdb_tx_contract::ledger::SubmitRefusal> {
+        rtdb_tx_contract::ledger::admit_key(&self.key, witnessed_lower, meta.effective_retry_floor(), meta.readable_window())
     }
 }
 
@@ -262,8 +275,8 @@ impl Cell {
     }
 }
 
-fn adapter_needs_reads<Work, Replay>(adapter: &AdapterSubmission<Work, Replay>) -> bool {
-    let require_unique_op = adapter.submit.all_ops()
+fn adapter_needs_reads<Work, Replay, S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(adapter: &AdapterSubmission<Work, Replay, S>) -> bool {
+    let require_unique_op = adapter.submit.borrow().all_ops()
         .any(|op| matches!(op, rtdb_submit::submit::Mutation::RequireUnique(_)));
     require_unique_op
 }
@@ -364,12 +377,6 @@ pub enum Declaration {
 }
 
 impl<Work, Replay> GuardedWrite<Work, Replay> {
-    /// The publication intent retained in a typed Publish receipt.
-    pub fn retained_publication_intent(&self) -> Option<[u8; 32]> {
-        let adapter = self.adapter.as_ref()?;
-        adapter.publication_intent
-    }
-
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: rtdb_submit::submit::Submit) -> Self {
         Self::adapter_admitted(principal, submit, rtdb_domain::scope::DecisionScope::unrestricted())
@@ -407,11 +414,44 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
             request_memory: None, anchor: Default::default(),
         }
     }
+}
 
-    /// Judges its key as one no receipt answers ([`rtdb_tx_contract::ledger::admit_key`]).
-    pub fn admit_key(
-        &self, witnessed_lower: Timestamp, meta: &rtdb_fold_persisted::history::DbHead,
-    ) -> std::result::Result<(), rtdb_tx_contract::ledger::SubmitRefusal> {
-        rtdb_tx_contract::ledger::admit_key(&self.key, witnessed_lower, meta.effective_retry_floor(), meta.readable_window())
+impl<'a, Work, Replay> GuardedWrite<Work, Replay, std::borrow::Cow<'a, rtdb_submit::submit::Submit>> {
+    /// Borrows `submit` without cloning unless a guard contains a literal-union membership that must be resolved.
+    pub fn adapter_borrowed(
+        principal: [u8; 32], submit: &'a rtdb_submit::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
+    ) -> Self {
+        use rtdb_submit::submit::Guard as AdapterGuard;
+        let needs_resolution = submit.guards.iter().any(|guard| match guard {
+            AdapterGuard::Unchanged { predicate, .. } | AdapterGuard::Absent { predicate } => predicate.literal_union().is_some(),
+            AdapterGuard::Witnessed { .. } | AdapterGuard::Query(_) | AdapterGuard::Global { .. } => false,
+        });
+        let submit = if needs_resolution {
+            let mut owned = submit.clone();
+            owned.resolve_literal_unions();
+            std::borrow::Cow::Owned(owned)
+        } else {
+            std::borrow::Cow::Borrowed(submit)
+        };
+        Self {
+            key: rtdb_submit::submit::receipt_key(&principal, &submit.retry_key),
+            require: Vec::new(),
+            window: Window::default(),
+            guards: Vec::new(),
+            then: Effects::default(),
+            otherwise: Effects::default(),
+            requires: Vec::new(),
+            adapter: Some(AdapterSubmission {
+                principal, span: None, submit, decision: None, work: None, append: Default::default(),
+                publication_manifest: None, publication_intent: None, publication_settlement: None,
+                expected_incarnation: None, counter_actor: None,
+                publication_live_until: None,
+                staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
+                witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
+                turn: Default::default(), closed_ancestors: false, looked_up: None,
+            }),
+            request_digest: None,
+            request_memory: None, anchor: Default::default(),
+        }
     }
 }

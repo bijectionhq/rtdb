@@ -246,7 +246,7 @@ impl FootprintIndex {
         if let Some(iid) = receipt_iid && self.receipt_iid_touched_after(iid, snapshot) {
             return false;
         }
-        !reads.ranges.keys().chain(reads.seeks.keys()).any(|TableSpanKey(table, _, _)| self.table_touched_after(table, snapshot))
+        !reads.ranges.keys().chain(reads.seeks.keys()).any(|table| self.table_touched_after(table, snapshot))
     }
 
     /// Whether a write above `snapshot` may have changed a read of `reads` that is no range, seek or receipt.
@@ -261,13 +261,14 @@ impl FootprintIndex {
     fn touches_tables(&self, reads: &ReadSet, snapshot: u64) -> bool {
         reads.counts.keys().any(|(table, range)| step::count_moves(range.valid_at().is_some(), self.table_touched_after(table, snapshot)))
             || reads.coverages.keys().any(|TableCovKey(table, _, _)| self.table_touched_after(table, snapshot))
-            || reads.keys.keys().any(|TableSpanKey(table, _, _)| self.table_touched_after(table, snapshot))
+            || reads.keys.keys().any(|table| self.table_touched_after(table, snapshot))
     }
 
     /// Whether a write above `snapshot` may have changed a row that a read of one entity asks for.
     fn touches_rows(&self, reads: &ReadSet, snapshot: u64) -> bool {
-        reads.points.keys().chain(reads.believed.keys()).any(|TableIidKey(table, iid)| self.row_touched_after(table, *iid, snapshot))
-            || reads.since.keys().any(|TableSinceKey(table, iid, _)| self.row_touched_after(table, *iid, snapshot))
+        reads.points.iter().any(|(table, rows)| rows.keys().any(|iid| self.row_touched_after(table, *iid, snapshot)))
+            || reads.believed.iter().any(|(table, rows)| rows.keys().any(|iid| self.row_touched_after(table, *iid, snapshot)))
+            || reads.since.iter().any(|(table, rows)| rows.keys().any(|(iid, _)| self.row_touched_after(table, *iid, snapshot)))
             || reads.carriers.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
             || reads.shown.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
     }
@@ -411,9 +412,11 @@ impl ReadSet {
         if index.touches_beside_ranges(self, snapshot) || !self.receipts_match_only(anchor, namespace, key) {
             return None;
         }
-        if self.ranges.iter().chain(&self.seeks).any(|(TableSpanKey(table, lo, hi), held)| {
+        if self.ranges.iter().chain(&self.seeks).any(|(table, spans)| {
             index.table_touched_after(table, snapshot)
-                && written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))
+                && spans.iter().any(|(SpanKey(lo, hi), held)| {
+                    written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))
+                })
         }) {
             return None;
         }
@@ -444,22 +447,28 @@ impl ReadSet {
     }
 
     fn touched_entities(&self, written: &[&ReadFootprint], touched: &mut BTreeSet<ReadKey>) {
-        for (TableIidKey(table, iid), _) in &self.points {
-            if written.iter().any(|write| write.meets_row(table, *iid)) {
-                touched.insert(ReadKey::Point { table: table.clone(), iid: *iid });
+        for (table, rows) in &self.points {
+            for iid in rows.keys() {
+                if written.iter().any(|write| write.meets_row(table, *iid)) {
+                    touched.insert(ReadKey::Point { table: table.clone(), iid: *iid });
+                }
             }
         }
-        for (TableIidKey(table, iid), held) in &self.believed {
-            if written.iter().any(|write| write.meets_row(table, *iid)) {
-                touched.insert(ReadKey::Believed { table: table.clone(), iid: *iid, from: held.from });
+        for (table, rows) in &self.believed {
+            for (iid, held) in rows {
+                if written.iter().any(|write| write.meets_row(table, *iid)) {
+                    touched.insert(ReadKey::Believed { table: table.clone(), iid: *iid, from: held.from });
+                }
             }
         }
     }
 
     fn touched_since(&self, written: &[&ReadFootprint], touched: &mut BTreeSet<ReadKey>) {
-        for TableSinceKey(table, iid, since) in self.since.keys() {
-            if written.iter().any(|write| write.meets_row(table, *iid)) {
-                touched.insert(ReadKey::Since { table: table.clone(), iid: *iid, since: *since });
+        for (table, rows) in &self.since {
+            for (iid, since) in rows.keys() {
+                if written.iter().any(|write| write.meets_row(table, *iid)) {
+                    touched.insert(ReadKey::Since { table: table.clone(), iid: *iid, since: *since });
+                }
             }
         }
     }
@@ -474,22 +483,28 @@ impl ReadSet {
     }
 
     fn touched_keys(&self, written: &[&ReadFootprint], touched: &mut BTreeSet<ReadKey>) {
-        for TableSpanKey(table, lo, hi) in self.keys.keys() {
+        for (table, spans) in &self.keys {
             if written.iter().any(|write| write.meets_table(table)) {
-                touched.insert(ReadKey::Keys { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+                for SpanKey(lo, hi) in spans.keys() {
+                    touched.insert(ReadKey::Keys { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+                }
             }
         }
     }
 
     fn touched_runs(&self, written: &[&ReadFootprint], touched: &mut BTreeSet<ReadKey>) {
-        for (TableSpanKey(table, lo, hi), held) in &self.ranges {
-            if written.iter().any(|write| write.meets_range(table, lo, hi, held)) {
-                touched.insert(ReadKey::Range { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+        for (table, spans) in &self.ranges {
+            for (SpanKey(lo, hi), held) in spans {
+                if written.iter().any(|write| write.meets_range(table, lo, hi, held)) {
+                    touched.insert(ReadKey::Range { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+                }
             }
         }
-        for (TableSpanKey(table, lo, hi), held) in &self.seeks {
-            if written.iter().any(|write| write.meets_range(table, lo, hi, held)) {
-                touched.insert(ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+        for (table, spans) in &self.seeks {
+            for (SpanKey(lo, hi), held) in spans {
+                if written.iter().any(|write| write.meets_range(table, lo, hi, held)) {
+                    touched.insert(ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+                }
             }
         }
     }
@@ -583,7 +598,7 @@ impl ReadSet {
     }
 
     fn forward_point(&mut self, table: &TableRef, iid: Iid, events: &mut WrittenEvents, charge: &mut Charge<'_>) -> Result<bool> {
-        let (Some(Some(written)), Some(history)) = (events.get_mut(table), self.points.get_mut(&TableIidRef(table, iid) as &dyn TableIidLike)) else {
+        let (Some(Some(written)), Some(history)) = (events.get_mut(table), self.points.get_mut(table).and_then(|rows| rows.get_mut(&iid))) else {
             return Ok(false);
         };
         match written {
@@ -609,7 +624,7 @@ impl ReadSet {
     ) -> Result<bool> {
         let entries = if is_seek { &mut self.seeks } else { &mut self.ranges };
         let (Some(Some(ForwardEvents::Shared(written))), Some(entries)) =
-            (events.get(table), entries.get_mut(&TableSpanRef(table, lo, hi) as &dyn TableSpanLike))
+            (events.get(table), entries.get_mut(table).and_then(|spans| spans.get_mut(&SpanRef(lo, hi) as &dyn SpanLike)))
         else {
             return Ok(false);
         };
@@ -636,10 +651,9 @@ impl ReadSet {
 
     /// Brings the believed versions of one row forward. `false` leaves them to a read at the new head.
     fn forward_believed(&mut self, table: &TableRef, iid: Iid, events: &WrittenEvents, charge: &mut Charge<'_>) -> Result<bool> {
-        let lookup = TableIidRef(table, iid);
-        let (Some(Some(written)), Some(held)) = (events.get(table), self.believed.get_mut(&lookup as &dyn TableIidLike)) else { return Ok(false) };
+        let (Some(Some(written)), Some(held)) = (events.get(table), self.believed.get_mut(table).and_then(|rows| rows.get_mut(&iid))) else { return Ok(false) };
         // A point precedes its believed versions in ReadKey order, so a held one is already brought forward.
-        if let Some(whole) = self.points.get(&lookup as &dyn TableIidLike) {
+        if let Some(whole) = self.points.get(table).and_then(|rows| rows.get(&iid)) {
             let standing = visible::believed(whole, held.from);
             charge_all(standing, charge)?;
             held.events = standing.to_vec();
@@ -655,14 +669,14 @@ impl ReadSet {
         // A range that this row enters needs its whole history, which a row that nothing settled still gives.
         if step::gives_whole(was_whole, matches!(written, ForwardEvents::Shared(_))) {
             charge_all(&whole, charge)?;
-            self.points.insert(TableIidKey(table.clone(), iid), whole);
+            self.points.entry(table.clone()).or_default().insert(iid, whole);
         }
         Ok(true)
     }
 
     /// Brings the versions of one row since a basis forward. `false` leaves them to a read at the new head.
     fn forward_since(&mut self, table: &TableRef, iid: Iid, since: u64, events: &WrittenEvents, charge: &mut Charge<'_>) -> Result<bool> {
-        let (Some(Some(written)), Some(held)) = (events.get(table), self.since.get_mut(&TableSinceRef(table, iid, since) as &dyn TableSinceLike)) else {
+        let (Some(Some(written)), Some(held)) = (events.get(table), self.since.get_mut(table).and_then(|rows| rows.get_mut(&(iid, since)))) else {
             return Ok(false);
         };
         let mut rows = written.of(iid);
@@ -723,15 +737,16 @@ fn entering_key(event: &StoredEvent, table: &TableRef, lo: &[u8], hi: &[u8], ran
 /// Collects the rows that enter `entries`. `false` where the history of one of them was not prefetched whole.
 fn collect_entrants<'p>(
     enters: &mut Entrants<'p>, entries: &RangeEntries, written: &[StoredEvent],
-    (points, aside): (&'p BTreeMap<TableIidKey, Vec<StoredEvent>>, &AsideCells),
+    (points, aside): (&'p BTreeMap<TableRef, BTreeMap<Iid, Vec<StoredEvent>>>, &AsideCells),
     table: &TableRef, lo: &[u8], hi: &[u8], range: Option<&TypedRange>,
 ) -> Result<bool> {
     let held: BTreeSet<_> = entries.iter().filter_map(|(_, history)| history.first().map(|event| event.iid)).collect();
+    let table_points = points.get(table);
     for event in written {
         if !step::is_unjudged(held.contains(&event.iid), enters.contains_key(&event.iid)) { continue; }
         let Some(key) = entering_key(event, table, lo, hi, range)? else { continue; };
         // Points precede ranges and seeks in ReadKey order. A held point already includes this suffix.
-        let Some(history) = points.get(&TableIidRef(table, event.iid) as &dyn TableIidLike) else { return Ok(false); };
+        let Some(history) = table_points.and_then(|rows| rows.get(&event.iid)) else { return Ok(false); };
         // A range holds whole rows alone. Its own read refuses this one by its name.
         if aside.whole(table, history).is_err() { return Ok(false); }
         enters.insert(event.iid, (key, history));
@@ -757,7 +772,7 @@ fn extend_held(entries: &mut RangeEntries, written: &[StoredEvent], seek: Option
 /// A range holds every version of an entity, and a seek those that `seek` asks for at the new cut.
 pub(super) fn bring_forward_range(
     entries: &mut RangeEntries, written: &[StoredEvent],
-    prefetched: (&BTreeMap<TableIidKey, Vec<StoredEvent>>, &AsideCells),
+    prefetched: (&BTreeMap<TableRef, BTreeMap<Iid, Vec<StoredEvent>>>, &AsideCells),
     table: &TableRef, lo: &[u8], hi: &[u8], seek: Option<SeekVersions>, charge: &mut Charge<'_>,
 ) -> Result<bool> {
     let range = seek.map(|_| byte_range(lo, hi)).transpose()?;

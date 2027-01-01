@@ -180,6 +180,38 @@ impl FundedAllocation {
         (Self::wrap_slice(&owner, buffer), Some(owner))
     }
 
+    /// Adopts a [`MutableBuffer`] under a pre-drawn [`MemoryReservation`] in a single ownership
+    /// wrapper (`Bytes::from_owner`), avoiding the extra `FundedSlice` indirection of [`Self::adopt_buffer`].
+    pub fn adopt_mutable(
+        bytes: arrow_buffer::MutableBuffer,
+        reservation: Arc<MemoryReservation>,
+    ) -> (Buffer, Option<Arc<Self>>) {
+        if !funded_step::buffer_has_backing(bytes.capacity()) {
+            return (Buffer::from(bytes), None);
+        }
+        let charged_bytes = reservation.bytes();
+        struct OwnedMutable {
+            bytes: arrow_buffer::MutableBuffer,
+            _reservation: Arc<MemoryReservation>,
+        }
+        impl AsRef<[u8]> for OwnedMutable {
+            fn as_ref(&self) -> &[u8] { self.bytes.as_slice() }
+        }
+        let buffer = Buffer::from(bytes::Bytes::from_owner(OwnedMutable {
+            bytes,
+            _reservation: Arc::clone(&reservation),
+        }));
+        let owner = Arc::new(Self {
+            _backing: AllocationBacking::AdoptedSingle {
+                _buffer: buffer.clone(),
+                reservation,
+            },
+            custody: None,
+            charged_bytes,
+        });
+        (buffer, Some(owner))
+    }
+
     /// Creates one shared [`FundedAllocation`] owning a group of immutable [`Buffer`]s covered by one
     /// [`MemoryReservation`] (such as a transport payload or C Data import), returning a closure-friendly
     /// owner whose `charged_bytes()` counts `reservation.bytes()` once across every slice that shares it.

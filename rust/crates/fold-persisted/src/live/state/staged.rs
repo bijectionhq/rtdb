@@ -52,6 +52,11 @@ pub struct TableWrite {
     /// The placement class this write declares for its table (SHARD-v1 §7); `Home` declares none.
     pub(super) placement: rtdb_storage_encoding::id::PlacementClass,
 }
+fn empty_declared_columns() -> Arc<StructFields<LogicalType>> {
+    static EMPTY: OnceLock<Arc<StructFields<LogicalType>>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(StructFields::default())))
+}
+
 impl TableWrite {
     pub fn new(column_types: StructFields<LogicalType>, batch: Option<Arc<IndexBatch>>) -> Self {
         let column_types = match &batch {
@@ -59,7 +64,7 @@ impl TableWrite {
             Some(batch) => Arc::new(declare_column_types(batch.put_types(), &column_types)),
             None => Arc::new(column_types),
         };
-        Self { column_types, declared_columns: Arc::default(), batch, placement: rtdb_storage_encoding::id::PlacementClass::Home }
+        Self { column_types, declared_columns: empty_declared_columns(), batch, placement: rtdb_storage_encoding::id::PlacementClass::Home }
     }
     /// This write declaring its table placed by `placement`, which registering it folds into the table catalog.
     pub fn with_placement(mut self, placement: rtdb_storage_encoding::id::PlacementClass) -> Self {
@@ -77,9 +82,14 @@ impl TableWrite {
         let declared_columns = declared_columns.into();
         if !declared_columns.is_empty() {
             self.column_types = Arc::new(declare_column_types(&self.column_types, &declared_columns));
+            self.declared_columns = declared_columns;
+        } else {
+            self.declared_columns = empty_declared_columns();
         }
-        self.declared_columns = declared_columns;
         self
+    }
+    pub fn with_declarations_if_nonempty(self, declared_columns: StructFields<LogicalType>) -> Self {
+        if declared_columns.is_empty() { self } else { self.with_declarations(declared_columns) }
     }
     pub fn declared_columns(&self) -> &StructFields<LogicalType> { &self.declared_columns }
     pub fn column_types(&self) -> &StructFields<LogicalType> { &self.column_types }
@@ -89,7 +99,7 @@ impl TableWrite {
     /// The batch of a table that a move can take along whole.
     fn plain_batch(&self) -> Option<&Arc<IndexBatch>> {
         self.batch().filter(|batch| {
-            step::plain_table(self.placement.is_home(), !self.declared_columns.is_empty(), batch.view().has_origin_column())
+            step::plain_table(self.placement.is_home(), !self.declared_columns.is_empty(), batch.has_origin_column())
         })
     }
 }
@@ -149,7 +159,7 @@ impl StagedWrite {
                 if !batch.has_system_time(tx_key.system_time) {
                     return Err(invalid("Staged event has another transaction's system time"));
                 }
-                if !step::present_layout(batch.view().has_entity_keys(), batch.view().has_commit_positions()) {
+                if !step::present_layout(batch.has_entity_keys(), batch.has_commit_positions()) {
                     return Err(invalid("Staged events have a retired event layout"));
                 }
             }
@@ -459,7 +469,7 @@ impl StagedWrite {
             let Some(batch) = &table.batch else { continue; };
             if batch.is_empty() { continue; }
             let last = first.checked_add(batch.len() as u64).ok_or_else(|| invalid("Event ordinal overflow"))?;
-            if !batch.view().has_origin_column() {
+            if !batch.has_origin_column() {
                 let origins = (first..last).map(|ordinal| Some(rtdb_storage_encoding::time::EventOrigin::at(commit, ordinal, block)));
                 let resolved = rtdb_format::batch::append_origins(batch.funded(), origins, memory)?;
                 let resolved = IndexBatch::from_funded_rows_of(resolved, std::iter::once(batch.as_ref()), memory)?;

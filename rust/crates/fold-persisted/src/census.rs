@@ -372,5 +372,58 @@ pub fn measure_event_batch_put(
     Ok(RowSize { key_bytes, value_bytes: total, index_bytes })
 }
 
+/// Measures a put row directly from a compact [`crate::live::IndexBatch`] without materializing Arrow
+/// or allocating a `StructFields<Value>` map. Produces the exact same [`RowSize`] as [`measure`].
+pub fn measure_compact_batch_put(
+    batch: &crate::live::IndexBatch,
+    row: usize,
+    table: &TableRef,
+    definition: Option<&crate::branch_table::BranchTable>,
+) -> Result<RowSize> {
+    use crate::live::CompactCellRef;
+
+    let key_bytes = if let Some(key) = batch.compact_binary_id(row) {
+        census_step::key_weight(key.len() as u64)
+    } else {
+        let cells = batch.compact_read_put_document(row).ok_or_else(unmeasurable)??;
+        return Ok(measure(table, definition, cells)?.1);
+    };
+
+    let has_indexes = definition.is_some_and(|d| census_step::has_indexes(d.indexes.len(), d.side_indexes.len()));
+    let index_bytes = if !has_indexes {
+        0
+    } else {
+        let cells = batch.compact_read_put_document(row).ok_or_else(unmeasurable)??;
+        index_bytes(table, definition, &cells, key_bytes)?
+    };
+
+    let mut total = empty_document_bytes();
+    let written_basis_name = SystemColumn::WrittenBasis.name();
+    for (col, (name, _)) in batch.put_types().iter().enumerate() {
+        let name = name.as_str();
+        if !census_step::weighs_as_value(name == "_id", name == written_basis_name) {
+            continue;
+        }
+        let cell = batch.compact_cell_at(row, col).ok_or_else(unmeasurable)?;
+        let cell_size = match cell {
+            CompactCellRef::Null => None,
+            CompactCellRef::Bool(_) => Some(byte_scalar_size()),
+            CompactCellRef::I64(_) | CompactCellRef::F64(_) => Some(long_scalar_size(0)?),
+            CompactCellRef::Timestamp { timezone, .. } => {
+                Some(long_scalar_size(timezone.map_or(0, str::len))?)
+            }
+            CompactCellRef::Binary(b) | CompactCellRef::FixedSizeBinary(b) => Some(bytes_value_size(b.len())?),
+            CompactCellRef::Utf8(s) => Some(bytes_value_size(s.len())?),
+            CompactCellRef::BinaryList(list) | CompactCellRef::BinarySet(list) => {
+                Some(binary_list_bytes(list.iter().map(|b| Some(b.len())))?)
+            }
+        };
+        if let Some(size) = cell_size {
+            total = add_field_bytes(total, name.len(), size)?;
+        }
+    }
+    Ok(RowSize { key_bytes, value_bytes: total, index_bytes })
+}
+
 #[cfg(test)]
 mod tests;

@@ -125,6 +125,87 @@ impl<'a> Asked<'a> {
     }
 }
 
+/// Borrowed view of a live author-side adapter submission for `BeforeAppend` checking,
+/// avoiding cloning `submit.ops` or decoding the `RecordedRequest` bytes that were just encoded.
+pub(in crate::transact) struct AuthorSubmission<'a> {
+    pub(in crate::transact) key: &'a rtdb_domain::retry_identity::RetryIdentity,
+    pub(in crate::transact) principal: [u8; 32],
+    pub(in crate::transact) expected_incarnation: Option<rtdb_submit::submit::DatabaseIncarnation>,
+    pub(in crate::transact) counter_actor: Option<rtdb_bounds::owner_counter::CounterActor>,
+    pub(in crate::transact) publication_manifest: Option<[u8; 32]>,
+    pub(in crate::transact) fingerprint: [u8; 32],
+    pub(in crate::transact) has_premises: bool,
+    pub(in crate::transact) submit: &'a adapter::Submit,
+}
+
+/// Unified borrowed view over either a decoded [`RecordedSubmission`] or a live [`AuthorSubmission`].
+struct SubmissionView<'a> {
+    principal: &'a [u8; 32],
+    expected_incarnation: Option<rtdb_submit::submit::DatabaseIncarnation>,
+    counter_actor: Option<rtdb_bounds::owner_counter::CounterActor>,
+    publication_manifest: Option<[u8; 32]>,
+    answered: Answered,
+    has_premises: bool,
+    submit: &'a adapter::Submit,
+    kept_ops: &'a [adapter::Mutation],
+}
+
+impl<'a> SubmissionView<'a> {
+    fn kept(answered: Answered) -> bool {
+        matches!(answered, Answered::Applied | Answered::Full)
+    }
+
+    fn from_recorded(sub: &'a RecordedSubmission) -> Self {
+        Self {
+            principal: &sub.principal,
+            expected_incarnation: sub.expected_incarnation,
+            counter_actor: sub.counter_actor,
+            publication_manifest: sub.publication_manifest,
+            answered: sub.answered,
+            has_premises: sub.sole().is_none() && Self::kept(sub.answered),
+            submit: &sub.submit,
+            kept_ops: sub.kept_ops(),
+        }
+    }
+
+    fn from_author(author: &'a AuthorSubmission<'a>, answered: Answered) -> Self {
+        let kept_ops: &[adapter::Mutation] = if Self::kept(answered) { &author.submit.ops } else { &[] };
+        let has_counter = kept_ops.iter().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_)));
+        let counter_actor = has_counter.then_some(author.counter_actor).flatten();
+        Self {
+            principal: &author.principal,
+            expected_incarnation: author.expected_incarnation,
+            counter_actor,
+            publication_manifest: author.publication_manifest,
+            answered,
+            has_premises: author.has_premises,
+            submit: author.submit,
+            kept_ops,
+        }
+    }
+
+    fn sole(&self) -> Option<&'a adapter::Submit> {
+        if Self::kept(self.answered) && !self.has_premises { Some(self.submit) } else { None }
+    }
+
+    fn maintenance(&self) -> Option<&'a adapter::Submit> {
+        if Self::kept(self.answered) && *self.principal == adapter::SWEEP_PRINCIPAL && self.publication_manifest.is_none() {
+            self.sole()
+        } else {
+            None
+        }
+    }
+
+    fn applied_ops(&self) -> Option<&'a [adapter::Mutation]> {
+        match self.answered {
+            Answered::Applied => Some(self.kept_ops),
+            Answered::Full | Answered::Refused => None,
+        }
+    }
+
+    fn kept_ops(&self) -> &'a [adapter::Mutation] { self.kept_ops }
+}
+
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered storage definition and row effect in order.
 /// A record without a frame carries no adapter receipt.
@@ -134,6 +215,13 @@ impl<'a> Asked<'a> {
 pub(in crate::transact) fn check_record(
     tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder, reports: Option<&crate::unexplained::Reports>,
 ) -> Result<()> {
+    check_record_with_author(tx, view, order, reports, None)
+}
+
+pub(in crate::transact) fn check_record_with_author(
+    tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder,
+    reports: Option<&crate::unexplained::Reports>, author: Option<&AuthorSubmission<'_>>,
+) -> Result<()> {
     let occasion = if reports.is_some() { Occasion::Recorded } else { Occasion::BeforeAppend };
     let head = order.head();
     let meta = &view.meta;
@@ -141,9 +229,27 @@ pub(in crate::transact) fn check_record(
     let (Some(frame), Some(frame_bytes)) = (tx.submit_frame()?, &tx.adapter_frame) else {
         return check_unframed(tx);
     };
+    if let Some(author) = author {
+        if tx.request.is_none() {
+            return Err(invalid_record());
+        }
+        check_author_identity(tx, author, head)?;
+        let adapter = SubmissionView::from_author(author, Answered::of(frame.outcome()));
+        return check_submission_view(tx, view, &adapter, frame, frame_bytes, order, occasion, reports);
+    }
     let request = tx.decoded_request().map_err(|_| invalid_record())?;
     check_typed_identity(tx, request, head)?;
-    let adapter = request.submission().ok_or_else(invalid_record)?;
+    let recorded = request.submission().ok_or_else(invalid_record)?;
+    let adapter = SubmissionView::from_recorded(recorded);
+    check_submission_view(tx, view, &adapter, frame, frame_bytes, order, occasion, reports)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_submission_view(
+    tx: &ResolvedTransact, view: &HeadState, adapter: &SubmissionView<'_>, frame: &SubmitFrame,
+    frame_bytes: &[u8], order: crate::model::RecordOrder, occasion: Occasion,
+    reports: Option<&crate::unexplained::Reports>,
+) -> Result<()> {
     check_submission(tx, view, adapter, frame, frame_bytes, order)?;
     check_maintenance(adapter, frame, &tx.receipt)?;
     match frame.outcome() {
@@ -152,6 +258,16 @@ pub(in crate::transact) fn check_record(
         }
         BatchOutcome::Refused(cause) => check_refused(tx, adapter, frame, cause),
     }
+}
+
+fn check_author_identity(tx: &ResolvedTransact, author: &AuthorSubmission<'_>, head: Cut) -> Result<()> {
+    if super::receipt_admission::check_seat(head, &author.principal, author.submit, author.key).is_err()
+        || !same_slot(author.key.as_bytes(), None, tx.receipt.key.as_bytes(), tx.receipt_namespace)
+        || author.fingerprint != tx.fingerprint
+    {
+        return Err(invalid_record());
+    }
+    Ok(())
 }
 
 fn check_unframed(tx: &ResolvedTransact) -> Result<()> {
@@ -163,7 +279,7 @@ fn check_unframed(tx: &ResolvedTransact) -> Result<()> {
 }
 
 fn check_submission(
-    tx: &ResolvedTransact, view: &HeadState, adapter: &RecordedSubmission, frame: &SubmitFrame,
+    tx: &ResolvedTransact, view: &HeadState, adapter: &SubmissionView<'_>, frame: &SubmitFrame,
     frame_bytes: &[u8], order: crate::model::RecordOrder,
 ) -> Result<()> {
     let meta = &view.meta;
@@ -178,9 +294,9 @@ fn check_submission(
 }
 
 fn check_receipt_image(
-    tx: &ResolvedTransact, adapter: &RecordedSubmission, frame: &SubmitFrame, frame_bytes: &[u8], order: crate::model::RecordOrder,
+    tx: &ResolvedTransact, adapter: &SubmissionView<'_>, frame: &SubmitFrame, frame_bytes: &[u8], order: crate::model::RecordOrder,
 ) -> Result<()> {
-    let (principal, submit) = (&adapter.principal, &adapter.submit);
+    let (principal, submit) = (adapter.principal, adapter.submit);
     frame.check_metadata_digest(tx.metadata.submit_digest()?)?;
     let receipt = &tx.receipt;
     crate::transact::outcome::check_adapter_receipt(receipt)?;
@@ -194,7 +310,7 @@ fn check_receipt_image(
     Ok(())
 }
 
-fn check_manifest(tx: &ResolvedTransact, adapter: &RecordedSubmission, frame: &SubmitFrame, order: crate::model::RecordOrder) -> Result<()> {
+fn check_manifest(tx: &ResolvedTransact, adapter: &SubmissionView<'_>, frame: &SubmitFrame, order: crate::model::RecordOrder) -> Result<()> {
     let manifest = adapter.publication_manifest;
     if !frame.matches_order(&order)
         || frame.publication_manifest() != manifest
@@ -208,8 +324,8 @@ fn check_manifest(tx: &ResolvedTransact, adapter: &RecordedSubmission, frame: &S
     Ok(())
 }
 
-fn check_maintenance(adapter: &RecordedSubmission, frame: &SubmitFrame, receipt: &Receipt) -> Result<()> {
-    let submit = &adapter.submit;
+fn check_maintenance(adapter: &SubmissionView<'_>, frame: &SubmitFrame, receipt: &Receipt) -> Result<()> {
+    let submit = adapter.submit;
     check_sweep_time(adapter, frame, receipt)?;
     check_bound_maintenance(adapter, frame)?;
     if submit.names_index_activation().is_some() && !valid_activation(adapter, frame) {
@@ -218,8 +334,8 @@ fn check_maintenance(adapter: &RecordedSubmission, frame: &SubmitFrame, receipt:
     Ok(())
 }
 
-fn check_sweep_time(adapter: &RecordedSubmission, frame: &SubmitFrame, receipt: &Receipt) -> Result<()> {
-    let submit = &adapter.submit;
+fn check_sweep_time(adapter: &SubmissionView<'_>, frame: &SubmitFrame, receipt: &Receipt) -> Result<()> {
+    let submit = adapter.submit;
     if submit.names_sweep().is_some() && (
         !adapter.maintenance().and_then(adapter::Submit::sweep_entries).is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
         || !matches!(frame.outcome(), BatchOutcome::Writes { .. })
@@ -229,8 +345,8 @@ fn check_sweep_time(adapter: &RecordedSubmission, frame: &SubmitFrame, receipt: 
     Ok(())
 }
 
-fn check_bound_maintenance(adapter: &RecordedSubmission, frame: &SubmitFrame) -> Result<()> {
-    let submit = &adapter.submit;
+fn check_bound_maintenance(adapter: &SubmissionView<'_>, frame: &SubmitFrame) -> Result<()> {
+    let submit = adapter.submit;
     if submit.names_bound_reclaim().is_some() && (
         adapter.maintenance().and_then(adapter::Submit::bound_reclaim).is_none()
         || !matches!(frame.outcome(), BatchOutcome::Writes { .. })
@@ -240,8 +356,8 @@ fn check_bound_maintenance(adapter: &RecordedSubmission, frame: &SubmitFrame) ->
     check_seed_frame(adapter, frame)
 }
 
-fn check_seed_frame(adapter: &RecordedSubmission, frame: &SubmitFrame) -> Result<()> {
-    let submit = &adapter.submit;
+fn check_seed_frame(adapter: &SubmissionView<'_>, frame: &SubmitFrame) -> Result<()> {
+    let submit = adapter.submit;
     if submit.names_bound_seed().is_some() && (
         !matches!((adapter.maintenance().and_then(adapter::Submit::bound_seed), frame.outcome()), (Some(page), BatchOutcome::Writes { writes, .. })
             if seeds_only(page, writes))
@@ -251,7 +367,7 @@ fn check_seed_frame(adapter: &RecordedSubmission, frame: &SubmitFrame) -> Result
     Ok(())
 }
 
-fn valid_activation(adapter: &RecordedSubmission, frame: &SubmitFrame) -> bool {
+fn valid_activation(adapter: &SubmissionView<'_>, frame: &SubmitFrame) -> bool {
     let BatchOutcome::Writes { writes, .. } = frame.outcome() else { return false; };
     let [adapter::Write::Define {
         def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
@@ -266,7 +382,7 @@ fn is_bound_end(write: &adapter::Write) -> bool {
 }
 
 fn check_applied(
-    tx: &ResolvedTransact, view: &HeadState, adapter: &RecordedSubmission, frame: &SubmitFrame,
+    tx: &ResolvedTransact, view: &HeadState, adapter: &SubmissionView<'_>, frame: &SubmitFrame,
     writes: &[adapter::Write], added: &[adapter::AddResult], erasures: &[[u8; 16]], occasion: Occasion,
     reports: Option<&crate::unexplained::Reports>,
 ) -> Result<()> {
@@ -314,8 +430,8 @@ fn check_ordinals(ops: &[adapter::Mutation], added: &[adapter::AddResult], erasu
     Ok(())
 }
 
-fn check_counter(tx: &ResolvedTransact, view: &HeadState, adapter: &RecordedSubmission, ops: &[adapter::Mutation]) -> Result<()> {
-    let (meta, receipt, submit) = (&view.meta, &tx.receipt, &adapter.submit);
+fn check_counter(tx: &ResolvedTransact, view: &HeadState, adapter: &SubmissionView<'_>, ops: &[adapter::Mutation]) -> Result<()> {
+    let (meta, receipt, submit) = (&view.meta, &tx.receipt, adapter.submit);
     let owner = submit.owner_counter_settlement()
         .map_or(HOME_OWNER, |settlement| settlement.serving_owner);
     let edit = tx.metadata.owner_counter_edit();
@@ -909,7 +1025,7 @@ fn check_declared_placements(tx: &ResolvedTransact, declared: &BTreeMap<TableRef
     Ok(())
 }
 
-fn check_refused(tx: &ResolvedTransact, adapter: &RecordedSubmission, frame: &SubmitFrame, cause: &Refusal) -> Result<()> {
+fn check_refused(tx: &ResolvedTransact, adapter: &SubmissionView<'_>, frame: &SubmitFrame, cause: &Refusal) -> Result<()> {
     let receipt = &tx.receipt;
     let effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;
     if tx.effects != effects || !tx.metadata.is_empty()

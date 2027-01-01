@@ -10,13 +10,13 @@ use rtdb_fold_persisted::history::StagedUnchangedPrefix;
 use rtdb_read::filter::SpatialTests;
 
 fn staged_definition<'a>(
-    view: &View<'_>, definitions: &'a BTreeMap<TableName, Defined>, predicate: &Predicate,
+    view: &View<'_>, definitions: &'a crate::typed::derive::DefinitionsMap, predicate: &Predicate,
 ) -> Option<&'a Defined> {
     definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def))
 }
 
 fn stage_absence(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, through: u64,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, predicate: &Predicate, through: u64,
 ) -> Result<bool> {
     let Some(def) = staged_definition(view, definitions, predicate) else { return Ok(false); };
     if !staged_step::absence_range(predicate.has_membership(), || predicate.pinned_keys().is_some())
@@ -30,7 +30,7 @@ fn stage_absence(
 }
 
 fn stage_unchanged(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, since: u64, through: u64,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, predicate: &Predicate, since: u64, through: u64,
 ) -> Result<bool> {
     let Some(def) = staged_definition(view, definitions, predicate) else { return Ok(false); };
     if rtdb_query::judge::judge_step::check_unchanged_basis(through, since).is_err()
@@ -66,7 +66,7 @@ impl TransactState {
     ) -> Result<Lookup<Option<StagedUnchangedPrefix>>> {
         crate::transact::receipts::lookup_view(reads, self.head(), |view| {
             let through = view.cut.basis.position();
-            let definitions = definitions(view)?;
+            let definitions = definitions_arc(view)?;
             let mut guards = BTreeSet::new();
             let mut absent_guards = BTreeSet::new();
             for (index, guard) in part.guards().enumerate() {

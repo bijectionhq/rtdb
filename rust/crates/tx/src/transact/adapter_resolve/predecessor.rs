@@ -16,10 +16,10 @@ use crate::transact::left_counts::LeftCounts;
 /// which admission grants the writer epoch alone, seeks a whole table or its whole change index.
 /// What these reads reveal (a family's member places, the rows a change, unit or expiry entry names, the tables an
 /// erase reaches) the next round reads.
-fn add_guard_rows_keys(
+fn add_guard_rows_keys<S>(
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
     class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
-    request: &super::super::AdapterSubmission,
+    request: &super::super::AdapterSubmissionOf<S>,
     guard: &adapter::Guard,
     predicate: &Predicate,
     meta: &rtdb_fold_persisted::history::DbHead,
@@ -41,10 +41,10 @@ fn add_guard_rows_keys(
     }
 }
 
-fn add_guard_read_keys<'a>(
+fn add_guard_read_keys<'a, S>(
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
     class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
-    request: &super::super::AdapterSubmission,
+    request: &super::super::AdapterSubmissionOf<S>,
     guard: &'a adapter::Guard,
     meta: &rtdb_fold_persisted::history::DbHead,
     registry: &TableRef,
@@ -72,11 +72,11 @@ fn add_guard_read_keys<'a>(
     add_guard_rows_keys(lineage_keys, class, request, guard, predicate, meta, keys);
 }
 
-pub(in crate::transact) fn read_keys(
-    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass, request: &super::super::AdapterSubmission,
+pub(in crate::transact) fn read_keys<S: std::borrow::Borrow<adapter::Submit>>(
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass, request: &super::super::AdapterSubmissionOf<S>,
     meta: &rtdb_fold_persisted::history::DbHead, snapshot: Option<&rtdb_fold_persisted::snapshot::Snapshot>, keys: &mut BTreeSet<ReadKey>,
 ) {
-    let submit = &request.submit;
+    let submit = request.submit.borrow();
     let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
     let registry = cells::definitions();
     let can_skip_registry_scan = snapshot
@@ -118,7 +118,7 @@ enum GuardRows<'a> {
 }
 
 impl<'a> GuardRows<'a> {
-    fn of(request: &'a super::super::AdapterSubmission, guard: &adapter::Guard, predicate: &Predicate) -> Self {
+    fn of<S>(request: &'a super::super::AdapterSubmissionOf<S>, guard: &adapter::Guard, predicate: &Predicate) -> Self {
         let prefix = match guard {
             // The entries of its unit cost less than the changes of every place.
             adapter::Guard::Absent { .. } => request.staged_absent.get(predicate),
@@ -216,7 +216,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
     key: RetryIdentity,
-    definitions: std::sync::Arc<BTreeMap<TableName, Defined>>,
+    definitions: crate::typed::derive::DefinitionsMap,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     /// The columns that a row of `rows` does not tell. Only an erase takes such a row.
@@ -296,8 +296,8 @@ fn if_known<T>(read: Result<T>) -> Result<Option<T>> {
 }
 
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
-    fn empty(
-        view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmission,
+    fn empty<S>(
+        view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmissionOf<S>,
         predecessor_through: Option<Version>,
     ) -> Self {
         let mut head = head(view);
@@ -310,7 +310,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key,
-            definitions: std::sync::Arc::new(BTreeMap::new()), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            definitions: crate::typed::derive::DefinitionsMap::default(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             place_changes: BTreeMap::new(), changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             coverage: BTreeMap::new(), row_ends: Default::default(),
@@ -350,12 +350,12 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    pub(super) fn read(
-        view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmission, assigned: Option<Timestamp>,
+    pub(super) fn read<S: std::borrow::Borrow<adapter::Submit>>(
+        view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmissionOf<S>, assigned: Option<Timestamp>,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
         predecessor_through: Option<Version>,
     ) -> Result<Self> {
-        let submit = &request.submit;
+        let submit = request.submit.borrow();
         let mut predecessor = Self::empty(view, key, request, predecessor_through);
         predecessor.definitions = definitions_arc(view)?;
         if submit.index_activation().is_some() {
@@ -368,16 +368,16 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(predecessor)
     }
 
-    fn read_assigned_state(
+    fn read_assigned_state<S: std::borrow::Borrow<adapter::Submit>>(
         predecessor: &mut Self,
-        request: &super::super::AdapterSubmission,
+        request: &super::super::AdapterSubmissionOf<S>,
         assigned: Option<Timestamp>,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
     ) -> Result<()> {
-        let submit = &request.submit;
+        let submit = request.submit.borrow();
         let view = predecessor.view;
         if view.meta().has_visibility_history() {
-            predecessor.label_columns = predecessor.definitions.keys().filter_map(|table| {
+            predecessor.label_columns = predecessor.definitions.iter().filter_map(|(table, _)| {
                 let visibility = view.meta().visibility(&table.table_ref())?;
                 Some((table.clone(), visibility.column.clone()))
             }).collect();
@@ -389,9 +389,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn read_answer_guard(
+    fn read_answer_guard<S>(
         &mut self,
-        request: &super::super::AdapterSubmission,
+        request: &super::super::AdapterSubmissionOf<S>,
         dependency: &rtdb_read::query_witness::QueryWitness,
         assigned: Option<Timestamp>,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
@@ -403,9 +403,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn check_answer_entry(
+    fn check_answer_entry<S>(
         &self,
-        request: &super::super::AdapterSubmission,
+        request: &super::super::AdapterSubmissionOf<S>,
         key: &(Vec<u8>, [u8; 32]),
         assigned: Option<Timestamp>,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
@@ -424,7 +424,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(result)
     }
 
-    fn read_witnessed_guard(&mut self, request: &super::super::AdapterSubmission, sealed: &Vec<u8>) -> Result<()> {
+    fn read_witnessed_guard<S>(&mut self, request: &super::super::AdapterSubmissionOf<S>, sealed: &Vec<u8>) -> Result<()> {
         if self.witnesses.contains_key(sealed) { return Ok(()); }
         let result = match request.witnesses.get(sealed) {
             Some(Ok(witness)) => witnessed_changes(self.view, &self.definitions, witness, request.visibility.read_scope(), None)?,
@@ -437,9 +437,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn resolve_indexed_predicate(
+    fn resolve_indexed_predicate<S>(
         &mut self,
-        request: &super::super::AdapterSubmission,
+        request: &super::super::AdapterSubmissionOf<S>,
         def: &Defined,
         predicate: &Predicate,
         since: Option<Version>,
@@ -456,15 +456,15 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(selection.as_ref().ok().and_then(|selection| selection.data.clone()))
     }
 
-    fn read_predicate_guard(
+    fn read_predicate_guard<S>(
         &mut self,
-        request: &super::super::AdapterSubmission,
+        request: &super::super::AdapterSubmissionOf<S>,
         guard: &adapter::Guard,
         assigned: Option<Timestamp>,
         ids: &mut BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
         let Some(predicate) = guard.predicate() else { return Ok(()); };
-        let definitions = std::sync::Arc::clone(&self.definitions);
+        let definitions = self.definitions.clone();
         let Some(def) = definitions.get(&predicate.table) else { return Ok(()); };
         let resolved;
         let predicate = if let Some((indexed, since)) = guard.indexed_basis() {
@@ -476,9 +476,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         self.read_guard_unchanged(request, guard, def, predicate, assigned)
     }
 
-    fn read_guard_rows(
+    fn read_guard_rows<S>(
         &mut self,
-        request: &super::super::AdapterSubmission,
+        request: &super::super::AdapterSubmissionOf<S>,
         guard: &adapter::Guard,
         def: &Defined,
         predicate: &Predicate,
@@ -496,9 +496,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn read_guard_unchanged(
+    fn read_guard_unchanged<S>(
         &mut self,
-        request: &super::super::AdapterSubmission,
+        request: &super::super::AdapterSubmissionOf<S>,
         guard: &adapter::Guard,
         def: &Defined,
         predicate: &Predicate,
@@ -550,7 +550,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             ChangeRead::Reuse => {}
             ChangeRead::Places => {
                 let result = read(None)?;
-                self.place_changes.entry(predicate.table.clone()).or_default().entry(since).or_default().push(PlaceChangeEntry {
+                let entries = self.place_changes.entry(predicate.table.clone()).or_default()
+                    .entry(since).or_insert_with(|| Vec::with_capacity(1));
+                entries.push(PlaceChangeEntry {
                     partition_in: predicate.partition_in.clone(),
                     partition_prefixes: predicate.partition_prefixes.clone(),
                     result,
@@ -565,8 +567,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn read_guards<'guard>(
-        &mut self, request: &super::super::AdapterSubmission, guards: impl IntoIterator<Item = &'guard adapter::Guard>,
+    fn read_guards<'guard, S>(
+        &mut self, request: &super::super::AdapterSubmissionOf<S>, guards: impl IntoIterator<Item = &'guard adapter::Guard>,
         assigned: Option<Timestamp>, answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
         mut ids: BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
@@ -664,7 +666,7 @@ impl rtdb_query::erase::ErasedUnits for ViewPredecessor<'_, '_> {
 
 /// Adds to `rows` the bound rows at `keys` it lacks. A round that adds none could not settle, so it is refused.
 pub(super) fn read_bound_rows(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, keys: Vec<(TableName, Vec<u8>)>,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, keys: Vec<(TableName, Vec<u8>)>,
     rows: &mut BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
 ) -> Result<()> {
     let fresh: Vec<(TableName, Vec<u8>)> = keys.into_iter().filter(|key| !rows.contains_key(key)).collect();
@@ -755,7 +757,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn definition(&self, table: &TableName) -> std::result::Result<Option<&Defined>, Refusal> {
-        Ok(lookup::at(&self.definitions, table))
+        Ok(self.definitions.get(table))
     }
 
     fn row(&self, table: &TableName, id: &[u8]) -> std::result::Result<Option<typed::Row>, Refusal> {
@@ -830,7 +832,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
 fn collect_one_unique_condition_keys<'a>(
     view: &View<'_>,
-    definitions: &BTreeMap<TableName, Defined>,
+    definitions: &crate::typed::derive::DefinitionsMap,
     condition: &'a adapter::UniqueCondition,
     keys: &mut BTreeSet<(&'a TableName, [u8; 32], u64)>,
 ) {
@@ -851,7 +853,7 @@ fn collect_one_unique_condition_keys<'a>(
 
 fn collect_unique_condition_coverage_keys<'a>(
     view: &View<'_>,
-    definitions: &BTreeMap<TableName, Defined>,
+    definitions: &crate::typed::derive::DefinitionsMap,
     submit: &'a adapter::Submit,
     keys: &mut BTreeSet<(&'a TableName, [u8; 32], u64)>,
 ) {
@@ -866,7 +868,7 @@ fn collect_unique_condition_coverage_keys<'a>(
 
 /// Reads coverage at the decision basis for the new projections of either definition arm.
 fn definition_coverage(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, submit: &adapter::Submit,
 ) -> Result<BTreeMap<(TableName, [u8; 32]), SectionCoverage>> {
     let mut keys = BTreeSet::new();
     collect_unique_condition_coverage_keys(view, definitions, submit, &mut keys);
@@ -890,47 +892,48 @@ fn definition_coverage(
 
 /// Every typed table's definition at the head, the escrowed bounds' tables (SHARD-v2 R59) included.
 pub(in crate::transact) fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
-    definitions_arc(view).map(|defs| (*defs).clone())
+    definitions_arc(view).map(|defs| defs.to_btreemap())
 }
 
 #[derive(Default)]
-struct CachedDefinitions(std::sync::OnceLock<(u64, std::sync::Arc<BTreeMap<TableName, Defined>>)>);
+struct CachedDefinitions(std::sync::OnceLock<(u64, crate::typed::derive::DefinitionsMap)>);
 
 /// Cached variant of [`definitions`]: shares the decoded `sys.definitions` map across commits
 /// via [`crate::typed::derive::cached_registry`] while `sys.definitions` is unchanged, falling
 /// back to the snapshot-local memo and full decode when needed.
-pub(in crate::transact) fn definitions_arc(view: &View<'_>) -> Result<std::sync::Arc<BTreeMap<TableName, Defined>>> {
+pub(in crate::transact) fn definitions_arc(view: &View<'_>) -> Result<crate::typed::derive::DefinitionsMap> {
     let registry = cells::definitions();
     let can_cache = view_step::definitions_cache_eligible(view.cut == view.head.cut(), view.reads.cut() == view.head.cut());
     let generation = view.meta().table(&registry).map_or(0, |definition| definition.generation);
     if can_cache {
         if let Some(cached) = crate::typed::derive::cached_registry(view.head) {
-            return Ok(cached.with_ledger);
+            return Ok(cached.definitions);
         }
         let slot = view.head.snapshot().memo(CachedDefinitions::default);
         let cached = slot.0.get();
         if view_step::definitions_cache_hit(cached.is_some(), cached.map_or(0, |(g, _)| *g), generation)
             && let Some((_, map)) = cached
         {
-            return Ok(std::sync::Arc::clone(map));
+            return Ok(map.clone());
         }
         let rows = view.reads.range(&registry, &[], &[])?;
-        let (with_ledger, max_version, max_system_time) = decode_registry_rows_with_bounds(view, view.cut, &registry, rows)?;
-        let stored = crate::typed::derive::store_cached_registry_with_ledger(
+        let (user, max_version, max_system_time) = decode_registry_rows_with_bounds(view, view.cut, &registry, rows)?;
+        let stored = crate::typed::derive::store_cached_registry(
             &view.head.meta,
             view.head.snapshot(),
             max_version,
             max_system_time,
-            std::sync::Arc::new(with_ledger),
+            std::sync::Arc::new(user),
         );
-        let _ = slot.0.set((generation, std::sync::Arc::clone(&stored.with_ledger)));
-        return Ok(stored.with_ledger);
+        let _ = slot.0.set((generation, stored.definitions.clone()));
+        return Ok(stored.definitions);
     }
     let rows = view.reads.range(&registry, &[], &[])?;
-    decode_definitions_from_rows(view, view.cut, &registry, rows).map(std::sync::Arc::new)
+    decode_definitions_from_rows(view, view.cut, &registry, rows)
+        .map(|user| crate::typed::derive::DefinitionsMap::from_user(std::sync::Arc::new(user)))
 }
 
-pub(super) fn definitions_at(view: &View<'_>, cut: Cut) -> Result<BTreeMap<TableName, Defined>> {
+pub(super) fn definitions_at(view: &View<'_>, cut: Cut) -> Result<crate::typed::derive::DefinitionsMap> {
     let registry = cells::definitions();
     if view.reads.cut() == view.head.cut()
         && let Some(cached) = crate::typed::derive::cached_registry(view.head)
@@ -938,10 +941,11 @@ pub(super) fn definitions_at(view: &View<'_>, cut: Cut) -> Result<BTreeMap<Table
         && cut.basis.position() >= cached.max_version
         && cut.system_time >= cached.max_system_time
     {
-        return Ok((*cached.with_ledger).clone());
+        return Ok(cached.definitions);
     }
     let rows = view.reads.range(&registry, &[], &[])?;
     decode_definitions_from_rows(view, cut, &registry, rows)
+        .map(|user| crate::typed::derive::DefinitionsMap::from_user(std::sync::Arc::new(user)))
 }
 
 fn decode_registry_rows_with_bounds(
@@ -950,7 +954,7 @@ fn decode_registry_rows_with_bounds(
     registry: &TableRef,
     rows: &[(Vec<u8>, Vec<StoredEvent>)],
 ) -> Result<(BTreeMap<TableName, Defined>, u64, Timestamp)> {
-    let mut definitions = crate::typed::derive::ledger_definitions_base().clone();
+    let mut definitions = BTreeMap::new();
     let mut max_version = 0u64;
     let mut max_system_time = Timestamp::MIN;
     for (_, events) in rows {
@@ -973,7 +977,7 @@ fn decode_definitions_from_rows(
     registry: &TableRef,
     rows: &[(Vec<u8>, Vec<StoredEvent>)],
 ) -> Result<BTreeMap<TableName, Defined>> {
-    let mut definitions = crate::typed::derive::ledger_definitions_base().clone();
+    let mut definitions = BTreeMap::new();
     for (_, events) in rows {
         let history = unmasked(view, registry, events);
         let Some(StoredOperation::Put(stored)) = history.iter()

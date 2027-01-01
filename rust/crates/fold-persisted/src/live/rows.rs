@@ -1,5 +1,9 @@
+mod compact;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_step;
+
+pub use compact::{CompactBinaryList, CompactCellRef};
+use compact::CompactPuts;
 
 use std::{convert::Infallible, sync::{Arc, OnceLock}};
 
@@ -44,9 +48,37 @@ pub fn receipt_horizon(event: &impl EncodedEvent) -> Result<Option<Timestamp>> {
 }
 
 #[derive(Debug)]
+pub(super) enum Headers {
+    One([EventHeader; 1]),
+    Many(Box<[EventHeader]>),
+}
+
+impl Headers {
+    fn from_vec(headers: Vec<EventHeader>) -> Self {
+        if headers.len() == 1 {
+            Self::One([headers[0]])
+        } else {
+            Self::Many(headers.into_boxed_slice())
+        }
+    }
+
+    fn as_slice(&self) -> &[EventHeader] {
+        match self {
+            Self::One(one) => one,
+            Self::Many(many) => many,
+        }
+    }
+}
+
+#[derive(Debug)]
+enum BatchStorage {
+    Arrow(Box<(FundedBatch, EventBatch)>),
+    Compact(CompactPuts),
+}
+
+#[derive(Debug)]
 pub struct IndexBatch {
-    funded: FundedBatch,
-    events: EventBatch,
+    storage: BatchStorage,
     put_types: Arc<StructFields<LogicalType>>,
     /// The exact logical type of each put struct child, in field order, for reading cells without re-deriving it.
     put_field_types: Arc<[LogicalType]>,
@@ -55,13 +87,13 @@ pub struct IndexBatch {
     system_times: Option<(Timestamp, Timestamp)>,
     retained_bytes: u64,
     /// The first canonical-iid proof made, with the iids it was made under.
-    canonical_iids: OnceLock<(TableIids, bool)>,
+    canonical_iids: OnceLock<Box<(TableIids, bool)>>,
     // At most one hot text projection per immutable batch. A rebound batch
     // always starts cold, even when it shares the Arrow schema.
-    text: OnceLock<(usize, Box<rtdb_format::fsst::FsstStringColumn>, Arc<MemoryReservation>)>,
+    text: OnceLock<Box<(usize, rtdb_format::fsst::FsstStringColumn, Arc<MemoryReservation>)>>,
     packing_level: u8,
     /// Every row's header, decoded once with the batch: a scan reads each row's several times, and a batch is shared by every query.
-    headers: (Box<[EventHeader]>, Arc<MemoryReservation>),
+    headers: (Headers, Arc<MemoryReservation>),
 }
 
 #[derive(Clone, Copy)]
@@ -211,21 +243,23 @@ impl IndexBatch {
             return Err(invalid("Event headers and rows disagree"));
         }
         let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
-        let events = original.events.with_same_schema(funded.as_record_batch().clone())?;
+        let events = match &original.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.with_same_schema(funded.as_record_batch().clone())?,
+            BatchStorage::Compact(_) => EventBatch::new(funded.as_record_batch().clone())?,
+        };
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         let (funded, schema) = original.share_schema(funded);
         Ok(Arc::new(Self {
-            funded,
+            storage: BatchStorage::Arrow(Box::new((funded, events))),
             schema,
-            events,
             put_types: Arc::clone(&original.put_types),
             put_field_types: Arc::clone(&original.put_field_types),
             system_times,
             retained_bytes,
             canonical_iids: OnceLock::new(), text: OnceLock::new(),
             packing_level: 0,
-            headers: (headers.into_boxed_slice(), header_reservation),
+            headers: (Headers::from_vec(headers), header_reservation),
         }))
     }
     /// The rows `rows` of this batch, lying where they lie: the slice shares the schema, the types and the allocations, and
@@ -234,20 +268,19 @@ impl IndexBatch {
         let outside = || invalid("Event slice exceeds its batch");
         let headers = self.headers().get(rows.clone()).ok_or_else(outside)?.to_vec();
         let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
-        let funded = self.funded.slice(rows.start, headers.len())?;
-        let events = self.events.with_same_schema(funded.as_record_batch().clone())?;
+        let funded = self.funded().slice(rows.start, headers.len())?;
+        let events = self.view().with_same_schema(funded.as_record_batch().clone())?;
         let share = u128::from(self.retained_bytes) * headers.len() as u128 / self.len().max(1) as u128;
         Ok(Arc::new(Self {
-            funded,
+            storage: BatchStorage::Arrow(Box::new((funded, events))),
             schema: self.schema.clone(),
-            events,
             put_types: Arc::clone(&self.put_types),
             put_field_types: Arc::clone(&self.put_field_types),
             system_times: header_times(&headers),
             retained_bytes: u64::try_from(share).map_err(|_| outside())?,
             canonical_iids: OnceLock::new(), text: OnceLock::new(),
             packing_level: 0,
-            headers: (headers.into_boxed_slice(), header_reservation),
+            headers: (Headers::from_vec(headers), header_reservation),
         }))
     }
     fn with_decoded_headers(
@@ -259,7 +292,7 @@ impl IndexBatch {
         let (put_types, put_field_types) = extract_put_types(schema.field(index))?;
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
-        Ok(Arc::new(Self { funded, schema: None, events, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
+        Ok(Arc::new(Self { storage: BatchStorage::Arrow(Box::new((funded, events))), schema: None, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (Headers::from_vec(headers), header_reservation) }))
     }
     /// As `from_funded`, for `funded` holding the rows of `parts` in order with their event columns unchanged, such as their
     /// concatenation or a copy with a column added: the parts' decoded headers and put types are taken rather than derived again.
@@ -274,7 +307,7 @@ impl IndexBatch {
         let mut system_times: Option<(Timestamp, Timestamp)> = None;
         let mut headers = Vec::with_capacity(rows);
         for part in parts {
-            headers.extend_from_slice(&part.headers.0);
+            headers.extend_from_slice(part.headers());
             if let Some((low, high)) = part.system_times {
                 system_times = Some(extend_times(system_times, low, high));
             }
@@ -282,8 +315,8 @@ impl IndexBatch {
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         let (funded, schema) = first.share_schema(funded);
         Ok(Arc::new(Self {
-            funded, schema, events, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
-            retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
+            storage: BatchStorage::Arrow(Box::new((funded, events))), schema, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
+            retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (Headers::from_vec(headers), header_reservation),
         }))
     }
     #[cfg(test)]
@@ -297,7 +330,7 @@ impl IndexBatch {
                 (funded.with_schema_reservation(Arc::clone(schema.reservation())), Some(Arc::clone(schema)))
             }
             // The columns still hold the fields of this batch.
-            _ => match self.funded.schema_reservation() {
+            _ => match self.schema_reservation() {
                 Some(charge) if !funded.owns_schema() => (funded.with_schema_reservation(Arc::clone(charge)), None),
                 _ => (funded, None),
             },
@@ -318,7 +351,18 @@ impl IndexBatch {
         retry_horizons: Option<&[Option<Timestamp>]>,
         budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        Self::build_events_with_template(events, declared, template, retry_horizons, EventBuild::CopyInferred, budget)
+        Self::build_events_with_template_and_time(events, declared, template, retry_horizons, None, EventBuild::CopyInferred, budget)
+    }
+
+    pub(crate) fn copy_events_with_template_and_time<E: PutEvent>(
+        events: &[E],
+        declared: &StructFields<LogicalType>,
+        template: Option<&IndexBatch>,
+        retry_horizons: Option<&[Option<Timestamp>]>,
+        shared_time: Option<(Timestamp, &rtdb_columnar::FundedColumn)>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        Self::build_events_with_template_and_time(events, declared, template, retry_horizons, shared_time, EventBuild::CopyInferred, budget)
     }
     /// As [`Self::copy_events`], reusing `hint`'s precomputed `put_types`, `put_field_types`, and Arrow schema when compatible.
     pub(crate) fn copy_events_with_hint(
@@ -422,9 +466,8 @@ impl IndexBatch {
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
-            funded,
+            storage: BatchStorage::Arrow(Box::new((funded, events))),
             schema: None,
-            events,
             put_types,
             put_field_types,
             system_times,
@@ -432,7 +475,7 @@ impl IndexBatch {
             canonical_iids: OnceLock::new(),
             text: OnceLock::new(),
             packing_level: 0,
-            headers: (headers.into_boxed_slice(), header_reservation),
+            headers: (Headers::from_vec(headers), header_reservation),
         }))
     }
     fn value_absorbed_by_declared(value: &Value, declared: &LogicalType) -> bool {
@@ -456,7 +499,7 @@ impl IndexBatch {
             (Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. }, LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone })) => {
                 tz == timezone
             }
-            (Value::List(list), LogicalType::List { kind: ListKind::List, element }) => {
+            (Value::List(list), LogicalType::List { kind: ListKind::List | ListKind::Set, element }) => {
                 let item_binary = match element.as_ref() {
                     LogicalType::Scalar(ScalarType::Binary) => true,
                     LogicalType::Maybe(e) => matches!(e.as_ref(), LogicalType::Scalar(ScalarType::Binary)),
@@ -505,7 +548,7 @@ impl IndexBatch {
             (Value::Timestamp { unit: TimeUnit::Microsecond, timezone: tz, .. }, LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone })) => {
                 tz == timezone
             }
-            (Value::List(list), LogicalType::List { kind: ListKind::List, element }) => {
+            (Value::List(list), LogicalType::List { kind: ListKind::List | ListKind::Set, element }) => {
                 let element = element.as_ref();
                 let (nothing, binary) = (*element == LogicalType::Nothing, *element == LogicalType::Scalar(ScalarType::Binary));
                 rows_step::exact_items(list.len(), nothing, binary) && (0..list.len()).all(|i| list.view().binary(i).is_some())
@@ -545,9 +588,8 @@ impl IndexBatch {
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
-            funded,
+            storage: BatchStorage::Arrow(Box::new((funded, events))),
             schema: None,
-            events,
             put_types: Arc::clone(&hint.put_types),
             put_field_types: Arc::clone(&hint.put_field_types),
             system_times,
@@ -555,7 +597,7 @@ impl IndexBatch {
             canonical_iids: OnceLock::new(),
             text: OnceLock::new(),
             packing_level: 0,
-            headers: (headers.into_boxed_slice(), header_reservation),
+            headers: (Headers::from_vec(headers), header_reservation),
         }))
     }
 
@@ -571,27 +613,69 @@ impl IndexBatch {
         mode: EventBuild,
         budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
+        Self::build_events_with_template_and_time(events, declared, template, retry_horizons, None, mode, budget)
+    }
+
+    fn build_events_with_template_and_time<E: PutEvent>(
+        events: &[E],
+        declared: &StructFields<LogicalType>,
+        template: Option<&IndexBatch>,
+        retry_horizons: Option<&[Option<Timestamp>]>,
+        shared_time: Option<(Timestamp, &rtdb_columnar::FundedColumn)>,
+        mode: EventBuild,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let copy = !matches!(mode, EventBuild::Write);
         if let Some(prev) = template {
+            let direct = prev.put_types.values().all(Self::is_direct_roundtrip_type);
+            let same = declared.iter().all(|(name, ty)| prev.put_types.get(name) == Some(ty));
             let matched = match rows_step::template_match(
                 captured,
-                prev.put_types.values().all(Self::is_direct_roundtrip_type),
+                direct,
                 prev.put_types.len(),
                 declared.len(),
-                declared.iter().all(|(name, ty)| prev.put_types.get(name) == Some(ty)),
+                same,
             ) {
-                rows_step::TemplateMatch::Refused => false,
+                rows_step::TemplateMatch::Refused => {
+                    !captured
+                        && direct
+                        && !declared.is_empty()
+                        && declared.len() < prev.put_types.len()
+                        && same
+                        && Self::puts_match_declared(events, &prev.put_types)
+                }
                 rows_step::TemplateMatch::Exact => Self::puts_match_exact_types(events, &prev.put_types),
                 rows_step::TemplateMatch::Absorbed => Self::puts_match_declared(events, &prev.put_types),
             };
             if matched {
-                return Self::write_events(events, &prev.put_types, copy, retry_horizons, Some(prev), budget);
+                if let Some(event_schema) = prev.schema.as_ref()
+                    && let Ok(header_bytes) = Self::header_bytes(events.len())
+                    && let Some((compact, headers, reservation, slab_upper)) = CompactPuts::try_new(
+                        events, &prev.put_types, &prev.put_field_types, retry_horizons, event_schema, header_bytes, budget,
+                    )?
+                {
+                    let system_times = header_times(headers.as_slice());
+                    let retained_bytes = rows_step::batch_charge(slab_upper as u64, header_bytes as u64);
+                    return Ok(Arc::new(Self {
+                        storage: BatchStorage::Compact(compact),
+                        schema: Some(Arc::clone(event_schema)),
+                        put_types: Arc::clone(&prev.put_types),
+                        put_field_types: Arc::clone(&prev.put_field_types),
+                        system_times,
+                        retained_bytes,
+                        canonical_iids: OnceLock::new(),
+                        text: OnceLock::new(),
+                        packing_level: 0,
+                        headers: (headers, reservation),
+                    }));
+                }
+                return Self::write_events(events, &prev.put_types, copy, retry_horizons, Some(prev), shared_time, budget);
             }
         }
         let _schema_scratch = budget.reserve(schema_charge(events, declared)?)?;
         if !captured && Self::puts_match_declared(events, declared) {
-            return Self::write_events(events, &Arc::new(declared.clone()), copy, retry_horizons, template, budget);
+            return Self::write_events(events, &Arc::new(declared.clone()), copy, retry_horizons, template, shared_time, budget);
         }
         let rows = if captured { None } else { event_column_types(events) };
         let has_put = rows_step::include_put(captured, rows.is_some(), !declared.is_empty());
@@ -602,7 +686,7 @@ impl IndexBatch {
         };
         let any_put = events.iter().any(|event| event.header().op == EventOp::Put);
         if rows_step::writes_put_columns(has_put, fields.len(), any_put) {
-            return Self::write_events(events, &Arc::new(fields), copy, retry_horizons, template, budget);
+            return Self::write_events(events, &Arc::new(fields), copy, retry_horizons, template, shared_time, budget);
         }
         let (funded, headers) = rtdb_format::batch::owned_event_batch_with_template_and_headers(
             events, None, copy, retry_horizons, template.map(|t| t.arrow().schema_ref()), budget,
@@ -617,10 +701,11 @@ impl IndexBatch {
         copy: bool,
         retry_horizons: Option<&[Option<Timestamp>]>,
         hint: Option<&Self>,
+        shared_time: Option<(Timestamp, &rtdb_columnar::FundedColumn)>,
         budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
         let (funded, headers, schema) = rtdb_format::batch::owned_event_batch_sharing_with_headers(
-            events, fields, copy, retry_horizons, hint.and_then(|batch| batch.schema.as_ref()), budget,
+            events, fields, copy, retry_horizons, hint.and_then(|batch| batch.schema.as_ref()), shared_time, budget,
         )?;
         let mut batch = match hint {
             Some(hint) if Arc::ptr_eq(funded.schema(), hint.arrow().schema_ref()) => return Self::from_rebound(hint, funded, headers, budget),
@@ -640,13 +725,13 @@ impl IndexBatch {
     fn verify_canonical_iids(
         &self, iids: &TableIids, budget: &Arc<MemoryBudget>, scratch: &mut Option<Arc<MemoryReservation>>,
     ) -> Option<bool> {
-        if let Some((proven, proof)) = self.canonical_iids.get() && proven == iids { return Some(*proof); }
-        let mut puts = self.headers.0.iter().enumerate().filter(|(_, header)| header.op == EventOp::Put);
+        if let Some(entry) = self.canonical_iids.get() && entry.0 == *iids { return Some(entry.1); }
+        let mut puts = self.headers().iter().enumerate().filter(|(_, header)| header.op == EventOp::Put);
         let proof = match puts.next() {
             Some(first) => self.check_puts(iids, budget, scratch, std::iter::once(first).chain(puts))?,
             None => true,
         };
-        let _ = self.canonical_iids.set((iids.clone(), proof));
+        let _ = self.canonical_iids.set(Box::new((iids.clone(), proof)));
         Some(proof)
     }
 
@@ -687,10 +772,10 @@ impl IndexBatch {
     /// Optional physical put-column acceleration. The batch owns both the
     /// compressed bytes and their budget lease, independently of query lifetime.
     pub fn compressed_text(&self, name: &str) -> Option<&rtdb_format::fsst::FsstStringColumn> {
-        let put = self.events.put_document().ok()??;
+        let put = self.view().put_document().ok()??;
         let index = put.fields().iter().position(|field| field.name() == name)?;
-        if let Some((cached, column, _)) = self.text.get() {
-            return rows_step::cached_column(*cached, index).then_some(column.as_ref());
+        if let Some(entry) = self.text.get() {
+            return rows_step::cached_column(entry.0, index).then_some(&entry.1);
         }
         let strings = self.text_input(put, index)?;
         self.train_column(index, strings)
@@ -716,22 +801,175 @@ impl IndexBatch {
         let column = rtdb_format::fsst::FsstStringColumn::new(&rows);
         drop(rows);
         Arc::get_mut(&mut lease)?.settle_to(column.retained_bound()).ok()?;
-        let (cached, column, _) = self.text.get_or_init(|| (index, Box::new(column), lease));
-        rows_step::cached_column(*cached, index).then_some(column.as_ref())
+        let entry = self.text.get_or_init(|| Box::new((index, column, lease)));
+        rows_step::cached_column(entry.0, index).then_some(&entry.1)
     }
 
-    pub fn view(&self) -> &EventBatch { &self.events }
-    pub fn headers(&self) -> &[EventHeader] { &self.headers.0 }
+    pub fn view(&self) -> &EventBatch {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => &arrow.1,
+            BatchStorage::Compact(compact) => {
+                &compact.materialized(self.headers(), &self.put_types, &self.put_field_types, &self.headers.1).1
+            }
+        }
+    }
+    pub fn headers(&self) -> &[EventHeader] { self.headers.0.as_slice() }
 
-    pub fn header_charge(&self) -> usize { self.headers.1.bytes() }
+    pub fn header_charge(&self) -> usize {
+        Self::header_bytes(self.headers().len()).unwrap_or(0)
+    }
 
     pub fn system_times(&self) -> Option<(Timestamp, Timestamp)> { self.system_times }
 
     pub fn header(&self, row: usize) -> Result<EventHeader> {
-        self.headers.0.get(row).copied().ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length"))
+        self.headers().get(row).copied().ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length"))
     }
     pub fn retained_bytes(&self) -> u64 {
         self.retained_bytes
+    }
+
+    pub fn is_compact(&self) -> bool {
+        matches!(self.storage, BatchStorage::Compact(_))
+    }
+
+    pub fn has_entity_keys(&self) -> bool {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.has_entity_keys(),
+            BatchStorage::Compact(_) => false,
+        }
+    }
+
+    pub fn has_commit_positions(&self) -> bool {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.has_commit_positions(),
+            BatchStorage::Compact(_) => false,
+        }
+    }
+
+    pub fn has_origin_column(&self) -> bool {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.has_origin_column(),
+            BatchStorage::Compact(_) => false,
+        }
+    }
+
+    pub fn has_redacted_leg(&self) -> bool {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.has_redacted_leg(),
+            BatchStorage::Compact(_) => false,
+        }
+    }
+
+    pub fn has_position_column(&self) -> bool {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.1.has_position_column(),
+            BatchStorage::Compact(_) => true,
+        }
+    }
+
+    pub fn schema_ref(&self) -> &arrow_schema::SchemaRef {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.0.schema(),
+            BatchStorage::Compact(compact) => compact.schema().schema(),
+        }
+    }
+
+    pub(super) fn schema_reservation(&self) -> Option<&Arc<MemoryReservation>> {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.0.schema_reservation(),
+            BatchStorage::Compact(compact) => Some(compact.schema().reservation()),
+        }
+    }
+
+    pub(super) fn approx_array_memory_size(&self) -> usize {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => arrow.0.as_record_batch().get_array_memory_size(),
+            BatchStorage::Compact(compact) => compact.approx_array_memory_size(self.headers().len()),
+        }
+    }
+
+    /// Reads the `_id` binary slice directly from compact storage without materializing Arrow.
+    /// Returns `None` if this batch is Arrow-backed or `_id` is not a compact binary column.
+    pub fn compact_binary_id(&self, row: usize) -> Option<&[u8]> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.put_binary_id(row),
+            BatchStorage::Arrow(_) => None,
+        }
+    }
+
+    /// Borrows one cell by column name from compact storage without materializing Arrow.
+    pub fn compact_cell(&self, row: usize, name: &str) -> Option<CompactCellRef<'_>> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.cell_by_name(&self.put_types, &self.put_field_types, row, name),
+            BatchStorage::Arrow(_) => None,
+        }
+    }
+
+    /// Borrows one cell by column ordinal from compact storage without materializing Arrow.
+    pub fn compact_cell_at(&self, row: usize, col: usize) -> Option<CompactCellRef<'_>> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => {
+                let ty = self.put_field_types.get(col)?;
+                compact.cell_at(row, col, ty)
+            }
+            BatchStorage::Arrow(_) => None,
+        }
+    }
+
+    /// Decodes one put document directly from compact storage without materializing Arrow.
+    pub fn compact_read_put_document(&self, row: usize) -> Option<Result<StructFields<Value>>> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => Some(compact.read_put_document(&self.put_types, &self.put_field_types, row)),
+            BatchStorage::Arrow(_) => None,
+        }
+    }
+
+    /// Decodes one event directly from compact storage when available, falling back to `EventBatch::read_event`.
+    pub fn read_event(&self, row: usize) -> Result<StoredEvent> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.read_event(self.headers(), &self.put_types, &self.put_field_types, row, None),
+            BatchStorage::Arrow(arrow) => arrow.1.read_event(row),
+        }
+    }
+
+    /// Decodes one event with optional put-column projection directly from compact storage when available.
+    pub fn read_event_with_put_columns(&self, row: usize, columns: Option<&[String]>) -> Result<StoredEvent> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.read_event(self.headers(), &self.put_types, &self.put_field_types, row, columns),
+            BatchStorage::Arrow(arrow) => arrow.1.read_event_with_put_columns(row, columns),
+        }
+    }
+
+    /// Reads one named put cell without materializing Arrow on compact batches.
+    pub fn read_put_cell(&self, row: usize, name: &str) -> Result<Option<Value>> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.read_put_cell(&self.put_types, &self.put_field_types, row, name),
+            BatchStorage::Arrow(arrow) => arrow.1.read_put_cell_with_types(row, name, &self.put_field_types),
+        }
+    }
+
+    /// Reads a binary put cell slice without materializing Arrow on compact batches.
+    pub fn put_binary_cell(&self, row: usize, name: &str) -> Result<Option<&[u8]>> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => {
+                if name == "_id" {
+                    return Ok(compact.put_binary_id(row));
+                }
+                Ok(match compact.cell_by_name(&self.put_types, &self.put_field_types, row, name) {
+                    Some(CompactCellRef::Binary(b)) | Some(CompactCellRef::FixedSizeBinary(b)) => Some(b),
+                    _ => None,
+                })
+            }
+            BatchStorage::Arrow(arrow) => arrow.1.put_binary_cell(row, name),
+        }
+    }
+
+    /// Reserves read memory for one event without materializing Arrow on compact batches.
+    pub fn reserve_event_read(&self, row: usize, columns: Option<&[String]>, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.reserve_event_read(columns, memory),
+            BatchStorage::Arrow(arrow) => arrow.1.reserve_event_read(row, columns, memory),
+        }
     }
 
     pub fn try_join_live_run(run: &[&Self]) -> Option<Arc<Self>> {
@@ -740,10 +978,10 @@ impl IndexBatch {
         let parts: Vec<Part> = run.iter().map(|batch| Part {
             rows: batch.len(),
             level: batch.packing_level,
-            bytes: batch.arrow().get_array_memory_size(),
-            plain: rows_step::plain_batch(batch.events.has_entity_keys(), batch.events.has_commit_positions(), batch.events.has_origin_column()),
+            bytes: batch.approx_array_memory_size(),
+            plain: rows_step::plain_batch(batch.has_entity_keys(), batch.has_commit_positions(), batch.has_origin_column()),
             alike: rows_step::joinable(
-                batch.arrow().schema_ref() == first.arrow().schema_ref(),
+                batch.schema_ref() == first.schema_ref(),
                 batch.arrow_reservation().budget().snapshot_budget().is_some_and(|other| Arc::ptr_eq(budget, other)),
             ),
         }).collect();
@@ -763,13 +1001,20 @@ impl IndexBatch {
         Self::from_funded_rows_of(funded, parts, budget)
     }
 
-    pub fn funded(&self) -> &FundedBatch { &self.funded }
+    pub fn funded(&self) -> &FundedBatch {
+        match &self.storage {
+            BatchStorage::Arrow(arrow) => &arrow.0,
+            BatchStorage::Compact(compact) => {
+                &compact.materialized(self.headers(), &self.put_types, &self.put_field_types, &self.headers.1).0
+            }
+        }
+    }
 
-    pub fn arrow(&self) -> &RecordBatch { self.funded.as_record_batch() }
+    pub fn arrow(&self) -> &RecordBatch { self.funded().as_record_batch() }
     /// The batch's header reservation, which carries the owning memory budget.
     pub fn arrow_reservation(&self) -> &Arc<MemoryReservation> { &self.headers.1 }
-    pub fn len(&self) -> usize { self.events.len() }
-    pub fn is_empty(&self) -> bool { self.events.is_empty() }
+    pub fn len(&self) -> usize { self.headers().len() }
+    pub fn is_empty(&self) -> bool { self.headers().is_empty() }
     pub fn put_types(&self) -> &StructFields<LogicalType> { &self.put_types }
     pub(crate) fn put_types_arc(&self) -> &Arc<StructFields<LogicalType>> { &self.put_types }
     pub fn put_field_types(&self) -> &[LogicalType] { &self.put_field_types }
@@ -782,10 +1027,13 @@ impl IndexBatch {
 pub struct RowSource { pub batch: Arc<IndexBatch>, pub row: usize }
 impl RowSource {
     pub fn header(&self) -> Result<EventHeader> { self.batch.header(self.row) }
-    pub fn event(&self) -> Result<StoredEvent> { self.batch.view().read_event(self.row) }
+    pub fn event(&self) -> Result<StoredEvent> { self.batch.read_event(self.row) }
 
     /// The row, which is one of `table`, for a work over the whole table.
     pub fn whole_row(&self, table: &TableRef) -> Result<StoredEvent> {
+        if self.batch.is_compact() {
+            return self.event();
+        }
         told(table, judged_row(self.batch.view(), self.row, None, self.event(), Ok::<_, Infallible>))
             .map(|row| match row { Ok(event) => event })
     }
@@ -815,8 +1063,8 @@ struct Batches {
 impl Batches {
     /// What `batch` adds as the last one: its own bytes, and the schema where the batch before it does not share that.
     fn added_by(&self, batch: &IndexBatch) -> u64 {
-        let schema = batch.funded.schema_reservation();
-        let shared = self.held.back().and_then(|(_, before)| before.funded.schema_reservation())
+        let schema = batch.schema_reservation();
+        let shared = self.held.back().and_then(|(_, before)| before.schema_reservation())
             .is_some_and(|before| schema.is_some_and(|schema| Arc::ptr_eq(before, schema)));
         batch.retained_bytes() + if shared { 0 } else { schema.map_or(0, |schema| schema.bytes() as u64) }
     }
@@ -861,8 +1109,8 @@ fn packing() -> Packing<
 > {
     Packing {
         weigh: |batch: &Arc<IndexBatch>| (batch.len(), batch.packing_level),
-        bytes: |batch: &Arc<IndexBatch>| batch.arrow().get_array_memory_size(),
-        alike: |one: &Arc<IndexBatch>, other: &Arc<IndexBatch>| one.arrow().schema_ref() == other.arrow().schema_ref(),
+        bytes: |batch: &Arc<IndexBatch>| batch.approx_array_memory_size(),
+        alike: |one: &Arc<IndexBatch>, other: &Arc<IndexBatch>| one.schema_ref() == other.schema_ref(),
         join: |run: &[(u32, Arc<IndexBatch>)]| {
             let parts: Vec<&IndexBatch> = run.iter().map(|(_, batch)| batch.as_ref()).collect();
             IndexBatch::try_join_live_run(&parts)

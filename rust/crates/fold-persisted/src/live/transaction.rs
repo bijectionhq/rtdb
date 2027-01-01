@@ -74,6 +74,7 @@ pub struct TransactionBuffer<S, P = StructFields<Value>> {
     pub(crate) base: S,
     tx_key: TransactionKey,
     budget: Arc<MemoryBudget>,
+    reservation: Option<Arc<MemoryReservation>>,
     tables: BTreeMap<TableRef, PendingTable<P>>,
     /// The index edits of the transaction by table and name, in the order of its statements.
     index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
@@ -132,12 +133,22 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             base,
             tx_key,
             budget,
+            reservation: None,
             tables: BTreeMap::new(),
             index_changes: Vec::new(),
             sql_tables: Vec::new(),
             next_event_ordinal: 0,
             segments: Default::default(),
         })
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<()> {
+        if let Some(res) = self.reservation.as_mut().and_then(Arc::get_mut) {
+            res.extend(bytes)
+        } else {
+            self.reservation = Some(self.budget.reserve(bytes)?);
+            Ok(())
+        }
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
@@ -155,13 +166,16 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
     /// Attaches the erasure units the delete just staged depends on.
     pub fn record_last_delete_units(&mut self, table: &TableRef, units: rtdb_format::event::DeleteUnits) -> Result<()> {
         let Some(encoded) = units.encoded() else { return Ok(()); };
-        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Delete units require their buffered delete"))?;
-        let has_batch = pending.last_batch().is_some();
-        let last_plain_delete = pending.events.last().is_some_and(|event| matches!(&event.operation, rtdb_format::event::Operation::Delete(u) if u.is_empty()));
-        if !transaction_step::delete_event_accepts_units(has_batch, last_plain_delete) {
+        let valid = self.tables.get(table).is_some_and(|pending| {
+            let has_batch = pending.last_batch().is_some();
+            let last_plain_delete = pending.events.last().is_some_and(|event| matches!(&event.operation, rtdb_format::event::Operation::Delete(u) if u.is_empty()));
+            transaction_step::delete_event_accepts_units(has_batch, last_plain_delete)
+        });
+        if !valid {
             return Err(invalid("Delete units require their buffered delete"));
         }
-        pending.charge(&self.budget, encoded.len())?;
+        self.charge(encoded.len())?;
+        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Delete units require their buffered delete"))?;
         let event = pending.events.last_mut().ok_or_else(|| invalid("Delete units require their buffered delete"))?;
         event.operation = rtdb_format::event::Operation::Delete(units);
         Ok(())
@@ -179,7 +193,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
     /// `table`'s placement class: the one this transaction declares, else its base's.
     pub fn placement(&self, table: &TableRef) -> PlacementClass {
         match self.tables.get(table) {
-            Some(pending) if !pending.placement.is_home() => pending.placement.clone(),
+            Some(pending) if !pending.placement().is_home() => pending.placement().clone(),
             _ => self.base.placement(table),
         }
     }
@@ -192,7 +206,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         match placing(held == class, held.is_home(), class.is_home()) {
             Placing::Keep => Ok(()),
             Placing::Place => {
-                self.tables.entry(table).or_default().placement = class;
+                self.tables.entry(table).or_default().extras_mut().placement = class;
                 Ok(())
             }
             Placing::Immutable => Err(Anomaly::from_code(
@@ -237,26 +251,33 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         let columns: Vec<_> = columns.into_iter().collect();
         let table_bytes = ByteSum::of(table.schema.capacity()).plus(table.table.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared table size overflow"))?;
         let bytes = columns.iter().try_fold(table_bytes, |bytes, name| ByteSum::of(bytes).plus(name.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared schema size overflow")))?;
-        if let Some(pending) = self.tables.get_mut(&table) {
-            pending.charge(&self.budget, bytes)?;
-            for name in columns { pending.declared.entry(name).or_insert(LogicalType::Nothing); }
-        } else {
-            let reservation = self.budget.reserve(bytes)?;
-            let pending = self.tables.entry(table).or_default();
-            for name in columns { pending.declared.entry(name).or_insert(LogicalType::Nothing); }
-            pending.reservation = Some(reservation);
-        }
+        self.charge(bytes)?;
+        let extras = self.tables.entry(table).or_default().extras_mut();
+        for name in columns { extras.declared.entry(name).or_insert(LogicalType::Nothing); }
         Ok(())
     }
     pub fn declare_document_types<'a>(&mut self, table: &TableRef, fields: impl IntoIterator<Item = (&'a String, &'a LogicalType)>) -> Result<()> {
-        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Put schema requires an open table write"))?;
+        if !self.tables.contains_key(table) {
+            return Err(invalid("Put schema requires an open table write"));
+        }
         for (name, ty) in fields {
-            let existing = pending.declared.get(name);
-            if transaction_step::column_type_unchanged(existing.is_some(), existing == Some(ty)) { continue; }
-            let bytes = document_type_bytes(name, ty, existing)?;
-            let merged = existing.map_or_else(|| ty.clone(), |existing| existing.join(ty));
-            pending.charge(&self.budget, bytes)?;
-            pending.declared.insert(name.clone(), merged);
+            let (unchanged, bytes, merged) = {
+                let pending = self.tables.get(table).ok_or_else(|| invalid("Put schema requires an open table write"))?;
+                let existing = pending.declared().get(name);
+                if transaction_step::column_type_unchanged(existing.is_some(), existing == Some(ty)) {
+                    (true, 0, None)
+                } else {
+                    let bytes = document_type_bytes(name, ty, existing)?;
+                    let merged = existing.map_or_else(|| ty.clone(), |existing| existing.join(ty));
+                    (false, bytes, Some(merged))
+                }
+            };
+            if unchanged { continue; }
+            self.charge(bytes)?;
+            if let Some(merged) = merged {
+                self.tables.get_mut(table).ok_or_else(|| invalid("Put schema requires an open table write"))?
+                    .extras_mut().declared.insert(name.clone(), merged);
+            }
         }
         Ok(())
     }
@@ -265,7 +286,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         // The columns join the types that they are given, and the rows would be read under a type that no statement declares.
         if let Some(held) = self.tables.get(table) && let Some((name, _)) = columns.iter()
             .find(|(name, ty)| {
-                let declared = held.sql_declarations.get(name);
+                let declared = held.sql_declarations().get(name);
                 transaction_step::sql_column_conflicts(declared.is_some(), declared == Some(ty))
             })
         {
@@ -287,13 +308,17 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         &mut self, table: &TableRef, fields: &[(String, LogicalType)],
     ) -> Result<()> {
         self.declare_document_types(table, fields.iter().map(|(name, ty)| (name, ty)))?;
-        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("SQL declaration requires an open table write"))?;
         for (name, ty) in fields {
-            let old = pending.sql_declarations.get(name);
-            let bytes = document_type_bytes(name, ty, old)?;
-            let merged = old.map_or_else(|| ty.clone(), |old| old.join(ty));
-            pending.charge(&self.budget, bytes)?;
-            pending.sql_declarations.insert(name.clone(), merged);
+            let (bytes, merged) = {
+                let pending = self.tables.get(table).ok_or_else(|| invalid("SQL declaration requires an open table write"))?;
+                let old = pending.sql_declarations().get(name);
+                let bytes = document_type_bytes(name, ty, old)?;
+                let merged = old.map_or_else(|| ty.clone(), |old| old.join(ty));
+                (bytes, merged)
+            };
+            self.charge(bytes)?;
+            self.tables.get_mut(table).ok_or_else(|| invalid("SQL declaration requires an open table write"))?
+                .extras_mut().sql_declarations.insert(name.clone(), merged);
         }
         Ok(())
     }
@@ -379,14 +404,14 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         let ordinal = self.next_event_ordinal;
         let next = crate::live::event_revision::claim(ordinal, 1).ok_or_else(|| invalid("Event ordinal exhausted"))?;
         event.position = Some(EventPosition { transaction: self.tx_key.tx_id, ordinal });
+        self.charge(bytes)?;
         if let Some(pending) = self.tables.get_mut(table) {
-            pending.charge(&self.budget, bytes)?;
+            if pending.events.len() == 1 && pending.events.capacity() == 1 {
+                pending.events.reserve_exact(1);
+            }
             pending.events.push(event);
         } else {
-            let reservation = self.budget.reserve(bytes)?;
-            let pending = self.tables.entry(table.clone()).or_default();
-            pending.events.push(event);
-            pending.reservation = Some(reservation);
+            self.tables.insert(table.clone(), PendingTable::with_first_event(event));
         }
         self.next_event_ordinal = next;
         Ok(())
@@ -508,21 +533,12 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             batch,
             can_concat: transaction_step::batch_can_concat(assembled_declarations.is_some()),
         };
-        if let Some(pending) = self.tables.get_mut(table) {
-            pending.charge(&self.budget, total_bytes)?;
-            for (name, ty) in declarations {
-                pending.declared.insert(name, ty);
-            }
-            pending.batches.push(pending_batch);
-        } else {
-            let reservation = self.budget.reserve(total_bytes)?;
-            let pending = self.tables.entry(table.clone()).or_default();
-            for (name, ty) in declarations {
-                pending.declared.insert(name, ty);
-            }
-            pending.batches.push(pending_batch);
-            pending.reservation = Some(reservation);
+        self.charge(total_bytes)?;
+        let extras = self.tables.entry(table.clone()).or_default().extras_mut();
+        for (name, ty) in declarations {
+            extras.declared.insert(name, ty);
         }
+        extras.batches.push(pending_batch);
         self.next_event_ordinal = end;
         Ok(())
     }
@@ -536,7 +552,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         let mut declarations = Vec::new();
         let mut total_bytes = 0usize;
         for (name, ty) in source {
-            let existing = pending.and_then(|pending| pending.declared.get(name));
+            let existing = pending.and_then(|pending| pending.declared().get(name));
             if transaction_step::column_type_unchanged(existing.is_some(), existing == Some(ty)) { continue; }
             let bytes = document_type_bytes(name, ty, existing)?;
             total_bytes = ByteSum::of(total_bytes).plus(bytes).get()
@@ -571,8 +587,8 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
 
     fn apply_transaction_overlays(&self, mut view: S) -> Result<S> {
         let placements: BTreeMap<_, _> = self.tables.iter()
-            .filter(|(_, pending)| transaction_step::placement_requires_declaration(pending.placement.is_home()))
-            .map(|(table, pending)| (table.clone(), pending.placement.clone())).collect();
+            .filter(|(_, pending)| transaction_step::placement_requires_declaration(pending.placement().is_home()))
+            .map(|(table, pending)| (table.clone(), pending.placement().clone())).collect();
         if !placements.is_empty() {
             view = view.with_transaction_placements(&placements)?;
         }
@@ -610,37 +626,55 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             None => (Arc::new(LiveTable::new(table.clone(), TrieConfig::default())), WritePosition::default(), None),
         };
         let position = pending.position();
-        if transaction_step::segment_is_current(done == position, declared == Some(&pending.declared)) {
+        if transaction_step::segment_is_current(done == position, declared == Some(pending.declared())) {
             return Ok(segment);
         }
         let segment = Arc::new(pending.append_since(done, &segment, self.tx_key.system_time, &self.budget)?);
-        segments.insert(table.clone(), (Arc::clone(&segment), position, pending.declared.clone()));
+        segments.insert(table.clone(), (Arc::clone(&segment), position, pending.declared().clone()));
         Ok(segment)
     }
     pub fn stage(mut self) -> Result<StagedWrite> {
         // The segments only served the transaction's own reads; the staged write supersedes them.
         if let Ok(segments) = self.segments.get_mut() { segments.clear(); }
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let shared_time_col: std::sync::OnceLock<rtdb_columnar::FundedColumn> = std::sync::OnceLock::new();
         let tables = self.tables.into_iter().map(|(table, pending)| {
             let template = self.base.existing_table(&table).and_then(LiveTable::latest_batch).map(Arc::as_ref);
             let is_receipts = table == receipts;
-            let horizons = if is_receipts && pending.batches.is_empty() {
-                let mut h = Vec::with_capacity(pending.events.len());
-                for event in &pending.events {
-                    h.push(crate::live::rows::receipt_horizon(event)?);
+            let mut single_horizon = [None; 1];
+            let mut multi_horizons = Vec::new();
+            let horizons_slice: Option<&[Option<Timestamp>]> = if is_receipts && pending.batches().is_empty() {
+                if pending.events.len() == 1 {
+                    single_horizon[0] = crate::live::rows::receipt_horizon(&pending.events[0])?;
+                    Some(&single_horizon[..])
+                } else {
+                    multi_horizons.reserve_exact(pending.events.len());
+                    for event in &pending.events {
+                        multi_horizons.push(crate::live::rows::receipt_horizon(event)?);
+                    }
+                    Some(multi_horizons.as_slice())
                 }
-                Some(h)
             } else {
                 None
             };
-            let batch = pending.copy_since_with_base(WritePosition::default(), template, horizons.as_deref(), &self.budget)?;
-            let batch = if is_receipts && horizons.is_none() {
+            let shared_time = if template.is_none() && pending.events.len() == 1 && pending.batches().is_empty() {
+                let col = shared_time_col.get_or_init(|| rtdb_format::batch::shared_timestamp_column(self.tx_key.system_time));
+                Some((self.tx_key.system_time, col))
+            } else {
+                None
+            };
+            let batch = pending.copy_since_with_base(WritePosition::default(), template, horizons_slice, shared_time, &self.budget)?;
+            let batch = if is_receipts && horizons_slice.is_none() {
                 batch.with_receipt_retry_horizons(&self.budget)?
             } else {
                 batch
             };
-            Ok((table, TableWrite::new(pending.declared, Some(batch))
-                .with_declarations(pending.sql_declarations).with_placement(pending.placement)))
+            let (declared, sql_declarations, placement) = match pending.extras {
+                Some(extras) => (extras.declared, extras.sql_declarations, extras.placement),
+                None => (StructFields::default(), StructFields::default(), PlacementClass::Home),
+            };
+            Ok((table, TableWrite::new(declared, Some(batch))
+                .with_declarations_if_nonempty(sql_declarations).with_placement(placement)))
         }).collect::<Result<_>>()?;
         Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?
             .with_index_changes(self.index_changes)
@@ -648,10 +682,13 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
     }
     pub(crate) fn materialize(&self) -> Result<StagedWrite> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let shared_time_col = self.tables.values().any(|p| p.events.len() == 1 && p.batches().is_empty())
+            .then(|| rtdb_format::batch::shared_timestamp_column(self.tx_key.system_time));
+        let shared_time = shared_time_col.as_ref().map(|col| (self.tx_key.system_time, col));
         let tables = self.tables.iter().map(|(table, pending)| {
             let template = self.base.existing_table(table).and_then(LiveTable::latest_batch).map(Arc::as_ref);
             let is_receipts = *table == receipts;
-            let horizons = if is_receipts && pending.batches.is_empty() {
+            let horizons = if is_receipts && pending.batches().is_empty() {
                 let mut h = Vec::with_capacity(pending.events.len());
                 for event in &pending.events {
                     h.push(crate::live::rows::receipt_horizon(event)?);
@@ -660,14 +697,14 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             } else {
                 None
             };
-            let batch = pending.copy_since_with_base(WritePosition::default(), template, horizons.as_deref(), &self.budget)?;
+            let batch = pending.copy_since_with_base(WritePosition::default(), template, horizons.as_deref(), shared_time, &self.budget)?;
             let batch = if is_receipts && horizons.is_none() {
                 batch.with_receipt_retry_horizons(&self.budget)?
             } else {
                 batch
             };
-            Ok((table.clone(), TableWrite::new(pending.declared.clone(), Some(batch))
-                .with_declarations(pending.sql_declarations.clone()).with_placement(pending.placement.clone())))
+            Ok((table.clone(), TableWrite::new(pending.declared().clone(), Some(batch))
+                .with_declarations_if_nonempty(pending.sql_declarations().clone()).with_placement(pending.placement().clone())))
         }).collect::<Result<_>>()?;
         Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?
             .with_index_changes(self.index_changes.clone())

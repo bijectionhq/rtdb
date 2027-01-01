@@ -206,7 +206,11 @@ impl BelievedHistory {
 
     /// Adds versions that [`Self::wanted`] chose, as the masks leave them, and drops those that no longer stand.
     pub(in crate::persisted) fn take(&mut self, read: Vec<StoredEvent>) {
-        self.events.extend(read);
+        if self.events.is_empty() {
+            self.events = read;
+        } else {
+            self.events.extend(read);
+        }
         if self.events.len() == 1 {
             let header = self.events[0].header();
             let (count, settled) = standing(std::slice::from_ref(&header), self.window);

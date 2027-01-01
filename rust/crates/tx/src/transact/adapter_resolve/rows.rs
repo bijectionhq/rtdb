@@ -28,17 +28,24 @@ pub(super) fn unmasked<'e>(view: &View<'_>, table: &TableRef, events: &'e [Store
 
 pub(super) fn unmasked_generation<'e>(view: &View<'_>, table: &TableRef, generation: u64, events: &'e [StoredEvent]) -> Vec<Cow<'e, StoredEvent>> {
     let erasures = view.head.snapshot().lineage_erasures();
-    events.iter().filter_map(|event| match &event.operation {
-        StoredOperation::Erase => Some(Cow::Borrowed(event)),
-        // Only an erase gets a version whose write position no reader decodes, and it takes it as one of this table.
-        StoredOperation::Put(stored) if rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))
-            && !view.reads.aside_of(table, std::slice::from_ref(event)).contains(rtdb_schema_vocab::SystemColumn::WrittenBasis.name()) => None,
-        _ => match erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()) {
-            None => Some(Cow::Borrowed(event)),
-            Some(Slot::Tombstone) => Some(Cow::Owned(tombstone(event))),
-            Some(Slot::Erased) => None,
-        },
-    }).collect()
+    let mut out = Vec::with_capacity(events.len());
+    for event in events {
+        let kept = match &event.operation {
+            StoredOperation::Erase => Some(Cow::Borrowed(event)),
+            // Only an erase gets a version whose write position no reader decodes, and it takes it as one of this table.
+            StoredOperation::Put(stored) if rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))
+                && !view.reads.aside_of(table, std::slice::from_ref(event)).contains(rtdb_schema_vocab::SystemColumn::WrittenBasis.name()) => None,
+            _ => match erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()) {
+                None => Some(Cow::Borrowed(event)),
+                Some(Slot::Tombstone) => Some(Cow::Owned(tombstone(event))),
+                Some(Slot::Erased) => None,
+            },
+        };
+        if let Some(kept) = kept {
+            out.push(kept);
+        }
+    }
+    out
 }
 
 /// An exactly erased version as every read takes it: a payload-free delete over its own valid-time slice, at its own

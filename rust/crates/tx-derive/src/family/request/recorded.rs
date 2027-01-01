@@ -184,13 +184,13 @@ fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, 
     part.commit(b"rtdb.data.v2/submit/", key, blinding).chain_update(&buf).finalize().into()
 }
 
-fn encode_length_delimited_msg(tag: u32, msg: &impl prost::Message, out: &mut Vec<u8>) {
+pub(crate) fn encode_length_delimited_msg(tag: u32, msg: &impl prost::Message, out: &mut Vec<u8>) {
     prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, out);
     prost::encoding::encode_varint(msg.encoded_len() as u64, out);
     let _ = msg.encode_raw(out);
 }
 
-fn write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>)) {
+pub(crate) fn write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>)) {
     let start = out.len();
     write(out);
     let len = out.len() - start;
@@ -210,13 +210,13 @@ fn write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>
     }
 }
 
-fn encode_bytes_field(tag: u32, bytes: &[u8], out: &mut Vec<u8>) {
+pub(crate) fn encode_bytes_field(tag: u32, bytes: &[u8], out: &mut Vec<u8>) {
     prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, out);
     prost::encoding::encode_varint(bytes.len() as u64, out);
     out.extend_from_slice(bytes);
 }
 
-fn encode_varint_field(tag: u32, value: u64, out: &mut Vec<u8>) {
+pub(crate) fn encode_varint_field(tag: u32, value: u64, out: &mut Vec<u8>) {
     prost::encoding::encode_key(tag, prost::encoding::WireType::Varint, out);
     prost::encoding::encode_varint(value, out);
 }
@@ -234,7 +234,7 @@ fn scalar_bytes(val: &rtdb_schema::model::Value) -> Option<(u32, &[u8])> {
     }
 }
 
-fn encode_scalar_value(val: &rtdb_schema::model::Value, out: &mut Vec<u8>) -> bool {
+pub(crate) fn encode_scalar_value(val: &rtdb_schema::model::Value, out: &mut Vec<u8>) -> bool {
     use rtdb_schema::model::Value as TV;
     if let Some((tag, bytes)) = scalar_bytes(val) {
         encode_bytes_field(tag, bytes, out);
@@ -585,8 +585,8 @@ impl Recorded {
 
     /// What a record of `request` keeps under `answered`. An ordinary request keeps no part, whatever its answer: `canonical`
     /// is committed to, and the record holds the effects it had.
-    fn of<Work, Replay>(
-        request: &GuardedWrite<Work, Replay>, canonical: Option<&CanonicalRequest>, answered: Answered,
+    fn of<Work, Replay, S: std::borrow::Borrow<Submit>>(
+        request: &GuardedWrite<Work, Replay, S>, canonical: Option<&CanonicalRequest>, answered: Answered,
         precomputed: Option<&Commitments>,
     ) -> Result<Self> {
         Ok(Self {
@@ -595,8 +595,8 @@ impl Recorded {
         })
     }
 
-    fn body_of<Work, Replay>(
-        request: &GuardedWrite<Work, Replay>, canonical: Option<&CanonicalRequest>, answered: Answered,
+    fn body_of<Work, Replay, S: std::borrow::Borrow<Submit>>(
+        request: &GuardedWrite<Work, Replay, S>, canonical: Option<&CanonicalRequest>, answered: Answered,
         precomputed: Option<&Commitments>,
     ) -> Result<Body> {
         Ok(match &request.adapter {
@@ -605,7 +605,7 @@ impl Recorded {
                 Body::Native(Sha256::new_with_prefix(NATIVE_COMMITMENT).chain_update(canonical.as_bytes()).finalize().into())
             }
             Some(adapter) => {
-                let submit = &adapter.submit;
+                let submit = adapter.submit.borrow();
                 let kept = answered.kept();
                 let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
                 let (premises, primary) = match precomputed {
@@ -735,45 +735,122 @@ fn kept_actor(actor: Option<CounterActor>, ops: &[Mutation]) -> Option<CounterAc
 
 impl RecordedRequest {
     /// What a record of `request` keeps once it is answered as `answered`.
-    pub fn of<Work, Replay>(request: &GuardedWrite<Work, Replay>, answered: Answered) -> Result<Self> {
+    pub fn of<Work, Replay, S: std::borrow::Borrow<Submit>>(request: &GuardedWrite<Work, Replay, S>, answered: Answered) -> Result<Self> {
         Self::of_canonical(request, &request.canonical_request()?, answered)
     }
 
     /// What a record of `request` keeps once it is refused, and what one of an ordinary request always keeps.
-    pub fn refused<Work, Replay>(request: &GuardedWrite<Work, Replay>) -> Result<Self> { Self::of(request, Answered::Refused) }
+    pub fn refused<Work, Replay, S: std::borrow::Borrow<Submit>>(request: &GuardedWrite<Work, Replay, S>) -> Result<Self> { Self::of(request, Answered::Refused) }
 
     /// [`RecordedRequest::of`] for a caller that holds the canonical encoding.
-    pub fn of_canonical<Work, Replay>(request: &GuardedWrite<Work, Replay>, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
+    pub fn of_canonical<Work, Replay, S: std::borrow::Borrow<Submit>>(request: &GuardedWrite<Work, Replay, S>, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
         Ok(Recorded::of(request, Some(canonical), answered, None)?.encode())
     }
 
     /// [`RecordedRequest::of`] for an adapter submission, which never hashes a native canonical encoding.
-    pub fn of_adapter<Work, Replay>(request: &GuardedWrite<Work, Replay>, answered: Answered) -> Result<Self> {
+    pub fn of_adapter<Work, Replay, S: std::borrow::Borrow<Submit>>(request: &GuardedWrite<Work, Replay, S>, answered: Answered) -> Result<Self> {
         Ok(Recorded::of(request, None, answered, None)?.encode())
     }
 
     /// [`RecordedRequest::of_adapter`] reusing precomputed [`Commitments`] for the submission.
-    pub fn of_adapter_with_commitments<Work, Replay>(
-        request: &GuardedWrite<Work, Replay>, answered: Answered, commitments: Option<&Commitments>,
+    pub fn of_adapter_with_commitments<Work, Replay, S: std::borrow::Borrow<Submit>>(
+        request: &GuardedWrite<Work, Replay, S>, answered: Answered, commitments: Option<&Commitments>,
     ) -> Result<Self> {
         Ok(Recorded::of(request, None, answered, commitments)?.encode())
     }
 
     /// As [`Self::of_adapter_with_commitments`], returning both the wire bytes and the constructed [`Recorded`]
     /// so the authoring path can pre-populate its decoded slot without immediately decoding what it just encoded.
-    pub fn of_adapter_with_commitments_opened<Work, Replay>(
-        request: &GuardedWrite<Work, Replay>, answered: Answered, commitments: Option<&Commitments>,
+    pub fn of_adapter_with_commitments_opened<Work, Replay, S: std::borrow::Borrow<Submit>>(
+        request: &GuardedWrite<Work, Replay, S>, answered: Answered, commitments: Option<&Commitments>,
     ) -> Result<(Self, Recorded)> {
         Self::of_adapter_with_commitments_and_arm_opened(request, answered, commitments, None)
     }
 
     /// As [`Self::of_adapter_with_commitments_opened`], reusing pre-encoded `RequestArm` bytes when available.
-    pub fn of_adapter_with_commitments_and_arm_opened<Work, Replay>(
-        request: &GuardedWrite<Work, Replay>, answered: Answered, commitments: Option<&Commitments>,
+    pub fn of_adapter_with_commitments_and_arm_opened<Work, Replay, S: std::borrow::Borrow<Submit>>(
+        request: &GuardedWrite<Work, Replay, S>, answered: Answered, commitments: Option<&Commitments>,
         arm_bytes: Option<&[u8]>,
     ) -> Result<(Self, Recorded)> {
         let decoded = Recorded::of(request, None, answered, commitments)?;
         Ok((decoded.encode_with_arm(arm_bytes), decoded))
+    }
+
+    /// Encodes the `RecordedRequest` for an adapter submission directly from `&GuardedWrite`
+    /// without constructing an intermediate [`RecordedSubmission`] or cloning `submit.ops`.
+    /// Returns `(encoded_request, has_premises)`.
+    pub fn encode_adapter_direct<Work, Replay, S: std::borrow::Borrow<Submit>>(
+        request: &GuardedWrite<Work, Replay, S>,
+        answered: Answered,
+        precomputed: Option<&Commitments>,
+        arm_bytes: Option<&[u8]>,
+    ) -> Result<(Self, bool)> {
+        let Some(adapter) = &request.adapter else {
+            return Err(invalid_record());
+        };
+        let submit = adapter.submit.borrow();
+        let kept = answered.kept();
+        let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
+        let (premises, primary) = match precomputed {
+            Some(parts) => precomputed_fields(kept, parts.premises, parts.primary),
+            None => (
+                typed::request_premises(submit)
+                    .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
+                (!kept).then(|| arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit))),
+            ),
+        };
+        let kept_ops: &[Mutation] = if kept { &submit.ops } else { &[] };
+        let primary_blinding = if kept { blinding(Part::Primary) } else { None };
+        let counter_actor = kept_actor(adapter.counter_actor, kept_ops);
+
+        let mut payload = Vec::with_capacity(192 + arm_bytes.map_or(0, <[u8]>::len));
+        encode_bytes_field(1, request.key.as_bytes(), &mut payload);
+        write_submessage(3, &mut payload, |sub_buf| {
+            encode_bytes_field(1, &adapter.principal, sub_buf);
+            encode_bytes_field(2, &submit.database_id, sub_buf);
+            encode_bytes_field(3, submit.retry_key.as_bytes(), sub_buf);
+            if let Some(within) = submit.within {
+                write_submessage(4, sub_buf, |buf| encode_history_window(within, buf));
+            }
+            if let Some(actor) = counter_actor {
+                encode_bytes_field(5, &actor.digest(), sub_buf);
+            }
+            if let Some(inc) = adapter.expected_incarnation {
+                encode_bytes_field(7, &inc.bytes(), sub_buf);
+            }
+            if let Some(manifest) = &adapter.publication_manifest {
+                encode_bytes_field(8, manifest, sub_buf);
+            }
+            if let Some(intent) = &adapter.publication_intent {
+                encode_bytes_field(9, intent, sub_buf);
+            }
+            if let Some(premises) = &premises {
+                encode_bytes_field(10, premises, sub_buf);
+            }
+            if let Some(primary) = &primary {
+                encode_bytes_field(11, primary, sub_buf);
+            }
+            let kept_tag = match answered {
+                Answered::Applied => Some(13u32),
+                Answered::Full => Some(15u32),
+                Answered::Refused => None,
+            };
+            if let Some(tag) = kept_tag {
+                if let Some(arm_bytes) = arm_bytes {
+                    encode_bytes_field(tag, arm_bytes, sub_buf);
+                } else {
+                    write_submessage(tag, sub_buf, |arm_buf| {
+                        for op in kept_ops {
+                            encode_mutation_entry(op, arm_buf);
+                        }
+                    });
+                }
+            }
+            if let Some(blinding) = &primary_blinding {
+                encode_bytes_field(17, blinding.expose(), sub_buf);
+            }
+        });
+        Ok((RecordedRequest(bind_place(payload, request.anchor)), premises.is_some()))
     }
 
     /// An order of the database's own, which names its subject and carries nothing a client wrote.

@@ -135,7 +135,7 @@ fn first_recheck(
 }
 
 pub(super) fn witnessed_changes(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_domain::scope::ScopeFilter,
     answer: Option<&QueryReplay>,
 ) -> Result<WitnessCheck> {
@@ -151,7 +151,7 @@ pub(super) fn witnessed_changes(
 }
 
 pub(super) fn indexed_guard_selection(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, since: Option<Version>,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, predicate: &Predicate, since: Option<Version>,
     scope: &rtdb_domain::scope::ScopeFilter,
 ) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
     use IndexedGuardError::History;
@@ -177,7 +177,7 @@ pub(super) fn indexed_guard_selection(
 
 /// The selection of a guard at its `basis`, with the first change of its registry after `since`.
 fn guard_since(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, basis: IndexedGuardBasis, since: Option<Version>,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, basis: IndexedGuardBasis, since: Option<Version>,
     scope: &rtdb_domain::scope::ScopeFilter,
 ) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
     let Some(since) = since else {
@@ -193,7 +193,7 @@ fn guard_since(
 /// The members of an indexed guard's registry at its basis `cut`, replayed under the registry's own visibility, generation and
 /// the head's family mask.
 fn indexed_guard_basis(
-    view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
+    view: &View<'_>, basis_definitions: &crate::typed::derive::DefinitionsMap, predicate: &Predicate, cut: Cut,
     scope: &rtdb_domain::scope::ScopeFilter,
 ) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
     let histories = registry_histories(view, predicate, cut)?;
@@ -225,7 +225,7 @@ fn registry_histories<'v>(view: &'v View<'_>, predicate: &Predicate, cut: Cut) -
 }
 
 fn captured_basis(
-    view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
+    view: &View<'_>, basis_definitions: &crate::typed::derive::DefinitionsMap, predicate: &Predicate, cut: Cut,
     scope: &rtdb_domain::scope::ScopeFilter, histories: &RegistryHistories<'_>,
 ) -> Result<IndexedGuardBasis> {
     use rtdb_query::sections::read::{membership_dependency, unknown_table};
@@ -262,7 +262,7 @@ fn captured_basis(
 type ReplayRequest<'a> = Option<(&'a super::answer_replay::AnswerReplays, &'a (Vec<u8>, rtdb_storage_encoding::hash::Digest))>;
 
 pub(super) fn answer_changed(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &QueryReplay,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, answer: &QueryReplay,
     scope: &rtdb_domain::scope::ScopeFilter, time: Timestamp,
     replay: ReplayRequest<'_>,
 ) -> Result<WitnessCheck> {
@@ -304,7 +304,7 @@ enum Membership {
 }
 
 impl AnswerComparison<'_, '_> {
-    fn recheck(self, definitions: &BTreeMap<TableName, Defined>, replay: ReplayRequest<'_>) -> Result<WitnessCheck> {
+    fn recheck(self, definitions: &crate::typed::derive::DefinitionsMap, replay: ReplayRequest<'_>) -> Result<WitnessCheck> {
         let Self { answer, access, label, .. } = self;
         let query = answer.query();
         let table = &query.predicate.table;
@@ -318,7 +318,7 @@ impl AnswerComparison<'_, '_> {
         }
     }
 
-    fn current_members(self, definitions: &BTreeMap<TableName, Defined>) -> Result<Membership> {
+    fn current_members(self, definitions: &crate::typed::derive::DefinitionsMap) -> Result<Membership> {
         let Self { view, answer, scope, .. } = self;
         let query = answer.query();
         let mut memberships = answer.witness().footprint().memberships().peekable();
@@ -460,7 +460,7 @@ fn registry_place_rows<'a>(
 
 /// Judges the answer of an instant series, which is selected again over the whole manifest. `first` is what its witness saw change.
 fn series_changed(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &QueryReplay,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, answer: &QueryReplay,
     scope: &rtdb_domain::scope::ScopeFilter, time: Timestamp, first: Option<Version>,
 ) -> Result<WitnessCheck> {
     let query = answer.query();
@@ -504,7 +504,7 @@ fn first_series_edit(
 /// The commits, router change and expiry that the places of the witness saw since its cut, at `view`'s head; `None` where the
 /// witness is invalid there.
 fn witness_part_at(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_domain::scope::ScopeFilter, use_as: Use, answer: Option<&QueryReplay>,
 ) -> Result<Option<WitnessPart>> {
     let at = witness.cut();
@@ -557,7 +557,7 @@ type SummaryRows = Vec<(rtdb_index::projection::VersionId, typed::Row)>;
 
 struct WitnessRead<'a, 'v> {
     view: &'a View<'v>,
-    definitions: &'a BTreeMap<TableName, Defined>,
+    definitions: &'a crate::typed::derive::DefinitionsMap,
     witness: &'a WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &'a rtdb_domain::scope::ScopeFilter,
     use_as: Use,
@@ -1114,7 +1114,7 @@ impl ToldErases<'_, '_> {
 /// The commits that changed the registry places of `memberships` since the witness's cut. Where the registry was defined again
 /// or a row of it was erased, no commit is told and the positions of those changes are.
 fn membership_commits(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     table: &TableRef, memberships: &[&rtdb_index_witness::witness::MembershipRange],
     scope: &rtdb_domain::scope::ScopeFilter,
 ) -> Result<(BTreeMap<u64, rtdb_index::section::IndexDelta>, Vec<Option<u64>>)> {
@@ -1260,7 +1260,7 @@ pub async fn live_witness(
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None)
+            witness_part_at(view, &definitions_arc(view)?, witness, scope, Use::Live, None)
         })
     }).await?;
     let Some(part) = part else {

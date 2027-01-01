@@ -46,7 +46,7 @@ use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
 /// `request`'s message: everything but what its canonical bytes leave out (its anchor, which precedes the message,
 /// and the fingerprint and memory a session attaches).
-pub fn guarded_write<Work, Replay>(request: &GuardedWrite<Work, Replay>) -> proto::GuardedWrite {
+pub fn guarded_write<Work, Replay, S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(request: &GuardedWrite<Work, Replay, S>) -> proto::GuardedWrite {
     let require = if request.require.is_sorted_by(|left, right| left < right) {
         request.require.clone()
     } else {
@@ -62,7 +62,7 @@ pub fn guarded_write<Work, Replay>(request: &GuardedWrite<Work, Replay>) -> prot
         requires: request.requires.iter().map(guard).collect(),
         adapter: request.adapter.as_ref().map(|adapter| proto::AdapterSubmission {
             principal: Some(adapter.principal.to_vec()),
-            submit: Some(typed::submit(&adapter.submit)),
+            submit: Some(typed::submit(adapter.submit.borrow())),
             publication_manifest: adapter.publication_manifest.map(|digest| digest.to_vec()),
             publication_intent: adapter.publication_intent.map(|digest| digest.to_vec()),
             expected_incarnation: adapter.expected_incarnation.map(|value| value.bytes().to_vec()),
@@ -523,7 +523,7 @@ impl CanonicalRequest {
     pub fn decode<Work, Replay>(&self) -> Result<GuardedWrite<Work, Replay>> { GuardedWrite::decode_canonical_request(&self.0) }
 }
 
-impl<Work, Replay> GuardedWrite<Work, Replay> {
+impl<Work, Replay, S: std::borrow::Borrow<rtdb_submit::submit::Submit>> GuardedWrite<Work, Replay, S> {
     pub fn logical_sha256(&self) -> Result<[u8; 32]> {
         Ok(Sha256::digest(self.canonical_request()?.as_bytes()).into())
     }
@@ -545,7 +545,7 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A cell nests more deeply than a record can hold"));
         }
         if let Some(adapter) = &self.adapter
-            && !crate::model::counter_actor_matches(adapter.submit.adds_owner_counters(), adapter.counter_actor.is_some())
+            && !crate::model::counter_actor_matches(adapter.submit.borrow().adds_owner_counters(), adapter.counter_actor.is_some())
         {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "Only a counter add requires its authenticated actor"));
         }
@@ -572,7 +572,9 @@ impl<Work, Replay> GuardedWrite<Work, Replay> {
             RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. } | RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => true,
         })
     }
+}
 
+impl<Work, Replay> GuardedWrite<Work, Replay> {
     /// Decode a request captured by an input log. The caller still resolves it
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {

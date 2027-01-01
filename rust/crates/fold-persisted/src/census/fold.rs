@@ -128,13 +128,17 @@ impl CensusFold {
         let version = header.version();
         let mark = EraseMark { time: header.system_from, version: version.transaction_version().0, ordinal: version.ordinal() };
         let change = match header.op {
-            EventOp::Put => CountedChange::Put(super::measure_event_batch_put(
-                batch.view(),
-                batch.put_field_types(),
-                row,
-                table,
-                definition,
-            )?),
+            EventOp::Put => CountedChange::Put(if batch.is_compact() {
+                super::measure_compact_batch_put(batch, row, table, definition)?
+            } else {
+                super::measure_event_batch_put(
+                    batch.view(),
+                    batch.put_field_types(),
+                    row,
+                    table,
+                    definition,
+                )?
+            }),
             EventOp::Delete | EventOp::Redacted => CountedChange::Delete,
             EventOp::Erase => CountedChange::Erase,
         };
@@ -163,13 +167,18 @@ impl CensusFold {
         self.advance_at(at, Timestamp(step::later(at.0, self.moment_time.0)))
     }
 
-    pub fn advance_at(&mut self, at: Timestamp, moment_time: Timestamp) -> Result<()> {
+    pub fn check_advance_at(&self, at: Timestamp, moment_time: Timestamp) -> Result<()> {
         if step::regresses(at.0, self.time.0) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CUT_REGRESSED, "The census fold lies above the requested cut"));
         }
         if step::regresses(moment_time.0, self.moment_time.0) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MOMENT_REGRESSED, "The census fold lies above the requested commit time"));
         }
+        Ok(())
+    }
+
+    pub fn advance_at(&mut self, at: Timestamp, moment_time: Timestamp) -> Result<()> {
+        self.check_advance_at(at, moment_time)?;
         self.moment_time = moment_time;
         self.advance_timeline(at)
     }

@@ -9,3 +9,5 @@ pub use rtdb_tx_derive::model::{
 
 pub type GuardedWrite = rtdb_tx_derive::model::GuardedWrite<SubmitWork, QueryReplay>;
 pub type AdapterSubmission = rtdb_tx_derive::model::AdapterSubmission<SubmitWork, QueryReplay>;
+pub type GuardedWriteOf<S> = rtdb_tx_derive::model::GuardedWrite<SubmitWork, QueryReplay, S>;
+pub type AdapterSubmissionOf<S> = rtdb_tx_derive::model::AdapterSubmission<SubmitWork, QueryReplay, S>;

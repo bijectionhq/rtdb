@@ -563,12 +563,14 @@ struct Overlay<'v, V> {
     /// Tables this batch put a row version of.
     put: BTreeSet<TableName>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
+    /// Whether row writes need to be recorded in `rows` / `put` for later ops or checks in the same batch.
+    track_rows: bool,
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
-    fn new(view: &'v AtCommit<'v, V>) -> Self {
+    fn new(view: &'v AtCommit<'v, V>, track_rows: bool) -> Self {
         Self { view, defs: BTreeMap::new(), staged: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(),
-            rows: BTreeMap::new() }
+            rows: BTreeMap::new(), track_rows }
     }
 
     fn definition(&self, table: &TableName) -> Result<Option<&TableDef>, Refusal> {
@@ -676,8 +678,10 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
             Write::Define { def, lineage, visibility, .. } => self.record_define(def, lineage, visibility.as_ref()),
             Write::Drop(table) => self.record_drop(table),
             Write::Put { table, row } => {
-                self.put.insert(table.clone());
-                self.replace(table, row.key(), row.valid, Some(row.clone()))?;
+                if self.track_rows {
+                    self.put.insert(table.clone());
+                    self.replace(table, row.key(), row.valid, Some(row.clone()))?;
+                }
             }
             Write::Delete { table, key, valid, .. } => self.replace(table, key.clone(), valid.at(self.view.time), None)?,
             Write::Erase { table, key, units, .. } => {
@@ -1307,9 +1311,9 @@ fn closing_units(ops: &[Mutation]) -> BTreeSet<Vec<u8>> {
 }
 
 fn initial_writes<V: Predecessor>(
-    overlay: &mut Overlay<'_, V>, closing: &BTreeSet<Vec<u8>>, initial: Vec<Write>,
+    overlay: &mut Overlay<'_, V>, closing: &BTreeSet<Vec<u8>>, initial: Vec<Write>, extra_ops: usize,
 ) -> Result<Vec<Write>, Refusal> {
-    let mut writes = Vec::with_capacity(initial.len());
+    let mut writes = Vec::with_capacity(initial.len().saturating_add(extra_ops));
     for (mutation, write) in initial.into_iter().enumerate() {
         unerased(overlay.view.view, closing, &write, mutation)?;
         labelled(overlay, &write, mutation)?;
@@ -1323,20 +1327,23 @@ fn materialize<'v, V: Predecessor>(
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
     let view = judged.view;
-    let mut overlay = Overlay::new(judged);
+    let track_rows = !initial.is_empty()
+        || ops.iter().any(|op| !matches!(op, Mutation::Put { .. } | Mutation::SetGlobal { .. }));
+    let mut overlay = Overlay::new(judged, track_rows);
     let closing = closing_units(ops);
-    let mut writes = initial_writes(&mut overlay, &closing, initial)?;
+    let mut writes = initial_writes(&mut overlay, &closing, initial, ops.len())?;
     let mut effects = BatchEffects::default();
     let mut mutation_starts = Vec::with_capacity(ops.len());
+    let mut emitted = Vec::with_capacity(usize::from(!ops.is_empty()));
     for (mutation, op) in ops.iter().enumerate() {
         mutation_starts.push((op, writes.len()));
         if let Some(work) = judged.work { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
-        let mut emitted = Vec::new();
+        emitted.clear();
         let at = MutationAt { overlay: &overlay, closing: &closing, identity, ordinal };
         emit_request(&at, op, submit, &mut effects, &mut emitted)?;
         emitted.iter().try_for_each(|write| labelled(&overlay, write, mutation))?;
-        for write in emitted {
+        for write in emitted.drain(..) {
             unerased(view, &closing, &write, mutation)?;
             append(&mut overlay, &mut writes, write)?;
         }

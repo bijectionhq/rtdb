@@ -186,13 +186,46 @@ fn apply_written_definitions(
     Ok(())
 }
 
+/// Shared table definitions view combining decoded user `sys.definitions` rows with the
+/// static intrinsic bound ledger tables without cloning ledger definitions on every decode.
+#[derive(Clone, Debug, Default)]
+pub struct DefinitionsMap {
+    user: Arc<BTreeMap<TableName, Defined>>,
+}
+
+impl DefinitionsMap {
+    pub fn from_user(user: Arc<BTreeMap<TableName, Defined>>) -> Self { Self { user } }
+
+    pub fn get(&self, name: &TableName) -> Option<&Defined> {
+        self.user.get(name).or_else(|| ledger_definitions_base().get(name))
+    }
+
+    pub fn contains_key(&self, name: &TableName) -> bool {
+        self.user.contains_key(name) || ledger_definitions_base().contains_key(name)
+    }
+
+    pub fn user(&self) -> &Arc<BTreeMap<TableName, Defined>> { &self.user }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&TableName, &Defined)> {
+        self.user.iter().chain(
+            ledger_definitions_base().iter().filter(|(name, _)| !self.user.contains_key(*name)),
+        )
+    }
+
+    pub fn to_btreemap(&self) -> BTreeMap<TableName, Defined> {
+        let mut map = ledger_definitions_base().clone();
+        for (name, defined) in self.user.iter() {
+            map.insert(name.clone(), defined.clone());
+        }
+        map
+    }
+}
+
 /// Decoded `sys.definitions` registry shared across commits while `sys.definitions` is unchanged.
 #[derive(Clone)]
 pub struct CachedRegistry {
-    /// Registry definitions without built-in ledger tables (populated lazily when only `with_ledger` is supplied).
-    registry_only_slot: Arc<std::sync::OnceLock<Arc<BTreeMap<TableName, Defined>>>>,
-    /// Registry definitions merged over [`rtdb_bounds::bound::ledger_tables`] (used by `predecessor::definitions_arc` and `derive_write`).
-    pub with_ledger: Arc<BTreeMap<TableName, Defined>>,
+    /// Registry definitions overlaid on [`ledger_definitions_base`] without cloning ledger tables.
+    pub definitions: DefinitionsMap,
     /// Maximum event version across all rows in `sys.definitions` when decoded.
     pub max_version: u64,
     /// Maximum event system time across all rows in `sys.definitions` when decoded.
@@ -202,15 +235,7 @@ pub struct CachedRegistry {
 impl CachedRegistry {
     /// Registry definitions without built-in ledger tables (used by `epoch_definitions_with_tx_puts`).
     pub fn registry_only(&self) -> Arc<BTreeMap<TableName, Defined>> {
-        Arc::clone(self.registry_only_slot.get_or_init(|| {
-            let filtered: BTreeMap<TableName, Defined> = self
-                .with_ledger
-                .iter()
-                .filter(|(name, _)| !rtdb_bounds::bound::is_bound_table(name))
-                .map(|(name, defined)| (name.clone(), defined.clone()))
-                .collect();
-            Arc::new(filtered)
-        }))
+        Arc::clone(self.definitions.user())
     }
 }
 
@@ -227,7 +252,7 @@ pub fn ledger_definitions_base() -> &'static BTreeMap<TableName, Defined> {
 
 enum DefinitionsView {
     Owned(BTreeMap<TableName, Arc<Defined>>),
-    Shared(Arc<BTreeMap<TableName, Defined>>),
+    Shared(DefinitionsMap),
 }
 
 impl DefinitionsView {
@@ -271,34 +296,6 @@ pub fn cached_registry(base: &HeadState) -> Option<CachedRegistry> {
     cached_registry_parts(&base.meta, base.snapshot())
 }
 
-/// Stores decoded `sys.definitions` maps (already merged over ledger tables) in the head's cross-commit memo slot.
-pub fn store_cached_registry_with_ledger(
-    meta: &rtdb_fold_persisted::history::DbHead,
-    snapshot: &Snapshot,
-    max_version: u64,
-    max_system_time: Timestamp,
-    with_ledger: Arc<BTreeMap<TableName, Defined>>,
-) -> CachedRegistry {
-    let cached = CachedRegistry {
-        registry_only_slot: Arc::new(std::sync::OnceLock::new()),
-        with_ledger,
-        max_version,
-        max_system_time,
-    };
-    let registry = cells::definitions();
-    if let Some(identity) = snapshot.table_identity(&registry) {
-        let generation = meta.table(&registry).map_or(0, |definition| definition.generation);
-        let entry = CrossCommitRegistryMemo {
-            database_id: meta.head().basis.database_id(),
-            generation,
-            identity,
-            cached: cached.clone(),
-        };
-        *meta.registry_memo_slot().lock() = Some(Box::new(entry));
-    }
-    cached
-}
-
 /// Stores decoded `sys.definitions` maps in the head's cross-commit memo slot if `snapshot` is clean.
 pub fn store_cached_registry(
     meta: &rtdb_fold_persisted::history::DbHead,
@@ -307,15 +304,8 @@ pub fn store_cached_registry(
     max_system_time: Timestamp,
     registry_only: Arc<BTreeMap<TableName, Defined>>,
 ) -> CachedRegistry {
-    let mut with_ledger = ledger_definitions_base().clone();
-    for (name, defined) in registry_only.iter() {
-        with_ledger.insert(name.clone(), defined.clone());
-    }
-    let slot = Arc::new(std::sync::OnceLock::new());
-    let _ = slot.set(registry_only);
     let cached = CachedRegistry {
-        registry_only_slot: slot,
-        with_ledger: Arc::new(with_ledger),
+        definitions: DefinitionsMap::from_user(registry_only),
         max_version,
         max_system_time,
     };
@@ -361,25 +351,25 @@ fn definitions_shared(
         return definitions(write, histories).map(DefinitionsView::Owned);
     }
     if let Some(cached) = cached_registry(base) {
-        return Ok(DefinitionsView::Shared(cached.with_ledger));
+        return Ok(DefinitionsView::Shared(cached.definitions));
     }
     let decoded = decode_registry(histories, &registry)?;
-    let stored = store_cached_registry_with_ledger(
-        &base.meta, base.snapshot(), decoded.max_version, decoded.max_system_time, Arc::new(decoded.with_ledger),
+    let stored = store_cached_registry(
+        &base.meta, base.snapshot(), decoded.max_version, decoded.max_system_time, Arc::new(decoded.user),
     );
-    Ok(DefinitionsView::Shared(stored.with_ledger))
+    Ok(DefinitionsView::Shared(stored.definitions))
 }
 
 /// The registry as its rows hold it, with the newest version and time among all their events.
 struct DecodedRegistry {
-    with_ledger: BTreeMap<TableName, Defined>,
+    user: BTreeMap<TableName, Defined>,
     max_version: u64,
     max_system_time: Timestamp,
 }
 
 fn decode_registry(histories: &dyn RowHistories, registry: &TableRef) -> Result<DecodedRegistry> {
     let mut decoded = DecodedRegistry {
-        with_ledger: ledger_definitions_base().clone(), max_version: 0, max_system_time: Timestamp::MIN,
+        user: BTreeMap::new(), max_version: 0, max_system_time: Timestamp::MIN,
     };
     for events in histories.catalog_rows(registry)? {
         for event in events {
@@ -388,7 +378,7 @@ fn decode_registry(histories: &dyn RowHistories, registry: &TableRef) -> Result<
         }
         if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
             let defined = cells::decode_definition(stored)?;
-            decoded.with_ledger.insert(defined.def.table.clone(), defined);
+            decoded.user.insert(defined.def.table.clone(), defined);
         }
     }
     Ok(decoded)
@@ -863,29 +853,45 @@ fn derive_table_batch(
 ) -> Result<BTreeMap<VersionId, TextLabel>> {
     let erasures = snapshot.lineage_erasures();
     let occupancy = occupancy::key(table.clone());
-    delta.entry(occupancy.clone()).or_default();
     let derives_images = !indexes.is_empty() || track_expiry;
     for target in indexes { delta.entry(target.key.clone()).or_default(); }
     let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
     let mut stood: BTreeMap<Iid, RowEnds> = BTreeMap::new();
     let mut labels = BTreeMap::new();
-    let mut occupied = Vec::new();
-    let view = batch.view();
+    let mut occupied = Vec::with_capacity(batch.len());
     if !batch.is_empty() {
-        for row in 0..batch.len() {
-            let event = view.borrow_event(row)?;
-            let header = event.header();
-            if header.op == EventOp::Put {
-                occupied.push(columnar_occupancy(defined, &event, Some(at))?);
+        if batch.is_compact() {
+            for row in 0..batch.len() {
+                let header = batch.header(row)?;
+                if header.op == EventOp::Put {
+                    occupied.push(compact_occupancy(batch, row, Some(at))?);
+                }
+                if !derives_images { continue; }
+                let held = load_row_held(&mut rows, &mut stood, &mut labels, defined, table, generation, header.iid, histories, snapshot, visibility, epoch_eligible, track_expiry, erasures)?;
+                let put = derive_compact_put_image(defined, batch, row, header, epoch_eligible, visibility, snapshot, &mut labels)?;
+                let span = event_derive_span(&header);
+                rtdb_index::derive::derive_event(held, span, put, Some((at, time)), indexes, delta);
             }
-            if !derives_images { continue; }
-            let held = load_row_held(&mut rows, &mut stood, &mut labels, defined, table, generation, header.iid, histories, snapshot, visibility, epoch_eligible, track_expiry, erasures)?;
-            let put = derive_put_image(defined, &event, epoch_eligible, visibility, snapshot, &mut labels)?;
-            let span = event_derive_span(&header);
-            rtdb_index::derive::derive_event(held, span, put, Some((at, time)), indexes, delta);
+        } else {
+            let view = batch.view();
+            for row in 0..batch.len() {
+                let event = view.borrow_event(row)?;
+                let header = event.header();
+                if header.op == EventOp::Put {
+                    occupied.push(columnar_occupancy(defined, &event, Some(at))?);
+                }
+                if !derives_images { continue; }
+                let held = load_row_held(&mut rows, &mut stood, &mut labels, defined, table, generation, header.iid, histories, snapshot, visibility, epoch_eligible, track_expiry, erasures)?;
+                let put = derive_put_image(defined, &event, epoch_eligible, visibility, snapshot, &mut labels)?;
+                let span = event_derive_span(&header);
+                rtdb_index::derive::derive_event(held, span, put, Some((at, time)), indexes, delta);
+            }
         }
     }
-    delta.entry(occupancy).or_default().extend(occupied);
+    match delta.entry(occupancy) {
+        std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(occupied); }
+        std::collections::btree_map::Entry::Occupied(mut slot) => { slot.get_mut().extend(occupied); }
+    }
     record_row_expiries(table, &rows, &mut stood, track_expiry, automatic_expiries)?;
     Ok(labels)
 }
@@ -909,6 +915,34 @@ fn load_row_held<'r>(
             Ok(entry.insert(held))
         }
     }
+}
+
+fn derive_compact_put_image(
+    defined: &Defined,
+    batch: &rtdb_fold_persisted::live::IndexBatch,
+    row: usize,
+    header: rtdb_storage_encoding::time::EventHeader,
+    epoch_eligible: bool,
+    visibility: Option<&ScopeTagColumn>,
+    snapshot: &Snapshot,
+    labels: &mut BTreeMap<VersionId, TextLabel>,
+) -> Result<Option<Image>> {
+    use rtdb_fold_persisted::live::CompactCellRef;
+    if header.op != EventOp::Put { return Ok(None); }
+    let key = batch.compact_binary_id(row).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table))
+    })?;
+    let image = Image { row: cells::compact_batch_row(defined, batch, row, key)?, version: header.version().into() };
+    if epoch_eligible {
+        let label = visibility
+            .and_then(|vis| match batch.compact_cell(row, &vis.column) {
+                Some(CompactCellRef::Binary(b)) => Some(b),
+                _ => None,
+            })
+            .map(|label| snapshot.lineage_keys().text_statistics_label(label));
+        labels.insert(image.version, label);
+    }
+    Ok(Some(image))
 }
 
 fn derive_put_image(
@@ -1630,6 +1664,31 @@ pub fn derive_fork_rows(
     defined: &Defined, generation: u64, cut_time: Timestamp, live: &rtdb_fold_persisted::live::LiveTable,
 ) -> Result<IndexDelta> {
     derive_fork_events(defined, generation, cut_time, live_event_refs(live))
+}
+
+fn compact_occupancy(
+    batch: &rtdb_fold_persisted::live::IndexBatch,
+    row: usize,
+    at: Option<u64>,
+) -> Result<SignedEntry> {
+    use rtdb_fold_persisted::live::CompactCellRef;
+    let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
+    let header = batch.header(row)?;
+    let key = batch.compact_binary_id(row).ok_or_else(invalid)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(invalid)?;
+    let units = match batch.compact_cell(row, rtdb_schema::model::UNITS) {
+        Some(CompactCellRef::BinaryList(list)) => list.iter().map(KeyId::of).collect::<Vec<_>>(),
+        Some(CompactCellRef::Null) | None => Vec::new(),
+        _ => return Err(invalid()),
+    };
+    let at = at
+        .or_else(|| match batch.compact_cell(row, rtdb_schema_vocab::SystemColumn::WrittenBasis.name()) {
+            Some(CompactCellRef::Binary(b)) => rtdb_storage_encoding::coord::Cut::from_bytes(b).ok().map(|basis| basis.position()),
+            _ => None,
+        })
+        .or_else(|| header.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
+        .ok_or_else(invalid)?;
+    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units))
 }
 
 fn columnar_occupancy(defined: &Defined, event: &EventRef<'_>, at: Option<u64>) -> Result<SignedEntry> {

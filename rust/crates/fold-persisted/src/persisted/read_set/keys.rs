@@ -44,16 +44,24 @@ pub enum ReadKey {
 }
 
 impl ReadKey {
+    /// The table whose files the key reads, borrowed without allocation.
+    pub fn table_ref(&self) -> &TableRef {
+        static RECEIPTS: std::sync::OnceLock<TableRef> = std::sync::OnceLock::new();
+        static BATCHES: std::sync::OnceLock<TableRef> = std::sync::OnceLock::new();
+        match self {
+            Self::Point { table, .. } | Self::Believed { table, .. } | Self::Since { table, .. }
+            | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. }
+            | Self::Coverage { table, .. } | Self::Keys { table, .. } => table,
+            Self::Carriers(read) => &read.table,
+            Self::Shown(read) => &read.table,
+            Self::Receipt { .. } => RECEIPTS.get_or_init(receipts_table),
+            Self::BatchTime { .. } => BATCHES.get_or_init(batches_table),
+        }
+    }
+
     /// The table whose files the key reads.
     pub fn table(&self) -> TableRef {
-        match self {
-            Self::Point { table, .. } | Self::Believed { table, .. } | Self::Since { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
-            Self::Keys { table, .. } => table.clone(),
-            Self::Carriers(read) => read.table.clone(),
-            Self::Shown(read) => read.table.clone(),
-            Self::Receipt { .. } => receipts_table(),
-            Self::BatchTime { .. } => batches_table(),
-        }
+        self.table_ref().clone()
     }
 }
 

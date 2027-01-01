@@ -275,6 +275,16 @@ impl DbHead {
         Ok(next)
     }
 
+    /// Validates that [`Self::advance`] to `cut` will succeed without cloning or mutating the head.
+    pub fn check_advance(&self, cut: Cut) -> Result<()> {
+        self.require_database_id(cut.basis)?;
+        if !goes_on(self.index.cut, cut) {
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "The applied transaction cut must advance position and system time"));
+        }
+        let census_moment = self.census_fold().moment_time().max(cut.system_time);
+        self.census_fold().check_advance_at(cut.system_time, census_moment)
+    }
+
     pub fn advance(&self, cut: Cut) -> Result<Self> {
         let census_moment = self.census_fold().moment_time().max(cut.system_time);
         self.advance_at(cut, census_moment)

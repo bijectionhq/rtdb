@@ -52,28 +52,47 @@ fn session_resolution(request: &GuardedWrite) -> bool {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decide_adapter_request<'v, S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    view: &View<'v>,
+    request: &GuardedWriteOf<S>,
+    position: u64,
+    time: Option<GrantedTime>,
+    census_moment: Option<Timestamp>,
+    witnessed_lower: Option<Timestamp>,
+    witnessed_upper: Option<Timestamp>,
+    now: Timestamp,
+    counter_epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
+    legal_erasure_bound: std::time::Duration,
+    answer_replays: Option<&super::answer_replay::AnswerReplays>,
+    adapter_receipt_retention: std::time::Duration,
+) -> Result<Decision<'v>> {
+    let stored = view.receipt_at(request.anchor, None, &request.key)?;
+    request.validate_canonical()?;
+    let vacant = match stored {
+        Slot::Taken(stored) => {
+            return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)
+                .map(Decision::Answer);
+        }
+        Slot::Vacant(vacant) => vacant,
+    };
+    adapter_resolve::resolve_adapter(view, vacant, adapter_resolve::AdapterResolve {
+        request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
+        counter_epoch, answer_replays,
+        legal_erasure_bound,
+    })
+}
+
 pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision<'v>> {
     let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, authority, counter_epoch, legal_erasure_bound, answer_replays, .. } = input;
-    // An adapter's receipt has no namespace, under any authority ([`adapter_resolve::resolve_adapter`]).
-    let receipt_namespace = authority.filter(|_| request.adapter.is_none()).map(|authority| authority.receipt_namespace);
-    // A typed submission on a table placed by its key's place is decided at the place's owner, and its receipt is anchored
-    // there (SHARD-v2): an adapter request names the place of its rows as its anchor, as an ordinary transaction does.
-    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if request.adapter.is_some() {
-        request.validate_canonical()?;
-        let vacant = match stored {
-            Slot::Taken(stored) => {
-                return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)
-                    .map(Decision::Answer);
-            }
-            Slot::Vacant(vacant) => vacant,
-        };
-        return adapter_resolve::resolve_adapter(view, vacant, adapter_resolve::AdapterResolve {
-            request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
-            counter_epoch, answer_replays,
-            legal_erasure_bound,
-        });
+        return decide_adapter_request(
+            view, request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
+            counter_epoch, legal_erasure_bound, answer_replays, adapter_receipt_retention,
+        );
     }
+    let receipt_namespace = authority.map(|authority| authority.receipt_namespace);
+    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     decide_plain(view, input, stored, receipt_namespace)
 }
 

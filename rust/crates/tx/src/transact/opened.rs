@@ -27,6 +27,10 @@ pub(super) struct Opened {
     requested: Option<usize>,
     /// What the erases of a decision leave counted wrong. A record read from a log does not tell it again.
     left: Option<Arc<super::left_counts::LeftCounts>>,
+    /// Author-side commitments for the authored adapter request (reset on `Clone`).
+    /// Lets `BeforeAppend` checks and `acknowledges_only` verify directly against the live
+    /// `GuardedWrite` without cloning `submit.ops` or protobuf-decoding the bytes just encoded.
+    author_commitments: Option<rtdb_submit::submit::Commitments>,
 }
 
 impl Clone for Opened {
@@ -37,6 +41,7 @@ impl Clone for Opened {
             request: OnceLock::new(),
             requested: self.requested,
             left: self.left.clone(),
+            author_commitments: None,
         }
     }
 }
@@ -55,7 +60,23 @@ impl Opened {
         let _ = frame_slot.set(Arc::new(frame));
         let request_slot = OnceLock::new();
         let _ = request_slot.set(Arc::new(request));
-        Self { frame: frame_slot, request: request_slot, requested: Some(bytes), left: None }
+        Self { frame: frame_slot, request: request_slot, requested: Some(bytes), left: None, author_commitments: None }
+    }
+
+    pub(super) fn preopened_author(
+        bytes: usize, frame: SubmitFrame, commitments: Option<rtdb_submit::submit::Commitments>,
+    ) -> Self {
+        let frame_slot = OnceLock::new();
+        let _ = frame_slot.set(Arc::new(frame));
+        Self { frame: frame_slot, request: OnceLock::new(), requested: Some(bytes), left: None, author_commitments: commitments }
+    }
+
+    pub(super) fn author_has_premises(&self) -> bool {
+        self.author_commitments.as_ref().is_some_and(|c| c.premises.is_some())
+    }
+
+    pub(super) fn author_commitments(&self) -> Option<&rtdb_submit::submit::Commitments> {
+        self.author_commitments.as_ref()
     }
 
     pub(super) fn leaving(self, left: super::left_counts::LeftCounts) -> Self {

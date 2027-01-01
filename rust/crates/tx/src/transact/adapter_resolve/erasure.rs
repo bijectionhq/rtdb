@@ -27,7 +27,7 @@ pub(super) struct UnitVersions {
 /// the rows each table's unit index names for them: the exact versions an erase by unit masks. A dropped table and an earlier
 /// generation of a live one count, since their versions stay stored and an older instant still reads them.
 ///
-pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit) -> Result<UnitVersions> {
+pub(super) fn unit_versions(view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, submit: &adapter::Submit) -> Result<UnitVersions> {
     use rtdb_query::erase::parts::{ERASE_PART_BYTES, VERSION_BYTES};
 
     let units = submit.erased_units();
@@ -80,7 +80,7 @@ const PART_READ_BYTES: u64 = 64 << 20;
 /// there too. It holds of a row no more versions than it can name, whatever the length of the history
 /// ([`rtdb_fold_persisted::persisted::CarrierRead`]).
 fn part_versions(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, names: &BTreeSet<[u8; 32]>, budget: u64,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, names: &BTreeSet<[u8; 32]>, budget: u64,
 ) -> Result<(Part, bool)> {
     let dropped = dropped_typed_tables(view, definitions);
     let ranges: Vec<KeyRange> = names.iter().map(index::digest_entries).collect();
@@ -186,7 +186,7 @@ impl PartRoom {
 
 /// The typed tables whose newest definition is a drop. Their rows and their unit postings stay stored, and nothing but
 /// this list leads to them.
-fn dropped_typed_tables(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>) -> Vec<TableName> {
+fn dropped_typed_tables(view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap) -> Vec<TableName> {
     let dropped: BTreeSet<&TableRef> = view.meta().dropped_tables().collect();
     dropped.iter().filter_map(|table| TableName::new(&table.schema, &table.table))
         .filter(|name| step::dropped_with_index(definitions.contains_key(name), dropped.contains(&Index::Units.of(name)))).collect()
@@ -197,7 +197,7 @@ fn dropped_typed_tables(view: &View<'_>, definitions: &BTreeMap<TableName, Defin
 /// Every erase by unit finds its rows here, so a database that lacks entries of inherited rows is refused before the seek.
 #[allow(clippy::type_complexity)]
 fn carrying_keys<'d>(
-    view: &View<'_>, definitions: &'d BTreeMap<TableName, Defined>, dropped: &'d [TableName], ranges: &[KeyRange],
+    view: &View<'_>, definitions: &'d crate::typed::derive::DefinitionsMap, dropped: &'d [TableName], ranges: &[KeyRange],
 ) -> Result<Vec<(&'d TableName, Option<&'d Defined>, BTreeMap<Vec<u8>, BTreeSet<usize>>)>> {
     if !ranges.is_empty() { view.meta().require_index_rows()?; }
     let tables = definitions.iter().map(|(name, defined)| (name, Some(defined))).chain(dropped.iter().map(|name| (name, None)));
@@ -233,7 +233,7 @@ impl rtdb_query::judge::StoredRows for BoundRows {
 
 /// Settles the bounds of the rows a resolution ends, as the commit judge settles an erase by unit.
 fn settle_ended(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ended: &[(TableName, typed::Row, BTreeSet<String>)], at: Timestamp,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, ended: &[(TableName, typed::Row, BTreeSet<String>)], at: Timestamp,
 ) -> Result<Vec<adapter::Write>> {
     let ended = ended.iter().map(|(table, row, lacks)| Ok((definitions.get(table).ok_or_else(invalid_record)?, row, lacks)))
         .collect::<Result<Vec<_>>>()?;
@@ -286,7 +286,7 @@ struct ErasedRow {
 
 fn named_ops(view: &View<'_>, names: &BTreeSet<[u8; 32]>, cut: Cut, budget: u64) -> Result<Named> {
     let at = cut.system_time;
-    let definitions = definitions(view)?;
+    let definitions = definitions_arc(view)?;
     let (rows, more) = part_versions(view, &definitions, names, budget)?;
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried, expiries))| {
         let named = ErasedRow {
@@ -376,7 +376,7 @@ impl ErasedHistory<'_, '_> {
 }
 
 fn lower_erased(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, rows: Vec<ErasedRow>, cut: Cut, more: bool,
+    view: &View<'_>, definitions: &crate::typed::derive::DefinitionsMap, rows: Vec<ErasedRow>, cut: Cut, more: bool,
 ) -> Result<Named> {
     let at = cut.system_time;
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();

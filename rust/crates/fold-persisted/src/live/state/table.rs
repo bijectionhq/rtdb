@@ -44,11 +44,54 @@ impl Ord for dyn BinaryKeyLike + '_ {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct BinaryKey(pub(super) Arc<[u8]>, pub(super) Iid);
+/// Packed `(key, iid)` entry in a single 16-byte `Arc<[u8]>` fat pointer:
+/// first 16 bytes store `iid.0`, trailing bytes store `key`.
+#[derive(Clone, Debug)]
+pub(super) struct BinaryKey(Arc<[u8]>);
+
+impl BinaryKey {
+    pub(super) fn new(key: &[u8], iid: Iid) -> Self {
+        let total = 16 + key.len();
+        if total <= 256 {
+            let mut stack = [0u8; 256];
+            stack[..16].copy_from_slice(&iid.0);
+            stack[16..total].copy_from_slice(key);
+            return Self(Arc::from(&stack[..total]));
+        }
+        let mut buf = Vec::with_capacity(total);
+        buf.extend_from_slice(&iid.0);
+        buf.extend_from_slice(key);
+        Self(Arc::from(buf))
+    }
+
+    fn key(&self) -> &[u8] { &self.0[16..] }
+
+    fn iid(&self) -> Iid {
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&self.0[..16]);
+        Iid(bytes)
+    }
+}
+
+impl PartialEq for BinaryKey {
+    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
+}
+
+impl Eq for BinaryKey {}
+
+impl PartialOrd for BinaryKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for BinaryKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let ((key, iid), (other_key, other_iid)) = (self.key_parts(), other.key_parts());
+        table_step::entry_order(key.cmp(other_key), iid.cmp(&other_iid))
+    }
+}
 
 impl BinaryKeyLike for BinaryKey {
-    fn key_parts(&self) -> (&[u8], Iid) { (self.0.as_ref(), self.1) }
+    fn key_parts(&self) -> (&[u8], Iid) { (self.key(), self.iid()) }
 }
 
 impl<'a> std::borrow::Borrow<dyn BinaryKeyLike + 'a> for BinaryKey {
@@ -106,7 +149,7 @@ impl BinaryKeys {
         if self.contains_slice(bytes, iid) {
             return None;
         }
-        self.entries.insert(BinaryKey(Arc::<[u8]>::from(bytes), iid), ());
+        self.entries.insert(BinaryKey::new(bytes, iid), ());
         Some(bytes.len())
     }
 
@@ -116,7 +159,7 @@ impl BinaryKeys {
         union: &UnionArray,
         put_tag: i8,
         ids: &arrow_array::BinaryArray,
-        pending_keys: &mut Vec<(Arc<[u8]>, Iid)>,
+        pending_keys: &mut Vec<BinaryKey>,
     ) -> bool {
         for (row, header) in headers.iter().enumerate() {
             if header.op != EventOp::Put || union.type_id(row) != put_tag { continue; }
@@ -124,7 +167,22 @@ impl BinaryKeys {
             if ids.is_null(offset) { return false; }
             let bytes = ids.value(offset);
             if !self.contains_slice(bytes, header.iid) {
-                pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
+                pending_keys.push(BinaryKey::new(bytes, header.iid));
+            }
+        }
+        true
+    }
+
+    fn collect_compact_keys(
+        &self,
+        batch: &IndexBatch,
+        pending_keys: &mut Vec<BinaryKey>,
+    ) -> bool {
+        for (row, header) in batch.headers().iter().enumerate() {
+            if header.op != EventOp::Put { continue; }
+            let Some(bytes) = batch.compact_binary_id(row) else { return false; };
+            if !self.contains_slice(bytes, header.iid) {
+                pending_keys.push(BinaryKey::new(bytes, header.iid));
             }
         }
         true
@@ -133,7 +191,7 @@ impl BinaryKeys {
     fn collect_slow_keys(
         &self,
         batch: &IndexBatch,
-        pending_keys: &mut Vec<(Arc<[u8]>, Iid)>,
+        pending_keys: &mut Vec<BinaryKey>,
     ) -> Result<bool> {
         for (row, header) in batch.headers().iter().enumerate() {
             if header.op != EventOp::Put { continue; }
@@ -142,7 +200,7 @@ impl BinaryKeys {
             let id = rtdb_columnar::ColumnReader::new(field)?.read_owned_entity_id(array, offset)?;
             let Some(rtdb_columnar::EntityIdRef::Binary(bytes)) = id else { return Ok(false); };
             if !self.contains_slice(&bytes, header.iid) {
-                pending_keys.push((Arc::<[u8]>::from(bytes), header.iid));
+                pending_keys.push(BinaryKey::new(&bytes, header.iid));
             }
         }
         Ok(true)
@@ -150,7 +208,7 @@ impl BinaryKeys {
 
     fn insert_pending_keys(
         &mut self,
-        mut pending_keys: Vec<(Arc<[u8]>, Iid)>,
+        mut pending_keys: Vec<BinaryKey>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<()> {
         if table_step::binary_keys_should_sort(self.entries.is_empty(), pending_keys.len()) {
@@ -158,9 +216,9 @@ impl BinaryKeys {
         }
         let mut deduped_bytes = 0usize;
         let mut inserted = false;
-        for (key_bytes, iid) in pending_keys {
-            let key_len = key_bytes.len();
-            if self.entries.insert(BinaryKey(key_bytes, iid), ()).is_none() {
+        for entry in pending_keys {
+            let key_len = entry.key().len();
+            if self.entries.insert(entry, ()).is_none() {
                 deduped_bytes = table_step::binary_key_bytes_step(deduped_bytes, key_len);
                 inserted = true;
             }
@@ -182,6 +240,16 @@ impl BinaryKeys {
             if header.op != EventOp::Put {
                 return Ok(true);
             }
+            if first.is_compact() {
+                let Some(bytes) = first.compact_binary_id(0) else { return Ok(false); };
+                if let Some(key_len) = self.insert_slice(bytes, header.iid) {
+                    let deduped_bytes = table_step::binary_key_bytes_step(0, key_len);
+                    let reserved = memory.reserve(deduped_bytes)?;
+                    self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
+                    self.reservations.push_back(reserved);
+                }
+                return Ok(true);
+            }
             if let Some((union, put_tag, ids)) = Self::fast_put_id_column(first) {
                 if union.type_id(0) != put_tag {
                     return Ok(true);
@@ -200,11 +268,15 @@ impl BinaryKeys {
                 return Ok(true);
             }
         }
-        let mut pending_keys: Vec<(Arc<[u8]>, Iid)> = Vec::with_capacity(total_rows);
+        let mut pending_keys: Vec<BinaryKey> = Vec::with_capacity(total_rows);
         for &batch in batches {
-            let ok = match Self::fast_put_id_column(batch) {
-                Some((union, put_tag, ids)) => self.collect_fast_keys(batch.headers(), union, put_tag, ids, &mut pending_keys),
-                None => self.collect_slow_keys(batch, &mut pending_keys)?,
+            let ok = if batch.is_compact() {
+                self.collect_compact_keys(batch, &mut pending_keys)
+            } else {
+                match Self::fast_put_id_column(batch) {
+                    Some((union, put_tag, ids)) => self.collect_fast_keys(batch.headers(), union, put_tag, ids, &mut pending_keys),
+                    None => self.collect_slow_keys(batch, &mut pending_keys)?,
+                }
             };
             if !ok { return Ok(false); }
         }
@@ -219,7 +291,7 @@ impl BinaryKeys {
         let hi_key = BinaryKeyRef(hi, Iid::MIN);
         let lower: std::ops::Bound<&dyn BinaryKeyLike> = Included(&lo_key);
         let upper: std::ops::Bound<&dyn BinaryKeyLike> = if hi.is_empty() { Unbounded } else { Excluded(&hi_key) };
-        self.entries.range::<_, dyn BinaryKeyLike>((lower, upper)).map(|(BinaryKey(key, iid), _)| (key.as_ref(), *iid))
+        self.entries.range::<_, dyn BinaryKeyLike>((lower, upper)).map(|(entry, _)| (entry.key(), entry.iid()))
     }
 }
 
@@ -774,7 +846,7 @@ impl LiveTable {
         &self, batches: impl Iterator<Item = &'a IndexBatch>, system_time: Timestamp,
     ) -> Result<()> {
         for batch in batches {
-            if batch.view().has_entity_keys() || batch.view().has_commit_positions() {
+            if batch.has_entity_keys() || batch.has_commit_positions() {
                 return Err(invalid("The table write has a retired event layout"));
             }
             if !batch.has_system_time(system_time) {

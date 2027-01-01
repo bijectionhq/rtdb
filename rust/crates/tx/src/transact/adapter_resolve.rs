@@ -91,7 +91,7 @@ mod replay;
 pub(super) use judgment::{AdapterResolve, answer, resolve_adapter};
 pub(super) use lowering::{Lowered, LoweredOp, closed_units, lower};
 pub(super) use predecessor::{definitions, definitions_arc, erased_unit, read_keys};
-pub(super) use replay::check_record;
+pub(super) use replay::{AuthorSubmission, check_record, check_record_with_author};
 
 use adapter_resolve_w35_step::{Miss, Retention, missed, shortest};
 pub(super) use judgment::recorded_refusal;

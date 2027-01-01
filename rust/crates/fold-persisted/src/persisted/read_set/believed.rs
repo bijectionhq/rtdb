@@ -162,7 +162,7 @@ impl Reader<'_> {
                 let (located, _live) = live_locations(history, headers, opening, |header| self.admits_header(header), &self.memory)?;
                 let read = |offset: usize| {
                     let row = segment.row_at(*numbered(locations, offset, miss)?)?;
-                    let (event, unread, lease) = self.open_version(row.batch.view(), row.row, opening)?;
+                    let (event, unread, lease) = self.open_live_version(&row.batch, row.row, opening)?;
                     Ok::<_, Anomaly>((Some(event), unread, lease))
                 };
                 self.take_wanted(table, history, located, opening, read, charge)?;
@@ -290,6 +290,21 @@ impl Reader<'_> {
             self.take_wanted(table, history, located, opening, read, charge)?;
         }
         Ok(())
+    }
+
+    fn open_live_version(&self, batch: &crate::live::IndexBatch, row: usize, opening: Opening<'_>) -> Result<(StoredEvent, Vec<String>, Lease)> {
+        if !batch.is_compact() {
+            return self.open_version(batch.view(), row, opening);
+        }
+        match believed_step::open_mode(opening.aside, opening.page) {
+            OpenMode::SetAside | OpenMode::Whole => Ok((batch.read_event(row)?, Vec::new(), None)),
+            OpenMode::Feed => {
+                let lease = batch.reserve_event_read(row, opening.columns, &self.memory)?;
+                let event = batch.read_event_with_put_columns(row, opening.columns)?;
+                self.storage.record_feed_event(false, || feed_event_bytes(&event).ok());
+                Ok((event, Vec::new(), Some(lease)))
+            }
+        }
     }
 
     fn open_version(&self, batch: &EventBatch, row: usize, opening: Opening<'_>) -> Result<(StoredEvent, Vec<String>, Lease)> {

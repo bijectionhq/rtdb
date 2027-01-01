@@ -100,82 +100,30 @@ use self::{keys::ReceiptRead, seek::{SEEK_HISTORY_BATCH, SPENT_WINDOW_KEYS, file
 use self::footprint::{RowKey, TableTouch, bring_forward_range};
 use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, read_set_step::Role, reader::*, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
 
-pub(super) trait TableIidLike {
-    fn as_parts(&self) -> (&TableRef, Iid);
+pub(super) trait SpanLike {
+    fn as_parts(&self) -> (&[u8], &[u8]);
 }
-impl PartialEq for dyn TableIidLike + '_ {
+impl PartialEq for dyn SpanLike + '_ {
     fn eq(&self, other: &Self) -> bool { self.as_parts() == other.as_parts() }
 }
-impl Eq for dyn TableIidLike + '_ {}
-impl PartialOrd for dyn TableIidLike + '_ {
+impl Eq for dyn SpanLike + '_ {}
+impl PartialOrd for dyn SpanLike + '_ {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
 }
-impl Ord for dyn TableIidLike + '_ {
+impl Ord for dyn SpanLike + '_ {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.as_parts().cmp(&other.as_parts()) }
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct TableIidKey(pub(super) TableRef, pub(super) Iid);
-impl TableIidLike for TableIidKey {
-    fn as_parts(&self) -> (&TableRef, Iid) { (&self.0, self.1) }
+pub(super) struct SpanKey(pub(super) Vec<u8>, pub(super) Vec<u8>);
+impl SpanLike for SpanKey {
+    fn as_parts(&self) -> (&[u8], &[u8]) { (self.0.as_slice(), self.1.as_slice()) }
 }
-impl<'a> std::borrow::Borrow<dyn TableIidLike + 'a> for TableIidKey {
-    fn borrow(&self) -> &(dyn TableIidLike + 'a) { self }
+impl<'a> std::borrow::Borrow<dyn SpanLike + 'a> for SpanKey {
+    fn borrow(&self) -> &(dyn SpanLike + 'a) { self }
 }
-pub(super) struct TableIidRef<'a>(pub(super) &'a TableRef, pub(super) Iid);
-impl TableIidLike for TableIidRef<'_> {
-    fn as_parts(&self) -> (&TableRef, Iid) { (self.0, self.1) }
-}
-
-pub(super) trait TableSinceLike {
-    fn as_parts(&self) -> (&TableRef, Iid, u64);
-}
-impl PartialEq for dyn TableSinceLike + '_ {
-    fn eq(&self, other: &Self) -> bool { self.as_parts() == other.as_parts() }
-}
-impl Eq for dyn TableSinceLike + '_ {}
-impl PartialOrd for dyn TableSinceLike + '_ {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
-}
-impl Ord for dyn TableSinceLike + '_ {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.as_parts().cmp(&other.as_parts()) }
-}
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct TableSinceKey(pub(super) TableRef, pub(super) Iid, pub(super) u64);
-impl TableSinceLike for TableSinceKey {
-    fn as_parts(&self) -> (&TableRef, Iid, u64) { (&self.0, self.1, self.2) }
-}
-impl<'a> std::borrow::Borrow<dyn TableSinceLike + 'a> for TableSinceKey {
-    fn borrow(&self) -> &(dyn TableSinceLike + 'a) { self }
-}
-pub(super) struct TableSinceRef<'a>(pub(super) &'a TableRef, pub(super) Iid, pub(super) u64);
-impl TableSinceLike for TableSinceRef<'_> {
-    fn as_parts(&self) -> (&TableRef, Iid, u64) { (self.0, self.1, self.2) }
-}
-
-pub(super) trait TableSpanLike {
-    fn as_parts(&self) -> (&TableRef, &[u8], &[u8]);
-}
-impl PartialEq for dyn TableSpanLike + '_ {
-    fn eq(&self, other: &Self) -> bool { self.as_parts() == other.as_parts() }
-}
-impl Eq for dyn TableSpanLike + '_ {}
-impl PartialOrd for dyn TableSpanLike + '_ {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
-}
-impl Ord for dyn TableSpanLike + '_ {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.as_parts().cmp(&other.as_parts()) }
-}
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct TableSpanKey(pub(super) TableRef, pub(super) Vec<u8>, pub(super) Vec<u8>);
-impl TableSpanLike for TableSpanKey {
-    fn as_parts(&self) -> (&TableRef, &[u8], &[u8]) { (&self.0, self.1.as_slice(), self.2.as_slice()) }
-}
-impl<'a> std::borrow::Borrow<dyn TableSpanLike + 'a> for TableSpanKey {
-    fn borrow(&self) -> &(dyn TableSpanLike + 'a) { self }
-}
-pub(super) struct TableSpanRef<'a>(pub(super) &'a TableRef, pub(super) &'a [u8], pub(super) &'a [u8]);
-impl TableSpanLike for TableSpanRef<'_> {
-    fn as_parts(&self) -> (&TableRef, &[u8], &[u8]) { (self.0, self.1, self.2) }
+pub(super) struct SpanRef<'a>(pub(super) &'a [u8], pub(super) &'a [u8]);
+impl SpanLike for SpanRef<'_> {
+    fn as_parts(&self) -> (&[u8], &[u8]) { (self.0, self.1) }
 }
 
 pub(super) trait TableCovLike {
@@ -208,16 +156,16 @@ impl TableCovLike for TableCovRef<'_> {
 #[derive(Clone, Debug)]
 pub struct ReadSet {
     cut: Cut,
-    points: BTreeMap<TableIidKey, Vec<StoredEvent>>,
-    believed: BTreeMap<TableIidKey, Standing>,
+    points: BTreeMap<TableRef, BTreeMap<Iid, Vec<StoredEvent>>>,
+    believed: BTreeMap<TableRef, BTreeMap<Iid, Standing>>,
     /// The cells that the points and the believed versions lack.
     aside: AsideCells,
-    since: BTreeMap<TableSinceKey, Vec<StoredEvent>>,
+    since: BTreeMap<TableRef, BTreeMap<(Iid, u64), Vec<StoredEvent>>>,
     carriers: BTreeMap<CarrierRead, Carriers>,
     shown: BTreeMap<ShownRead, Shown>,
-    ranges: BTreeMap<TableSpanKey, Arc<RangeEntries>>,
-    keys: BTreeMap<TableSpanKey, Vec<Vec<u8>>>,
-    seeks: BTreeMap<TableSpanKey, Arc<RangeEntries>>,
+    ranges: BTreeMap<TableRef, BTreeMap<SpanKey, Arc<RangeEntries>>>,
+    keys: BTreeMap<TableRef, BTreeMap<SpanKey, Vec<Vec<u8>>>>,
+    seeks: BTreeMap<TableRef, BTreeMap<SpanKey, Arc<RangeEntries>>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
     /// The rows each count counted ([`Self::dependencies`]).
     counted: BTreeMap<(TableRef, CountRange), Counted>,
@@ -244,10 +192,13 @@ struct KnownTables {
 }
 
 impl KnownTables {
-    fn new() -> Self {
-        let groups = crate::history::group_counts_table();
-        let folds = rtdb_bounds::bound::ledger_tables().iter().map(|def| def.table.table_ref()).chain([groups.clone()]).collect();
-        Self { receipts: receipts_table(), definitions: crate::typed_definition::definitions(), batches: batches_table(), groups, folds }
+    fn shared() -> &'static Self {
+        static KNOWN: std::sync::OnceLock<KnownTables> = std::sync::OnceLock::new();
+        KNOWN.get_or_init(|| {
+            let groups = crate::history::group_counts_table();
+            let folds = rtdb_bounds::bound::ledger_tables().iter().map(|def| def.table.table_ref()).chain([groups.clone()]).collect();
+            Self { receipts: receipts_table(), definitions: crate::typed_definition::definitions(), batches: batches_table(), groups, folds }
+        })
     }
 
     fn role(&self, table: &TableRef) -> Role {
@@ -311,17 +262,24 @@ impl ReadSet {
     /// not depend on the rest, and the rows that a [`ReadKey::Keys`] leads to are reads of their own.
     pub fn dependencies(&self) -> BTreeSet<Vec<u8>> {
         let mut read = Dependencies::default();
-        let known = KnownTables::new();
-        self.depend_on_asked(&mut read, &known);
-        self.depend_on_histories(&mut read, &known);
+        let known = KnownTables::shared();
+        self.depend_on_asked(&mut read, known);
+        self.depend_on_histories(&mut read, known);
         self.depend_on_counts(&mut read);
         read.entries()
     }
 
     /// Adds the rows that were asked for by name, found or not, and the units of those whose answer holds no version.
     fn depend_on_asked(&self, read: &mut Dependencies, known: &KnownTables) {
-        for TableIidKey(table, iid) in self.points.keys().chain(self.believed.keys()).filter(|TableIidKey(table, _)| known.names(table)) { read.row(table, *iid); }
-        for TableSinceKey(table, iid, _) in self.since.keys().filter(|TableSinceKey(table, ..)| known.names(table)) { read.row(table, *iid); }
+        for (table, rows) in self.points.iter().filter(|(table, _)| known.names(table)) {
+            for iid in rows.keys() { read.row(table, *iid); }
+        }
+        for (table, rows) in self.believed.iter().filter(|(table, _)| known.names(table)) {
+            for iid in rows.keys() { read.row(table, *iid); }
+        }
+        for (table, rows) in self.since.iter().filter(|(table, _)| known.names(table)) {
+            for (iid, _) in rows.keys() { read.row(table, *iid); }
+        }
         for (carried, found) in &self.carriers {
             read.row(&carried.table, carried.iid);
             read.units(found.versions.values().flatten().chain(&found.later).cloned());
@@ -333,13 +291,21 @@ impl ReadSet {
     }
 
     fn depend_on_histories(&self, read: &mut Dependencies, known: &KnownTables) {
-        let receipts = receipts_table();
-        let believed = self.believed.iter().map(|(row, held)| (row, &held.events));
-        let histories = self.points.iter().chain(believed).map(|(TableIidKey(table, _), events)| (table, events.as_slice()))
-            .chain(self.since.iter().map(|(TableSinceKey(table, ..), events)| (table, events.as_slice())))
-            .chain(self.ranges.iter().chain(&self.seeks)
-                .flat_map(|(TableSpanKey(table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
-        for (table, events) in histories.filter(|(table, _)| **table != receipts) { known.depend_on_history(read, table, events); }
+        let receipts = &known.receipts;
+        for (table, rows) in self.points.iter().filter(|(table, _)| *table != receipts) {
+            for events in rows.values() { known.depend_on_history(read, table, events); }
+        }
+        for (table, rows) in self.believed.iter().filter(|(table, _)| *table != receipts) {
+            for held in rows.values() { known.depend_on_history(read, table, &held.events); }
+        }
+        for (table, rows) in self.since.iter().filter(|(table, _)| *table != receipts) {
+            for events in rows.values() { known.depend_on_history(read, table, events); }
+        }
+        for (table, spans) in self.ranges.iter().chain(&self.seeks).filter(|(table, _)| *table != receipts) {
+            for rows in spans.values() {
+                for (_, events) in rows.iter() { known.depend_on_history(read, table, events); }
+            }
+        }
     }
 
     fn depend_on_counts(&self, read: &mut Dependencies) {
@@ -357,14 +323,14 @@ impl ReadSet {
     /// Whether this set answers `key`, a read of one row.
     fn contains_row(&self, key: &ReadKey) -> bool {
         match key {
-            ReadKey::Point { table, iid } => self.points.contains_key(&TableIidRef(table, *iid) as &dyn TableIidLike),
+            ReadKey::Point { table, iid } => self.points.get(table).is_some_and(|rows| rows.contains_key(iid)),
             ReadKey::Believed { table, iid, from } => {
                 self.held_from(table, *iid, *from).is_some()
-                    || self.points.contains_key(&TableIidRef(table, *iid) as &dyn TableIidLike)
+                    || self.points.get(table).is_some_and(|rows| rows.contains_key(iid))
             }
             ReadKey::Since { table, iid, since } =>
-                self.since.contains_key(&TableSinceRef(table, *iid, *since) as &dyn TableSinceLike)
-                    || self.points.contains_key(&TableIidRef(table, *iid) as &dyn TableIidLike),
+                self.since.get(table).is_some_and(|rows| rows.contains_key(&(*iid, *since)))
+                    || self.points.get(table).is_some_and(|rows| rows.contains_key(iid)),
             ReadKey::Carriers(read) => self.carriers.contains_key(read),
             ReadKey::Shown(read) => self.shown.contains_key(read),
             ReadKey::Range { .. } | ReadKey::Keys { .. } | ReadKey::Seek { .. }
@@ -375,9 +341,9 @@ impl ReadSet {
     /// Whether this set answers `key`, a read of a range of keys.
     fn contains_span(&self, key: &ReadKey) -> bool {
         match key {
-            ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&TableSpanRef(table, lo, hi) as &dyn TableSpanLike),
-            ReadKey::Keys { table, lo, hi } => self.keys.contains_key(&TableSpanRef(table, lo, hi) as &dyn TableSpanLike),
-            ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&TableSpanRef(table, lo, hi) as &dyn TableSpanLike),
+            ReadKey::Range { table, lo, hi } => self.ranges.get(table).is_some_and(|spans| spans.contains_key(&SpanRef(lo, hi) as &dyn SpanLike)),
+            ReadKey::Keys { table, lo, hi } => self.keys.get(table).is_some_and(|spans| spans.contains_key(&SpanRef(lo, hi) as &dyn SpanLike)),
+            ReadKey::Seek { table, lo, hi } => self.seeks.get(table).is_some_and(|spans| spans.contains_key(&SpanRef(lo, hi) as &dyn SpanLike)),
             ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Since { .. } | ReadKey::Carriers(_) | ReadKey::Shown(_)
             | ReadKey::Count { .. } | ReadKey::Receipt { .. } | ReadKey::BatchTime { .. } | ReadKey::Coverage { .. } => false,
         }
@@ -397,7 +363,7 @@ impl ReadSet {
 
     /// The believed versions held of `row`, if they reach back to `from`.
     fn held_from(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Option<&Standing> {
-        self.believed.get(&TableIidRef(table, iid) as &dyn TableIidLike)
+        self.believed.get(table).and_then(|rows| rows.get(&iid))
             .filter(|held| read_set_step::reaches_back(Some(held.from.0), from.0))
     }
 
@@ -406,15 +372,22 @@ impl ReadSet {
         if other.cut != self.cut {
             return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "A read round was fetched at a different cut"));
         }
-        self.points.extend(other.points);
+        for (table, rows) in other.points { self.points.entry(table).or_default().extend(rows); }
         self.aside.extend(other.aside);
-        for (row, read) in other.believed { self.hold_standing(row, read); }
-        self.since.extend(other.since);
+        for (table, rows) in other.believed {
+            let slot = self.believed.entry(table).or_default();
+            for (iid, read) in rows {
+                if read_set_step::replaces(slot.get(&iid).map(|held| held.from.0), read.from.0) {
+                    slot.insert(iid, read);
+                }
+            }
+        }
+        for (table, rows) in other.since { self.since.entry(table).or_default().extend(rows); }
         self.carriers.extend(other.carriers);
         self.shown.extend(other.shown);
-        self.ranges.extend(other.ranges);
-        self.keys.extend(other.keys);
-        self.seeks.extend(other.seeks);
+        for (table, spans) in other.ranges { self.ranges.entry(table).or_default().extend(spans); }
+        for (table, spans) in other.keys { self.keys.entry(table).or_default().extend(spans); }
+        for (table, spans) in other.seeks { self.seeks.entry(table).or_default().extend(spans); }
         self.counts.extend(other.counts);
         self.counted.extend(other.counted);
         self.receipts.extend(other.receipts);
@@ -425,8 +398,12 @@ impl ReadSet {
     }
 
     /// Keeps `read` unless what is held of the row reaches further back.
-    fn hold_standing(&mut self, row: TableIidKey, read: Standing) {
-        if read_set_step::replaces(self.believed.get(&row).map(|held| held.from.0), read.from.0) { self.believed.insert(row, read); }
+    fn hold_standing(&mut self, table: &TableRef, iid: Iid, read: Standing) {
+        let slot = match self.believed.get_mut(table) {
+            Some(rows) => rows,
+            None => self.believed.entry(table.clone()).or_default(),
+        };
+        if read_set_step::replaces(slot.get(&iid).map(|held| held.from.0), read.from.0) { slot.insert(iid, read); }
     }
 
     /// What the signed sections say of the index of projection `identity` of `table` under `generation`.
@@ -456,7 +433,7 @@ impl ReadSet {
 
     /// Zero-allocation lookup for [`Self::point`]: `None` when the row is not in this read set.
     pub fn try_point(&self, table: &TableRef, iid: Iid) -> Option<Result<&[StoredEvent]>> {
-        self.points.get(&TableIidRef(table, iid) as &dyn TableIidLike)
+        self.points.get(table).and_then(|rows| rows.get(&iid))
             .map(|events| self.aside.whole(table, events.as_slice()))
     }
 
@@ -466,7 +443,7 @@ impl ReadSet {
 
     /// As [`Self::point`], for an erase, with a cell that no reader decodes left out of its put ([`Self::aside_of`]).
     pub fn retained(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-        self.points.get(&TableIidRef(table, iid) as &dyn TableIidLike).map(Vec::as_slice).ok_or_else(miss)
+        self.points.get(table).and_then(|rows| rows.get(&iid)).map(Vec::as_slice).ok_or_else(miss)
     }
 
     /// The columns that one of `events`, versions of rows of `table` that this set gave, lacks because no reader decodes them.
@@ -477,7 +454,7 @@ impl ReadSet {
         let events = if let Some(held) = self.held_from(table, iid, from) {
             held.events.as_slice()
         } else {
-            visible::believed(self.points.get(&TableIidRef(table, iid) as &dyn TableIidLike)?, from)
+            visible::believed(self.points.get(table).and_then(|rows| rows.get(&iid))?, from)
         };
         Some(self.aside.whole(table, events))
     }
@@ -493,7 +470,7 @@ impl ReadSet {
     /// Zero-allocation lookup for [`Self::standing`]: `None` when the row is not held back to `from`.
     pub fn try_standing(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Option<&[StoredEvent]> {
         if let Some(held) = self.held_from(table, iid, from) { return Some(&held.events); }
-        self.points.get(&TableIidRef(table, iid) as &dyn TableIidLike).map(|history| visible::believed(history, from))
+        self.points.get(table).and_then(|rows| rows.get(&iid)).map(|history| visible::believed(history, from))
     }
 
     /// As [`Self::believed`], with a cell that no reader decodes left out of its put. An erase takes the row whatever it
@@ -504,10 +481,10 @@ impl ReadSet {
 
     /// Zero-allocation lookup for [`Self::since`]: `None` when neither the `Since` slice nor the full history is prefetched.
     pub fn try_since(&self, table: &TableRef, iid: Iid, since: u64) -> Option<Result<&[StoredEvent]>> {
-        if let Some(held) = self.since.get(&TableSinceRef(table, iid, since) as &dyn TableSinceLike) {
+        if let Some(held) = self.since.get(table).and_then(|rows| rows.get(&(iid, since))) {
             return Some(Ok(held.as_slice()));
         }
-        self.points.get(&TableIidRef(table, iid) as &dyn TableIidLike)
+        self.points.get(table).and_then(|rows| rows.get(&iid))
             .map(|history| self.aside.whole(table, visible::changed_since(history, since)))
     }
 
@@ -525,7 +502,7 @@ impl ReadSet {
 
     /// Zero-allocation lookup for [`Self::keys`].
     pub fn try_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Option<&[Vec<u8>]> {
-        self.keys.get(&TableSpanRef(table, lo, hi) as &dyn TableSpanLike).map(Vec::as_slice)
+        self.keys.get(table).and_then(|spans| spans.get(&SpanRef(lo, hi) as &dyn SpanLike)).map(Vec::as_slice)
     }
 
     /// The keys of [`ReadKey::Keys`] of `[lo, hi)` of `table`, ascending.
@@ -535,30 +512,47 @@ impl ReadSet {
 
     /// Leaves out the puts below the first version that each table shows, for a serving read. A resolve and an erasure judge them themselves.
     pub fn leave_dropped(&mut self, shown_from: impl Fn(&TableRef) -> u64) {
-        let believed = self.believed.iter_mut().map(|(row, held)| (row, &mut held.events));
-        let points = self.points.iter_mut().chain(believed).map(|(TableIidKey(table, _), events)| (table, events));
-        let ranges = self.ranges.iter_mut()
-            .flat_map(|(TableSpanKey(table, ..), keys)| Arc::make_mut(keys).iter_mut().map(move |(_, events)| (table, events)));
-        for (table, events) in points.chain(ranges) {
+        for (table, rows) in &mut self.points {
             let shown_from = shown_from(table);
-            events.retain(|event| !crate::census::hidden_by_drop(event.header(), shown_from));
+            for events in rows.values_mut() {
+                events.retain(|event| !crate::census::hidden_by_drop(event.header(), shown_from));
+            }
+        }
+        for (table, rows) in &mut self.believed {
+            let shown_from = shown_from(table);
+            for held in rows.values_mut() {
+                held.events.retain(|event| !crate::census::hidden_by_drop(event.header(), shown_from));
+            }
+        }
+        for (table, spans) in &mut self.ranges {
+            let shown_from = shown_from(table);
+            for keys in spans.values_mut() {
+                for (_, events) in Arc::make_mut(keys).iter_mut() {
+                    events.retain(|event| !crate::census::hidden_by_drop(event.header(), shown_from));
+                }
+            }
         }
     }
 
     /// Projects the point histories of a serving read using its authority at the admitted cut.
     pub fn project_point_redactions<'scope>(&mut self, access: impl Fn(&TableRef) -> rtdb_domain::scope::RowAccess) {
-        let believed = self.believed.iter_mut().map(|(row, held)| (row, &mut held.events));
-        for (TableIidKey(table, _), events) in self.points.iter_mut().chain(believed) {
+        for (table, rows) in &mut self.points {
             let access = access(table);
-            for event in events {
-                crate::erasure::project_read_event(event, access);
+            for events in rows.values_mut() {
+                for event in events { crate::erasure::project_read_event(event, access); }
+            }
+        }
+        for (table, rows) in &mut self.believed {
+            let access = access(table);
+            for held in rows.values_mut() {
+                for event in &mut held.events { crate::erasure::project_read_event(event, access); }
             }
         }
     }
 
     /// Zero-allocation lookup for [`Self::range`].
     pub fn try_range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Option<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        self.ranges.get(&TableSpanRef(table, lo, hi) as &dyn TableSpanLike).map(|entries| entries.as_slice())
+        self.ranges.get(table).and_then(|spans| spans.get(&SpanRef(lo, hi) as &dyn SpanLike)).map(|entries| entries.as_slice())
     }
 
     /// Every key in `[lo, hi)` of `table` with its events newest first, ascending by key; an empty `hi` is unbounded.
@@ -568,7 +562,7 @@ impl ReadSet {
 
     /// Zero-allocation lookup for [`Self::seek`].
     pub fn try_seek(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Option<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        self.seeks.get(&TableSpanRef(table, lo, hi) as &dyn TableSpanLike).map(|entries| entries.as_slice())
+        self.seeks.get(table).and_then(|spans| spans.get(&SpanRef(lo, hi) as &dyn SpanLike)).map(|entries| entries.as_slice())
     }
 
     /// The [`ReadKey::Seek`] of `[lo, hi)` of `table`: every key with a put there that no erase hides, with the events that a

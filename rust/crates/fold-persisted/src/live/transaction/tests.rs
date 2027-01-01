@@ -146,9 +146,9 @@ fn staged_put_headers_are_the_headers_their_rows_decode_to() {
     assert!(transaction.append_put_documents(&table, documents(vec![6]), vec![positioned], None).is_err());
 
     let pending = &transaction.tables[&table];
-    assert_eq!(pending.batches.len(), 2);
+    assert_eq!(pending.batches().len(), 2);
     let mut ordinals = Vec::new();
-    for PendingBatch { batch, .. } in &pending.batches {
+    for PendingBatch { batch, .. } in pending.batches() {
         for row in 0..batch.len() {
             let header = batch.header(row).unwrap();
             assert_eq!(header, batch.view().header(row).unwrap());

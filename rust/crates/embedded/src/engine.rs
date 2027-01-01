@@ -31,8 +31,8 @@ use rtdb_query::sections::read::{AnswerWitness, ReadRefusal, ReadReport, ReadRes
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
 use rtdb_storage_encoding::{coord::{Cut, DatabaseId, LogId, SpaceId, TimedCut, Version}, hash::Digest};
 use rtdb_tx::{
-    decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys}, request::Request, system_time::TimeReq,
-    transact::{AnswerFloor, Frame, GrantedTime, GuardedWrite, TransactState, TransactionRecord, answer_replay::AnswerReplays, read_until},
+    decide::{DecisionContext, Dispatched, WriteContext, dispatch_adapter_write, read_keys_for_write}, system_time::TimeReq,
+    transact::{AnswerFloor, Frame, GrantedTime, GuardedWriteOf, TransactState, TransactionRecord, answer_replay::AnswerReplays, read_until},
 };
 use rtdb_read::{
     filter::WitnessSelection,
@@ -115,6 +115,11 @@ pub(crate) enum Decision {
     Append { next: Box<Engine>, bytes: Vec<u8>, evidence: Evidence, prepared: Box<rtdb_tx::transact::PreparedAppend> },
 }
 
+enum RawDecision {
+    Answer(Evidence),
+    Prepared(rtdb_tx::transact::PreparedAppend),
+}
+
 impl Engine {
     pub(crate) fn open(id: [u8; 16], key: Zeroizing<Digest>, ports: &rtdb_effects::Effects, memory_limit: usize) -> Result<Self> {
         let rings = Arc::new(UnitKeyrings::live(ports));
@@ -182,7 +187,7 @@ impl Engine {
     }
 
     pub(crate) async fn occupied(&self, principal: Digest, submit: &Submit) -> Result<bool> {
-        let write = GuardedWrite::adapter(principal, submit.clone());
+        let write = GuardedWriteOf::adapter_borrowed(principal, submit, DecisionScope::unrestricted());
         let mut admission = Admission::read(self.state.memory())?;
         let keys = self.state.read_keys(&write, None);
         read_until(self.head(), self.buffers(), &mut admission, keys, |reads| {
@@ -193,10 +198,23 @@ impl Engine {
     pub(crate) fn decide(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<Evidence> {
-        match inline(self.prepare(request, principal, scope, now))? {
-            Decision::Answer(evidence) => Ok(evidence),
-            Decision::Append { next, evidence, .. } => {
-                *self = *next;
+        let times = fold_step::write_times(self.storage_witness().map(|held| held.0), now.0, self.cut().system_time.0);
+        let expired = request.retry_key.expired(Some(Timestamp(times.lower)));
+        match fold_step::submit_route(request.database_id == LogId::of(self.id()).bytes(), expired) {
+            SubmitRoute::Foreign => return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database")),
+            SubmitRoute::Expired => return Ok(Evidence::Unrecorded(Refusal::KeyExpired)),
+            SubmitRoute::Prepare => {}
+        }
+        if request.prepare_local(false, false).is_none() && !inline(self.occupied(principal, request))? {
+            return Ok(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() }));
+        }
+        match inline(self.dispatch_write_raw(request, principal, scope, times))? {
+            RawDecision::Answer(evidence) => Ok(evidence),
+            RawDecision::Prepared(prepared) => {
+                let bytes = Vec::from(prepared.record().encode()?);
+                let receipt = self.state.adopt_prepared(&prepared)?;
+                let evidence = receipt.adapter.ok_or_else(invalid)?;
+                self.record(&bytes, &evidence)?;
                 Ok(evidence)
             }
         }
@@ -215,17 +233,26 @@ impl Engine {
         if submit.prepare_local(false, false).is_none() && !self.occupied(principal, submit).await? {
             return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() })));
         }
-        self.dispatch_write(submit, principal, scope, times).await
+        match self.dispatch_write_raw(submit, principal, scope, times).await? {
+            RawDecision::Answer(evidence) => Ok(Decision::Answer(evidence)),
+            RawDecision::Prepared(prepared) => {
+                let bytes = Vec::from(prepared.record().encode()?);
+                let mut next = self.clone();
+                let receipt = next.state.adopt_prepared(&prepared)?;
+                let evidence = receipt.adapter.ok_or_else(invalid)?;
+                next.record(&bytes, &evidence)?;
+                Ok(Decision::Append { next: Box::new(next), bytes, evidence, prepared: Box::new(prepared) })
+            }
+        }
     }
 
-    async fn dispatch_write(
+    async fn dispatch_write_raw(
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, times: fold_step::WriteTimes,
-    ) -> Result<Decision> {
+    ) -> Result<RawDecision> {
         let floor = AnswerFloor::default();
         floor.raise(self.retained_floor().0);
-        let write = GuardedWrite::adapter_admitted(principal, submit.clone(), scope.clone());
-        let write = rtdb_tx::transact::open_adapter_witnesses(write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, true).await;
-        let request = Request::Write(Box::new(write));
+        let write = GuardedWriteOf::adapter_borrowed(principal, submit, scope.clone());
+        let write = rtdb_tx::transact::open_adapter_witnesses_of(write, self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, true).await;
         let position = Version(fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?);
         let frame = Frame::at(position).granted(GrantedTime {
             predecessor: self.cut().predecessor_time(), request: TimeReq::Observed(times.observed), lead: None,
@@ -238,25 +265,18 @@ impl Engine {
             .with_visibility(Some(scope)).with_answer_replays(&replays);
         let context = DecisionContext::for_write(frame, Timestamp(times.lower), context);
         let mut admission = Admission::read(memory)?;
-        let keys = read_keys(self.head(), &request, None)?;
+        let keys = read_keys_for_write(self.head(), &write, None)?;
         let mut reads = prefetch(self.head(), self.buffers(), &keys, self.cut(), &mut admission).await?;
         loop {
-            match dispatch_request(self.head(), memory, &reads, &request, context)? {
+            match dispatch_adapter_write(self.head(), memory, &reads, &write, context)? {
                 Dispatched::NeedReads(more) => {
                     replays.read_pending(self.buffers(), &mut admission).await?;
                     reads = prefetch(self.head(), self.buffers(), &more, reads, &mut admission).await?;
                 }
-                Dispatched::Answered(receipt) => return Ok(Decision::Answer(receipt.adapter.ok_or_else(invalid)?)),
-                Dispatched::NotYet { .. } => return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early)))),
+                Dispatched::Answered(receipt) => return Ok(RawDecision::Answer(receipt.adapter.ok_or_else(invalid)?)),
+                Dispatched::NotYet { .. } => return Ok(RawDecision::Answer(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early)))),
                 Dispatched::Publication(_) => return Err(invalid()),
-                Dispatched::Decided(prepared) => {
-                    let bytes = prepared.record().encode()?.to_vec();
-                    let mut next = self.clone();
-                    let receipt = next.state.adopt_prepared(&prepared)?;
-                    let evidence = receipt.adapter.ok_or_else(invalid)?;
-                    next.record(&bytes, &evidence)?;
-                    return Ok(Decision::Append { next: Box::new(next), bytes, evidence, prepared: Box::new(prepared) });
-                }
+                Dispatched::Decided(prepared) => return Ok(RawDecision::Prepared(prepared)),
             }
         }
     }

@@ -19,8 +19,8 @@ use {
 };
 use rtdb_schema_vocab::SystemColumn;
 
-pub use crate::model::{AnswerFloor, AdapterSubmission, CatalogEffect, Cell, Decision, Declaration,
-    Effects, Frame, GrantedTime, Guard, GuardedWrite,
+pub use crate::model::{AnswerFloor, AdapterSubmission, AdapterSubmissionOf, CatalogEffect, Cell, Decision, Declaration,
+    Effects, Frame, GrantedTime, Guard, GuardedWrite, GuardedWriteOf,
     PlacedEntity, Row, RowEffect, SideIndexDeclaration, Version, When, Window};
 use rtdb_tx_contract::receipt::Receipt;
 pub(crate) use crate::model::{AssignedTime, Ungranted};
@@ -164,8 +164,8 @@ async fn open_guard_answer(
 }
 
 /// Open each distinct guard once for the submission.
-async fn open_adapter_guards(
-    adapter: &mut AdapterSubmission, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+async fn open_adapter_guards<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    adapter: &mut AdapterSubmissionOf<S>, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
     answers: &dyn AnswerHolds, is_writer_bound: bool,
 ) {
     use rtdb_submit::submit::Guard;
@@ -174,7 +174,7 @@ async fn open_adapter_guards(
     let charge_opening = || {
         if let Some(work) = &adapter.work { work.witness_checked(); }
     };
-    for guard in adapter.submit.all_guards() {
+    for guard in adapter.submit.borrow().all_guards() {
         match guard {
             Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
                 let opened = rtdb_token_issuer::open_derived_witness(database, keys, sealed).await;
@@ -194,15 +194,22 @@ async fn open_adapter_guards(
     }
 }
 
-pub async fn open_adapter_witnesses(
-    mut request: GuardedWrite, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+pub async fn open_adapter_witnesses_of<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    mut request: GuardedWriteOf<S>, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
     answers: &dyn AnswerHolds, floor: &AnswerFloor, is_writer_bound: bool,
-) -> GuardedWrite {
+) -> GuardedWriteOf<S> {
     if let Some(adapter) = &mut request.adapter {
         adapter.answer_floor = floor.clone();
         open_adapter_guards(adapter, database, keys, answers, is_writer_bound).await;
     }
     request
+}
+
+pub async fn open_adapter_witnesses(
+    request: GuardedWrite, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+    answers: &dyn AnswerHolds, floor: &AnswerFloor, is_writer_bound: bool,
+) -> GuardedWrite {
+    open_adapter_witnesses_of(request, database, keys, answers, floor, is_writer_bound).await
 }
 
 pub const LINEARIZABLE: &str = "linearizable";

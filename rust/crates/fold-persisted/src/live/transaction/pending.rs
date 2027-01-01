@@ -120,38 +120,73 @@ impl<P: PutDocument> PutEvent for PendingEvent<P> {
     }
 }
 
-pub(super) struct PendingTable<P> {
+pub(super) struct PendingExtras {
     pub(super) declared: StructFields<LogicalType>,
     pub(super) sql_declarations: StructFields<LogicalType>,
     /// The placement class this transaction declares for the table; `Home` declares none.
     pub(super) placement: PlacementClass,
-    pub(super) events: Vec<PendingEvent<P>>,
     pub(super) batches: Vec<PendingBatch>,
-    pub(super) reservation: Option<Arc<MemoryReservation>>,
 }
 
-impl<P> Default for PendingTable<P> {
+impl Default for PendingExtras {
     fn default() -> Self {
         Self {
             declared: StructFields::default(),
             sql_declarations: StructFields::default(),
             placement: PlacementClass::default(),
-            events: Vec::new(),
             batches: Vec::new(),
-            reservation: None,
         }
     }
 }
 
+fn empty_declared() -> &'static StructFields<LogicalType> {
+    static EMPTY: std::sync::OnceLock<StructFields<LogicalType>> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(StructFields::default)
+}
+
+pub(super) struct PendingTable<P> {
+    pub(super) events: Vec<PendingEvent<P>>,
+    pub(super) extras: Option<Box<PendingExtras>>,
+}
+
+impl<P> Default for PendingTable<P> {
+    fn default() -> Self {
+        Self { events: Vec::new(), extras: None }
+    }
+}
+
 impl<P> PendingTable<P> {
-    /// Adds `bytes` to this table's single retained reservation, avoiding per-event `Arc` and `Vec` allocations.
-    pub(super) fn charge(&mut self, budget: &Arc<MemoryBudget>, bytes: usize) -> Result<()> {
-        if let Some(res) = self.reservation.as_mut().and_then(Arc::get_mut) {
-            res.extend(bytes)
-        } else {
-            self.reservation = Some(budget.reserve(bytes)?);
-            Ok(())
+    pub(super) fn with_first_event(event: PendingEvent<P>) -> Self {
+        let mut events = Vec::with_capacity(1);
+        events.push(event);
+        Self { events, extras: None }
+    }
+
+    pub(super) fn extras_mut(&mut self) -> &mut PendingExtras {
+        self.extras.get_or_insert_with(|| Box::new(PendingExtras::default()))
+    }
+
+    pub(super) fn declared(&self) -> &StructFields<LogicalType> {
+        match self.extras.as_deref() {
+            Some(e) => &e.declared,
+            None => empty_declared(),
         }
+    }
+
+    pub(super) fn sql_declarations(&self) -> &StructFields<LogicalType> {
+        match self.extras.as_deref() {
+            Some(e) => &e.sql_declarations,
+            None => empty_declared(),
+        }
+    }
+
+    pub(super) fn placement(&self) -> &PlacementClass {
+        static HOME: PlacementClass = PlacementClass::Home;
+        self.extras.as_deref().map_or(&HOME, |e| &e.placement)
+    }
+
+    pub(super) fn batches(&self) -> &[PendingBatch] {
+        self.extras.as_deref().map_or(&[], |e| e.batches.as_slice())
     }
 }
 
@@ -163,22 +198,22 @@ pub(super) struct PendingBatch {
 
 impl<P: PutDocument> PendingTable<P> {
     pub(super) fn position(&self) -> WritePosition {
-        WritePosition { events: self.events.len(), batches: self.batches.len() }
+        WritePosition { events: self.events.len(), batches: self.batches().len() }
     }
 
     pub(super) fn last_batch(&self) -> Option<&IndexBatch> {
-        self.batches.last().filter(|batch| write_order::ends_in_batch(batch.preceding_events, self.events.len()))
+        self.batches().last().filter(|batch| write_order::ends_in_batch(batch.preceding_events, self.events.len()))
             .map(|batch| batch.batch.as_ref())
     }
 
     pub(super) fn compatible_runs_since(&self, written: WritePosition) -> Option<&[PendingBatch]> {
-        let runs = self.batches.get(written.batches..)?;
+        let runs = self.batches().get(written.batches..)?;
         if !pending_step::join_candidate(runs.len(), write_order::only_batches(self.events.len(), written)) {
             return None;
         }
         let first = &runs.first()?.batch;
         let schema = first.arrow().schema_ref();
-        let matches_declared = self.declared.iter().all(|(name, ty)| first.put_types().get(name) == Some(ty));
+        let matches_declared = self.declared().iter().all(|(name, ty)| first.put_types().get(name) == Some(ty));
         (matches_declared && runs.iter().all(|run| {
             pending_step::compatible(run.can_concat, run.batch.arrow().schema_ref() == schema)
         })).then_some(runs)
@@ -189,12 +224,13 @@ impl<P: PutDocument> PendingTable<P> {
     }
 
     pub(super) fn copy_since_with_base(
-        &self, written: WritePosition, template: Option<&IndexBatch>, retry_horizons: Option<&[Option<Timestamp>]>, budget: &Arc<MemoryBudget>,
+        &self, written: WritePosition, template: Option<&IndexBatch>, retry_horizons: Option<&[Option<Timestamp>]>,
+        shared_time: Option<(Timestamp, &rtdb_columnar::FundedColumn)>, budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<IndexBatch>> {
         if retry_horizons.is_none() && let Some(runs) = self.compatible_runs_since(written) {
             return Self::concat_runs(runs, budget);
         }
-        self.assemble_since_with_base(written, template, retry_horizons, budget)
+        self.assemble_since_with_base(written, template, retry_horizons, shared_time, budget)
     }
 
     pub(super) fn append_since(
@@ -202,23 +238,25 @@ impl<P: PutDocument> PendingTable<P> {
     ) -> Result<LiveTable> {
         let now = self.position();
         let batch = if pending_step::changed(now.events, now.batches, written.events, written.batches) {
-            Some(self.copy_since_with_base(written, segment.latest_batch().map(Arc::as_ref), None, budget)?)
+            Some(self.copy_since_with_base(written, segment.latest_batch().map(Arc::as_ref), None, None, budget)?)
         } else { None };
-        segment.append(&TableWrite::new(self.declared.clone(), batch), system_time)
+        segment.append(&TableWrite::new(self.declared().clone(), batch), system_time)
     }
 
     pub(super) fn assemble_since_with_base(
-        &self, written: WritePosition, template: Option<&IndexBatch>, retry_horizons: Option<&[Option<Timestamp>]>, budget: &Arc<MemoryBudget>,
+        &self, written: WritePosition, template: Option<&IndexBatch>, retry_horizons: Option<&[Option<Timestamp>]>,
+        shared_time: Option<(Timestamp, &rtdb_columnar::FundedColumn)>, budget: &Arc<MemoryBudget>,
     ) -> Result<Arc<IndexBatch>> {
         let unwritten = || invalid("A write position is past the rows of its table");
         let events = self.events.get(written.events..).ok_or_else(unwritten)?;
-        let batches = self.batches.get(written.batches..).ok_or_else(unwritten)?;
+        let all_batches = self.batches();
+        let batches = all_batches.get(written.batches..).ok_or_else(unwritten)?;
         if pending_step::events_only(batches.len()) {
-            return IndexBatch::copy_events_with_template(events, &self.declared, template, retry_horizons, budget);
+            return IndexBatch::copy_events_with_template_and_time(events, self.declared(), template, retry_horizons, shared_time, budget);
         }
         if let Some(batch) = self.reusable_batch(batches, written) { return Ok(batch); }
         let (event_count, _scratch) = Self::reserve_assembly(events, batches, budget)?;
-        let preceding: Vec<usize> = self.batches.iter().map(|page| page.preceding_events).collect();
+        let preceding: Vec<usize> = all_batches.iter().map(|page| page.preceding_events).collect();
         let pieces = write_order::since(&preceding, self.events.len(), written).ok_or_else(unwritten)?;
         let fields = self.fields_for(&pieces)?;
         let mut ordered = Vec::with_capacity(event_count);
@@ -229,7 +267,7 @@ impl<P: PutDocument> PendingTable<P> {
                     let batch = owned_event_batch(rows, fields.clone(), true, budget)?;
                     EventBatch::new(batch.as_record_batch().clone())?.extend_page_events(&mut ordered)?;
                 }
-                Piece::Batch(at) => self.batches.get(at).ok_or_else(unwritten)?.batch.view().extend_page_events(&mut ordered)?,
+                Piece::Batch(at) => all_batches.get(at).ok_or_else(unwritten)?.batch.view().extend_page_events(&mut ordered)?,
             }
         }
         IndexBatch::from_funded(owned_event_batch(&ordered, fields, true, budget)?, budget)
@@ -261,10 +299,11 @@ impl<P: PutDocument> PendingTable<P> {
         for &piece in pieces {
             self.add_types(piece, &mut document_types)?;
         }
-        let fields = IndexBatch::inferred_document_put_types(&document_types).map_or_else(|| self.declared.clone(), |types| {
-            declare_column_types(&types, &self.declared)
+        let declared = self.declared();
+        let fields = IndexBatch::inferred_document_put_types(&document_types).map_or_else(|| declared.clone(), |types| {
+            declare_column_types(&types, declared)
         });
-        Ok(pending_step::include_fields(document_types.len(), self.declared.len()).then_some(fields))
+        Ok(pending_step::include_fields(document_types.len(), declared.len()).then_some(fields))
     }
 
     fn reusable_batch(&self, batches: &[PendingBatch], written: WritePosition) -> Option<Arc<IndexBatch>> {
@@ -272,7 +311,7 @@ impl<P: PutDocument> PendingTable<P> {
             return None;
         }
         let batch = &batches.first()?.batch;
-        self.declared.iter().all(|(name, ty)| batch.put_types().get(name) == Some(ty)).then(|| Arc::clone(batch))
+        self.declared().iter().all(|(name, ty)| batch.put_types().get(name) == Some(ty)).then(|| Arc::clone(batch))
     }
 
     fn add_types(&self, piece: Piece, document_types: &mut Vec<StructFields<LogicalType>>) -> Result<()> {
@@ -284,7 +323,7 @@ impl<P: PutDocument> PendingTable<P> {
                 }
             },
             Piece::Batch(at) => {
-                let batch = &self.batches.get(at).ok_or_else(unwritten)?.batch;
+                let batch = &self.batches().get(at).ok_or_else(unwritten)?.batch;
                 if batch.headers().iter().any(|header| header.op == EventOp::Put) {
                     document_types.push(batch.put_types().clone());
                 }

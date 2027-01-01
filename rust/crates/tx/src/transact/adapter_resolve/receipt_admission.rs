@@ -9,13 +9,13 @@ mod receipt_step;
 
 use super::*;
 
-pub(in crate::transact) fn retry_adapter(
-    cut: Cut, meta: &rtdb_fold_persisted::history::DbHead, request: &GuardedWrite,
+pub(in crate::transact) fn retry_adapter<S: std::borrow::Borrow<adapter::Submit>>(
+    cut: Cut, meta: &rtdb_fold_persisted::history::DbHead, request: &GuardedWriteOf<S>,
     stored: crate::transact::receipts::Retained<StoredReceipt>, configured_retention: std::time::Duration,
 ) -> Result<Receipt> {
     use crate::transact::receipts::Retained;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-    let submit = &adapter.submit;
+    let submit = adapter.submit.borrow();
     let retention = adapter_receipt_retention(configured_retention, meta.readable_window());
     let retained = match stored.at_floor(&request.key, retention, meta.witnessed_lower()) {
         Retained::Expired { .. } => RetainedReceipt::Expired,
@@ -43,8 +43,8 @@ fn retained(stored: StoredReceipt) -> Result<RetainedReceipt<Receipt>> {
     Ok(RetainedReceipt::Comparable { fingerprint: stored.fingerprint, recorded: stored.receipt })
 }
 
-pub(super) fn check_slot(cut: Cut, adapter: &AdapterSubmission, key: &RetryIdentity) -> std::result::Result<(), Refusal> {
-    check_seat(cut, &adapter.principal, &adapter.submit, key)
+pub(super) fn check_slot<S: std::borrow::Borrow<adapter::Submit>>(cut: Cut, adapter: &AdapterSubmissionOf<S>, key: &RetryIdentity) -> std::result::Result<(), Refusal> {
+    check_seat(cut, &adapter.principal, adapter.submit.borrow(), key)
 }
 
 /// [`check_slot`] of a request, or of what a record keeps of one.

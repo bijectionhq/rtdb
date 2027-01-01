@@ -619,11 +619,11 @@ fn a_hinted_copy_gives_the_batch_that_inference_gives() {
 #[test]
 fn a_borrowed_binary_key_orders_as_the_owned_one() {
     let keys = [
-        BinaryKey(b"".as_slice().into(), Iid([9; 16])),
-        BinaryKey(b"a".as_slice().into(), Iid([1; 16])),
-        BinaryKey(b"a".as_slice().into(), Iid([2; 16])),
-        BinaryKey(b"ab".as_slice().into(), Iid([0; 16])),
-        BinaryKey(b"b".as_slice().into(), Iid([1; 16])),
+        BinaryKey::new(b"", Iid([9; 16])),
+        BinaryKey::new(b"a", Iid([1; 16])),
+        BinaryKey::new(b"a", Iid([2; 16])),
+        BinaryKey::new(b"ab", Iid([0; 16])),
+        BinaryKey::new(b"b", Iid([1; 16])),
     ];
     for left in &keys {
         for right in &keys {

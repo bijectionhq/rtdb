@@ -234,6 +234,9 @@ impl ResolvedTransact {
             return Ok(true);
         }
         // A submission with a guard or a second arm is not kept whole, so it never acknowledges only.
+        if self.opened.author_has_premises() {
+            return Ok(false);
+        }
         Ok(match (self.decoded_request()?.submission().and_then(|submission| submission.sole()), &self.receipt.adapter) {
             (Some(submit), Some(evidence)) => evidence.acknowledges_only(submit),
             _ => false,
@@ -318,7 +321,7 @@ fn project_write(lookup: Lookup<Option<RetryVerdict>>) -> Result<Lookup<Option<R
 
 impl TransactState {
     /// A retry still goes through the typed judge, but its decision needs no new family cut.
-    pub fn has_adapter_receipt(&self, set: &ReadSet, request: &GuardedWrite) -> Result<Lookup<bool>> {
+    pub fn has_adapter_receipt<S>(&self, set: &ReadSet, request: &GuardedWriteOf<S>) -> Result<Lookup<bool>> {
         lookup(set, self.head(), |reads| {
             receipts_step::occupied(find_receipt_at(reads, request.anchor, &request.key, None))
         })

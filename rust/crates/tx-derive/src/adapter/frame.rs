@@ -111,24 +111,25 @@ impl SubmitFrame {
     }
 
     /// Records a publication whose selected branch validated without row effects.
-    pub fn validated_publication<Work, Replay>(
+    pub fn validated_publication<Work, Replay, S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
         predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
-        submission: &crate::model::AdapterSubmission<Work, Replay>,
+        submission: &crate::model::AdapterSubmission<Work, Replay, S>,
     ) -> Result<Self> {
         if !frame_step::may_publish(position.0, predecessor.cut.through.0, submission.publication_settlement.is_some()) {
             return Err(invalid_frame());
         }
+        let submit = submission.submit.borrow();
         Ok(Self {
             log: predecessor.cut.log,
             order: FrameOrder {
                 predecessor_position: position.previous().ok_or_else(invalid_frame)?, predecessor_time: predecessor.time,
                 position, time, observed, assignment: None,
             },
-            principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
+            principal: submission.principal, retry_key: submit.retry_key.clone(),
             publication_manifest: submission.publication_manifest,
             metadata_digest: None,
             reclaimed_bounds: Vec::new(),
-            fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit).map_err(|_| invalid_frame())?,
+            fingerprint: super::fingerprint::ordered_fingerprint(submission, submit).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 writes: Vec::new(), adds: Vec::new(),
                 erasures: Vec::new(), rows_owed: 0,
@@ -151,6 +152,16 @@ impl SubmitFrame {
 
     /// Encode the payload for one ordered Submit record: its `rtdb.tx.SubmitFrame` message.
     pub fn encode(&self) -> Result<Vec<u8>> {
+        if let BatchOutcome::Writes { writes, adds, erasures, .. } = &self.outcome
+            && self.reclaimed_bounds.is_empty()
+            && adds.is_empty()
+        {
+            return Ok(self.encode_writes_direct(writes, erasures));
+        }
+        self.encode_via_prost()
+    }
+
+    fn encode_via_prost(&self) -> Result<Vec<u8>> {
         let mut frame = proto::SubmitFrame {
             database_id: Some(self.log.bytes().to_vec()),
             principal: Some(self.principal.to_vec()),
@@ -166,6 +177,72 @@ impl SubmitFrame {
         fields.write_head(&mut frame);
         fields.write_tail(&mut frame);
         Ok(frame.encode_to_vec())
+    }
+
+    /// Streams `proto::SubmitFrame` (with `Outcome::Writes` and no adds/reclaimed bounds) directly
+    /// into a single `Vec<u8>` in prost's exact ascending tag order, avoiding intermediate proto structs.
+    fn encode_writes_direct(&self, writes: &[Write], erasures: &[[u8; 16]]) -> Vec<u8> {
+        use crate::family::request::recorded::{
+            encode_bytes_field, encode_length_delimited_msg, encode_varint_field, write_submessage,
+        };
+        use rtdb_scalar::varint::zigzag;
+
+        let fields = self.order.fields();
+        let mut out = Vec::with_capacity(256 + writes.len().saturating_mul(160) + erasures.len().saturating_mul(36));
+        // Ascending prost tag order for SubmitFrame:
+        // 1 database_id, 2 predecessor_position, 3 predecessor_time, 4 position, 5 time, 6 observed,
+        // 7 principal, 8 retry_key, 9 fingerprint, 10 outcome::Writes, 13 publication_manifest,
+        // 20 metadata_digest, 21 effective_observed, 22 system_time_hint, 23 system_time_lead,
+        // 24 ordering_predecessor_time.
+        encode_bytes_field(1, &self.log.bytes(), &mut out);
+        if let Some(v) = fields.predecessor_position {
+            encode_varint_field(2, v, &mut out);
+        }
+        if let Some(v) = fields.predecessor_time {
+            encode_varint_field(3, zigzag(v), &mut out);
+        }
+        if let Some(v) = fields.position {
+            encode_varint_field(4, v, &mut out);
+        }
+        if let Some(v) = fields.time {
+            encode_varint_field(5, zigzag(v), &mut out);
+        }
+        if let Some(v) = fields.observed {
+            encode_varint_field(6, zigzag(v), &mut out);
+        }
+        encode_bytes_field(7, &self.principal, &mut out);
+        encode_bytes_field(8, self.retry_key().as_bytes(), &mut out);
+        encode_bytes_field(9, &self.fingerprint, &mut out);
+        write_submessage(10, &mut out, |writes_buf| {
+            for write in writes {
+                if !try_encode_write_entry(write, writes_buf) {
+                    let msg = typed::write(write);
+                    encode_length_delimited_msg(2, &msg, writes_buf);
+                }
+            }
+            for id in erasures {
+                encode_bytes_field(5, id, writes_buf);
+            }
+        });
+        if let Some(manifest) = &self.publication_manifest {
+            encode_bytes_field(13, manifest, &mut out);
+        }
+        if let Some(digest) = &self.metadata_digest {
+            encode_bytes_field(20, digest, &mut out);
+        }
+        if let Some(v) = fields.effective_observed {
+            encode_varint_field(21, zigzag(v), &mut out);
+        }
+        if let Some(v) = fields.system_time_hint {
+            encode_varint_field(22, zigzag(v), &mut out);
+        }
+        if let Some(v) = fields.system_time_lead {
+            encode_varint_field(23, v, &mut out);
+        }
+        if let Some(v) = fields.ordering_predecessor_time {
+            encode_varint_field(24, zigzag(v), &mut out);
+        }
+        out
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
@@ -358,6 +435,87 @@ fn invalid_frame() -> Anomaly {
         crate::errors::INVALID_SUBMIT_FRAME,
         "Invalid durable Submit frame",
     )
+}
+
+/// Encodes common `Write` variants (`Put` with scalar columns, `SetGlobal`) directly into
+/// `Writes.writes` (tag 2) in prost's exact ascending tag order. Returns `false` and restores
+/// `out` when a write needs the full prost fallback.
+fn try_encode_write_entry(write: &Write, out: &mut Vec<u8>) -> bool {
+    use crate::family::request::recorded::{
+        encode_bytes_field, encode_scalar_value, encode_varint_field, write_submessage,
+    };
+    use rtdb_scalar::varint::zigzag;
+
+    match write {
+        Write::Put { table, row } => {
+            let saved = out.len();
+            let mut ok = true;
+            // Writes.writes = tag 2 -> Write.put = tag 4 -> Put { table = 1, row = 2 }
+            write_submessage(2, out, |write_buf| {
+                write_submessage(4, write_buf, |put_buf| {
+                    write_submessage(1, put_buf, |tbl_buf| {
+                        encode_bytes_field(1, table.schema.as_bytes(), tbl_buf);
+                        encode_bytes_field(2, table.name.as_bytes(), tbl_buf);
+                    });
+                    write_submessage(2, put_buf, |row_buf| {
+                        // Ascending prost tag order for TypedRow:
+                        // 3 units, 4 valid, 5 expires, 6 columns, 7 units_count, 8 primary_key.
+                        for unit in &row.units {
+                            encode_bytes_field(3, unit, row_buf);
+                        }
+                        write_submessage(4, row_buf, |valid_buf| {
+                            encode_varint_field(1, zigzag(row.valid.from), valid_buf);
+                            match row.valid.to {
+                                Some(to) => encode_varint_field(2, zigzag(to), valid_buf),
+                                None => encode_bytes_field(3, &[], valid_buf),
+                            }
+                        });
+                        if let Some(expires) = row.expires {
+                            encode_varint_field(5, zigzag(expires), row_buf);
+                        }
+                        for (name, val) in &row.columns {
+                            write_submessage(6, row_buf, |field_buf| {
+                                encode_bytes_field(1, name.as_bytes(), field_buf);
+                                let val_start = field_buf.len();
+                                write_submessage(2, field_buf, |val_buf| {
+                                    if !encode_scalar_value(val, val_buf) {
+                                        ok = false;
+                                    }
+                                });
+                                if !ok {
+                                    field_buf.truncate(val_start);
+                                }
+                            });
+                            if !ok {
+                                break;
+                            }
+                        }
+                        if ok {
+                            encode_varint_field(7, row.units.len() as u64, row_buf);
+                            rtdb_storage_encoding::row_key::with_row_key(&row.key.prefix, &row.key.suffix, |pk| {
+                                encode_bytes_field(8, pk, row_buf);
+                            });
+                        }
+                    });
+                });
+            });
+            if !ok {
+                out.truncate(saved);
+            }
+            ok
+        }
+        Write::SetGlobal { key, value_digest } => {
+            // Writes.writes = tag 2 -> Write.set_global = tag 9 -> SetGlobal { key = 1, value_digest = 2 }
+            write_submessage(2, out, |write_buf| {
+                write_submessage(9, write_buf, |sg_buf| {
+                    encode_bytes_field(1, key, sg_buf);
+                    encode_bytes_field(2, value_digest, sg_buf);
+                });
+            });
+            true
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -618,6 +776,51 @@ mod tests {
         assert!(matches!(frame.outcome(), BatchOutcome::Writes { writes: decoded, .. } if decoded == &writes));
         assert_eq!(frame.encode().unwrap(), bytes);
         assert!(matches!(frame.evidence(rtdb_submit::submit::batch_digest(&bytes)), Evidence::Applied { .. }));
+    }
+
+    #[test]
+    fn direct_submit_frame_encode_matches_prost_byte_for_byte() {
+        use rtdb_schema::model::{F64, PrimaryKey, Row, ValidTime, Value};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let table = TableName::new("app", "orders").unwrap();
+        let row1 = Row {
+            key: PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"ord-1".to_vec() },
+            units: BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]),
+            valid: ValidTime { from: 100, to: Some(250) },
+            expires: Some(500),
+            columns: BTreeMap::from([
+                ("active".into(), Value::Bool(true)),
+                ("amount".into(), Value::Int64(-42)),
+                ("note".into(), Value::Utf8("hello".into())),
+                ("ratio".into(), Value::Float64(F64(1.5))),
+                ("raw".into(), Value::Binary(vec![1, 2, 3])),
+                ("ts".into(), Value::Timestamp(999)),
+                ("empty".into(), Value::Null),
+            ]),
+        };
+        let row2 = Row {
+            key: PrimaryKey { prefix: b"home".to_vec(), suffix: b"ord-2".to_vec() },
+            units: BTreeSet::new(),
+            valid: ValidTime { from: -5, to: None },
+            expires: None,
+            columns: BTreeMap::from([("id".into(), Value::Id(vec![9, 8]))]),
+        };
+        let writes = vec![
+            Write::Put { table: table.clone(), row: row1 },
+            Write::Put { table, row: row2 },
+            Write::SetGlobal { key: b"g".to_vec(), value_digest: [7u8; 32] },
+        ];
+        let mut wire = applied(writes, Vec::new());
+        wire.metadata_digest = Some(vec![4; 32]);
+        wire.publication_manifest = Some(vec![5; 32]);
+        wire.effective_observed = Some(i64::MIN);
+        wire.system_time_lead = Some(u64::MAX);
+        wire.ordering_predecessor_time = Some(100);
+        let expected = wire.encode_to_vec();
+        let frame = SubmitFrame::decode(&expected).unwrap();
+        assert_eq!(frame.encode().unwrap(), frame.encode_via_prost().unwrap());
+        assert_eq!(frame.encode().unwrap(), expected);
     }
 
 }

@@ -132,6 +132,64 @@ fn read_source(request: &Request) -> ReadsFor<'_> {
     }
 }
 
+/// The first-round read keys needed to dispatch a typed write carrying `S` (owned or borrowed [`rtdb_submit::submit::Submit`]).
+pub fn read_keys_for_write<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    head: &HeadState,
+    write: &crate::model::GuardedWriteOf<S>,
+    authority: Option<WriteAuthority>,
+) -> Result<BTreeSet<ReadKey>> {
+    let deferred = rtdb_buggify::buggify!("tx.decide.defer_prefetch_to_need_reads", 100_000);
+    if deferred { return Ok(BTreeSet::new()); }
+    Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority))
+}
+
+/// Dispatches an adapter [`GuardedWriteOf`] directly against `head` and `reads` without boxing or cloning `Submit`.
+pub fn dispatch_adapter_write<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
+    head: &HeadState,
+    memory: &Arc<MemoryBudget>,
+    reads: &ReadSet,
+    write: &crate::model::GuardedWriteOf<S>,
+    context: DecisionContext<'_>,
+) -> Result<Dispatched> {
+    let asking = write.looked_up().map(|own| head.asking(own));
+    let head = decide_step::dispatch_head(asking.as_ref(), head);
+    let replays = context.write.answer_replays;
+    struct AdapterWriteDecision<'a, S> {
+        write: &'a crate::model::GuardedWriteOf<S>,
+        context: DecisionContext<'a>,
+    }
+    impl<S: std::borrow::Borrow<rtdb_submit::submit::Submit>> state::Decide for AdapterWriteDecision<'_, S> {
+        fn decide<'v>(self, view: &View<'v>) -> Result<TxDecision<'v>> {
+            let (witnessed_lower, witnessed_upper) = decide_step::witness(
+                self.context.frame.witnessed_lower, self.context.frame.witnessed_upper,
+            );
+            let mut decision = crate::transact::decide::decide_adapter_request(
+                view,
+                self.write,
+                self.context.frame.position.0,
+                self.context.frame.time,
+                self.context.frame.census_moment,
+                witnessed_lower,
+                witnessed_upper,
+                self.context.now,
+                self.context.write.counter_epoch,
+                self.context.write.legal_erasure_bound,
+                self.context.write.answer_replays,
+                self.context.write.adapter_receipt_retention,
+            )?;
+            state::bind_decision(&mut decision, self.write)?;
+            Ok(decision)
+        }
+    }
+    let resolved = state::prepare_for_request(head, memory, reads, AdapterWriteDecision { write, context }, Some(write))?;
+    Ok(match resolved {
+        Resolved::Answered(receipt) => Dispatched::Answered(receipt),
+        Resolved::NotYet { retry_after } => Dispatched::NotYet { retry_after },
+        Resolved::NeedReads(keys) => Dispatched::NeedReads(progressing(keys, replays.is_some_and(|replays| replays.awaits_reads()))?),
+        Resolved::Decided(prepared) => Dispatched::Decided(prepared),
+    })
+}
+
 /// The first-round read keys needed to dispatch `request` at `head`.
 pub fn read_keys(
     head: &HeadState,

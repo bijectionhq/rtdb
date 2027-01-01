@@ -34,7 +34,8 @@ pub(in crate::transact) fn verify_expiry_transfers(
     view: &View<'_>, table: &TableName, projection: [u8; 32], claims: &BTreeSet<ExpiredEvent>, at: Timestamp,
 ) -> Result<bool> {
     let table_ref = table.table_ref();
-    let Some(defined) = definitions(view)?.remove(table) else { return Ok(false); };
+    let definitions = definitions_arc(view)?;
+    let Some(defined) = definitions.get(table) else { return Ok(false); };
     for claim in claims {
         let key = &claim.key;
         let iid = view.reads.entity_iid(&table_ref, &entity_id(key))?;

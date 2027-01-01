@@ -5,7 +5,7 @@
 mod judgment_step;
 
 use rtdb_query::client_write::{self, Admitted};
-use super::super::AdapterSubmission;
+use super::super::{AdapterSubmissionOf, GuardedWriteOf};
 use rtdb_storage_encoding::coord::HOME_OWNER;
 use super::super::decide::author::Author;
 use super::{*, closing_step::is_leg_live};
@@ -28,8 +28,8 @@ pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evide
     }
 }
 
-pub(in crate::transact) struct AdapterResolve<'a> {
-    pub(in crate::transact) request: &'a GuardedWrite,
+pub(in crate::transact) struct AdapterResolve<'a, S = adapter::Submit> {
+    pub(in crate::transact) request: &'a GuardedWriteOf<S>,
     pub(in crate::transact) position: u64,
     /// The time the grant of `position` assigned; `None` where no grant assigned one, and the observed time assigns it here.
     pub(in crate::transact) time: Option<GrantedTime>,
@@ -45,7 +45,9 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
-pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'v>, input: AdapterResolve<'_>) -> Result<Decision<'v>> {
+pub(in crate::transact) fn resolve_adapter<'v, S: std::borrow::Borrow<adapter::Submit>>(
+    view: &View<'v>, vacant: Vacant<'v>, input: AdapterResolve<'_, S>,
+) -> Result<Decision<'v>> {
     let request = input.request;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let admitted = match admit_adapter(view, &input, adapter)? {
@@ -75,12 +77,12 @@ pub(super) fn incarnation_matches(
     }))
 }
 
-fn admit_adapter<'a>(
-    view: &View<'_>, input: &AdapterResolve<'_>, adapter: &'a AdapterSubmission,
+fn admit_adapter<'a, S: std::borrow::Borrow<adapter::Submit>>(
+    view: &View<'_>, input: &AdapterResolve<'_, S>, adapter: &'a AdapterSubmissionOf<S>,
 ) -> Result<Judged<Admitted<'a>>> {
     let (request, now) = (input.request, input.now);
     let principal = &adapter.principal;
-    let submit = &adapter.submit;
+    let submit = adapter.submit.borrow();
     if let Err(refusal) = super::receipt_admission::check_slot(view.cut, adapter, &request.key) {
         return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
@@ -103,7 +105,7 @@ fn admit_adapter<'a>(
     Ok(Judged::Continue(admitted))
 }
 
-fn check_publication(view: &View<'_>, adapter: &AdapterSubmission, census_moment: Option<Timestamp>) -> Result<()> {
+fn check_publication<S>(view: &View<'_>, adapter: &AdapterSubmissionOf<S>, census_moment: Option<Timestamp>) -> Result<()> {
     // The applied publication settles its staged parts in the same decision.
     if judgment_step::missing_settlement(adapter.publication_manifest.is_some(), adapter.publication_settlement.is_some()) {
         return Err(invalid_record());
@@ -125,8 +127,8 @@ fn check_publication(view: &View<'_>, adapter: &AdapterSubmission, census_moment
     Ok(())
 }
 
-fn refuse_unlabelled(view: &View<'_>, request: &GuardedWrite, adapter: &AdapterSubmission) -> Option<Receipt> {
-    let submit = &adapter.submit;
+fn refuse_unlabelled<S: std::borrow::Borrow<adapter::Submit>>(view: &View<'_>, request: &GuardedWriteOf<S>, adapter: &AdapterSubmissionOf<S>) -> Option<Receipt> {
+    let submit = adapter.submit.borrow();
     let visibility = &adapter.visibility;
     // The refusal comes before any global or counter is read, so it tells nothing of one.
     if !submit.admits_unlabelled_writes(visibility) {
@@ -140,8 +142,8 @@ fn refuse_unlabelled(view: &View<'_>, request: &GuardedWrite, adapter: &AdapterS
     None
 }
 
-fn judge_adapter<'a, 'v>(
-    view: &'a View<'v>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, admitted: Admitted<'_>,
+fn judge_adapter<'a, 'v, S: std::borrow::Borrow<adapter::Submit>>(
+    view: &'a View<'v>, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>, admitted: Admitted<'_>,
 ) -> Result<Judged<(ViewPredecessor<'a, 'v>, Resolution, AssignedTime, Option<adapter::Commitments>, Option<Vec<u8>>)>> {
     let (request, position, now, time, answer_replays) = (input.request, input.position, input.now, input.time, input.answer_replays);
     let assignment = match GrantedTime::at_head(view.cut, now, time) {
@@ -158,14 +160,14 @@ fn judge_adapter<'a, 'v>(
     let (resolved, commitments, arm_bytes) = resolve_reads(view, &mut predecessor, adapter, admitted, now, position, assignment)?;
     let resolution = match resolved {
         Ok(resolution) => resolution,
-        Err(refusal) => return Ok(Judged::Answer(refused_answer(view, &mut predecessor, request, &adapter.submit, refusal)?)),
+        Err(refusal) => return Ok(Judged::Answer(refused_answer(view, &mut predecessor, request, adapter.submit.borrow(), refusal)?)),
     };
     let time = assignment.map_err(crate::system_time::time_refusal)?;
     Ok(Judged::Continue((predecessor, resolution, time, commitments, arm_bytes)))
 }
 
-fn resolve_reads(
-    view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, adapter: &AdapterSubmission, admitted: Admitted<'_>,
+fn resolve_reads<S>(
+    view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, adapter: &AdapterSubmissionOf<S>, admitted: Admitted<'_>,
     now: Timestamp, position: u64, assignment: std::result::Result<AssignedTime, crate::system_time::TimeRefusal>,
 ) -> Result<(std::result::Result<Resolution, Refusal>, Option<adapter::Commitments>, Option<Vec<u8>>)> {
     let visibility = &adapter.visibility;
@@ -216,8 +218,8 @@ fn unique_count(view: &View<'_>, read: UniqueRead) -> Result<(UniqueRead, u64)> 
     Ok((read, count?))
 }
 
-fn refused_answer(
-    view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, request: &GuardedWrite, submit: &adapter::Submit, refusal: Refusal,
+fn refused_answer<S>(
+    view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, request: &GuardedWriteOf<S>, submit: &adapter::Submit, refusal: Refusal,
 ) -> Result<Receipt> {
     match refusal {
         Refusal::StoredContradiction { table } => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
@@ -239,8 +241,8 @@ fn refused_answer(
     }
 }
 
-fn ordered_frame(
-    view: &View<'_>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, resolution: Resolution, time: AssignedTime,
+fn ordered_frame<S: std::borrow::Borrow<adapter::Submit>>(
+    view: &View<'_>, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>, resolution: Resolution, time: AssignedTime,
 ) -> Result<Judged<SubmitFrame>> {
     let (request, position, now) = (input.request, input.position, input.now);
     let batch = match resolution {
@@ -260,12 +262,12 @@ fn ordered_frame(
     Ok(Judged::Continue(batch))
 }
 
-fn append_adapter<'v>(
-    view: &View<'v>, vacant: Vacant<'v>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission,
+fn append_adapter<'v, S: std::borrow::Borrow<adapter::Submit>>(
+    view: &View<'v>, vacant: Vacant<'v>, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>,
     admitted: Admitted<'_>, predecessor: &mut ViewPredecessor<'_, '_>, mut batch: SubmitFrame, time: AssignedTime,
     commitments: Option<&adapter::Commitments>, arm_bytes: Option<&[u8]>,
 ) -> Result<Decision<'v>> {
-    let (request, submit, position, now, census_moment) = (input.request, &adapter.submit, input.position, input.now, input.census_moment);
+    let (request, submit, position, now, census_moment) = (input.request, adapter.submit.borrow(), input.position, input.now, input.census_moment);
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
     let (outcome, Decided { metadata, effects, author }) = match batch.outcome() {
         BatchOutcome::Writes { writes, rows_owed, .. } => {
@@ -281,7 +283,7 @@ fn append_adapter<'v>(
         }
     };
     // The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
-    let (recorded, decoded_recorded) = RecordedRequest::of_adapter_with_commitments_and_arm_opened(
+    let (recorded, _has_premises) = RecordedRequest::encode_adapter_direct(
         request, Answered::of(batch.outcome()), commitments, arm_bytes,
     )?;
     let requested_bytes = recorded.as_bytes().len().saturating_add(submit.guards.len().saturating_mul(128));
@@ -314,7 +316,7 @@ fn append_adapter<'v>(
             receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
             request: Some(recorded),
             adapter_frame: Some(frame),
-            opened: super::super::opened::Opened::preopened(requested_bytes, batch, decoded_recorded).leaving(left), appended: None,
+            opened: super::super::opened::Opened::preopened_author(requested_bytes, batch, commitments.cloned()).leaving(left), appended: None,
         },
         typed: Some(typed),
         author,
@@ -323,11 +325,11 @@ fn append_adapter<'v>(
     })
 }
 
-fn execute_writes(
-    view: &View<'_>, cut: Cut, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, admitted: Admitted<'_>,
+fn execute_writes<S: std::borrow::Borrow<adapter::Submit>>(
+    view: &View<'_>, cut: Cut, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>, admitted: Admitted<'_>,
     writes: &[adapter::Write], rows_owed: usize,
 ) -> Result<Judged<Decided>> {
-    let (request, position, submit, visibility) = (input.request, input.position, &adapter.submit, &adapter.visibility);
+    let (request, position, submit, visibility) = (input.request, input.position, adapter.submit.borrow(), &adapter.visibility);
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let mut then = Candidate::new(view, cut)?;
@@ -348,11 +350,11 @@ fn execute_writes(
     Ok(Judged::Continue(decided))
 }
 
-fn finish_writes(
-    view: &View<'_>, cut: Cut, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, writes: &[adapter::Write],
+fn finish_writes<S: std::borrow::Borrow<adapter::Submit>>(
+    view: &View<'_>, cut: Cut, input: &AdapterResolve<'_, S>, adapter: &AdapterSubmissionOf<S>, writes: &[adapter::Write],
     rows_owed: usize, closed: &BTreeSet<Vec<u8>>, mut decided: Decided,
 ) -> Result<Decided> {
-    let (submit, position, witnessed_lower, counter_epoch) = (&adapter.submit, input.position, input.witnessed_lower, input.counter_epoch);
+    let (submit, position, witnessed_lower, counter_epoch) = (adapter.submit.borrow(), input.position, input.witnessed_lower, input.counter_epoch);
     let selected = submit.ops.as_slice();
     decided.metadata.set_globals(writes);
     if let Some(decision) = counter_decision(selected, adapter.counter_actor, witnessed_lower)? {
@@ -378,8 +380,8 @@ fn finish_writes(
     Ok(decided)
 }
 
-fn erase_deadline(
-    input: &AdapterResolve<'_>, cut: Cut, effects: &[Effect],
+fn erase_deadline<S>(
+    input: &AdapterResolve<'_, S>, cut: Cut, effects: &[Effect],
 ) -> Result<Option<Timestamp>> {
     let (witnessed_upper, legal_erasure_bound) = (input.witnessed_upper, input.legal_erasure_bound);
     // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
