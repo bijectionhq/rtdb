@@ -339,12 +339,12 @@
       ]
     },
     "w29_c18_point_read_keeps_pages": {
-      "defect": "Keeps the pages of many keys.",
+      "defect": "Keeps pages for zero keys.",
       "mutate": [
         {
           "file": "rust/crates/query/src/point_read/point_read_step.rs",
-          "find": "    keys == 1\n",
-          "replace": "    true\n"
+          "find": "    persisted && keys > 0\n",
+          "replace": "    persisted\n"
         }
       ],
       "expect": [

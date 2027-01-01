@@ -13,7 +13,7 @@
         "rust/crates/storage-encoding/src/key_id.rs"
       ],
       "require": {
-        "key construction accepts the whole unit without a routing prefix": "pub fn of\\(unit: &\\[u8\\]\\) -> Self \\{\\s*let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(b\"rtdb\\.erased-unit\\.v1\\\\0\"\\);\\s*digest\\.update\\(unit\\);"
+        "key construction accepts the whole unit without a routing prefix": "const KEY_ID_DOMAIN: &\\[u8\\] = b\"rtdb\\.erased-unit\\.v1\\\\0\";[\\s\\S]*?pub fn of\\(unit: &\\[u8\\]\\) -> Self \\{\\s*if unit\\.len\\(\\) <= KEY_ID_CACHE_MAX_LEN \\{\\s*return Self\\(KEY_ID_TLS\\.with\\(\\|cache\\| cache\\.borrow_mut\\(\\)\\.lookup_or_insert\\(unit\\)\\)\\);\\s*\\}\\s*let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(KEY_ID_DOMAIN\\);\\s*digest\\.update\\(unit\\);"
       },
       "forbid": {
         "unit identity carries no retired Home or numeric cell routing": "\\b(?:HOME_UNIT_PREFIX|unit_prefix_number|UnitAnchorKey)\\b"

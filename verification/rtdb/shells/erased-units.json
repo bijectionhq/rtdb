@@ -92,7 +92,7 @@
       "require": {
         "a marker id names a unit only when its binary value is exactly one digest": "pub fn of_marker_id\\(id: &EntityId\\) -> Option<Self> \\{\\s*match id \\{\\s*EntityId::Binary\\(bytes\\) => <\\[u8; 32\\]>::try_from\\(bytes\\.as_slice\\(\\)\\)\\.ok\\(\\)\\.map\\(Self\\),\\s*_ => None,\\s*\\}\\s*\\}",
         "the unit key is the complete finalized digest": "digest\\.update\\(unit\\);\\s*Self\\(digest\\.finalize\\(\\)\\.into\\(\\)\\)\\s*\\}",
-        "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
+        "the unit digest hashes the unit under its dedicated domain": "const KEY_ID_DOMAIN: &\\[u8\\] = b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\";[\\s\\S]*?head\\.copy_from_slice\\(KEY_ID_DOMAIN\\);[\\s\\S]*?tail\\.copy_from_slice\\(unit\\);[\\s\\S]*?Sha256::digest\\(buf\\.get\\(\\.\\.total\\)[\\s\\S]*?digest\\.update\\(KEY_ID_DOMAIN\\);\\s*digest\\.update\\(unit\\);"
       }
     },
     {

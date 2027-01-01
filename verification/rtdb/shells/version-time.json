@@ -309,7 +309,7 @@
         "rust/crates/format/src/batch.rs"
       ],
       "require": {
-        "page and scalar headers decode the same optional position": "(?s)fn prepare_page_events\\(.*?let position = Self::decode_position\\(event_positions, row\\)\\?;.*?fn event_position\\(.*?Self::decode_position\\(Some\\(positions\\), row\\).*?fn decode_position\\(.*?column\\.filter\\(\\|positions\\| positions\\.is_valid\\(row\\)\\).*?positions\\.value\\(row\\)\\.try_into\\(\\)\\.map\\(EventPosition::from_bytes\\).*?fn header\\(.*?let position = self\\.event_position\\(row\\)\\?;"
+        "page and scalar headers decode the same optional position": "(?s)fn prepare_page_events\\(.*?let position = Self::decode_position\\(event_positions, row\\)\\?;.*?fn decode_position\\(.*?column\\.filter\\(\\|positions\\| positions\\.is_valid\\(row\\)\\).*?positions\\.value\\(row\\)\\.try_into\\(\\)\\.map\\(EventPosition::from_bytes\\).*?pub fn header\\(&self, row: usize\\) -> Result<EventHeader> \\{\\s*self\\.prepare_headers\\(\\)\\?\\(row\\)\\s*\\}.*?pub fn prepare_headers\\(.*?let position = Self::decode_position\\(event_positions, row\\)\\?;"
       }
     },
     {

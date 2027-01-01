@@ -1159,8 +1159,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/open_columns/operators_step.rs",
-          "find": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, inner_join: bool, all_count: bool) -> bool {\n    groups == 0 && aggregates > 0 && ",
-          "replace": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, inner_join: bool, all_count: bool) -> bool {\n    groups == 0 && "
+          "find": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, supports_count: bool, all_count: bool) -> bool {\n    groups == 0 && aggregates > 0 && ",
+          "replace": "pub(super) fn needs_count_alone(groups: usize, aggregates: usize, supports_count: bool, all_count: bool) -> bool {\n    groups == 0 && "
         }
       ],
       "expect": [
