@@ -2,7 +2,7 @@ use arrow_array::{
     BinaryArray, BooleanArray, FixedSizeBinaryArray, Float32Array, Float64Array,
     Int8Array, Int16Array, Int32Array, Int64Array, StringArray,
     cast::AsArray,
-    types::{Float16Type, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type},
+    types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type},
 };
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, UnionMode};
@@ -21,8 +21,10 @@ use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
+mod numbers;
 mod scalar;
 use arrow_step::{Stored, Wanted};
+use numbers::{NumericElements, typed_numeric_element};
 pub(in crate::codec) use scalar::{TemporalTags, temporal_text};
 use scalar::{json_integer, range_bounds, write_scalar};
 
@@ -594,9 +596,19 @@ fn encode_sequence(
     if !is_list(cell) {
         return Ok(None);
     }
-    let Some(values) = cell.sequence() else {
+    let Some((field, array, range)) = cell.sequence_range() else {
         return Ok(None);
     };
+    if let Some(numbers) = NumericElements::open(ty, field, array, range.clone()) {
+        let reservation = memory.reserve(numbers.bound()?)?;
+        let mut bytes = Vec::new();
+        if format == Format::Binary {
+            bytes.try_reserve_exact(numbers.binary_len()?).map_err(|_| size_error())?;
+        }
+        numbers.write(format, &mut String::new(), &mut bytes)?;
+        return settle(bytes, reservation);
+    }
+    let values = range.map(|row| ArrowCell { field, array, row });
     let reservation = memory.reserve(array_bound(ty, cell, values.len())?)?;
     let bytes = array_payload(ty, format, values, |element, cell| {
         let cell = cell.physical()?;
@@ -633,6 +645,10 @@ fn write_arrow_array(
     let Some((field, array, range)) = cell.sequence_range() else {
         return Ok(ArrowWrite::Unsupported);
     };
+    if let Some(numbers) = NumericElements::open(ty, field, array, range.clone()) {
+        scratch.with_workspace(numbers.bound()?, |float| numbers.write(format, float, output))?;
+        return Ok(ArrowWrite::Written);
+    }
     let values = || range.clone().map(move |row| ArrowCell { field, array, row });
     let element = array_element_type(ty)?;
     let mut has_nulls = false;
@@ -657,44 +673,18 @@ fn typed_array_element(element: PgType, cell: ArrowCell<'_>) -> Result<Option<Ar
     if cell.is_null()? {
         return Ok(Some(ArrayElement::Null));
     }
-    if matches!(element, PgType::Int4 | PgType::Int8) {
-        return Ok(cell.integer().map(ArrayElement::Integer));
-    }
     if element == PgType::Text {
         return Ok(element_text(cell).map(ArrayElement::Text));
     }
     if !cell.field.metadata().is_empty() {
         return Ok(None);
     }
-    Ok(match element {
-        PgType::Float4 => element_float4(cell).map(ArrayElement::Float4),
-        PgType::Float8 => element_float8(cell).map(ArrayElement::Float8),
-        _ => None,
-    })
+    let Some(values) = rtdb_columnar::Cells::open(cell.array)? else { return Ok(None); };
+    Ok(values.get(cell.row)?.and_then(|raw| typed_numeric_element(element, raw)))
 }
 
 fn element_text(cell: ArrowCell<'_>) -> Option<&str> {
     if is_keyword_text(cell) { Some(cell.array.as_string::<i32>().value(cell.row)) } else { cell.utf8() }
-}
-
-fn element_float4(cell: ArrowCell<'_>) -> Option<f32> {
-    let ArrowCell { field, array, row } = cell;
-    match field.data_type() {
-        DataType::Float16 => Some(array.as_primitive::<Float16Type>().value(row).to_f32()),
-        DataType::Float32 => Some(array.as_primitive::<Float32Type>().value(row)),
-        DataType::Float64 => Some(array.as_primitive::<Float64Type>().value(row) as f32),
-        _ => cell.integer().map(|value| value as f32),
-    }
-}
-
-fn element_float8(cell: ArrowCell<'_>) -> Option<f64> {
-    let ArrowCell { field, array, row } = cell;
-    match field.data_type() {
-        DataType::Float16 => Some(array.as_primitive::<Float16Type>().value(row).to_f64()),
-        DataType::Float32 => Some(f64::from(array.as_primitive::<Float32Type>().value(row))),
-        DataType::Float64 => Some(array.as_primitive::<Float64Type>().value(row)),
-        _ => cell.integer().map(|value| value as f64),
-    }
 }
 
 fn settle(bytes: Vec<u8>, reservation: Arc<MemoryReservation>) -> Result<Option<EncodedValue>> {

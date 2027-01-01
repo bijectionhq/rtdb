@@ -126,6 +126,26 @@ pub(super) fn sign_byte(first: Option<u8>) -> u8 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures held(out, 8192 + binary)))]
 pub(super) fn numeric_bytes(binary: usize) -> Option<usize> { binary.checked_add(8192) }
 
+/// ArrowCell::payload_bytes counts a list slot and a present fixed scalar as 32 bytes each.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures held(out, 32 * elements + 32 * present),
+))]
+pub(super) fn fixed_array_payload(elements: usize, present: usize) -> Option<usize> {
+    let Some(parts) = elements.checked_add(present) else { return None; };
+    parts.checked_mul(32)
+}
+
+/// One length word per element, then the payload of each present element.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures held(out, (if dimensionless { 12 } else { 20 }) + 4 * count + (if wide { 8 * present } else { 4 * present })),
+))]
+pub(super) fn numeric_array_bytes(count: usize, present: usize, wide: bool, dimensionless: bool) -> Option<usize> {
+    let Some(lengths) = count.checked_mul(4) else { return None; };
+    let Some(values) = present.checked_mul(if wide { 8 } else { 4 }) else { return None; };
+    let Some(body) = lengths.checked_add(values) else { return None; };
+    body.checked_add(if dimensionless { 12 } else { 20 })
+}
+
 /// What an array is funded with, by the bytes that it stores and its number of elements. The text of a float can be longer than
 /// its storage is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

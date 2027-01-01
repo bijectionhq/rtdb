@@ -29,6 +29,7 @@ Text input follows `core/src/main/kotlin/xtdb/pgwire/PgType.kt`, `PgTypes.kt`, a
 Text Bind uses native float parsing for `real` and `double precision` scalars and arrays.
 Binary arrays admit null elements only when the header flag is one.
 The decoder checks the element OID, bounds and room for every length word before sizing the Arrow child buffers.
+For flat numeric output arrays, the selected validity bits determine the charge, binary length and null flag before a single pass over the values.
 Text `integer[]` and `bigint[]` Bind preserve null elements through execution.
 Binary numerics follow `NumericBin` framing, including the pinned sign bit for zero.
 All signed-short header fields and scale/weight calculations are checked and return an error on overflow rather than wrapping; a zero digit count returns zero before reading the remaining header.
