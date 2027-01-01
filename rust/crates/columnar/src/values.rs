@@ -286,17 +286,20 @@ fn read_typed(logical: &LogicalType, field: &Field, array: &dyn Array, row: usiz
 }
 
 fn read_selected<'a, T>(
-    logical: &LogicalType, field: &Field, array: &'a dyn Array, row: usize,
+    mut logical: &LogicalType, field: &Field, array: &'a dyn Array, row: usize,
     read_leaf: impl Fn(&LogicalType, &Field, &'a dyn Array, usize) -> Result<T> + Copy,
 ) -> Result<T> {
     check_read_position(logical, field, array, row)?;
     if let Some(held) = crate::parts::held(field, array, row)? {
         return read_selected(held_type(logical, &held)?.as_ref(), held.field, held.array, held.row, read_leaf);
     }
-    if let LogicalType::Maybe(inner) = logical
-        && array.is_valid(row)
-    {
-        return read_selected(inner, field, array, row, read_leaf);
+    if matches!(logical, LogicalType::Maybe(_)) && array.is_valid(row) {
+        while let LogicalType::Maybe(inner) = logical {
+            logical = inner.as_ref();
+        }
+        if *logical == LogicalType::Nothing {
+            return Err(read_error(values_step::ReadFault::Bottom));
+        }
     }
     read_leaf(logical, field, array, row)
 }
@@ -370,6 +373,49 @@ fn read_struct(children: &StructFields<LogicalType>, field: &Field, array: &dyn 
 }
 
 fn read_scalar(scalar: &ScalarType, array: &dyn Array, row: usize) -> Result<Value> {
+    match (scalar, array.data_type()) {
+        (ScalarType::Binary, DataType::Binary) => {
+            return Ok(Value::Binary(crate::parts::bytes::<arrow_array::types::BinaryType>(array, row)?.to_vec()));
+        }
+        (ScalarType::Utf8, DataType::Utf8) => {
+            let strings = crate::parts::cast::<arrow_array::StringArray>(array)?;
+            crate::parts::bytes::<arrow_array::types::Utf8Type>(array, row)?;
+            return Ok(Value::Utf8(strings.value(row).to_owned()));
+        }
+        (ScalarType::FixedSizeBinary(width), DataType::FixedSizeBinary(actual)) if actual == width => {
+            return Ok(Value::FixedSizeBinary(crate::parts::fixed_bytes(array, row)?.to_vec()));
+        }
+        (ScalarType::I64, DataType::Int64) => {
+            let ints = crate::parts::cast::<arrow_array::Int64Array>(array)?;
+            let page = crate::parts::page(ints)?;
+            return Ok(Value::I64(page.get(row).ok_or_else(layout_error)?.ok_or_else(layout_error)?));
+        }
+        (ScalarType::F64, DataType::Float64) => {
+            let floats = crate::parts::cast::<arrow_array::Float64Array>(array)?;
+            let page = crate::parts::page(floats)?;
+            return Ok(Value::F64(page.get(row).ok_or_else(layout_error)?.ok_or_else(layout_error)?));
+        }
+        (ScalarType::Bool, DataType::Boolean) => {
+            let bools = crate::parts::cast::<arrow_array::BooleanArray>(array)?;
+            let bits = crate::parts::bits(bools.values())?;
+            if let Some(valid) = crate::parts::valid(bools.nulls())?
+                && !valid.get(row).ok_or_else(layout_error)?
+            {
+                return Err(layout_error());
+            }
+            return Ok(Value::Bool(bits.get(row).ok_or_else(layout_error)?));
+        }
+        (
+            ScalarType::Timestamp { unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone },
+            DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, tz),
+        ) if tz.as_deref() == timezone.as_deref() => {
+            let ts = crate::parts::cast::<arrow_array::TimestampMicrosecondArray>(array)?;
+            let page = crate::parts::page(ts)?;
+            let value = page.get(row).ok_or_else(layout_error)?.ok_or_else(layout_error)?;
+            return Value::timestamp(value, rtdb_storage_encoding::logical::TimeUnit::Microsecond, timezone.clone());
+        }
+        _ => {}
+    }
     if let ScalarType::Decimal { bit_width, .. } = scalar && !values_step::decimal_bit_width_valid(*bit_width) {
         return Err(decimal_width());
     }

@@ -19,7 +19,7 @@ use super::*;
     #[test]
     fn full_page_and_empty_put_projection_keep_distinct_cache_identities() {
         let full = PreparedProjection::new(DataProjection::Full);
-        assert_eq!(full.identity, projection_fingerprint(0x01, None));
+        assert_eq!(full.identity, projection_fingerprint(ProjectionKind::Full, None));
         assert_ne!(full.identity, PreparedProjection::new(DataProjection::PutColumns(&[])).identity);
         assert_ne!(PreparedProjection::narrow_scan(&[]).identity, PreparedProjection::new(DataProjection::PutColumns(&[])).identity);
     }

@@ -157,10 +157,10 @@ impl CensusFold {
 
     pub fn update_index_bytes(&mut self, id: RowId, at: Timestamp, segments: &[(Interval, u64)]) -> Result<()> {
         self.advance_timeline(at)?;
-        let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
-        let mut next = old.clone();
-        next.make_mut().reindex(at, segments)?;
-        self.replace(id, Some(&old), next)
+        self.mutate_existing(id, |timeline| {
+            timeline.reindex(at, segments)?;
+            Ok(true)
+        })
     }
 
     pub fn advance(&mut self, at: Timestamp) -> Result<()> {
@@ -198,10 +198,13 @@ impl CensusFold {
             loop {
                 let first = self.due.iter().next().copied();
                 let Some((_, id)) = first.filter(|&(time, _)| step::change_due(Some(time.0), at.0)) else { break; };
-                let row = self.rows.get(&id).cloned().ok_or_else(totals_mismatch)?;
-                let mut next = row.clone();
-                next.make_mut().advance(at)?;
-                self.replace(id, Some(&row), next)?;
+                if !self.rows.contains_key(&id) {
+                    return Err(totals_mismatch());
+                }
+                self.mutate_existing(id, |timeline| {
+                    timeline.advance(at)?;
+                    Ok(true)
+                })?;
             }
         }
         self.time = at;
@@ -216,13 +219,18 @@ impl CensusFold {
 
     fn put_version(&mut self, id: RowId, valid: Interval, mark: EraseMark, size: RowSize) -> Result<()> {
         let contribution = Contribution { size, system_from: mark.time, version: mark.version, ordinal: mark.ordinal };
-        let old = self.rows.get(&id).cloned();
-        let mut next = match &old {
-            Some(row) => row.clone(),
-            None => Row::new(RowTimeline::empty(self.time)),
-        };
-        next.make_mut().write_version(self.time, valid, Some(contribution))?;
-        self.replace(id, old.as_ref(), next)
+        let time = self.time;
+        if let Some(row) = self.rows.get_mut(&id) {
+            let old_current = row.current();
+            let old_next = row.next_change();
+            row.make_mut().write_version(time, valid, Some(contribution))?;
+            let new_current = row.current();
+            let new_next = row.next_change();
+            return self.finish_in_place(id, old_current, old_next, new_current, new_next);
+        }
+        let mut next = Row::new(RowTimeline::empty(time));
+        next.make_mut().write_version(time, valid, Some(contribution))?;
+        self.insert_fresh(id, next)
     }
 
     pub fn delete(&mut self, id: RowId, at: Timestamp, valid: Interval) -> Result<()> {
@@ -232,10 +240,10 @@ impl CensusFold {
 
     fn delete_at(&mut self, id: RowId, at: Timestamp, valid: Interval) -> Result<()> {
         self.advance_timeline(at)?;
-        let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
-        let mut next = old.clone();
-        next.make_mut().write(at, valid, None)?;
-        self.replace(id, Some(&old), next)
+        self.mutate_existing(id, |timeline| {
+            timeline.write(at, valid, None)?;
+            Ok(true)
+        })
     }
 
     pub fn erase(&mut self, id: RowId) -> Result<()> {
@@ -254,11 +262,51 @@ impl CensusFold {
     }
 
     fn mask_row(&mut self, id: RowId, covered: impl Fn(Contribution) -> bool) -> Result<()> {
-        let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
-        let mut next = old.clone();
-        if next.make_mut().mask(covered) {
-            self.replace(id, Some(&old), next)?;
+        self.mutate_existing(id, |timeline| Ok(timeline.mask(covered)))
+    }
+
+    fn mutate_existing(
+        &mut self,
+        id: RowId,
+        mutate: impl FnOnce(&mut RowTimeline) -> Result<bool>,
+    ) -> Result<()> {
+        let Some(row) = self.rows.get_mut(&id) else { return Ok(()); };
+        let old_current = row.current();
+        let old_next = row.next_change();
+        let changed = mutate(row.make_mut())?;
+        if !changed {
+            return Ok(());
         }
+        let new_current = row.current();
+        let new_next = row.next_change();
+        self.finish_in_place(id, old_current, old_next, new_current, new_next)
+    }
+
+    fn finish_in_place(
+        &mut self,
+        id: RowId,
+        old_current: Option<RowSize>,
+        old_next: Option<Timestamp>,
+        new_current: Option<RowSize>,
+        new_next: Option<Timestamp>,
+    ) -> Result<()> {
+        self.aggregate.replace(id.0, old_current, new_current)?;
+        if old_next != new_next {
+            if let Some(time) = old_next {
+                self.due.remove(&(time, id));
+            }
+            held::schedule(&mut self.due, id, new_next);
+        }
+        if new_next.is_none() && new_current.is_none() {
+            self.rows.remove(&id);
+        }
+        Ok(())
+    }
+
+    fn insert_fresh(&mut self, id: RowId, after: Row) -> Result<()> {
+        let counts = after.current();
+        self.aggregate.replace(id.0, None, counts)?;
+        held::hold(&mut self.rows, &mut self.due, id, after, counts.is_some(), |row: &Row| row.next_change());
         Ok(())
     }
 
@@ -349,13 +397,6 @@ impl CensusFold {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MOMENT_REGRESSED, "The restore marker lies below the predecessor's census moment"));
         }
         self.moment_time = at;
-        Ok(())
-    }
-
-    fn replace(&mut self, id: RowId, before: Option<&Row>, after: Row) -> Result<()> {
-        let (counted, counts) = (before.and_then(|row| row.current()), after.current());
-        self.aggregate.replace(id.0, counted, counts)?;
-        held::hold(&mut self.rows, &mut self.due, id, after, counts.is_some(), |row: &Row| row.next_change());
         Ok(())
     }
 }

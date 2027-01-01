@@ -238,10 +238,11 @@ impl<P: PutDocument> PendingTable<P> {
             return None;
         }
         let first = &runs.first()?.batch;
-        let schema = first.arrow().schema_ref();
+        let schema = first.schema_ref();
         let matches_declared = self.declared().iter().all(|(name, ty)| first.put_types().get(name) == Some(ty));
         (matches_declared && runs.iter().all(|run| {
-            pending_step::compatible(run.can_concat, run.batch.arrow().schema_ref() == schema)
+            let run_schema = run.batch.schema_ref();
+            pending_step::compatible(run.can_concat, Arc::ptr_eq(run_schema, schema) || run_schema == schema)
         })).then_some(runs)
     }
 

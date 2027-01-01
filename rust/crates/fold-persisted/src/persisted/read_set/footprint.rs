@@ -22,15 +22,21 @@ pub struct ReadFootprint {
     pub(super) tables: Option<BTreeMap<TableRef, TableTouch>>,
 }
 
-/// The `_id` column of a batch whose puts all have binary ids, read without a cell map for each row.
-struct BinaryIds<'a> {
-    operations: &'a arrow_array::UnionArray,
-    put: i8,
-    ids: &'a arrow_array::BinaryArray,
+/// The `_id` column of a batch whose puts all have binary or compact ids, read without a cell map for each row.
+enum BinaryIds<'a> {
+    Compact(&'a IndexBatch),
+    Arrow {
+        operations: &'a arrow_array::UnionArray,
+        put: i8,
+        ids: &'a arrow_array::BinaryArray,
+    },
 }
 
 impl<'a> BinaryIds<'a> {
     fn of(batch: &'a IndexBatch) -> Option<Self> {
+        if batch.is_compact() {
+            return Some(Self::Compact(batch));
+        }
         use arrow_array::Array as _;
         let operations = batch.arrow().column_by_name("op")?.as_any().downcast_ref::<arrow_array::UnionArray>()?;
         let arrow_schema::DataType::Union(fields, arrow_schema::UnionMode::Dense) = operations.data_type() else { return None };
@@ -38,15 +44,32 @@ impl<'a> BinaryIds<'a> {
         let puts = operations.child(put).as_any().downcast_ref::<arrow_array::StructArray>()?;
         let slot = puts.fields().iter().position(|field| field.name() == "_id")?;
         let ids = puts.column(slot).as_any().downcast_ref::<arrow_array::BinaryArray>()?;
-        Some(Self { operations, put, ids })
+        Some(Self::Arrow { operations, put, ids })
     }
 
     /// The key of the put at `row`.
     fn key(&self, row: usize) -> RowKey {
-        use arrow_array::Array as _;
-        if self.operations.type_id(row) != self.put { return RowKey::Keyless; }
-        let offset = self.operations.value_offset(row);
-        if self.ids.is_null(offset) { RowKey::Unordered } else { RowKey::Ordered(self.ids.value(offset).to_vec()) }
+        match self {
+            Self::Compact(batch) => {
+                if let Some(bytes) = batch.compact_binary_id(row) {
+                    return RowKey::Ordered(bytes.to_vec());
+                }
+                match batch.compact_cell(row, "_id") {
+                    None => RowKey::Keyless,
+                    Some(crate::live::CompactCellRef::Binary(b) | crate::live::CompactCellRef::FixedSizeBinary(b)) => {
+                        RowKey::Ordered(b.to_vec())
+                    }
+                    Some(crate::live::CompactCellRef::Utf8(s)) => RowKey::Ordered(s.as_bytes().to_vec()),
+                    Some(_) => RowKey::Unordered,
+                }
+            }
+            Self::Arrow { operations, put, ids } => {
+                use arrow_array::Array as _;
+                if operations.type_id(row) != *put { return RowKey::Keyless; }
+                let offset = operations.value_offset(row);
+                if ids.is_null(offset) { RowKey::Unordered } else { RowKey::Ordered(ids.value(offset).to_vec()) }
+            }
+        }
     }
 }
 
@@ -67,12 +90,15 @@ fn changes_everything(write: &StagedWrite) -> bool {
 
 /// Each row of `batch`, with the key it was put under.
 fn touched_rows(batch: &IndexBatch, touch: &mut TableTouch) -> Result<()> {
-    let identity = ["_id".to_owned()];
     let binary = BinaryIds::of(batch);
+    let mut identity: Option<[String; 1]> = None;
     for (row, header) in batch.headers().iter().enumerate() {
         let key = match (step::key_source(header.op == EventOp::Put, binary.is_some()), &binary) {
             (KeySource::Binary, Some(ids)) => ids.key(row),
-            (KeySource::Binary, None) | (KeySource::Stored, _) => stored_key(batch, row, &identity)?,
+            (KeySource::Binary, None) | (KeySource::Stored, _) => {
+                let id_col = identity.get_or_insert_with(|| ["_id".to_owned()]);
+                stored_key(batch, row, id_col)?
+            }
             (KeySource::Nowhere, _) => RowKey::Keyless,
         };
         touch.row(header.iid, key);

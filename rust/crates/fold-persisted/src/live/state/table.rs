@@ -1062,7 +1062,7 @@ impl LiveTable {
     }
     /// Whether a delete of this table carries erasure units.
     pub fn carries_delete_units(&self) -> bool {
-        self.batches().any(|batch| batch.arrow().column_by_name(rtdb_format::event::DELETE_UNITS_FIELD).is_some())
+        self.batches().any(|batch| batch.schema_ref().field_with_name(rtdb_format::event::DELETE_UNITS_FIELD).is_ok())
     }
 
     fn block_page_evidence_fields(&self) -> Vec<Field> {
@@ -1070,7 +1070,7 @@ impl LiveTable {
             rtdb_format::event::delete_units_field(),
             rtdb_format::event::retry_horizon_field(),
         ].into_iter()
-            .filter(|field| self.relation.iter().any(|(_, batch)| batch.arrow().column_by_name(field.name()).is_some()))
+            .filter(|field| self.relation.iter().any(|(_, batch)| batch.schema_ref().field_with_name(field.name()).is_ok()))
             .collect()
     }
 
@@ -1091,7 +1091,7 @@ impl LiveTable {
     }
 
     fn block_page_sources(&self, recency: bool, schema: &arrow_schema::Schema) -> Option<Vec<&FundedBatch>> {
-        let all_match = self.relation.iter().all(|(_, batch)| batch.arrow().schema_ref().as_ref() == schema);
+        let all_match = self.relation.iter().all(|(_, batch)| batch.schema_ref().as_ref() == schema);
         table_step::block_pages_reuse_sources(recency, all_match)
             .then(|| self.relation.iter().map(|(_, batch)| batch.funded()).collect())
     }
@@ -1100,7 +1100,7 @@ impl LiveTable {
         let _reservation = memory.reserve(ByteSum::of(self.relation.len()).times(64).plus(4096).get().ok_or_else(|| invalid("Invalid block page inventory size"))?)?;
         let include_origins = self.relation.iter().any(|(_, batch)| batch.view().has_origin_column());
         let redacted_leg = self.relation.iter().any(|(_, batch)| batch.view().has_redacted_leg());
-        let all_recency = self.relation.iter().all(|(_, batch)| batch.arrow().column_by_name("_recency").is_some());
+        let all_recency = self.relation.iter().all(|(_, batch)| batch.schema_ref().field_with_name("_recency").is_ok());
         let recency = table_step::block_pages_use_recency(self.relation.is_empty(), all_recency);
         let (schema, schema_reservation) = rtdb_format::batch::owned_live_event_schema(&self.column_types, recency, redacted_leg, memory)?;
         // Run ends inside a PUT still go through the live index's plain union admission.

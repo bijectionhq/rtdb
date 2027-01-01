@@ -1,6 +1,7 @@
 //! The stored typed table registry entry shared by the writer and retained reads.
 
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     sync::{Arc, OnceLock, RwLock},
 };
@@ -14,10 +15,40 @@ mod envelope;
 pub const DEFINITION_CELL: &str = "def";
 
 const DEFINITION_CACHE_CAP: usize = 2048;
+const TLS_CACHE_CAP: usize = 16;
+
+thread_local! {
+    static TLS_DEFINITIONS: RefCell<Vec<(Arc<[u8]>, Arc<Defined>)>> = const { RefCell::new(Vec::new()) };
+}
 
 fn definition_cache() -> &'static RwLock<BTreeMap<u64, (Arc<[u8]>, Arc<Defined>)>> {
     static CACHE: OnceLock<RwLock<BTreeMap<u64, (Arc<[u8]>, Arc<Defined>)>>> = OnceLock::new();
     CACHE.get_or_init(|| RwLock::new(BTreeMap::new()))
+}
+
+fn tls_lookup(body: &[u8]) -> Option<Arc<Defined>> {
+    TLS_DEFINITIONS.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let pos = cache.iter().position(|(raw, _)| raw.len() == body.len() && raw.as_ref() == body)?;
+        let found = Arc::clone(&cache[pos].1);
+        if pos != 0 {
+            let entry = cache.remove(pos);
+            cache.insert(0, entry);
+        }
+        Some(found)
+    })
+}
+
+fn tls_insert(raw: Arc<[u8]>, parsed: Arc<Defined>) {
+    TLS_DEFINITIONS.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if let Some(pos) = cache.iter().position(|(existing, _)| existing.len() == raw.len() && existing.as_ref() == raw.as_ref()) {
+            cache.remove(pos);
+        } else if cache.len() >= TLS_CACHE_CAP {
+            cache.pop();
+        }
+        cache.insert(0, (raw, parsed));
+    });
 }
 
 pub fn definitions() -> TableRef { TableRef::new("rtdb", "_tables") }
@@ -52,20 +83,27 @@ pub fn decode_definition_bytes_shared(body: Option<&[u8]>) -> Result<Arc<Defined
         envelope::Invalid::Missing => invalid("The typed registry row lacks a binary definition"),
         envelope::Invalid::Format => invalid("Unknown typed definition format"),
     })?;
+    if let Some(parsed) = tls_lookup(body) {
+        return Ok(parsed);
+    }
     let key = envelope::fingerprint(body);
     if let Ok(cache) = definition_cache().read()
         && let Some((raw, parsed)) = cache.get(&key)
         && raw.as_ref() == body
     {
-        return Ok(Arc::clone(parsed));
+        let parsed = Arc::clone(parsed);
+        tls_insert(Arc::clone(raw), Arc::clone(&parsed));
+        return Ok(parsed);
     }
     let parsed: Arc<Defined> = Arc::new(serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))?);
+    let raw: Arc<[u8]> = Arc::from(body);
     if let Ok(mut cache) = definition_cache().write() {
         if envelope::starts_over(cache.len(), DEFINITION_CACHE_CAP) {
             cache.clear();
         }
-        cache.insert(key, (Arc::<[u8]>::from(body), Arc::clone(&parsed)));
+        cache.insert(key, (Arc::clone(&raw), Arc::clone(&parsed)));
     }
+    tls_insert(raw, Arc::clone(&parsed));
     Ok(parsed)
 }
 
