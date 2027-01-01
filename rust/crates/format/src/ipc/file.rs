@@ -12,13 +12,14 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{FundedAllocation, frame_digest::FRAME_DIGEST_LEN};
 use rtdb_ipc::{
     admission::{FileLayout, allocation_add, allocation_mul, inspect_file},
+    admission_step::footer_reserve_bound,
     allocation::BLOCK_ALIGNMENT,
-    decoded_schema,
+    arrow_tail::footer_in, block_header, data_block, decoded_schema,
     file::{
         FILE_BLOCK_ALIGNMENT, FilePages, RangeReader, RetainedReader, StreamReader, block_message, prepare_block_header,
         read_block, read_block_copy, read_footer_place,
     },
-    invalid, read_error, within,
+    footer_blocks, invalid, read_error, validate_decimal_metadata, within,
 };
 use rtdb_value::error::Result;
 
@@ -125,6 +126,79 @@ impl RetainedReader for BufferedReader {
     }
 }
 
+/// Inspect the same metadata as a stream reader, borrowing it from the immutable file.
+/// Only compressed buffer lengths require reads from the body.
+fn inspect_buffer(bytes: &[u8], projection: Option<Vec<usize>>) -> Result<(PageDecoder, FileLayout)> {
+    let place = footer_in(bytes).map_err(invalid)?;
+    footer_reserve_bound(place.len()).ok_or_else(|| invalid("Arrow inspection allocation overflow"))?;
+    let footer = rtdb_arrow_ipc::root_as_footer(within(bytes, place.clone())?).map_err(invalid)?;
+    validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
+    let mut layout = FileLayout::empty(place.len());
+    let mut reader = Cursor::new(bytes);
+    for (block, dictionary) in footer_blocks(&footer) {
+        let extent = data_block(block, place.start as u64)?;
+        let (metadata, _) = extent.within(place.start).ok_or_else(|| invalid("Arrow block passes its file"))?;
+        let metadata = within(bytes, metadata)?;
+        let header = block_header(metadata)?;
+        let message = rtdb_arrow_ipc::root_as_message(within(metadata, header.clone())?).map_err(invalid)?;
+        layout.add_block(&mut reader, extent, header.end, dictionary, &message)?;
+    }
+    let pages = PageDecoder::from_parsed_footer(footer, place.start as u64, projection)?;
+    Ok((pages, layout))
+}
+
+#[cfg(test)]
+#[test]
+fn borrowed_inspection_matches_streaming_for_compressed_dictionaries_and_projections() {
+    use arrow_array::{ArrayRef, Int64Array, builder::StringDictionaryBuilder, types::Int32Type};
+    use rtdb_arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
+
+    let mut dictionary = StringDictionaryBuilder::<Int32Type>::new();
+    for i in 0..1024 { dictionary.append(if i % 2 == 0 { "even" } else { "odd" }).unwrap(); }
+    let page = RecordBatch::try_from_iter([
+        ("label", Arc::new(dictionary.finish()) as ArrayRef),
+        ("key", Arc::new(Int64Array::from_iter_values(0..1024)) as ArrayRef),
+    ]).unwrap();
+    let projection = vec![1, 0, 1];
+    let expected = page.project(&projection).unwrap();
+    for codec in [None, Some(CompressionType::ZSTD), Some(CompressionType::LZ4_FRAME)] {
+        let options = IpcWriteOptions::default().try_with_compression(codec).unwrap();
+        let mut writer = FileWriter::try_new_with_options(Vec::new(), page.schema_ref(), options).unwrap();
+        writer.write(&page).unwrap();
+        writer.write(&page).unwrap();
+        let bytes = writer.into_inner().unwrap();
+        let expected_layout = inspect_file(&mut Cursor::new(&bytes)).unwrap();
+        let (decoder, layout) = inspect_buffer(&bytes, Some(projection.clone())).unwrap();
+        assert_eq!(layout, expected_layout);
+        assert_eq!(decoder.page_count(), 2);
+        let buffer = Buffer::from_vec(bytes);
+        let mut direct = ArrowFile::from_buffer(buffer.clone(), Some(projection.clone())).unwrap();
+        let mut inspected = ArrowFile::from_inspected_buffer(buffer, Some(projection.clone()), layout).unwrap();
+        assert_eq!(direct.read_page(1).unwrap(), expected);
+        assert_eq!(inspected.read_page(0).unwrap(), expected);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn borrowed_inspection_rejects_the_same_bad_trailers_and_block_headers() {
+    use arrow_array::{ArrayRef, Int64Array};
+
+    let page = RecordBatch::try_from_iter([("v", Arc::new(Int64Array::from(vec![7])) as ArrayRef)]).unwrap();
+    let mut data = rtdb_ipc::write_file(&page.schema(), &[page], &MemoryBudget::new(1 << 20)).unwrap();
+    let (decoder, layout) = inspect_buffer(&data, None).unwrap();
+    let block = decoder.page_range(0).unwrap().start as usize;
+    for length in [0, 9, data.len() - 1] {
+        let input = &data[..length];
+        let expected = inspect_file(&mut Cursor::new(input)).unwrap_err();
+        assert_eq!(inspect_buffer(input, None).err().unwrap().code, expected.code);
+        assert_eq!(ArrowFile::from_inspected_buffer(Buffer::from_slice_ref(input), None, layout.clone()).err().unwrap().code, expected.code);
+    }
+    data[block..block + 8].fill(0);
+    let expected = inspect_file(&mut Cursor::new(&data)).unwrap_err();
+    assert_eq!(inspect_buffer(&data, None).err().unwrap().code, expected.code);
+}
+
 #[cfg(test)]
 #[test]
 fn retained_block_views_end_at_or_before_eof() {
@@ -155,13 +229,14 @@ impl ArrowFile {
     }
 
     pub fn from_buffer(buffer: Buffer, projection: Option<Vec<usize>>) -> Result<Self> {
-        let mut reader = BufferedReader { buffer, position: 0 };
-        let layout = inspect_file(&mut reader)?;
-        Self::from_inspected_buffer(reader.buffer, projection, layout)
+        let (pages, layout) = inspect_buffer(buffer.as_slice(), projection)?;
+        Self::open_pages(Box::new(BufferedReader { buffer, position: 0 }), pages, layout)
     }
 
     pub fn from_inspected_buffer(buffer: Buffer, projection: Option<Vec<usize>>, layout: FileLayout) -> Result<Self> {
-        Self::open_inspected(Box::new(BufferedReader { buffer, position: 0 }), projection, layout)
+        let place = footer_in(buffer.as_slice()).map_err(invalid)?;
+        let pages = PageDecoder::from_footer(within(buffer.as_slice(), place.clone())?, place.start as u64, projection)?;
+        Self::open_pages(Box::new(BufferedReader { buffer, position: 0 }), pages, layout)
     }
 
     pub fn from_reader(mut reader: impl Read + Seek + Send + 'static, projection: Option<Vec<usize>>) -> Result<Self> {
@@ -349,6 +424,10 @@ pub(super) enum ProjectionFallback {
 impl PageDecoder {
     pub fn from_footer(bytes: &[u8], data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
         let footer = rtdb_arrow_ipc::root_as_footer(bytes).map_err(invalid)?;
+        Self::from_parsed_footer(footer, data_end, projection)
+    }
+
+    fn from_parsed_footer(footer: rtdb_arrow_ipc::Footer<'_>, data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
         let pages = FilePages::from_parsed_footer(footer, data_end, projection)?;
         let source = pages.source_schema();
         if file_step::has_event_markers(source.index_of("_iid").is_ok(), source.index_of("op").is_ok()) {
