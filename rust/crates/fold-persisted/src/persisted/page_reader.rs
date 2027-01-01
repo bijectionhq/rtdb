@@ -1180,7 +1180,7 @@ async fn visit_opened_pages_prefetched<M>(
     cancellation: &tokio_util::sync::CancellationToken,
     projection: DataProjection<'_>,
     prefetch: PrefetchConfig,
-    mut on_page: impl FnMut(usize, M, Arc<EventBatch>) -> Result<()>,
+    mut on_page: impl FnMut(usize, M, &AdmittedPage) -> Result<()>,
 ) -> Result<()> {
     let lookahead = prefetch.normalized_lookahead();
     let mut pending = pages.into_iter().peekable();
@@ -1198,8 +1198,8 @@ async fn visit_opened_pages_prefetched<M>(
         }
         let Some((page, meta, place, decoded)) = next_prefetched(cancellation, &mut in_flight).await? else { break; };
         ahead.end(place);
-        let (events, _, _charge) = decoded?.into_events();
-        on_page(page, meta, events)?;
+        let admitted = decoded?;
+        on_page(page, meta, &admitted)?;
     }
     Ok(())
 }
@@ -1258,7 +1258,7 @@ async fn visit_trie_events_as(
         cancellation,
         projection,
         PrefetchConfig::default(),
-        |_page, (), events| visit(events.as_ref()),
+        |_page, (), admitted| visit(admitted.events()),
     ).await
 }
 
@@ -2509,8 +2509,8 @@ mod routed_visits {
         }
         file.open(memory).await?;
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-        visit_opened_pages_prefetched(&file, pages.into_iter().map(|(p, (_, r))| (p, r)), memory, cancellation, projection, prefetch, |page, rows, events| {
-            deliver_routed_page(&file, page, rows, &events, stats.as_deref_mut(), &mut visit)
+        visit_opened_pages_prefetched(&file, pages.into_iter().map(|(p, (_, r))| (p, r)), memory, cancellation, projection, prefetch, |page, rows, admitted| {
+            deliver_routed_page(&file, page, rows, admitted.events(), stats.as_deref_mut(), &mut visit)
         }).await
     }
 
