@@ -53,14 +53,16 @@ impl RetirementTime {
 }
 
 impl RetirementTimes {
-    pub fn check(self, _active: &EraseActivation) -> Result<RetirementTime, RetirementTimeRefusal> {
-        use RetirementTimeRefusal::{InvalidTime, MissingWitness, StillAdmissible, UndeclaredBound};
+    fn evidence(&self) -> Result<(u64, i64), RetirementTimeRefusal> {
+        use RetirementTimeRefusal::{MissingWitness, UndeclaredBound};
+        match retirement_evidence(self.declared_bound_micros, self.witnessed_lower.map(|time| time.0)) {
+            RetirementEvidence::Undeclared => Err(UndeclaredBound),
+            RetirementEvidence::Unwitnessed => Err(MissingWitness),
+            RetirementEvidence::Ready(bound, lower) => Ok((bound, lower)),
+        }
+    }
 
-        let (bound, lower) = match retirement_evidence(self.declared_bound_micros, self.witnessed_lower.map(|time| time.0)) {
-            RetirementEvidence::Undeclared => return Err(UndeclaredBound),
-            RetirementEvidence::Unwitnessed => return Err(MissingWitness),
-            RetirementEvidence::Ready(bound, lower) => (bound, lower),
-        };
+    fn deadlines(&self) -> (Option<i64>, Option<i64>) {
         let mint = match self.selector_age {
             SelectorAge::ExactOnly => None,
             SelectorAge::DatedUnits { latest_mint } => Some(latest_mint.0),
@@ -69,6 +71,14 @@ impl RetirementTimes {
             WorkExpiry::NoFreshWork => None,
             WorkExpiry::Latest(expiry) => Some(expiry.0),
         };
+        (mint, work)
+    }
+
+    pub fn check(self, _active: &EraseActivation) -> Result<RetirementTime, RetirementTimeRefusal> {
+        use RetirementTimeRefusal::{InvalidTime, StillAdmissible};
+        let (bound, lower) = self.evidence()?;
+
+        let (mint, work) = self.deadlines();
         match judge_retirement(
             self.closed_at.0, self.clock_allowance_micros, bound, mint, work, lower, self.previous_floor.map(|floor| floor.0),
         ) {

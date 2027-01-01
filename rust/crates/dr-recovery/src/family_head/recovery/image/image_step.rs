@@ -134,3 +134,23 @@ pub(crate) fn layout_valid(length: usize, slash: bool, nil_database: bool, nil_a
 pub(crate) fn capture_version(base: u64, tail: Option<u64>) -> u64 {
     match tail { Some(version) => version, None => base }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) <==> (first is Some && last is Some),
+        out matches Some((a, b)) ==> (first == Some(a) && last == Some(b)),
+))]
+pub(crate) fn extent_bounds(first: Option<u64>, last: Option<u64>) -> Option<(u64, u64)> {
+    match (first, last) {
+        (Some(a), Some(b)) => Some((a, b)),
+        (None, _) | (Some(_), None) => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn suffix_inventory_requires_both_endpoints() {
+    assert_eq!(extent_bounds(Some(3), Some(7)), Some((3, 7)));
+    assert_eq!(extent_bounds(Some(3), None), None);
+    assert_eq!(extent_bounds(None, Some(7)), None);
+}

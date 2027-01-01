@@ -262,19 +262,23 @@ impl ImageBase {
     }
 
     fn check(&self) -> Result<()> {
-        if !image_step::base_coordinates(
+        if !self.valid_base() {
+            return Err(fault("Recovery image base has invalid coordinates or ordering"));
+        }
+        Ok(())
+    }
+
+    fn valid_base(&self) -> bool {
+        image_step::base_coordinates(
             self.database.is_nil(), self.position, self.cut.basis.database_id() == *self.database.as_bytes(),
             self.cut.system_time == Timestamp::MIN,
-        ) || !image_step::base_contents(self.root_publish.len(), self.open_erases.len())
-            || !image_step::base_catalog(
+        ) && image_step::base_contents(self.root_publish.len(), self.open_erases.len())
+            && image_step::base_catalog(
                 self.retired_effects.is_sorted_by(|a, b| a < b),
                 self.units.is_sorted_by(|a, b| a.name < b.name),
                 self.units.iter().any(|unit| unit.name.is_empty()),
                 self.birth.check(), self.replaced.admits(&self.destroyed),
-            ) {
-            return Err(fault("Recovery image base has invalid coordinates or ordering"));
-        }
-        Ok(())
+            )
     }
 
     fn write(&self, salt: &ImageSalt, out: &mut Writer) {
@@ -287,6 +291,10 @@ impl ImageBase {
         for effect in &self.retired_effects {
             out.bytes(effect);
         }
+        self.write_catalog(out);
+    }
+
+    fn write_catalog(&self, out: &mut Writer) {
         out.bytes(&self.catalog_root).bytes(&self.root_publish).array(self.units.len() as u64);
         for unit in &self.units {
             out.array(3).str(&unit.name).bytes(&unit.sealed_digest).bytes(&unit.bytes);
@@ -345,17 +353,21 @@ fn write_birth(out: &mut Writer, birth: &ImageBirth) {
         ImageAccess::Hidden => { out.array(1).u8(ACCESS_HIDDEN); }
         ImageAccess::Open => { out.array(1).u8(ACCESS_OPEN); }
         ImageAccess::Restricted { identities, ceilings } => {
-            out.array(3).u8(ACCESS_RESTRICTED).array(identities.selectors().len() as u64);
-            for selector in identities.selectors() {
-                write_selector(out, selector);
-            }
-            out.array(ceilings.entries().len() as u64);
-            for ceiling in ceilings.entries() {
-                out.array(3);
-                write_selector(out, &ceiling.identity);
-                out.bool(ceiling.rights.erase).bool(ceiling.rights.export);
-            }
+            write_restricted(out, identities, ceilings);
         }
+    }
+}
+
+fn write_restricted(out: &mut Writer, identities: &DatabaseAudience, ceilings: &KeyGrants) {
+    out.array(3).u8(ACCESS_RESTRICTED).array(identities.selectors().len() as u64);
+    for selector in identities.selectors() {
+        write_selector(out, selector);
+    }
+    out.array(ceilings.entries().len() as u64);
+    for ceiling in ceilings.entries() {
+        out.array(3);
+        write_selector(out, &ceiling.identity);
+        out.bool(ceiling.rights.erase).bool(ceiling.rights.export);
     }
 }
 
@@ -371,7 +383,7 @@ fn write_selector(out: &mut Writer, selector: &PrincipalIdentity) {
 
 fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
     array(input, 4)?;
-    let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
+    let realm = super::witness_step::decoded_field(CellName::try_from(input.str()?.to_owned()))?;
     let statement = BirthStatement::from_slice(input.bytes()?)?;
     let audience_seed = AudienceSeed::new(input.bytes()?.try_into().ok()?);
     let access = read_access(input)?;
@@ -401,8 +413,8 @@ fn read_restricted(input: &mut Reader<'_>) -> Option<ImageAccess> {
         return None;
     }
     Some(ImageAccess::Restricted {
-        identities: DatabaseAudience::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()).ok()?,
-        ceilings: KeyGrants::try_from(ceilings).ok()?,
+        identities: super::witness_step::decoded_field(DatabaseAudience::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()))?,
+        ceilings: super::witness_step::decoded_field(KeyGrants::try_from(ceilings))?,
     })
 }
 
@@ -410,12 +422,12 @@ fn read_selector(input: &mut Reader<'_>) -> Option<PrincipalIdentity> {
     let fields = input.array()?;
     Some(match (input.u8()?, fields) {
         (SELECTOR_LOCAL, 4) => PrincipalIdentity::Local {
-            realm: CellName::try_from(input.str()?.to_owned()).ok()?, subject: input.str()?.to_owned(),
+            realm: super::witness_step::decoded_field(CellName::try_from(input.str()?.to_owned()))?, subject: input.str()?.to_owned(),
             incarnation: AccountIncarnation::from_bytes(fixed(input)?),
         },
         (SELECTOR_OIDC, 3) => PrincipalIdentity::Oidc { issuer: input.str()?.to_owned(), subject: input.str()?.to_owned() },
         (SELECTOR_KEY, 3) => PrincipalIdentity::CapabilityKey {
-            cell: CellName::try_from(input.str()?.to_owned()).ok()?, key_digest: fixed(input)?,
+            cell: super::witness_step::decoded_field(CellName::try_from(input.str()?.to_owned()))?, key_digest: fixed(input)?,
         },
         _ => return None,
     })
@@ -661,28 +673,40 @@ impl RecoveryImageBuilder for CertifiedImageBuilder {
         let mut logical = opened.cut;
         let mut records = Vec::new();
         for (object, bytes) in suffix.iter().zip(objects) {
-            let extent = ImageSuffix::decode(&bytes)?;
-            if !image_step::suffix_entry(
-                extent.database == bucket.database, extent.first(), extent.last(), object.first, object.last,
-            ) {
-                return Err(fault("Recovery image suffix disagrees with its certified inventory entry"));
-            }
-            for record in extent.records {
-                if !image_step::record_advances(
-                    follows(record.position, physical), record.version, logical.basis.version().0,
-                    record.system_time.0, logical.system_time.0,
-                ) {
-                    return Err(fault("Recovery image suffix is not contiguous above its base"));
-                }
-                physical = record.position;
-                logical = TimedCut { basis: Cut::new(*bucket.database.as_bytes(), record.version), system_time: record.system_time };
-                records.push(record);
-            }
+            let extent = open_extent(bucket, object, &bytes)?;
+            (physical, logical) = append_extent(extent, physical, logical, &mut records)?;
         }
         Ok(CertifiedImage {
             base: opened, base_digest: base.sha256, lineage: bucket.founder, suffix: records, physical: Lsn(physical), logical, closures: Vec::new(),
         })
     }
+}
+
+fn append_extent(
+    extent: ImageSuffix, mut physical: u64, mut logical: TimedCut, records: &mut Vec<ImageRecord>,
+) -> Result<(u64, TimedCut)> {
+    for record in extent.records {
+        if !image_step::record_advances(
+            follows(record.position, physical), record.version, logical.basis.version().0,
+            record.system_time.0, logical.system_time.0,
+        ) {
+            return Err(fault("Recovery image suffix is not contiguous above its base"));
+        }
+        physical = record.position;
+        logical = TimedCut { basis: Cut::new(*extent.database.as_bytes(), record.version), system_time: record.system_time };
+        records.push(record);
+    }
+    Ok((physical, logical))
+}
+
+fn open_extent(bucket: &Bucket, object: &Object, bytes: &[u8]) -> Result<ImageSuffix> {
+    let extent = ImageSuffix::decode(bytes)?;
+    if !image_step::suffix_entry(
+        extent.database == bucket.database, extent.first(), extent.last(), object.first, object.last,
+    ) {
+        return Err(fault("Recovery image suffix disagrees with its certified inventory entry"));
+    }
+    Ok(extent)
 }
 
 /// Object names of one shipment attempt, the same in both regions: each region holds its own seal of the same
@@ -744,6 +768,26 @@ impl ImageCapture {
     }
 }
 
+fn encode_inventory(
+    layout: &ImageLayout, base: &ImageBase, suffix: &[ImageSuffix], entropy: &dyn bijection_effects::Entropy,
+) -> Result<(BTreeMap<String, Zeroizing<Vec<u8>>>, Object, Vec<Object>)> {
+    let mut objects = BTreeMap::new();
+    let mut inventory = |locator: String, first: u64, last: u64, plain: Zeroizing<Vec<u8>>| -> Result<Object> {
+        let object = Object::describe(locator.clone(), first, last, &plain)?;
+        objects.insert(locator, plain);
+        Ok(object)
+    };
+    let base_object = inventory(layout.base(), base.position, base.position, base.encode(&ImageSalt::draw(entropy)?)?)?;
+    let mut suffix_objects = Vec::with_capacity(suffix.len());
+    for extent in suffix {
+        let Some((first, last)) = image_step::extent_bounds(extent.first(), extent.last()) else {
+            return Err(fault("Recovery image suffix needs at least one batch"));
+        };
+        suffix_objects.push(inventory(layout.suffix(first), first, last, extent.encode(&ImageSalt::draw(entropy)?)?)?);
+    }
+    Ok((objects, base_object, suffix_objects))
+}
+
 /// Encode one capture, each object under a salt of its own, and inventory its plaintext objects, then prepare its signed
 /// certificate through [`prepare_shipment`], which seals each object into each region under that region's own bucket generation.
 /// The returned shipment publishes the certificate only after every object reads back from both regions.
@@ -757,20 +801,7 @@ pub async fn prepare_image_shipment<'a>(
     let through_version = capture.through_version();
     let ImageCapture { bucket, bucket_time, writer_epoch, certified, base, suffix, open_erase, held_rows } = capture;
     let layout = ImageLayout::new(prefix, bucket.database, through, attempt)?;
-    let mut objects = BTreeMap::new();
-    let mut inventory = |locator: String, first: u64, last: u64, plain: Zeroizing<Vec<u8>>| -> Result<Object> {
-        let object = Object::describe(locator.clone(), first, last, &plain)?;
-        objects.insert(locator, plain);
-        Ok(object)
-    };
-    let base_object = inventory(layout.base(), base.position, base.position, base.encode(&ImageSalt::draw(entropy)?)?)?;
-    let mut suffix_objects = Vec::with_capacity(suffix.len());
-    for extent in &suffix {
-        let (Some(first), Some(last)) = (extent.first(), extent.last()) else {
-            return Err(fault("Recovery image suffix needs at least one batch"));
-        };
-        suffix_objects.push(inventory(layout.suffix(first), first, last, extent.encode(&ImageSalt::draw(entropy)?)?)?);
-    }
+    let (objects, base_object, suffix_objects) = encode_inventory(&layout, &base, &suffix, entropy)?;
     let body = CertificateBody {
         bucket,
         writer_epoch,

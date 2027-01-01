@@ -64,12 +64,23 @@ impl FamilyHeader {
 
     /// Open an exact header named by the witness or durable preparation custody.
     pub fn open(family: &FamilyAddress, expected: HeadIdentity, bytes: &[u8]) -> Result<Self> {
+        let (predecessor, operation, state_root) = Self::read_fields(family, expected.revision, bytes)?;
+        let header = Self::successor(family.clone(), predecessor, operation, state_root)?;
+        if header.identity() != expected {
+            return Err(invalid_header());
+        }
+        Ok(header)
+    }
+
+    fn read_fields(
+        family: &FamilyAddress, expected_revision: u64, bytes: &[u8],
+    ) -> Result<(Option<HeadIdentity>, [u8; 32], [u8; 32])> {
         use recovery::witness::{HeaderLayout, header_layout};
 
         let prefix = header_prefix(family);
         let tail = bytes.strip_prefix(prefix.as_slice()).ok_or_else(invalid_header)?;
         let (revision, tail) = u64::restore(tail).map_err(|_| invalid_header())?;
-        let (predecessor, operation, state_root) = match header_layout(revision, expected.revision) {
+        Ok(match header_layout(revision, expected_revision) {
             HeaderLayout::Invalid => return Err(invalid_header()),
             HeaderLayout::First => {
                 let stored::First { operation, state_root } = read_image(tail).map_err(|_| invalid_header())?;
@@ -79,12 +90,7 @@ impl FamilyHeader {
                 let stored::Later { predecessor, operation, state_root } = read_image(tail).map_err(|_| invalid_header())?;
                 (Some(HeadIdentity { revision: previous, digest: predecessor }), operation, state_root)
             }
-        };
-        let header = Self::successor(family.clone(), predecessor, operation, state_root)?;
-        if header.identity() != expected {
-            return Err(invalid_header());
-        }
-        Ok(header)
+        })
     }
 
     pub fn family(&self) -> &FamilyAddress { &self.family }
@@ -255,12 +261,9 @@ impl FamilyHead {
     }
 
     async fn outcome(&self, header: &FamilyHeader) -> Result<Option<AdvanceOutcome>> {
-        use recovery::witness::{JournalRead, Resolution, journal_read, resolution};
+        use recovery::witness::{JournalRead, journal_read};
 
-        if header.family() != &self.family {
-            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family header belongs to another founder or domain"));
-        }
-
+        self.check_family(header)?;
         let live = self.witness.read_index(&self.family).await?;
         let candidate = header.identity();
         let winner = match journal_read(live.map(|head| (head, head.revision)), candidate.revision, live == header.predecessor()) {
@@ -269,11 +272,24 @@ impl FamilyHead {
             JournalRead::Current(head) => head,
             JournalRead::Earlier(at) => self.witness.committed_at(&self.family, at).await?,
         };
-        Ok(Some(match resolution(winner.revision, candidate.revision, winner == candidate) {
+        Self::resolve_winner(winner, candidate).map(Some)
+    }
+
+    fn check_family(&self, header: &FamilyHeader) -> Result<()> {
+        if header.family() != &self.family {
+            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family header belongs to another founder or domain"));
+        }
+
+        Ok(())
+    }
+
+    fn resolve_winner(winner: HeadIdentity, candidate: HeadIdentity) -> Result<AdvanceOutcome> {
+        use recovery::witness::{Resolution, resolution};
+        Ok(match resolution(winner.revision, candidate.revision, winner == candidate) {
             Resolution::WrongRevision => return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness returned a different journal revision")),
             Resolution::Committed => AdvanceOutcome::Committed(winner),
             Resolution::Superseded => AdvanceOutcome::Superseded { winner },
-        }))
+        })
     }
 }
 

@@ -224,7 +224,7 @@ impl FamilyState {
         ordered.sort_by_key(|closure| (closure.link.before.issuer, closure.link.position));
         for closure in &ordered {
             let issuer = closure.link.before.issuer;
-            let current = marks.get(&issuer).copied().unwrap_or(IssuerMark { issuer, position: 0, chain: [0; 32] });
+            let current = super::witness_step::closure_base(marks.get(&issuer).copied(), IssuerMark { issuer, position: 0, chain: [0; 32] });
             if closure.link.before != current {
                 return Err(fault("A family closure does not continue its issuer's committed chain"));
             }
@@ -276,7 +276,11 @@ impl FamilyState {
             (false, std::collections::BTreeMap::new())
         };
         let marks_ok = newest.values().all(|after| self.issuer_marks.contains(after));
-        match super::witness_step::family_state_verdict(order_valid, chain_valid, marks_ok) {
+        Self::state_result(super::witness_step::family_state_verdict(order_valid, chain_valid, marks_ok))
+    }
+
+    fn state_result(verdict: super::witness_step::FamilyStateVerdict) -> Result<()> {
+        match verdict {
             super::witness_step::FamilyStateVerdict::InvalidOrder => Err(fault("A family state has invalid ordering")),
             super::witness_step::FamilyStateVerdict::BrokenChain => Err(fault("A family state's closures do not chain within their issuer")),
             super::witness_step::FamilyStateVerdict::MarkMismatch => Err(fault("A family state's marks disagree with the closures it applied")),
@@ -329,6 +333,10 @@ impl FamilyState {
         for effect in &self.retired_effects {
             out.bytes(effect);
         }
+        self.write_closures(out);
+    }
+
+    fn write_closures(&self, out: &mut Writer) {
         out.array(self.closures.len() as u64);
         for closure in &self.closures {
             write_link(out, closure);
@@ -375,6 +383,16 @@ impl RegionalMedium {
         &self.region
     }
 
+    async fn confirm_exact(&self, key: &str, bytes: &[u8]) -> Result<()> {
+        use super::witness_step::{immutable_create_step, ImmutableCreateOutcome};
+        let stored = self.read(key).await?;
+        match immutable_create_step(stored.is_some(), stored.as_deref() == Some(bytes)) {
+            ImmutableCreateOutcome::Matched => Ok(()),
+            ImmutableCreateOutcome::Diverged => Err(fault("A regional recovery object holds other bytes")),
+            ImmutableCreateOutcome::Missing => Err(unavailable(&self.region, key, &RegisterError::Ambiguous)),
+        }
+    }
+
     /// Create `bytes` at `key` once. A put that lost or whose outcome is unknown counts only if the object now holds
     /// exactly these bytes.
     pub async fn create_exact(&self, key: &str, bytes: &[u8]) -> Result<()> {
@@ -383,11 +401,7 @@ impl RegionalMedium {
         }
         match self.bucket.put_if(key, Bytes::copy_from_slice(bytes), Condition::Absent).await {
             Ok(_) => Ok(()),
-            Err(RegisterError::Lost | RegisterError::Ambiguous) => match self.read(key).await? {
-                Some(stored) if stored == bytes => Ok(()),
-                Some(_) => Err(fault("A regional recovery object holds other bytes")),
-                None => Err(unavailable(&self.region, key, &RegisterError::Ambiguous)),
-            },
+            Err(RegisterError::Lost | RegisterError::Ambiguous) => self.confirm_exact(key, bytes).await,
             Err(error) => Err(unavailable(&self.region, key, &error)),
         }
     }
@@ -465,7 +479,7 @@ impl RegionalFamilyMaterial {
 
     /// The closures from `base` to `target` of one issuer, in chain order, opened by walking back from `target`.
     pub async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>> {
-        if base.issuer != target.issuer || target.position < base.position {
+        if !super::witness_step::closure_interval_valid(base.issuer == target.issuer, base.position, target.position) {
             return Err(fault("A closure interval names two issuers or runs backwards"));
         }
         let mut interval = Vec::new();
@@ -474,15 +488,20 @@ impl RegionalFamilyMaterial {
             if current.position <= base.position {
                 return Err(fault("A closure interval does not reach its base mark"));
             }
-            let closure = FamilyClosure::decode(&self.medium.require(&Self::closure_key(current)).await?)?;
-            if closure.link.after()? != current {
-                return Err(fault("A stored closure does not produce the mark it is named by"));
-            }
+            let closure = self.open_closure(current).await?;
             current = closure.link.before;
             interval.push(ClosureReplay { link: closure.link, effect: closure.effect });
         }
         interval.reverse();
         Ok(interval)
+    }
+
+    async fn open_closure(&self, current: IssuerMark) -> Result<FamilyClosure> {
+        let closure = FamilyClosure::decode(&self.medium.require(&Self::closure_key(current)).await?)?;
+        if closure.link.after()? != current {
+            return Err(fault("A stored closure does not produce the mark it is named by"));
+        }
+        Ok(closure)
     }
 }
 
@@ -592,12 +611,14 @@ impl FamilyHeads {
         retired_effects: &[[u8; 32]],
     ) -> Result<Option<HeadIdentity>> {
         if let Some(closure) = closures.first() {
-            let (issuer, position) = (closure.link.before.issuer, closure.link.position);
-            if state.issuer_mark(issuer).position < position { return Ok(None); }
-            let (header, state) = self.first_reaching(home, tip, issuer, position).await?;
-            let same = header.operation() == operation && state.introduced(closures, retired_effects);
-            return Ok(same.then(|| header.identity()));
+            return self.repeated_closure(home, tip, state, operation, closure, closures, retired_effects).await;
         }
+        self.repeated_retirement(home, tip, operation, closures, retired_effects).await
+    }
+
+    async fn repeated_retirement(
+        &self, home: &FamilyHead, tip: &FamilyHeader, operation: [u8; 32], closures: &[FamilyClosure], retired_effects: &[[u8; 32]],
+    ) -> Result<Option<HeadIdentity>> {
         let mut header = tip.clone();
         loop {
             if header.operation() == operation && self.committed_state(&header).await?.introduced(closures, retired_effects) {
@@ -606,6 +627,18 @@ impl FamilyHeads {
             let Some(before) = header.predecessor() else { return Ok(None) };
             header = home.open_witnessed(before).await?;
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn repeated_closure(
+        &self, home: &FamilyHead, tip: &FamilyHeader, state: &FamilyState, operation: [u8; 32],
+        closure: &FamilyClosure, closures: &[FamilyClosure], retired_effects: &[[u8; 32]],
+    ) -> Result<Option<HeadIdentity>> {
+        let (issuer, position) = (closure.link.before.issuer, closure.link.position);
+        if state.issuer_mark(issuer).position < position { return Ok(None); }
+        let (header, state) = self.first_reaching(home, tip, issuer, position).await?;
+        let same = header.operation() == operation && state.introduced(closures, retired_effects);
+        Ok(same.then(|| header.identity()))
     }
 
     /// The first revision whose mark of `issuer` reaches `position`, which the one at `tip` does. Marks only advance, so

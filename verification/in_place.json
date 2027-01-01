@@ -57245,6 +57245,9 @@
     },
     "rust/crates/dr-recovery": {
       "required": {
+        "rtdb_dr_recovery::family_head::recovery::image::image_step::extent_bounds": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::decoded_field": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::closure_interval_valid": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness_step::signature_candidate": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness_step::shipment_signer": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness_step::settled_publication": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
@@ -57349,6 +57352,24 @@
         "rtdb_dr_recovery::family_head::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs"
       },
       "controls": {
+        "dr_recovery_extent_bounds": {
+          "function": "rtdb_dr_recovery::family_head::recovery::image::image_step::extent_bounds",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+          "find": "(Some(a), Some(b)) => Some((a, b)),",
+          "replace": "(Some(a), Some(b)) => Some((b, a)),"
+        },
+        "dr_recovery_decoded_field": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::decoded_field",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "match field { Ok(value) => Some(value), Err(_invalid) => None }",
+          "replace": "match field { Ok(value) => None, Err(_invalid) => None }"
+        },
+        "dr_recovery_closure_interval_valid": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::closure_interval_valid",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "same_issuer && base <= target\n}",
+          "replace": "same_issuer && base < target\n}"
+        },
         "dr_recovery_signature_candidate": {
           "function": "rtdb_dr_recovery::family_head::recovery::witness_step::signature_candidate",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",

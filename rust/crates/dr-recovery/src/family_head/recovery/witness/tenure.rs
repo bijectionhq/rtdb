@@ -32,7 +32,7 @@ use uuid::Uuid;
 use super::{RecoveryWitness, authority::WriterTenures, record_step};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::errors::KEY_HOME;
-use crate::family_head::recovery::{Tenure, fault};
+use crate::family_head::recovery::{Tenure, fault, witness_step::{signature_candidate, decoded_field}};
 use rtdb_recovery_proof::Bucket;
 
 const STATEMENT_FIELDS: u64 = 6;
@@ -108,11 +108,11 @@ impl Signable for TenureStatement {
         }
         let statement = Self {
             domain: input.str()?.to_owned(),
-            database: Uuid::from_bytes(input.bytes()?.try_into().ok()?),
+            database: Uuid::from_bytes(decoded_field(input.bytes()?.try_into())?),
             epoch: NonZeroU64::new(input.u64()?)?,
             first: input.u64()?,
             through: input.u64()?,
-            packet: input.bytes()?.try_into().ok()?,
+            packet: decoded_field(input.bytes()?.try_into())?,
         };
         record_step::statement_step(input.finished(), statement.first, statement.through, statement)
     }
@@ -129,8 +129,8 @@ impl PoolSignerKeys {
 
     /// What `signed` states and the accepted key that signed it.
     fn open(&self, signed: &[u8]) -> Option<(TenureStatement, &PublicKey)> {
-        let signed = Signed::<TenureStatement>::from_bytes(signed).ok()?;
-        self.0.iter().find_map(|key| Some((signed.verify(key).ok()?, key)))
+        let signed = signature_candidate(Signed::<TenureStatement>::from_bytes(signed))?;
+        self.0.iter().find_map(|key| Some((signature_candidate(signed.verify(key))?, key)))
     }
 }
 
@@ -142,6 +142,30 @@ pub struct PoolTenures {
 }
 
 impl PoolTenures {
+    fn include_statement(
+        proven: &mut Option<Tenure>, bucket: &Bucket, epoch: NonZeroU64, statement: TenureStatement, key: &PublicKey,
+    ) -> Result<()> {
+        let end = rtdb_storage_encoding::counter::next_u64(statement.through, || fault("A writer tenure reaches no end"))?;
+        match proven {
+            // Every statement here holds the cut, so what they agree on holds it too.
+            Some(tenure) => {
+                (tenure.start, tenure.end) = record_step::tenure_intersection(
+                    (tenure.start, tenure.end), (statement.first, end),
+                );
+                tenure.signers.push(key.clone());
+            }
+            None => *proven = Some(Tenure {
+                domain: StorageDomain::new(bucket.domain.as_str())?,
+                database: bucket.database,
+                epoch,
+                start: statement.first,
+                end,
+                signers: vec![key.clone()],
+            }),
+        }
+        Ok(())
+    }
+
     /// `keys` are the source pool's, from the installation of the reader.
     pub fn new(witness: Arc<RecoveryWitness>, keys: PoolSignerKeys) -> Self {
         Self { witness, keys }
@@ -189,24 +213,7 @@ impl WriterTenures for PoolTenures {
                 Ok(kept) => kept,
                 Err(error) => { refused = Some(error); continue; }
             };
-            let end = rtdb_storage_encoding::counter::next_u64(statement.through, || fault("A writer tenure reaches no end"))?;
-            match &mut proven {
-                // Every statement here holds the cut, so what they agree on holds it too.
-                Some(tenure) => {
-                    (tenure.start, tenure.end) = record_step::tenure_intersection(
-                        (tenure.start, tenure.end), (statement.first, end),
-                    );
-                    tenure.signers.push(key.clone());
-                }
-                None => proven = Some(Tenure {
-                    domain: StorageDomain::new(bucket.domain.as_str())?,
-                    database: bucket.database,
-                    epoch,
-                    start: statement.first,
-                    end,
-                    signers: vec![key.clone()],
-                }),
-            }
+            Self::include_statement(&mut proven, bucket, epoch, statement, key)?;
         }
         record_step::tenure_result_step(proven, refused).map_err(|error| match error {
             Some(error) => error,

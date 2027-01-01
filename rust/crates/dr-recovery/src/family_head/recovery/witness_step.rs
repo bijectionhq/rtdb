@@ -384,3 +384,29 @@ mod recovery_decisions {
         assert!(committed_link(true, true));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_issuer && base <= target),
+))]
+pub(super) fn closure_interval_valid(same_issuer: bool, base: u64, target: u64) -> bool {
+    same_issuer && base <= target
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        field matches Ok(value) ==> out == Some(value),
+        field is Err ==> out is None,
+))]
+pub(super) fn decoded_field<T, E>(field: Result<T, E>) -> Option<T> {
+    match field { Ok(value) => Some(value), Err(_invalid) => None }
+}
+
+#[cfg(test)]
+#[test]
+fn intervals_allow_stationary_marks_only_within_one_issuer() {
+    assert!(closure_interval_valid(true, 7, 7));
+    assert!(!closure_interval_valid(false, 7, 7));
+    assert!(!closure_interval_valid(true, 8, 7));
+    assert_eq!(decoded_field(Err::<u8, _>(1)), None);
+    assert_eq!(decoded_field(Ok::<_, u8>(2)), Some(2));
+}

@@ -210,6 +210,15 @@ impl FamilyHeads {
             EraseBasis::Rebuilt(standing) => (Some(standing), None),
             EraseBasis::Pending(erase) => (None, erase),
         };
+        self.prepare_target(family, material, group, sources, head, previous, operation, standing, owed).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_target(
+        &self, family: &FamilyAddress, material: &dyn SealMaterial, group: AppendGroup, sources: BTreeSet<SourceIssuance>,
+        head: FamilyHeader, previous: FamilyState, operation: [u8; 32], standing: Option<StandingErase>, owed: Option<FamilyErase>,
+    ) -> std::result::Result<SealPreparation, SealRefusal> {
+        let issuer = group.database.uuid();
         let target = material.open_target(&head, &group, standing.as_ref()).await?;
         check_target(group.admit_before, target)?;
         let judged_here = |group| SealPreparation::Sealed(EraseSeal {
@@ -246,15 +255,20 @@ impl FamilyHeads {
         &self, home: &FamilyHead, tip: &FamilyHeader, previous: &FamilyState, issuer: uuid::Uuid,
         operation: [u8; 32], erase: Option<(FamilyErase, Vec<u8>)>,
     ) -> std::result::Result<EraseBasis, SealRefusal> {
-        use erase_seal_step::Applied;
-
         let Some((erase, effect)) = erase else { return Ok(EraseBasis::Pending(None)) };
         let position = erase.position;
         if !erase_seal_step::erase_reached(previous.issuer_mark(issuer).position, position.0) {
             return Ok(EraseBasis::Pending(Some(erase)));
         }
         let (header, state) = self.first_reaching(home, tip, issuer, position.0).await.map_err(SealRefusal::AuthorityUnavailable)?;
-        match erase_seal_step::judge_applied(state.applied(issuer, position.0, &effect), header.operation() == operation) {
+        Self::applied_basis(header, state, issuer, position, &effect, operation)
+    }
+
+    fn applied_basis(
+        header: FamilyHeader, state: FamilyState, issuer: uuid::Uuid, position: Version, effect: &[u8], operation: [u8; 32],
+    ) -> std::result::Result<EraseBasis, SealRefusal> {
+        use erase_seal_step::Applied;
+        match erase_seal_step::judge_applied(state.applied(issuer, position.0, effect), header.operation() == operation) {
             Applied::Closed => Err(SealRefusal::Closed),
             Applied::Replay => Ok(EraseBasis::Replay(header)),
             Applied::Rebuild => Ok(EraseBasis::Rebuilt(StandingErase { issuer, position, applied: header.identity() })),
@@ -272,10 +286,15 @@ fn committed_seal(header: &FamilyHeader, group: AppendGroup) -> std::result::Res
 }
 
 fn check_target(admit_before: Timestamp, target: TargetEvidence) -> std::result::Result<(), SealRefusal> {
-    match judge_target(
+    let verdict = judge_target(
         target.witnessed_lower.map(|time| time.0), target.retired_through.map(|floor| floor.0), admit_before.0,
         matches!(target.closure, TargetClosure::Open),
-    ) {
+    );
+    target_result(verdict)
+}
+
+fn target_result(verdict: Target) -> std::result::Result<(), SealRefusal> {
+    match verdict {
         Target::MissingWitness => Err(SealRefusal::AuthorityUnavailable(Anomaly::from_code(
             KEY_HOME, "Erase seal needs a fresh keeper time for the target tenure",
         ))),
@@ -316,6 +335,18 @@ fn target_refusals_preserve_witness_expiry_and_closure_order() {
     assert!(judge(Some(6), Some(7), Open).is_ok());
 }
 
+fn digest_sources(digest: &mut Sha256, sources: &BTreeSet<SourceIssuance>) {
+    digest.update((sources.len() as u64).to_be_bytes());
+    for source in sources {
+        digest.update(source.database.0);
+        digest.update(source.log.bytes());
+        digest.update(source.position.0.to_be_bytes());
+        digest.update(source.effect);
+        digest.update(source.proof);
+        digest.update(source.unit.0);
+    }
+}
+
 fn seal_operation(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>, erase: Option<(Version, &[u8])>) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.family-erase-seal/v1\0");
@@ -330,15 +361,7 @@ fn seal_operation(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>, erase
     for unit in &group.units {
         digest.update(unit.0);
     }
-    digest.update((sources.len() as u64).to_be_bytes());
-    for source in sources {
-        digest.update(source.database.0);
-        digest.update(source.log.bytes());
-        digest.update(source.position.0.to_be_bytes());
-        digest.update(source.effect);
-        digest.update(source.proof);
-        digest.update(source.unit.0);
-    }
+    digest_sources(&mut digest, sources);
     digest.update([erase_seal_step::erase_tag(erase.is_some())]);
     if let Some((position, effect)) = erase {
         digest.update(position.0.to_be_bytes());

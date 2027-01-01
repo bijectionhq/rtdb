@@ -167,18 +167,7 @@ impl JournalWriterAuthority {
 impl WriterAuthority for JournalWriterAuthority {
     async fn fence(&self, admitted: &AdmittedLoss) -> Result<ReaderGrant> {
         let loss = &admitted.loss;
-        // Admit the loss, or renew its reader grant to a later expiry.
-        let unrecorded = |current: &WriterGeneration| current.lacks(admitted);
-        let mut current = self.journal.read_generation(&loss.source_cell).await?;
-        let sent = unrecorded(&current);
-        if sent {
-            let admission = self.journal.admit_loss(admitted).await;
-            current = self.journal.read_generation(&loss.source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
-            if unrecorded(&current) {
-                admission.map_err(Anomaly::with_prior_use_unknown)?;
-                return Err(fault("The Cell writer journal did not record its admitted loss").with_prior_use_unknown());
-            }
-        }
+        let (current, sent) = self.admit_generation(admitted).await?;
         // The admission that this call sent may stand, although another decision followed it.
         let selected = behind_what_stands(sent, current.select_fence(loss))?;
         if selected.expires_at != admitted.reader_expires_at {
@@ -193,6 +182,23 @@ impl WriterAuthority for JournalWriterAuthority {
 }
 
 impl JournalWriterAuthority {
+    async fn admit_generation(&self, admitted: &AdmittedLoss) -> Result<(WriterGeneration, bool)> {
+        let loss = &admitted.loss;
+        // Admit the loss, or renew its reader grant to a later expiry.
+        let unrecorded = |current: &WriterGeneration| current.lacks(admitted);
+        let mut current = self.journal.read_generation(&loss.source_cell).await?;
+        let sent = unrecorded(&current);
+        if sent {
+            let admission = self.journal.admit_loss(admitted).await;
+            current = self.journal.read_generation(&loss.source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
+            if unrecorded(&current) {
+                admission.map_err(Anomaly::with_prior_use_unknown)?;
+                return Err(fault("The Cell writer journal did not record its admitted loss").with_prior_use_unknown());
+            }
+        }
+        Ok((current, sent))
+    }
+
     /// Retires `source_cell` under `selected` and returns the receipt that the journal then holds.
     async fn retire(&self, source_cell: &str, selected: ReaderGrant) -> Result<ReaderGrant> {
         let compare = self.journal.compare_and_retire(&selected).await;
