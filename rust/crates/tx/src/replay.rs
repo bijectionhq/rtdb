@@ -185,18 +185,20 @@ async fn next_frame(
     }
 }
 
+async fn read_one_frame(log: &dyn RtdbLog, database: DatabaseId, at: Lsn) -> std::result::Result<Frame, StorageRefusal> {
+    let mut frames = log.read(database, at, at)?;
+    next_frame(&mut frames, at, StorageRefusal::IntegrityFault).await
+}
+
 /// The frame of `database` at `at`. `None` where an installed root covers it, so the log let it go.
 async fn frame_at(log: &dyn RtdbLog, database: DatabaseId, at: Lsn) -> Result<Option<Frame>> {
-    let refusal = match log.read(database, at, at) {
-        Ok(mut frames) => match next_frame(&mut frames, at, StorageRefusal::IntegrityFault).await {
-            Ok(frame) => return Ok(Some(frame)),
-            Err(refusal) => refusal,
-        },
+    let refusal = match read_one_frame(log, database, at).await {
+        Ok(frame) => return Ok(Some(frame)),
         Err(refusal) => refusal,
     };
     match log.durable_root(database).await.map_err(StorageRefusal::anomaly)? {
         Some(root) if replay_step::covered_by_trim(at.0, root.cursor().through().0) => Ok(None),
-        _ => Err(refusal.anomaly()),
+        Some(_) | None => Err(refusal.anomaly()),
     }
 }
 
@@ -402,6 +404,13 @@ pub struct RecordedDecision {
 }
 
 impl RecordedDecision {
+    fn check_size(&self) -> Result<()> {
+        let Some(body) = self.held.current() else { return Ok(()) };
+        require_fits(body).map_err(|refused| {
+            if self.transaction().erases() { name_erase(refused, self.transaction()) } else { refused }
+        })
+    }
+
     pub fn transaction(&self) -> &ResolvedTransact { self.held.of() }
 
     pub fn is_deferred(&self) -> bool { self.held.is_deferred() }
@@ -480,10 +489,9 @@ impl StagedBatch {
             binding.set(held.current().and_then(Self::digest));
             held
         };
-        if let Some(body) = held.current() {
-            require_fits(body).map_err(|refused| if held.of().erases() { name_erase(refused, held.of()) } else { refused })?;
-        }
-        Ok((Self::new(judged, binding.clone()), RecordedDecision { held, binding }))
+        let decision = RecordedDecision { held, binding };
+        decision.check_size()?;
+        Ok((Self::new(judged, decision.binding.clone()), decision))
     }
 
     pub fn transaction(&self) -> &ResolvedTransact { self.shared() }
@@ -623,12 +631,16 @@ fn open_entry_batch(entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>
     })?)
 }
 
+fn require_trust_beacon(record: &Record) -> Result<()> {
+    if matches!(record, Record::Beacon) { return Ok(()); }
+    Err(invalid("A trust-only batch requires the database's ordered log"))
+}
+
 fn check_trust_batch(entry: &Entry<Record>, batch: Option<EntryBatch>, cell: Option<&str>) -> Result<Option<EntryBatch>> {
     if let Some(EntryBatch::Trust(edit)) = &batch {
-        if !matches!(entry.record, Record::Beacon) {
-            return Err(invalid("A trust-only batch requires the database's ordered log"));
-        }
-        if cell.is_some_and(|cell| edit.rows().first().is_none_or(|row| row.cell() != cell)) {
+        require_trust_beacon(&entry.record)?;
+        let first = edit.rows().first();
+        if !replay_step::trust_target(cell.is_some(), first.zip(cell).is_some_and(|(row, expected)| row.cell() == expected)) {
             return Err(invalid("A trust-only batch names another cell"));
         }
     }
@@ -935,20 +947,27 @@ mod opening {
         /// writer appends a root's record only from one ([`AdmittedRoot`]), so no publication that a replay of the log would
         /// refuse is ever acknowledged, and every one names the image of a prefix that held it.
         pub async fn admit_publication(&self, lsn: Lsn, publish: RootPublish) -> Result<AdmittedRoot> {
+            self.check_publication_stream(lsn, &publish)?;
+            let folded = self.publication_folded(lsn, &publish)?;
+            let install = if folded { None } else { Some(self.admit_image(lsn, &publish).await?) };
+            Ok(AdmittedRoot { at: lsn, publish, install })
+        }
+
+        fn check_publication_stream(&self, lsn: Lsn, publish: &RootPublish) -> Result<()> {
             let version = self.version_at(Lsn(publish.through.0)).ok().map(|version| version.0);
-            if !roots::on_stream(publish.through.0, lsn.0, publish.frontier.0, version) {
-                return Err(invalid("The publication does not name a preceding cut on this stream"));
-            }
+            if roots::on_stream(publish.through.0, lsn.0, publish.frontier.0, version) { return Ok(()); }
+            Err(invalid("The publication does not name a preceding cut on this stream"))
+        }
+
+        fn publication_folded(&self, lsn: Lsn, publish: &RootPublish) -> Result<bool> {
             // The opened flush root's own `RootPublish` is folded into the state it opened.
-            let own = self.root.as_ref().filter(|root| root.names_root_of(&publish));
+            let own = self.root.as_ref().filter(|root| root.names_root_of(publish));
             let rooted = self.rooted_catalog(lsn);
-            let differs = own.is_some_and(|root| root.root_publish != publish);
+            let differs = own.is_some_and(|root| &root.root_publish != publish);
             if replay_step::publication_conflicts_existing(self.opened_before_publish, rooted, own.is_some(), differs) {
                 return Err(invalid("The publication changes the facts of an existing root"));
             }
-            let folded = replay_step::publication_already_folded(rooted, self.opened_before_publish, own.is_some());
-            let install = if folded { None } else { Some(self.admit_image(lsn, &publish).await?) };
-            Ok(AdmittedRoot { at: lsn, publish, install })
+            Ok(replay_step::publication_already_folded(rooted, self.opened_before_publish, own.is_some()))
         }
 
         /// The image `publish` names, as this prefix holds it.
@@ -968,6 +987,12 @@ mod opening {
             let cover = root_cover(coverage)?;
             let fresh = self.publication_at(through).is_none();
             let image = self.publication_image(meta, publish).await?;
+            Self::admitted_image(meta, publish, image, cover, fresh)
+        }
+
+        fn admitted_image(
+            meta: &DbHead, publish: &RootPublish, image: Arc<BoundedCatalog>, cover: RootCover, fresh: bool,
+        ) -> Result<AdmittedImage> {
             let window = meta.readable_window();
             let mut unpinned = image.fold().clone();
             unpinned.fold_publish(publish.t_through, window, None);
@@ -983,15 +1008,24 @@ mod opening {
             &self, positioned: bool, coverage: Option<&Cover>, meta: &DbHead, publish: &RootPublish,
         ) -> Option<roots::Refused> {
             let through = Lsn(publish.through.0);
-            let cut = self.cut.as_ref();
             roots::refused(
                 positioned,
                 matches!(coverage, Some(Cover::RowsLive)),
                 self.publication_at(through).is_some_and(|previous| previous != publish),
-                self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(publish)),
-                cut.map_or(self.chain, |cut| cut.chain).is_some_and(|chain| chain.names(through.0, &publish.chain)),
+                self.renames_dirty_root(publish),
+                self.chain_names_root(publish),
                 publish.t_through == meta.head().system_time,
             )
+        }
+
+        fn renames_dirty_root(&self, publish: &RootPublish) -> bool {
+            let names = self.newest_root().is_some_and(|root| root.names_root_of(publish));
+            replay_step::dirty_republication(self.catalog_dirty_since_root(), names)
+        }
+
+        fn chain_names_root(&self, publish: &RootPublish) -> bool {
+            self.cut.as_ref().map_or(self.chain, |cut| cut.chain)
+                .is_some_and(|chain| chain.names(publish.through.0, &publish.chain))
         }
 
         fn publication_refusal(refused: roots::Refused) -> Anomaly {
@@ -1007,20 +1041,21 @@ mod opening {
 
         /// The image that an admitted publication installs: the one the head holds, or a new one that names its files.
         async fn publication_image(&self, meta: &DbHead, publish: &RootPublish) -> Result<Arc<BoundedCatalog>> {
-            let mismatch = other_root;
             let head = self.transactions.head();
             let image = match self.publication_at(Lsn(publish.through.0)) {
                 Some(_) => Arc::clone(head.catalog()),
-                None => {
-                    let base = self.delta_base().map_or(0, |base| base.next_page());
-                    let image = self.checkpoint_image(head.catalog(), meta)?;
-                    Arc::new(image.for_publication(base, publish).await?.ok_or_else(mismatch)?)
-                }
+                None => self.build_publication_image(meta, publish).await?,
             };
             // The step's image fact (Lean `PublicationStep.Admission.imageMatches`): the image installed, the existing root's
             // or the one built for the publication, reproduces the publication's top and fold digests (`readback::same_image`).
-            if image.matches_publication(publish).ok() != Some(true) { return Err(mismatch()); }
+            if !matches!(image.matches_publication(publish), Ok(true)) { return Err(other_root()); }
             Ok(image)
+        }
+
+        async fn build_publication_image(&self, meta: &DbHead, publish: &RootPublish) -> Result<Arc<BoundedCatalog>> {
+            let base = self.delta_base().map_or(0, |base| base.next_page());
+            let image = self.checkpoint_image(self.transactions.head().catalog(), meta)?;
+            Ok(Arc::new(image.for_publication(base, publish).await?.ok_or_else(other_root)?))
         }
 
         pub(super) fn install_publication(&mut self, admitted: AdmittedRoot) -> Result<()> {
@@ -1037,6 +1072,11 @@ mod opening {
                 let installed = head.with_checkpoint_image(&image, publish.t_through, window, root_reader_pin(head, &publish));
                 self.transactions.rebase(installed)?;
             }
+            self.record_publication(lsn, root, publish, cover);
+            Ok(())
+        }
+
+        fn record_publication(&mut self, lsn: Lsn, root: ObjectRef, publish: RootPublish, cover: RootCover) {
             self.unrooted_publication = None;
             self.since_root = SinceRoot {
                 delta_base: Some(Arc::clone(self.transactions.head().catalog())),
@@ -1045,7 +1085,6 @@ mod opening {
             let newest = RootPublished { at: lsn, root, root_publish: publish, cover };
             let renames = self.root_publishes.as_ref().is_some_and(|(_, current)| current.names_root_of(&newest.root_publish));
             self.root_publishes = Some(roots::rotate(self.root_publishes.take(), newest, renames));
-            Ok(())
         }
 
         /// Whether the newest root still covers both the catalog and the head metadata.
@@ -1075,6 +1114,10 @@ mod opening {
                 replay_order::Resume::Current => (),
                 replay_order::Resume::Verify | replay_order::Resume::Advance(_) => return Ok(None),
             }
+            self.verify_current_frame(log, codec, head).await
+        }
+
+        async fn verify_current_frame(&self, log: &dyn RtdbLog, codec: &RecordCodec, head: Lsn) -> Result<Option<Lsn>> {
             let Some(frame) = frame_at(log, codec.database_id(), self.head).await? else { return Ok(None); };
             if self.replayed_anchor(codec, self.head, &frame).await?.is_none() {
                 return Err(rtdb_log::errors::record_changed(self.head));
@@ -1114,14 +1157,7 @@ mod opening {
             let head = over_head_with_root(head, root.as_ref())?;
             let predecessor = floor.previous().ok_or_else(|| invalid("Replay starts after a physical cut"))?;
             let standing = over_standing(&head, predecessor, root.as_ref())?;
-            let fixed = if let Some(root) = &root {
-                Some(FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)?)
-            } else if head.meta.is_forked() && predecessor == Lsn(0) {
-                let first = head.meta.fork_line_start(rtdb_storage_encoding::coord::Lsn(floor.0))?;
-                Some(FrameCoordinates::aligned_at(floor, first)?)
-            } else {
-                None
-            };
+            let fixed = Self::opening_coordinates(&head, root.as_ref(), predecessor, floor)?;
             let chain = match &root {
                 Some(root) => Some(published_chain(&root.root_publish)),
                 None if predecessor == Lsn(0) =>
@@ -1180,6 +1216,38 @@ mod opening {
             Ok(state)
         }
 
+        fn opening_coordinates(
+            head: &HeadState, root: Option<&RootPublished>, predecessor: Lsn, floor: Lsn,
+        ) -> Result<Option<FrameCoordinates>> {
+            if let Some(root) = root {
+                return FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier).map(Some);
+            }
+            if !replay_step::fork_origin_needed(head.meta.is_forked(), predecessor.0) { return Ok(None); }
+            let first = head.meta.fork_line_start(rtdb_storage_encoding::coord::Lsn(floor.0))?;
+            FrameCoordinates::aligned_at(floor, first).map(Some)
+        }
+
+        async fn from_cold_fork(
+            database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
+            fork: &rtdb_fold_persisted::durable_roots::ForkRoot, cold: &rtdb_fold_persisted::durable_roots::ColdRoot,
+        ) -> Result<Self> {
+            let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require(
+                catalogs.store.as_ref(), database, fork,
+            ).await?;
+            use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
+            let (head, cut) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
+            let first_lsn = birth.image().through.next().ok_or_else(rtdb_log::errors::exhausted)?;
+            let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
+            let point = ForkPoint { cut };
+            let origin = match fork.cut {
+                rtdb_fold_contract::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
+                    ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
+                rtdb_fold_contract::durable_roots::ForkCut::Head | rtdb_fold_contract::durable_roots::ForkCut::Exact { .. } => ForkOrigin::Branch { from: cut.basis },
+            };
+            state.pending_fork = Some(ForkedBirth::new(database.into(), origin, fork.terms)?);
+            state.finish_cold_fork(fork, cold)
+        }
+
         async fn from_cold_kind(
             database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
             cold: &rtdb_fold_persisted::durable_roots::ColdRoot,
@@ -1191,21 +1259,7 @@ mod opening {
                 ColdRoot::Root(root) => Self::from_cold_root(database, catalogs, receipt_retention, root, cold).await,
                 ColdRoot::Imported(imported) => Self::from_cold_imported(database, catalogs, receipt_retention, imported, cold).await,
                 ColdRoot::Fork(fork) => {
-                    let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require(
-                        catalogs.store.as_ref(), database, fork,
-                    ).await?;
-                    use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
-                    let (head, cut) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
-                    let first_lsn = birth.image().through.next().ok_or_else(rtdb_log::errors::exhausted)?;
-                    let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
-                    let point = ForkPoint { cut };
-                    let origin = match fork.cut {
-                        rtdb_fold_contract::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
-                            ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
-                        _ => ForkOrigin::Branch { from: cut.basis },
-                    };
-                    state.pending_fork = Some(ForkedBirth::new(database.into(), origin, fork.terms)?);
-                    state.finish_cold_fork(fork, cold)
+                    Self::from_cold_fork(database, catalogs, receipt_retention, fork, cold).await
                 }
             }
         }
@@ -1298,10 +1352,15 @@ mod opening {
             previous: Option<Self>,
         ) -> std::result::Result<Self, ReplayError> {
             let Some(state) = previous else {
-                let state = Self::open(log, codec, catalogs, receipt_retention, end, None).await
-                    .map_err(|error| ReplayError::failed(error, None))?;
-                return state.read_on(log, codec, catalogs, receipt_retention, end, None).await;
+                return Self::read_initial(log, codec, catalogs, receipt_retention, end).await;
             };
+            state.resume_previous(log, codec, catalogs, receipt_retention, end).await
+        }
+
+        async fn resume_previous(
+            self, log: &dyn RtdbLog, codec: &RecordCodec, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, end: Lsn,
+        ) -> std::result::Result<Self, ReplayError> {
+            let state = self;
             match replay_order::resume(state.head.0, end.0, !state.records.is_empty()) {
                 replay_order::Resume::Regressed => Err(ReplayError::Regressed(rtdb_log::errors::tip_regressed(end, state.head))),
                 replay_order::Resume::Current => Ok(state),
@@ -1349,6 +1408,15 @@ mod opening {
             }
         }
 
+        async fn prefer_published(
+            self, codec: &RecordCodec, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
+            end: Lsn, expected: Option<FrameCoordinates>,
+        ) -> std::result::Result<Self, ReplayError> {
+            let published = Self::open_published(codec, catalogs, receipt_retention, end, expected).await
+                .map_err(|error| ReplayError::failed(error, None))?;
+            Ok(match published { Some(state) => state, None => self })
+        }
+
         async fn reopen_after_stop(
             state: Self, log: &dyn RtdbLog, codec: &RecordCodec, catalogs: &ReplayCatalogs,
             receipt_retention: std::time::Duration, end: Lsn, error: Anomaly, collected: bool,
@@ -1360,11 +1428,8 @@ mod opening {
             // published in the register, even while unarchived log packets keep the installed durable
             // root behind. Reopen from the newest published root at or below `end` when the installed
             // root did not advance.
-            if collected && !replay_step::opening_advances(state.opened.0, newer.opened.0)
-                && let Some(published) = Self::open_published(codec, catalogs, receipt_retention, end, expected).await
-                    .map_err(|error| ReplayError::failed(error, None))?
-            {
-                newer = published;
+            if replay_step::try_published(collected, replay_step::opening_advances(state.opened.0, newer.opened.0)) {
+                newer = newer.prefer_published(codec, catalogs, receipt_retention, end, expected).await?;
             }
             // Each opening starts from a newer root than the last, so this ends.
             if !replay_step::opening_advances(state.opened.0, newer.opened.0) { return Err(ReplayError::failed(error, None)); }
@@ -1386,6 +1451,19 @@ mod opening {
                     Err(stop) => return Err(stop),
                 }
             }
+            self.refresh_durable_root(log, codec, started).await;
+            Ok(())
+        }
+
+        async fn read_initial(
+            log: &dyn RtdbLog, codec: &RecordCodec, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, end: Lsn,
+        ) -> std::result::Result<Self, ReplayError> {
+            let state = Self::open(log, codec, catalogs, receipt_retention, end, None).await
+                .map_err(|error| ReplayError::failed(error, None))?;
+            state.read_on(log, codec, catalogs, receipt_retention, end, None).await
+        }
+
+        async fn refresh_durable_root(&mut self, log: &dyn RtdbLog, codec: &RecordCodec, started: Lsn) {
             // Only a root that this state knows can have been installed, so nothing else asks the log for one.
             let published = self.newest_root().map(|root| root.root_publish.through);
             if replay_step::refresh_root(started.0, self.head.0, published.map(|at| at.0), self.floor.0)
@@ -1393,7 +1471,6 @@ mod opening {
             {
                 self.observe_root(&root);
             }
-            Ok(())
         }
 
         fn retain_after_trim(&self, verify: Option<Lsn>, end: Lsn, floor: Lsn) -> std::result::Result<(), WarmStop> {
@@ -1426,6 +1503,17 @@ mod opening {
             Ok(())
         }
 
+        async fn scan_retry(
+            log: &dyn RtdbLog, database: DatabaseId, next: Lsn, refusal: StorageRefusal, retries: u32, stream: &mut Option<rtdb_log::Frames>,
+        ) -> std::result::Result<u32, WarmStop> {
+            let fenced = matches!(refusal, StorageRefusal::Fenced);
+            let stop = stopped(log, database, next, refusal.anomaly()).await;
+            let retries = replay_step::retry_scan(fenced, matches!(stop, WarmStop::Trimmed(_)), retries).ok_or(stop)?;
+            Self::yield_once().await;
+            *stream = None;
+            Ok(retries)
+        }
+
         async fn scan_frame(
             log: &dyn RtdbLog, database: DatabaseId, next: Lsn, end: Lsn, stream: &mut Option<rtdb_log::Frames>,
         ) -> std::result::Result<Option<Frame>, WarmStop> {
@@ -1435,11 +1523,7 @@ mod opening {
                     Ok(frame) => return Ok(frame),
                     Err(refusal) => refusal,
                 };
-                let fenced = matches!(refusal, StorageRefusal::Fenced);
-                let stop = stopped(log, database, next, refusal.anomaly()).await;
-                retries = replay_step::retry_scan(fenced, matches!(stop, WarmStop::Trimmed(_)), retries).ok_or(stop)?;
-                Self::yield_once().await;
-                *stream = None;
+                retries = Self::scan_retry(log, database, next, refusal, retries, stream).await?;
             }
         }
 
@@ -1554,9 +1638,14 @@ mod opening {
                 return Ok(None);
             }
             let state = Self::from_cold(codec.database(), catalogs, receipt_retention, &image.opened()?).await?;
-            if state.head != through { return Err(invalid("The image of the published root ends at another position")); }
-            if let Some(stream) = expected { stream.check_aligned(state.head, state.version_at(state.head)?)?; }
+            state.check_published_head(through, expected)?;
             Ok(Some(state))
+        }
+
+        fn check_published_head(&self, through: Lsn, expected: Option<FrameCoordinates>) -> Result<()> {
+            if self.head != through { return Err(invalid("The image of the published root ends at another position")); }
+            if let Some(stream) = expected { stream.check_aligned(self.head, self.version_at(self.head)?)?; }
+            Ok(())
         }
     }
 }
@@ -1737,16 +1826,22 @@ impl Committed {
     /// Fill a recovered prefix from the packet that covers `first`, which the caller has verified
     /// ([`CommittedPacket::verify`]). Return the next packet's first position only if more work remains.
     pub fn index_retained_batch(&mut self, packet: &CommittedPacket, first: Lsn, through: Lsn) -> Result<Option<Lsn>> {
-        use frame_index::Backfill;
-        let malformed = || Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The packet does not hold the records asked for");
-
-        if through > self.head || packet.database().0 != self.transactions.cut().basis.database_id() {
-            return Err(malformed());
+        if !replay_step::retained_packet(through.0, self.head.0, packet.database().0 == self.transactions.cut().basis.database_id()) {
+            return Err(Self::malformed_packet());
         }
         let digests = packet.frames().iter().map(frame_digest).collect::<Result<Vec<_>>>()?;
-        let before = packet.first().previous().ok_or_else(malformed)?;
-        match self.resident_frames.backfill(before.0, packet.last().0, &digests, first.0, through.0, |digest| *digest) {
-            Backfill::Invalid => Err(malformed()),
+        let before = packet.first().previous().ok_or_else(Self::malformed_packet)?;
+        Self::backfill_result(self.resident_frames.backfill(before.0, packet.last().0, &digests, first.0, through.0, |digest| *digest))
+    }
+
+    fn malformed_packet() -> Anomaly {
+        Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The packet does not hold the records asked for")
+    }
+
+    fn backfill_result(result: frame_index::Backfill) -> Result<Option<Lsn>> {
+        use frame_index::Backfill;
+        match result {
+            Backfill::Invalid => Err(Self::malformed_packet()),
             Backfill::Conflict(at) => Err(rtdb_log::errors::record_changed(Lsn(at))),
             Backfill::Continue(at) => Ok(Some(Lsn(at))),
             Backfill::Done => Ok(None),
@@ -1852,22 +1947,18 @@ impl Committed {
     /// successor's.
     fn folded_into_opened_root(&self, version: Version, event: &CatalogEvent) -> Result<bool> {
         if !self.opened_before_publish { return Ok(false); }
+        self.catalog_event_folded(version, event)
+    }
+
+    fn catalog_event_folded(&self, version: Version, event: &CatalogEvent) -> Result<bool> {
         let head = self.transactions.head();
         let catalog = head.catalog();
         Ok(match event {
             CatalogEvent::Removed { table_oid, names } => !catalog.names_any_life(*table_oid, names)
                 .map_err(|refusal| Anomaly::from_code(crate::errors::REPLAY_REMOVED, format!("The catalog refused a removal: {:?}", refusal.0)))?,
             CatalogEvent::DropSketches(tables) => folded_drop_sketches(catalog, version, tables),
-            CatalogEvent::Publish(record) => {
-                if let Some(folded) = folded_cold_publish(head, catalog, version, record) {
-                    folded
-                } else if record.publication().outputs.is_empty() && !record.publication().inputs.is_empty() {
-                    catalog.retired_at(record, version)
-                } else {
-                    catalog_already_applied(catalog, version, event)
-                }
-            }
-            _ => catalog_already_applied(catalog, version, event),
+            CatalogEvent::Publish(record) => folded_publish(head, catalog, version, record, event),
+            CatalogEvent::Erase(_) | CatalogEvent::Advance => catalog_already_applied(catalog, version, event),
         })
     }
 
@@ -1880,12 +1971,7 @@ mod application {
         /// Load the catalog leaves the entry at `lsn` folds before stepping them.
         /// A root publication prepares its own checkpoint after checking the cut and predecessor.
         pub(super) async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-            let already_prepared = self.prepared_census.as_ref()
-                .is_some_and(|prepared| prepared.predecessor == self.head && prepared.sections == entry.sections);
-            if !already_prepared {
-                self.prepared_census = None;
-                self.prepared_census = self.prepare_census(lsn, entry).await?;
-            }
+            self.ensure_prepared_census(lsn, entry).await?;
             // A covered event needs no preparation. Loading its leaves would replace the opened catalog.
             if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.sections)?
                 && !self.rooted_catalog(lsn)
@@ -1894,6 +1980,16 @@ mod application {
                 self.transactions.rebase(resident)?;
             }
             self.localize_materialized_fork(lsn, entry).await
+        }
+
+        async fn ensure_prepared_census(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
+            let already_prepared = self.prepared_census.as_ref()
+                .is_some_and(|prepared| prepared.predecessor == self.head && prepared.sections == entry.sections);
+            if !already_prepared {
+                self.prepared_census = None;
+                self.prepared_census = self.prepare_census(lsn, entry).await?;
+            }
+            Ok(())
         }
 
         async fn localize_materialized_fork(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
@@ -2380,9 +2476,8 @@ mod application {
                 successor: scope.successor_epoch, epoch: entry.epoch.0, cut_end: at.0, at: lsn.0,
                 time: scope.cut_time_micros, cap, of_birth: matches!(proof, RestoreCutProof::ForkBirth(_)),
             };
-            if scope.database != self.transactions.head().cut().basis.database_id()
-                || !place.agrees() || !matches_basis
-            {
+            let same_database = scope.database == self.transactions.head().cut().basis.database_id();
+            if !replay_step::restore_scope(same_database, place.agrees(), matches_basis) {
                 return Err(invalid("A restore frame disagrees with its scope or cut"));
             }
             Ok(())
@@ -2428,19 +2523,20 @@ mod application {
             Ok(())
         }
 
-        fn validate_publication(&self, publication: &rtdb_catalog::PublishRecord, lsn: Lsn) -> Result<()> {
-            if let Some(cold) = publication.cold_replacement() {
-                if !control_order::follows_its_plan(cold.root.through.0, lsn.0, self.cut.is_some()) {
-                    return Err(invalid("Cold retirement must follow its planning root outside a flush cut"));
-                }
-                // The ordered record embeds the checked manifest. Opening its objects is
-                // a dependency of historical reads and collection, not of receipt recovery.
+        fn validate_cold_order(&self, publication: &rtdb_catalog::PublishRecord, lsn: Lsn) -> Result<()> {
+            // The record embeds the checked manifest. Receipt recovery does not open its objects.
+            let follows = |through| control_order::follows_its_plan(through, lsn.0, self.cut.is_some());
+            if publication.cold_replacement().is_some_and(|cold| !follows(cold.root.through.0)) {
+                return Err(invalid("Cold retirement must follow its planning root outside a flush cut"));
             }
-            if let Some(cold) = publication.cold_successor()
-                && !control_order::follows_its_plan(cold.root.through.0, lsn.0, self.cut.is_some())
-            {
+            if publication.cold_successor().is_some_and(|cold| !follows(cold.root.through.0)) {
                 return Err(invalid("A cold manifest's successor must follow its planning root outside a flush cut"));
             }
+            Ok(())
+        }
+
+        fn validate_publication(&self, publication: &rtdb_catalog::PublishRecord, lsn: Lsn) -> Result<()> {
+            self.validate_cold_order(publication, lsn)?;
             if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
                 return Err(invalid("A publication drops versions a hold or the history floor still keeps"));
             }
@@ -2679,6 +2775,17 @@ fn folded_drop_sketches(catalog: &BoundedCatalog, version: Version, tables: &[rt
         .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= version)))
 }
 
+fn folded_publish(
+    head: &HeadState, catalog: &BoundedCatalog, version: Version, record: &rtdb_catalog::PublishRecord, event: &CatalogEvent,
+) -> bool {
+    if let Some(folded) = folded_cold_publish(head, catalog, version, record) { return folded; }
+    let publication = record.publication();
+    if replay_step::retirement_only(publication.outputs.is_empty(), publication.inputs.is_empty()) {
+        return catalog.retired_at(record, version);
+    }
+    catalog_already_applied(catalog, version, event)
+}
+
 fn folded_cold_publish(head: &HeadState, catalog: &BoundedCatalog, version: Version, record: &rtdb_catalog::PublishRecord) -> Option<bool> {
     if let Some(cold) = record.cold_replacement() {
         Some(catalog.retired_at(record, version) && head.cold_archive(&cold.table)
@@ -2706,9 +2813,6 @@ fn missing_census_snapshot() -> Anomaly {
 }
 
 fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
-    if entry.coordinates.stream != FrameStream::Home || entry.coordinates.ordinal != 0 {
-        return Err(rtdb_frame_evidence::frame_header::extension_unsupported());
-    }
     if !replay_step::base_entry_coordinates_valid(entry.coordinates.stream == FrameStream::Home, entry.coordinates.ordinal.into()) {
         return Err(rtdb_frame_evidence::frame_header::extension_unsupported());
     }

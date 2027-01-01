@@ -211902,6 +211902,13 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::replay::replay_step::dirty_republication": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::fork_origin_needed": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::restore_scope": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::retained_packet": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::retirement_only": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::trust_target": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::try_published": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::transact::state::state_w47_step::check_metadata": "rust/crates/tx/src/transact/state/state_w47_step.rs",
         "rtdb_tx::transact::state::state_w47_step::counted_interval": "rust/crates/tx/src/transact/state/state_w47_step.rs",
         "rtdb_tx::transact::state::state_w47_step::kept_generation": "rust/crates/tx/src/transact/state/state_w47_step.rs",
@@ -212802,6 +212809,55 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_dirty_republication_mutant": {
+          "function": "rtdb_tx::replay::replay_step::dirty_republication",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    dirty && names_root\n",
+          "replace": "    dirty || names_root\n",
+          "defect": "Reject a clean republication."
+        },
+        "tx_fork_origin_needed_mutant": {
+          "function": "rtdb_tx::replay::replay_step::fork_origin_needed",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    forked && predecessor == 0\n",
+          "replace": "    forked || predecessor == 0\n",
+          "defect": "Treat a non-fork genesis as a fork origin."
+        },
+        "tx_restore_scope_mutant": {
+          "function": "rtdb_tx::replay::replay_step::restore_scope",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    same_database && agrees && basis\n",
+          "replace": "    agrees && basis\n",
+          "defect": "Admit the surviving cut from another database."
+        },
+        "tx_retained_packet_mutant": {
+          "function": "rtdb_tx::replay::replay_step::retained_packet",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    through <= head && same_database\n",
+          "replace": "    through < head && same_database\n",
+          "defect": "Reject a backfill ending at the head."
+        },
+        "tx_retirement_only_mutant": {
+          "function": "rtdb_tx::replay::replay_step::retirement_only",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    no_outputs && !no_inputs\n",
+          "replace": "    no_outputs && no_inputs\n",
+          "defect": "Treat a publication without inputs as a retirement."
+        },
+        "tx_trust_target_mutant": {
+          "function": "rtdb_tx::replay::replay_step::trust_target",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !specified || same_cell\n",
+          "replace": "    specified || same_cell\n",
+          "defect": "Accept an edit for another named cell."
+        },
+        "tx_try_published_mutant": {
+          "function": "rtdb_tx::replay::replay_step::try_published",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    collected && !advances\n",
+          "replace": "    collected && advances\n",
+          "defect": "Retry the published root only when the installed root advanced."
+        },
         "tx_check_metadata_mutant": {
           "function": "rtdb_tx::transact::state::state_w47_step::check_metadata",
           "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",

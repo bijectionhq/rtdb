@@ -36245,6 +36245,31 @@ rust/crates/tx/src/replay.rs	trimmed	shell	Builds the history-window anomaly tha
 rust/crates/tx/src/replay.rs	version_at	shell	Forwards the position to FrameCoordinates::version, which maps or refuses it.
 rust/crates/tx/src/replay.rs	version_of	shell	Forwards the position to FrameCoordinates::version, which maps or refuses it.
 rust/crates/tx/src/replay.rs	witnessed_bound	shell	Projects the persisted lower bound of the head and wraps it.
+rust/crates/tx/src/replay.rs	admitted_image	shell	Folds a publication copy and checks its reader lease against the floor.
+rust/crates/tx/src/replay.rs	backfill_result	shell	Translates the frame index backfill verdict into a position or anomaly.
+rust/crates/tx/src/replay.rs	build_publication_image	shell	Materializes the checkpoint image at the delta base.
+rust/crates/tx/src/replay.rs	catalog_event_folded	shell	Dispatches catalog events to opened-root evidence checks.
+rust/crates/tx/src/replay.rs	chain_names_root	shell	Checks the active cut or head chain against the publication.
+rust/crates/tx/src/replay.rs	check_publication_stream	shell	Checks the published frontier against the retained version using roots::on_stream.
+rust/crates/tx/src/replay.rs	check_published_head	shell	Checks that the published image ends at its declared aligned position.
+rust/crates/tx/src/replay.rs	check_size	shell	Checks the current decision encoding against the log size limit.
+rust/crates/tx/src/replay.rs	ensure_prepared_census	shell	Reuses census preparation only for the same predecessor and sections.
+rust/crates/tx/src/replay.rs	folded_publish	shell	Selects cold, retirement or ordinary catalog evidence for the publication.
+rust/crates/tx/src/replay.rs	from_cold_fork	shell	Opens the registered fork birth and carries its lineage to the prefix.
+rust/crates/tx/src/replay.rs	malformed_packet	shell	Constructs the typed malformed-packet anomaly.
+rust/crates/tx/src/replay.rs	opening_coordinates	shell	Aligns the root or first fork version with its log position.
+rust/crates/tx/src/replay.rs	prefer_published	shell	Opens a published image when available after collection.
+rust/crates/tx/src/replay.rs	publication_folded	shell	Projects opened root identity to the conflict and already-folded rules.
+rust/crates/tx/src/replay.rs	read_initial	shell	Opens a fresh state and reads through the requested position.
+rust/crates/tx/src/replay.rs	read_one_frame	shell	Reads one frame and delegates its position check to next_frame.
+rust/crates/tx/src/replay.rs	record_publication	shell	Rotates held publications and retains newer pending metadata.
+rust/crates/tx/src/replay.rs	refresh_durable_root	shell	Observes the durable root when refresh_root selects it.
+rust/crates/tx/src/replay.rs	renames_dirty_root	shell	Projects current root identity and catalog dirtiness to dirty_republication.
+rust/crates/tx/src/replay.rs	require_trust_beacon	shell	Maps a non-beacon trust carrier to the typed invalid-record refusal.
+rust/crates/tx/src/replay.rs	resume_previous	shell	Routes the verified resume decision to the corresponding read operation.
+rust/crates/tx/src/replay.rs	scan_retry	shell	Consults retry_scan before yielding and dropping a refused stream.
+rust/crates/tx/src/replay.rs	validate_cold_order	shell	Checks replacement and successor ordering with follows_its_plan.
+rust/crates/tx/src/replay.rs	verify_current_frame	shell	Loads a retained anchor frame and validates its replay.
 rust/crates/tx/src/reservation.rs	reopen_local_book	shell	restores each turn that live_turns names above the issued floor and the fence; Book::restore refuses an ended one
 rust/crates/tx/src/reservation.rs	widen	shell	replaces the footprint by what widened makes of it and keeps the conflict
 rust/crates/tx/src/transact/state.rs	adopt_staged_group_parts	shell	Pass each predecessor to Checked::after, bind the staged write to its receipt key and install the chained group only after all frames pass.

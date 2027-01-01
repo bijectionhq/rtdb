@@ -379,3 +379,78 @@ pub(super) fn observed_floor(local: bool, through: u64, head: u64, next: Option<
 pub(super) fn decode_anchor(has_tail: bool, at: u64, head: u64) -> bool {
     !has_tail && at == head
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (dirty && names_root),
+))]
+pub(crate) fn dirty_republication(dirty: bool, names_root: bool) -> bool {
+    dirty && names_root
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (no_outputs && !no_inputs),
+))]
+pub(crate) fn retirement_only(no_outputs: bool, no_inputs: bool) -> bool {
+    no_outputs && !no_inputs
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!specified || same_cell),
+))]
+pub(crate) fn trust_target(specified: bool, same_cell: bool) -> bool {
+    !specified || same_cell
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && agrees && basis),
+))]
+pub(crate) fn restore_scope(same_database: bool, agrees: bool, basis: bool) -> bool {
+    same_database && agrees && basis
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (collected && !advances),
+))]
+pub(crate) fn try_published(collected: bool, advances: bool) -> bool {
+    collected && !advances
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (forked && predecessor == 0),
+))]
+pub(crate) fn fork_origin_needed(forked: bool, predecessor: u64) -> bool {
+    forked && predecessor == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (through <= head && same_database),
+))]
+pub(crate) fn retained_packet(through: u64, head: u64, same_database: bool) -> bool {
+    through <= head && same_database
+}
+
+#[cfg(test)]
+mod opening_tests {
+    use super::*;
+
+    #[test]
+    fn published_fallback_requires_collection_without_progress() {
+        assert!(try_published(true, false));
+        assert!(!try_published(false, false));
+        assert!(!try_published(true, true));
+        assert!(!dirty_republication(false, true));
+        assert!(retirement_only(true, false));
+    }
+
+    #[test]
+    fn retained_input_stays_in_scope() {
+        assert!(retained_packet(8, 8, true));
+        assert!(!retained_packet(9, 8, true));
+        assert!(!retained_packet(8, 8, false));
+        assert!(!trust_target(true, false));
+        assert!(trust_target(false, false));
+        assert!(!restore_scope(false, true, true));
+        assert!(!fork_origin_needed(false, 0));
+        assert!(fork_origin_needed(true, 0));
+    }
+}
