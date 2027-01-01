@@ -107,6 +107,19 @@ impl<'a> IidScope<'a> {
         })
     }
 
+    /// The candidates of one routed path, including both endpoints. Inverted bounds cannot prune.
+    pub fn within(self, lower: Iid, upper: Iid) -> impl Iterator<Item = Iid> + 'a {
+        let (lower, upper) = if lower <= upper { (lower, upper) } else { (Iid::MIN, Iid::MAX) };
+        let (sorted, set) = match self {
+            Self::Sorted(iids) => {
+                let at = iids.lower_bound(lower);
+                (iids.values.get(at..), None)
+            }
+            Self::Set(iids) => (None, Some(iids.range(lower..=upper))),
+        };
+        sorted.into_iter().flatten().take_while(move |&&iid| iid <= upper).chain(set.into_iter().flatten()).copied()
+    }
+
     pub fn iter(self) -> impl Iterator<Item = Iid> + 'a {
         let (sorted, set) = match self {
             Self::Sorted(iids) => (Some(iids), None),
@@ -119,6 +132,20 @@ impl<'a> IidScope<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_visits_only_its_candidates_in_both_stores() {
+        let keys = [Iid([1; 16]), Iid([3; 16]), Iid([4; 16]), Iid([6; 16])];
+        let set = BTreeSet::from(keys);
+        let sorted = CandidateIids::from_set(set.clone(), &MemoryBudget::new(4096)).unwrap();
+        for scope in [IidScope::Sorted(&sorted), IidScope::Set(&set)] {
+            assert_eq!(scope.within(keys[1], keys[2]).collect::<Vec<_>>(), &keys[1..3]);
+            assert_eq!(scope.within(keys[1], keys[1]).collect::<Vec<_>>(), [keys[1]]);
+            assert_eq!(scope.within(keys[3], keys[0]).collect::<Vec<_>>(), keys);
+            assert!(scope.within(Iid([2; 16]), Iid([2; 16])).next().is_none());
+            assert!(scope.within(Iid::MAX, Iid::MAX).next().is_none());
+        }
+    }
 
     #[test]
     fn reversed_scope_bounds_never_prune_even_an_empty_store() {

@@ -146,9 +146,10 @@ async fn route_points(storage: &Arc<BufferPool>, read: &PointRead<'_>) -> Result
     // Membership blocks give the rows in retained page order. Files without blocks tell none.
     let mut held = Vec::new();
     if let Some(keys) = keys {
-        routed.retain_matching(memory, check_cancelled, |block| {
-            if settling.is_none() { return keys.iter().any(|iid| block.contains(iid)); }
-            let found: Vec<Iid> = keys.iter().filter(|iid| block.contains(*iid)).collect();
+        routed.retain_matching(memory, check_cancelled, |(lower, upper), contains| {
+            let mut candidates = keys.within(lower, upper);
+            if settling.is_none() { return candidates.any(contains); }
+            let found: Vec<Iid> = candidates.filter(|iid| contains(*iid)).collect();
             let holds = index_source_step::holds_rows(found.len());
             if holds { held.push(found); }
             holds

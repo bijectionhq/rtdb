@@ -22,7 +22,7 @@ use rtdb_format::{
     metadata::{MetadataFile, MetadataNode, OpenedPointDirectory, StoredIndex, UnrootedIndex, unrooted},
     page_directory::PageDirectory,
     page_times::PageTimes,
-    run_index::{Membership, PointDirectory, PointNode},
+    run_index::{PointDirectory, PointNode},
     zone_map::{CompiledZoneMapQuery, PageZoneMap, ZoneMapDecision, ZoneMapFilter, ZoneMapQuery},
 };
 use rtdb_ipc::{arrow_tail::{TAIL_BYTES, TailFault, footer_place}, inspect_file_reserved};
@@ -1587,17 +1587,6 @@ mod membership {
             self.point.iid_block(page)?.ok_or_else(|| invalid(crate::errors::PAGE_METADATA, "A point directory lacks the membership block of a leaf"))
         }
 
-        pub(super) async fn admits(
-            &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
-            matches: impl FnOnce(&Membership<'_>) -> bool,
-        ) -> Result<bool> {
-            let block = self.block(page)?;
-            let range = block.range();
-            if range.is_empty() { return Ok(matches(&block.verify(&[])?)); }
-            let lease = storage.scan_known_range(&self.key, self.length, range, memory).await?;
-            Ok(matches(&block.verify(lease.as_slice())?))
-        }
-
         pub(super) async fn admits_points(
             &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize, keys: &[Iid],
         ) -> Result<bool> {
@@ -1630,7 +1619,7 @@ mod membership {
             mut matches: impl FnMut(&[[u8; 16]]) -> bool,
         ) -> Result<bool> {
             let fp = membership_cache_fingerprint(&digest, page, &range);
-            if let Some(cached) = self.lookup_cached_membership_block(storage, memory, page, &range, digest, fp)? {
+            if let Some((cached, _charge)) = self.lookup_cached_membership_block(storage, memory, page, &range, digest, fp)? {
                 return Ok(matches(&cached.keys));
             }
             let lease = self.read_membership_range(storage, range.clone(), memory).await?;
@@ -1648,7 +1637,7 @@ mod membership {
         fn lookup_cached_membership_block(
             &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
             range: &std::ops::Range<u64>, digest: [u8; 32], fp: u64,
-        ) -> Result<Option<Arc<ResidentMembershipBlock>>> {
+        ) -> Result<Option<(Arc<ResidentMembershipBlock>, Arc<MemoryReservation>)>> {
             let Some(cached) = storage.get_decoded::<ResidentMembershipBlock>(&self.key, page, fp, |cached| {
                 reader_step::membership_hit(
                     cached.lease.admits(storage, &self.key), cached.object_digest == digest,
@@ -1658,8 +1647,8 @@ mod membership {
                 return Ok(None);
             };
             storage.record_decoded_hit();
-            let _charge = memory.reserve(reader_step::membership_bytes(cached.keys.len()))?;
-            Ok(Some(cached))
+            let charge = memory.reserve(reader_step::membership_bytes(cached.keys.len()))?;
+            Ok(Some((cached, charge)))
         }
 
         async fn read_membership_range(
@@ -1740,31 +1729,26 @@ mod routing {
             Ok(Some(read_metadata(&self.file.storage, trie.metadata_key(), Some(trie), memory).await?))
         }
 
-        /// Reduce a point selection using complete physical membership before any data page reads.
-        /// A legacy route without exact blocks keeps all its pages.
+        /// Offer the routed path bounds and an exact probe without exposing the block's stored identities.
+        /// A route without physical membership keeps all its pages.
         pub async fn retain_matching(
             &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
-            mut matches: impl FnMut(&Membership<'_>) -> bool,
+            mut matches: impl FnMut((Iid, Iid), &dyn Fn(Iid) -> bool) -> bool,
         ) -> Result<()> {
-            let Some(reader) = &self.membership else { return Ok(()); };
-            for (page, bounds) in std::mem::take(&mut self.pages) {
-                check()?;
-                if reader.admits(self.file.storage(), memory, page, &mut matches).await? {
-                    self.pages.insert(page, bounds);
-                }
-            }
-            check()
+            self.retain_matching_keys(memory, check, |bounds, keys| {
+                matches(bounds, &|iid| rtdb_format::intersects_iids(keys, std::slice::from_ref(&iid)))
+            }).await
         }
 
-        /// Cached variant of [`Self::retain_matching`] backed by [`ResidentMembershipBlock`].
+        /// Keep the query's charge until the visitor has finished with the verified block.
         pub(super) async fn retain_matching_keys(
             &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
-            mut matches: impl FnMut(&[[u8; 16]]) -> bool,
+            mut matches: impl FnMut((Iid, Iid), &[[u8; 16]]) -> bool,
         ) -> Result<()> {
             let Some(reader) = &self.membership else { return Ok(()); };
             for (page, bounds) in std::mem::take(&mut self.pages) {
                 check()?;
-                if reader.admits_keys(self.file.storage(), memory, page, &mut matches).await? {
+                if reader.admits_keys(self.file.storage(), memory, page, |keys| matches(bounds.0, keys)).await? {
                     self.pages.insert(page, bounds);
                 }
             }
@@ -1779,7 +1763,7 @@ mod routing {
         ) -> Result<Option<super::super::point_routes::Learning>> {
             if self.membership.is_none() { return Ok(None); }
             let mut learning = learning;
-            self.retain_matching_keys(memory, check, |keys| {
+            self.retain_matching_keys(memory, check, |_, keys| {
                 if let Some(route) = &mut learning { route.observe_keys(keys); }
                 rtdb_format::intersects_iids(keys, iids)
             }).await?;
@@ -2443,7 +2427,7 @@ mod routed_visits {
         selected: super::super::read_set::EventSelection<'_>, mut evidence: Option<&mut super::super::point_routes::Learning>,
     ) -> Result<()> {
         let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
-        routed.retain_matching_keys(memory, check, |keys| {
+        routed.retain_matching_keys(memory, check, |_, keys| {
             if let Some(route) = &mut evidence { route.observe_keys(keys); }
             membership_keys_match_selection(keys, selected)
         }).await

@@ -1471,6 +1471,7 @@ async fn point_page_reads(decoded_bytes: usize, expected: [usize; 2]) {
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
     let snapshot = state.value().snapshot();
     let data = fixture_data_key(&state, &table);
+    let metadata = snapshot.trie_catalog().trie(&table, &fixture_l0(state.value().live())).unwrap().metadata_key();
     let probe = Probe::new();
     let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
     let budget = rtdb_unit_store::cache_budget::CacheBudget::with_decoded_cache_limit(
@@ -1486,11 +1487,18 @@ async fn point_page_reads(decoded_bytes: usize, expected: [usize; 2]) {
     };
     let keys = [events[1].iid].into();
     let read = PointRead { gatherer: &verifier, database: execution.context.catalog.database("xtdb").unwrap() };
+    let mut previous = None;
     for reads in expected {
         let PointOutcome::Batch(batch) = read.read(window, &keys).await.unwrap()
             else { panic!("Expected an admitted point batch"); };
         assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
         assert_eq!(page_reads(&inner, &probe, &data).await.len(), reads);
+        let fetched = page_reads(&inner, &probe, &metadata).await.len();
+        assert!(fetched > 0);
+        if let Some(first) = previous {
+            assert_eq!(fetched == first, decoded_bytes > 0, "the directory and membership block share the page's cache policy");
+        }
+        previous = Some(fetched);
     }
 }
 
