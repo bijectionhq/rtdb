@@ -8,7 +8,7 @@ use rtdb_trust::session::DatabaseSession;
 use rtdb_value::error::Result;
 use rtdb_value::timestamp::Timestamp;
 
-use super::renewal_step::{AfterAsking, after_asking, retry_micros};
+use super::renewal_step::{after_asking, retry_micros, wait_for_answer};
 
 /// How long a watch keeps a page back while the provider of the caller's account gives no answer.
 pub(crate) const RENEWAL_PATIENCE: Duration = Duration::from_secs(120);
@@ -33,19 +33,22 @@ impl<'a> Renewed<'a> {
     ) -> Result<Self> {
         let patience_us = retry_micros(patience.as_micros());
         let started = monotonic.now();
-        loop {
-            if let Some(capability) = principal.role_session() {
-                capability.check(wall.now())?;
-            }
-            let asked = Self::once(principal, wall.now()).await.map(drop);
-            let unjudged = asked.as_ref().is_err_and(|error| error.category().leaves_unjudged());
-            let waited = monotonic.now().saturating_duration_since(started);
-            match after_asking(asked, unjudged, retry_micros(waited.as_micros()), patience_us) {
-                AfterAsking::Release => return Ok(Self { principal }),
-                AfterAsking::AskAgain => monotonic.sleep(ASKING_PERIOD).await,
-                AfterAsking::End(error) => return Err(error),
-            }
+        let elapsed = || monotonic.now().saturating_duration_since(started);
+        while Self::ask_again(principal, wall, elapsed, patience_us).await? {
+            monotonic.sleep(ASKING_PERIOD).await;
         }
+        Ok(Self { principal })
+    }
+
+    async fn ask_again(
+        principal: &'a Principal, wall: &dyn WallClock, elapsed: impl FnOnce() -> Duration, patience_us: u64,
+    ) -> Result<bool> {
+        if let Some(capability) = principal.role_session() {
+            capability.check(wall.now())?;
+        }
+        let asked = Self::once(principal, wall.now()).await.map(drop);
+        let unjudged = asked.as_ref().is_err_and(|error| error.category().leaves_unjudged());
+        wait_for_answer(after_asking(asked, unjudged, retry_micros(elapsed().as_micros()), patience_us))
     }
 
     pub(crate) fn principal(&self) -> &'a Principal { self.principal }

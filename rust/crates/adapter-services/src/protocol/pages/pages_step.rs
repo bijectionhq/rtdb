@@ -527,3 +527,53 @@ mod tests {
         assert!(needs_event_cursor(true, 5, 5, false));
     }
 }
+
+/// Only an advancing private cursor may replace the one already scanned.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (start matches Some((first, later)) ==> at > first || (at == first && later)),
+    out matches Some(cursor) ==> cursor == (at, key),
+))]
+pub(super) fn advanced_cursor<K>(at: u64, key: K, start: Option<(u64, bool)>) -> Option<(u64, K)> {
+    if scan_advances(at, start) { Some((at, key)) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if end > 0 && end <= held { Some(end) } else { None },
+))]
+pub(super) fn group_end(end: usize, held: usize) -> Option<usize> {
+    if end == 0 || end > held { None } else { Some(end) }
+}
+
+/// Keep both the original count and the retry bound. The next encoding must be strictly smaller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if next > 0 && next < count { Some(next) } else { None },
+))]
+pub(super) fn retry_limit(count: usize, next: usize) -> Option<usize> {
+    if next > 0 && next < count { Some(next) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (prior || section),
+))]
+pub(super) fn includes_section(prior: bool, section: bool) -> bool {
+    prior || section
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if read { Some(never) } else { None },
+))]
+pub(super) fn restore_absence<T>(read: bool, never: T) -> Option<T> {
+    if read { Some(never) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_scan_advances_and_a_retry_shrinks() {
+    assert_eq!(advanced_cursor(8, 1, Some((8, false))), None);
+    assert_eq!(advanced_cursor(8, 2, Some((8, true))), Some((8, 2)));
+    assert_eq!(retry_limit(4, 4), None);
+    assert_eq!(retry_limit(4, 2), Some(2));
+    assert_eq!(group_end(0, 3), None);
+    assert!(includes_section(true, false));
+    assert_eq!(restore_absence(false, 7), None);
+}

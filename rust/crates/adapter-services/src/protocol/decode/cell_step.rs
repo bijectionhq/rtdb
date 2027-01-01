@@ -73,3 +73,18 @@ pub fn route_wait_clamped(wait_millis: u32, max_wait_millis: u64) -> u64 {
 pub fn lifecycle_mode_admitted(known_variant: bool, is_unspecified: bool) -> bool {
     known_variant && !is_unspecified
 }
+
+/// Each watched database must have its own head evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if fresh { Some(cursor) } else { None },
+))]
+pub(super) fn fresh_cursor<T>(fresh: bool, cursor: T) -> Option<T> {
+    if fresh { Some(cursor) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_duplicate_cursor_never_replaces_the_first() {
+    assert_eq!(fresh_cursor(false, 8), None);
+    assert_eq!(fresh_cursor(true, 7), Some(7));
+}

@@ -8724,7 +8724,23 @@
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::freeze_kind": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::limit_class": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_services::cell::lifecycle::lifecycle_step::lost_parent": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
-        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::admin_detail": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs"
+        "rtdb_adapter_services::cell::lifecycle::lifecycle_step::admin_detail": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_services::protocol::decode::data_step::formed_event": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_services::protocol::decode::data_step::describes_any": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_services::protocol::decode::data_step::include_query": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_services::protocol::decode::cell_step::fresh_cursor": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+        "rtdb_adapter_services::protocol::renewal_step::wait_for_answer": "rust/crates/adapter-services/src/protocol/renewal_step.rs",
+        "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::floor_position": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::advanced_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::group_end": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::retry_limit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::includes_section": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::restore_absence": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::native::native_step::append_charge": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+        "rtdb_adapter_services::protocol::native::native_step::malformed_reason": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+        "rtdb_adapter_services::protocol::native::native_step::unordered_submit": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+        "rtdb_adapter_services::protocol::native::native_step::retry_answer": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+        "rtdb_adapter_services::protocol::native::native_step::term_write": "rust/crates/adapter-services/src/protocol/native/native_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -13700,6 +13716,118 @@
           "find": "    match specific { Some(detail) => Some(detail), None => general }",
           "replace": "    general",
           "defect": "Discard specific administrative refusals."
+        },
+        "adapter_formed_event": {
+          "function": "rtdb_adapter_services::protocol::decode::data_step::formed_event",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+          "find": "    matches!(length, Some(32))",
+          "replace": "    length.is_some()",
+          "defect": "Accept a short event key."
+        },
+        "adapter_describes_any": {
+          "function": "rtdb_adapter_services::protocol::decode::data_step::describes_any",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+          "find": "    prior || current",
+          "replace": "    current",
+          "defect": "Forget an earlier description."
+        },
+        "adapter_include_query": {
+          "function": "rtdb_adapter_services::protocol::decode::data_step::include_query",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+          "find": "staged: prior.staged || next.staged",
+          "replace": "staged: next.staged",
+          "defect": "Lose staged edits from earlier queries."
+        },
+        "adapter_fresh_cursor": {
+          "function": "rtdb_adapter_services::protocol::decode::cell_step::fresh_cursor",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+          "find": "    if fresh { Some(cursor) } else { None }",
+          "replace": "    Some(cursor)",
+          "defect": "Accept duplicate watch cursors."
+        },
+        "adapter_wait_for_answer": {
+          "function": "rtdb_adapter_services::protocol::renewal_step::wait_for_answer",
+          "file": "rust/crates/adapter-services/src/protocol/renewal_step.rs",
+          "find": "AfterAsking::AskAgain => Ok(true)",
+          "replace": "AfterAsking::AskAgain => Ok(false)",
+          "defect": "Release a page before the account answers."
+        },
+        "adapter_floor_position": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::floor_position",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "    if valid { Some(position) } else { None }",
+          "replace": "    Some(position)",
+          "defect": "Accept a floor of a different database."
+        },
+        "adapter_advanced_cursor": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::advanced_cursor",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if scan_advances(at, start) { Some((at, key)) } else { None }",
+          "replace": "Some((at, key))",
+          "defect": "Accept a nonadvancing scan."
+        },
+        "adapter_group_end": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::group_end",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if end == 0 || end > held",
+          "replace": "if end > held",
+          "defect": "Emit empty groups."
+        },
+        "adapter_retry_limit": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::retry_limit",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    if next > 0 && next < count",
+          "replace": "    if next > 0 && next <= count",
+          "defect": "Allow a retry with no progress."
+        },
+        "adapter_includes_section": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::includes_section",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    prior || section",
+          "replace": "    section",
+          "defect": "Forget a section before the last answer."
+        },
+        "adapter_restore_absence": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::restore_absence",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    if read { Some(never) } else { None }",
+          "replace": "    Some(never)",
+          "defect": "Report an unread history as never restored."
+        },
+        "adapter_append_charge": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::append_charge",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "        Err(None) => Ok(None),",
+          "replace": "        Err(None) => Ok(Some(0)),",
+          "defect": "Treat an oversized frame as a free append."
+        },
+        "adapter_malformed_reason": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::malformed_reason",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "    match named { Some(reason) => reason, None => invalid }",
+          "replace": "    invalid",
+          "defect": "Drop a named malformed submission reason."
+        },
+        "adapter_unordered_submit": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::unordered_submit",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "    if incarnation { None } else { Some(submission) }",
+          "replace": "    Some(submission)",
+          "defect": "Let an expected incarnation bypass ordering."
+        },
+        "adapter_retry_answer": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::retry_answer",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "Some(at) => Ok(at), None => Err(prior_unknown)",
+          "replace": "Some(at) => Ok(at), None => Err(!prior_unknown)",
+          "defect": "Invert prior key uncertainty."
+        },
+        "adapter_term_write": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::term_write",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "Assignment::To(d) => Ok(TermWrite::To(d))",
+          "replace": "Assignment::To(d) => Ok(TermWrite::From(d))",
+          "defect": "Write the validity start instead of the end."
         }
       },
       "left_out": {

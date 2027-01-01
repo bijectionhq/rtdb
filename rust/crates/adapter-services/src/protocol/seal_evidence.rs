@@ -354,24 +354,25 @@ pub struct VerifiedFloor {
 
 pub fn verify_restorable_floor(database_id: &[u8], floor: &proto::RestorableFloor, facts: &dyn FrameFacts) -> Result<VerifiedFloor> {
     let start = required(floor.cut.as_ref())?.told().map_err(|_| malformed())?;
-    if start.database.as_slice() != database_id { return Err(malformed()); }
+    let position = seal_evidence_step::floor_position(start.database.as_slice() == database_id, start.position)
+        .ok_or_else(malformed)?;
     let made_at = match floor_proof(floor).ok_or_else(malformed)? {
         FloorProof::Exact((exact, frame)) => {
-            if !seal_evidence_step::exact_floor_position_valid(start.position) { return Err(malformed()); }
-            Some(exact_version_frame(database_id, Version(start.position), exact, frame, facts)?.at())
+            let at = seal_evidence_step::floor_position(seal_evidence_step::exact_floor_position_valid(position), position)
+                .ok_or_else(malformed)?;
+            Some(exact_version_frame(database_id, Version(at), exact, frame, facts)?.at())
         }
         FloorProof::Genesis(genesis) => {
-            if !seal_evidence_step::genesis_floor_valid(start.position, start.time_micros.is_some(), genesis.position) {
-                return Err(malformed());
-            }
+            let valid = seal_evidence_step::genesis_floor_valid(position, start.time_micros.is_some(), genesis.position);
+            seal_evidence_step::floor_position(valid, position).ok_or_else(malformed)?;
             None
         }
         FloorProof::Fork(proof) => {
-            verify_fork_floor(database_id, start.position, start.time_micros, proof)?;
+            verify_fork_floor(database_id, position, start.time_micros, proof)?;
             None
         }
     };
-    Ok(VerifiedFloor { position: start.position, made_at })
+    Ok(VerifiedFloor { position, made_at })
 }
 
 #[cfg(test)]

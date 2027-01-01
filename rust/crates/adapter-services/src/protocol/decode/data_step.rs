@@ -205,3 +205,51 @@ pub fn clamp_read_wait_millis(wait_millis: u32, max_millis: u64) -> u64 {
         max_millis
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> length == Some(32usize),
+))]
+pub(super) fn formed_event(length: Option<usize>) -> bool {
+    matches!(length, Some(32))
+}
+
+/// A description anywhere in the batch affects the read, including before a non-description.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (prior || current),
+))]
+pub(super) fn describes_any(prior: bool, current: bool) -> bool {
+    prior || current
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct QueryFacts {
+    pub(super) strict: bool,
+    pub(super) staged: bool,
+    pub(super) resumed: bool,
+    pub(super) complete: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.strict <==> (prior.strict || next.strict),
+    out.staged <==> (prior.staged || next.staged),
+    out.resumed <==> (prior.resumed || next.resumed),
+    out.complete <==> (prior.complete || next.complete),
+))]
+pub(super) fn include_query(prior: QueryFacts, next: QueryFacts) -> QueryFacts {
+    QueryFacts {
+        strict: prior.strict || next.strict,
+        staged: prior.staged || next.staged,
+        resumed: prior.resumed || next.resumed,
+        complete: prior.complete || next.complete,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_ordinary_query_does_not_clear_a_staged_description() {
+    let first = QueryFacts { staged: true, ..Default::default() };
+    assert!(include_query(first, QueryFacts::default()).staged);
+    assert!(describes_any(true, false));
+    assert!(!formed_event(Some(31)));
+    assert!(formed_event(Some(32)));
+}

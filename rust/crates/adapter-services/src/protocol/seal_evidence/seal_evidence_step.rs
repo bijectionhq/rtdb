@@ -200,3 +200,17 @@ mod tests {
         assert_eq!(read_floor::<u8, u8, u8, u8>(None, None), None);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if valid { Some(position) } else { None },
+))]
+pub(super) fn floor_position(valid: bool, position: u64) -> Option<u64> {
+    if valid { Some(position) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn even_genesis_requires_a_matching_database() {
+    assert_eq!(floor_position(false, 0), None);
+    assert_eq!(floor_position(true, 0), Some(0));
+}

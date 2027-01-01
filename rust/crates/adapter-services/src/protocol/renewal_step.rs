@@ -43,3 +43,27 @@ pub(crate) fn after_asking<E>(asked: Result<(), E>, unjudged: bool, waited_us: u
         Err(error) => if unjudged && waited_us < patience_us { AfterAsking::AskAgain } else { AfterAsking::End(error) },
     }
 }
+
+/// Retry only an unanswered request. Preserve a final refusal unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match action {
+        AfterAsking::Release => out == Ok::<bool, E>(false),
+        AfterAsking::AskAgain => out == Ok::<bool, E>(true),
+        AfterAsking::End(error) => out == Err::<bool, E>(error),
+    },
+))]
+pub(super) fn wait_for_answer<E>(action: AfterAsking<E>) -> Result<bool, E> {
+    match action {
+        AfterAsking::Release => Ok(false),
+        AfterAsking::AskAgain => Ok(true),
+        AfterAsking::End(error) => Err(error),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_wait_ends_on_release_or_a_final_refusal() {
+    assert_eq!(wait_for_answer::<u8>(AfterAsking::Release), Ok(false));
+    assert_eq!(wait_for_answer::<u8>(AfterAsking::AskAgain), Ok(true));
+    assert_eq!(wait_for_answer(AfterAsking::End(7)), Err(7));
+}

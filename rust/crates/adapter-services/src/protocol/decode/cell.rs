@@ -328,6 +328,13 @@ pub struct DecodedPoolWatch {
     pub follow: BTreeSet<uuid::Uuid>,
 }
 
+fn watch_evidence(cursor: &proto::PoolWatchDatabaseCursor) -> Result<(), Status> {
+    for cut in cursor.committed.iter().chain(cursor.head.as_ref().and_then(|head| head.cut.as_ref())) {
+        cut.told().map_err(field_refused)?;
+    }
+    require(cursor.head.is_some(), "adapter pool watch database cursor has no evidence")
+}
+
 impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
     type Error = Status;
 
@@ -338,11 +345,9 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
         let mut ids = BTreeSet::new();
         for cursor in &request.databases {
             let database_id = decode_database_id(&cursor.database_id)?;
-            require(ids.insert(database_id), "adapter pool watch repeats a database cursor")?;
-            for cut in cursor.committed.iter().chain(cursor.head.as_ref().and_then(|head| head.cut.as_ref())) {
-                cut.told().map_err(field_refused)?;
-            }
-            require(cursor.head.is_some(), "adapter pool watch database cursor has no evidence")?;
+            let cursor = super::cell_step::fresh_cursor(ids.insert(database_id), cursor)
+                .ok_or_else(|| invalid_request_status("adapter pool watch repeats a database cursor"))?;
+            watch_evidence(cursor)?;
         }
         require(pool_watch_follow_within(request.follow.len(), MAX_FOLLOWED_BY_ID), "adapter pool watch follows at most 1024 databases by id")?;
         let mut follow = BTreeSet::new();

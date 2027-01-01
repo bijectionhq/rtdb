@@ -186,3 +186,89 @@ pub(super) fn assignment(target: CommitTarget, plus: Option<i64>) -> Assignment 
 pub(super) fn erase_has_scope(count: usize) -> bool {
     count != 0
 }
+
+/// Only the envelope limit is a typed refusal inside an otherwise decoded frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match measured {
+        Ok(bytes) => out == Ok::<Option<usize>, E>(Some(bytes)),
+        Err(None) => out == Ok::<Option<usize>, E>(None),
+        Err(Some(error)) => out == Err::<Option<usize>, E>(error),
+    },
+))]
+pub(super) fn append_charge<E>(measured: Result<usize, Option<E>>) -> Result<Option<usize>, E> {
+    match measured {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(None) => Ok(None),
+        Err(Some(error)) => Err(error),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match named { Some(reason) => reason, None => invalid },
+))]
+pub(super) fn malformed_reason<T>(named: Option<T>, invalid: T) -> T {
+    match named { Some(reason) => reason, None => invalid }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if incarnation { None } else { Some(submission) },
+))]
+pub(super) fn unordered_submit<T>(incarnation: bool, submission: T) -> Option<T> {
+    if incarnation { None } else { Some(submission) }
+}
+
+/// An erased answer takes precedence over uncertainty about prior use.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match erased {
+        Some(at) => Ok::<u64, bool>(at),
+        None => Err::<u64, bool>(prior_unknown),
+    },
+))]
+pub(super) fn retry_answer(erased: Option<u64>, prior_unknown: bool) -> Result<u64, bool> {
+    match erased { Some(at) => Ok(at), None => Err(prior_unknown) }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum TermWrite {
+    From(i64), To(i64), Expires(i64), Column(Option<i64>),
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum TermFault { Reserved, NeedsTime }
+
+/// Only a column assignment can name a commit position rather than a time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match assigned {
+        Assignment::From(d) => Ok::<TermWrite, TermFault>(TermWrite::From(d)),
+        Assignment::To(d) => Ok::<TermWrite, TermFault>(TermWrite::To(d)),
+        Assignment::Expires(d) => Ok::<TermWrite, TermFault>(TermWrite::Expires(d)),
+        Assignment::ColumnTime(d) => Ok::<TermWrite, TermFault>(TermWrite::Column(Some(d))),
+        Assignment::ColumnPosition => Ok::<TermWrite, TermFault>(TermWrite::Column(None)),
+        Assignment::Reserved => Err::<TermWrite, TermFault>(TermFault::Reserved),
+        Assignment::NeedsTime => Err::<TermWrite, TermFault>(TermFault::NeedsTime),
+    },
+))]
+pub(super) fn term_write(assigned: Assignment) -> Result<TermWrite, TermFault> {
+    match assigned {
+        Assignment::From(d) => Ok(TermWrite::From(d)),
+        Assignment::To(d) => Ok(TermWrite::To(d)),
+        Assignment::Expires(d) => Ok(TermWrite::Expires(d)),
+        Assignment::ColumnTime(d) => Ok(TermWrite::Column(Some(d))),
+        Assignment::ColumnPosition => Ok(TermWrite::Column(None)),
+        Assignment::Reserved => Err(TermFault::Reserved),
+        Assignment::NeedsTime => Err(TermFault::NeedsTime),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn envelope_limits_and_prior_use_are_distinct_from_malformed_input() {
+    assert_eq!(append_charge::<u8>(Err(None)), Ok(None));
+    assert_eq!(append_charge(Err(Some(7))), Err(7));
+    assert_eq!(malformed_reason(Some(7), 8), 7);
+    assert_eq!(unordered_submit(true, 7), None);
+    assert_eq!(retry_answer(Some(7), true), Ok(7));
+    assert_eq!(retry_answer(None, true), Err(true));
+    assert!(matches!(term_write(Assignment::To(3)), Ok(TermWrite::To(3))));
+    assert!(matches!(term_write(Assignment::NeedsTime), Err(TermFault::NeedsTime)));
+}

@@ -2429,7 +2429,8 @@ rust/crates/adapter-services/src/protocol/decode/cell.rs	lifecycle_mode	shell	th
 rust/crates/adapter-services/src/protocol/decode/cell.rs	named_cut	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	route_limit	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	route_pool	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-services/src/protocol/decode/cell.rs	try_from	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
+rust/crates/adapter-services/src/protocol/decode/cell.rs	try_from	shell	Decodes cell requests through field and order checks and passes fresh_cursor results to watch_evidence.
+rust/crates/adapter-services/src/protocol/decode/cell.rs	watch_evidence	shell	Decodes committed and head cuts in wire order and requires evidence for the cursor.
 rust/crates/adapter-services/src/protocol/decode/data.rs	charge_walked	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	check_bytes	shell	Checks aggregate continuation credit against the type allowance and charges payload_bytes against the request budget.
 rust/crates/adapter-services/src/protocol/decode/data.rs	check_frame_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
@@ -2443,11 +2444,11 @@ rust/crates/adapter-services/src/protocol/decode/data.rs	feed_fault_status	shell
 rust/crates/adapter-services/src/protocol/decode/data.rs	from	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	into_sealed	shell	projects an exact read into archive_answers
 rust/crates/adapter-services/src/protocol/decode/data.rs	is_complete_query_shape	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	judge_read_cut_evidence	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-services/src/protocol/decode/data.rs	judge_read_cut_evidence	shell	Accumulates query facts through include_query before passing the complete request to judge.
 rust/crates/adapter-services/src/protocol/decode/data.rs	keyed_codec	shell	decodes checked request frames and marks decode failures as unappended writes
 rust/crates/adapter-services/src/protocol/decode/data.rs	malformed_request_frame	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	measured	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	page	shell	projects an open of a sealed range into asks_live_feed and archive_fault
+rust/crates/adapter-services/src/protocol/decode/data.rs	page	shell	Reads archive terms and interests, then renders archive_fault through archive_fault_status.
 rust/crates/adapter-services/src/protocol/decode/data.rs	read_codec	shell	Forwards the frame and decode memory to decode_read_frame through RequestCodec.
 rust/crates/adapter-services/src/protocol/decode/data.rs	read_fault	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	records_all_place_series	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
@@ -2461,12 +2462,15 @@ rust/crates/adapter-services/src/protocol/decode/data.rs	resume_bytes	shell	Proj
 rust/crates/adapter-services/src/protocol/decode/data.rs	section_resume_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	section_resume_bytes	shell	Projects token and database widths into section_credit and sums only the eligible fields.
 rust/crates/adapter-services/src/protocol/decode/data.rs	section_resume_wire_bytes	shell	Measures the Prost field and the enclosing delimiter change for one eligible section cursor.
-rust/crates/adapter-services/src/protocol/decode/data.rs	stages	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-services/src/protocol/decode/data.rs	stages	shell	Projects fusion and join staging into query_has_staged_edits.
 rust/crates/adapter-services/src/protocol/decode/data.rs	strict_scan	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-services/src/protocol/decode/data.rs	to_wire	shell	puts each value in the field that names it
-rust/crates/adapter-services/src/protocol/decode/data.rs	try_from	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-services/src/protocol/decode/data.rs	validate_read_query_tables	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-services/src/protocol/decode/data.rs	try_from	shell	Decodes the request with checked field readers and delegates cursor choice, event shape and read limits to the admission checks.
+rust/crates/adapter-services/src/protocol/decode/data.rs	validate_read_query_tables	shell	Validates every query in order and accumulates the description flag with describes_any.
 rust/crates/adapter-services/src/protocol/decode/data.rs	with_scratch	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-services/src/protocol/decode/data.rs	archive_fault_status	shell	Maps each typed archive fault to its request status.
+rust/crates/adapter-services/src/protocol/decode/data.rs	query_tables	shell	Checks the tables of each query shape with the shared table reader.
+rust/crates/adapter-services/src/protocol/decode/data.rs	read_target	shell	Reads the cursor cut or explicit selector and checks its database requirement with require_pair.
 rust/crates/adapter-services/src/protocol/errors.rs	unusable_cursor	shell	Constructs the typed subscription cursor anomaly with its fixed CursorUnusable remedy
 rust/crates/adapter-services/src/protocol/fields.rs	admit_page_limit	shell	request_limit::admitted_limit decides
 rust/crates/adapter-services/src/protocol/fields.rs	anchored	shell	fields_step::anchored and certificate_alone decide
@@ -2568,7 +2572,7 @@ rust/crates/adapter-services/src/protocol/interests/witnesses.rs	recheck	shell	g
 rust/crates/adapter-services/src/protocol/interests/witnesses.rs	remove	shell	Withdraws an existing registration and drops tables with no remaining postings.
 rust/crates/adapter-services/src/protocol/lifecycle.rs	refusal	shell	Passes lifecycle anomalies to routed_refusal at the lifecycle site
 rust/crates/adapter-services/src/protocol/lifecycle.rs	unavailable	shell	Constructs the empty unavailable wire reason
-rust/crates/adapter-services/src/protocol/native.rs	apply_term	shell	Applies the decoded assignment to the row or returns the corresponding column error.
+rust/crates/adapter-services/src/protocol/native.rs	apply_term	shell	Applies the selected term_write to its field or renders term_fault.
 rust/crates/adapter-services/src/protocol/native.rs	blinding	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	bounded_rows	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	commit_assignment	shell	Decodes a required commit term and delegates its target and assignment to native_step.
@@ -2580,7 +2584,7 @@ rust/crates/adapter-services/src/protocol/native.rs	expected_incarnation	shell	c
 rust/crates/adapter-services/src/protocol/native.rs	from	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_atomic_add	shell	decodes the table and required delta and copies the row, column and bounds
 rust/crates/adapter-services/src/protocol/native.rs	lower_common_guards	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	lower_data_submit	shell	Passes the original charge through data_frame, refuses an expected incarnation on the unordered path and binds the transaction to the writer log.
+rust/crates/adapter-services/src/protocol/native.rs	lower_data_submit	shell	Checks data_frame before decoding and uses unordered_submit to exclude an expected incarnation.
 rust/crates/adapter-services/src/protocol/native.rs	lower_definition	shell	Decodes table fields and constructs the coverage form selected by native_step::definition.
 rust/crates/adapter-services/src/protocol/native.rs	lower_delete	shell	Decodes the required row, table, key and scope units of a native delete.
 rust/crates/adapter-services/src/protocol/native.rs	lower_mutations	shell	Collects decoded operations in request order and renders ordered-control, statement and missing-operation outcomes from action.
@@ -2589,25 +2593,29 @@ rust/crates/adapter-services/src/protocol/native.rs	lower_retract	shell	converts
 rust/crates/adapter-services/src/protocol/native.rs	lower_row_edit	shell	Forwards each typed row edit to its decoder and checks erase_has_scope before collecting erasure units.
 rust/crates/adapter-services/src/protocol/native.rs	lower_unique	shell	puts each value in the field that names it; open callees: table (adapter-services/src/protocol/fields.rs)
 rust/crates/adapter-services/src/protocol/native.rs	permit	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	reason	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	receipt_submit	shell	Projects receipt and validation decisions to wire replies and reads recorded decisions through Evidence::recorded.
+rust/crates/adapter-services/src/protocol/native.rs	reason	shell	Renders submission failures and keeps the reason selected by malformed_reason.
+rust/crates/adapter-services/src/protocol/native.rs	receipt_submit	shell	Checks receipt identity and validated log before rendering recorded or unrecorded evidence.
 rust/crates/adapter-services/src/protocol/native.rs	refused_submit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	required_rights	shell	Passes the decoded plan, if available, through submit_use to typed_rights::required.
 rust/crates/adapter-services/src/protocol/native.rs	scope_keys	shell	Checks the supplied count with unit_limit and the collected set size with distinct_entries.
-rust/crates/adapter-services/src/protocol/native.rs	submit	shell	decodes the wire envelope and preserves its typed budget errors
+rust/crates/adapter-services/src/protocol/native.rs	submit	shell	Decodes the request and hands framing usage and typed failures to append_charge.
 rust/crates/adapter-services/src/protocol/native.rs	submit_rights	shell	Sends a present plan through submit_use to the same typed_rights::required as the decoded request.
 rust/crates/adapter-services/src/protocol/native.rs	submit_use	shell	Supplies any_erase and erases_only for the same operations and calls reads_rows only when there are no guards.
+rust/crates/adapter-services/src/protocol/native.rs	column_term	shell	Projects the optional time offset into the corresponding transaction term.
+rust/crates/adapter-services/src/protocol/native.rs	recorded_answer	shell	Checks the recorded head and attaches the decision opening and replay flag only to applied results.
+rust/crates/adapter-services/src/protocol/native.rs	term_fault	shell	Maps the two term assignment failures to request statuses.
+rust/crates/adapter-services/src/protocol/native.rs	unrecorded_answer	shell	Renders retry_answer at its erased position or passes its prior use to refused_submit.
 rust/crates/adapter-services/src/protocol/pages.rs	aligned_read_page	shell	refuses a columnar answer and passes any other on to the aligned page
 rust/crates/adapter-services/src/protocol/pages.rs	answer_to_wire	shell	picks the columnar or the row encoder
 rust/crates/adapter-services/src/protocol/pages.rs	answers_section_rows	shell	matches the variant of the answer
 rust/crates/adapter-services/src/protocol/pages.rs	attach	shell	writes the opened end into the page
 rust/crates/adapter-services/src/protocol/pages.rs	birth_cut_evidence	shell	builds the birth anchor
-rust/crates/adapter-services/src/protocol/pages.rs	bounded_groups	shell	orders and encodes whole deliveries using take_delivery for fragment spans, delivery_budget for retries and prefix_end for the resume cursor
+rust/crates/adapter-services/src/protocol/pages.rs	bounded_groups	shell	Sorts and deduplicates deliveries before retrying only the smaller page authorized by delivery_budget.
 rust/crates/adapter-services/src/protocol/pages.rs	bounded_read_page	shell	Measures the completed page, calls bounded_read and renders the returned ceiling as a PageBytes refusal.
 rust/crates/adapter-services/src/protocol/pages.rs	changes_reply_bytes	shell	adds the encoded lengths of the page and the database
-rust/crates/adapter-services/src/protocol/pages.rs	cursor_expired	shell	maps the end and the missed restores to their wire variants
+rust/crates/adapter-services/src/protocol/pages.rs	cursor_expired	shell	Renders the feed end and attaches the history statement selected by missed_restores.
 rust/crates/adapter-services/src/protocol/pages.rs	delivery_position	shell	gives back what it holds
-rust/crates/adapter-services/src/protocol/pages.rs	delivery_prefix	shell	Walks whole delivery chunks, using take_delivery to advance the fragment boundary and remaining allowance.
+rust/crates/adapter-services/src/protocol/pages.rs	delivery_prefix	shell	Folds take_delivery over complete deliveries and splits groups at group_end.
 rust/crates/adapter-services/src/protocol/pages.rs	encode_groups	shell	passes the groups on to the wire encoder
 rust/crates/adapter-services/src/protocol/pages.rs	executor_to_wire	shell	maps each executor to its wire variant
 rust/crates/adapter-services/src/protocol/pages.rs	fallback_to_wire	shell	maps each fallback to its wire variant
@@ -2618,7 +2626,7 @@ rust/crates/adapter-services/src/protocol/pages.rs	keyed_touches	shell	refuses a
 rust/crates/adapter-services/src/protocol/pages.rs	of	shell	maps the opening of a cut to what its page shows, or refuses it
 rust/crates/adapter-services/src/protocol/pages.rs	oversized_row_page	shell	names the first event of the page in the refusal
 rust/crates/adapter-services/src/protocol/pages.rs	prefix_cursor	shell	Passes the final event, version and group sizes to prefix_end and encodes the resulting cursor.
-rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	Retries restored windows and checks private continuations with pages_step::scan_advances.
+rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	Repeats window projection from the private cursor admitted by advanced_cursor.
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
 rust/crates/adapter-services/src/protocol/pages.rs	requires_certificate	shell	Looks up the version frame and forwards its header extension requirement or the cut refusal.
@@ -2628,9 +2636,11 @@ rust/crates/adapter-services/src/protocol/pages.rs	seal_unavailable	shell	Attach
 rust/crates/adapter-services/src/protocol/pages.rs	section_resume	shell	seals the cursor of an answer whose section goes on
 rust/crates/adapter-services/src/protocol/pages.rs	strict_scan_evidence	shell	builds the certificate of a scan, or refuses without its seal
 rust/crates/adapter-services/src/protocol/pages.rs	timed_cut_to_wire	shell	gathers the inputs and acts on the result; pages_step::cut_time decides
-rust/crates/adapter-services/src/protocol/pages.rs	typed_read_page	shell	gathers the inputs and acts on the result; pages_step::whole_read decides
+rust/crates/adapter-services/src/protocol/pages.rs	typed_read_page	shell	Encodes answers in order and passes includes_section to whole_read.
 rust/crates/adapter-services/src/protocol/pages.rs	unanswered	shell	names the memory limit for the refusal that has one
 rust/crates/adapter-services/src/protocol/pages.rs	visit_aligned_page	shell	parses the frame and visits its rows
+rust/crates/adapter-services/src/protocol/pages.rs	missed_restores	shell	Renders the last restore marker or delegates absent evidence to restore_absence.
+rust/crates/adapter-services/src/protocol/pages.rs	smaller_page	shell	Renders a delivery refusal or returns the strictly smaller retry_limit.
 rust/crates/adapter-services/src/protocol/ports.rs	of_exchange	shell	Updates only the append field of a refusal with exchange_append over its recorded cut, effect and the exchange fact
 rust/crates/adapter-services/src/protocol/read_cursors.rs	open_section_cursors	shell	Opens each present token against its own cut through ReadTokens and delegates failures to routed_refusal at the section cursor site
 rust/crates/adapter-services/src/protocol/release.rs	batch	shell	gathers the replies and joins every release and closure check that is there
@@ -2640,7 +2650,8 @@ rust/crates/adapter-services/src/protocol/release.rs	from_unerasable	shell	passe
 rust/crates/adapter-services/src/protocol/release.rs	map	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/protocol/renewed.rs	once	shell	awaits principal revalidation at the wall clock sample before constructing the one-release witness
 rust/crates/adapter-services/src/protocol/renewed.rs	role_session	shell	Borrows the role session of the renewed principal.
-rust/crates/adapter-services/src/protocol/renewed.rs	within	shell	polls the live capability and account, samples the two clocks and enacts the retry_micros and after_asking decision
+rust/crates/adapter-services/src/protocol/renewed.rs	within	shell	Sleeps only while ask_again requests another account check within the original patience.
+rust/crates/adapter-services/src/protocol/renewed.rs	ask_again	shell	Checks the live capability and asks the account before measuring elapsed time for after_asking and wait_for_answer.
 rust/crates/adapter-services/src/protocol/requirement.rs	data_features	shell	Reads the feature names from the compiled release manifest once and borrows the cached list
 rust/crates/adapter-services/src/protocol/requirement.rs	has_feature	shell	Passes the compiled release manifest and complete name to known_feature
 rust/crates/adapter-services/src/protocol/requirement.rs	judge_requirements	shell	Reads each requirement header in order and hands every nonempty comma-delimited name to the judge up to the first refusal
@@ -2680,7 +2691,7 @@ rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_created_birth	
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_fork_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_fork_floor	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_frame	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
-rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_restorable_floor	shell	Checks the requested database, opens the floor through floor_proof and delegates each admitted variant to its seal verifier
+rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_restorable_floor	shell	Binds the floor position to its database and dispatches the selected proof through exact, genesis and fork checks.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_restore_chain_page	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_restore_chain_reply	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	verify_restored_opening	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page

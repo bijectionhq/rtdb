@@ -289,7 +289,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             after: position,
             through,
             within: event.is_some(),
-            event_formed: event.as_ref().is_some_and(|after| after.event_key.len() == 32),
+            event_formed: data_step::formed_event(event.as_ref().map(|after| after.event_key.len())),
         };
         if let Some(fault) = feed_fault(ask) {
             return Err(feed_fault_status(fault));
@@ -401,26 +401,32 @@ impl DecodedRead {
 }
 
 fn validate_read_query_tables(queries: &[proto::Query]) -> std::result::Result<bool, Status> {
-    let mut describes = false;
-    for query in queries {
-        match &query.shape {
-            Some(proto::query::Shape::Describe(describe)) => {
-                table(describe.table.as_ref())?;
-                describes = true;
-            }
-            Some(proto::query::Shape::Fuse(fuse)) => {
-                for component in &fuse.components { table(component.table.as_ref())?; }
-            }
-            Some(proto::query::Shape::SpatialJoin(proto::query::SpatialJoin { right, .. })
-                | proto::query::Shape::NearestJoin(proto::query::NearestJoin { right, .. })) => {
-                table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
-                table(right.as_ref().and_then(|right| right.table.as_ref()))?;
-            }
-            Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
-            None => return Err(invalid_request_status("a query names its shape")),
+    queries.iter().try_fold(false, |prior, query| {
+        let current = query_tables(query)?;
+        Ok(data_step::describes_any(prior, current))
+    })
+}
+
+fn query_tables(query: &proto::Query) -> std::result::Result<bool, Status> {
+    use proto::query::Shape;
+    let shape = query.shape.as_ref().ok_or_else(|| invalid_request_status("a query names its shape"))?;
+    let predicate = || table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()));
+    match shape {
+        Shape::Describe(describe) => {
+            table(describe.table.as_ref())?;
+            return Ok(true);
         }
+        Shape::Fuse(fuse) => {
+            fuse.components.iter().try_for_each(|component| table(component.table.as_ref()))?;
+        }
+        Shape::SpatialJoin(proto::query::SpatialJoin { right, .. })
+        | Shape::NearestJoin(proto::query::NearestJoin { right, .. }) => {
+            predicate()?;
+            table(right.as_ref().and_then(|right| right.table.as_ref()))?;
+        }
+        _ => predicate()?,
     }
-    Ok(describes)
+    Ok(false)
 }
 
 fn check_read_redemption(request: &rtdb_adapter_api::v1::QueryRequest, at: ReadAt) -> std::result::Result<(), Status> {
@@ -440,15 +446,22 @@ fn is_complete_query_shape(query: &proto::Query) -> bool {
 }
 
 fn judge_read_cut_evidence(request: &rtdb_adapter_api::v1::QueryRequest, at: ReadAt) -> std::result::Result<bool, Status> {
-    let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
+    let facts = request.queries.iter().fold(data_step::QueryFacts::default(), |prior, query| {
+        data_step::include_query(prior, data_step::QueryFacts {
+            strict: matches!(query.shape, Some(proto::query::Shape::StrictScan(_))),
+            staged: stages(query),
+            resumed: query.section_after.is_some(),
+            complete: is_complete_query_shape(query),
+        })
+    });
     judge(at.into(), ReadAsks {
         one_query: request.queries.len() == 1,
-        strict_scan,
+        strict_scan: facts.strict,
         cut_evidence: request.require_cut_evidence,
         signed_cut: request.signed_cut.is_some(),
-        staged: request.queries.iter().any(stages),
-        resumed: request.queries.iter().any(|query| query.section_after.is_some()),
-        complete: request.queries.iter().any(is_complete_query_shape),
+        staged: facts.staged,
+        resumed: facts.resumed,
+        complete: facts.complete,
         versions: request.expect_versions.is_some(),
         recorded: request.request_query_witnesses,
         unwitnessed: request.unwitnessed,
@@ -463,20 +476,25 @@ fn decode_read_witness(unwitnessed: bool, request_query_witnesses: bool) -> Answ
     }
 }
 
+fn read_target(request: &rtdb_adapter_api::v1::QueryRequest) -> std::result::Result<(ReadAt, Option<DatabaseId>), Status> {
+    let named = rtdb_adapter_api::v1::query_request::Identity::told(request.identity.as_ref()).map_err(field_refused)?;
+    let cursor = typed_wire::typed_read_cursor_cut(request)
+        .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
+    let (at, database) = match cursor {
+        Some(cut) => (ReadAt::Exact(cut.position()), Some(DatabaseId(cut.database_id()))),
+        None => (ReadAt::from_wire(request.selector.as_ref()).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?, named.map(|id| database(id)).transpose()?),
+    };
+    require_pair(at != ReadAt::Head, Bound::Needs, database.is_some(), "a selected typed read cut requires a database id")?;
+    Ok((at, database))
+}
+
 impl TryFrom<&rtdb_adapter_api::v1::QueryRequest> for DecodedRead {
     type Error = Status;
 
     fn try_from(request: &rtdb_adapter_api::v1::QueryRequest) -> std::result::Result<Self, Status> {
         refuse_audit_proof(request.require_audit_proof)?;
         request.check_bytes(request.encoded_len())?;
-        let named = rtdb_adapter_api::v1::query_request::Identity::told(request.identity.as_ref()).map_err(field_refused)?;
-        let cursor = typed_wire::typed_read_cursor_cut(request)
-            .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
-        let (at, database) = match cursor {
-            Some(cut) => (ReadAt::Exact(cut.position()), Some(DatabaseId(cut.database_id()))),
-            None => (ReadAt::from_wire(request.selector.as_ref()).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?, named.map(|id| database(id)).transpose()?),
-        };
-        require_pair(at != ReadAt::Head, Bound::Needs, database.is_some(), "a selected typed read cut requires a database id")?;
+        let (at, database) = read_target(request)?;
         let query_count = request.queries.len();
         require_at_most(query_count, rtdb_adapter_api::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
         let describes = validate_read_query_tables(&request.queries)?;
@@ -613,12 +631,7 @@ impl DecodedSealedChanges {
             digest: range.expected_registry_digest.as_ref().map(|digest| digest.len()),
         };
         if let Some(fault) = archive_fault(ask) {
-            return Err(invalid_request_status(match fault {
-                ArchiveFault::EndsBeforeStart => "adapter sealed changes cursor is above the requested cut",
-                ArchiveFault::OwnerAtEpoch => "an owner archive has no writer epoch",
-                ArchiveFault::OwnerIndexed => "an owner archive selects rows in one table",
-                ArchiveFault::Digest => "a registry digest names an indexed selection and is 32 bytes",
-            }));
+            return Err(archive_fault_status(fault));
         }
         let expected_registry_digest = range.expected_registry_digest.as_ref().map(|digest| {
             let mut array = [0; 32];
@@ -630,6 +643,15 @@ impl DecodedSealedChanges {
         };
         Ok(Self { range, interests, owner_scope, expected_registry_digest, writer_epoch, work: Default::default() })
     }
+}
+
+fn archive_fault_status(fault: ArchiveFault) -> Status {
+    invalid_request_status(match fault {
+        ArchiveFault::EndsBeforeStart => "adapter sealed changes cursor is above the requested cut",
+        ArchiveFault::OwnerAtEpoch => "an owner archive has no writer epoch",
+        ArchiveFault::OwnerIndexed => "an owner archive selects rows in one table",
+        ArchiveFault::Digest => "a registry digest names an indexed selection and is 32 bytes",
+    })
 }
 
 /// The database of a footprint read. No database has the all-zero id, so it names a mistake of the caller and not a database
@@ -649,8 +671,9 @@ pub fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
 fn stages(query: &proto::Query) -> bool {
     let child_staged = match &query.shape {
         Some(proto::query::Shape::Fuse(fuse)) => fuse.components.iter().any(|component| component.staged.is_some()),
-        Some(proto::query::Shape::SpatialJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),
-        Some(proto::query::Shape::NearestJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),
+        Some(proto::query::Shape::SpatialJoin(proto::query::SpatialJoin { right, .. })
+            | proto::query::Shape::NearestJoin(proto::query::NearestJoin { right, .. })) =>
+            right.as_ref().is_some_and(|side| side.staged.is_some()),
         _ => false,
     };
     data_step::query_has_staged_edits(query.staged.is_some(), child_staged)

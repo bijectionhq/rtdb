@@ -86,10 +86,10 @@ pub async fn project_typed_changes<A>(
             ProjectedChanges::Answer(answer) => return Ok(answer),
             ProjectedChanges::Restored => {}
             ProjectedChanges::Continue(end) => {
-                if !pages_step::scan_advances(end.0, scanned.map(|(at, key)| (at, end.1 > key))) {
-                    return Err(Reason::IncompleteHistory(proto::Empty {}));
-                }
-                scanned = Some(end);
+                let start = scanned.map(|(at, key)| (at, end.1 > key));
+                let next = pages_step::advanced_cursor(end.0, end.1, start)
+                    .ok_or_else(|| Reason::IncompleteHistory(proto::Empty {}))?;
+                scanned = Some(next);
             }
         }
     }
@@ -483,12 +483,15 @@ fn delivery_prefix(
     let mut prefix = Vec::new();
     for (&at, events) in groups.iter() {
         if remaining == 0 { break; }
-        let mut end = 0;
-        for delivery in events.chunk_by(same_delivery).take(remaining) {
-            (end, remaining) = pages_step::take_delivery(end, remaining, delivery.len(), events.len())
-                .ok_or_else(internal)?;
+        let (end, left) = events.chunk_by(same_delivery).take(remaining).try_fold(
+            (0, remaining), |(shown, left), delivery| {
+                pages_step::take_delivery(shown, left, delivery.len(), events.len()).ok_or_else(internal)
+            },
+        )?;
+        remaining = left;
+        if let Some(end) = pages_step::group_end(end, events.len()) {
+            prefix.push((Version(at), events.split_at(end).0));
         }
-        if end > 0 { prefix.push((Version(at), events.split_at(end).0)); }
     }
     let count = pages_step::delivery_count(limit, remaining);
     Ok((prefix, count))
@@ -521,25 +524,31 @@ fn bounded_groups<'p>(
     }
     let total = groups.values().map(|events| events.chunk_by(same_delivery).count()).sum::<usize>();
     let mut limit = pages_step::delivery_limit(limits.event_limit(), total);
-    let internal = || Reason::Internal(proto::Empty {});
     loop {
         let (prefix, count) = delivery_prefix(groups, limit)?;
         let wire = encode_groups(prefix.iter().copied(), tables, projection)?;
-        let bytes = wire.encoded_len();
-        match delivery_budget(count, bytes, limits.byte_limit(), transport_bytes) {
-            DeliveryBudget::Fits => {}
-            DeliveryBudget::Retry(next) => {
-                limit = next;
-                continue;
-            }
-            DeliveryBudget::TooLarge => {
-                let event = prefix.first().and_then(|(_, events)| events.first()).ok_or_else(internal)?;
-                let receipt = event.writer_receipt.as_ref().ok_or_else(internal)?;
-                return Err(row_item_bytes_refusal(receipt, event.interest, transport_bytes));
-            }
+        let budget = delivery_budget(count, wire.encoded_len(), limits.byte_limit(), transport_bytes);
+        if let Some(next) = smaller_page(budget, &prefix, count, transport_bytes)? {
+            limit = next;
+            continue;
         }
         let (at, cursor) = prefix_cursor(groups, &prefix, count, total, through)?;
         return Ok((wire, at, cursor, count));
+    }
+}
+
+fn smaller_page(
+    budget: DeliveryBudget, prefix: &[(Version, &[SharedChange])], count: usize, transport_bytes: usize,
+) -> Outcome<Option<usize>> {
+    let internal = || Reason::Internal(proto::Empty {});
+    match budget {
+        DeliveryBudget::Fits => Ok(None),
+        DeliveryBudget::Retry(next) => pages_step::retry_limit(count, next).map(Some).ok_or_else(internal),
+        DeliveryBudget::TooLarge => {
+            let event = prefix.first().and_then(|(_, events)| events.first()).ok_or_else(internal)?;
+            let receipt = event.writer_receipt.as_ref().ok_or_else(internal)?;
+            Err(row_item_bytes_refusal(receipt, event.interest, transport_bytes))
+        }
     }
 }
 
@@ -567,7 +576,7 @@ fn oversized_row_page(page: &proto::RowChangePage) -> Reason {
 /// The refusal of a cursor that no page follows. `time` is that of the commit that `end` names. It confirms that no restore was
 /// missed only where the history was read.
 pub fn cursor_expired(database_id: bytes::Bytes, end: FeedEnd, time: Option<rtdb_value::timestamp::Timestamp>, restores: MissedRestores) -> Reason {
-    use proto::refusal::cursor_expired::{End, Restores};
+    use proto::refusal::cursor_expired::End;
     let cut = proto::Cut { database_id, position: Some(end.at()), time_micros: time.map(|time| time.0) };
     let end = match end {
         FeedEnd::Retired { .. } => End::Retired(cut),
@@ -575,17 +584,21 @@ pub fn cursor_expired(database_id: bytes::Bytes, end: FeedEnd, time: Option<rtdb
         FeedEnd::Reread { .. } => End::Reread(cut),
         FeedEnd::Anew { .. } => End::Anew(cut),
     };
-    let restores = match restores {
+    Reason::CursorExpired(proto::refusal::CursorExpired { end: Some(end), restores: missed_restores(restores) })
+}
+
+fn missed_restores(restores: MissedRestores) -> Option<proto::refusal::cursor_expired::Restores> {
+    use proto::refusal::cursor_expired::Restores;
+    match restores {
         MissedRestores::Last(restore) => {
             let marker = pages_step::restore_marker(restore.cap, restore.at, restore.cap_time.map(|time| time.0));
             Some(Restores::LastRestore(carried::restored_message(RestoredForm {
                 cap: marker.cap, at: marker.at, cap_time: marker.cap_time_micros,
             })))
         }
-        MissedRestores::Never => Some(Restores::NoRestore(proto::Empty {})),
-        MissedRestores::Unread => None,
-    };
-    Reason::CursorExpired(proto::refusal::CursorExpired { end: Some(end), restores })
+        MissedRestores::Never | MissedRestores::Unread =>
+            pages_step::restore_absence(matches!(restores, MissedRestores::Never), Restores::NoRestore(proto::Empty {})),
+    }
 }
 
 /// The frame of `exact` that made the version of `cut`, as a reply carries it: under the seal of its batch, genesis inlined so
@@ -697,10 +710,12 @@ pub async fn typed_read_page(
     witnesses: Option<&[Option<Vec<u8>>]>, tokens: &rtdb_adapter_feeds::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
     let mut answers = Vec::with_capacity(read.answers.len());
+    let mut sections = false;
     for (index, answer) in read.answers.iter().enumerate() {
         let resume = section_resume(answer, &cut, tokens).await?;
         let wire = answer_to_wire(read, index, answer, witnesses, resume)?;
         answers.push(wire);
+        sections = pages_step::includes_section(sections, answers_section_rows(answer));
     }
     let mut defined = std::collections::BTreeSet::new();
     let definitions = read.answers.iter()
@@ -710,7 +725,7 @@ pub async fn typed_read_page(
     Ok(proto::ReadPage {
         cut: Some(cut),
         answers,
-        complete: pages_step::whole_read(read.scan.is_some(), read.answers.iter().any(answers_section_rows)),
+        complete: pages_step::whole_read(read.scan.is_some(), sections),
         evidence,
         work: read.work.iter().map(query_work).collect(),
         definitions,

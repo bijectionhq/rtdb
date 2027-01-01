@@ -54,12 +54,12 @@ pub fn submit(request: &rtdb_adapter_api::v1::TransactRequest, wire_bytes: usize
     let (not_before, before) = proto::HistoryWindow::limits(request.within.as_ref()).map_err(field_refused)?;
     let within = HistoryWindow::from_bounds(not_before.map(Timestamp), before.map(Timestamp))
         .map_err(|_| invalid_request_status("adapter history window requires not_before < before"))?;
-    let append_bytes = match append::framing(request, wire_bytes) {
-        Ok(usage) => Some(usage.bytes),
-        Err(AppendEnvelopeError::EnvelopeExceeded) => None,
-        Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
-        Err(AppendEnvelopeError::OverMemory(error)) => return Err(status_from_anomaly(error, RefusalEffect::NotApplied)),
-    };
+    let measured = append::framing(request, wire_bytes).map(|usage| usage.bytes).map_err(|error| match error {
+        AppendEnvelopeError::EnvelopeExceeded => None,
+        AppendEnvelopeError::Malformed(status) => Some(status),
+        AppendEnvelopeError::OverMemory(error) => Some(status_from_anomaly(error, RefusalEffect::NotApplied)),
+    });
+    let append_bytes = native_step::append_charge(measured)?;
     Ok(SubmitFrame { retry_key, database, basis, within, append_bytes })
 }
 
@@ -78,9 +78,10 @@ impl DataSubmitError {
             Self::RequiresOrderedControl => Reason::Unsupported(proto::Unsupported { feature: "ordered-control".into() }),
             Self::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             Self::OverMemory(error) => reason_for_anomaly(&error),
-            Self::Malformed(status) => super::status::decode_status_refusal(&status)
-                .and_then(|refusal| refusal.reason())
-                .unwrap_or(Reason::InvalidRequest(Default::default())),
+            Self::Malformed(status) => native_step::malformed_reason(
+                super::status::decode_status_refusal(&status).and_then(|refusal| refusal.reason()),
+                Reason::InvalidRequest(Default::default()),
+            ),
         }
     }
 }
@@ -135,19 +136,10 @@ pub fn receipt_submit(
     database: DatabaseId,
     receipt: &rtdb_submit::submit::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
-    use rtdb_storage_encoding::coord::LogCut;
-
     let unavailable = || proto::Reason::Unavailable(proto::Empty {});
     let evidence = native_step::receipt(database.0, receipt.basis.database_id(), receipt.adapter.as_ref())
         .ok_or_else(unavailable)?;
     let db_log = rtdb_storage_encoding::coord::LogId::of(database);
-    let applied = tx::Head {
-        cut: LogCut {
-            log: db_log,
-            through: receipt.basis.version(),
-        },
-        time: Some(receipt.system_time),
-    };
     match evidence {
         tx::Evidence::Validated { head } => {
             if !native_step::validates(db_log.bytes(), head.cut.log.bytes()) { return Err(unavailable()); }
@@ -155,23 +147,40 @@ pub fn receipt_submit(
                 cut: Some(submit_cut_to_wire(database, *head)),
             }))
         }
-        // A key whose receipt was erased or undone is decided. It is no refusal of this request, so it has its own outcome.
-        tx::Evidence::Unrecorded(tx::Refusal::RetryUnverifiable { position }) => {
-            Ok(SubmitResult::AnswerErased(proto::AnswerErased {
-                cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position.0), time_micros: None }),
-                ..Default::default()
-            }))
-        }
-        tx::Evidence::Unrecorded(refusal) => Ok(refused_submit(database, None, refusal, evidence.prior_use_unknown())),
-        tx::Evidence::Applied { .. } | tx::Evidence::Refused(_) => {
-            let mut result = evidence.recorded(applied).map(|recorded| complete_submit(database, recorded)).ok_or_else(unavailable)?;
-            if let SubmitResult::Applied(applied) = &mut result {
-                applied.decision = receipt.decision.map(|binding| proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) });
-                applied.replayed = receipt.replayed;
-            }
-            Ok(result)
-        }
+        tx::Evidence::Unrecorded(refusal) => Ok(unrecorded_answer(database, refusal, evidence.prior_use_unknown())),
+        tx::Evidence::Applied { .. } | tx::Evidence::Refused(_) => recorded_answer(database, receipt, evidence, db_log),
     }
+}
+
+/// An erased retry is already decided. An ordinary refusal still reports the prior use of the key.
+fn unrecorded_answer(database: DatabaseId, refusal: &tx::Refusal, prior_use_unknown: bool) -> SubmitResult {
+    let erased = match refusal {
+        tx::Refusal::RetryUnverifiable { position } => Some(position.0),
+        _ => None,
+    };
+    match native_step::retry_answer(erased, prior_use_unknown) {
+        Ok(position) => SubmitResult::AnswerErased(proto::AnswerErased {
+            cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position), time_micros: None }),
+            ..Default::default()
+        }),
+        Err(unknown) => refused_submit(database, None, refusal, unknown),
+    }
+}
+
+fn recorded_answer(
+    database: DatabaseId, receipt: &tx::AdapterReceipt, evidence: &tx::Evidence, log: rtdb_storage_encoding::coord::LogId,
+) -> Outcome<SubmitResult> {
+    let head = tx::Head {
+        cut: rtdb_storage_encoding::coord::LogCut { log, through: receipt.basis.version() },
+        time: Some(receipt.system_time),
+    };
+    let recorded = evidence.recorded(head).ok_or_else(|| proto::Reason::Unavailable(proto::Empty {}))?;
+    let mut result = complete_submit(database, recorded);
+    if let SubmitResult::Applied(applied) = &mut result {
+        applied.decision = receipt.decision.map(|binding| proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) });
+        applied.replayed = receipt.replayed;
+    }
+    Ok(result)
 }
 
 fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal, prior_use_unknown: bool) -> SubmitResult {
@@ -203,10 +212,8 @@ pub fn lower_data_submit(
     };
     let transaction = decode_transaction(request, frame.retry_key, frame.within, append_bytes, memory)?;
     let (incarnation, submit) = transaction.bind(writer.db_log);
-    if incarnation.is_some() {
-        return Err(invalid_request_status("An expected incarnation requires an ordered adapter submission").into());
-    }
-    Ok(submit)
+    native_step::unordered_submit(incarnation.is_some(), submit)
+        .ok_or_else(|| invalid_request_status("An expected incarnation requires an ordered adapter submission").into())
 }
 
 pub struct DecodedSubmit {
@@ -358,22 +365,29 @@ fn commit_assignment(term: &proto::CommitTerm) -> Result<native_step::Assignment
 }
 
 fn apply_term(put_row: &mut tx::PutRow, term: &proto::CommitTerm) -> Result<(), Status> {
-    use native_step::Assignment;
-    let column = term.column.as_str();
-    match commit_assignment(term)? {
-        Assignment::From(plus_micros) => put_row.valid_from = Some(tx::Instant::CommitTime { plus_micros }),
-        Assignment::To(plus_micros) => put_row.valid_to = Some(tx::Instant::CommitTime { plus_micros }),
-        Assignment::Expires(plus_micros) => put_row.expires = Some(tx::Instant::CommitTime { plus_micros }),
-        Assignment::Reserved => return Err(invalid_request_status("a commit term names a system column")),
-        Assignment::NeedsTime => return Err(invalid_request_status("a system time takes a commit time")),
-        Assignment::ColumnTime(plus_micros) => {
-            put_row.columns.insert(column.to_owned(), tx::Term::CommitTime { plus_micros });
-        }
-        Assignment::ColumnPosition => {
-            put_row.columns.insert(column.to_owned(), tx::Term::CommitPosition);
-        }
+    use native_step::TermWrite;
+    let write = native_step::term_write(commit_assignment(term)?).map_err(term_fault)?;
+    match write {
+        TermWrite::From(plus_micros) => put_row.valid_from = Some(tx::Instant::CommitTime { plus_micros }),
+        TermWrite::To(plus_micros) => put_row.valid_to = Some(tx::Instant::CommitTime { plus_micros }),
+        TermWrite::Expires(plus_micros) => put_row.expires = Some(tx::Instant::CommitTime { plus_micros }),
+        TermWrite::Column(time) => { put_row.columns.insert(term.column.clone(), column_term(time)); }
     }
     Ok(())
+}
+
+fn column_term(time: Option<i64>) -> tx::Term {
+    match time {
+        Some(plus_micros) => tx::Term::CommitTime { plus_micros },
+        None => tx::Term::CommitPosition,
+    }
+}
+
+fn term_fault(fault: native_step::TermFault) -> Status {
+    match fault {
+        native_step::TermFault::Reserved => invalid_request_status("a commit term names a system column"),
+        native_step::TermFault::NeedsTime => invalid_request_status("a system time takes a commit time"),
+    }
 }
 
 /// Scope keys form one bounded set per mutation.
