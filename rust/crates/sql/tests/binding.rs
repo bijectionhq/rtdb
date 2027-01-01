@@ -9,6 +9,27 @@ use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, id::TableRef, v
 struct Fixture;
 
 #[test]
+fn nested_cte_sees_the_outer_definition_and_restores_it_for_siblings() {
+    let input = query("WITH MATERIALIZED q AS (SELECT 1 AS v),
+        r AS (WITH MATERIALIZED q AS (SELECT v FROM q) SELECT v FROM q)
+        SELECT r.v AS a, q.v AS b FROM r CROSS JOIN q");
+    let RelationNode::Let { binding: outer, body } = input.node() else { panic!("Expected an outer binding"); };
+    let inner = body.nodes().into_iter().find_map(|node| match node.node() {
+        RelationNode::Let { binding, .. } => Some(binding),
+        _ => None,
+    }).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(outer, inner));
+    let references = body.nodes().into_iter().filter_map(|node| match node.node() {
+        RelationNode::Reference { binding } => Some(binding),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(references.len(), 3);
+    assert!(std::sync::Arc::ptr_eq(references[0], outer));
+    assert!(std::sync::Arc::ptr_eq(references[1], inner));
+    assert!(std::sync::Arc::ptr_eq(references[2], outer));
+}
+
+#[test]
 fn period_diagnostics_use_the_cte_name_even_when_referenced_through_an_alias() {
     for with in ["WITH", "WITH MATERIALIZED"] {
         for period in ["SYSTEM_TIME", "VALID_TIME"] {

@@ -320,7 +320,9 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         })
     }
 
-    fn bind_with_ctes(&mut self, with: &ast::With) -> Result<Vec<(bool, Arc<MaterializedBinding>)>> {
+    fn bind_with_ctes(
+        &mut self, with: &ast::With, restore: &mut Vec<(String, Option<Cte>)>,
+    ) -> Result<Vec<(bool, Arc<MaterializedBinding>)>> {
         if with.recursive {
             return Err(Anomaly::from_code(crate::errors::RECURSIVE_CTES, "Recursive CTEs are not supported yet"));
         }
@@ -337,7 +339,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             } else {
                 Cte::Inline(input)
             };
-            self.queries.ctes.insert(name, cte);
+            let previous = self.queries.ctes.insert(name.clone(), cte);
+            restore.push((name, previous));
         }
         Ok(bindings)
     }
@@ -388,13 +391,24 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     pub(super) fn query(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
-        let old_ctes = self.queries.ctes.clone();
-        let bindings = match &query.with { Some(with) => self.bind_with_ctes(with)?, None => Vec::new() };
-        let mut input = self.ordered_body(&query.body, &query.order_by)?;
-        input = self.bind_query_limit_fetch(input, query)?;
-        input = self.wrap_cte_lets(input, bindings)?;
-        self.queries.ctes = old_ctes;
-        Ok(input)
+        let Some(with) = &query.with else { return self.query_in_scope(query); };
+        let mut restore = Vec::with_capacity(with.ctes.len());
+        let result = self.bind_with_ctes(with, &mut restore).and_then(|bindings| {
+            let input = self.query_in_scope(query)?;
+            self.wrap_cte_lets(input, bindings)
+        });
+        for (name, previous) in restore.into_iter().rev() {
+            match previous {
+                Some(cte) => { self.queries.ctes.insert(name, cte); }
+                None => { self.queries.ctes.remove(&name); }
+            }
+        }
+        result
+    }
+
+    fn query_in_scope(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
+        let input = self.ordered_body(&query.body, &query.order_by)?;
+        self.bind_query_limit_fetch(input, query)
     }
 
     fn ordered_body(&mut self, body: &ast::QueryBody, order: &[ast::OrderByExpr]) -> Result<Arc<Relation>> {
