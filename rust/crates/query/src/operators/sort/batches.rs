@@ -1640,9 +1640,10 @@ mod bound_tests {
     }
 
     #[tokio::test]
-    #[ignore = "local release measurement of full block ordering"]
+    #[ignore = "local release measurement of full block ordering and output"]
     async fn profile_full_block_order() {
         const ROWS: usize = 65_536;
+        const PAGE_ROWS: usize = 2048;
         for (name, ty) in [("integer", ScalarType::I64), ("text", ScalarType::Utf8), ("ties", ScalarType::I64)] {
             let value = |i: usize| ((i as u64).wrapping_mul(0x9e3779b97f4a7c15) >> 32) as i64;
             let fields: Vec<_> = [ty, ScalarType::I64].into_iter().enumerate().map(|(i, ty)| rtdb_plan::Field {
@@ -1657,8 +1658,8 @@ mod bound_tests {
             let mut expected: Vec<_> = (0..ROWS).collect();
             expected.sort_by_key(|&i| if name == "ties" { (value(i) % 8, -(value(i) % 127)) } else { (value(i), 0) });
             let source = MemoryBudget::new(1 << 28);
-            let pages: Vec<_> = (0..ROWS).step_by(2048).map(|start| {
-                let rows: Vec<_> = (start..start + 2048).map(|i| {
+            let pages: Vec<_> = (0..ROWS).step_by(PAGE_ROWS).map(|start| {
+                let rows: Vec<_> = (start..start + PAGE_ROWS).map(|i| {
                     let v = value(i);
                     let first = match name {
                         "text" => Value::Utf8(format!("customer-{v:010}")),
@@ -1670,6 +1671,7 @@ mod bound_tests {
                 ColumnBatch::from_rows(&rows, &source).unwrap()
             }).collect();
             let mut samples = Vec::new();
+            let mut output_samples = Vec::new();
             for run in 0..8 {
                 let memory = MemoryBudget::new(1 << 28);
                 let input = Pages {
@@ -1681,15 +1683,36 @@ mod bound_tests {
                     Arc::new(TestWork(Arc::clone(&memory), "UTC")), 0, u64::MAX).unwrap().in_memory();
                 let input = sort.input.take().unwrap();
                 let start = std::time::Instant::now();
-                let Sorted::Memory(block) = sort.sort(input).await.unwrap() else { panic!("unexpected spill") };
+                let Sorted::Memory(mut block) = sort.sort(input).await.unwrap() else { panic!("unexpected spill") };
                 let elapsed = start.elapsed();
                 assert_eq!(block.order.as_slice(), expected);
                 if run != 0 { samples.push(elapsed); }
+                let order_peak = memory.peak_bytes();
+                let mut emitted = 0;
+                let mut output_time = std::time::Duration::ZERO;
+                loop {
+                    let start = std::time::Instant::now();
+                    let page = block.next(&sort.plan, &sort.projection, PAGE_ROWS).unwrap();
+                    output_time += start.elapsed();
+                    let Some(page) = page else { break };
+                    assert_eq!(page.columns.len(), 2);
+                    for row in 0..page.len {
+                        let input = expected[emitted];
+                        for (column, source) in page.columns.iter().zip(&pages[input / PAGE_ROWS].columns) {
+                            assert_eq!(column.value(row).unwrap(), source.value(input % PAGE_ROWS).unwrap());
+                        }
+                        emitted += 1;
+                    }
+                }
+                assert_eq!(emitted, ROWS);
+                if run != 0 { output_samples.push(output_time); }
                 drop(block);
                 assert_eq!(memory.used_bytes(), 0);
                 if run == 7 {
                     samples.sort_unstable();
-                    println!("{name}: median={:?} peak={} samples={samples:?}", samples[3], memory.peak_bytes());
+                    output_samples.sort_unstable();
+                    println!("{name}: median={:?} peak={order_peak} samples={samples:?}", samples[3]);
+                    println!("{name} output: median={:?} peak={} samples={output_samples:?}", output_samples[3], memory.peak_bytes());
                 }
             }
         }
