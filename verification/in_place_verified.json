@@ -655296,11 +655296,11 @@
       }
     },
     "rust/crates/eval": {
-      "revision": "b47e5176f7592e5ed96ffdf58c47fe957589bb9b",
+      "revision": "7dca14f2e2b2f2e90072a9c36630a3f458b6a74f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "aad12e352a6f73f0c419b6b8a892c27bf5bba914c0ba48b02967aa81212cf4d3",
-      "interface": "8be1fec554ea25101ae1ed2560b179bfd2748c0c875fc2b7ce493849f70a1d3b",
-      "proof_interface": "595c45b5f8e6d800a3b9c270a7d0c99fb2f8bbdeb255e1ae271584e8d4f88fef",
+      "source": "1a45593f21125c18bc158c3095dab5888c02df31d341e00d753ab12a0fe80b3a",
+      "interface": "229e5623985dfb5a656f3b9580f48d85b6b4d74d41d69294e7b5d8eeeff031a7",
+      "proof_interface": "2e6dc866307102f9fa9bd5c8bfc44b2033d64a82b12f1fb6ddbf2aba888a33aa",
       "modules": {
         "draws": {
           "body": "e1791e95fdff2256f5922433c4d5c61a6a65a9c07c74c839db5b44f717b78611",
@@ -775193,11 +775193,11 @@
       }
     },
     "rust/crates/format": {
-      "revision": "b47e5176f7592e5ed96ffdf58c47fe957589bb9b",
+      "revision": "7dca14f2e2b2f2e90072a9c36630a3f458b6a74f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "0321964b253976e68778fdee036eaa52d6ca3044597a9a2bf5f8256f091ac918",
-      "interface": "e60f386a257dfbb2f81e241a5a8b3e5836b78cd2dbdb0d1a24e0700c1fc0f747",
-      "proof_interface": "f1e90b98890f9662f8c40c496e5075a14ad5963db59545fa98ee1bac6a9204d7",
+      "source": "c83d871d658be44b75648f7229af997794008a3e16390725872a4334868eb159",
+      "interface": "f02b3723a1a3d40fb0d71f938b3f5cd0ad3c159dc43c4a6783f1d15302d5248d",
+      "proof_interface": "2cc01b573cfeb6238dce570480c14b4dce501378a8dcb9f9d9636a4db97bb0c6",
       "modules": {
         "alp::alp_step": {
           "body": "01fe2b26248b0ebb00b70d7896b12a7fa071f5cc0f3f08e8da135ee713dc71d2",
@@ -777907,8 +777907,8 @@
           }
         },
         "run_index::header": {
-          "body": "28093190a6392023da2e9ab838eb69eae0759d28d729d49bf0aa7c135f5d652b",
-          "mod_interface": "24ced6a93fba657269dbf62b9676acf09e64bbcd01355fbbc5acc98e5bc33cc4",
+          "body": "ded7c06f49f42154e8c057d30383b7c9e8008e8b08f318c578c2bed4071e651a",
+          "mod_interface": "38bf93a36d0583bdd70e25ce79c11b8b0c147433ef74719ca77518a01ae6b6be",
           "fn_bodies": {
             "rust/crates/format/src/run_index/header.rs::named": "95b6cf903d804bf1cbf962b027f293f4fb696e88dc262801170f896399722eb2",
             "rust/crates/format/src/run_index/header.rs::form_in": "5a8b449f6ba0c7311eae8974a44667063d26e5d3a1d08a4014a31b826de6e802",
@@ -777916,7 +777916,7 @@
             "rust/crates/format/src/run_index/header.rs::parts_in": "38d43fcd2d33fcf9f5c1a7927266ae4963b1d024a8b1cdaebd8681db54ab2209",
             "rust/crates/format/src/run_index/header.rs::header_in": "c21ef13af297905f73e56f9e73d7a4bfba55aa29fcf42c71a9d5d23e91b268aa",
             "rust/crates/format/src/run_index/header.rs::form": "2d76dec22547776094093c4211a2b592d535d66dd0cbe63bed9966addd714e3d",
-            "rust/crates/format/src/run_index/header.rs::start_header": "28975c7aa8f09a107ce3dcf7723bf7fd76dd96ab06f6f1b3f4539e3c098ec232",
+            "rust/crates/format/src/run_index/header.rs::start_header": "6d797e523682ecaf15fab493a72fe382353ec5b1f350986acb127ef16ce7a59d",
             "rust/crates/format/src/run_index/header.rs::begins": "db6b16d04b58d6a9df1a1a72e4b0a36240b467509da1fb3d634804dc997b19e0",
             "rust/crates/format/src/run_index/header.rs::length": "79b5faf1c14dad00b483c6753cc3f6ea3b22488e43cdcbdf99372ff5af60c8de",
             "rust/crates/format/src/run_index/header.rs::read": "55c4f07bcfe0c3952df7decfa6906daba88916007cee5ad1c61a467eeaa27873",
@@ -1195057,11 +1195057,11 @@
       }
     },
     "rust/crates/plan": {
-      "revision": "b47e5176f7592e5ed96ffdf58c47fe957589bb9b",
+      "revision": "7dca14f2e2b2f2e90072a9c36630a3f458b6a74f",
       "verus": "0.2026.11.20.9da409b",
-      "source": "36eb1539e5592698d59349588344f7c68deca90d46d7a9c953fce2b9991520b3",
-      "interface": "8507168e535b381b9e883bdf552e41e0e86fcf09c858dc2f383766bd6ca86013",
-      "proof_interface": "840e0c5ccc0282be10a5a80faa8464bad983347215d4d1fab60686f948167530",
+      "source": "2dd3241e1f62a9afdfa90cda2fb1f0adad95b9f3ebf7470c876ed537550423d3",
+      "interface": "95d7af618bac64df1ca24f6d01bc42a91147099b396c162482b906f96f438180",
+      "proof_interface": "e791b0169d6f2e9a23c8296153229138f0b49693f3be7b1e9777da4a9568b186",
       "modules": {
         "access_step": {
           "body": "d2d058aea2c8b6549a6bf7da07fef5483a023087c9dd55c097664b25a0afb94b",
@@ -1196884,8 +1196884,8 @@
           }
         },
         "relation": {
-          "body": "2e4152d32a9d32f2ab890f8a99685cf7aa3a9b56848e1ee7f7623c75f8a55165",
-          "mod_interface": "8ad7e9c83967fed1b18288e32203603a4f4745a5cc3ef0c96c853d0440286331",
+          "body": "a62cd25383c64272f7458e9681f8d72c4067e4c10be71ce7bad59803e7d4707b",
+          "mod_interface": "696e28f194931ea88789da7aa136b783c0c79e8a4526b7b467668e1c36291a6f",
           "fn_bodies": {
             "rust/crates/plan/src/relation.rs::TemporalFilter::is_drawn": "e67604825ea4c97108fac15de2a8f36dca1d1f1377b8874c6ed5509881e31e5f",
             "rust/crates/plan/src/relation.rs::TemporalFilter::expressions": "1a61a56217f930fb2b1f4ab7ee71c557280cf2b8533ed4b81967cb87c8a8ae87",
@@ -1196950,7 +1196950,7 @@
             "rust/crates/plan/src/relation.rs::Relation::nodes": "2194b5a0ce6d83e125646ca5a280a46e9fd84927b26d8bd8a89a373ca9ad4c39",
             "rust/crates/plan/src/relation.rs::Relation::dependencies": "ae39dd6a8c831d0ca035f0cbf9cc537e6df3fc7d324c1055499895ae41b696e3",
             "rust/crates/plan/src/relation.rs::Relation::invalid_relation": "c97b169a577da53a04aedeb66515cebfd98a99bcb3759a9a10545c06a9cc0aa6",
-            "rust/crates/plan/src/relation.rs::Relation::reads_apart": "4c11324d6eed0eab20869ed8c69ae9f69f011f4cc79e34c1f674525896ca38c3",
+            "rust/crates/plan/src/relation.rs::Relation::reads_apart": "14b0533675ab807b5456813046c7851a52270df8e8c6444487f234fcfed62632",
             "rust/crates/plan/src/relation.rs::Relation::row_count_expr_valid": "3ef6694a7b07d9ea07733d3620340815d2debeb2dc7c34f6e08076bbef2906bf",
             "rust/crates/plan/src/relation.rs::Relation::validate_limit_bounds": "41f1d17d4e4918dc53aef4c1113d74a62fd745b4a73e47051510c673d22ab614",
             "rust/crates/plan/src/relation.rs::Relation::input_has": "4ff13dfe181f559e50e1d9a80a3f405a945bc2f9f296a925a9c91ea945cbb17a",
@@ -1196967,7 +1196967,7 @@
             "rust/crates/plan/src/relation.rs::Relation::check_window_result": "00198dd0b76c3785d6a61f52b12ae9f1fb18821f5de87fa0c39db4ed782816bf",
             "rust/crates/plan/src/relation.rs::Relation::validate_window": "93ffb305222beaa67bf19fc61d97b63e822c3d44ee588140c0d799826f1807f6",
             "rust/crates/plan/src/relation.rs::Relation::validate_patch_gaps": "48d441ae344b095eaaec2ce3f0446ec4b27869f420b65bc06e7bd0b0f81a21d7",
-            "rust/crates/plan/src/relation.rs::Relation::validate_join": "fabe732b03f03280c1ab632d139111e01e4125a62715f16a14006092c120e188",
+            "rust/crates/plan/src/relation.rs::Relation::validate_join": "aa762ac53c8897c1e3a6cb168ab284953c8102f5f43ea18653e38210b34d0135",
             "rust/crates/plan/src/relation.rs::Relation::validate_aggregate_node": "ec982dd9f983246c90047b2e53b0cb6eecee7f69ecacfdcd282ceb502e2ed876",
             "rust/crates/plan/src/relation.rs::Relation::validate_node_join_and_agg": "17d77869c6bacbfe7bbe3fdb1e4f114b2e292c856902329b3d7eec95ca45497d",
             "rust/crates/plan/src/relation.rs::Relation::validate_grouping": "6860cdb69e6bc02bcca27c74b7f045acffc0266cbe9eb4957725b34609998960",
@@ -1196993,6 +1196993,7 @@
             "rust/crates/plan/src/relation.rs::boolean_or_null": "4dfeabfb46d1a44428fc20ca162d3fd18911f0100910f6680099c5f37ea11f1c",
             "rust/crates/plan/src/relation.rs::modifier_message": "5825b56119b599f7889eccf4c0fb70675210066a00eb1e2385224e89b626493e",
             "rust/crates/plan/src/relation.rs::patch_field": "1097d4d5216464efeabd46eb8a5d933f425a04719d6e3bcdc9ab12bcfbc1bd1c",
+            "rust/crates/plan/src/relation.rs::joining_disjoint_inputs_checks_output_order_and_rejects_repeated_ids_first": "12657163fb69e82fc719cc3cd4f679fcf16349e26405605647bc8aa6a49ba20e",
             "rust/crates/plan/src/relation.rs::scalar_layout_and_modifier_precedence": "d3913d493e97fa7312c2c689afd788229944f41a78a2b63a1d07c3e3bdf13418"
           },
           "functions": {
