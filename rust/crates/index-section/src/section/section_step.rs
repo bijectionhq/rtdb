@@ -365,3 +365,40 @@ pub fn version_admitted(hidden: bool, has_admitted: bool, in_admitted: bool) -> 
 pub fn entry_amount(weight: i128, admitted: bool) -> i128 {
     if weight > 0 && admitted { weight } else { 0 }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_key && same_version,
+))]
+pub fn same_run(same_key: bool, same_version: bool) -> bool {
+    same_key && same_version
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures prefix is None ==> out == key, prefix matches Some(p) ==> out == p,
+))]
+pub fn digest_place<'a>(prefix: Option<&'a [u8]>, key: &'a [u8]) -> &'a [u8] {
+    match prefix { Some(place) => place, None => key }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> width >= 64 || (mask >> width) == 0,
+))]
+pub fn within_width(mask: u64, width: usize) -> bool {
+    width >= 64 || (mask >> width) == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> anchor is None && previous is None,
+        anchor matches Some(a) ==> !(previous matches Some(p) && p.1 < a.1) ==> out == Some((false, a.0)),
+        previous matches Some(p) ==> !(anchor matches Some(a) && a.1 <= p.1) ==> out == Some((true, p.0)),
+))]
+pub fn delta_plan(anchor: Option<(u64, usize)>, previous: Option<(u64, usize)>) -> Option<(bool, u64)> {
+    let a = match anchor { Some((_, size)) => Some(size), None => None };
+    let p = match previous { Some((_, size)) => Some(size), None => None };
+    match (choose_delta_base(true, a, p), anchor, previous) {
+        (DeltaBase::Anchor, Some((mask, _)), _) => Some((false, mask)),
+        (DeltaBase::Previous, _, Some((mask, _))) => Some((true, mask)),
+        (DeltaBase::Literal, _, _) | (DeltaBase::Anchor, None, _) | (DeltaBase::Previous, _, None) => None,
+    }
+}

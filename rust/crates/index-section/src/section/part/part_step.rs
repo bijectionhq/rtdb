@@ -151,3 +151,13 @@ pub(super) fn is_last(past: u64, restarts: u64) -> bool {
 pub(super) fn stands_at(from: u64, to: u64, start: u64, end: u64) -> bool {
     from == start && to == end
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 1 <= quarter <= 3,
+    ensures
+        out is None <==> end - offset <= narrow || next <= slot || share(next - slot, quarter as int) == 0,
+        out matches Some(at) ==> slot < at < next && at == slot + share(next - slot, quarter as int),
+))]
+pub(super) fn wide_probe(slot: u64, next: u64, offset: u64, end: u64, narrow: u64, quarter: u64) -> Option<u64> {
+    if is_wide(offset, end, narrow) { probe_between(slot, next, quarter) } else { None }
+}

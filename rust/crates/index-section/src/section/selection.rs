@@ -348,3 +348,15 @@ pub(super) fn pair(first: Mark, second: Mark, more: bool, horizon: i64) -> Pair 
     if first.asserts == second.asserts || more { return Pair::Twice; }
     if first.time > horizon || second.time > horizon { Pair::Kept } else { Pair::Dropped }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        input is None ==> out is All,
+        input matches Some(pair) ==> out == (Selection::Valid { window: pair.0, now: pair.1 }),
+))]
+pub(super) fn summary_selection(input: Option<(Window, i64)>) -> Selection {
+    match input {
+        None => Selection::All,
+        Some((window, now)) => Selection::Valid { window, now },
+    }
+}

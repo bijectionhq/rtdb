@@ -244,7 +244,7 @@ impl ContributorDigest {
 
     pub fn signed(entry: &SignedEntry) -> Self {
         if entry.summary.rows == 0 { return Self::default(); }
-        let place = place_prefix(&entry.key).unwrap_or(&entry.key);
+        let place = section_step::digest_place(place_prefix(&entry.key), &entry.key);
         let mut digest = Sha256::new_with_prefix(b"rtdb.index/count-contributor/v1\0");
         digest.update(entry.version.to_bytes());
         if let Some((slice, _)) = entry.temporal_bounds() {
@@ -779,7 +779,7 @@ impl Section {
 
     fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
         let range = self.indexes_in_range(range);
-        let selection = window.map_or(Selection::All, |(window, now)| Selection::Valid { window: window.into(), now });
+        let selection = selection::summary_selection(window.map(|(slice, now)| (slice.into(), now)));
         let (from, to) = blocks::covering(range.start, range.end);
         for index in from..to {
             if !selection.may_meet(read.cut, &self.block(index).reach) { continue; }
@@ -802,21 +802,27 @@ impl Section {
             .peekable();
         let mut kept = Vec::new();
         while let Some(first) = entries.next() {
-            let same_version = |entry: &SignedEntry| entry.key == first.key && entry.version == first.version;
+            let same_version = |entry: &SignedEntry| section_step::same_run(entry.key == first.key, entry.version == first.version);
             let Some(second) = entries.next_if(same_version) else {
                 kept.push(first);
                 continue;
             };
-            let mark = |entry: &SignedEntry| Mark { asserts: entry.sign == Sign::Plus, time: entry.time };
-            match selection::pair(mark(&first), mark(&second), entries.peek().is_some_and(same_version), horizon) {
-                Pair::Twice => return Err(Anomaly::from_code(
-                    crate::errors::DUPLICATE_INDEX_ENTRY, "An index version was asserted or retracted twice")),
-                Pair::Kept => kept.extend([first, second]),
-                Pair::Dropped => {}
-            }
+            let more = entries.peek().is_some_and(same_version);
+            merge_pair(&mut kept, first, second, more, horizon)?;
         }
         Ok(Self::sorted(kept))
     }
+}
+
+fn merge_pair(kept: &mut Vec<SignedEntry>, first: SignedEntry, second: SignedEntry, more: bool, horizon: i64) -> Result<()> {
+    let mark = |entry: &SignedEntry| Mark { asserts: entry.sign == Sign::Plus, time: entry.time };
+    match selection::pair(mark(&first), mark(&second), more, horizon) {
+        Pair::Twice => return Err(Anomaly::from_code(
+            crate::errors::DUPLICATE_INDEX_ENTRY, "An index version was asserted or retracted twice")),
+        Pair::Kept => kept.extend([first, second]),
+        Pair::Dropped => {}
+    }
+    Ok(())
 }
 
 /// Signed prefix sums by commit position, including all signs written by a commit before publishing its prefix.
@@ -1141,14 +1147,15 @@ struct BlockWriter<'a> {
 
 impl<'a> BlockWriter<'a> {
     fn write(&mut self, continuing: bool, payload: &'a [u8], out: &mut Vec<u8>) {
-        if !continuing { self.anchor = payload; }
-        let anchor_delta = continuing.then(|| change_mask(payload, self.anchor)).flatten();
-        let prev_delta = continuing.then(|| change_mask(payload, self.previous)).flatten();
+        let previous = self.previous;
         self.previous = payload;
-        match section_step::choose_delta_base(continuing, anchor_delta.map(|d| d.1), prev_delta.map(|d| d.1)) {
-            section_step::DeltaBase::Literal => write_literal_payload(payload, out),
-            section_step::DeltaBase::Anchor => write_delta_payload(0, anchor_delta.map_or(0, |d| d.0), payload, out),
-            section_step::DeltaBase::Previous => write_delta_payload(PREVIOUS, prev_delta.map_or(0, |d| d.0), payload, out),
+        if !continuing {
+            self.anchor = payload;
+            return write_literal_payload(payload, out);
+        }
+        match section_step::delta_plan(change_mask(payload, self.anchor), change_mask(payload, previous)) {
+            None => write_literal_payload(payload, out),
+            Some((prior, mask)) => write_delta_payload(if prior { PREVIOUS } else { 0 }, mask, payload, out),
         }
     }
 }
@@ -1232,21 +1239,25 @@ fn read_delta_payload(base: &[u8], bytes: usize, rest: &mut &[u8]) -> Result<([u
     let mut bits = [0; 8];
     let (bitmap, tail) = rest.split_at_checked(bytes).ok_or_else(|| corrupt("Truncated payload mask"))?;
     bits[..bytes].copy_from_slice(bitmap);
-    let mut mask = u64::from_le_bytes(bits);
+    let mask = u64::from_le_bytes(bits);
     let changes = mask.count_ones() as usize;
-    let high_bits_zero = width >= 64 || (mask >> width) == 0;
+    let high_bits_zero = section_step::within_width(mask, width);
     if !section_step::delta_mask_valid(width, bytes, high_bits_zero, changes) {
         return Err(corrupt("Invalid section payload mask"));
     }
     let (values, tail) = tail.split_at_checked(changes).ok_or_else(|| corrupt("Truncated payload delta"))?;
     *rest = tail;
+    Ok((rebuild_delta(base, mask, values), width, changes))
+}
+
+fn rebuild_delta(base: &[u8], mut mask: u64, values: &[u8]) -> [u8; 64] {
     let mut rebuilt = [0; 64];
-    rebuilt[..width].copy_from_slice(base);
+    for (dst, src) in rebuilt.iter_mut().zip(base) { *dst = *src; }
     for value in values {
-        rebuilt[mask.trailing_zeros() as usize] = *value;
+        if let Some(dst) = rebuilt.get_mut(mask.trailing_zeros() as usize) { *dst = *value; }
         mask &= mask - 1;
     }
-    Ok((rebuilt, width, changes))
+    rebuilt
 }
 
 #[allow(clippy::indexing_slicing, reason = "The caller validated width <= 64.")]
@@ -1565,7 +1576,7 @@ impl<'a> IndexRead<'a> {
         let runs = self.active_sections().map(|section| section.candidates(range, self.cut, selection));
         let mut entries = MergedRuns::new(runs, direction).peekable();
         let same_version = move |left: &SignedEntry, right: &SignedEntry| {
-            left.version == right.version && key_of(&left.key) == key_of(&right.key)
+            section_step::same_run(key_of(&left.key) == key_of(&right.key), left.version == right.version)
         };
         std::iter::from_fn(move || {
             while let Some(first) = entries.next() {

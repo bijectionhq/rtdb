@@ -199,8 +199,7 @@ impl SectionOutline {
             let (lower, upper) = part_step::loose_ends(below, from, to);
             for at in lower.into_iter().chain([upper]) {
                 let ((slot, offset), (next, end)) = (self.stop(at), self.stop(at + 1));
-                if !part_step::is_wide(offset, end, NARROW) { continue; }
-                probes.extend((1..4).filter_map(|quarter| part_step::probe_between(slot, next, quarter)));
+                probes.extend((1..4).flat_map(|q| part_step::wide_probe(slot, next, offset, end, NARROW, q)));
             }
         }
         probes

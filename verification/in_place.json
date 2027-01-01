@@ -112594,6 +112594,12 @@
         "rust/crates/index-section/src/version.rs"
       ],
       "required": {
+        "rtdb_index_section::section::section_step::same_run": "rust/crates/index-section/src/section/section_step.rs",
+        "rtdb_index_section::section::part::part_step::wide_probe": "rust/crates/index-section/src/section/part/part_step.rs",
+        "rtdb_index_section::section::selection::summary_selection": "rust/crates/index-section/src/section/selection.rs",
+        "rtdb_index_section::section::section_step::digest_place": "rust/crates/index-section/src/section/section_step.rs",
+        "rtdb_index_section::section::section_step::within_width": "rust/crates/index-section/src/section/section_step.rs",
+        "rtdb_index_section::section::section_step::delta_plan": "rust/crates/index-section/src/section/section_step.rs",
         "rtdb_index_section::section_layout::recover_key": "rust/crates/index-section/src/section_layout.rs",
         "rtdb_index_section::section::blocks::prefixes_step_push": "rust/crates/index-section/src/section/blocks.rs",
         "rtdb_index_section::section::blocks::prefixes_step_skip": "rust/crates/index-section/src/section/blocks.rs",
@@ -112730,6 +112736,42 @@
         "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs"
       },
       "controls": {
+        "l2_index_section_same_run": {
+          "function": "rtdb_index_section::section::section_step::same_run",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
+          "find": "    same_key && same_version\n}",
+          "replace": "    same_key || same_version\n}"
+        },
+        "l2_index_section_wide_probe": {
+          "function": "rtdb_index_section::section::part::part_step::wide_probe",
+          "file": "rust/crates/index-section/src/section/part/part_step.rs",
+          "find": "if is_wide(offset",
+          "replace": "if !is_wide(offset"
+        },
+        "l2_index_section_summary_selection": {
+          "function": "rtdb_index_section::section::selection::summary_selection",
+          "file": "rust/crates/index-section/src/section/selection.rs",
+          "find": "Some((window, now)) => Selection::Valid { window, now }",
+          "replace": "Some((_window, _now)) => Selection::All"
+        },
+        "l2_index_section_digest_place": {
+          "function": "rtdb_index_section::section::section_step::digest_place",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
+          "find": "Some(place) => place, None => key",
+          "replace": "Some(_) => key, None => key"
+        },
+        "l2_index_section_within_width": {
+          "function": "rtdb_index_section::section::section_step::within_width",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
+          "find": "    width >= 64 || (mask >> width) == 0\n}",
+          "replace": "    width >= 63 || (mask >> width) == 0\n}"
+        },
+        "l2_index_section_delta_plan": {
+          "function": "rtdb_index_section::section::section_step::delta_plan",
+          "file": "rust/crates/index-section/src/section/section_step.rs",
+          "find": "=> Some((true, mask)),",
+          "replace": "=> Some((false, mask)),"
+        },
         "a_slice_starts_where_it_ends": {
           "function": "rtdb_index_section::section::ValidSlice::append",
           "file": "rust/crates/index-section/src/section.rs",

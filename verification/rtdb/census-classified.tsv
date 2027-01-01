@@ -21343,7 +21343,7 @@ rust/crates/index-section/src/section.rs	encode_directory	shell	thin section orc
 rust/crates/index-section/src/section.rs	encode_entry	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	entries	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	entries_bitemporal	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	entries_by	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index-section/src/section.rs	entries_by	shell	Folds each same_run group with Net and yields standing assertions.
 rust/crates/index-section/src/section.rs	entries_in	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	entries_read_bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	entries_valid	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -21369,7 +21369,7 @@ rust/crates/index-section/src/section.rs	is_sliced	shell	thin section orchestrat
 rust/crates/index-section/src/section.rs	key	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	len	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	masking	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	merge	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index-section/src/section.rs	merge	shell	Groups adjacent entries by same_run and applies merge_pair.
 rust/crates/index-section/src/section.rs	negate	shell	Negates rows and length and maps coefficient::negate over the sums in order.
 rust/crates/index-section/src/section.rs	new	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	next	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -21380,7 +21380,7 @@ rust/crates/index-section/src/section.rs	place_prefix	shell	Strips the suffix re
 rust/crates/index-section/src/section.rs	planned	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	read	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	read_bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	read_delta_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index-section/src/section.rs	read_delta_payload	shell	Reads the bitmap and values under delta_header_valid, within_width and delta_mask_valid.
 rust/crates/index-section/src/section.rs	read_literal	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	record	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	restamp	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -21396,11 +21396,11 @@ rust/crates/index-section/src/section.rs	section_matches	shell	Keeps sections wi
 rust/crates/index-section/src/section.rs	seek	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	selecting	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	shared_prefix	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	signed	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index-section/src/section.rs	signed	shell	Hashes digest_place and temporal fields for signed contributions.
 rust/crates/index-section/src/section.rs	signed_summary	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	signed_writes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	sorted	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	summarize	shell	Visits reachable blocks and applies the admitted block sum or adds selected entries individually.
+rust/crates/index-section/src/section.rs	summarize	shell	Visits reachable blocks using summary_selection and can_sum_block.
 rust/crates/index-section/src/section.rs	summarize_sections	shell	adds what each active section gives for the range
 rust/crates/index-section/src/section.rs	summary	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	summary_evidence	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -21415,7 +21415,7 @@ rust/crates/index-section/src/section.rs	view	shell	thin section orchestration d
 rust/crates/index-section/src/section.rs	weight	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	widen	shell	Widens rows and length to i128 and maps coefficient::widen over the stored sums in order.
 rust/crates/index-section/src/section.rs	within	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	write	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index-section/src/section.rs	write	shell	Resets the anchor or writes the mask chosen by delta_plan.
 rust/crates/index-section/src/section.rs	write_delta_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	write_literal_payload	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	zero	shell	Constructs an empty WideSummary with zero rows and length and repeats Coefficient::default once per requested measure.
@@ -21443,7 +21443,7 @@ rust/crates/index-section/src/section/part.rs	offset	shell	one field of a direct
 rust/crates/index-section/src/section/part.rs	outline	shell	decodes the last run and builds the first outline
 rust/crates/index-section/src/section/part.rs	part	shell	one range between the known restarts around it
 rust/crates/index-section/src/section/part.rs	position	shell	one checked conversion
-rust/crates/index-section/src/section/part.rs	probes	shell	asks part_step::loose_ends, is_wide and probe_between which restarts to read next
+rust/crates/index-section/src/section/part.rs	probes	shell	Collects wide_probe results at loose ends.
 rust/crates/index-section/src/section/part.rs	read	shell	reads the last record and checks it by part_step::entries_end and opens_section
 rust/crates/index-section/src/section/part.rs	record	shell	reads the directory record at part_step::place_in
 rust/crates/index-section/src/section/part.rs	restart_key	shell	decodes one restart key by part_step::starts_whole and key_end
@@ -42578,3 +42578,8 @@ rust/crates/read/src/spatial.rs	score_geometry	shell	Dispatch point and prepared
 rust/crates/read/src/spatial.rs	scoring_cell	shell	Adapt geometry inputs to the verified area and operand validity decisions.
 rust/crates/read/src/summary_witness.rs	replay_tuple	shell	Pass checked live rows to the aggregate fold and propagate replay failure.
 rust/crates/read/src/view.rs	distinct_values	shell	Collect each checked group in input order.
+rust/crates/index-section/src/section.rs	corrupt	shell	Constructs the typed corrupt-section anomaly.
+rust/crates/index-section/src/section.rs	damage	shell	Forwards the read failure to corrupt.
+rust/crates/index-section/src/section.rs	merge_pair	shell	Applies selection::pair to the two entries and emits the chosen effect.
+rust/crates/index-section/src/section.rs	rebuild_delta	shell	Copies the base and applies the validated mask in bit order.
+rust/crates/index-section/src/version.rs	from	shell	Delegates row conversion to VersionId::from_row.
