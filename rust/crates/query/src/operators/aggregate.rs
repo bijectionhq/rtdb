@@ -41,15 +41,38 @@ pub trait AggregateSchema: Send + Sync {
 }
 
 pub use super::operator_work::AggregateWork;
+use super::operator_work::PageFilters;
 
 pub struct AggregateCursor<W: AggregateWork> {
     input: Option<BatchInput>,
     partitions: Option<(HashPartitions<1>, BatchShape)>,
     schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>,
-    /// Each aggregate's `FILTER`, bound once when the operator is built; a bind error fails the build.
-    filters: Vec<Option<rtdb_eval::Program>>,
+    filters: Vec<Option<Arc<rtdb_eval::Program>>>,
     runtime: Arc<dyn AggregateSchema>, execution: W,
     morsel_config: MorselConfig,
+}
+
+/// Identity of a bound program authorizes reuse of its selection only within one page.
+/// Share consecutive, identical filters in one pass so only one mask ever needs to be held.
+fn bind_aggregate_filters(aggregates: &[AggregateExpr], schema: &Schema) -> Result<Vec<Option<Arc<rtdb_eval::Program>>>> {
+    let mut bound: Vec<Option<Arc<rtdb_eval::Program>>> = Vec::with_capacity(aggregates.len());
+    let mut previous = None;
+    for aggregate in aggregates {
+        let Some(expr) = &aggregate.filter else {
+            previous = None;
+            bound.push(None);
+            continue;
+        };
+        if previous == Some(expr) && let Some(Some(program)) = bound.last() {
+            let shared = Arc::clone(program);
+            bound.push(Some(shared));
+            continue;
+        }
+        let program = rtdb_eval::Program::bind_builtin(expr, schema)?;
+        previous = (!program.draws() && !expr.is_volatile()).then_some(expr);
+        bound.push(Some(Arc::new(program)));
+    }
+    Ok(bound)
 }
 
 struct ReducedGroups {
@@ -129,9 +152,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 Self::resolve_fraction(fraction, &execution)?;
             }
         }
-        let filters = aggregates.iter()
-            .map(|aggregate| aggregate.filter.as_ref().map(|filter| rtdb_eval::Program::bind_builtin(filter, &schema)).transpose())
-            .collect::<Result<_>>()?;
+        let filters = bind_aggregate_filters(&aggregates, &schema)?;
         Ok(Self { input: Some(input), partitions: None, schema, groups, aggregates, filters, runtime, execution, morsel_config: MorselConfig::default() })
     }
 
@@ -197,13 +218,10 @@ impl<W: AggregateWork> AggregateCursor<W> {
     }
 
     fn accumulate_page(&self, columns: &mut [AggregateColumn], rows: Rows<'_>, mapping: GroupMapping<'_>, groups: usize) -> Result<()> {
+        let mut filters = PageFilters::new(rows.batch, &self.execution);
         for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
-            let selection = filter.as_ref().map(|filter| {
-                self.execution.check_cancelled()?;
-                self.execution.filter_selection(rows.batch, filter)
-            }).transpose()?;
-            if let Some(selection) = &selection { selection.validate_len(rows.len())?; }
-            column.aggregate(rows, mapping, groups, aggregate, selection.as_ref(), types, &self.schema, &self.execution)?;
+            let selection = filters.select(filter.as_deref())?;
+            column.aggregate(rows, mapping, groups, aggregate, selection, types, &self.schema, &self.execution)?;
         }
         Ok(())
     }
@@ -525,7 +543,7 @@ struct AggregateColumn {
 fn parallel_targets<'a>(
     columns: &'a mut [AggregateColumn],
     aggregates: &[AggregateExpr],
-    filters: &'a [Option<rtdb_eval::Program>],
+    filters: &'a [Option<Arc<rtdb_eval::Program>>],
     schema: &Schema,
 ) -> Option<Vec<ParallelAggTarget<'a>>> {
     columns.iter_mut().zip(aggregates).zip(filters).map(|((column, aggregate), filter)| {
@@ -536,7 +554,7 @@ fn parallel_targets<'a>(
             _ => return None,
         };
         let argument = aggregate.argument.as_ref().map(|argument| argument_position(argument, schema)).transpose().ok()?;
-        Some(ParallelAggTarget { state, argument, filter: filter.as_ref() })
+        Some(ParallelAggTarget { state, argument, filter: filter.as_deref() })
     }).collect()
 }
 
@@ -1263,6 +1281,60 @@ mod admission_tests {
     use super::*;
     use super::fixtures::{EmittedRelation, TestExecution, TestOptions};
     use rtdb_plan::{ColumnId, Field, Relation, RelationNode};
+
+    #[test]
+    fn only_adjacent_stable_filters_share_a_program_and_a_page_local_selection() {
+        use rtdb_plan::{BinaryOp, Expr, ScalarId};
+
+        let field = Field {
+            id: ColumnId(0), name: "value".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let schema = Schema::new(vec![field.clone()]).unwrap();
+        let positive = Expr::binary(BinaryOp::Gt, field.expression(), Expr::Literal(Value::I64(0)));
+        let drawn = || Expr::call(ScalarId::GenRandomUuid, vec![]).unwrap();
+        let random = Expr::binary(BinaryOp::Eq, drawn(), drawn());
+        let aggregates = [
+            Some(positive.clone()), Some(positive.clone()), None, Some(positive),
+            Some(Expr::Literal(Value::Bool(false))), Some(random.clone()), Some(random),
+        ].map(|filter| AggregateExpr {
+            field: field.clone(), function: AggregateFunction::CountStar, argument: None, distinct: false,
+            filter, order_by: vec![],
+        });
+        let bound = bind_aggregate_filters(&aggregates, &schema).unwrap();
+        let program = |at: usize| bound[at].as_ref().unwrap();
+        assert!(Arc::ptr_eq(program(0), program(1)));
+        assert!(bound[2].is_none());
+        assert!(!Arc::ptr_eq(program(1), program(3)));
+        assert!(!Arc::ptr_eq(program(3), program(4)));
+        assert!(!Arc::ptr_eq(program(5), program(6)));
+
+        let work = TestExecution::new(TestOptions::default(), 1 << 24);
+        let memory = &work.context.memory;
+        for values in [[-2, 0, 3], [3, 0, -2]] {
+            let rows = values.map(|value| vec![Value::I64(value)]);
+            let batch = ColumnBatch::from_rows(&rows, memory).unwrap();
+            let baseline = memory.used_bytes();
+            let mut filters = PageFilters::new(&batch, &work);
+            let first = filters.select(bound[0].as_deref()).unwrap().unwrap();
+            let bits = first.mask().values().inner().as_ptr();
+            assert_eq!(first.count(), 1);
+            assert_eq!(first.contains(0), values[0] > 0);
+            let held = memory.reserve(memory.available_bytes()).unwrap();
+            let again = filters.select(bound[1].as_deref()).unwrap().unwrap();
+            assert_eq!(again.mask().values().inner().as_ptr(), bits);
+            assert_eq!(again.contains(2), values[2] > 0);
+            drop(held);
+            assert!(filters.select(None).unwrap().is_none());
+            assert_eq!(memory.used_bytes(), baseline);
+            assert!(filters.select(bound[4].as_deref()).unwrap().unwrap().is_empty());
+        }
+        let batch = ColumnBatch::from_rows(&[vec![Value::I64(1)]], memory).unwrap();
+        let mut filters = PageFilters::new(&batch, &work);
+        assert!(filters.select(bound[0].as_deref()).unwrap().unwrap().is_all());
+        work.expressions.context.cancellation().cancel();
+        assert!(filters.select(bound[1].as_deref()).is_err());
+    }
 
     #[test]
     fn uniform_pages_need_no_mask_and_a_change_of_destination_recovers_the_prefix() {

@@ -43,7 +43,7 @@ use {
     },
 };
 
-use super::operator_work::AggregateWork;
+use super::operator_work::{AggregateWork, PageFilters};
 use super::errors::agg_size_error;
 use super::aggregate_types::{Fold, VectorizedKind, input_of, kind_of};
 use super::flat_keys::flat;
@@ -1048,30 +1048,29 @@ enum WorkerAggState {
 }
 
 impl WorkerAggState {
-    /// Adds the rows of `view`, whose first row is row `first_row` of the batch. `false` where the serial pass must take the
+    /// Adds the rows of the slice, whose first row is row `first_row` of the batch. `false` where the serial pass must take the
     /// batch.
-    #[allow(clippy::too_many_arguments)]
-    fn accumulate<W: AggregateWork>(
+    fn accumulate<'a, W: AggregateWork>(
         &mut self,
-        target: &ParallelAggTarget<'_>,
-        view: &ColumnBatch,
+        target: &ParallelAggTarget<'a>,
         mapping: GroupMapping<'_>,
         groups: usize,
         first_row: usize,
-        execution: &W,
+        filters: &mut PageFilters<'a, W>,
         work: &impl BatchWork,
     ) -> Result<bool> {
         match self {
             Self::Counts { values } => values.fill_to(groups, 0)?,
             Self::Vectorized { acc, .. } => acc.ensure(groups)?,
         }
-        let selection = target.filter.map(|filter| execution.filter_selection(view, filter)).transpose()?;
+        let view = filters.batch();
+        let selection = filters.select(target.filter)?;
         match (self, &target.state) {
             (Self::Counts { values }, TargetState::Counts { all, .. }) =>
-                try_accumulate_counts(values, view, mapping, *all, target.argument, selection.as_ref(), work),
+                try_accumulate_counts(values, view, mapping, *all, target.argument, selection, work),
             (Self::Vectorized { acc, f64_best_rows }, TargetState::Vectorized(_)) => {
                 let winners = f64_best_rows.as_mut().map(|rows| (rows, first_row));
-                acc.try_accumulate_placed(view, target.argument, mapping, selection.as_ref(), groups, winners, work)
+                acc.try_accumulate_placed(view, target.argument, mapping, selection, groups, winners, work)
             }
             _ => Err(storage_mismatch()),
         }
@@ -1101,8 +1100,9 @@ fn run_global_morsel<W: AggregateWork>(
         return Ok(MorselOutcome::Fallback);
     };
     let mapping = GroupMapping::Global(view.len);
+    let mut filters = PageFilters::new(&view, execution);
     for (agg, target) in worker_aggs.iter_mut().zip(shared) {
-        if !agg.accumulate(target, &view, mapping, 1, range.start, execution, work)? {
+        if !agg.accumulate(target, mapping, 1, range.start, &mut filters, work)? {
             return Ok(MorselOutcome::Fallback);
         }
     }
@@ -1219,8 +1219,9 @@ fn accumulate_worker_group_aggs<W: AggregateWork>(
 ) -> Result<MorselOutcome<()>> {
     let local_groups = state.table.len();
     let mapping = GroupMapping::Grouped(&state.mapping);
+    let mut filters = PageFilters::new(view, execution);
     for (agg, target) in state.aggs.iter_mut().zip(shared) {
-        if !agg.accumulate(target, view, mapping, local_groups, row_offset, execution, work)? {
+        if !agg.accumulate(target, mapping, local_groups, row_offset, &mut filters, work)? {
             return Ok(MorselOutcome::Fallback);
         }
     }
