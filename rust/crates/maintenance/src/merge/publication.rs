@@ -167,7 +167,6 @@ impl SegmentCompactor {
             metadata: meta_file,
             summary,
             run_index,
-            zone_maps: _,
             unit_filter,
             unit_set,
         } = output.normalize_with_target(

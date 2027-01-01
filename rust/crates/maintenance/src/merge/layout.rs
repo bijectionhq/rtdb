@@ -1,6 +1,6 @@
 use rtdb_format::run_index::RunIndexRef;
 use rtdb_format::page_directory::PageDirectory;
-use rtdb_format::zone_map::{IndexedPage, IndexedZoneMaps, PageDirectoryZoneMaps, PageZoneMapBuilder, derive_zone_map_salt};
+use rtdb_format::zone_map::{IndexedPage, IndexedZoneMaps, PageZoneMapBuilder, derive_zone_map_salt};
 use std::io::BufWriter;
 use std::ops::Range;
 use std::sync::Arc;
@@ -53,8 +53,14 @@ pub fn cell_width(rows: usize, minimum: Timestamp, maximum: Timestamp, page_size
 }
 
 enum EventFileWriter {
-    Arrow(ArrowFileWriter<SpillWriter>),
+    Arrow { writer: ArrowFileWriter<SpillWriter>, salt: [u8; 32], pages: Vec<IndexedPage> },
     Parquet(ParquetEventWriter<SpillWriter>),
+}
+
+/// Only an Arrow directory stores a zone map for each page.
+enum FileIndex {
+    Arrow(IndexedZoneMaps),
+    Parquet,
 }
 
 impl EventFileWriter {
@@ -63,9 +69,12 @@ impl EventFileWriter {
         sink: SpillWriter,
         schema: &arrow_schema::Schema,
         memory: &Arc<MemoryBudget>,
+        salt: impl FnOnce() -> [u8; 32],
     ) -> Result<Self> {
         match target.format {
-            DataFormat::ArrowIpc => Ok(Self::Arrow(ArrowFileWriter::new_reserved_sink(sink, schema, memory)?)),
+            DataFormat::ArrowIpc => Ok(Self::Arrow {
+                writer: ArrowFileWriter::new_reserved_sink(sink, schema, memory)?, salt: salt(), pages: Vec::new(),
+            }),
             DataFormat::Parquet => Ok(Self::Parquet(ParquetEventWriter::new_reserved_sink(
                 sink,
                 schema,
@@ -77,22 +86,25 @@ impl EventFileWriter {
 
     fn format(&self) -> DataFormat {
         match self {
-            Self::Arrow(_) => DataFormat::ArrowIpc,
+            Self::Arrow { .. } => DataFormat::ArrowIpc,
             Self::Parquet(_) => DataFormat::Parquet,
         }
     }
 
     fn write_event_page(&mut self, batch: &arrow_array::RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         match self {
-            Self::Arrow(writer) => writer.write_event_page(batch, memory),
+            Self::Arrow { writer, .. } => writer.write_event_page(batch, memory),
             Self::Parquet(writer) => writer.write_event_page(batch, memory),
         }
     }
 
-    fn finish(self) -> Result<SpillWriter> {
+    fn finish(self) -> Result<(SpilledFile, FileIndex)> {
         match self {
-            Self::Arrow(writer) => writer.finish(),
-            Self::Parquet(writer) => writer.finish(),
+            Self::Arrow { writer, salt, pages } => {
+                let data = writer.finish()?.finish().map_err(crate::invalid)?;
+                Ok((data, FileIndex::Arrow(IndexedZoneMaps::from_indexed(salt, pages)?)))
+            }
+            Self::Parquet(writer) => Ok((writer.finish()?.finish().map_err(crate::invalid)?, FileIndex::Parquet)),
         }
     }
 }
@@ -123,17 +135,42 @@ impl Ownership {
     }
 }
 
-struct FinalWriter<'a> {
+#[derive(Default)]
+struct FinalFacts {
     ownership: Ownership,
+    earliest_retry_horizon: Option<Timestamp>,
+    may_hold_erase: bool,
+}
+
+impl FinalFacts {
+    /// Both formats judge every final row for receipt deadlines, erasures and exclusive ownership.
+    fn observe_rows(
+        &mut self, events: &EventBatch, table: &TableRef, memory: &Arc<MemoryBudget>,
+        mut index: impl FnMut(&rtdb_format::event::EventRef<'_>, &[rtdb_storage_encoding::key_id::KeyId]),
+    ) -> Result<()> {
+        let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(table);
+        for row in 0..events.len() {
+            let event = events.borrow_event(row)?;
+            self.may_hold_erase |= event.header().op == EventOp::Erase;
+            if is_receipts {
+                let horizon = rtdb_fold_persisted::live::receipt_horizon(&event)?;
+                self.earliest_retry_horizon = rtdb_domain::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
+            }
+            let units = rtdb_catalog::erasure_units_of(table, &event, memory)?;
+            self.ownership.observe(&units);
+            index(&event, &units);
+        }
+        Ok(())
+    }
+}
+
+struct FinalWriter<'a> {
+    facts: FinalFacts,
     data: EventFileWriter,
     metadata: MetadataBuilder,
     units: SegmentUnits,
     table: &'a TableRef,
     label_column: Option<&'a str>,
-    zone_map_salt: [u8; 32],
-    zone_maps: Vec<IndexedPage>,
-    earliest_retry_horizon: Option<Timestamp>,
-    may_hold_erase: bool,
     schema: &'a OutputSchema,
     arrow_schema: arrow_schema::SchemaRef,
     memory: &'a Arc<MemoryBudget>,
@@ -149,18 +186,16 @@ impl<'a> FinalWriter<'a> {
         let schema = &input.schema;
         let arrow_schema = schema.schema()?;
         let sink = input.spill.create().map_err(crate::invalid)?;
-        let unit_salt = input.unit_salt.unwrap_or_else(|| deterministic_unit_salt(seed, table, input.recency));
         Ok(Self {
-            ownership: Ownership::Empty,
-            data: EventFileWriter::new_for_target(target, sink, &arrow_schema, memory)?,
+            facts: FinalFacts::default(),
+            data: EventFileWriter::new_for_target(target, sink, &arrow_schema, memory, || {
+                let unit_salt = input.unit_salt.unwrap_or_else(|| deterministic_unit_salt(seed, table, input.recency));
+                derive_zone_map_salt(&unit_salt)
+            })?,
             metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
             units: SegmentUnits::for_table(table),
             table,
             label_column: input.label_column.as_deref(),
-            zone_map_salt: derive_zone_map_salt(&unit_salt),
-            zone_maps: Vec::new(),
-            earliest_retry_horizon: None,
-            may_hold_erase: false,
             schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
         })
     }
@@ -175,28 +210,20 @@ impl<'a> FinalWriter<'a> {
         crate::unless_closed(self.cancellation)?;
         self.units.observe_page(batch, self.memory)?;
         let events = EventBatch::new(batch.clone())?;
-        let is_receipts = *self.table == rtdb_fold_core::temporal::time_map::receipts_table();
-        let mut zm_builder = PageZoneMapBuilder::new(&self.zone_map_salt);
-        for row in 0..events.len() { self.observe_row(&events, row, is_receipts, &mut zm_builder)?; }
-        self.zone_maps.push(zm_builder.finish_indexed());
+        match &mut self.data {
+            EventFileWriter::Arrow { salt, pages, .. } => {
+                let mut map = PageZoneMapBuilder::new(salt);
+                self.facts.observe_rows(&events, self.table, self.memory, |event, units| {
+                    map.observe_event_ref_with_units(event, self.label_column, units);
+                })?;
+                pages.push(map.finish_indexed());
+            }
+            EventFileWriter::Parquet(_) => self.facts.observe_rows(&events, self.table, self.memory, |_, _| {})?,
+        }
         let (leaf, metadata_charge) = self.metadata.write_leaf_reserved(batch, self.memory)?;
         self.data.write_event_page(batch, self.memory)?;
         self.metadata_charges.push(metadata_charge);
         Ok(leaf)
-    }
-
-    /// Takes what one row adds to the summary of the file, its owner and the zone map of its page.
-    fn observe_row(&mut self, events: &EventBatch, row: usize, is_receipts: bool, zone_map: &mut PageZoneMapBuilder) -> Result<()> {
-        let event = events.borrow_event(row)?;
-        self.may_hold_erase |= events.header(row)?.op == EventOp::Erase;
-        if is_receipts {
-            let horizon = rtdb_fold_persisted::live::receipt_horizon(&event)?;
-            self.earliest_retry_horizon = rtdb_domain::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
-        }
-        let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
-        self.ownership.observe(&units);
-        zone_map.observe_event_ref_with_units(&event, self.label_column, &units);
-        Ok(())
     }
 
     fn write_ranges(&mut self, sources: &[(&EventBatch, Range<usize>)]) -> Result<usize> {
@@ -496,8 +523,6 @@ pub(crate) struct Normalized {
     pub(crate) metadata: SpilledFile,
     pub(crate) summary: rtdb_catalog::proto::publication::Summary,
     pub(crate) run_index: Option<RunIndexRef>,
-    #[allow(dead_code)]
-    pub(crate) zone_maps: PageDirectoryZoneMaps,
     pub(crate) unit_filter: Vec<u8>,
     /// The exact fingerprints of the units the output's rows are attached to (SHARD-v2 §5.1 K11), which its sidecar holds.
     pub(crate) unit_set: rtdb_catalog::UnitSet,
@@ -535,30 +560,27 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
     let mut output = FinalWriter::new(input, table, target, memory, seed, cancellation)?;
     pages(&mut output)?;
     let format = output.data.format();
-    let data = output.data.finish()?.finish().map_err(crate::invalid)?;
-    let indexed = IndexedZoneMaps::from_indexed(output.zone_map_salt, output.zone_maps)?;
-    let zone_maps = indexed.maps().clone();
+    let (data, index) = output.data.finish()?;
     output.metadata.require_placed(&input.part)?;
     let iids = output.metadata.iid_prefixes();
-    let (metadata, run_index, mut details) = write_metadata(input, &data, output.metadata, format, indexed, memory)?;
+    let (metadata, run_index, mut details) = write_metadata(input, &data, output.metadata, index, memory)?;
     details.record_format(format);
     let summary = rtdb_catalog::proto::publication::Summary {
         metadata: Some(details),
-        earliest_retry_horizon: output.earliest_retry_horizon.map(|time| time.0),
+        earliest_retry_horizon: output.facts.earliest_retry_horizon.map(|time| time.0),
         // The catalog admits a row left out behind an erase only where an input records one, or an erase patched a page.
-        may_hold_erase: Some(output.may_hold_erase),
+        may_hold_erase: Some(output.facts.may_hold_erase),
         ..Default::default()
     }
     .with_iid_prefixes(iids);
     let evidence = output.units.finish()?;
     Ok(Normalized {
-        compartment: output.ownership.compartment(format),
+        compartment: output.facts.ownership.compartment(format),
         data,
         format,
         metadata,
         summary,
         run_index,
-        zone_maps,
         unit_filter: evidence.filter,
         unit_set: evidence.set,
     })
@@ -566,10 +588,10 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
 
 /// Writes the metadata file of `data`. Only an Arrow file has a run index over its page directory.
 fn write_metadata(
-    input: &MergeOutput, data: &SpilledFile, metadata: MetadataBuilder, format: DataFormat, indexed: IndexedZoneMaps, memory: &Arc<MemoryBudget>,
+    input: &MergeOutput, data: &SpilledFile, metadata: MetadataBuilder, index: FileIndex, memory: &Arc<MemoryBudget>,
 ) -> Result<(SpilledFile, Option<RunIndexRef>, rtdb_format::trie::proto::TrieMetadata)> {
-    match format {
-        DataFormat::ArrowIpc => {
+    match index {
+        FileIndex::Arrow(indexed) => {
             let directory_pages = PageDirectory::capture(&mut data.open().map_err(crate::invalid)?, memory)?
                 .with_zone_maps(indexed)?;
             let serialization = metadata.serialization_bound()?.checked_add(directory_pages.serialization_bound()?)
@@ -581,7 +603,7 @@ fn write_metadata(
             let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
             Ok((metadata, Some(run_index), details))
         }
-        DataFormat::Parquet => {
+        FileIndex::Parquet => {
             let _metadata_serialization = memory.reserve(metadata.serialization_bound()?)?;
             let (metadata_file, details) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
             let sink = input.spill.create().map_err(crate::invalid)?;

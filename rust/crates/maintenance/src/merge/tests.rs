@@ -2462,7 +2462,10 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         assert_eq!(normalized.format, DataFormat::Parquet);
         assert_eq!(normalized.summary.metadata.as_ref().unwrap().data_format, Some(rtdb_format::trie::proto::trie_metadata::Encoding::Parquet as i32));
         assert!(normalized.run_index.is_none());
-        assert_eq!(normalized.zone_maps.pages.len(), 1);
+        let metadata = MetadataFile::read_reader(normalized.metadata.open().unwrap())?;
+        assert!(matches!(metadata.nodes(), [rtdb_format::metadata::MetadataNode::Leaf { data_page_index: 0, .. }]));
+        assert!(normalized.compartment.is_none());
+        assert!(normalized.unit_set.is_empty());
 
         // Seal the cold Parquet output through UnitStore under PARQUET_FILE Paging and read back via EventFile.
         let unit_key = ObjectKey::new(format!("~objects/00000000000040008000000000000009/{idx:02}")).unwrap();
@@ -2483,6 +2486,67 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         assert_eq!(events.read_event(1)?.iid, Iid([2; 16]));
         assert_eq!(events.read_event(2)?.iid, Iid([3; 16]));
     }
+    Ok(())
+}
+
+#[test]
+fn arrow_and_parquet_judge_the_same_final_attachments_horizons_and_erase_markers() -> Result<()> {
+    use rtdb_domain::retry_identity::RetryIdentity;
+    use rtdb_fold_core::temporal::time_map::{RECEIPT_KEY, receipts_table};
+    use rtdb_storage_encoding::key_id::{KeyId, UNITS};
+    use crate::ColdTarget;
+
+    let memory = MemoryBudget::new(32 << 20);
+    let cancellation = CancellationToken::new();
+    let config = MergeConfig::new(std::env::temp_dir());
+    let day = CivilDate::from_epoch_day(1)?;
+    let table = receipts_table();
+    let fields = StructFields::from([
+        (RECEIPT_KEY.into(), LogicalType::Scalar(ScalarType::Binary)),
+        (UNITS.into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
+    ]);
+    let schema = OutputSchema {
+        put: Some(Arc::new(fields.clone())), iid_encoding: None, recency: false,
+        include_origins: false, include_units: false, include_retry_horizons: false,
+        positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+    }.with_recency_layout(Some(day));
+    let put = |iid, horizon, unit: u8| -> Result<StoredEvent> {
+        let key = RetryIdentity::bounded(Timestamp(horizon), [iid; 16])?.into_bytes();
+        Ok(StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([iid; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: Some(Timestamp(20)),
+            operation: StoredOperation::Put(StructFields::from([
+                (RECEIPT_KEY.into(), Value::Binary(key)),
+                (UNITS.into(), Value::list(vec![Value::Binary(vec![unit])])),
+            ])),
+        })
+    };
+    let first = put(1, 200, 1)?;
+    let a = KeyId::of(&[1]);
+    let b = KeyId::of(&[2]);
+    for (last, held, owner, horizon, erase) in [
+        (put(2, 100, 1)?, vec![a], Some(a), 100, false),
+        (put(2, 100, 2)?, vec![a, b], None, 100, false),
+        (StoredEvent { operation: StoredOperation::Erase, ..put(2, 100, 1)? }, vec![a], None, 200, true),
+    ] {
+        let mut out = MergeOutput::pending(spill_region(u64::MAX), Some(day), &[], schema.clone());
+        let rows = EventBatch::new(build_event_batch(&[first.clone(), last], Some(fields.clone()), None)?)?;
+        out.write(&rows.page_events()?, vec![], &config, &memory, &cancellation)?;
+        let out = out.finish(&memory, &cancellation)?;
+        let normalize = |target| layout::normalize_with_target(&out, &table, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
+        let arrow = normalize(ColdTarget::arrow(1))?;
+        let parquet = normalize(ColdTarget { format: DataFormat::Parquet, row_group_rows: 1024 })?;
+        assert!(arrow.run_index.is_some() && parquet.run_index.is_none());
+        assert_eq!(arrow.compartment, None);
+        assert_eq!(parquet.compartment, owner);
+        assert_eq!(arrow.unit_filter, parquet.unit_filter);
+        for result in [arrow, parquet] {
+            assert_eq!(result.unit_set, rtdb_catalog::UnitSet::of_units(held.iter().copied()));
+            assert_eq!(result.summary.earliest_retry_horizon, Some(horizon));
+            assert_eq!(result.summary.may_hold_erase, Some(erase));
+        }
+    }
+    assert_eq!(memory.used_bytes(), 0);
     Ok(())
 }
 
