@@ -1,6 +1,7 @@
 use rtdb_format::run_index::RunIndexRef;
 use rtdb_format::page_directory::PageDirectory;
 use rtdb_format::zone_map::{IndexedPage, IndexedZoneMaps, PageZoneMapBuilder, derive_zone_map_salt};
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, binary_heap::PeekMut};
 use std::io::BufWriter;
@@ -266,10 +267,15 @@ impl<'a> FinalWriter<'a> {
     /// Writes the rows of `page`, which share their path of `depth` buckets, as the pages of `limit` and the tree above them.
     fn split_page(&mut self, page: &EventBatch, depth: usize, limit: PageLimit) -> Result<usize> {
         let _scratch = self.memory.reserve(page.len().saturating_mul(64).saturating_add(1024))?;
-        let weighed: Result<(Vec<_>, Vec<_>)> = (0..page.len())
-            .map(|row| Ok((page.iid(row)?.0, page_limit::row_bytes(page.arrow(), row)?))).collect();
-        let (ids, bytes) = weighed?;
-        let cuts = cut_pages(&ids, &bytes, limit, depth).ok_or_else(|| crate::invalid("A merged page is not in the order of its IIDs"))?;
+        let cuts = {
+            let ids = cut_iids(page)?;
+            let mut bytes = Vec::with_capacity(page.len());
+            for row in 0..page.len() {
+                if row.is_multiple_of(1024) { crate::unless_closed(self.cancellation)?; }
+                bytes.push(page_limit::row_bytes(page.arrow(), row)?);
+            }
+            cut_pages(&ids, &bytes, limit, depth).ok_or_else(|| crate::invalid("A merged page is not in the order of its IIDs"))?
+        };
         let mut written = Vec::with_capacity(cuts.len());
         for cut in cuts {
             let node = match cut {
@@ -342,6 +348,15 @@ impl<'a> FinalWriter<'a> {
         };
         EventBatch::new(restored.unwrap_or_else(|| page.as_record_batch().clone()))
     }
+}
+
+/// Current pages already store the contiguous IID slice needed by the page cutter.
+fn cut_iids(page: &EventBatch) -> Result<Cow<'_, [[u8; 16]]>> {
+    let view = page.iids()?;
+    if let Some(keys) = view.plain_keys() { return Ok(Cow::Borrowed(keys)); }
+    let mut keys = Vec::with_capacity(page.len());
+    for row in 0..page.len() { keys.push(view.get(row)?.0); }
+    Ok(Cow::Owned(keys))
 }
 
 /// The planner visits each bucket to completion before starting its sibling.
@@ -909,6 +924,31 @@ impl Cell {
 #[cfg(test)]
 mod recency_cell_tests {
     use super::*;
+
+    #[test]
+    fn page_cuts_borrow_sliced_plain_iids_and_expand_only_encoded_runs() -> Result<()> {
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_storage_encoding::logical::RunEndWidth;
+        use rtdb_value::time::Interval;
+        let rows = [0u8, 0, 0, 64, 128, 128, 128].map(|n| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([n; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+            recency: None, operation: StoredOperation::DELETE,
+        });
+        for encoding in [None, Some(RunEndWidth::I16), Some(RunEndWidth::I32), Some(RunEndWidth::I64)] {
+            let batch = rtdb_format::batch::build_event_batch(&rows, None, encoding)?;
+            let page = EventBatch::new(batch.slice(1, 5))?;
+            let ids = cut_iids(&page)?;
+            if let Cow::Borrowed(slice) = &ids {
+                assert!(std::ptr::eq(*slice, page.iids()?.plain_keys().unwrap()));
+            }
+            assert_eq!(matches!(&ids, Cow::Borrowed(_)), encoding.is_none());
+            assert!(ids.iter().copied().eq(rows[1..6].iter().map(|event| event.iid.0)));
+            let cuts = cut_pages(&ids, &[1; 5], PageLimit::of_rows(1), 0).unwrap();
+            assert!(matches!(cuts.as_slice(), [Cut::Page(0, 2), Cut::Page(2, 3), Cut::Page(3, 5), Cut::Branch(_)]));
+        }
+        Ok(())
+    }
 
     #[test]
     fn the_first_changed_open_bucket_agrees_with_walking_every_level() {
