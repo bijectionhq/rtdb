@@ -288,7 +288,6 @@ impl PreparedQuery {
     fn build_parameter_projection_batch(
         &self, projection: &ParameterProjection, arguments: &FundedBatch, operator: &Arc<QueryContext>, logical: &Schema,
     ) -> Result<Option<FundedBatch>> {
-        let batch = arguments.as_record_batch();
         let memory = &operator.memory;
         let computed = match projection {
             ParameterProjection::Direct(_) => None,
@@ -299,16 +298,24 @@ impl PreparedQuery {
         };
         let arrow = ResultArrowSchema::new(logical, 0..logical.len(), &|_| false, memory)?;
         let fields = arrow.schema().fields();
-        let Some((sources, _sources_charge)) = collect_projection_sources(projection, batch, computed.as_ref(), fields, memory)? else {
+        let sources = fields.iter().enumerate().map(|(position, field)| {
+            (field, projection_source_at(projection, arguments, computed.as_ref(), position))
+        });
+        // Check the whole layout before the first copy can read a cell or refuse its allocation.
+        if !sources.clone().all(|(field, source)| source.is_some_and(|(source, actual)| {
+            field.data_type() == source.array().data_type() && field.metadata() == actual.metadata()
+        })) {
             return Ok(None);
-        };
+        }
         let bytes = fields.len().checked_mul(size_of::<FundedColumn>())
             .and_then(|bytes| bytes.checked_add(size_of::<FundedBatch>() + 256)).ok_or_else(parameter_projection_size)?;
         let mut reservation = memory.reserve(bytes)?;
         let page = crate::owned_charge(&mut reservation)?;
-        let columns = sources.into_iter().zip(fields)
-            .map(|((array, direct), field)| project_parameter_array(field, array, direct, arguments, page))
-            .collect::<Result<Vec<_>>>()?;
+        let mut columns = Vec::with_capacity(fields.len());
+        for (field, source) in sources {
+            let Some((source, _)) = source else { return Ok(None); };
+            columns.push(project_parameter_array(field, source, arguments, page)?);
+        }
         arrow.funded_batch_with_page_reservation(columns, 1, reservation, memory).map(Some)
     }
 
@@ -594,39 +601,34 @@ fn projection_operator_context(context: &Arc<QueryContext>) -> Arc<QueryContext>
     if context.tracing.query_tracer().is_some() { context.operator_scope() } else { Arc::clone(context) }
 }
 
-type ProjectionSources<'a> = (Vec<(&'a ArrayRef, bool)>, Arc<MemoryReservation>);
+#[derive(Clone, Copy)]
+enum ProjectionSource<'a> {
+    Argument(&'a FundedColumn),
+    Computed(&'a ArrayRef),
+}
 
-fn collect_projection_sources<'a>(
-    projection: &ParameterProjection, batch: &'a arrow_array::RecordBatch,
-    computed: Option<&'a (Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>,
-    fields: &arrow_schema::Fields, memory: &Arc<MemoryBudget>,
-) -> Result<Option<ProjectionSources<'a>>> {
-    let sources_bytes = fields.len().checked_mul(size_of::<(&ArrayRef, bool)>())
-        .and_then(|bytes| bytes.checked_add(512)).ok_or_else(parameter_projection_size)?;
-    let charge = memory.reserve(sources_bytes)?;
-    let mut sources = Vec::with_capacity(fields.len());
-    for (position, field) in fields.iter().enumerate() {
-        let Some((array, source, direct)) = projection_source_at(projection, batch, computed, position) else {
-            return Ok(None);
-        };
-        if field.data_type() != array.data_type() || field.metadata() != source.metadata() {
-            return Ok(None);
+impl<'a> ProjectionSource<'a> {
+    fn array(self) -> &'a ArrayRef {
+        match self {
+            Self::Argument(column) => column.array(),
+            Self::Computed(array) => array,
         }
-        sources.push((array, direct));
     }
-    Ok(Some((sources, charge)))
 }
 
 fn projection_source_at<'a>(
-    projection: &ParameterProjection, batch: &'a arrow_array::RecordBatch,
+    projection: &ParameterProjection, arguments: &'a FundedBatch,
     computed: Option<&'a (Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>, position: usize,
-) -> Option<(&'a ArrayRef, &'a ArrowField, bool)> {
+) -> Option<(ProjectionSource<'a>, &'a ArrowField)> {
     if let Some(index) = projection.argument(position) {
-        return batch.columns().get(index).map(|array| (array, batch.schema_ref().field(index), true));
+        let column = arguments.columns().get(index)?;
+        return Some((ProjectionSource::Argument(column), arguments.schema().fields().get(index)?.as_ref()));
     }
     let (columns, _) = computed?;
     match columns.get(position) {
-        Some(rtdb_columnar::Column::Arrow { array, field, .. }) => Some((array, field.as_ref(), false)),
+        Some(rtdb_columnar::Column::Arrow { array, field, .. }) if array.len() == 1 => {
+            Some((ProjectionSource::Computed(array), field.as_ref()))
+        }
         _ => None,
     }
 }
@@ -696,14 +698,15 @@ fn parameter_projection_size() -> rtdb_value::error::Anomaly {
 }
 
 fn project_parameter_array(
-    field: &ArrowField, array: &ArrayRef, direct: bool, arguments: &FundedBatch,
+    field: &ArrowField, source: ProjectionSource<'_>, arguments: &FundedBatch,
     page: &mut MemoryReservation,
 ) -> Result<FundedColumn> {
+    let array = source.array();
     if cursor_step::parameter_view_allowed(
         array.nulls().is_some(),
         array.data_type() == &DataType::Boolean,
         rtdb_columnar::nested_layout(array.data_type()),
-    ) && let Some(view) = try_view_parameter_array(array, direct, arguments, page)?
+    ) && let Some(view) = try_view_parameter_array(source, arguments, page)?
     {
         return Ok(view);
     }
@@ -711,26 +714,34 @@ fn project_parameter_array(
 }
 
 fn try_view_parameter_array(
-    array: &ArrayRef, direct: bool, arguments: &FundedBatch, page: &mut MemoryReservation,
+    source: ProjectionSource<'_>, arguments: &FundedBatch, page: &mut MemoryReservation,
 ) -> Result<Option<FundedColumn>> {
-    let backing = parameter_projection_backing(array, direct, arguments);
+    let array = source.array();
     let retained = page.bytes();
     if array.len() != 1 || array.data_type() == &DataType::Null {
         let descriptors = array.get_array_memory_size().checked_sub(array.get_buffer_memory_size())
             .and_then(|bytes| bytes.checked_add(64)).ok_or_else(parameter_projection_size)?;
         page.extend(descriptors)?;
     }
-    let view = if array.len() == 1 { Arc::clone(array) } else { array.slice(0, 1) };
-    let visible = match view.to_data().get_slice_memory_size() {
-        Ok(size) => Some(size),
-        Err(error) => { let _unused = error; None }
-    };
-    if cursor_step::parameter_backing_lends_view(backing, visible)
-        && let Some(view) = arguments.try_view_column(Arc::clone(&view))
-    {
-        return Ok(Some(view));
+    if array.data_type() == &DataType::Null {
+        return FundedColumn::bufferless(Arc::new(arrow_array::NullArray::new(1))).map(Some);
     }
-    drop(view);
+    let view = match source {
+        ProjectionSource::Argument(column) if column.len() == 1 => Some(column.clone()),
+        ProjectionSource::Argument(column) => Some(column.slice(0, 1)?),
+        ProjectionSource::Computed(array) => arguments.try_view_column(Arc::clone(array)),
+    };
+    if let Some(view) = view {
+        // A transport slice can share a whole upload through its reservation even when its buffers look small.
+        let owners = view.owners().iter().map(|owner| owner.reservation());
+        let backing = rtdb_columnar::distinct_charges(owners, page.budget())?.max(array.get_buffer_memory_size());
+        let visible = if backing <= cursor_step::PARAMETER_PROJECTION_RETENTION_SLACK {
+            None
+        } else {
+            view.array().to_data().get_slice_memory_size().ok()
+        };
+        if cursor_step::parameter_backing_lends_view(backing, visible) { return Ok(Some(view)); }
+    }
     page.settle_to(retained)?;
     Ok(None)
 }
@@ -749,32 +760,6 @@ fn copy_parameter_cell(
         page.absorb(crate::owned_charge(&mut residual)?)?;
     }
     Ok(column)
-}
-
-fn parameter_projection_backing(array: &ArrayRef, direct: bool, arguments: &FundedBatch) -> usize {
-    if array.data_type() == &DataType::Null { return 0; }
-    let backing = array.get_buffer_memory_size();
-    let charge = arguments.retained_bytes();
-    if direct { return backing.max(charge); }
-    shared_source_backing(array, backing, charge, arguments)
-}
-
-fn shared_source_backing(array: &ArrayRef, backing: usize, charge: usize, arguments: &FundedBatch) -> usize {
-    // A same-type vector cast can return its input view, whose wrapped buffers report only the view's size.
-    let data = array.to_data();
-    arguments.as_record_batch().columns().iter().filter(|source| source.data_type() == array.data_type())
-        .fold(backing, |backing, source| {
-            let source_backing = charge.max(source.get_buffer_memory_size());
-            if source_backing <= backing.max(cursor_step::PARAMETER_PROJECTION_RETENTION_SLACK) { return backing; }
-            if buffers_share_memory(data.buffers(), source.to_data().buffers()) { source_backing } else { backing }
-        })
-}
-
-fn buffers_share_memory(data: &[arrow_buffer::Buffer], source: &[arrow_buffer::Buffer]) -> bool {
-    data.iter().any(|buffer| source.iter().any(|input| {
-        (buffer.as_ptr() as usize).checked_sub(input.as_ptr() as usize)
-            .is_some_and(|offset| offset <= input.len())
-    }))
 }
 
 fn project_bound_columns(
@@ -1289,6 +1274,44 @@ mod tests {
             data_type: LogicalType::Scalar(ScalarType::I64) };
         let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) };
         Ok(Arc::new(Relation::new(Schema::new(vec![field])?, RelationNode::Values { rows: vec![vec![parameter]] })?))
+    }
+
+    #[tokio::test]
+    async fn a_projected_argument_keeps_its_own_small_buffer_and_detaches_shared_uploads() -> Result<()> {
+        use arrow_array::{Int64Array, StringArray};
+        let types = [LogicalType::Scalar(ScalarType::Utf8), LogicalType::Scalar(ScalarType::I64)];
+        let parameter = Expr::Parameter { index: 1, data_type: types[1].clone() };
+        let query = PreparedQuery::new(Arc::new(Relation::new(
+            parameter_values()?.schema().clone(), RelationNode::Values { rows: vec![vec![parameter]] },
+        )?))?;
+        let fields = [rtdb_columnar::to_field("unused", &types[0])?, rtdb_columnar::to_field("used", &types[1])?];
+        let schema = Arc::new(arrow_schema::Schema::new(Vec::from(fields)));
+        let context = QueryContext::new(empty_catalog()?, MemoryBudget::new(1 << 24), rtdb_value::timestamp::Timestamp(10), "UTC",
+            rtdb_domain::scope::ScopeFilter::Database, crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())?;
+        let source = MemoryBudget::new(1 << 20);
+        for (linked, value) in [(false, 7), (true, 23)] {
+            let unrelated = FundedColumn::admit_raw(Arc::new(StringArray::from(vec!["x".repeat(65536), "y".into()])), &source)?;
+            let backing = if linked {
+                source.reserve_with_backing(512, std::iter::once(source.reserve(65536)?))?
+            } else {
+                source.reserve(512)?
+            };
+            let input = FundedColumn::admit_transport(Arc::new(Int64Array::from(vec![value, 99])), backing, None)?;
+            let selected = Arc::downgrade(&input.owners()[0]);
+            let unused = Arc::downgrade(&unrelated.owners()[0]);
+            let arguments = FundedBatch::from_columns(Arc::clone(&schema), vec![unrelated, input], 2)?;
+            let mut cursor = query.execute_parameter_projection(Arc::clone(&context), &arguments, &types).await?.unwrap();
+            drop(arguments);
+            assert!(unused.upgrade().is_none());
+            assert_eq!(selected.upgrade().is_some(), !linked);
+            let page = cursor.next_batch().await?.unwrap();
+            let batch = page.as_record_batch();
+            assert_eq!(batch.num_rows(), 1);
+            assert_eq!(rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), 0)?, Value::I64(value));
+            drop((page, cursor));
+            assert_eq!(source.used_bytes(), 0);
+        }
+        Ok(())
     }
 
     #[test]
