@@ -2,6 +2,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, hint::black_box, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::{FundedBatch, build_funded_column, to_field};
 use rtdb_domain::{claim::footprint::ClaimRegion, scope::ScopeFilter};
 use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
 use rtdb_query::{
@@ -10,6 +11,7 @@ use rtdb_query::{
 };
 use rtdb_storage_encoding::{
     id::{EntityId, Iid, TableRef},
+    logical::{LogicalType, ScalarType},
     ordered::StructFields,
     position::{TransactionKey, TxId},
     value::Value,
@@ -20,6 +22,8 @@ use tokio_util::sync::CancellationToken;
 
 const CLASSES: i64 = 32;
 const WINDOW: usize = 64;
+const BINDINGS: usize = 256;
+const BOUND: LogicalType = LogicalType::Scalar(ScalarType::I64);
 const SPARSE_IDS: [i64; 8] = [7, 64, 125, 699, 1000, 1599, 2019, 3007];
 
 #[derive(Clone, Copy, Debug)]
@@ -30,33 +34,57 @@ pub enum Case {
     Groups,
     Join,
     Rebind,
+    XtqlArrow,
 }
 
-pub const CASES: [Case; 6] = [
+pub const CASES: [Case; 7] = [
     Case::Filter, Case::PrimaryRange, Case::PrimaryIds, Case::Groups, Case::Join, Case::Rebind,
+    Case::XtqlArrow,
 ];
 
 impl Case {
-    fn sql(self) -> &'static str {
-        match self {
+    fn statement(self, catalog: &CatalogSnapshot, memory: &Arc<MemoryBudget>) -> Result<rtdb_plan::PreparedStatement> {
+        let sql = match self {
             Self::Filter => "SELECT _id, amount FROM sales WHERE amount BETWEEN 512 AND 767",
             Self::PrimaryRange => "SELECT _id, amount FROM sales",
             Self::PrimaryIds => "SELECT _id, amount FROM sales WHERE _id IN (7, 64, 125, 699, 1000, 1599, 2019, 3007)",
             Self::Groups => "SELECT class_id, SUM(amount) FROM sales GROUP BY class_id",
             Self::Join => "SELECT s._id, w.units FROM sales s JOIN weights w ON s.class_id = w._id",
             Self::Rebind => "SELECT _id, amount FROM sales WHERE amount >= $1 AND amount < $2",
-        }
+            Self::XtqlArrow => return rtdb_xtql::compile_in(
+                "(fn [lo hi] (-> (from :sales [{:xt/id id} amount]) (where (>= amount lo) (< amount hi))))",
+                catalog, &rtdb_xtql::CompileOptions { parameter_types: vec![BOUND, BOUND], ..Default::default() }, memory,
+            ),
+        };
+        rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, &Default::default(), memory)
     }
 }
 
 fn amount(id: i64, rows: i64) -> i64 { (id * 7919) % rows }
 fn units(class: i64) -> i64 { 7 * class + 3 }
 
+fn bounds(rows: i64, sample: usize) -> (i64, i64) {
+    let start = ((sample % BINDINGS) as i64 * 347) % (rows - WINDOW as i64 + 1);
+    (start, start + WINDOW as i64)
+}
+
+fn arrow_arguments(rows: i64) -> Result<FundedBatch> {
+    let (lo, hi): (Vec<_>, Vec<_>) = (0..BINDINGS).map(|sample| {
+        let (lo, hi) = bounds(rows, sample);
+        (Value::I64(lo), Value::I64(hi))
+    }).unzip();
+    let schema = arrow_schema::Schema::new(vec![to_field("lo", &BOUND)?, to_field("hi", &BOUND)?]);
+    let memory = MemoryBudget::new(1 << 20);
+    let columns = vec![build_funded_column(&BOUND, &lo, &memory)?, build_funded_column(&BOUND, &hi, &memory)?];
+    FundedBatch::from_columns(Arc::new(schema), columns, BINDINGS)
+}
+
 pub struct Fixture {
     catalog: CatalogSnapshot,
     pub io: Arc<ReadIo>,
     rows: i64,
     window: Vec<(Iid, i64)>,
+    arguments: FundedBatch,
 }
 
 impl Fixture {
@@ -104,7 +132,7 @@ impl Fixture {
             rtdb_fold_persisted::read::over_bare_snapshot(snapshot), pool, rtdb_query::open_source,
         );
         let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
-        Ok(Self { catalog, io, rows, window })
+        Ok(Self { catalog, io, rows, window, arguments: arrow_arguments(rows)? })
     }
 
     pub fn prepare(&self, case: Case) -> Result<Run<'_>> {
@@ -121,9 +149,7 @@ impl Fixture {
             MemoryBudget::new(128 << 20), QueryOptions::default(), &cancel, &cancel,
         )?;
         let memory = MemoryBudget::new(16 << 20);
-        let statement = rtdb_sql::prepare_in(
-            case.sql(), &rtdb_xtql::Xtql, &context.catalog, &Default::default(), &memory,
-        )?;
+        let statement = case.statement(&context.catalog, &memory)?;
         let query = PreparedQuery::from_prepared_in(statement, &context.catalog, &memory)?;
         for node in query.relation().nodes() {
             if let rtdb_plan::RelationNode::Scan(scan) = node.node() {
@@ -154,11 +180,6 @@ pub struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn bounds(&self, sample: usize) -> (i64, i64) {
-        let start = (sample as i64 * 347) % (self.fixture.rows - WINDOW as i64 + 1);
-        (start, start + WINDOW as i64)
-    }
-
     fn expected(&self, sample: usize) -> Vec<(i64, i64)> {
         let rows = self.fixture.rows;
         let sale = |id| (id, amount(id, rows));
@@ -171,8 +192,8 @@ impl Run<'_> {
                 (class, total)
             }).collect(),
             Case::Join => (0..rows).map(|id| (id, units(id % CLASSES))).collect(),
-            Case::Rebind => {
-                let (lo, hi) = self.bounds(sample);
+            Case::Rebind | Case::XtqlArrow => {
+                let (lo, hi) = bounds(rows, sample);
                 (0..rows).map(sale).filter(|(_, price)| (lo..hi).contains(price)).collect()
             }
         }
@@ -191,13 +212,19 @@ impl Run<'_> {
     }
 
     pub async fn drain(&self, sample: usize, mut check: Option<&mut Vec<(i64, i64)>>) -> Result<usize> {
-        let args = if let Case::Rebind = self.case {
-            let (lo, hi) = self.bounds(sample);
-            vec![Value::I64(lo), Value::I64(hi)]
-        } else {
-            vec![]
+        let context = Arc::clone(&self.context);
+        let mut cursor = match self.case {
+            Case::XtqlArrow => self.query.execute_arrow_columns(
+                context, self.fixture.arguments.clone(), sample % BINDINGS, &[BOUND, BOUND],
+            ).await?,
+            Case::Rebind => {
+                let (lo, hi) = bounds(self.fixture.rows, sample);
+                self.query.execute_columns(context, vec![Value::I64(lo), Value::I64(hi)]).await?
+            }
+            Case::Filter | Case::PrimaryRange | Case::PrimaryIds | Case::Groups | Case::Join => {
+                self.query.execute_columns(context, vec![]).await?
+            }
         };
-        let mut cursor = self.query.execute_columns(Arc::clone(&self.context), args).await?;
         let mut rows = 0;
         while let Some(page) = cursor.next_batch().await? {
             let batch = black_box(page.as_record_batch());
