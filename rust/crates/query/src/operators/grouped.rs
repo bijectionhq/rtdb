@@ -102,8 +102,15 @@ fn admit_cell<'a>(
 
 /// Whether `check`, which admitted the first cell of `column`, answers for all its `rows`.
 fn settles_column(column: &Column, rows: usize, check: &CellReadCheck<'_>) -> bool {
-    matches!(column, Column::Arrow { array, .. }
-        if grouped_step::settles_column(array.len(), rows, check.requires_cell_validation()))
+    let stored = match column {
+        Column::Arrow { array, .. } => array.len(),
+        Column::Selected(selected) => {
+            if check.requires_cell_validation() { return false; }
+            let Some((_, span)) = selected.contiguous_source(0..rows) else { return false; };
+            span.len()
+        }
+    };
+    grouped_step::settles_column(stored, rows, check.requires_cell_validation())
 }
 
 /// Whether the exact scalar reader of this layout returns its value on the stack.
@@ -476,4 +483,37 @@ pub fn variance_inputs(
         inputs.push(value);
     }
     Ok(inputs)
+}
+
+#[cfg(test)]
+#[test]
+fn a_single_aggregate_check_covers_only_a_complete_range_of_plain_cells() {
+    use arrow_array::StringArray;
+    use rtdb_columnar::{SelectedColumn, SelectedRows};
+    use super::aggregate::fixtures::{TestExecution, TestOptions};
+
+    let work = TestExecution::new(TestOptions::default(), 1 << 20);
+    let column = |ty, cells| {
+        let logical = LogicalType::Scalar(ty);
+        let field = Arc::new(rtdb_columnar::to_field("arg", &logical).unwrap());
+        let array: arrow_array::ArrayRef = Arc::new(StringArray::from(vec!["%", "https://example.com/", "https://example.org/", "%"]));
+        Column::Selected(SelectedColumn { sources: Arc::new(vec![Some((array, field, Some(logical), None))]), cells })
+    };
+    let covered = |column: &Column, len| {
+        let (array, field, logical, row) = column.arrow_cell(0).unwrap().unwrap();
+        let check = admit_cell(field, array, logical, row, work.memory()).unwrap();
+        settles_column(column, len, &check)
+    };
+    let plain = column(ScalarType::Utf8, SelectedRows::Span(1..4));
+    assert!(covered(&plain, 3));
+    assert!(!covered(&plain, 4));
+    let scattered = column(ScalarType::Utf8, SelectedRows::Picks(Arc::new(vec![(0, 1), (0, 3)])));
+    assert!(!covered(&scattered, 2));
+    let past = column(ScalarType::Utf8, SelectedRows::Span(1..5));
+    assert!(!covered(&past, 4));
+    assert!(Rows::validate_column(&past, 4, &work).is_err());
+    let uri = column(ScalarType::Uri, SelectedRows::Span(1..4));
+    assert!(!covered(&uri, 3));
+    assert!(Rows::validate_column(&uri, 2, &work).is_ok());
+    assert!(Rows::validate_column(&uri, 3, &work).is_err());
 }
