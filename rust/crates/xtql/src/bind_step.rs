@@ -296,3 +296,36 @@ pub(crate) fn named_call(boolean: bool, field: bool, series: bool, count: usize)
     else if series { NamedCall::Series }
     else { NamedCall::Catalog }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match mapped { Some(index) => index, None => Some(position) },
+))]
+pub(crate) fn parameter_position(position: usize, mapped: Option<Option<usize>>) -> Option<usize> {
+    match mapped {
+        None => Some(position),
+        Some(index) => index,
+    }
+}
+
+pub(crate) enum OutputAction<T> { Insert, Reuse, Constrain(T) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match previous {
+        None => OutputAction::Insert,
+        Some((expr, equal)) => if equal { OutputAction::Reuse } else { OutputAction::Constrain(expr) },
+    },
+))]
+pub(crate) fn output_action<T>(previous: Option<(T, bool)>) -> OutputAction<T> {
+    match previous {
+        None => OutputAction::Insert,
+        Some((_, true)) => OutputAction::Reuse,
+        Some((expr, false)) => OutputAction::Constrain(expr),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if unify { existing } else { None }),
+))]
+pub(crate) fn projection_source<T>(unify: bool, existing: Option<T>) -> Option<T> {
+    if unify { existing } else { None }
+}

@@ -43305,6 +43305,20 @@ rust/crates/xtql/src/bind.rs	required_values	shell	Visits each expression with t
 rust/crates/xtql/src/bind.rs	unnamed_field	shell	Projects an empty field name from the single operand.
 rust/crates/xtql/src/bind.rs	any_argument	shell	Short-circuits the expression visitor on the first matching argument.
 rust/crates/xtql/src/bind.rs	binary_shape	shell	Projects comparison and logical operator classes for binary_fold.
+rust/crates/xtql/src/bind.rs	check_count	shell	Maps limit_offset_bound_valid to the corresponding count error.
+rust/crates/xtql/src/bind.rs	document_relation	shell	Allocates the joined document fields before combining the rows.
+rust/crates/xtql/src/bind.rs	finish_outputs	shell	Filters rows and emits explicit columns before the remaining star columns.
+rust/crates/xtql/src/bind.rs	finish_projection	shell	Applies unification predicates before projecting the ordered fields.
+rust/crates/xtql/src/bind.rs	output_variable	shell	Applies output_action to an existing or fresh output variable.
+rust/crates/xtql/src/bind.rs	pipeline	shell	Binds tails in written order after the pipeline head.
+rust/crates/xtql/src/bind.rs	project_periods	shell	Appends requested period columns after pass-through fields.
+rust/crates/xtql/src/bind.rs	sort_tail	shell	Applies the OrderBy tail and restores visible columns.
+rust/crates/xtql/src/bind.rs	source_binding	shell	Resolves the database and looks up the source table in the catalog.
+rust/crates/xtql/src/bind.rs	union_plans	shell	Combines aligned union inputs in order.
+rust/crates/xtql/src/bind.rs	validate_temporal	shell	Translates the plan volatility check into a typed refusal.
+rust/crates/xtql/src/bind.rs	where_tail	shell	Applies the Where tail and restores visible columns.
+rust/crates/xtql/src/bind.rs	without_tail	shell	Applies the Without tail and restores visible columns.
+rust/crates/xtql/src/bind.rs	parameter_type	shell	Projects the supplied type or the unknown parameter type.
 rust/crates/xtql/src/ast.rs	column_tail	shell	Dispatches non-window tails using the binding operator table.
 rust/crates/xtql/src/ast.rs	function_call	shell	Reads the non-conversion call arguments from the operator table.
 rust/crates/xtql/src/ast.rs	query_operator	shell	Dispatches the query_op action for a named form.

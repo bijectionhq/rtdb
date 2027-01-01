@@ -37,15 +37,21 @@ fn bind_top_function_params<'a>(
         return Err(error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector"));
     }
     for (position, name) in names.iter().enumerate() {
-        let index = match &options.parameter_indices {
-            Some(indices) => *indices.get(position).ok_or_else(|| error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector"))?,
-            None => position,
-        };
-        let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
+        let mapped = options.parameter_indices.as_ref().map(|indices| indices.get(position).copied());
+        let index = bind_step::parameter_position(position, mapped)
+            .ok_or_else(|| error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector"))?;
+        let data_type = parameter_type(options, index);
         parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
         *compiler.next_parameter = (*compiler.next_parameter).max(parameter_after(index)?);
     }
     Ok(body.as_ref())
+}
+
+fn parameter_type(options: &CompileOptions, index: usize) -> LogicalType {
+    match options.parameter_types.get(index) {
+        Some(data_type) => data_type.clone(),
+        None => LogicalType::Null,
+    }
 }
 
 /// Binds XTQL source under the supplied memory budget.
@@ -141,6 +147,10 @@ impl Compiler<'_, '_> {
             }).collect::<Result<Vec<_>>>()?;
             *plan = Bound::from_relation(plan.relation.clone().project(expressions)?);
         }
+        self.union_plans(plans)
+    }
+
+    fn union_plans(&mut self, plans: Vec<Bound>) -> Result<Bound> {
         let mut plans = plans.into_iter();
         let mut result = plans.next().ok_or_else(|| error(crate::errors::MALFORMED_UNION, "Union requires an input"))?;
         for right in plans {
@@ -154,26 +164,31 @@ impl Compiler<'_, '_> {
         Ok(result)
     }
 
-    fn query_function(&mut self, names: &[String], body: &Query, parameters: &Parameters) -> Result<Bound> {
-        if names.iter().any(|name| parameters.xtql(name).is_none()) {
-            return Err(error(crate::errors::FN_ARITY_ERROR, "Query function has unbound parameters"));
+    fn query_function(&mut self, wrapper: &Query, body: &Query, parameters: &Parameters) -> Result<Bound> {
+        if let Query::Function { parameters: names, .. } = wrapper {
+            if names.iter().any(|name| parameters.xtql(name).is_none()) {
+                return Err(error(crate::errors::FN_ARITY_ERROR, "Query function has unbound parameters"));
+            }
         }
-        self.query(body, parameters)
+        let bound = self.query(body, parameters)?;
+        self.pipeline(wrapper, bound, parameters)
     }
 
     fn query(&mut self, query: &Query, parameters: &Parameters) -> Result<Bound> {
         match query {
-            Query::Function { parameters: names, body } => self.query_function(names, body, parameters),
-            Query::Pipeline { head, tails } => {
-                let mut bound = self.query(head, parameters)?;
-                for tail in tails { bound = self.tail(bound, tail, parameters)?; }
-                Ok(bound)
-            }
+            Query::Function { body, .. } | Query::Pipeline { head: body, .. } => self.query_function(query, body, parameters),
             Query::From(from) => self.from(from, parameters),
             Query::Rel { input, bindings } => self.rel(input, bindings, parameters),
             Query::Unify(clauses) => self.unify(clauses, parameters),
             Query::UnionAll(queries) => self.union_all(queries, parameters),
         }
+    }
+
+    fn pipeline(&mut self, wrapper: &Query, mut bound: Bound, parameters: &Parameters) -> Result<Bound> {
+        if let Query::Pipeline { tails, .. } = wrapper {
+            for tail in tails { bound = self.tail(bound, tail, parameters)?; }
+        }
+        Ok(bound)
     }
 
     fn from_scan_columns(&mut self, from: &From, table: &TableBinding, system_time: &PTemporal) -> Result<Vec<Field>> {
@@ -185,7 +200,7 @@ impl Compiler<'_, '_> {
         names.iter().map(|name| self.binder.field(name, None, table.shown_column_type(name, system_time))).collect()
     }
 
-    fn append_from_periods(&mut self, from: &From, mut bound: Bound) -> Result<Bound> {
+    fn append_from_periods(&mut self, from: &From, bound: Bound) -> Result<Bound> {
         let mut period_projections = Vec::new();
         for (period, lower_name, upper_name) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
             if from.bindings.iter().any(|binding| normal(&binding.name) == period) {
@@ -195,6 +210,10 @@ impl Compiler<'_, '_> {
                 period_projections.push(NamedExpr { field: self.binder.field(period, None, data_type)?, expr: PExpr::call(rtdb_plan::ScalarId::Period, vec![lower, upper])? });
             }
         }
+        Self::project_periods(bound, period_projections)
+    }
+
+    fn project_periods(mut bound: Bound, period_projections: Vec<NamedExpr>) -> Result<Bound> {
         if !period_projections.is_empty() {
             let mut expressions = pass_through(&bound);
             expressions.extend(period_projections);
@@ -204,10 +223,7 @@ impl Compiler<'_, '_> {
     }
 
     fn from(&mut self, from: &From, parameters: &Parameters) -> Result<Bound> {
-        let database = from.database.clone().unwrap_or_else(|| self.catalog.default_database().into());
-        if !self.catalog.databases().contains(&database) { return Err(error(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))); }
-        let name = QualifiedTable { database, table: from.table.clone() };
-        let table = self.catalog.table(&name)?.unwrap_or(TableBinding::new(name, None, StructFields::new()));
+        let table = self.source_binding(from)?;
         let star_names: BTreeSet<_> = table.columns.keys().cloned().collect();
         let valid_time = self.temporal(from.valid_time.as_ref(), parameters)?;
         let system_time = self.temporal(from.system_time.as_ref(), parameters)?;
@@ -216,6 +232,16 @@ impl Compiler<'_, '_> {
         let bound = Bound::from_relation(Relation::shown_scan(scan, |name, ty| self.binder.field(name, None, ty))?);
         let bound = self.append_from_periods(from, bound)?;
         self.outputs(bound, &from.bindings, from.star.then_some(&star_names), parameters)
+    }
+
+    fn source_binding(&self, from: &From) -> Result<TableBinding> {
+        let database = match &from.database {
+            Some(name) => name.clone(),
+            None => self.catalog.default_database().into(),
+        };
+        if !self.catalog.databases().contains(&database) { return Err(error(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))); }
+        let name = QualifiedTable { database, table: from.table.clone() };
+        Ok(self.catalog.table(&name)?.unwrap_or(TableBinding::new(name, None, StructFields::new())))
     }
 
     fn temporal_endpoint(&mut self, expr: &Expr, parameters: &Parameters) -> Result<PExpr> {
@@ -242,6 +268,10 @@ impl Compiler<'_, '_> {
                 to: Box::new(self.optional_temporal_endpoint(to.as_ref(), parameters)?),
             },
         };
+        Self::validate_temporal(filter)
+    }
+
+    fn validate_temporal(filter: PTemporal) -> Result<PTemporal> {
         if filter.is_drawn() {
             return Err(error(crate::errors::INVALID_EXPRESSION, "A temporal scan filter must be one value for the query, so it cannot call a volatile function"));
         }
@@ -263,15 +293,26 @@ impl Compiler<'_, '_> {
             if let Some(variable) = binding_variable(&binding.expression, parameters) {
                 let variable = normal(variable);
                 if !order.contains(&variable) { order.push(variable.clone()); }
-                if let Some(existing) = output.get(&variable) {
-                    if existing.expr != source.expression() { predicates.push(PExpr::binary(BinaryOp::Eq, existing.expr.clone(), source.expression())); }
-                } else {
-                    output.insert(variable.clone(), NamedExpr { field: self.binder.field(&variable, None, source.data_type.clone())?, expr: source.expression() });
-                }
+                self.output_variable(&variable, source, output, predicates)?;
                 expression_scope.insert(variable, source.clone());
             }
         }
         Ok(expression_scope)
+    }
+
+    fn output_variable(&mut self, name: &str, source: &Field, output: &mut BTreeMap<String, NamedExpr>, predicates: &mut Vec<PExpr>) -> Result<()> {
+        use bind_step::OutputAction;
+        let existing = output.get(name);
+        let expr = source.expression();
+        match bind_step::output_action(existing.map(|entry| (&entry.expr, entry.expr == expr))) {
+            OutputAction::Insert => {
+                let field = self.binder.field(name, None, source.data_type.clone())?;
+                output.insert(name.into(), NamedExpr { field, expr });
+            }
+            OutputAction::Constrain(previous) => predicates.push(PExpr::binary(BinaryOp::Eq, previous.clone(), expr)),
+            OutputAction::Reuse => {}
+        }
+        Ok(())
     }
 
     fn seed_star_outputs(&mut self, sources: &BTreeMap<String, Field>, star: Option<&BTreeSet<String>>, output: &mut BTreeMap<String, NamedExpr>) -> Result<()> {
@@ -303,6 +344,10 @@ impl Compiler<'_, '_> {
         if let Some(star) = star { expression_scope.extend(sources.iter().filter(|(name, _)| star.contains(*name)).map(|(name, field)| (name.clone(), field.clone()))); }
         bound.variables = expression_scope;
         self.collect_output_predicates(&sources, bindings, &mut bound, parameters, &mut predicates)?;
+        Self::finish_outputs(bound, predicates, order, output)
+    }
+
+    fn finish_outputs(mut bound: Bound, predicates: Vec<PExpr>, order: Vec<String>, mut output: BTreeMap<String, NamedExpr>) -> Result<Bound> {
         for predicate in predicates { bound.relation = Arc::new(bound.relation.filter(predicate)?); }
         let mut projections: Vec<_> = order.iter().filter_map(|name| output.remove(name)).collect();
         projections.extend(output.into_values());
@@ -331,12 +376,19 @@ impl Compiler<'_, '_> {
             let mut row = Bound::unit();
             let mut values = Vec::new();
             for name in &names {
-                let expr = document.get(name).map(|expr| self.expr(expr, &mut row, parameters)).transpose()?.unwrap_or(PExpr::Literal(Value::Null));
+                let expr = match document.get(name) {
+                    Some(expr) => self.expr(expr, &mut row, parameters)?,
+                    None => PExpr::Literal(Value::Null),
+                };
                 types.entry(name.clone()).and_modify(|data_type| *data_type = data_type.join(&expr.data_type()));
                 values.push(expr);
             }
             rows.push((row, values));
         }
+        self.document_relation(names, types, rows)
+    }
+
+    fn document_relation(&mut self, names: BTreeSet<String>, types: StructFields<LogicalType>, rows: Vec<(Bound, Vec<PExpr>)>) -> Result<Bound> {
         let fields = names.iter().map(|name| {
             let data_type = match types.get(name) { Some(LogicalType::Nothing) | None => LogicalType::Null, Some(data_type) => data_type.clone() };
             self.binder.field(name, None, data_type)
@@ -367,56 +419,65 @@ impl Compiler<'_, '_> {
         self.outputs(bound, bindings, None, parameters)
     }
 
-    fn tail_limit_offset(&mut self, mut bound: Bound, expr: &Expr, is_limit: bool, parameters: &Parameters) -> Result<Bound> {
+    fn tail_limit_offset(&mut self, mut bound: Bound, expr: &Expr, tail: &Tail, parameters: &Parameters) -> Result<Bound> {
+        let is_limit = matches!(tail, Tail::Limit(_));
         let expression = self.expr(expr, &mut bound, parameters)?;
-        let (is_param, is_i64, value) = match &expression {
-            PExpr::Parameter { .. } => (true, false, 0),
-            PExpr::Literal(Value::I64(value)) => (false, true, *value),
-            _ => (false, false, 0),
-        };
-        if !bind_step::limit_offset_bound_valid(is_param, is_i64, value) {
-            return Err(if is_limit { error(crate::errors::INVALID_LIMIT, "Limit must be a non-negative integer literal or parameter") }
-                else { error(crate::errors::INVALID_OFFSET, "Offset must be a non-negative integer literal or parameter") });
-        }
+        Self::check_count(&expression, is_limit)?;
         bound.relation = Arc::new(if is_limit { bound.relation.limit(None, Some(expression))? } else { bound.relation.limit(Some(expression), None)? });
         Ok(bound)
     }
 
-    fn tail_order_or_limit(&mut self, mut bound: Bound, tail: &Tail, parameters: &Parameters) -> Result<Bound> {
+    fn check_count(expression: &PExpr, is_limit: bool) -> Result<()> {
+        let (is_param, is_i64, value) = match expression {
+            PExpr::Parameter { .. } => (true, false, 0),
+            PExpr::Literal(Value::I64(value)) => (false, true, *value),
+            _ => (false, false, 0),
+        };
+        if bind_step::limit_offset_bound_valid(is_param, is_i64, value) { return Ok(()); }
+        Err(if is_limit { error(crate::errors::INVALID_LIMIT, "Limit must be a non-negative integer literal or parameter") }
+            else { error(crate::errors::INVALID_OFFSET, "Offset must be a non-negative integer literal or parameter") })
+    }
+
+    fn tail_order_or_limit(&mut self, bound: Bound, tail: &Tail, parameters: &Parameters) -> Result<Bound> {
         match tail {
             Tail::Unnest(binding) => self.unnest(bound, binding, false, parameters),
             Tail::Aggregate(bindings) => self.aggregate(bound, bindings, parameters),
-            Tail::OrderBy(order) => {
-                let mut order_by = Vec::new();
-                for order in order {
-                    order_by.push(SortExpr { expr: self.expr(&order.expression, &mut bound, parameters)?, descending: order.descending, nulls_first: bind_step::sort_nulls_first_default(order.nulls_first, order.descending) });
-                }
-                bound.relation = Arc::new(bound.relation.sort(order_by)?);
-                self.visible(bound)
-            }
-            Tail::Limit(expr) => self.tail_limit_offset(bound, expr, true, parameters),
-            Tail::Offset(expr) => self.tail_limit_offset(bound, expr, false, parameters),
+            Tail::OrderBy(order) => self.sort_tail(bound, order, parameters),
+            Tail::Limit(expr) | Tail::Offset(expr) => self.tail_limit_offset(bound, expr, tail, parameters),
             _ => Ok(bound),
         }
     }
 
-    fn tail(&mut self, mut bound: Bound, tail: &Tail, parameters: &Parameters) -> Result<Bound> {
+    fn tail(&mut self, bound: Bound, tail: &Tail, parameters: &Parameters) -> Result<Bound> {
         match tail {
-            Tail::Where(predicates) => {
-                for predicate in predicates {
-                    let predicate = self.expr(predicate, &mut bound, parameters)?;
-                    bound.relation = Arc::new(bound.relation.filter(predicate)?);
-                }
-                self.visible(bound)
-            }
+            Tail::Where(predicates) => self.where_tail(bound, predicates, parameters),
             Tail::With(bindings) => self.projection(bound, bindings, true, false, parameters),
             Tail::Return(bindings) => self.projection(bound, bindings, false, false, parameters),
-            Tail::Without(names) => {
-                for name in names { bound.variables.remove(&normal(name)); }
-                self.visible(bound)
-            }
+            Tail::Without(names) => self.without_tail(bound, names),
             other => self.tail_order_or_limit(bound, other, parameters),
         }
+    }
+
+    fn sort_tail(&mut self, mut bound: Bound, order: &[crate::ast::OrderSpec], parameters: &Parameters) -> Result<Bound> {
+        let mut order_by = Vec::new();
+        for order in order {
+            order_by.push(SortExpr { expr: self.expr(&order.expression, &mut bound, parameters)?, descending: order.descending, nulls_first: bind_step::sort_nulls_first_default(order.nulls_first, order.descending) });
+        }
+        bound.relation = Arc::new(bound.relation.sort(order_by)?);
+        self.visible(bound)
+    }
+
+    fn where_tail(&mut self, mut bound: Bound, predicates: &[Expr], parameters: &Parameters) -> Result<Bound> {
+        for predicate in predicates {
+            let predicate = self.expr(predicate, &mut bound, parameters)?;
+            bound.relation = Arc::new(bound.relation.filter(predicate)?);
+        }
+        self.visible(bound)
+    }
+
+    fn without_tail(&mut self, mut bound: Bound, names: &[String]) -> Result<Bound> {
+        for name in names { bound.variables.remove(&normal(name)); }
+        self.visible(bound)
     }
 
     fn visible(&self, bound: Bound) -> Result<Bound> {
@@ -438,13 +499,17 @@ impl Compiler<'_, '_> {
         for binding in bindings {
             let name = normal(&binding.name);
             let expr = self.expr_with_demand(&binding.expression, &mut bound, parameters, ExpressionDemand::Projection)?;
-            if unify && let Some(existing) = old.get(&name) {
+            if let Some(existing) = bind_step::projection_source(unify, old.get(&name)) {
                 predicates.push(PExpr::binary(BinaryOp::Eq, existing.expression(), expr));
                 continue;
             }
             let field = self.binder.field(&name, None, expr.data_type())?;
             Self::upsert_projection(&mut projections, name, field, expr);
         }
+        Self::finish_projection(bound, predicates, projections)
+    }
+
+    fn finish_projection(mut bound: Bound, predicates: Vec<PExpr>, projections: Vec<(String, NamedExpr)>) -> Result<Bound> {
         for predicate in predicates { bound.relation = Arc::new(bound.relation.filter(predicate)?); }
         Ok(Bound::from_relation(bound.relation.project(projections.into_iter().map(|(_, projection)| projection).collect())?))
     }

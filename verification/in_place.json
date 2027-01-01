@@ -250788,7 +250788,10 @@
         "rtdb_xtql::bind_step::binary_fold": "rust/crates/xtql/src/bind_step.rs",
         "rtdb_xtql::bind_step::between_call": "rust/crates/xtql/src/bind_step.rs",
         "rtdb_xtql::bind_step::catalog_allowed": "rust/crates/xtql/src/bind_step.rs",
-        "rtdb_xtql::bind_step::named_call": "rust/crates/xtql/src/bind_step.rs"
+        "rtdb_xtql::bind_step::named_call": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::parameter_position": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::output_action": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::projection_source": "rust/crates/xtql/src/bind_step.rs"
       },
       "controls": {
         "a_closing_brace_is_a_token": {
@@ -251485,6 +251488,27 @@
           "find": "    if boolean && count == 1 { NamedCall::Boolean }\n    else",
           "replace": "    if boolean && count == 1 { NamedCall::Catalog }\n    else",
           "defect": "Routes unary boolean coercion to the catalog."
+        },
+        "xtql_parameter_position_mutant": {
+          "function": "rtdb_xtql::bind_step::parameter_position",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "        None => Some(position),",
+          "replace": "        None => None,",
+          "defect": "Rejects an implicit positional parameter."
+        },
+        "xtql_output_action_mutant": {
+          "function": "rtdb_xtql::bind_step::output_action",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "        Some((expr, false)) => OutputAction::Constrain(expr),",
+          "replace": "        Some((_expr, false)) => OutputAction::Reuse,",
+          "defect": "Drops the equality constraint between different sources."
+        },
+        "xtql_projection_source_mutant": {
+          "function": "rtdb_xtql::bind_step::projection_source",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    if unify { existing } else { None }",
+          "replace": "    if unify { None } else { existing }",
+          "defect": "Constrains replacement projections instead of unification."
         }
       }
     }
