@@ -188,41 +188,99 @@ async fn encode_one_captured(
     Ok(Sealed::new(write, frame, last))
 }
 
-/// Join contiguous chunks in submission order, even when a later seal finishes first.
-/// Record protection can await key assignment, so each chunk is a task the runtime port runs beside the writer.
-async fn encode_group(
-    runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
-) -> Result<Vec<Sealed>> {
-    let count = inputs.len();
-    if append_step::empty_group(count) {
-        return Ok(Vec::new());
-    }
-    if !append_step::offload(runtime.parallel(), count) {
-        return encode_chunk(inputs, last, count).await;
-    }
-    let sealed = Box::pin(encode_group_parallel(runtime, inputs, last)).await?;
-    tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = count as u64);
-    Ok(sealed)
+/// Freeze each capture into its final input buffer.
+/// A failed capture drops all buffers before the first task starts.
+enum SealInputs<T> {
+    Inline(Vec<T>),
+    Offloaded(SealChunks<T>),
 }
 
-async fn encode_group_parallel(
-    runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+impl<T> SealInputs<T> {
+    fn new(count: usize, parallel: bool) -> Self {
+        if append_step::offload(parallel, count) {
+            Self::Offloaded(SealChunks::new(count, seal_threads))
+        } else {
+            Self::Inline(Vec::with_capacity(count))
+        }
+    }
+
+    fn push(&mut self, input: T) {
+        match self {
+            Self::Inline(inputs) => inputs.push(input),
+            Self::Offloaded(chunks) => chunks.push(input),
+        }
+    }
+}
+
+/// Completed chunks are full, and the final one holds the remaining suffix.
+/// A single worker owns just the current buffer.
+struct SealChunks<T> {
+    width: usize,
+    unallocated: usize,
+    full: Vec<Vec<T>>,
+    current: Vec<T>,
+}
+
+impl<T> SealChunks<T> {
+    fn new(count: usize, available: impl FnOnce() -> usize) -> Self {
+        // Only query the OS if the group could use a second task.
+        let workers = if append_w29_step::seal_tasks(count, 2) == 1 {
+            1
+        } else {
+            append_w29_step::seal_tasks(count, available())
+        };
+        let width = count.div_ceil(workers);
+        Self {
+            width, unallocated: count - width,
+            full: Vec::with_capacity(workers - 1), current: Vec::with_capacity(width),
+        }
+    }
+
+    fn push(&mut self, input: T) {
+        if self.current.len() == self.width {
+            let slots = self.unallocated.min(self.width);
+            self.unallocated -= slots;
+            self.full.push(std::mem::replace(&mut self.current, Vec::with_capacity(slots)));
+        }
+        self.current.push(input);
+    }
+
+    fn into_chunks(self) -> impl Iterator<Item = Vec<T>> {
+        self.full.into_iter().chain([self.current])
+    }
+}
+
+async fn encode_group(
+    runtime: &dyn bijection_effects::Monotonic, inputs: SealInputs<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
-    let count = inputs.len();
-    let workers = append_w29_step::seal_tasks(count, seal_threads());
-    if workers == 1 {
-        return bijection_effects::spawn_joined(runtime, encode_chunk(inputs, last, count)).await.ok_or_else(pipeline_closed)?;
+    match inputs {
+        SealInputs::Inline(inputs) => {
+            let count = inputs.len();
+            if append_step::empty_group(count) { return Ok(Vec::new()); }
+            encode_chunk(inputs, last, count).await
+        }
+        SealInputs::Offloaded(chunks) => {
+            let sealed = Box::pin(encode_group_parallel(runtime, chunks, last)).await?;
+            tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = sealed.len() as u64);
+            Ok(sealed)
+        }
     }
-    let chunk_size = count.div_ceil(workers);
-    let mut inputs = inputs.into_iter();
-    let mut tasks = Vec::with_capacity(workers);
-    while !inputs.as_slice().is_empty() {
-        let chunk = inputs.by_ref().take(chunk_size).collect::<Vec<_>>();
+}
+
+/// Join contiguous chunks in submission order, even when a later seal finishes first.
+/// Record protection can await key assignment, so each chunk is a task the runtime port runs beside the writer.
+async fn encode_group_parallel(
+    runtime: &dyn bijection_effects::Monotonic, inputs: SealChunks<(Append, CapturedFrame)>, last: Lsn,
+) -> Result<Vec<Sealed>> {
+    let count = inputs.full.len() * inputs.width + inputs.current.len();
+    if inputs.full.is_empty() {
+        return bijection_effects::spawn_joined(runtime, encode_chunk(inputs.current, last, count)).await.ok_or_else(pipeline_closed)?;
+    }
+    let tasks = inputs.into_chunks().enumerate().map(|(index, chunk)| {
         // The first worker's output becomes the group's buffer.
-        let capacity = if tasks.is_empty() { count } else { chunk.len() };
-        tasks.push(bijection_effects::spawn_joined(runtime, encode_chunk(chunk, last, capacity)));
-    }
-    drop(inputs);
+        let capacity = if index == 0 { count } else { chunk.len() };
+        bijection_effects::spawn_joined(runtime, encode_chunk(chunk, last, capacity))
+    });
     let mut chunks = bijection_effects::join_all(tasks).await.into_iter();
     let mut sealed = chunks.next().flatten().ok_or_else(pipeline_closed)??;
     for chunk in chunks {
@@ -404,7 +462,7 @@ impl Authority {
     ) -> std::result::Result<Vec<Sealed>, AttemptError> {
         let group_size = writes.len();
         let codec = self.db_log.shared_codec();
-        let mut captures = Vec::with_capacity(group_size);
+        let mut captures = SealInputs::new(group_size, self.runtime.parallel());
         for write in writes {
             match self.capture_member(&codec, write, group_size, expected, generation).await? {
                 ControlFlow::Break(genesis) => return Ok(vec![genesis]),
@@ -1393,7 +1451,7 @@ mod tests {
         }
         let first = inputs[0].0.at;
         let last = inputs[3].0.at;
-        let mut sealed = encode_group(authority.runtime.as_ref(), inputs, last).await.unwrap();
+        let mut sealed = encode_group(authority.runtime.as_ref(), SealInputs::Inline(inputs), last).await.unwrap();
         let tail = sealed_tail(first, 4, &sealed).unwrap();
         let original = sealed[1].frame.clone();
         let mut bytes = original.body.to_vec();
@@ -1410,6 +1468,33 @@ mod tests {
         assert!(sealed_tail(first, 4, &sealed).is_err());
     }
 
+    #[test]
+    fn sealing_tasks_take_the_capture_buffers_with_the_same_contiguous_spans() {
+        assert!(matches!(SealInputs::<u64>::new(0, true), SealInputs::Inline(_)));
+        assert!(matches!(SealInputs::<u64>::new(3, true), SealInputs::Inline(_)));
+        assert!(matches!(SealInputs::<u64>::new(33, false), SealInputs::Inline(_)));
+        for available in 1..=8 {
+            for count in 4..=129 {
+                let mut queried = false;
+                let mut chunks = SealChunks::new(count, || { queried = true; available });
+                assert_eq!(queried, count >= 8);
+                let mut pointers = vec![chunks.current.as_ptr()];
+                let inputs = (0..count).collect::<Vec<_>>();
+                for &input in &inputs {
+                    chunks.push(input);
+                    if pointers.len() == chunks.full.len() {
+                        pointers.push(chunks.current.as_ptr());
+                    }
+                }
+                assert_eq!(chunks.unallocated, 0);
+                let width = count.div_ceil(append_w29_step::seal_tasks(count, available));
+                let sent = chunks.into_chunks().collect::<Vec<_>>();
+                assert!(sent.iter().map(Vec::as_ptr).eq(pointers));
+                assert!(sent.iter().map(Vec::as_slice).eq(inputs.chunks(width)));
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_misplaced_capture_in_any_sealing_chunk_refuses_the_whole_group() {
         let cell = TestCell::new();
@@ -1420,14 +1505,14 @@ mod tests {
         let codec = authority.db_log.shared_codec();
         let segment = authority.seat.generation().segment();
         for (size, misplaced) in [(4, 2), (9, 0), (9, 8)] {
-            let mut inputs = Vec::new();
+            let mut inputs = SealChunks::new(size, || 2);
             for index in 0..size {
                 let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
                 let capture = rtdb_tx::log_entry::capture_continuing(&codec, write.at, authority.stream, segment, &[], &write.entry).unwrap();
                 if index == misplaced { write.at = write.at.next().unwrap(); }
                 inputs.push((write, capture));
             }
-            let last = inputs.last().unwrap().1.at();
+            let last = inputs.current.last().unwrap().1.at();
             let Err(error) = encode_group_parallel(authority.runtime.as_ref(), inputs, last).await else { panic!("misplaced capture") };
             assert_eq!(error.code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
         }
