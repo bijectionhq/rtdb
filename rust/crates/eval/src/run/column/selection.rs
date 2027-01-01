@@ -627,14 +627,18 @@ fn case_value_truths(value: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> R
     Ok(BooleanArray::new(builder.finish(), None))
 }
 
+/// The complete words and, only for a partial last word, its zero-padded bits.
+fn packed_words(bits: &BooleanBuffer) -> impl Iterator<Item = u64> + '_ {
+    let chunks = bits.bit_chunks();
+    chunks.iter().chain((chunks.remainder_len() != 0).then(|| chunks.remainder_bits()))
+}
+
 /// A boolean column's rows as word truths `(value, known)`, 64 rows a word: a NULL row is unknown.
-fn truth_words(array: &BooleanArray) -> (Vec<u64>, Vec<u64>) {
-    let value: Vec<u64> = array.values().bit_chunks().iter_padded().collect();
-    let known = match array.nulls() {
-        Some(nulls) => nulls.inner().bit_chunks().iter_padded().collect(),
-        None => vec![!0u64; value.len()],
-    };
-    (value, known)
+fn truth_words(array: &BooleanArray) -> impl Iterator<Item = (u64, u64)> + '_ {
+    let known = array.nulls().into_iter()
+        .flat_map(|nulls| packed_words(nulls.inner()))
+        .chain(std::iter::repeat(u64::MAX));
+    packed_words(array.values()).zip(known)
 }
 
 /// The boolean column of `len` rows of word truths.
@@ -645,20 +649,18 @@ fn truth_column(len: usize, value: Vec<u64>, known: Vec<u64>) -> BooleanArray {
 
 /// The rows of a boolean column that pass `test`, decided per word by verified `truth::test_words`.
 pub(super) fn tested_bits(array: &BooleanArray, test: Definite) -> BooleanBuffer {
-    let (value, known) = truth_words(array);
-    let words: Vec<u64> = value.iter().zip(&known).map(|(&value, &known)| truth::test_words(value, known, test)).collect();
+    let words: Vec<u64> = truth_words(array).map(|(value, known)| truth::test_words(value, known, test)).collect();
     BooleanBuffer::new(Buffer::from_vec(words), 0, array.len())
 }
 
 /// `NOT` of a boolean column through verified `truth::not_words`: an unknown row stays unknown.
 pub(super) fn negation(array: &BooleanArray) -> BooleanArray {
-    let (value, known) = truth_words(array);
-    let value: Vec<u64> = value.iter().zip(&known).map(|(&value, &known)| truth::not_words(value, known)).collect();
+    let (value, known) = truth_words(array).map(|(value, known)| (truth::not_words(value, known), known)).unzip();
     truth_column(array.len(), value, known)
 }
 
 /// The rows of a page as packed words, for `demand`.
-fn words(bits: &BooleanBuffer) -> Vec<u64> { bits.bit_chunks().iter_padded().collect() }
+fn words(bits: &BooleanBuffer) -> Vec<u64> { packed_words(bits).collect() }
 
 /// The set rows in order: the order in which an operand is evaluated for them.
 pub(super) fn places(bits: &BooleanBuffer) -> Vec<usize> { demand::places(&words(bits), bits.len(), bits.count_set_bits()) }
@@ -671,7 +673,7 @@ pub(super) fn lift_bits(active: &BooleanBuffer, decided: &BooleanBuffer) -> Resu
 
 /// The truth of each row of `active`, which `values` holds in order, and unknown for every other row.
 fn expand_boolean(active: &BooleanBuffer, values: &BooleanArray) -> Result<BooleanArray> {
-    let (value, known) = truth_words(values);
+    let (value, known): (Vec<_>, Vec<_>) = truth_words(values).unzip();
     let value = step::true_words(&value, &known);
     let active_rows = words(active);
     let lifted = |decided: &[u64]| demand::lift(&active_rows, active.len(), decided, values.len()).ok_or_else(row_missing);
@@ -682,10 +684,34 @@ fn expand_boolean(active: &BooleanBuffer, values: &BooleanArray) -> Result<Boole
 /// `truth::or_words`.
 fn kleene(left: &BooleanArray, right: &BooleanArray, and: bool) -> BooleanArray {
     debug_assert_eq!(left.len(), right.len());
-    let ((left_value, left_known), (right_value, right_known)) = (truth_words(left), truth_words(right));
     let connective: fn(u64, u64, u64, u64) -> (u64, u64) = if and { truth::and_words } else { truth::or_words };
-    let (value, known): (Vec<u64>, Vec<u64>) = left_value.iter().zip(&left_known).zip(right_value.iter().zip(&right_known))
-        .map(|((&lv, &lk), (&rv, &rk))| connective(lv, lk, rv, rk))
+    let (value, known) = truth_words(left).zip(truth_words(right))
+        .map(|((lv, lk), (rv, rk))| connective(lv, lk, rv, rk))
         .unzip();
     truth_column(left.len(), value, known)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sliced_truth_words_match_scalar_logic_with_hidden_true_bits() {
+        let bits = |period: usize| (0..160).map(|row| row % period != 0).collect::<BooleanBuffer>();
+        let nullable = BooleanArray::new(bits(2), Some(NullBuffer::new(bits(3))));
+        let all_known = BooleanArray::new(bits(5), None);
+        for len in [0, 1, 63, 64, 65, 127, 128, 129] {
+            let left = nullable.slice(7, len);
+            let right = all_known.slice(13, len);
+            assert_eq!(truth_words(&left).count(), len.div_ceil(64));
+            for test in [Definite::IsTrue, Definite::IsFalse, Definite::IsKnown, Definite::IsUnknown] {
+                let expected = left.iter().map(|value| truth::tested(value, test));
+                assert!(tested_bits(&left, test).iter().eq(expected));
+            }
+            assert!(negation(&left).iter().eq(left.iter().map(truth::not)));
+            let pairs = || left.iter().zip(right.iter());
+            assert!(kleene(&left, &right, true).iter().eq(pairs().map(|(a, b)| truth::and(a, b))));
+            assert!(kleene(&left, &right, false).iter().eq(pairs().map(|(a, b)| truth::or(a, b))));
+        }
+    }
 }

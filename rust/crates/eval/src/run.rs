@@ -182,11 +182,7 @@ impl<'a> ProgramRun<'a> {
         let _scratch = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len) * 2)?;
         self.open();
         let passes = self.passing(&self.program.root, batch, &RowMask::All(batch.len), ctx)?;
-        let mut mask = BooleanBufferBuilder::new(batch.len);
-        for passes in passes.iter() {
-            mask.append(truth::tested(passes, Definite::IsTrue));
-        }
-        PredicateSelection::settled(mask.finish(), reservation)
+        PredicateSelection::from_arrow(passes, reservation)
     }
 
     /// Whether the predicate is true for one row, as a WHERE and an ON ask it: a conjunct that is false or unknown keeps the

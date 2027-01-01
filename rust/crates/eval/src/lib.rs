@@ -129,6 +129,35 @@ mod tests {
     }
 
     #[test]
+    fn a_funded_selection_keeps_only_true_rows_across_word_boundaries() {
+        let effects = DeterministicEffects::new(Seed(18), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let mut field = int_field(0, "x");
+        field.data_type = field.data_type.maybe();
+        let x = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let expr = Expr::binary(
+            BinaryOp::And,
+            Expr::binary(BinaryOp::GtEq, x.clone(), Expr::Literal(Value::I64(60))),
+            Expr::binary(BinaryOp::Lt, x, Expr::Literal(Value::I64(128))),
+        );
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let params = BoundParameters::empty();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let values = (0..129).map(|row| if row % 7 == 0 { Value::Null } else { Value::I64(row) }).collect();
+        let batch = batch_with_i64(values, &budget);
+        let baseline = budget.used_bytes();
+        let selected = run.eval_predicate_selection(&batch, &ctx).unwrap();
+        let expected = (60usize..128).filter(|&row| row % 7 != 0).collect::<Vec<_>>();
+        assert_eq!((0..129).filter(|&row| selected.contains(row)).collect::<Vec<_>>(), expected);
+        assert_eq!(selected.count(), expected.len());
+        drop(selected);
+        assert_eq!(budget.used_bytes(), baseline);
+    }
+
+    #[test]
     fn untaken_conditional_branch_with_div_zero_never_raises_and_is_not_folded() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
