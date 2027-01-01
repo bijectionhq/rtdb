@@ -72,6 +72,8 @@
     "proof::expiry::only_a_missing_expiry_is_null": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::a_live_term_keeps_what_lives": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::a_window_keeps_what_ends_in_it": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::a_live_row_is_selected": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::a_row_that_ends_in_the_window_is_selected": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::two": "verification/verus/filter_meaning/expiry.rs",
     "proof::leaf::ties": "verification/verus/filter_meaning/leaf.rs",
     "proof::leaf::compare": "verification/verus/filter_meaning/leaf.rs",
@@ -90,6 +92,7 @@
     "proof::meaning::one": "rust/crates/read/src/filter/meaning.rs",
     "proof::meaning::decided_and": "rust/crates/read/src/filter/meaning.rs",
     "proof::meaning::decided": "rust/crates/read/src/filter/meaning.rs",
+    "proof::meaning::selected": "rust/crates/read/src/filter/meaning.rs",
     "proof::mask::one_more_value": "rust/crates/query/src/sections/filter/mask.rs",
     "proof::mask::within": "rust/crates/query/src/sections/filter/mask.rs",
     "proof::mask::joined": "rust/crates/query/src/sections/filter/mask.rs",
@@ -159,6 +162,21 @@
       "defect": "A cell is said to hold null whatever value it was made of.",
       "mutate": [{"file": "verification/verus/filter_meaning/leaf.rs", "find": "closed spec fn held(&self) -> Value { self.value }", "replace": "closed spec fn held(&self) -> Value { Value::Null }"}],
       "expect": [{"file": "verification/verus/filter_meaning/leaf.rs", "function": "spatial", "category": "postcondition not satisfied"}, {"file": "verification/verus/filter_meaning/leaf.rs", "function": "value", "category": "postcondition not satisfied"}]
+    },
+    "row_keeps_what_its_filter_denies": {
+      "defect": "Keeps the rows over which the filter is false.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "{ decided(filter, read, true) }", "replace": "{ decided(filter, read, false) }"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "selected", "category": "postcondition not satisfied"}]
+    },
+    "live_row_selected_at_its_end": {
+      "defect": "Says that the evaluator keeps a row at the instant at which it ends.",
+      "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "ensures out == (end matches Some(last) ==> at < last),", "replace": "ensures out == (end matches Some(last) ==> at <= last),"}],
+      "expect": [{"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_live_row_is_selected", "category": "postcondition not satisfied"}]
+    },
+    "window_selects_a_row_ended_at_the_read": {
+      "defect": "Says that the evaluator keeps a row which ended at the instant of the read.",
+      "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "ensures out == (end matches Some(last) && from < last <= through),", "replace": "ensures out == (end matches Some(last) && from <= last <= through),"}],
+      "expect": [{"file": "verification/verus/filter_meaning/expiry.rs", "function": "a_row_that_ends_in_the_window_is_selected", "category": "postcondition not satisfied"}]
     },
     "row_ignores_negation": {
       "defect": "Evaluates the inner term with the original requested truth value.",

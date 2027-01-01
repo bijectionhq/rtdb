@@ -510,7 +510,7 @@ impl Filter {
     /// [`masked`] gives the same answer for each row of a columnar page.
     /// The answer is the filter's meaning, `meaning::truth`: true exactly when the filter is true of the row, and never when it is unknown.
     pub fn matches_columns<V: Borrow<Value>>(&self, read: &impl Fn(&Column) -> V) -> bool {
-        meaning::decided(self, read, true)
+        meaning::selected(self, read)
     }
 
     /// Admission: every caller that takes a filter from outside asks this first.

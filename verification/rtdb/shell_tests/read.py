@@ -2468,8 +2468,8 @@ class ReadShellTests(ShellCase):
     def test_row_filter(self):
         for law, original, mutants in (
             ("a row passes a filter only where the verified evaluator says that it is true",
-             "meaning::decided(self, read, true)",
-             ("!meaning::decided(self, read, false)",)),
+             "meaning::selected(self, read)",
+             ("!meaning::selected(self, read)",)),
             ("a stored row is tested over its own columns",
              "self.matches_columns(&|column| column.read(row))",
              ("self.matches_columns(&|_| Column::Id.read(row))",)),

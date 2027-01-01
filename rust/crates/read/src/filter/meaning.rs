@@ -1,8 +1,8 @@
 //! What a filter means over one row, and the function that decides it.
 //!
 //! [`truth`] is the meaning: a test is true, false or unknown beside a null, and `And`, `Or` and `Not` follow SQL's
-//! three-valued logic. [`decided`] answers whether that truth is known to be the value asked for, so a row is kept exactly
-//! when the filter is true of it. The connectives are those of `rtdb_scalar::truth`, which link area `three_valued` equates
+//! three-valued logic. [`decided`] answers whether that truth is known to be the value asked for, and [`selected`] keeps a row
+//! exactly when the filter is true of it. The connectives are those of `rtdb_scalar::truth`, which link area `three_valued` equates
 //! with Lean `RTDB.Query.Relational.{conj, disj, neg, membership}`. The Verus area is `filter_meaning`.
 
 #![allow(unexpected_cfgs)]
@@ -95,7 +95,7 @@ pub open spec fn shows<V: Cell, R: Fn(&Column) -> V>(read: R, row: spec_fn(Colum
     &&& forall|column: &Column, out: V| #[trigger] read.ensures((column,), out) ==> out.held() == row(*column)
 }
 
-/// The reader shows a row: however often it is asked for a column, it answers with one value. Each caller of [`decided`]
+/// The reader shows a row: however often it is asked for a column, it answers with one value. Each caller of [`selected`]
 /// owes this of its closure.
 pub open spec fn steady<V: Cell, R: Fn(&Column) -> V>(read: R) -> bool {
     exists|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(read, row)
@@ -728,7 +728,7 @@ fn decided_and<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want
         ==> out == (truth(*filter, row) == Some(want)),
     decreases *filter, 0nat,
 ))]
-pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, want: bool) -> bool {
+fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, want: bool) -> bool {
     match filter {
         Filter::Compare { column, op, value } => {
             let cell = shown(read, column);
@@ -784,6 +784,15 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
         Filter::KeyIn { .. } => false,
     }
 }
+
+/// Whether `filter` keeps the row that `read` shows: only where it is true of the row. A filter that is false of the row, or
+/// unknown, does not keep it.
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
+    requires steady::<V, R>(*read),
+    ensures forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+        ==> out == (truth(*filter, row) == Some(true)),
+))]
+pub(super) fn selected<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R) -> bool { decided(filter, read, true) }
 
 /// Whether every term may be true of a row whose id is `held`.
 #[allow(clippy::ptr_arg)]

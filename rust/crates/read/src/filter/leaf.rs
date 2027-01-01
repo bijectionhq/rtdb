@@ -83,7 +83,7 @@ impl<'a> SpatialTests<'a> {
         if !super::decision::score_row(self.predicate.admits_place(&row.key.prefix), self.predicate.valid.admits(&row.valid)) {
             return false;
         }
-        let matched = self.terms.iter().all(|term| meaning::decided(term, &|column| self.scored(row, column), true));
+        let matched = self.terms.iter().all(|term| meaning::selected(term, &|column| self.scored(row, column)));
         leaf_w45_step::selected(matched, self.refusal.get().is_some())
     }
 
