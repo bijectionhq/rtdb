@@ -42,7 +42,6 @@ mod published;
 
 pub use crate::generated::rtdb::format::trie as proto;
 pub use partition_step::base4_bucket;
-pub use leaf_sort_step::KeyedRow;
 pub use memory::{Leaf, MemoryHashTrie, StoredNode, TrieConfig, TrieNode};
 pub use event_row::EventRow;
 pub use page_cut::{Cut, PageLimit, cut_pages};

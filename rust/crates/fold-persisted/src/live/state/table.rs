@@ -434,11 +434,7 @@ impl LiveTable {
 
     /// `located_rows_of` for ascending, distinct `iids`, funded by `memory` where there is one.
     pub(super) fn locate_iid_rows(&self, leaf: &rtdb_format::trie::Leaf, iids: impl IntoIterator<Item = Iid>, memory: Option<&Arc<MemoryBudget>>) -> Result<Arc<LocatedRows>> {
-        let pending = leaf.keyed_pending(self)?;
-        let mut rows = Vec::new();
-        for iid in iids {
-            rows.extend(leaf.rows_of(&pending, iid, self)?);
-        }
+        let rows = leaf.rows_of(iids, self)?;
         let reservation = memory.map(|memory| memory.reserve(Self::located_row_bytes(rows.len())?)).transpose()?;
         self.copy_located_rows(&rows, reservation)
     }
@@ -498,7 +494,7 @@ impl LiveTable {
     }
 
     fn locate_single_iid_rows(&self, leaf: &rtdb_format::trie::Leaf, iid: Iid, memory: Option<&Arc<MemoryBudget>>) -> Result<Option<Arc<LocatedRows>>> {
-        let rows = leaf.rows_of(&leaf.keyed_pending(self)?, iid, self)?;
+        let rows = leaf.rows_of([iid], self)?;
         if rows.is_empty() {
             return Ok(None);
         }

@@ -53,14 +53,33 @@ impl Leaf {
         Ok(merged)
     }
 
-    /// The log's rows with their IIDs, read once for every IID [`Self::rows_of`] is asked for.
-    pub fn keyed_pending<R: IidReader + ?Sized>(&self, reader: &R) -> Result<Vec<KeyedRow>> {
-        self.log.iter().map(|&row| Ok(KeyedRow(reader.iid(row)?.0, row))).collect()
-    }
+    /// Each requested IID's rows, newest first, in request order. Read the log once for all lookups.
+    pub fn rows_of<R: IidReader + ?Sized>(&self, iids: impl IntoIterator<Item = Iid>, reader: &R) -> Result<Vec<u32>> {
+        let find = |pending: &[KeyedRow]| {
+            let lookup = |iid: Iid| rows_of_iid(&self.data, pending, &iid.0, |row| reader.iid(row).map(|iid| iid.0));
+            let mut iids = iids.into_iter();
+            let Some(first) = iids.next() else { return Ok(Vec::new()); };
+            let mut rows = lookup(first)?;
+            for iid in iids { rows.extend(lookup(iid)?); }
+            Ok(rows)
+        };
+        if self.log.is_empty() { return find(&[]); }
 
-    /// The rows of `iid`, newest first. `pending` is [`Self::keyed_pending`].
-    pub fn rows_of<R: IidReader + ?Sized>(&self, pending: &[KeyedRow], iid: Iid, reader: &R) -> Result<Vec<u32>> {
-        rows_of_iid(&self.data, pending, &iid.0, |row| reader.iid(row).map(|iid| iid.0))
+        // Keep the default log on the stack. Larger custom logs need just one allocation.
+        const EMPTY: KeyedRow = KeyedRow([0; 16], 0);
+        let mut inline = [EMPTY; 64];
+        let mut heap;
+        let pending = match inline.get_mut(..self.log.len()) {
+            Some(slots) => slots,
+            None => {
+                heap = vec![EMPTY; self.log.len()];
+                heap.as_mut_slice()
+            }
+        };
+        for (&row, slot) in self.log.iter().zip(pending.iter_mut()) {
+            *slot = KeyedRow(reader.iid(row)?.0, row);
+        }
+        find(pending)
     }
 
     /// Copies and orders rows in the caller's budget without consulting or populating the shared leaf cache.
@@ -191,6 +210,29 @@ mod tests {
     /// A trie of one leaf that holds `rows`, which are in leaf order, and no pending row.
     fn settled(config: TrieConfig, rows: Vec<u32>) -> MemoryHashTrie {
         MemoryHashTrie { root: stored(Vec::new(), SplitContents::Leaf(rows)), config }
+    }
+
+    #[test]
+    fn point_lookups_preserve_request_order_and_all_versions_across_log_sizes() {
+        let keys: Vec<_> = (0..100).map(|row| iid(row % 5)).collect();
+        for count in [0, 1, 63, 64, 65, 92] {
+            let mut trie = settled(TrieConfig::new(100, 1024).unwrap(), vec![5, 0, 6, 1, 2, 3, 4]);
+            for row in 7..7 + count { trie = trie.add(&keys[..], row).unwrap(); }
+            let leaves = trie.leaves();
+            let leaf = leaves[0];
+            assert_eq!(leaf.pending().len(), count as usize);
+            let request = [iid(2), iid(9), iid(0), iid(1), iid(2)];
+            if count > 0 {
+                assert!(leaf.rows_of(request, &keys[..7]).is_err());
+            }
+            let expected: Vec<_> = request.iter().flat_map(|key| {
+                let keys = &keys;
+                (0..7 + count).rev().filter(move |&row| keys[row as usize] == *key)
+            }).collect();
+            assert_eq!(leaf.rows_of(request, &keys[..]).unwrap(), expected);
+            assert!(leaf.rows_of([], &keys[..]).unwrap().is_empty());
+            assert!(leaf.sorted.get().is_none());
+        }
     }
 
     #[test]

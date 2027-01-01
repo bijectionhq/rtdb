@@ -20470,12 +20470,11 @@ rust/crates/format/src/trie/memory.rs	add_all	shell	adds the rows
 rust/crates/format/src/trie/memory.rs	add_range	shell	range_end decides
 rust/crates/format/src/trie/memory.rs	add_rows	shell	insertion decides; insert_row and insert_rows place the rows
 rust/crates/format/src/trie/memory.rs	default	shell	gives the standard limits
-rust/crates/format/src/trie/memory.rs	keyed_pending	shell	reads the IID of each pending row
 rust/crates/format/src/trie/memory.rs	leaves	shell	collects the leaves
 rust/crates/format/src/trie/memory.rs	merge_rows	shell	passes the rows to merge_pending_rows
 rust/crates/format/src/trie/memory.rs	new	shell	limits_stand decides, or makes an empty trie
 rust/crates/format/src/trie/memory.rs	path	shell	gives the path of either kind of node
-rust/crates/format/src/trie/memory.rs	rows_of	shell	passes the rows to rows_of_iid
+rust/crates/format/src/trie/memory.rs	rows_of	shell	Reads each pending IID once and delegates each requested key to rows_of_iid.
 rust/crates/format/src/trie/memory.rs	sorted_rows	shell	is_settled decides; keeps the merge of a leaf, and joins the leaves in order
 rust/crates/format/src/trie/memory.rs	sorted_rows_in	shell	reserves before it copies; is_settled decides
 rust/crates/format/src/trie/memory.rs	stored_order	shell	gives each node that nodes_of lists
