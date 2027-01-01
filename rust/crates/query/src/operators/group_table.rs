@@ -15,11 +15,11 @@ use arrow_array::{Array, ArrayRef, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_budget::paid::PaidVec;
-use rtdb_columnar::{BatchWork, Column, ColumnBatch, SelectedColumn, SelectedRows};
+use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_plan::Schema;
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit}};
 
-use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place, covered_selected_rows, flat_layout};
+use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, KeyView, Place, SourceReaders, flat_layout};
 use super::group_order::{Numbers, Refused};
 use super::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use super::BatchShape;
@@ -216,43 +216,13 @@ impl KeyStore {
     }
 }
 
-/// A projection keeps the source buffers alive for this batch. Bind each source once, even
-/// when its cells are interleaved with those of another source. An absent source reads as NULL.
-#[derive(Clone, Copy)]
-enum GroupColumn<'a> {
-    Direct(KeyColumn<'a>),
-    Selected(&'a SelectedRows, &'a [KeyColumn<'a>]),
-}
+type GroupColumn<'a> = KeyView<'a, KeyColumn<'a>>;
 
 impl<'a> GroupColumn<'a> {
-    fn selected(
-        column: &'a SelectedColumn, rows: usize, wanted: KeyKind, readers: &'a mut [KeyColumn<'a>], work: &impl BatchWork,
-    ) -> Result<Option<Self>> {
-        for (i, (source, reader)) in column.sources.iter().zip(readers.iter_mut()).enumerate() {
-            work.check_cancelled_at(i)?;
-            let Some((array, field, logical, _)) = source else { continue };
-            let Some((array, logical)) = flat_layout(array.as_ref(), field, logical.as_ref(), array.len()) else {
-                return Ok(None);
-            };
-            let Some((kind, key)) = KeyColumn::from_flat(array, logical) else { return Ok(None) };
-            if !group_table_step::column_kind_compatible(kind.is_some(), kind == Some(wanted)) { return Ok(None); }
-            *reader = key;
-        }
-        // A failed binding must transfer the whole batch before the first admission.
-        if !covered_selected_rows(column, rows, work)? { return Ok(None); }
-        Ok(Some(Self::Selected(&column.cells, readers)))
-    }
-
     #[inline]
-    #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "Binding covered each selected cell and its source.")]
     fn cell(self, row: usize) -> KeyCell<'a> {
-        match self {
-            Self::Direct(column) => column.cell(row),
-            Self::Selected(cells, columns) => {
-                let (source, offset) = cells.get(row).expect("a bound selection covers the batch");
-                columns[source].cell(offset)
-            }
-        }
+        let (reader, offset) = self.at(row);
+        reader.cell(offset)
     }
 }
 
@@ -563,14 +533,16 @@ impl GroupTable {
         Ok(())
     }
 
-    fn bind(batch: &ColumnBatch, position: usize, wanted: KeyKind) -> Option<KeyColumn<'_>> {
-        let (kind, column) = KeyColumn::bind(batch.columns.get(position)?, batch.len)?;
+    fn bind(wanted: KeyKind, (kind, column): (Option<KeyKind>, KeyColumn<'_>)) -> Option<KeyColumn<'_>> {
         group_table_step::column_kind_compatible(kind.is_some(), kind == Some(wanted)).then_some(column)
     }
 
     pub(crate) fn can_bind_arrow_batch(&self, batch: &ColumnBatch, positions: &[usize]) -> bool {
         group_table_step::batch_positions_match(positions.len(), self.kinds.len())
-            && positions.iter().zip(&self.kinds).all(|(&at, &kind)| Self::bind(batch, at, kind).is_some())
+            && positions.iter().zip(&self.kinds).all(|(&at, &kind)| {
+                batch.columns.get(at).and_then(|column| KeyColumn::bind(column, batch.len))
+                    .and_then(|reader| Self::bind(kind, reader)).is_some()
+            })
     }
 
     /// The number here of group `group` of a table with the same key kinds.
@@ -607,39 +579,15 @@ impl GroupTable {
                 &mut wide[..]
             }
         };
-        let source_count = positions.iter().try_fold(0usize, |total, &at| match batch.columns.get(at)? {
-            Column::Arrow { .. } => Some(total),
-            Column::Selected(column) => total.checked_add(column.sources.len()),
-        });
-        let Some(count) = source_count else { return Ok(false) };
-        let mut inline_sources = [KeyColumn::Nulls; 4];
-        let mut wide_sources;
-        let _funding;
-        let mut readers = match inline_sources.get_mut(..count) {
-            Some(sources) => sources,
-            None => {
-                let Some(bytes) = count.checked_mul(size_of::<KeyColumn<'_>>()) else { return Ok(false) };
-                let Some(funding) = memory.try_reserve(bytes) else { return Ok(false) };
-                _funding = funding;
-                wide_sources = vec![KeyColumn::Nulls; count];
-                &mut wide_sources[..]
-            }
-        };
-        for ((key, &at), &kind) in bound.iter_mut().zip(positions).zip(&self.kinds) {
-            *key = match batch.columns.get(at) {
-                Some(Column::Arrow { .. }) => {
-                    let Some(column) = Self::bind(batch, at, kind) else { return Ok(false) };
-                    GroupColumn::Direct(column)
-                }
-                Some(Column::Selected(column)) => {
-                    let Some((sources, rest)) = readers.split_at_mut_checked(column.sources.len()) else { return Ok(false) };
-                    readers = rest;
-                    let Some(column) = GroupColumn::selected(column, rows, kind, sources, work)? else { return Ok(false) };
-                    column
-                }
-                None => return Ok(false),
-            };
-        }
+        let Some(mut sources) = SourceReaders::for_keys(batch, positions, KeyColumn::Nulls, memory) else { return Ok(false) };
+        if !sources.bind(batch, positions, bound, work,
+            |i, column| Self::bind(*self.kinds.get(i)?, KeyColumn::bind(column, rows)?),
+            |i, source| {
+                let Some((array, field, logical, _)) = source else { return Some(KeyColumn::Nulls) };
+                let (array, logical) = flat_layout(array.as_ref(), field, logical.as_ref(), array.len())?;
+                Self::bind(*self.kinds.get(i)?, KeyColumn::from_flat(array, logical)?)
+            },
+        )? { return Ok(false); }
         match (&mut self.groups, &*bound) {
             (KeyGroups::Integers(groups), [column]) => admit_integers_batch(groups, column, rows, memory, work, admit)?,
             (KeyGroups::Bools(groups), [column]) => admit_bools_batch(groups, column, rows, memory, work, admit)?,
@@ -783,6 +731,7 @@ fn admit_rows<'k, G: Numbering>(
 #[cfg(test)]
 mod tests {
     use arrow_array::Int64Array;
+    use rtdb_columnar::SelectedColumn;
     use rtdb_plan::{ColumnId, Field, Schema};
     use rtdb_storage_encoding::value::Value;
 

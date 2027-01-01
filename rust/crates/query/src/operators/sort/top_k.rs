@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::{
-    BatchWork, ColumnBatch,
+    BatchWork, Column, ColumnBatch,
     gather::{GatherCustody, gather_rows},
 };
 use rtdb_storage_encoding::order::OrderBound;
@@ -23,7 +23,7 @@ use rtdb_storage_encoding::signed_word::signed_order;
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType};
 
 use super::super::BatchShape;
-use super::super::flat_keys::KeyColumn;
+use super::super::flat_keys::{KeyColumn, KeyView, SourceReaders};
 use super::super::morsel::{MorselConfig, MorselOutcome, ScopedMorselWork, run_morsel_workers};
 use super::super::sort::{SortPlan, sort_size_error};
 
@@ -63,6 +63,22 @@ impl LocalWorkerHeap {
     }
 }
 
+type TopColumn<'a> = KeyView<'a, SortColumn<'a>>;
+
+impl<'a> TopColumn<'a> {
+    #[inline]
+    fn word(self, row: usize) -> Option<u64> {
+        let (reader, offset) = self.at(row);
+        reader.word(offset)
+    }
+
+    #[inline]
+    fn bytes(self, row: usize) -> Option<&'a [u8]> {
+        let (reader, offset) = self.at(row);
+        reader.bytes(offset)
+    }
+}
+
 /// How the rows of the retained and the incoming batch compare.
 #[derive(Clone, Copy)]
 struct RowOrder<'a> {
@@ -70,7 +86,7 @@ struct RowOrder<'a> {
     key_columns: &'a [usize],
     sources: &'a [Option<Source>],
     /// The slot and the key columns of a batch that is not in `sources` yet.
-    incoming: Option<(u32, &'a [SortColumn<'a>])>,
+    incoming: Option<(u32, &'a [TopColumn<'a>])>,
 }
 
 impl RowOrder<'_> {
@@ -80,16 +96,28 @@ impl RowOrder<'_> {
         let leading = self.keys[0];
         let first = leading.words(left.word, right.word);
         step::compare_row(first, leading.is_word(), self.keys.len(), left.seq, right.seq, |at| {
-            self.keys[at].cells(self.column(left, at), left.row as usize, self.column(right, at), right.row as usize)
+            let (left, a) = self.column(left, at);
+            let (right, b) = self.column(right, at);
+            self.keys[at].cells(left, a, right, b)
         })
     }
 
     #[inline]
     #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "A heap item names a live source, and `push_batch` and `compact` admit a source only when each of its key columns binds.")]
-    fn column(&self, item: HeapItem, at: usize) -> SortColumn<'_> {
-        if let Some(columns) = step::incoming_columns(item.batch, self.incoming) { return columns[at]; }
+    fn column(&self, item: HeapItem, at: usize) -> (SortColumn<'_>, usize) {
+        let row = item.row as usize;
+        if let Some(columns) = step::incoming_columns(item.batch, self.incoming) { return columns[at].at(row); }
         let batch = &self.sources[item.batch as usize].as_ref().expect("live source").batch;
-        SortColumn::bind(&batch.columns[self.key_columns[at]], batch.len, self.keys[at].kind).expect("admitted TopK source batch")
+        let kind = self.keys[at].kind;
+        // A retained page outlives its temporary readers. Rebind only the one source of this contender.
+        match &batch.columns[self.key_columns[at]] {
+            column @ Column::Arrow { .. } => (SortColumn::bind(column, batch.len, kind).expect("admitted Top-K source"), row),
+            Column::Selected(column) => {
+                let (source, offset) = column.cells.get(row).expect("admitted Top-K selection");
+                let reader = SortColumn::bind_source(column.sources[source].as_ref(), kind).expect("admitted Top-K source");
+                (reader, offset)
+            }
+        }
     }
 
     /// Borrow the cutoff only until the first contender. Its page may
@@ -99,7 +127,7 @@ impl RowOrder<'_> {
     #[allow(clippy::indexing_slicing, reason = "The incoming batch binds every key, and its columns cover every offered row.")]
     fn next_contender(
         &self, rows: &mut std::ops::Range<usize>, cutoff: Option<HeapItem>,
-        columns: &[SortColumn<'_>], work: &impl BatchWork,
+        columns: &[TopColumn<'_>], work: &impl BatchWork,
     ) -> Result<Option<usize>> {
         let Some(last) = cutoff else {
             let row = rows.next();
@@ -111,19 +139,21 @@ impl RowOrder<'_> {
         let mut secondary = None;
         let mut contender = |first: Ordering, row| {
             if first.is_eq() && self.keys.len() > 1 {
-                let bound = *secondary.get_or_insert_with(|| self.column(last, 1));
-                let second = self.keys[1].cells(bound, last.row as usize, columns[1], row);
+                let (bound, at) = *secondary.get_or_insert_with(|| self.column(last, 1));
+                let (candidate, offset) = columns[1].at(row);
+                let second = self.keys[1].cells(bound, at, candidate, offset);
                 step::serial_contender(second, self.keys.len() - 1)
             } else {
                 step::serial_contender(first, self.keys.len())
             }
         };
-        if let SortColumn::Key(KeyColumn::I64(values, None)) = leading {
+        if let TopColumn::Direct(SortColumn::Key(KeyColumn::I64(values, None))) = leading {
             find_row(rows, work, |row| contender(key.words(last.word, Some(signed_order(values[row]))), row))
         } else if key.is_word() {
             find_row(rows, work, |row| contender(key.words(last.word, leading.word(row)), row))
         } else {
-            let bytes = self.column(last, 0).bytes(last.row as usize);
+            let (reader, offset) = self.column(last, 0);
+            let bytes = reader.bytes(offset);
             find_row(rows, work, |row| contender(key.compare_bytes(bytes, leading.bytes(row)), row))
         }
     }
@@ -155,11 +185,13 @@ fn find_row(
 /// on the leading key alone, none of those earlier rows can survive.
 /// A tie across the boundary leaves the page intact.
 fn dominated_prefix(
-    len: usize, limit: usize, key: SortKey, leading: SortColumn<'_>, work: &impl BatchWork,
+    len: usize, limit: usize, key: SortKey, leading: TopColumn<'_>, work: &impl BatchWork,
 ) -> Result<usize> {
     let Some(split) = step::suffix_pivot(len, limit) else { return Ok(0); };
+    let (pivot, at) = leading.at(split);
     let violation = find_row(&mut (0..len), work, |row| {
-        step::violates_suffix(row, split, key.cells(leading, row, leading, split).is_gt())
+        let (column, offset) = leading.at(row);
+        step::violates_suffix(row, split, key.cells(column, offset, pivot, at).is_gt())
     })?;
     Ok(step::pruned_rows(split, violation))
 }
@@ -194,7 +226,7 @@ impl TopKHeap {
         }
         let heap_bytes = top_rows::heap_bytes(
             limit, size_of::<HeapItem>(), plan.order.len(),
-            size_of::<SortKey>() + size_of::<usize>() + size_of::<SortColumn<'_>>(),
+            size_of::<SortKey>() + size_of::<usize>() + size_of::<TopColumn<'_>>(),
         ).ok_or_else(sort_size_error)?;
         let Some(reservation) = plan.work.memory().try_reserve(heap_bytes) else {
             return Ok(None);
@@ -223,12 +255,14 @@ impl TopKHeap {
         self.heap.len()
     }
 
-    fn bind_keys<'a>(&self, batch: &'a ColumnBatch) -> Option<(Vec<SortColumn<'a>>, SortColumn<'a>)> {
-        let columns = self.key_columns.iter().zip(&self.keys).map(|(&column, key)| {
-            SortColumn::bind(batch.columns.get(column)?, batch.len, key.kind)
-        }).collect::<Option<Vec<_>>>()?;
-        let leading = *columns.first()?;
-        Some((columns, leading))
+    fn bind_keys<'a>(
+        &self, batch: &'a ColumnBatch, sources: &'a mut SourceReaders<SortColumn<'a>>, columns: &mut [TopColumn<'a>],
+        work: &impl BatchWork,
+    ) -> Result<bool> {
+        sources.bind(batch, &self.key_columns, columns, work,
+            |i, column| SortColumn::bind(column, batch.len, self.keys.get(i)?.kind),
+            |i, source| SortColumn::bind_source(source, self.keys.get(i)?.kind),
+        )
     }
 
     /// Processes an incoming `batch`. Returns `Ok(None)` if handled by the Top-K
@@ -246,7 +280,22 @@ impl TopKHeap {
             Page::Select => {}
         }
         let context = plan.work.as_ref();
-        let Some((columns, leading)) = self.bind_keys(&batch) else { return Ok(Some(batch)) };
+        let empty = SortColumn::Key(KeyColumn::Nulls);
+        let Some(mut sources) = SourceReaders::for_keys(&batch, &self.key_columns, empty, context.memory()) else {
+            return Ok(Some(batch));
+        };
+        let mut inline = [TopColumn::Direct(empty); 2];
+        let mut wide;
+        let columns = match inline.get_mut(..self.keys.len()) {
+            Some(columns) => columns,
+            None => {
+                wide = vec![TopColumn::Direct(empty); self.keys.len()];
+                &mut wide[..]
+            }
+        };
+        if !self.bind_keys(&batch, &mut sources, columns, &plan.work)? { return Ok(Some(batch)); }
+        let columns = &*columns;
+        let leading = *columns.first().ok_or_else(absent_source)?;
 
         // Choose a slot before any eviction. Slots released during this pass may
         // be reused by the next batch, never by comparisons against this one.
@@ -265,7 +314,7 @@ impl TopKHeap {
         let key = self.keys.first().copied().ok_or_else(absent_source)?;
         let start = dominated_prefix(batch.len, self.limit, key, leading, &plan.work)?;
         let worker_heaps = if start == 0 {
-            self.worker_heaps(plan, config, batch.len, (incoming, &columns), item, whole)?
+            self.worker_heaps(plan, config, batch.len, (incoming, columns), item, whole)?
         } else {
             // The narrowed input is only K rows, too small for multiple worker heaps.
             None
@@ -276,7 +325,7 @@ impl TopKHeap {
         let mut rows = start..step::serial_rows(worker_heaps.is_some(), batch.len);
         loop {
             let order = RowOrder {
-                keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, &columns)),
+                keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, columns)),
             };
             let candidate = if let Some((index, survivor)) = survivors.next() {
                 context.check_cancelled_at(index)?;
@@ -284,13 +333,14 @@ impl TopKHeap {
             } else {
                 if rows.is_empty() { break; }
                 let last = step::cutoff_step(self.heap.first().copied(), self.heap.len(), self.limit);
-                let Some(row) = order.next_contender(&mut rows, last, &columns, &plan.work)? else { break };
+                let Some(row) = order.next_contender(&mut rows, last, columns, &plan.work)? else { break };
                 item(row)
             };
             let offer = order.offer(&mut self.heap, self.limit, candidate, |item| item);
             accepted_from_batch = self.apply_offer(accepted_from_batch, incoming, offer, plan)?;
         }
         drop(worker_heaps);
+        drop(sources);
         self.next_seq = next_seq;
 
         self.retain_source(plan, batch, incoming, accepted_from_batch)?;
@@ -304,7 +354,7 @@ impl TopKHeap {
     }
 
     fn worker_heaps(
-        &self, plan: &SortPlan, config: MorselConfig, rows: usize, incoming: (u32, &[SortColumn<'_>]),
+        &self, plan: &SortPlan, config: MorselConfig, rows: usize, incoming: (u32, &[TopColumn<'_>]),
         item: impl Fn(usize) -> HeapItem + Sync, whole: impl Fn(IncomingItem) -> HeapItem + Copy + Sync,
     ) -> Result<Option<Vec<LocalWorkerHeap>>> {
         let limit = self.limit;

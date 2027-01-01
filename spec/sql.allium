@@ -135,6 +135,8 @@
 -- A bounded ascending NULLS LAST sort over ST_Distance or SPATIAL_DISTANCE preserves its distance frontier across aliased sort projections and computed tie-breakers.
 -- Sorts and windows may carry readable scalar input columns through a key projection and append computed keys in their order of appearance.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
+-- A bounded sort over selected keys compares their source cells and breaks ties by selection order.
+-- It can decline an unfunded source binding before any winner or arrival number changes.
 -- A later row tied with the last retained row on the first sort key loses immediately only when there are no more keys to compare.
 -- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.
 -- A hash join funds one key layout in build and probe order and returns columns in logical order whichever input it builds.

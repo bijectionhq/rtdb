@@ -27139,6 +27139,8 @@ rust/crates/query/src/operators/expressions/lists.rs	numeric_column	shell	Checks
 rust/crates/query/src/operators/expressions/lists.rs	numeric_constructor	shell	Reserves numeric_list_bytes for nonconstant admitted lists, evaluates the rows and builds the Arrow array from list_offset boundaries.
 rust/crates/query/src/operators/expressions/lists.rs	numeric_item	shell	Walks the eligible list_arithmetic nodes and inspects numeric literals and every selected or direct column layout through numeric_source.
 rust/crates/query/src/operators/expressions/lists.rs	numeric_list_end	shell	Supplies list_offset and lazy literal and numeric checks to constructor_step
+rust/crates/query/src/operators/flat_keys.rs	at	shell	Borrows an admitted reader and its validated source offset for a logical row.
+rust/crates/query/src/operators/flat_keys.rs	for_keys	shell	Reserves temporary slots for each selected source before binding a projection.
 rust/crates/query/src/operators/flat_keys.rs	bind	shell	Downcasts each Arrow layout by its physical key kind, binding Nulls only for kindless arrays and consulting agrees and kind_stands for a declared type.
 rust/crates/query/src/operators/flat_keys.rs	cell	shell	Forwards validity and a lazy physical read to read_cell_step
 rust/crates/query/src/operators/flat_keys.rs	covered_selected_rows	shell	Checks every selected address against the batch and the physical length of its source.
@@ -27183,7 +27185,6 @@ rust/crates/query/src/operators/group_table.rs	push	shell	thin group table wrapp
 rust/crates/query/src/operators/group_table.rs	retained_bytes	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	some_null	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	sync_reservation	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
-rust/crates/query/src/operators/group_table.rs	selected	shell	Binds every selected source through the flat key reader and checks each address before admission.
 rust/crates/query/src/operators/group_table.rs	try_admit_batch	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	try_new	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
 rust/crates/query/src/operators/group_table.rs	width	shell	thin group table wrapper delegating text offset bounds, hash matching, bool slot mapping, slot growth, layout selection, and retained overhead to group_table_step
@@ -27871,6 +27872,8 @@ rust/crates/query/src/operators/sort/mod.rs	type_bytes	shell	folds retained size
 rust/crates/query/src/operators/sort/mod.rs	validate	shell	passes each type to sort key validation
 rust/crates/query/src/operators/sort/top_k.rs	absent_source	shell	Constructs the typed missing source page anomaly
 rust/crates/query/src/operators/sort/top_k.rs	apply_offer	shell	Decrements the evicted page named by account_offer and returns its survivor count
+rust/crates/query/src/operators/sort/top_k.rs	bytes	shell	Reads a borrowed byte key at its original source offset.
+rust/crates/query/src/operators/sort/top_k.rs	word	shell	Reads the ordering word at its original source offset.
 rust/crates/query/src/operators/sort/top_k.rs	bind_keys	shell	Binds the requested SortColumns and borrows their leading reader before any source slot is taken
 rust/crates/query/src/operators/sort/top_k.rs	column	shell	Borrows the columns selected by incoming_columns or binds the corresponding retained page column.
 rust/crates/query/src/operators/sort/top_k.rs	compact	shell	Gathers the surviving rows when may_compact permits, rebinds their columns and installs the page with compact_positions preserving arrival order.

@@ -4,7 +4,7 @@
 //! columns of one [`KeyKind`] hold equal keys exactly where their cells are equal. A column of any other layout does not
 //! bind, and its reader takes the general path.
 
-use std::num::NonZeroU32;
+use std::{num::NonZeroU32, sync::Arc};
 
 use arrow_array::types::{
     ArrowPrimitiveType, Int64Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
@@ -12,7 +12,8 @@ use arrow_array::types::{
 };
 use arrow_array::{Array, BinaryArray, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::NullBuffer;
-use rtdb_columnar::{BatchWork, Column, SelectedColumn};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{BatchWork, Column, ColumnBatch, SelectedColumn, SelectedRows, StoredVector};
 use rtdb_storage_encoding::column_type::ColumnKind;
 use rtdb_storage_encoding::logical::{LogicalType, TimeUnit};
 
@@ -119,6 +120,79 @@ impl<'a> KeyColumn<'a> {
 
 fn integers<T: ArrowPrimitiveType<Native = i64>>(array: &dyn Array) -> Option<KeyColumn<'_>> {
     words::<T>(array).map(|(values, nulls)| KeyColumn::I64(values, nulls))
+}
+
+/// The key of one logical row belongs to its source array at the selected offset.
+#[derive(Clone, Copy)]
+pub(crate) enum KeyView<'a, T> {
+    Direct(T),
+    Selected(&'a SelectedRows, &'a [T]),
+}
+
+impl<T: Copy> KeyView<'_, T> {
+    #[inline]
+    #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "Binding covered each selected cell and its source.")]
+    pub(crate) fn at(self, row: usize) -> (T, usize) {
+        match self {
+            Self::Direct(reader) => (reader, row),
+            Self::Selected(cells, columns) => {
+                let (source, offset) = cells.get(row).expect("a bound selection covers the batch");
+                (columns[source], offset)
+            }
+        }
+    }
+}
+
+/// Temporary bindings of selected sources for one projection. Direct keys need no source slots.
+pub(crate) enum SourceReaders<T> {
+    Inline([T; 4]),
+    Wide { readers: Vec<T>, _funding: Arc<MemoryReservation> },
+}
+
+impl<T: Copy> SourceReaders<T> {
+    pub(crate) fn for_keys(batch: &ColumnBatch, positions: &[usize], empty: T, memory: &Arc<MemoryBudget>) -> Option<Self> {
+        let count = positions.iter().try_fold(0usize, |total, &at| match batch.columns.get(at)? {
+            Column::Arrow { .. } => Some(total),
+            Column::Selected(column) => total.checked_add(column.sources.len()),
+        })?;
+        if count <= 4 { return Some(Self::Inline([empty; 4])); }
+        let funding = memory.try_reserve(count.checked_mul(size_of::<T>())?)?;
+        Some(Self::Wide { readers: vec![empty; count], _funding: funding })
+    }
+
+    /// Check every key before admitting a row. A failed binding leaves the whole batch for the general path.
+    pub(crate) fn bind<'a>(
+        &'a mut self, batch: &'a ColumnBatch, positions: &[usize], views: &mut [KeyView<'a, T>],
+        work: &(impl BatchWork + ?Sized), direct: impl Fn(usize, &'a Column) -> Option<T>,
+        selected: impl Fn(usize, Option<&'a StoredVector>) -> Option<T>,
+    ) -> rtdb_value::error::Result<bool> {
+        if positions.len() != views.len() { return Ok(false); }
+        let mut readers = match self {
+            Self::Inline(readers) => &mut readers[..],
+            Self::Wide { readers, .. } => &mut readers[..],
+        };
+        for (i, (&at, view)) in positions.iter().zip(views).enumerate() {
+            *view = match batch.columns.get(at) {
+                Some(column @ Column::Arrow { .. }) => {
+                    let Some(reader) = direct(i, column) else { return Ok(false) };
+                    KeyView::Direct(reader)
+                }
+                Some(Column::Selected(column)) => {
+                    let Some((sources, rest)) = readers.split_at_mut_checked(column.sources.len()) else { return Ok(false) };
+                    readers = rest;
+                    for (n, (source, reader)) in column.sources.iter().zip(sources.iter_mut()).enumerate() {
+                        work.check_cancelled_at(n)?;
+                        let Some(key) = selected(i, source.as_ref()) else { return Ok(false) };
+                        *reader = key;
+                    }
+                    if !covered_selected_rows(column, batch.len, work)? { return Ok(false); }
+                    KeyView::Selected(&column.cells, sources)
+                }
+                None => return Ok(false),
+            };
+        }
+        Ok(true)
+    }
 }
 
 /// Every selected address must be known before a batch can take the flat reader.

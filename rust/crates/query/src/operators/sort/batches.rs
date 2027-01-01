@@ -1805,6 +1805,99 @@ mod bound_tests {
     }
 
     #[test]
+    fn selected_top_k_preserves_ties_and_source_offsets_as_pages_are_evicted() {
+        use rtdb_columnar::SelectedColumn;
+        let fields: Vec<_> = [ScalarType::Utf8, ScalarType::I64, ScalarType::I64].into_iter().enumerate().map(|(i, ty)| {
+            rtdb_plan::Field {
+                id: rtdb_plan::ColumnId(i as u32), name: format!("k{i}"), qualifier: None, qualified_only: false,
+                unnamed: false, data_type: LogicalType::Scalar(ty).maybe(),
+            }
+        }).collect();
+        let schema = Arc::new(Schema::new(fields.clone()).unwrap());
+        for positions in [&[0usize][..], &[1], &[0, 1], &[1, 0], &[0, 1, 2]] {
+            let memory = MemoryBudget::new(1 << 22);
+            let plan = SortPlan {
+                schema: Arc::clone(&schema), work: Arc::new(TestWork(Arc::clone(&memory), "UTC")), limit: 53,
+                order: positions.iter().map(|&at| SortExpr {
+                    expr: fields[at].expression(), descending: at == 1, nulls_first: at == 0,
+                }).collect(),
+            };
+            let types = KeyTypes::declared(&plan).unwrap();
+            let mut heap = TopKHeap::try_new(53, &types.values, &plan, positions).unwrap().unwrap();
+            drop(types);
+            let labels = ["customer", "customer\0", "customer\0a", "customer-b"];
+            let mut keys = Vec::new();
+            for page in 0..24 {
+                let picks = Arc::new((0..37).map(|row| {
+                    if (row + page) % 29 == 0 { (2, row) } else { (row % 2, (13 * row + page) % 19) }
+                }).collect::<Vec<_>>());
+                let text = |part: usize, row: usize| labels[(row + page * 7 + part) % labels.len()];
+                let number = |part: usize, row: usize| ((row * 3 + part + page) % 11) as i64;
+                let column = |at: usize, arrays: [arrow_array::ArrayRef; 2]| {
+                    let ty = fields[at].data_type.clone();
+                    let field = Arc::new(rtdb_columnar::to_field(&fields[at].name, &ty).unwrap());
+                    let mut sources: Vec<_> = arrays.into_iter().map(|a| Some((a, Arc::clone(&field), Some(ty.clone()), None))).collect();
+                    sources.push(None);
+                    Column::Selected(SelectedColumn::new(sources, Arc::clone(&picks)))
+                };
+                let names = column(0, std::array::from_fn(|part| {
+                    Arc::new(arrow_array::StringArray::from_iter_values((0..19).map(|row| text(part, row)))) as arrow_array::ArrayRef
+                }));
+                let scores = column(1, std::array::from_fn(|part| {
+                    Arc::new(arrow_array::Int64Array::from_iter_values((0..19).map(|row| number(part, row)))) as arrow_array::ArrayRef
+                }));
+                let arrival = page * 37;
+                let ty = fields[2].data_type.clone();
+                let id = Column::Arrow {
+                    array: Arc::new(arrow_array::Int64Array::from_iter_values(arrival as i64..arrival as i64 + 37)),
+                    field: Arc::new(rtdb_columnar::to_field("k2", &ty).unwrap()), logical: Some(ty),
+                };
+                let input = ColumnBatch::settled(vec![names, scores, id], picks.len(), memory.reserve(1024).unwrap()).unwrap();
+                for &(part, row) in picks.iter() {
+                    let label = (part < 2).then(|| text(part, row));
+                    let score = (part < 2).then(|| number(part, row));
+                    keys.push((label, score));
+                }
+                assert!(heap.push_batch(input, &plan, MorselConfig::default()).unwrap().is_none());
+            }
+            let mut expected: Vec<_> = (0..keys.len()).collect();
+            expected.sort_by(|&a, &b| positions.iter().map(|&at| match at {
+                0 => keys[a].0.cmp(&keys[b].0),
+                1 => keys[b].1.cmp(&keys[a].1),
+                _ => a.cmp(&b),
+            }).find(|order| !order.is_eq()).unwrap_or(std::cmp::Ordering::Equal));
+            let mut run = heap.finish(9, &plan).unwrap();
+            let out = run.next(&plan, &[2], 53).unwrap().unwrap();
+            let rows: Vec<_> = (0..out.len).map(|row| out.columns[0].value(row).unwrap()).collect();
+            assert_eq!(rows, expected[9..53].iter().map(|&row| Value::I64(row as i64)).collect::<Vec<_>>());
+            drop((run, out, plan));
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+
+    #[test]
+    fn selected_top_k_can_decline_a_page_without_losing_its_prior_winners() {
+        use rtdb_columnar::SelectedColumn;
+        let memory = MemoryBudget::new(1 << 20);
+        let plan = integer_plan(&memory);
+        let types = KeyTypes::declared(&plan).unwrap();
+        let mut heap = TopKHeap::try_new(2, &types.values, &plan, &[0]).unwrap().unwrap();
+        assert!(heap.push_batch(page(&[4, 1, 3], &memory), &plan, MorselConfig::default()).unwrap().is_none());
+        let keys = page(&[-1], &memory);
+        let Column::Arrow { array, field, logical } = &keys.columns[0] else { panic!() };
+        let source = Some((Arc::clone(array), Arc::clone(field), logical.clone(), None));
+        let input = SelectedColumn::new(vec![source; 5], Arc::new(vec![(0, 0), (4, 0)]));
+        let batch = ColumnBatch::settled(vec![Column::Selected(input)], 2, memory.reserve(1024).unwrap()).unwrap();
+        let pressure = memory.reserve(memory.available_bytes()).unwrap();
+        let declined = heap.push_batch(batch, &plan, MorselConfig::default()).unwrap().unwrap();
+        drop(pressure);
+        assert_eq!(declined.len, 2);
+        let held = heap.into_fallback_batch(&plan).unwrap().unwrap();
+        let values = (0..held.len).map(|row| held.columns[0].value(row).unwrap()).collect::<Vec<_>>();
+        assert_eq!(values, [Value::I64(1), Value::I64(3)]);
+    }
+
+    #[test]
     fn top_k_checks_both_sides_of_a_winning_tail_and_preserves_arrival_across_pages() {
         let memory = MemoryBudget::new(1 << 20);
         for (index, replacement) in [(0, 63), (0, 4), (58, -1), (63, 90)] {
