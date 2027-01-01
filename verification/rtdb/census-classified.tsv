@@ -37110,6 +37110,7 @@ rust/crates/tx-derive/src/typed/cells.rs	definitions_table_ref	shell	Borrows the
 rust/crates/tx-derive/src/typed/cells.rs	document	shell	encodes each cell under its own type, in the order of the cells
 rust/crates/tx-derive/src/typed/cells.rs	erased_row	shell	cells_step::takes_key_place decides where the place comes from
 rust/crates/tx-derive/src/typed/cells.rs	event_row	shell	gives read_row the columns of a stored event; open callees: event_binary, event_units, event_expiry, event_written_position, event_column_value (tx-derive/src/typed/cells/columnar.rs)
+rust/crates/tx-derive/src/typed/cells.rs	event_unit_set	shell	Forwards the iterator from event_units to unit_set for ordering and deduplication, propagating errors from both calls.
 rust/crates/tx-derive/src/typed/cells.rs	expiry	shell	names the refusal of an expiry cell that is no time; open callees: invalid (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	float	shell	projects the two float cells onto one width
 rust/crates/tx-derive/src/typed/cells.rs	float_vector	shell	Reads each ListView component in range, narrows it to F32 and forwards missing components to type_mismatch.
