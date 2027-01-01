@@ -1018,6 +1018,70 @@ fn discard_claim_index_requires_the_exact_object_database_lease_and_ring() {
 }
 
 #[tokio::test]
+async fn discard_lists_owners_once_for_all_probes_and_other_rings_once_after_close() {
+    use rtdb_keys::names::{KeyringId, LineageId};
+    use rtdb_unit_contract::collection_kind::CollectionKind;
+    use rtdb_unit_store::publication::{UploadTag, claims::Claimant};
+
+    let counts = rtdb_blob::probe::Probe::new();
+    let blob = MemoryBlobStore::new("discard-listings");
+    let (opened, retirement) = blob.open_decorated(
+        rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |leaf| counts.decorate(leaf),
+    ).unwrap();
+    let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).unwrap();
+    let (cell, store) = fixture_with_provider(keyrings, blob, opened, retirement);
+    cell.create(CHILD).await;
+    let ring = |i| KeyringId { lineage: LineageId(CHILD.into_bytes()), keyring: [i; 16] };
+    let object = |i| ObjectKey::new(format!("~objects/{}/swap-{i}", CHILD.simple())).unwrap();
+    let tag = UploadTag::erase_job_leased(Arc::clone(&store), CHILD, 9, 100);
+    for i in 0..8 { tag.tag(&object(i), ring(i)).await.unwrap(); }
+    tag.renew(200).await.unwrap();
+    let records = CollectionRecords::new(&store);
+    records.claim(CHILD, Claimant::Rewrite(DATABASE), Some(ring(5)), object(8)).await.unwrap();
+    let directory = Raw::at(CollectionKind::Claim.of(CHILD).unwrap().key());
+    let before = counts.lists_of(&directory);
+    let claims = tag.claimed().unwrap();
+    assert_eq!(claims.len(), 16);
+    let reserved = cell.reclamation().reserve_swap_discard(CHILD, &claims).await.unwrap();
+    assert_eq!(counts.lists_of(&directory) - before, 2);
+    assert_eq!(reserved.others, std::collections::BTreeSet::from([ring(5)]));
+    let listed = records.claims(CHILD).await.unwrap();
+    for i in 0..8 {
+        assert!(store.name_is_closed(&object(i)).await.unwrap());
+        assert_eq!(listed[&object(i)].len(), 2);
+    }
+    assert!(!store.name_is_closed(&object(8)).await.unwrap());
+    assert_eq!(listed[&object(8)].len(), 1);
+}
+
+#[tokio::test]
+async fn a_changed_admission_stops_the_discard_batch_at_its_own_probe() {
+    use rtdb_keys::names::{KeyringId, LineageId};
+    use rtdb_unit_store::publication::UploadTag;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let tag = UploadTag::erase_job_leased(Arc::clone(&store), CHILD, 9, 100);
+    let ring = KeyringId { lineage: LineageId(CHILD.into_bytes()), keyring: [1; 16] };
+    for i in 0..3 {
+        tag.tag(&ObjectKey::new(format!("~objects/{}/swap-{i}", CHILD.simple())).unwrap(), ring).await.unwrap();
+    }
+    let claims = tag.claimed().unwrap();
+    let mut probed = Vec::new();
+    for claim in &claims {
+        probed.push((claim, RetirementProbe::begin(&store, &claim.object).await.unwrap()));
+    }
+    store.admit_object(&claims[1].object).await.unwrap();
+    let pass = cell.reclamation();
+    let error = pass.reserve_swap_batch(CHILD, &super::DiscardClaims::of(&claims), &mut probed).await.unwrap_err();
+    assert_eq!(error.code, rtdb_unit_store::retirement::OBJECT_HELD);
+    assert!(store.name_is_closed(&claims[0].object).await.unwrap());
+    assert!(!store.name_is_closed(&claims[1].object).await.unwrap());
+    assert!(!store.name_is_closed(&claims[2].object).await.unwrap());
+    assert_eq!(CollectionRecords::new(&store).claims(CHILD).await.unwrap().len(), 3);
+}
+
+#[tokio::test]
 async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;

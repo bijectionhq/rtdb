@@ -148,7 +148,7 @@ impl DiscardedRings {
 }
 
 /// All lease renewals of the exact uploads in one discard.
-/// The first listing checks exclusive ownership and the last checks for claims on the same rings.
+/// Each batch checks exclusive ownership and the last listing checks for claims on the same rings.
 struct DiscardClaims<'a>(Vec<&'a ClaimName>);
 
 impl<'a> DiscardClaims<'a> {
@@ -3233,16 +3233,15 @@ impl Reclamation<'_> {
     }
 
     async fn verify_swap_claim_exclusive(
-        &self, issuer: Uuid, claim: &ClaimName, claims: &DiscardClaims<'_>,
-    ) -> Result<rtdb_blob::Listing<BTreeMap<ObjectKey, Vec<Claim>>>> {
+        &self, claim: &ClaimName, claims: &DiscardClaims<'_>, owners: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>,
+    ) -> Result<Listing<bool>> {
         let key = &claim.object;
-        let owners = CollectionRecords::new(self.storage.store().as_ref()).claims_listing(issuer).await?;
         let (has_owners, all_owned) = Self::swap_owners(claim, claims, owners.get(key));
         let seal_conflicts = collection_step::competes(self.seal_of(key).await?.map(|seal| Some(seal.ring()) == claim.ring));
         if matches!(ring_step::judge_swap_exclusive(has_owners, all_owned, seal_conflicts), ring_step::SwapDiscardCheck::Conflict) {
             return Err(StorageError::ConflictingObject(key.to_string()).into());
         }
-        Ok(owners)
+        Ok(owners.with(true))
     }
 
     fn swap_owners(
@@ -3254,22 +3253,35 @@ impl Reclamation<'_> {
     }
 
     async fn reserve_one_swap_claim(
-        &self, issuer: Uuid, claim: &ClaimName, claims: &DiscardClaims<'_>,
+        &self, issuer: Uuid, (claim, probe): (&ClaimName, RetirementProbe), claims: &DiscardClaims<'_>,
+        owners: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
         let key = &claim.object;
-        let probe = RetirementProbe::begin(store, key).await?;
-        let owners = self.verify_swap_claim_exclusive(issuer, claim, claims).await?;
+        let alone = self.verify_swap_claim_exclusive(claim, claims, owners).await?;
         let mut family = Reachability::of(self, issuer).await?;
         let closed = match family.erase_reader(issuer, key).await? {
             Reader::Found(_) => false,
-            Reader::Absent(absent) => match decide_swap_discard(issuer, key, &owners.with(true), absent) {
+            Reader::Absent(absent) => match decide_swap_discard(issuer, key, &alone, absent) {
                 Some(unneeded) => probe.close_after(store, unneeded).await?,
                 None => false,
             },
         };
         if !closed {
             return Err(Anomaly::from_code(rtdb_unit_store::retirement::OBJECT_HELD, format!("Swap upload {key} is still protected")));
+        }
+        Ok(())
+    }
+
+    /// The whole listing starts after the last admission sample in this batch.
+    /// Each close still compares its own revision and requires its own seal and reader checks.
+    async fn reserve_swap_batch(
+        &self, issuer: Uuid, claims: &DiscardClaims<'_>, probed: &mut Vec<(&ClaimName, RetirementProbe)>,
+    ) -> Result<()> {
+        if probed.is_empty() { return Ok(()); }
+        let owners = CollectionRecords::new(self.storage.store().as_ref()).claims_listing(issuer).await?;
+        for sample in probed.drain(..) {
+            self.reserve_one_swap_claim(issuer, sample, claims, &owners).await?;
         }
         Ok(())
     }
@@ -3289,11 +3301,19 @@ impl Reclamation<'_> {
     pub(super) async fn reserve_swap_discard(&self, issuer: Uuid, claims: &[ClaimName]) -> Result<DiscardedRings> {
         let owned = DiscardClaims::of(claims);
         let mut seen = BTreeSet::new();
+        let mut probed = Vec::new();
         for claim in claims {
             // A renewed upload has a claim for each end. All of them go, or none.
             if !seen.insert(&claim.object) { continue; }
-            self.reserve_one_swap_claim(issuer, claim, &owned).await?;
+            let probe = RetirementProbe::begin(self.storage.store().as_ref(), &claim.object).await?;
+            probed.push((claim, probe));
+            if probed.len() == PROBED_TOGETHER {
+                self.reserve_swap_batch(issuer, &owned, &mut probed).await?;
+            }
         }
+        drop(seen);
+        self.reserve_swap_batch(issuer, &owned, &mut probed).await?;
+        drop(probed);
         self.discarded_rings_after(issuer, &owned).await
     }
 
