@@ -221,6 +221,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             next = row + 1;
             active.location(heads.nth(advance).ok_or_else(row_past_page)?)
         });
+        self.gather_put_positions(active, count, positions).map(Some)
+    }
+
+    fn gather_put_positions(
+        &self, active: &ActiveRows, count: usize, positions: impl Iterator<Item = Result<(u32, u32)>>,
+    ) -> Result<ColumnBatch> {
         let batches = match active {
             ActiveRows::Live { table, .. } => table.relation().len(),
             ActiveRows::File(_) => 1,
@@ -230,7 +236,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             ActiveRows::Live { table, .. } => table.relation().get(slot).map(|(_, batch)| batch.as_ref()),
             ActiveRows::File(batch) if slot == 0 => Some(batch.as_ref()),
             _ => None,
-        }, columns, memory).map(Some)
+        }, &self.read.scan.columns, self.read.evaluator.memory())
     }
 
     pub(super) fn resolve_put_pair<'a>(
