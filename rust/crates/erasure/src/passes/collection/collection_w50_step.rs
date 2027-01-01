@@ -411,3 +411,37 @@ fn unknown_ownership_and_unidentified_damage_have_different_consequences() {
     assert!(!recovery_candidate(false, true));
     assert!(recovery_candidate(true, true));
 }
+
+/// A damaged checkpoint blocks collection even on a store without recovery history.
+/// None requests shipment of the selected image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(false)) <==> damaged,
+    (out == Some(true)) <==> !damaged && !history,
+    out.is_none() <==> !damaged && history,
+))]
+pub(super) fn checkpoint_ready(damaged: bool, history: bool) -> Option<bool> {
+    if damaged { Some(false) } else if history { None } else { Some(true) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !recorded && !leased || !claimed,
+))]
+pub(super) fn initial_hold(claimed: bool, recorded: bool, leased: bool) -> bool {
+    claimed && (recorded || leased)
+}
+
+#[test]
+fn damaged_checkpoint_precedes_history_policy() {
+    assert_eq!(checkpoint_ready(true, false), Some(false));
+    assert_eq!(checkpoint_ready(true, true), Some(false));
+    assert_eq!(checkpoint_ready(false, false), Some(true));
+    assert_eq!(checkpoint_ready(false, true), None);
+}
+
+#[test]
+fn only_claimed_objects_can_wait_for_a_record_or_lease() {
+    assert!(!initial_hold(false, true, false));
+    assert!(initial_hold(true, true, false));
+    assert!(initial_hold(true, false, true));
+    assert!(!initial_hold(true, false, false));
+}

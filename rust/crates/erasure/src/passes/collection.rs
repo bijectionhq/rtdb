@@ -2067,15 +2067,19 @@ impl Reclamation<'_> {
                 Ok(false)
             }
             Ok(lineage::AttemptEdge::Closed) => {
-                if let Err(error) = self.collect_db(database).await {
-                    tracing::warn!(%database, code = error.code.name, "Could not collect after a fork birth edge closed");
-                }
+                self.collect_closed_edge(database).await;
                 Ok(true)
             }
             Err(error) => {
                 raise_unsettled_birth(database, &lineage::edge_key(child), &error);
                 Err(error)
             }
+        }
+    }
+
+    async fn collect_closed_edge(&self, database: Uuid) {
+        if let Err(error) = self.collect_db(database).await {
+            tracing::warn!(%database, code = error.code.name, "Could not collect after a fork birth edge closed");
         }
     }
 
@@ -2163,6 +2167,11 @@ impl Reclamation<'_> {
         let Some(candidate) = self.parked_floor_candidate(db, root).await? else { return Ok(seen) };
         if !collection_step::raises_floor(candidate.position, seen.floor().position) { return Ok(seen); }
         let through = root.cursor().through();
+        self.publish_parked_floor(seen, candidate, through).await
+    }
+
+    async fn publish_parked_floor(&self, seen: SeenDatabase, candidate: RestorableFloor, through: Lsn) -> Result<SeenDatabase> {
+        let db = seen.database;
         let position = rtdb_storage_encoding::coord::Version(candidate.position);
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
             self.storage.store().as_ref(), self.storage.domain_name(), db, self.time.as_ref(),
@@ -2183,6 +2192,10 @@ impl Reclamation<'_> {
             return Ok(Collected { deleted: 0, pending: 1, revisit: None });
         };
         self.settle_lost_issuer(lost).await?;
+        self.collect_loss(database, lost).await
+    }
+
+    async fn collect_loss(&self, database: Uuid, lost: ContinuedLoss) -> Result<Collected> {
         match self.release_lost(lost).await {
             Ok(mut collected) => {
                 collected.pending += usize::from(self.lost_retirement_pending(lost).await?);
@@ -2210,10 +2223,16 @@ impl Reclamation<'_> {
         if !collection_w50_step::retire_checkpoint(row.is_owed(), row.through().0, through.0) {
             return Ok(row.is_owed());
         }
+        self.trim_checkpoint(database, root, &records).await
+    }
+
+    async fn trim_checkpoint(&self, database: Uuid, root: DurableRoot, records: &CollectionRecords<'_>) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let through = root.cursor().through();
         let Some(accounted) = rtdb_reclaim_ledger::seal_archive::AccountedHistory::read(
             store, self.storage.domain_name(), database, through,
         ).await? else { return Ok(true) };
-        let Some(basis) = self.parked_trim_basis(&records, root).await? else { return Ok(true) };
+        let Some(basis) = self.parked_trim_basis(records, root).await? else { return Ok(true) };
         Ok(records.retire_through(self.time.as_ref(), &basis, &accounted).await?.is_owed())
     }
 
@@ -2222,8 +2241,9 @@ impl Reclamation<'_> {
         match records.trim_basis(self.time.as_ref(), TrimEvidence::Parked(root), &roots).await {
             Ok(Ok(basis)) => Ok(Some(basis)),
             Ok(Err(TrimRefusal::Unregistered | TrimRefusal::Unnamed)) => Ok(None),
-            Err(error) if error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED
-                || error.code == rtdb_reclaim_ledger::errors::ROOT_REGISTRY => Ok(None),
+            Err(error) if collection_w50_step::defer_parked_floor(
+                error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED, error.code == rtdb_reclaim_ledger::errors::ROOT_REGISTRY,
+            ) => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -2231,26 +2251,29 @@ impl Reclamation<'_> {
     /// The pass over a database that has no successor of a loss.
     async fn collect_standing(&self, seen: &SeenDatabase) -> Result<Collected> {
         let pending_keys = usize::from(self.retire_parked_log(seen.database).await?);
-        if !seen.ended() {
-            match self.ship_recovery_checkpoint(seen.database).await {
-                Ok(true) => {}
-                // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
-                Ok(false) => return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None }),
-                // The objects of the last complete point stay, also past the deadline of an erase, until the custodian of the
-                // legal holds lets them go. The ledger of the erases is no part of a point.
-                Err(error) if error.code == crate::errors::RECOVERY_POINT_INCOMPLETE => {
-                    self.tend_ledger(seen, &mut Collected::default()).await?;
-                    self.let_late_erases_go(seen, &error).await?;
-                    return Err(error);
-                }
-                Err(error) => return Err(error),
-            }
+        if !seen.ended() && !self.recovery_ready(seen).await? {
+            // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
+            Ok(false) => return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None }),
         }
         // A log can be lost before the cell records it.
         let lost = matches!(seen.state, State::Lost { .. });
         let mut collected = self.collect_after_head(seen.database, lost, Some(seen)).await?;
         self.certify_collected(seen, lost, pending_keys, &mut collected).await?;
         Ok(collected)
+    }
+
+    async fn recovery_ready(&self, seen: &SeenDatabase) -> Result<bool> {
+        match self.ship_recovery_checkpoint(seen.database).await {
+            Ok(ready) => Ok(ready),
+            // The objects of the last complete point stay, also past the deadline of an erase, until the custodian of the
+            // legal holds lets them go. The ledger of the erases is no part of a point.
+            Err(error) if error.code == crate::errors::RECOVERY_POINT_INCOMPLETE => {
+                self.tend_ledger(seen, &mut Collected::default()).await?;
+                self.let_late_erases_go(seen, &error).await?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        }
     }
 
     async fn certify_collected(
@@ -2301,14 +2324,30 @@ impl Reclamation<'_> {
             .and_then(|register| register.root_published().max().map(|newest| (register, newest)));
         let Some((register, newest)) = published else { return birth_opens(store, db).await };
         let inventory = RootInventory::read(store, db, &register).await?;
-        if inventory.unopened(db, Some(newest)).is_some() { return Ok(false); }
-        if !store.has_recovery_history() { return Ok(true) }
+        if let Some(ready) = collection_w50_step::checkpoint_ready(
+            inventory.unopened(db, Some(newest)).is_some(), store.has_recovery_history(),
+        ) {
+            return Ok(ready);
+        }
+        self.ship_selected(db, register, &inventory).await
+    }
+
+    async fn ship_selected(&self, db: Uuid, register: RootRegister, inventory: &RootInventory) -> Result<bool> {
+        let store = self.storage.store();
         let Some((key, root)) = inventory.selected() else {
             return Err(StorageError::MissingObject(durable_roots::roots_prefix_key(db)?.to_string()).into());
         };
         let (through, digest) = history_floor::root_identity(root);
         let bytes = store.read_object(key, ObjectRead::Fresh).await?;
-        let image = durable_roots::RootObject::stored(db, key, &bytes)?;
+        let end = Self::checkpoint_end(db, key, &bytes)?;
+        let cache = crate::storage::page_cache(self.storage.options());
+        let held = self.held_by_last_point(db, &cache).await?;
+        self.ship_reached(db, (through, digest), end, &held, &cache).await?;
+        self.ship_root(db, register, end, key, bytes, &held).await
+    }
+
+    fn checkpoint_end(db: Uuid, key: &ObjectKey, bytes: &[u8]) -> Result<Lsn> {
+        let image = durable_roots::RootObject::stored(db, key, bytes)?;
         let invalid = || StorageRefusal::IntegrityFault.anomaly();
         let cut = *image.basis.own().ok_or_else(invalid)?;
         if !checkpoint_step::stands_for(
@@ -2317,10 +2356,7 @@ impl Reclamation<'_> {
         ) {
             return Err(invalid());
         }
-        let cache = crate::storage::page_cache(self.storage.options());
-        let held = self.held_by_last_point(db, &cache).await?;
-        self.ship_reached(db, (through, digest), cut.through, &held, &cache).await?;
-        self.ship_root(db, register, cut.through, key, bytes, &held).await
+        Ok(cut.through)
     }
 
     /// Ships what the pages of the root at `end` name, apart from what is `held`. Refuses where an object is missing.
@@ -2333,8 +2369,7 @@ impl Reclamation<'_> {
         let missing = std::sync::Mutex::new(MissingObjects::default());
         let misses = |error: Anomaly| missing.lock().unwrap_or_else(PoisonError::into_inner).add(&error);
         let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Current, cache, |object| {
-            let held = held.get(&object.key) == Some(&object.recorded);
-            let new = collection_step::needs_copy(held, store.saw_recovery_copy(&object)) && copied.insert(object.key.clone());
+            let new = Self::needs_shipment(held, store.saw_recovery_copy(&object), &mut copied, &object);
             let misses = &misses;
             async move {
                 if new && let Shipment::Missing(error) = store.ship_recovery_object(&object).await? { misses(error); }
@@ -2344,6 +2379,13 @@ impl Reclamation<'_> {
         if let Some(gap) = walk_gap(walked)? { misses(gap); }
         missing.into_inner().unwrap_or_else(PoisonError::into_inner).none(db, end)?;
         Ok(())
+    }
+
+    fn needs_shipment(
+        held: &BTreeMap<ObjectKey, Recorded>, seen: bool, copied: &mut BTreeSet<ObjectKey>, object: &Reached,
+    ) -> bool {
+        let retained = held.get(&object.key) == Some(&object.recorded);
+        collection_step::needs_copy(retained, seen) && copied.insert(object.key.clone())
     }
 
     /// Ships the root object itself, after everything that it names.
@@ -2389,12 +2431,7 @@ impl Reclamation<'_> {
             named.insert(object.key, object.recorded);
             ready(Ok(true))
         }).await;
-        let whole = match walked {
-            Ok(walked) => matches!(walked, Walked::Whole(_)),
-            Err(error) if pass_step::leaves_gap(is_damaged(&error), birth_page_went(&error)) => false,
-            Err(error) => return Err(error),
-        };
-        Ok((named, whole))
+        Ok((named, walk_gap(walked)?.is_none()))
     }
 
     pub(crate) fn collect_after_head<'b>(
@@ -2416,13 +2453,18 @@ impl Reclamation<'_> {
     async fn collect_after_children(
         &self, db: Uuid, lost: bool, seen: Option<&SeenDatabase>, disposal: Disposal,
     ) -> Result<Collected> {
-        let store = self.storage.store().as_ref();
-        let records = CollectionRecords::new(store);
+        let records = CollectionRecords::new(self.storage.store().as_ref());
         match disposal {
             Disposal::Disposing => return Ok(self.dispose_pass(db).await?.0),
             Disposal::Absent => return Ok(Collected::default()),
             Disposal::Undisposed => {}
         }
+        self.collect_undisposed(db, lost, seen, &records).await
+    }
+
+    async fn collect_undisposed(
+        &self, db: Uuid, lost: bool, seen: Option<&SeenDatabase>, records: &CollectionRecords<'_>,
+    ) -> Result<Collected> {
         if let Some(final_record) = records.final_retirement(db).await? {
             return self.enter_disposal(db, seen, final_record).await;
         } else if lost {
@@ -2457,12 +2499,9 @@ impl Reclamation<'_> {
         let mut pending = 0;
         let mut failure = None;
         for child in lineage::disposing_children(store, parent).await? {
-            let result = async {
-                if !records.release_disposed_child(parent, child, self.storage.object_retirement()).await? { pending += 1; }
-                Ok(())
-            }.await;
-            if let Err(error) = result {
-                failure.get_or_insert(error);
+            match records.release_disposed_child(parent, child, self.storage.object_retirement()).await {
+                Ok(released) => pending += usize::from(!released),
+                Err(error) => { failure.get_or_insert(error); }
             }
         }
         failure.map_or(Ok(pending), Err)
@@ -2500,29 +2539,38 @@ impl Reclamation<'_> {
         let mut family = Reachability::of(self, db).await?;
         self.transfer_rooted_writers(&mut family, db, &records).await?;
         // A superseded root object goes before the files only it reaches.
-        let mut superseded = 0;
-        if let Some(seen) = seen {
-            let cache = crate::storage::page_cache(self.storage.options());
-            superseded = root_objects::retire_root_objects(
-                self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
-                self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, seen, self.time.as_ref(), self.storage.head_codec(),
-                None,
-            ).await?;
-        }
+        let superseded = self.retire_superseded(db, seen).await?;
         let mut collected = self.settle_records(&mut family, db, records).await?;
         collected.deleted += superseded + late;
-        let mut ended = family.disposed;
-        if let Some(final_record) = collection.final_retirement(db).await? {
-            ended = true;
-            let final_collected = self.settle_final_retirement(&mut family, db, &final_record).await?;
-            collected.count(&final_collected);
-            self.collect_lost_payloads(&mut family, db, final_record.ending, &mut collected).await?;
-        }
+        let ended = self.settle_end(&mut family, db, &collection, &mut collected).await?;
         let orphans = self.collect_orphans(&mut family, db, seen).await?;
         collected.count(&orphans);
         collected.revisit = orphans.revisit;
         collected.deleted += self.sweep_retired_catalog_pages(&mut family, db, ended).await?;
         Ok(collected)
+    }
+
+    async fn retire_superseded(&self, db: Uuid, seen: Option<&SeenDatabase>) -> Result<usize> {
+        let Some(seen) = seen else { return Ok(0) };
+        let cache = crate::storage::page_cache(self.storage.options());
+        root_objects::retire_root_objects(
+            self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
+            self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, seen, self.time.as_ref(), self.storage.head_codec(),
+            None,
+        ).await
+    }
+
+    async fn settle_end(
+        &self, family: &mut Reachability<'_>, db: Uuid, collection: &CollectionRecords<'_>, collected: &mut Collected,
+    ) -> Result<bool> {
+        let mut ended = family.disposed;
+        if let Some(final_record) = collection.final_retirement(db).await? {
+            ended = true;
+            let final_collected = self.settle_final_retirement(family, db, &final_record).await?;
+            collected.count(&final_collected);
+            self.collect_lost_payloads(family, db, final_record.ending, collected).await?;
+        }
+        Ok(ended)
     }
 
     /// Deletes the root objects that a send stored after their names had closed, and answers how many went. No reader takes
@@ -2552,10 +2600,7 @@ impl Reclamation<'_> {
         let object = ObjectKey::new(payload.address.to_string())?;
         if family.reader(db, &object, ReachReaders::OtherThan(db)).await?.is_some() { return Ok(false); }
         if !self.outlives_points(family, db, &object).await? { return Ok(false); }
-        let founder = match *lineage {
-            Some(founder) => founder,
-            None => *lineage.insert(birth_records::lineage_of(store, db).await?),
-        };
+        let founder = Self::payload_founder(store, db, lineage).await?;
         if payload.seal.lineage.0 != founder.into_bytes() {
             return Err(Anomaly::from_code(
                 rtdb_reclaim_ledger::errors::COLLECTION_KEY,
@@ -2564,6 +2609,13 @@ impl Reclamation<'_> {
         }
         collection.retire_staged_payload(db, payload, &self.time).await?;
         Ok(true)
+    }
+
+    async fn payload_founder(store: &UnitStore, db: Uuid, lineage: &mut Option<Uuid>) -> Result<Uuid> {
+        Ok(match *lineage {
+            Some(founder) => founder,
+            None => *lineage.insert(birth_records::lineage_of(store, db).await?),
+        })
     }
 
     /// Retires hot-epoch staged payload keys of a declared-loss (or disposing) database that no other live
@@ -2674,27 +2726,28 @@ impl Reclamation<'_> {
             landed_retired.extend(final_record.retired_keys());
         }
         let names = self.chain_names(db, records.len(), landed_retired.len()).await;
-        let record_pages: Vec<_> = records.iter().map(|(_, record)| {
-            Self::chain_page(db, (record.at, record.root), names.as_ref())
+        let mut pending: Vec<_> = records.iter().map(|(_, record)| {
+            (record, Self::chain_page(db, (record.at, record.root), names.as_ref()))
         }).collect();
-        let mut included = vec![false; records.len()];
-        loop {
-            let mut changed = false;
-            for (i, (_, record)) in records.iter().enumerate() {
-                if included[i] { continue; }
-                let by_root = landed.contains(&(record.at, record.root));
-                let by_page = record_pages[i].as_ref().is_some_and(|page| landed_retired.contains(page));
-                if collection_w50_step::landed_root(by_root, by_page) {
-                    included[i] = true;
-                    landed.insert((record.at, record.root));
-                    landed_added.extend(record.added_keys());
-                    landed_retired.extend(record.retired_keys());
-                    changed = true;
-                }
-            }
-            if !changed { break; }
-        }
+        while Self::extend_landed_chain(&mut pending, &mut landed, &mut landed_added, &mut landed_retired) {}
         Ok((landed, landed_added, landed_retired, names))
+    }
+
+    fn extend_landed_chain(
+        pending: &mut Vec<(&Retirement, Option<ObjectKey>)>, landed: &mut BTreeSet<RegisteredRoot>,
+        added: &mut BTreeSet<ObjectKey>, retired: &mut BTreeSet<ObjectKey>,
+    ) -> bool {
+        let before = pending.len();
+        pending.retain(|(record, page)| {
+            let root = (record.at, record.root);
+            let by_page = page.as_ref().is_some_and(|key| retired.contains(key));
+            if !collection_w50_step::landed_root(landed.contains(&root), by_page) { return true; }
+            landed.insert(root);
+            added.extend(record.added_keys());
+            retired.extend(record.retired_keys());
+            false
+        });
+        pending.len() < before
     }
 
     async fn rooted_writers(
@@ -2711,17 +2764,26 @@ impl Reclamation<'_> {
         for key in writers {
             if durable_roots::root_key_position(db, key).is_some() {
                 rooted.extend(self.writer_root(family, db, key, names.as_ref(), &landed, &landed_retired).await?);
-            } else if rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key) {
-                archive_candidates.push(key.clone());
-            } else if collection_w50_step::landed_object(landed_added.contains(key), landed_retired.contains(key)) {
-                rooted.push(Rooted::landed(key.clone()));
             } else {
-                candidates.insert(key.clone());
+                self.classify_writer(db, key, (&landed_added, &landed_retired), &mut archive_candidates, &mut rooted, &mut candidates);
             }
         }
         self.append_indexed_packs(db, archive_candidates, &mut rooted).await?;
         rooted.extend(self.in_published_roots(family, db, candidates).await?);
         Ok(rooted)
+    }
+
+    fn classify_writer(
+        &self, db: Uuid, key: &ObjectKey, (added, retired): (&BTreeSet<ObjectKey>, &BTreeSet<ObjectKey>),
+        archives: &mut Vec<ObjectKey>, rooted: &mut Vec<Rooted>, candidates: &mut BTreeSet<ObjectKey>,
+    ) {
+        if rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key) {
+            archives.push(key.clone());
+        } else if collection_w50_step::landed_object(added.contains(key), retired.contains(key)) {
+            rooted.push(Rooted::landed(key.clone()));
+        } else {
+            candidates.insert(key.clone());
+        }
     }
 
     async fn append_indexed_packs(
@@ -2750,21 +2812,25 @@ impl Reclamation<'_> {
         self.report_unsettled(db, &damaged);
         rooted.retain(|held| !damaged.contains(held.object()));
         let writer_claims: Vec<(Rooted, Option<UnitSeal>, Vec<Claim>)> = rooted.into_iter()
-            .map(|held| {
-                let key = held.object();
-                let owners = claims.get(key).ok_or_else(|| Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
-                    format!("The rooted object {key} has no listed claims")))?;
-                let writer: Vec<Claim> = owners.iter()
-                    .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
-                    .cloned().collect();
-                let seal = seals.get(key).copied();
-                Ok((held, seal, writer))
-            })
+            .map(|held| Self::writer_claims(held, claims, &seals))
             .collect::<Result<_>>()?;
         let batch: Vec<(&Rooted, Option<UnitSeal>, &[Claim])> = writer_claims.iter()
             .map(|(held, seal, writer)| (held, *seal, writer.as_slice()))
             .collect();
         self.release_rooted(&collection, db, &batch).await
+    }
+
+    fn writer_claims(
+        held: Rooted, claims: &BTreeMap<ObjectKey, Vec<Claim>>, seals: &BTreeMap<ObjectKey, UnitSeal>,
+    ) -> Result<(Rooted, Option<UnitSeal>, Vec<Claim>)> {
+        let key = held.object();
+        let owners = claims.get(key).ok_or_else(|| Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
+            format!("The rooted object {key} has no listed claims")))?;
+        let writer: Vec<Claim> = owners.iter()
+            .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
+            .cloned().collect();
+        let seal = seals.get(key).copied();
+        Ok((held, seal, writer))
     }
 
     async fn settle_batches(
@@ -2778,8 +2844,7 @@ impl Reclamation<'_> {
                 continue;
             };
             // The close of a name for one record refuses the probe of another, so two that share a name go apart.
-            if collection_w50_step::separate_batch(named.len(), retiring.objects.len(), PROBED_TOGETHER,
-                retiring.objects.iter().any(|key| named.contains(key))) {
+            if Self::starts_batch(&named, &retiring.objects) {
                 collected.count(&self.settle_retired_objects(family, db, std::mem::take(&mut together), claims).await?);
                 named.clear();
             }
@@ -2788,6 +2853,12 @@ impl Reclamation<'_> {
         }
         collected.count(&self.settle_retired_objects(family, db, together, claims).await?);
         Ok(collected)
+    }
+
+    fn starts_batch(named: &BTreeSet<ObjectKey>, objects: &[ObjectKey]) -> bool {
+        collection_w50_step::separate_batch(
+            named.len(), objects.len(), PROBED_TOGETHER, objects.iter().any(|key| named.contains(key)),
+        )
     }
 
     async fn prepare_record(
@@ -2811,10 +2882,16 @@ impl Reclamation<'_> {
         if self.lost_since(walked.seen(), settlement.seals(), claims).await? {
             return Ok(None);
         }
-        let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(&record_key, db)?.database();
+        Self::settled_record(db, &record_key, settlement, recorded, walked, &added).map(Some)
+    }
+
+    fn settled_record<'r>(
+        db: Uuid, record_key: &ObjectKey, settlement: RetirementSettlement<'r>, recorded: Vec<ObjectKey>,
+        walked: Walked<super::erasure::Replaced, Anomaly>, added: &BTreeSet<ObjectKey>,
+    ) -> Result<Retiring<'r>> {
+        let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(record_key, db)?.database();
         let seals = settlement.seals().to_vec();
-        let retiring = Retiring::of(db, record_database, Some(settlement), recorded, seals, walked, &added)?;
-        Ok(Some(retiring))
+        Retiring::of(db, record_database, Some(settlement), recorded, seals, walked, added)
     }
 
     async fn settle_final_retirement(
@@ -2884,9 +2961,7 @@ impl Reclamation<'_> {
                 left = true;
                 continue;
             }
-            if claims.get(&key).is_some_and(|claims| {
-                settlement.is_some() || claims.iter().any(leased_swap_claim)
-            }) {
+            if Self::initial_claim_waits(settlement.is_some(), claims.get(&key)) {
                 originals.replacement_waits(&key);
                 left = true;
                 continue;
@@ -2895,6 +2970,11 @@ impl Reclamation<'_> {
             probed.push((key, probe));
         }
         Ok((probed, left))
+    }
+
+    fn initial_claim_waits(recorded: bool, claims: Option<&Vec<Claim>>) -> bool {
+        let leased = claims.is_some_and(|claims| claims.iter().any(leased_swap_claim));
+        collection_w50_step::initial_hold(claims.is_some(), recorded, leased)
     }
 
     /// Reads the claims and the family once, for every name that was `probed` before it. Without a probe nothing asks for them.
@@ -2937,10 +3017,7 @@ impl Reclamation<'_> {
         probed: Vec<(ObjectKey, RetirementProbe)>, claims: &BTreeMap<ObjectKey, Vec<Claim>>,
         originals: &mut retirement_seals::Originals<'_>, left: &mut bool,
     ) -> Result<Vec<DecidedProbe>> {
-        // A candidate record precedes publication. Even an equal or newer owner
-        // root can still name its inputs after abort, retry or re-admission.
-        // Final disposal has already withdrawn the owner's own registration.
-        let readers = if at.is_some() { ReachReaders::Any } else { ReachReaders::OtherThan(db) };
+        let readers = Self::probe_readers(db, at);
         let AfterProbes { claims: current_claims, withdrawn } = after;
         // Ordinary settlement leaves outstanding uploads to collect_orphans,
         // which checks replay coverage, writer epochs and active erase jobs.
@@ -2952,14 +3029,28 @@ impl Reclamation<'_> {
                 *left = true;
                 continue;
             }
-            match self.decide_probe(family, db, &key, at, &no_claims, readers, withdrawn).await? {
-                ProbeDecision::Remove(unneeded) => decided.push((key, probe, unneeded)),
-                ProbeDecision::Wait => { originals.replacement_waits(&key); *left = true; }
-                ProbeDecision::Transferred { keeps_record } => *left |= keeps_record,
-                ProbeDecision::Stop => { *left = true; break; }
-            }
+            let decision = self.decide_probe(family, db, &key, at, &no_claims, readers, withdrawn).await?;
+            if !Self::apply_probe(decision, key, probe, originals, left, &mut decided) { break; }
         }
         Ok(decided)
+    }
+
+    fn probe_readers(db: Uuid, at: Option<u64>) -> ReachReaders {
+        // Only final disposal has withdrawn the owner's own registration.
+        if at.is_some() { ReachReaders::Any } else { ReachReaders::OtherThan(db) }
+    }
+
+    fn apply_probe(
+        decision: ProbeDecision, key: ObjectKey, probe: RetirementProbe, originals: &mut retirement_seals::Originals<'_>,
+        left: &mut bool, decided: &mut Vec<DecidedProbe>,
+    ) -> bool {
+        match decision {
+            ProbeDecision::Remove(unneeded) => decided.push((key, probe, unneeded)),
+            ProbeDecision::Wait => { originals.replacement_waits(&key); *left = true; }
+            ProbeDecision::Transferred { keeps_record } => *left |= keeps_record,
+            ProbeDecision::Stop => { *left = true; return false; }
+        }
+        true
     }
 
     fn probe_claim_waits(recorded: bool, current: Option<&Vec<Claim>>, prior: Option<&Vec<Claim>>) -> bool {
@@ -2974,10 +3065,8 @@ impl Reclamation<'_> {
         readers: ReachReaders, withdrawn: &mut WithdrawnRoots,
     ) -> Result<ProbeDecision> {
         Ok(match family.decide(db, key, at, no_claims, false, readers).await? {
-            RemovalDecision::Delete(_) if withdrawn.hold(&family.probes, key).await => ProbeDecision::Wait,
-            RemovalDecision::Delete(unneeded) if self.outlives_points(family, db, key).await? =>
-                ProbeDecision::Remove(unneeded.earliest(withdrawn.since)),
-            RemovalDecision::Delete(_) | RemovalDecision::Keep(KeepReason::LiveClaim) => ProbeDecision::Wait,
+            RemovalDecision::Delete(unneeded) => self.probe_delete(family, db, key, withdrawn, unneeded).await?,
+            RemovalDecision::Keep(KeepReason::LiveClaim) => ProbeDecision::Wait,
             RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => ProbeDecision::Stop,
             RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
                 let own_page = key.as_str().starts_with(page_directory(database_id(db))?.as_str());
@@ -2986,29 +3075,43 @@ impl Reclamation<'_> {
         })
     }
 
+    async fn probe_delete(
+        &self, family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey, withdrawn: &mut WithdrawnRoots,
+        unneeded: rtdb_reclaim::Unneeded,
+    ) -> Result<ProbeDecision> {
+        if withdrawn.hold(&family.probes, key).await { return Ok(ProbeDecision::Wait); }
+        if !self.outlives_points(family, db, key).await? { return Ok(ProbeDecision::Wait); }
+        Ok(ProbeDecision::Remove(unneeded.earliest(withdrawn.since)))
+    }
+
     async fn remove_decided(
         &self, family: &mut Reachability<'_>, settlement: &mut Option<RetirementSettlement<'_>>,
         originals: &mut retirement_seals::Originals<'_>, decided: Vec<DecidedProbe>, work: &mut ProbeWork<'_, '_>,
     ) -> Result<bool> {
-        let lease_scope = work.lease_scope;
-        let seals_by_key = work.seals_by_key;
-        let batch = &mut *work.batch;
-        if let Some(revision) = settlement.as_mut() {
-            if !decided.is_empty() {
-                if decided.iter().any(|(key, ..)| seals_by_key.contains_key(key)) {
-                    batch.leases.prepare(self, &[lease_scope]).await?;
-                }
-                let keys: Vec<ObjectKey> = decided.iter().map(|(key, ..)| key.clone()).collect();
-                // A republish can add any of these keys or extend the set of seals.
-                if !revision.reserve_objects(&keys).await? {
-                    return Ok(true);
-                }
-                return self.remove_reserved(decided, work).await;
-            }
-            Ok(false)
-        } else {
-            self.remove_final(family, originals, decided, work).await
+        match settlement.as_mut() {
+            Some(revision) => self.reserve_decided(revision, decided, work).await,
+            None => self.remove_final(family, originals, decided, work).await,
         }
+    }
+
+    async fn reserve_decided(
+        &self, revision: &mut RetirementSettlement<'_>, decided: Vec<DecidedProbe>, work: &mut ProbeWork<'_, '_>,
+    ) -> Result<bool> {
+        if decided.is_empty() { return Ok(false); }
+        self.prepare_probe_leases(&decided, work).await?;
+        let keys: Vec<ObjectKey> = decided.iter().map(|(key, ..)| key.clone()).collect();
+        // A republish can add any of these keys or extend the set of seals.
+        if !revision.reserve_objects(&keys).await? {
+            return Ok(true);
+        }
+        self.remove_reserved(decided, work).await
+    }
+
+    async fn prepare_probe_leases(&self, decided: &[DecidedProbe], work: &mut ProbeWork<'_, '_>) -> Result<()> {
+        if decided.iter().any(|(key, ..)| work.seals_by_key.contains_key(key)) {
+            work.batch.leases.prepare(self, &[work.lease_scope]).await?;
+        }
+        Ok(())
     }
 
     async fn remove_reserved(&self, decided: Vec<DecidedProbe>, work: &mut ProbeWork<'_, '_>) -> Result<bool> {

@@ -61121,7 +61121,9 @@
         "rtdb_erasure::passes::collection::collection_w50_step::next_reread": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::owner_admitted": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::recovery_candidate": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
-        "rtdb_erasure::passes::collection::collection_w50_step::released_damage": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
+        "rtdb_erasure::passes::collection::collection_w50_step::released_damage": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::checkpoint_ready": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::initial_hold": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64495,6 +64497,20 @@
           "find": "Some(live) => !live, None => false",
           "replace": "Some(live) => !live, None => true",
           "defect": "Discard unidentified damage."
+        },
+        "erasure_checkpoint_ready": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::checkpoint_ready",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "if damaged { Some(false) } else if history",
+          "replace": "if damaged { Some(true) } else if history",
+          "defect": "Allow a damaged checkpoint to release collection."
+        },
+        "erasure_initial_hold": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::initial_hold",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    claimed && (recorded || leased)",
+          "replace": "    claimed && recorded",
+          "defect": "Ignore a leased swap during final disposal."
         }
       },
       "left_out": {
