@@ -479,3 +479,78 @@ pub fn ended_parent_outcome(is_link: bool) -> EndedParentOutcome {
         EndedParentOutcome::AlreadyUnlinked
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> parent && open && !unlinked && owner,
+))]
+pub(crate) fn unfinished_root(parent: bool, open: bool, unlinked: bool, owner: bool) -> bool {
+    parent && open && !unlinked && owner
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if unlinked { None } else if same { Some(false) } else if opens { Some(true) } else { None },
+))]
+pub(crate) fn edge_write(unlinked: bool, same: bool, opens: bool) -> Option<bool> {
+    if unlinked { None } else if same { Some(false) } else if opens { Some(true) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> rooted || over,
+))]
+pub(crate) fn may_settle(rooted: bool, over: bool) -> bool {
+    rooted || over
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !loss && expired,
+))]
+pub(crate) fn attempt_over(loss: bool, expired: bool) -> bool {
+    !loss && expired
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if held { Some(false) } else if newest { Some(true) } else { None },
+))]
+pub(crate) fn admit_pin(held: bool, newest: bool) -> Option<bool> {
+    if held { Some(false) } else if newest { Some(true) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> newest && !admitted,
+))]
+pub(crate) fn pin_pending(newest: bool, admitted: bool) -> bool {
+    newest && !admitted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !recorded && !(non_successor && empty),
+))]
+pub(crate) fn needs_origin(recorded: bool, non_successor: bool, empty: bool) -> bool {
+    !recorded && !(non_successor && empty)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> needed && seen == Some(false),
+        out == Some(true) <==> seen is None,
+        out == Some(false) <==> seen == Some(true) || (!needed && seen == Some(false)),
+))]
+pub(crate) fn visit_register(needed: bool, seen: Option<bool>) -> Option<bool> {
+    match seen {
+        None => Some(true),
+        Some(present) => if needed && !present { None } else { Some(false) },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> present || admits,
+))]
+pub(crate) fn link_allowed(present: bool, admits: bool) -> bool {
+    present || admits
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if present { None } else { Some(kind) },
+))]
+pub(crate) fn missing_record<T>(present: bool, kind: T) -> Option<T> {
+    if present { None } else { Some(kind) }
+}

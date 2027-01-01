@@ -957,9 +957,9 @@ class StorageShellTests(ShellCase):
     def test_a_lineage_register_changes_by_one_swap_and_keeps_a_spent_id(self):
         for law, original, mutant in (
             ("disposal leaves nothing but the spent id in the register",
-             "let mut tombstone = Lineage::default();", "let mut tombstone = lineage.clone();"),
+             "*lineage = Lineage::default();", ""),
             ("disposal leaves nothing but the spent id in the register",
-             "Ending::Held => return Err(", "Ending::Held => drop("),
+             "Ending::Held => Err(still_linked()),", "Ending::Held => Ok(false),"),
             ("a birth is refused for a spent id and for one whose birth was refused for good",
              "edit: self.child_edit, edges: !self.edges.is_empty(),", "edit: self.child_edit, edges: false,"),
             ("a lineage register changes only by a swap of the revision that was read",
@@ -983,9 +983,9 @@ class StorageShellTests(ShellCase):
         for law, original, mutant in (
             ("a database closed to children takes no child and no fork edge", "closed: self.closed,", "closed: false,"),
             ("a database closed to children takes no child and no fork edge",
-             "let opens = lineage.membership().opens();", ""),
+             "edge_write(lineage.unlinked, same, lineage.membership().opens())", "edge_write(lineage.unlinked, same, true)"),
             ("a database closed to children takes no child and no fork edge",
-             "if !current.membership().admits(current.edges.contains_key(&edge_key(child))) { return Err(unlinked()); }", ""),
+             "link_allowed(present, current.membership().admits(current.edges.contains_key(&edge_key(child))))", "link_allowed(present, true)"),
             ("a database closed to children takes no child and no fork edge", "let Some(next) = found.close().filter(|_| closed) else", "let Some(next) = found.close() else"),
             ("a disposal closes the database to children before it takes the erase ledger",
              " || !lineage::close_to_children(store, db_id).await?;", ";"),

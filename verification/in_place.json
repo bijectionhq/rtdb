@@ -226690,7 +226690,20 @@
         "rtdb_unit_store::lineage::fork_fence::fork_fence_step::slot_busy": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
         "rtdb_unit_store::lineage::fork_fence::fork_fence_step::stamp_added": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
         "rtdb_unit_store::lineage::fork_fence::fork_fence_step::standing_action": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
-        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::ticket_edit": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs"
+        "rtdb_unit_store::lineage::fork_fence::fork_fence_step::ticket_edit": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::admit_pin": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::attempt_over": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::membership::disposal": "rust/crates/unit-store/src/lineage/membership.rs",
+        "rtdb_unit_store::lineage::lineage_step::edge_write": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::child_edit_run::finish_flags": "rust/crates/unit-store/src/lineage/child_edit_run.rs",
+        "rtdb_unit_store::lineage::lineage_step::link_allowed": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::may_settle": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::missing_record": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::needs_origin": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::pin_pending": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::unfinished_root": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::visit_register": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::membership::refusal": "rust/crates/unit-store/src/lineage/membership.rs"
       },
       "controls": {
         "nvme_refuses_fragment": {
@@ -230070,6 +230083,97 @@
           "find": "    if allowed && !same { SlotEdit::Write(true) } else { SlotEdit::Keep(allowed) }\n}",
           "replace": "    if !same { SlotEdit::Write(true) } else { SlotEdit::Keep(allowed) }\n}",
           "defect": "Rebind an instance after grant."
+        },
+        "unit_store_admit_pin": {
+          "function": "rtdb_unit_store::lineage::lineage_step::admit_pin",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    if held { Some(false) } else if newest { Some(true) } else { None }\n}",
+          "replace": "    if held { Some(false) } else { Some(true) }\n}",
+          "defect": "Accept a superseded root."
+        },
+        "unit_store_attempt_over": {
+          "function": "rtdb_unit_store::lineage::lineage_step::attempt_over",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    !loss && expired\n}",
+          "replace": "    expired\n}",
+          "defect": "Expire a declared loss."
+        },
+        "unit_store_disposal": {
+          "function": "rtdb_unit_store::lineage::membership::disposal",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "    match decision {\n        Founding::Born => (None, None),\n        Founding::Held => (Some(false), None),\n        Founding::Spent => (Some(true), None),\n        Founding::Spend(next) => (Some(true), Some(next)),\n    }\n}",
+          "replace": "    match decision {\n        Founding::Born => (Some(true), None),\n        Founding::Held => (Some(false), None),\n        Founding::Spent => (Some(true), None),\n        Founding::Spend(next) => (Some(true), Some(next)),\n    }\n}",
+          "defect": "Skip the parent retry for a concurrent birth."
+        },
+        "unit_store_edge_write": {
+          "function": "rtdb_unit_store::lineage::lineage_step::edge_write",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    if unlinked { None } else if same { Some(false) } else if opens { Some(true) } else { None }\n}",
+          "replace": "    if same { Some(false) } else if opens { Some(true) } else { None }\n}",
+          "defect": "Admit a replay after unlink."
+        },
+        "unit_store_finish_flags": {
+          "function": "rtdb_unit_store::lineage::child_edit_run::finish_flags",
+          "file": "rust/crates/unit-store/src/lineage/child_edit_run.rs",
+          "find": "    match finished {\n        Finished::Applied => (true, false),\n        Finished::Withdrawn => (false, true),\n        Finished::Elsewhere => (false, false),\n    }\n}",
+          "replace": "    match finished {\n        Finished::Applied => (true, false),\n        Finished::Withdrawn => (false, false),\n        Finished::Elsewhere => (false, false),\n    }\n}",
+          "defect": "Retry a withdrawn edit as if another helper finished it."
+        },
+        "unit_store_link_allowed": {
+          "function": "rtdb_unit_store::lineage::lineage_step::link_allowed",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    present || admits\n}",
+          "replace": "    admits\n}",
+          "defect": "Refuse an already indexed link on a closed parent."
+        },
+        "unit_store_may_settle": {
+          "function": "rtdb_unit_store::lineage::lineage_step::may_settle",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    rooted || over\n}",
+          "replace": "    rooted && over\n}",
+          "defect": "Require both evidence of a root and expiry."
+        },
+        "unit_store_missing_record": {
+          "function": "rtdb_unit_store::lineage::lineage_step::missing_record",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    if present { None } else { Some(kind) }\n}",
+          "replace": "    if present { Some(kind) } else { None }\n}",
+          "defect": "Report an existing record as lost."
+        },
+        "unit_store_needs_origin": {
+          "function": "rtdb_unit_store::lineage::lineage_step::needs_origin",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    !recorded && !(non_successor && empty)\n}",
+          "replace": "    !recorded && !empty\n}",
+          "defect": "Skip an empty successor\u2019s origin."
+        },
+        "unit_store_pin_pending": {
+          "function": "rtdb_unit_store::lineage::lineage_step::pin_pending",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    newest && !admitted\n}",
+          "replace": "    newest || !admitted\n}",
+          "defect": "Block pinning when there is no candidate."
+        },
+        "unit_store_unfinished_root": {
+          "function": "rtdb_unit_store::lineage::lineage_step::unfinished_root",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    parent && open && !unlinked && owner\n}",
+          "replace": "    parent && open && owner\n}",
+          "defect": "Return the birth root after unlink."
+        },
+        "unit_store_visit_register": {
+          "function": "rtdb_unit_store::lineage::lineage_step::visit_register",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    match seen {\n        None => Some(true),\n        Some(present) => if needed && !present { None } else { Some(false) },\n    }\n}",
+          "replace": "    match seen { None => Some(true), Some(_) => Some(false) }\n}",
+          "defect": "Accept a missing register revisited as a required ancestor."
+        },
+        "unit_store_birth_refusal": {
+          "function": "rtdb_unit_store::lineage::membership::refusal",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "    match decision {\n        Founding::Born | Founding::Held => (true, None),\n        Founding::Spent => (false, None),\n        Founding::Spend(next) => if rooted { (true, None) } else { (false, Some(next)) },\n    }\n}",
+          "replace": "    match decision {\n        Founding::Born | Founding::Held => (true, None),\n        Founding::Spent => (true, None),\n        Founding::Spend(next) => if rooted { (true, None) } else { (false, Some(next)) },\n    }\n}",
+          "defect": "Report a spent birth as admitted."
         }
       },
       "left_out": {

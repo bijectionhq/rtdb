@@ -1675,7 +1675,7 @@ class HistoryShellTests(ShellCase):
              "let pin = lineage::begin_fork_root_pin(store, self.database, child, now, target).await?;",
              "let pin = Self::require(store, self.database, self.through, self.digest).await?;"),
             ("admission promotes only the exact root held by the same edge revision",
-             "Ok(self.manifest.swap(store, &self.observed, encode(store.keys().entropy().as_ref(), &self.lineage)?).await?.then_some(owner))",
+             "Ok(self.manifest.store_lineage(store, &self.observed, &self.lineage).await?.then_some(owner))",
              "Ok(Some(owner))"),
             ("an open candidate cannot authorize itself",
              "edge.roots.contains(&target)", "edge.pinned().any(|root| *root == target)"),

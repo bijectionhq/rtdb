@@ -15,7 +15,7 @@
         "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
-        "admission promotes only the exact root held by the same edge revision": "if edge\\.newest != Some\\(self\\.root\\) \\{[^}]*return Err[\\s\\S]*?edge\\.roots\\.push\\(self\\.root\\);\\s*edge\\.newest = edge\\.roots\\.first\\(\\)\\.copied\\(\\);\\s*Ok\\(self\\.manifest\\.swap\\(store, &self\\.observed, encode\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\), &self\\.lineage\\)\\?\\)\\.await"
+        "admission promotes only the exact root held by the same edge revision": "fn store_lineage\\(&self, store: &UnitStore, observed: &Observed, lineage: &Lineage\\) -> Result<bool> \\{\\s*self\\.swap\\(store, observed, encode\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\), lineage\\)\\?\\)\\.await\\s*\\}[\\s\\S]*?fn admit\\(mut self, store: &UnitStore\\) -> Result<Option<EdgeOwner>> \\{\\s*let edge = self\\.lineage\\.edges\\.get_mut\\(&self\\.child\\)\\.ok_or_else\\(fork_pin_moved\\)\\?;\\s*let owner = edge\\.owner;\\s*let append = lineage_step::admit_pin\\(edge\\.roots\\.contains\\(&self\\.root\\), edge\\.newest == Some\\(self\\.root\\)\\)\\.ok_or_else\\(fork_pin_moved\\)\\?;\\s*if !append \\{\\s*return Ok\\(self\\.manifest\\.is_current\\(store, &self\\.observed\\)\\.await\\?\\.then_some\\(owner\\)\\);\\s*\\}\\s*edge\\.roots\\.push\\(self\\.root\\);\\s*edge\\.newest = edge\\.roots\\.first\\(\\)\\.copied\\(\\);\\s*Ok\\(self\\.manifest\\.store_lineage\\(store, &self\\.observed, &self\\.lineage\\)\\.await\\?\\.then_some\\(owner\\)\\)\\s*\\}"
       }
     }
   ]

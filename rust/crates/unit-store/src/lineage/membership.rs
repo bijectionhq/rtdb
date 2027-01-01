@@ -513,3 +513,31 @@ mod tests {
         );
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures decision is Born || decision is Held ==> out == (true, None),
+        decision is Spent ==> out == (false, None),
+        decision matches Founding::Spend(next) ==> out == if rooted { (true, None) } else { (false, Some(next)) },
+))]
+pub(crate) fn refusal<P, E>(decision: Founding<P, E>, rooted: bool) -> (bool, Option<Membership<P, E>>) {
+    match decision {
+        Founding::Born | Founding::Held => (true, None),
+        Founding::Spent => (false, None),
+        Founding::Spend(next) => if rooted { (true, None) } else { (false, Some(next)) },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures decision is Born ==> out == (None, None),
+        decision is Held ==> out == (Some(false), None),
+        decision is Spent ==> out == (Some(true), None),
+        decision matches Founding::Spend(next) ==> out == (Some(true), Some(next)),
+))]
+pub(crate) fn disposal<P, E>(decision: Founding<P, E>) -> (Option<bool>, Option<Membership<P, E>>) {
+    match decision {
+        Founding::Born => (None, None),
+        Founding::Held => (Some(false), None),
+        Founding::Spent => (Some(true), None),
+        Founding::Spend(next) => (Some(true), Some(next)),
+    }
+}

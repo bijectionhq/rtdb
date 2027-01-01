@@ -295,3 +295,15 @@ impl<H, F> Plan<Act<H>, Told<H, F>, End<F>> for ChildEditRun<H> {
         self.on(answer)
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 <==> finished is Applied,
+        out.1 <==> finished is Withdrawn,
+))]
+pub(crate) fn finish_flags(finished: Finished) -> (bool, bool) {
+    match finished {
+        Finished::Applied => (true, false),
+        Finished::Withdrawn => (false, true),
+        Finished::Elsewhere => (false, false),
+    }
+}

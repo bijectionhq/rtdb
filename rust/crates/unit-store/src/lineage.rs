@@ -83,7 +83,7 @@ use lineage_step::{
 };
 use lineage_w29_step::ChangeEnd;
 use crate::birth_origin::Origin;
-use membership::{Bearing, Beginning, Ending, Fate, Founding, Membership, Spending};
+use membership::{Bearing, Beginning, Ending, Fate, Membership, Spending};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.
@@ -120,6 +120,14 @@ impl ForkEdge {
     /// Every root the edge pins.
     pub fn pinned(&self) -> impl Iterator<Item = &(u64, [u8; 32])> {
         self.newest.iter().chain(self.roots.iter())
+    }
+
+    fn pins(&self, root: (u64, [u8; 32])) -> bool {
+        self.pinned().any(|held| *held == root)
+    }
+
+    fn has_pending_pin(&self) -> bool {
+        lineage_step::pin_pending(self.newest.is_some(), self.newest.is_some_and(|pending| self.roots.contains(&pending)))
     }
 
     fn is_of(&self, attempt: Uuid) -> bool {
@@ -191,11 +199,38 @@ impl Lineage {
     /// The root of `parent` on which a birth of this database was admitted that an attempt may still finish. The register takes
     /// no other root for it, so every retry has to take this one.
     pub fn unfinished_birth_on(&self, parent: Uuid) -> Option<NamedRoot> {
-        let born = self.born_of.filter(|born| born.database == parent && is_open(&self.birth) && !self.unlinked)?;
-        match born.born_on.source {
-            Inherits::Root(root) if root.owner == parent => Some(root),
-            _ => None,
-        }
+        let born = self.born_of?;
+        let Inherits::Root(root) = born.born_on.source else { return None };
+        lineage_step::unfinished_root(born.database == parent, is_open(&self.birth), self.unlinked, root.owner == parent)
+            .then_some(root)
+    }
+
+    fn attempt_edge(&self, child: Uuid, attempt: Uuid) -> Option<&ForkEdge> {
+        self.edges.get(&edge_key(child)).filter(|edge| edge.is_of(attempt))
+    }
+
+    fn apply_membership(&mut self, next: Option<Membership<Parent, ChildEdit>>) -> bool {
+        let Some(next) = next else { return false };
+        self.decide(next);
+        true
+    }
+
+    fn loss_from(&self, from: Uuid) -> Loss {
+        let recorded = self.born_of
+            .is_some_and(|born| lineage_w29_step::records_loss(born.database == from, born.birth == Birth::DeclaredLoss));
+        chain::loss(true, self.unlinked, recorded)
+    }
+
+    fn pin_gate(&self, child: &str, root: (u64, [u8; 32])) -> PinEdgeGate {
+        let existing = self.edges.get(child);
+        pin_edge_gate(
+            self.unlinked, existing.is_some(), self.membership().opens(),
+            existing.is_some_and(|edge| edge.pins(root)), existing.is_some_and(ForkEdge::has_pending_pin),
+        )
+    }
+
+    fn settles(&self, parent: Uuid) -> bool {
+        self.membership().settles_edge(self.parent() == Some(parent))
     }
 
     fn membership(&self) -> Membership<Parent, ChildEdit> {
@@ -292,20 +327,33 @@ impl Manifest {
     /// Leaves only the tombstone, also where no manifest was ever written: a birth decides in this register, so an id
     /// whose register were deleted could be born again by an attempt that outlived its disposal.
     async fn remove(&self, store: &UnitStore) -> Result<()> {
-        let mut backoff = store.cas_backoff();
-        loop {
-            backoff.wait().await;
-            let observed = self.read(store).await?;
-            let lineage = decode(observed.bytes.as_ref())?;
-            let ended = match lineage.membership().end() {
-                Ending::Ended => return Ok(()),
-                Ending::Held => return Err(still_linked()),
-                Ending::End(ended) => ended,
-            };
-            let mut tombstone = Lineage::default();
-            tombstone.decide(ended);
-            if self.swap(store, &observed, encode(store.keys().entropy().as_ref(), &tombstone)?).await? { return Ok(()); }
-        }
+        edit(store, self.database, |lineage| {
+            match lineage.membership().end() {
+                Ending::Ended => Ok(false),
+                Ending::Held => Err(still_linked()),
+                Ending::End(ended) => {
+                    *lineage = Lineage::default();
+                    lineage.decide(ended);
+                    Ok(true)
+                }
+            }
+        }).await
+    }
+
+    async fn try_change(&self, store: &UnitStore, change: &mut impl FnMut(&mut Lineage) -> Result<bool>) -> Result<bool> {
+        let (observed, mut lineage) = self.decoded(store).await?;
+        if !change(&mut lineage)? { return Ok(true); }
+        self.store_lineage(store, &observed, &lineage).await
+    }
+
+    async fn decoded(&self, store: &UnitStore) -> Result<(Observed, Lineage)> {
+        let observed = self.read(store).await?;
+        let lineage = decode(observed.bytes.as_ref())?;
+        Ok((observed, lineage))
+    }
+
+    async fn store_lineage(&self, store: &UnitStore, observed: &Observed, lineage: &Lineage) -> Result<bool> {
+        self.swap(store, observed, encode(store.keys().entropy().as_ref(), lineage)?).await
     }
 }
 
@@ -352,20 +400,17 @@ async fn open_edge(
     let child = edge_key(child);
     let EdgeOwner::BirthAttempt { attempt, .. } = owner;
     edit(store, parent, |lineage| {
-        if lineage.unlinked { return Err(unlinked()); }
-        let opens = lineage.membership().opens();
+        let same = lineage.edges.get(&child).is_some_and(|edge| edge.is_of(attempt));
+        let write = lineage_step::edge_write(lineage.unlinked, same, lineage.membership().opens()).ok_or_else(unlinked)?;
+        if !write { return Ok(false); }
         if let Some(existing) = lineage.edges.get_mut(&child) {
-            let EdgeOwner::BirthAttempt { attempt: current, .. } = existing.owner;
-            if current == attempt { return Ok(false); }
-            if !opens { return Err(unlinked()); }
             existing.opened = now;
             existing.owner = owner;
             existing.loss = loss;
-            if newest.is_some() { existing.newest = newest; }
-            return Ok(true);
+            existing.newest = newest.or(existing.newest);
+        } else {
+            lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner, loss });
         }
-        if !opens { return Err(unlinked()); }
-        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner, loss });
         Ok(true)
     }).await
 }
@@ -383,24 +428,28 @@ struct SettledBirth { parent: Uuid, child: Uuid }
 /// ([`confirm_birth`]) and no retry reports it.
 async fn settle_birth(store: &UnitStore, parent: Uuid, child: Uuid, over: bool) -> Result<Option<SettledBirth>> {
     let recorded = lineage(store, child).await?;
-    let settled = |found: &Lineage| found.membership().settles_edge(found.parent() == Some(parent));
-    if settled(&recorded) { return Ok(Some(SettledBirth { parent, child })); }
+    if recorded.settles(parent) { return Ok(Some(SettledBirth { parent, child })); }
     let rooted = has_root(store, child).await?;
-    if !rooted && !over { return Ok(None); }
+    if !lineage_step::may_settle(rooted, over) { return Ok(None); }
     // A founder's birth record refuses every attempt of another family, and its register may not even exist.
     if founds_family(store, child, rooted, &recorded).await? {
         return Ok(Some(SettledBirth { parent, child }));
     }
+    let decided = decide_birth(store, child, rooted, over, parent).await?;
+    Ok(decided.then_some(SettledBirth { parent, child }))
+}
+
+async fn decide_birth(store: &UnitStore, child: Uuid, rooted: bool, over: bool, parent: Uuid) -> Result<bool> {
     let mut decided = false;
     edit(store, child, |lineage| {
-        decided = settled(lineage);
+        decided = lineage.settles(parent);
         if decided { return Ok(false); }
         let Some(next) = lineage.membership().settle_birth(rooted, over) else { return Ok(false) };
         lineage.decide(next);
         decided = true;
         Ok(true)
     }).await?;
-    Ok(decided.then_some(SettledBirth { parent, child }))
+    Ok(decided)
 }
 
 /// Whether `child`, whose register is `recorded`, begins a family of its own.
@@ -450,8 +499,8 @@ pub async fn close_birth_edge(
     store: &UnitStore, parent: Uuid, child: Uuid, attempt: Uuid, witnessed_lower: Option<WitnessedLower>,
 ) -> Result<AttemptEdge> {
     let held = lineage(store, parent).await?;
-    let Some(edge) = held.edges.get(&edge_key(child)).filter(|edge| edge.is_of(attempt)) else { return Ok(AttemptEdge::Absent) };
-    let over = !edge.loss && witnessed_lower.is_some_and(|lower| edge.is_expired_birth(lower));
+    let Some(edge) = held.attempt_edge(child, attempt) else { return Ok(AttemptEdge::Absent) };
+    let over = lineage_step::attempt_over(edge.loss, witnessed_lower.is_some_and(|lower| edge.is_expired_birth(lower)));
     let Some(birth) = settle_birth(store, parent, child, over).await? else { return Ok(AttemptEdge::Unsettled) };
     Ok(if drop_edge(store, birth, Some(attempt)).await? { AttemptEdge::Closed } else { AttemptEdge::Absent })
 }
@@ -465,25 +514,24 @@ pub struct ExpiredEdges {
 }
 
 fn record_expired_edge_outcome(name: String, outcome: Result<AttemptEdge>, expired: &mut ExpiredEdges) {
-    let (is_ok, closed, absent) = match &outcome {
-        Ok(AttemptEdge::Closed) => (true, true, false),
-        Ok(AttemptEdge::Absent) => (true, false, true),
-        Ok(AttemptEdge::Unsettled) => (true, false, false),
-        Err(_err) => (false, false, false),
-    };
-    match (expired_edge_step(true, is_ok, closed, absent), outcome) {
-        (ExpiredEdgeStep::CountClosed, _) => expired.closed += 1,
-        (ExpiredEdgeStep::RecordUnsettled, _) => expired.unsettled.push((name, birth_undecided())),
-        (ExpiredEdgeStep::RecordError, Err(error)) => expired.unsettled.push((name, error)),
-        _ => {}
+    match expired_outcome(outcome) {
+        Ok(ExpiredEdgeStep::CountClosed) => expired.closed += 1,
+        Ok(ExpiredEdgeStep::RecordUnsettled) => expired.unsettled.push((name, birth_undecided())),
+        Err(error) => expired.unsettled.push((name, error)),
+        Ok(ExpiredEdgeStep::IgnoreAbsent | ExpiredEdgeStep::SkipUnexpired | ExpiredEdgeStep::RecordError) => {}
     }
+}
+
+fn expired_outcome(outcome: Result<AttemptEdge>) -> Result<ExpiredEdgeStep> {
+    let edge = outcome?;
+    Ok(expired_edge_step(true, true, edge == AttemptEdge::Closed, edge == AttemptEdge::Absent))
 }
 
 async fn settle_one_expired_edge(
     store: &UnitStore, parent: Uuid, name: String, edge: ForkEdge, witnessed_lower: WitnessedLower, expired: &mut ExpiredEdges,
 ) {
     let is_expired = edge.is_expired_birth(witnessed_lower);
-    if matches!(expired_edge_step(is_expired, true, false, false), ExpiredEdgeStep::SkipUnexpired) { return; }
+    if expired_edge_step(is_expired, true, false, false) == ExpiredEdgeStep::SkipUnexpired { return; }
     let EdgeOwner::BirthAttempt { attempt, .. } = edge.owner;
     let outcome = match Uuid::parse_str(&name) {
         Ok(child) => close_birth_edge(store, parent, child, attempt, Some(witnessed_lower)).await,
@@ -537,15 +585,13 @@ impl ForkRootPin {
     pub async fn admit(mut self, store: &UnitStore) -> Result<Option<EdgeOwner>> {
         let edge = self.lineage.edges.get_mut(&self.child).ok_or_else(fork_pin_moved)?;
         let owner = edge.owner;
-        if edge.roots.contains(&self.root) {
+        let append = lineage_step::admit_pin(edge.roots.contains(&self.root), edge.newest == Some(self.root)).ok_or_else(fork_pin_moved)?;
+        if !append {
             return Ok(self.manifest.is_current(store, &self.observed).await?.then_some(owner));
-        }
-        if edge.newest != Some(self.root) {
-            return Err(fork_pin_moved());
         }
         edge.roots.push(self.root);
         edge.newest = edge.roots.first().copied();
-        Ok(self.manifest.swap(store, &self.observed, encode(store.keys().entropy().as_ref(), &self.lineage)?).await?.then_some(owner))
+        Ok(self.manifest.store_lineage(store, &self.observed, &self.lineage).await?.then_some(owner))
     }
 
     /// Releases the failed candidate if the same revision still holds it.
@@ -568,10 +614,7 @@ fn fork_pin_moved() -> Anomaly {
 fn apply_fork_root_pin(
     lineage: &mut Lineage, child: &str, now: i64, fallback_attempt: Uuid, fallback_expires: i64, root: (u64, [u8; 32]),
 ) -> Result<bool> {
-    let existing = lineage.edges.get(child);
-    let already_pinned = existing.is_some_and(|edge| edge.pinned().any(|held| *held == root));
-    let has_pending = existing.is_some_and(|edge| edge.newest.is_some_and(|pending| !edge.roots.contains(&pending)));
-    match pin_edge_gate(lineage.unlinked, existing.is_some(), lineage.membership().opens(), already_pinned, has_pending) {
+    match lineage.pin_gate(child, root) {
         PinEdgeGate::RejectUnlinked => Err(unlinked()),
         PinEdgeGate::AlreadyPinned => Ok(false),
         PinEdgeGate::RejectConflict => Err(fork_pin_moved()),
@@ -599,13 +642,11 @@ pub async fn begin_fork_root_pin(
     let fallback_attempt = fresh_uuid(store.keys().entropy().as_ref())?;
     let fallback_expires = now.saturating_add(DEFAULT_BIRTH_EDGE_MICROS);
     edit(store, parent, |lineage| {
-        if !lineage.edges.contains_key(&child) && !lineage.membership().opens() { return Err(unlinked()); }
         apply_fork_root_pin(lineage, &child, now, fallback_attempt, fallback_expires, root)
     }).await?;
     let manifest = manifest(parent);
-    let observed = manifest.read(store).await?;
-    let lineage = decode(observed.bytes.as_ref())?;
-    if !lineage.edges.get(&child).is_some_and(|edge| edge.pinned().any(|held| *held == root)) {
+    let (observed, lineage) = manifest.decoded(store).await?;
+    if !lineage.edges.get(&child).is_some_and(|edge| edge.pins(root)) {
         return Err(fork_pin_moved());
     }
     Ok(ForkRootPin { manifest, observed, lineage, child, root })
@@ -776,14 +817,18 @@ pub async fn children_page(store: &UnitStore, parent: Uuid, walk: &mut ListingWa
     walk.advance(page.next, Some(&directory))?;
     let mut children = Vec::new();
     for object in &page.entries {
-        let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
-        let child = Uuid::try_parse(name).map_err(|_| malformed())?;
+        let child = listed_child(&object.key)?;
         let recorded = lineage(store, child).await?;
-        if !recorded.unlinked && recorded.parent() == Some(parent) {
+        if live_child_matches(recorded.unlinked, recorded.parent() == Some(parent)) {
             children.push(child);
         }
     }
     Ok(Some(children))
+}
+
+fn listed_child(key: &ObjectKey) -> Result<Uuid> {
+    let name = key.as_str().rsplit('/').next().ok_or_else(malformed)?;
+    Uuid::try_parse(name).map_err(|_| malformed())
 }
 
 /// The children whose disposal has yet to unlink them.
@@ -1034,17 +1079,19 @@ pub async fn incoming_birth(store: &UnitStore, child: Uuid) -> Result<Option<Inc
             let lost = incoming_reference_lost(written_reference(store, catalog.owner, child).await?.is_none(), lineage(store, child).await?.birth_refused());
             Ok(Some(IncomingBirth { catalog, lost }))
         }
-        Above::AskReferences => {
-            let mut ancestry = Ancestry::of(store, child);
-            while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
-                if let Some((at, digest)) = birth_root_reference(store, birth.database, child).await? {
-                    return Ok(Some(IncomingBirth { catalog: NamedRoot { owner: birth.database, at, digest }, lost: false }));
-                }
-                if birth.birth != Birth::DeclaredLoss { break; }
-            }
-            Ok(None)
-        }
+        Above::AskReferences => incoming_by_reference(store, child).await,
     }
+}
+
+async fn incoming_by_reference(store: &UnitStore, child: Uuid) -> Result<Option<IncomingBirth>> {
+    let mut ancestry = Ancestry::of(store, child);
+    while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
+        if let Some((at, digest)) = birth_root_reference(store, birth.database, child).await? {
+            return Ok(Some(IncomingBirth { catalog: NamedRoot { owner: birth.database, at, digest }, lost: false }));
+        }
+        if birth.birth != Birth::DeclaredLoss { break; }
+    }
+    Ok(None)
 }
 
 /// The catalog of [`incoming_birth`] by its owner.
@@ -1147,13 +1194,18 @@ async fn confirm_lost_record(store: &UnitStore, child: Uuid, missing: Option<Los
 async fn probe_secondary_lost_record(
     store: &UnitStore, parent: Uuid, child: Uuid, probe: LostRecordProbe,
 ) -> Result<Option<LostRecord>> {
-    let missing = match probe {
-        LostRecordProbe::CheckReference => written_reference(store, parent, child).await?.is_none().then_some(LostRecord::Reference),
-        LostRecordProbe::CheckListEntry => (!contains(store, &child_entry(parent, CHILDREN, child)?).await?).then_some(LostRecord::ListEntry),
-        LostRecordProbe::CheckBirthRecord => (!crate::birth_origin::has_birth(store, child).await?).then_some(LostRecord::BirthRecord),
-        LostRecordProbe::None => None,
-    };
+    let missing = missing_secondary(store, parent, child, probe).await?;
     confirm_lost_record(store, child, missing).await
+}
+
+async fn missing_secondary(store: &UnitStore, parent: Uuid, child: Uuid, probe: LostRecordProbe) -> Result<Option<LostRecord>> {
+    use lineage_step::missing_record;
+    Ok(match probe {
+        LostRecordProbe::CheckReference => missing_record(written_reference(store, parent, child).await?.is_some(), LostRecord::Reference),
+        LostRecordProbe::CheckListEntry => missing_record(contains(store, &child_entry(parent, CHILDREN, child)?).await?, LostRecord::ListEntry),
+        LostRecordProbe::CheckBirthRecord => missing_record(crate::birth_origin::has_birth(store, child).await?, LostRecord::BirthRecord),
+        LostRecordProbe::None => None,
+    })
 }
 
 /// The first record of a birth that is gone. A birth writes its birth record, its reference, its register, the list entry and its
@@ -1247,16 +1299,9 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
     let borne = has_root(store, child).await?;
     let mut admitted = false;
     edit(store, child, |lineage| {
-        let decided = lineage.membership().spend_unborn();
-        admitted = match &decided {
-            Founding::Spend(_) => borne,
-            Founding::Born | Founding::Held => true,
-            Founding::Spent => false,
-        };
-        match decided {
-            Founding::Spend(next) if !borne => { lineage.decide(next); Ok(true) }
-            _ => Ok(false),
-        }
+        let (accepted, next) = membership::refusal(lineage.membership().spend_unborn(), borne);
+        admitted = accepted;
+        Ok(lineage.apply_membership(next))
     }).await?;
     release_birth_root(store, owner, child).await?;
     if admitted { return Ok(false); }
@@ -1344,15 +1389,21 @@ async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<(
 async fn accept_birth(store: &UnitStore, child: Uuid, born: Parent) -> Result<Parent> {
     let mut accepted = born;
     edit(store, child, |lineage| {
-        let recorded = lineage.born_of.filter(|recorded| recorded.is_birth(born));
-        match lineage.membership().bear(born, recorded.is_some()) {
-            Bearing::Spent => Err(unlinked()),
-            Bearing::Other => Err(parent_conflict()),
-            Bearing::Recorded => { accepted = recorded.unwrap_or(born); Ok(false) }
-            Bearing::Record(next) => { lineage.decide(next); Ok(true) }
-        }
+        let (parent, next) = birth_edit(lineage, born)?;
+        accepted = parent;
+        Ok(lineage.apply_membership(next))
     }).await?;
     Ok(accepted)
+}
+
+fn birth_edit(lineage: &Lineage, born: Parent) -> Result<(Parent, Option<Membership<Parent, ChildEdit>>)> {
+    let same = lineage.born_of.is_some_and(|recorded| recorded.is_birth(born));
+    match lineage.membership().bear(born, same) {
+        Bearing::Spent => Err(unlinked()),
+        Bearing::Other => Err(parent_conflict()),
+        Bearing::Recorded => Ok((lineage.born_of.ok_or_else(malformed)?, None)),
+        Bearing::Record(next) => Ok((born, Some(next))),
+    }
 }
 
 fn parent_conflict() -> Anomaly {
@@ -1408,6 +1459,10 @@ pub async fn forks_of_closed(store: &UnitStore, database: Uuid) -> Result<Forks>
         ClosedForksGate::CheckEdges => children(store, database).await?,
     };
     // A child that left meanwhile makes the list shorter than the count, and the next pass reads again.
+    check_closed_edges(store, &observed, born).await
+}
+
+async fn check_closed_edges(store: &UnitStore, observed: &Lineage, born: BTreeSet<Uuid>) -> Result<Forks> {
     if !matches!(closed_forks_gate(observed.closed, observed.unlinked, observed.has_pending_child_edit(), born.len() as u64, observed.live_children), ClosedForksGate::CheckEdges) {
         return Ok(Forks::UnderWay);
     }
@@ -1473,16 +1528,9 @@ pub async fn spend(store: &UnitStore, database: Uuid) -> Result<bool> {
         // A birth attempt can still record a parent. The manifest admits that or this.
         let mut free = None;
         edit(store, database, |lineage| {
-            let (answer, next) = match lineage.membership().spend_unborn() {
-                Founding::Born => (None, None),
-                Founding::Held => (Some(false), None),
-                Founding::Spent => (Some(true), None),
-                Founding::Spend(next) => (Some(true), Some(next)),
-            };
+            let (answer, next) = membership::disposal(lineage.membership().spend_unborn());
             free = answer;
-            let spends = next.is_some();
-            if let Some(next) = next { lineage.decide(next); }
-            Ok(spends)
+            Ok(lineage.apply_membership(next))
         }).await?;
         if let Some(free) = free { return Ok(free); }
     }
@@ -1547,13 +1595,18 @@ enum ChildStart {
 
 /// One attempt at [`change_child`]. `None` where the register of the parent has to be read again.
 async fn try_child_change(store: &UnitStore, register: &Manifest, child: Uuid, change: ChildChange) -> Result<Option<bool>> {
-    let observed = register.read(store).await?;
-    let current = decode(observed.bytes.as_ref())?;
+    let (observed, current) = register.decoded(store).await?;
     if current.membership().ended() { return answer_ended_parent(change).map(Some); }
     if let Some(pending) = current.child_edit {
         finish_child_edit(store, register.database, pending).await?;
         return Ok(None);
     }
+    start_child_change(store, register, child, change, observed, current).await
+}
+
+async fn start_child_change(
+    store: &UnitStore, register: &Manifest, child: Uuid, change: ChildChange, observed: Observed, current: Lineage,
+) -> Result<Option<bool>> {
     let started = match change {
         ChildChange::Link(born) => {
             start_child_link(store, current, register.database, child, born).await?
@@ -1579,19 +1632,15 @@ async fn start_child_link(store: &UnitStore, mut current: Lineage, parent: Uuid,
     let present = contains(store, &child_entry(parent, CHILDREN, child)?).await?;
     let recorded = lineage(store, child).await?;
     if !lineage_w29_step::may_link(born.database == parent, recorded.joins(born)) { return Err(unlinked()); }
-    let started = if present { None } else {
-        // The swap that promises the edit tests this read, so the edge is open when the link starts.
-        if !current.membership().admits(current.edges.contains_key(&edge_key(child))) { return Err(unlinked()); }
-        let started = begin_child_edit(store, &mut current, child, change, present)?.ok_or_else(unlinked)?;
-        // Register before promising a helpable link. A refused cut must
-        // never leave an edit that every future helper would have to refuse.
-        fork_retention::admit(store, parent, child, born.source_through).await?;
-        Some(started)
-    };
-    Ok(match started {
-        Some(pending) => ChildStart::Started(Box::new(current), pending),
-        None => ChildStart::Settled { listed: present },
-    })
+    if !lineage_step::link_allowed(present, current.membership().admits(current.edges.contains_key(&edge_key(child)))) {
+        return Err(unlinked());
+    }
+    if present { return Ok(ChildStart::Settled { listed: true }); }
+    let pending = begin_child_edit(store, &mut current, child, change, present)?.ok_or_else(unlinked)?;
+    // Register before promising a helpable link. A refused cut must
+    // never leave an edit that every future helper would have to refuse.
+    fork_retention::admit(store, parent, child, born.source_through).await?;
+    Ok(ChildStart::Started(Box::new(current), pending))
 }
 
 /// The child may still promise the link it recorded. The unlink counts it first, so that both take turns on the manifest of
@@ -1614,15 +1663,15 @@ async fn promise_child_edit(
 ) -> Result<Option<bool>> {
     if !register.swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await? { return Ok(None); }
     let finished = finish_child_edit(store, register.database, pending).await?;
-    answer_child_change(matches!(pending.change, ChildChange::Link(_)), finished)
+    answer_child_change(pending.is_link(), finished)
+}
+
+impl ChildEdit {
+    fn is_link(&self) -> bool { matches!(self.change, ChildChange::Link(_)) }
 }
 
 fn answer_child_change(link: bool, finished: Finished) -> Result<Option<bool>> {
-    let (applied, withdrawn) = match finished {
-        Finished::Applied => (true, false),
-        Finished::Withdrawn => (false, true),
-        Finished::Elsewhere => (false, false),
-    };
+    let (applied, withdrawn) = child_edit_run::finish_flags(finished);
     match lineage_w29_step::change_end(link, applied, withdrawn) {
         ChangeEnd::Applied => Ok(Some(true)),
         ChangeEnd::Refused => Err(unlinked()),
@@ -1666,18 +1715,24 @@ async fn run_child_edit_act(
 }
 
 fn decide_child_edit_end(end: std::result::Result<Finished, child_edit_run::Unfinished<Anomaly>>) -> Result<Option<Finished>> {
-    let (ok, moved, unsettled) = match &end {
-        Ok(_) => (true, false, false),
-        Err(child_edit_run::Unfinished::Moved) => (false, true, false),
-        Err(child_edit_run::Unfinished::Unsettled) => (false, false, true),
-        Err(child_edit_run::Unfinished::Failed(_)) => (false, false, false),
-    };
-    match (finish_edit_step(ok, moved, unsettled), end) {
-        (FinishEditStep::ReturnOk, Ok(finished)) => Ok(Some(finished)),
-        (FinishEditStep::RetryMoved, _) => Ok(None),
-        (FinishEditStep::FailMalformed, _) => Err(malformed()),
-        (FinishEditStep::FailPropagate, Err(child_edit_run::Unfinished::Failed(error))) => Err(error),
-        _ => Err(malformed()),
+    match edit_completion(&end) {
+        FinishEditStep::ReturnOk => end.map(Some).map_err(|_| malformed()),
+        FinishEditStep::RetryMoved => Ok(None),
+        FinishEditStep::FailMalformed => Err(malformed()),
+        FinishEditStep::FailPropagate => {
+            let Err(child_edit_run::Unfinished::Failed(error)) = end else { return Err(malformed()) };
+            Err(error)
+        }
+    }
+}
+
+fn edit_completion(end: &std::result::Result<Finished, child_edit_run::Unfinished<Anomaly>>) -> FinishEditStep {
+    use child_edit_run::Unfinished;
+    match end {
+        Ok(_) => finish_edit_step(true, false, false),
+        Err(Unfinished::Moved) => finish_edit_step(false, true, false),
+        Err(Unfinished::Unsettled) => finish_edit_step(false, false, true),
+        Err(Unfinished::Failed(_)) => finish_edit_step(false, false, false),
     }
 }
 
@@ -1685,7 +1740,7 @@ fn decide_child_edit_end(end: std::result::Result<Finished, child_edit_run::Unfi
 /// can read its child, stop through the whole disposal of that child and then start the link: that link is withdrawn,
 /// where a refusal would hold the parent for ever. [`child_edit_run`] decides each attempt.
 async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) -> Result<Finished> {
-    let link = matches!(pending.change, ChildChange::Link(_));
+    let link = pending.is_link();
     let mut backoff = store.cas_backoff();
     loop {
         backoff.wait().await;
@@ -1700,22 +1755,16 @@ async fn child_edit_act(
     store: &UnitStore, parent: Uuid, pending: ChildEdit, act: child_edit_run::Act<(Observed, Lineage)>,
 ) -> Result<child_edit_run::Told<(Observed, Lineage), Anomaly>> {
     use child_edit_run::{Act, Told};
-    let child = pending.child;
-    Ok(match act {
-        Act::Read => read_child_edit(store, parent, pending).await?,
-        Act::Joins | Act::Enter | Act::JoinsStill => child_link_act(store, parent, pending, act).await?,
-        Act::Spend => Told::Spent(spend_unheld(store, child, Some(pending.id)).await?),
-        Act::Listed => Told::Listed(contains(store, &child_entry(parent, CHILDREN, child)?).await?),
-        Act::Unlist => {
-            delete_child_entries(store, parent, child).await?;
-            Told::Unlisted
-        }
+    match act {
+        Act::Read => read_child_edit(store, parent, pending).await,
+        Act::Joins | Act::Enter | Act::JoinsStill => child_link_act(store, parent, pending, act).await,
+        Act::Spend | Act::Listed | Act::Unlist => child_unlink_act(store, parent, pending, act).await,
         Act::Store((observed, mut current), how) => {
             let next = current.membership().finish(how).ok_or_else(malformed)?;
             current.decide(next);
-            Told::Stored(manifest(parent).swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await?)
+            manifest(parent).store_lineage(store, &observed, &current).await.map(Told::Stored)
         }
-    })
+    }
 }
 
 async fn read_child_edit(
@@ -1730,7 +1779,27 @@ async fn read_child_edit(
     })
 }
 
-/// The acts that only a link has.
+async fn child_unlink_act(
+    store: &UnitStore, parent: Uuid, pending: ChildEdit, act: child_edit_run::Act<(Observed, Lineage)>,
+) -> Result<child_edit_run::Told<(Observed, Lineage), Anomaly>> {
+    use child_edit_run::{Act, Told};
+    let child = pending.child;
+    match act {
+        Act::Spend => spend_unheld(store, child, Some(pending.id)).await.map(Told::Spent),
+        Act::Listed => contains(store, &child_entry(parent, CHILDREN, child)?).await.map(Told::Listed),
+        Act::Unlist => delete_child_entries(store, parent, child).await.map(|()| Told::Unlisted),
+        Act::Read | Act::Joins | Act::Enter | Act::JoinsStill | Act::Store(..) => Err(malformed()),
+    }
+}
+
+async fn enter_child(store: &UnitStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
+    if birth == Birth::DeclaredLoss {
+        child_entry(parent, LOSSES, child)?.write(store, framed(FORMAT, b"")).await?;
+    }
+    child_entry(parent, CHILDREN, child)?.write(store, framed(FORMAT, b"")).await?;
+    Ok(())
+}
+
 async fn child_link_act(
     store: &UnitStore, parent: Uuid, pending: ChildEdit, act: child_edit_run::Act<(Observed, Lineage)>,
 ) -> Result<child_edit_run::Told<(Observed, Lineage), Anomaly>> {
@@ -1741,10 +1810,7 @@ async fn child_link_act(
             Told::Joins(born.database == parent && lineage(store, child).await?.joins(born)),
         (Act::Enter, ChildChange::Link(born)) => {
             // The link already recorded the permanent retention before its manifest CAS.
-            if born.birth == Birth::DeclaredLoss {
-                child_entry(parent, LOSSES, child)?.write(store, framed(FORMAT, b"")).await?;
-            }
-            child_entry(parent, CHILDREN, child)?.write(store, framed(FORMAT, b"")).await?;
+            enter_child(store, parent, child, born.birth).await?;
             Told::Entered
         }
         (Act::Joins | Act::Enter | Act::JoinsStill, ChildChange::Unlink)
@@ -1762,10 +1828,7 @@ async fn edit(store: &UnitStore, database: Uuid, mut change: impl FnMut(&mut Lin
     let mut backoff = store.cas_backoff();
     loop {
         backoff.wait().await;
-        let observed = manifest.read(store).await?;
-        let mut lineage = decode(observed.bytes.as_ref())?;
-        if !change(&mut lineage)? { return Ok(()); }
-        if manifest.swap(store, &observed, encode(store.keys().entropy().as_ref(), &lineage)?).await? { return Ok(()); }
+        if manifest.try_change(store, &mut change).await? { return Ok(()); }
     }
 }
 
@@ -1787,12 +1850,16 @@ pub enum ChildBirth {
 pub async fn child_birth(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<ChildBirth> {
     if !contains(store, &child_entry(parent, CHILDREN, child)?).await? { return Ok(ChildBirth::NotForked); }
     let child = lineage(store, child).await?;
-    if child.unlinked { return Ok(ChildBirth::NotForked); }
-    Ok(match child.born_of {
+    Ok(recorded_child_birth(parent, &child))
+}
+
+fn recorded_child_birth(parent: Uuid, child: &Lineage) -> ChildBirth {
+    if child.unlinked { return ChildBirth::NotForked; }
+    match child.born_of {
         Some(Parent { database, birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) if database == parent => ChildBirth::Forked { at, as_of },
         Some(_) => ChildBirth::NotForked,
         None => ChildBirth::Unrecorded,
-    })
+    }
 }
 
 /// `database`'s manifest: its parent and its open edges.
@@ -1829,6 +1896,10 @@ pub async fn birth_path(store: &UnitStore, successor: Uuid, source: Uuid, throug
     if !lineage(store, successor).await?.birth_admitted() {
         return Err(unlinked());
     }
+    trace_birth(store, successor, source, through).await
+}
+
+async fn trace_birth(store: &UnitStore, successor: Uuid, source: Uuid, through: u64) -> Result<BirthPath> {
     let mut losses = Vec::new();
     let mut ancestry = Ancestry::of(store, successor);
     while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
@@ -1889,7 +1960,7 @@ impl Descent {
     /// this storage domain. The birth record is read only where the manifest records none and a founder is not certain.
     async fn require(&self, store: &UnitStore, database: Uuid, own: &Lineage) -> Result<()> {
         let recorded = own.born_of.is_some() || own.unlinked;
-        if recorded || matches!(self.word, Word::Fold { succeeds: false } if self.ancestors.is_empty()) { return Ok(()); }
+        if !lineage_step::needs_origin(recorded, matches!(self.word, Word::Fold { succeeds: false }), self.ancestors.is_empty()) { return Ok(()); }
         self.require_birth_record(store, database, recorded).await
     }
 
@@ -1960,22 +2031,24 @@ async fn walk_losses(
     let mut links = LossLinks::new();
     let mut seen = BTreeMap::new();
     while let Some((from, needed)) = pending.pop() {
-        if let Some(&present) = seen.get(&from) {
-            if chain::is_missing(needed, present) { return Err(unrecorded()); }
-            continue;
-        }
-        let (present, own) = written_register(store, from).await?;
-        if chain::is_missing(needed, present) { return Err(unrecorded()); }
+        if !lineage_step::visit_register(needed, seen.get(&from).copied()).ok_or_else(unrecorded)? { continue; }
+        let (present, own) = read_loss_register(store, from, needed, told.get(&from)).await?;
         seen.insert(from, present);
-        match told.get(&from) {
-            Some(descent) => descent.require(store, from, &own).await?,
-            None if needed => Descent::above(Vec::new()).require(store, from, &own).await?,
-            None => {}
-        }
         join_lost(from, &own, &mut links, &mut pending);
         join_successors(store, from, &mut links, &mut pending).await?;
     }
     Ok(links)
+}
+
+async fn read_loss_register(store: &UnitStore, from: Uuid, needed: bool, descent: Option<&Descent>) -> Result<(bool, Lineage)> {
+    let (present, own) = written_register(store, from).await?;
+    if chain::is_missing(needed, present) { return Err(unrecorded()); }
+    match descent {
+        Some(descent) => descent.require(store, from, &own).await?,
+        None if needed => Descent::above(Vec::new()).require(store, from, &own).await?,
+        None => {}
+    }
+    Ok((present, own))
 }
 
 /// Whether the register of `database` was ever written, and what it says. One that was not says nothing.
@@ -1997,9 +2070,7 @@ fn join_lost(from: Uuid, own: &Lineage, links: &mut LossLinks, pending: &mut Vec
 async fn join_successors(store: &UnitStore, from: Uuid, links: &mut LossLinks, pending: &mut Vec<(Uuid, bool)>) -> Result<()> {
     for child in indexed(store, from, LOSSES).await? {
         let successor = lineage(store, child).await?;
-        let recorded = successor.born_of
-            .is_some_and(|born| lineage_w29_step::records_loss(born.database == from, born.birth == Birth::DeclaredLoss));
-        match chain::loss(true, successor.unlinked, recorded) {
+        match successor.loss_from(from) {
             Loss::Joins => {
                 links.insert((from, child));
                 pending.push((child, true));
