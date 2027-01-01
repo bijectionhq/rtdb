@@ -1253,41 +1253,44 @@ async fn stage_distinct_batch_individual(
     }
 }
 
-/// The position that the receipt of `prepared` was read at, where the kept decisions can bring it forward to the durable cut.
-fn receipt_position(
-    prepared: &Prefetched, generation: SpeculativeGeneration, durable_cut: rtdb_storage_encoding::coord::TimedCut,
-) -> Option<u64> {
-    let read = prepared.durable.cut();
-    let pos = read.basis.position();
-    submission_step::receipt_position_candidate(
-        prepared.mark.generation == generation, read == durable_cut, pos, durable_cut.basis.position(),
-    ).then_some(pos)
-}
-
-fn collect_receipt_positions(pipeline: &SpeculativeHead, queued: &[Work]) -> Vec<u64> {
+/// None when no receipt needs to move. Stale reads with no candidate position still need individual advancement.
+fn collect_receipt_positions(pipeline: &SpeculativeHead, queued: &[Work]) -> Option<Vec<u64>> {
     let durable_cut = pipeline.durable().cut();
     let generation = pipeline.generation();
-    let mut positions: Vec<u64> = queued.iter()
-        .filter_map(|work| work.prefetched.as_ref())
-        .filter_map(|prepared| receipt_position(prepared, generation, durable_cut))
-        .collect();
+    let mut positions = Vec::new();
+    let mut current = true;
+    for prepared in queued.iter().filter_map(|work| work.prefetched.as_ref()) {
+        let read = prepared.durable.cut();
+        let pos = read.basis.position();
+        let same_cut = read == durable_cut;
+        current &= same_cut;
+        if submission_step::receipt_position_candidate(
+            prepared.mark.generation == generation, same_cut, pos, durable_cut.basis.position(),
+        ) && positions.last() != Some(&pos) {
+            positions.push(pos);
+        }
+    }
+    if current { return None; }
     positions.sort_unstable();
     positions.dedup();
-    positions
+    Some(positions)
 }
 
 fn rebase_untouched_receipt(
+    pipeline: &SpeculativeHead,
     work: &mut QueuedWrite,
-    durable_cut: rtdb_storage_encoding::coord::TimedCut,
-    untouched: bool,
-    generation: SpeculativeGeneration,
     examined: Examined,
+    is_untouched: impl FnOnce(rtdb_storage_encoding::id::Iid, u64) -> bool,
 ) -> bool {
     let Some(prepared) = work.prefetched.as_mut() else { return true };
+    let durable_cut = pipeline.durable().cut();
     let from = prepared.durable.cut();
     if from == durable_cut { return true; }
-    let (same_generation, covered) = (prepared.mark.generation == generation, examined.covers(from.basis.position()));
+    let pos = from.basis.position();
+    let (same_generation, covered) = (prepared.mark.generation == pipeline.generation(), examined.covers(pos));
     let (anchor, namespace, key) = (work.request.anchor, work.origin.receipt_namespace(), work.request.key.as_bytes());
+    let untouched = same_generation && covered
+        && is_untouched(pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, anchor), pos);
     submission_step::receipt_fast_advance_eligible(same_generation, covered, untouched)
         && rebase_receipt(prepared, (anchor, namespace, key), durable_cut)
 }
@@ -1313,20 +1316,6 @@ fn install_advanced(prepared: &mut Prefetched, advanced: Result<Option<ReadSet>>
     }
 }
 
-fn indexed_advance_one(
-    pipeline: &SpeculativeHead,
-    work: &mut QueuedWrite,
-    durable_cut: rtdb_storage_encoding::coord::TimedCut,
-    generation: SpeculativeGeneration,
-    examined: Examined,
-) -> bool {
-    let from_pos = work.prefetched.as_ref().map_or(0, |p| p.durable.cut().basis.position());
-    let namespace = work.origin.receipt_namespace();
-    let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
-    let untouched = !pipeline.footprint_index().receipt_iid_touched_after(iid, from_pos);
-    rebase_untouched_receipt(work, durable_cut, untouched, generation, examined)
-}
-
 /// The first of `positions` from which on the footprint index knows each decision that is kept.
 fn indexed_from(pipeline: &SpeculativeHead, positions: &[u64], durable_pos: u64) -> Option<u64> {
     let generation = pipeline.generation();
@@ -1341,14 +1330,14 @@ fn try_indexed_receipt_advance(
     queued: &mut [Work],
     positions: &[u64],
 ) -> bool {
-    let durable_cut = pipeline.durable().cut();
-    let durable_pos = durable_cut.basis.position();
-    let generation = pipeline.generation();
+    let durable_pos = pipeline.durable_position();
     let Some(min_pos) = indexed_from(pipeline, positions, durable_pos) else { return false };
     let examined = Examined { from: min_pos, through: durable_pos, any: 0 };
     let mut all_advanced = true;
     for work in queued.iter_mut() {
-        all_advanced &= indexed_advance_one(pipeline, work, durable_cut, generation, examined);
+        all_advanced &= rebase_untouched_receipt(pipeline, work, examined, |iid, pos| {
+            !pipeline.footprint_index().receipt_iid_touched_after(iid, pos)
+        });
     }
     all_advanced
 }
@@ -1389,8 +1378,8 @@ fn scan_receipt_summary(
 ) -> Option<(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)> {
     let durable_pos = pipeline.durable().cut().basis.position();
     let generation = pipeline.generation();
-    let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
-    positions.into_iter().find_map(|min_pos| scan_receipt_range(pipeline, min_pos, durable_pos, generation, &receipts_table))
+    let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table_ref();
+    positions.into_iter().find_map(|min_pos| scan_receipt_range(pipeline, min_pos, durable_pos, generation, receipts_table))
 }
 
 fn record_receipt_headers(
@@ -1409,26 +1398,18 @@ fn record_receipt_headers(
     }
 }
 
-fn try_summary_receipt_advance(
-    pipeline: &SpeculativeHead,
-    work: &mut QueuedWrite,
-    summary: &(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>),
-) -> bool {
-    let (examined, receipt_pos) = summary;
-    let durable_cut = pipeline.durable().cut();
-    let from_pos = work.prefetched.as_ref().map_or(0, |p| p.durable.cut().basis.position());
-    let namespace = work.origin.receipt_namespace();
-    let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
-    let untouched = examined.untouched(from_pos, receipt_pos.get(&iid).copied());
-    rebase_untouched_receipt(work, durable_cut, untouched, pipeline.generation(), *examined)
-}
-
 fn advance_single_receipt(
     pipeline: &SpeculativeHead,
     work: &mut QueuedWrite,
     summary: Option<&(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)>,
 ) {
-    if let Some(summary) = summary && try_summary_receipt_advance(pipeline, work, summary) { return; }
+    if let Some((examined, receipt_pos)) = summary
+        && rebase_untouched_receipt(pipeline, work, *examined, |iid, pos| {
+            examined.untouched(pos, receipt_pos.get(&iid).copied())
+        })
+    {
+        return;
+    }
     let durable_cut = pipeline.durable().cut();
     let Some(prepared) = work.prefetched.as_mut() else { return };
     let from = prepared.durable.cut();
@@ -1443,7 +1424,7 @@ fn advance_single_receipt(
 /// receipt rows per write via `bring_forward`, falling back to `SpeculativeHead::advance_receipts`
 /// whenever a receipt iid was written or an index/renewal change occurred.
 fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
-    let positions = collect_receipt_positions(pipeline, queued);
+    let Some(positions) = collect_receipt_positions(pipeline, queued) else { return };
     if try_indexed_receipt_advance(pipeline, queued, &positions) {
         return;
     }
@@ -3283,6 +3264,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn receipt_advancement_probes_only_covered_stale_reads_of_the_live_generation() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        database.apply_transaction(&put(200, 0, "seed")).await.unwrap();
+        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+        let generation = database.seat.phase.writer().unwrap().pipeline.generation();
+        let (mut item, _) = work(put(1, 1, "pending"), epoch, generation);
+        let (missing, _) = work(put(2, 2, "missing"), epoch, generation);
+        item.prefetched = Some(database.writes().prefetch_at_snapshot(&item.request, &item.claims).await.unwrap());
+        let pipeline = &database.seat.phase.writer().unwrap().pipeline;
+        let mut batch = [item, missing];
+        assert_eq!(collect_receipt_positions(pipeline, &batch), None);
+        let cut = pipeline.durable().cut();
+        let span = Examined { from: 0, through: cut.basis.position(), any: 0 };
+        let unused = |_, _| -> bool { panic!("unnecessary receipt probe") };
+        for item in &mut batch {
+            assert!(rebase_untouched_receipt(pipeline, item, span, unused));
+        }
+        let mut read = cut;
+        read.system_time.0 ^= 1;
+        batch[0].prefetched.as_mut().unwrap().durable = ReadSet::empty(read);
+        assert_eq!(collect_receipt_positions(pipeline, &batch), Some(vec![]));
+        assert!(!rebase_untouched_receipt(pipeline, &mut batch[0], span, unused));
+        read.basis = Basis::new(cut.basis.database_id(), 0);
+        let prepared = batch[0].prefetched.as_mut().unwrap();
+        prepared.durable = ReadSet::empty(read);
+        prepared.mark.generation.generation ^= 1;
+        assert_eq!(collect_receipt_positions(pipeline, &batch), Some(vec![]));
+        assert!(!rebase_untouched_receipt(pipeline, &mut batch[0], span, unused));
+        batch[0].prefetched.as_mut().unwrap().mark.generation = generation;
+        assert_eq!(collect_receipt_positions(pipeline, &batch), Some(vec![0]));
+        let request = &batch[0].request;
+        let expected = pipeline.durable().anchored_receipt_iid(&request.key, None, request.anchor);
+        let mut probe = None;
+        assert!(!rebase_untouched_receipt(pipeline, &mut batch[0], span, |iid, pos| {
+            probe = Some((iid, pos));
+            false
+        }));
+        assert_eq!(probe, Some((expected, 0)));
+    }
+
+    #[tokio::test]
     async fn advance_prepared_receipts_fast_path_advances_untouched_and_preserves_retry_detection() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -3322,6 +3346,8 @@ mod tests {
         let mut batch = vec![fresh_work, retry_work];
         {
             let writer = database.seat.phase.serving().unwrap();
+            let from = batch[0].prefetched.as_ref().unwrap().durable.cut().basis.position();
+            assert_eq!(collect_receipt_positions(&writer.pipeline, &batch), Some(vec![from]));
             advance_prepared_receipts(&writer.pipeline, &mut batch);
         }
 
