@@ -12916,7 +12916,24 @@ rust/crates/erasure/src/settlement.rs	state	shell	foreign_cut of settlement_step
 rust/crates/erasure/src/settlement.rs	later_jobs	shell	Reads later committed supersets and records progress and recovery mount identity only after checking outstanding audit findings
 rust/crates/erasure/src/settlement.rs	reviewed_purge	shell	Requires read_logs for the durable discharge before reading each contributing job and checking the named logs
 rust/crates/erasure/src/settlement.rs	audited_routers	shell	Projects issuer coverage and mount identity into recovery_source and checks read_subjects and the audited mask before collecting retired routers
+rust/crates/erasure/src/settlement.rs	archived_discharge	shell	Project the ledger discharge into the standing check.
+rust/crates/erasure/src/settlement.rs	check_cut	shell	Report the foreign_cut decision before reading settlement evidence.
+rust/crates/erasure/src/settlement.rs	check_proposal	shell	Report other_proposal before archive preparation.
+rust/crates/erasure/src/settlement.rs	covered_payments	shell	Check payment_covers in the job that paid each member.
+rust/crates/erasure/src/settlement.rs	current_images	shell	Gather each source log inventory and stop on missing evidence.
+rust/crates/erasure/src/settlement.rs	current_member_logs	shell	Check unit coverage and progress before rereading the logs.
+rust/crates/erasure/src/settlement.rs	disposal_current	shell	Read a disposal end for end_differs only for disposed members.
+rust/crates/erasure/src/settlement.rs	kept_after_refusal	shell	Read the last word again before applying unread_after_sweep.
+rust/crates/erasure/src/settlement.rs	member_discharge	shell	Project the paid discharge into durable coordinates.
+rust/crates/erasure/src/settlement.rs	member_resolution	shell	Read a resolution and apply skip_resolution before its entries.
+rust/crates/erasure/src/settlement.rs	observed	shell	Project the timestamp only from a purged state.
+rust/crates/erasure/src/settlement.rs	paid_jobs	shell	Take each later job accepted by borrowed_job.
+rust/crates/erasure/src/settlement.rs	paid_purge	shell	Merge each paying job into the member purge before attributing receipt work.
+rust/crates/erasure/src/settlement.rs	read_later_job	shell	Read committed covering progress and retain it only after a clean audit.
+rust/crates/erasure/src/settlement.rs	retired_models	shell	Look up router retirements for the models reached by the subjects.
+rust/crates/erasure/src/settlement.rs	settle_receipt	shell	Read router, purge and resolution evidence in order.
 rust/crates/erasure/src/settlement/carried.rs	carried	shell	Reads carried marks and checked losses, applies carried_observation to line and receipt dates and reports outstanding_since on a pending decision
+rust/crates/erasure/src/settlement/carried.rs	carried_state	shell	Apply carried_observation to the lost region evidence and its final timestamp.
 rust/crates/erasure/src/settlement/lost_regions.rs	outstanding_since	shell	Groups outstanding losses by region and folds settlement_step::earliest_loss over each group
 rust/crates/erasure/src/settlement/lost_regions.rs	read	shell	Partitions replaced_regions by checked region_destruction reads and hashes the signed bytes, propagating read and encoding failures
 rust/crates/erasure/src/settlement/missing.rs	add_log_lines	shell	Adds the outstanding log and image lines for each purge log.
@@ -12932,6 +12949,12 @@ rust/crates/erasure/src/settlement/missing.rs	publish_settled	shell	Reads public
 rust/crates/erasure/src/settlement/missing.rs	receipt_given_up	shell	Asks the archive for GivenUp at the committed basis and returns false without an archive
 rust/crates/erasure/src/settlement/missing.rs	record_unproven	shell	Passes the judged count to give_up and writes the entry and missing lines only on GivenUp. Returns Published or OwedSince unchanged. The purge-receipt shell pins the register and mark arguments.
 rust/crates/erasure/src/settlement/missing.rs	subject_lines	shell	Reads subjects and projects audit and router evidence into missing lines.
+rust/crates/erasure/src/settlement/missing.rs	family_lines	shell	Collect the family window or record its missing line.
+rust/crates/erasure/src/settlement/missing.rs	open_late_roots	shell	Read disposal for outstanding root debts and apply resolve_late.
+rust/crates/erasure/src/settlement/missing.rs	purged_candidate	shell	Pass the purged or held state to candidate for both publication and timestamp reads.
+rust/crates/erasure/src/settlement/missing.rs	recovery_lines	shell	Add the recovery and file lines selected by missing_step.
+rust/crates/erasure/src/settlement/missing.rs	root_lines	shell	List databases with an outstanding root obligation.
+rust/crates/erasure/src/settlement/missing.rs	unproven_record	shell	Encode the committed cut, target, ordinals and missing lines.
 rust/crates/erasure/src/storage.rs	disposed	shell	passes the call to is_disposed; open callees: is_disposed (reclaim-ledger/src/collection.rs)
 rust/crates/erasure/src/storage.rs	ledger_sweep_begun	shell	Reads admission before lineage and passes both observations to overlooked::sweep_begun, propagating either failure
 rust/crates/erasure/src/storage.rs	lineage_keys	shell	reads the keys of the database

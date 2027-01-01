@@ -121,12 +121,14 @@ impl<'a> ErasureRecords<'a> {
         match self.committed(position).await {
             Ok(entry) => Ok(entry.map(|entry| KeptErase::Entry(Box::new(entry)))),
             // An entry can go once the last word on its erase is stored, so that is asked again before anything is concluded.
-            Err(error) => match self.last_word(position).await? {
-                Some(last) => Ok(Some(last)),
-                None if crate::storage::ledger_sweep_begun(self.store, self.issuer).await? => Ok(None),
-                None => Err(error),
-            },
+            Err(error) => self.kept_after_refusal(position, error).await,
         }
+    }
+
+    async fn kept_after_refusal(&self, position: u64, error: Anomaly) -> Result<Option<KeptErase>> {
+        if let Some(last) = self.last_word(position).await? { return Ok(Some(last)); }
+        let swept = crate::storage::ledger_sweep_begun(self.store, self.issuer).await?;
+        settlement_step::unread_after_sweep(swept, error)
     }
 
     /// The published receipt of the erase at `position`, or the record that it can not be proved. Both outlive the ledger.
@@ -177,18 +179,23 @@ impl<'a> ErasureRecords<'a> {
 
     /// When the erase at `position` settled ([`Self::purge_landed`]), `None` while it has not.
     async fn settled_at(&self, position: u64) -> Result<Option<Timestamp>> {
-        let observed = |state: ErasureState| match state {
-            ErasureState::Purged { observed, .. } => Some(observed),
-            _ => None,
-        };
-        if let Some(retired) = self.retired(position).await? { return Ok(observed(retired.state)); }
+        if let Some(retired) = self.retired(position).await? { return Ok(Self::observed(retired.state)); }
         let Some(committed) = self.committed(position).await? else { return Ok(None) };
-        let erased = Basis::new(self.issuer.into_bytes(), position);
-        match self.state(erased, &committed, |_| 0).await {
-            Ok(state) => Ok(observed(state)),
-            Err(error) if error.code == crate::errors::ERASE_STAGING_HELD => Ok(None),
-            Err(error) => Err(error),
+        Ok(self.purged_candidate(&committed).await?.and_then(Self::observed))
+    }
+
+    fn observed(state: ErasureState) -> Option<Timestamp> {
+        match state {
+            ErasureState::Purged { observed, .. } => Some(observed),
+            ErasureState::Pending { .. } | ErasureState::Unproven { .. } => None,
         }
+    }
+
+    fn check_cut(&self, erased: Basis, committed: &CommittedErase) -> Result<()> {
+        if settlement_step::foreign_cut(erased == committed.basis, erased.database_id() == self.issuer.into_bytes()) {
+            return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS, "The committed erase belongs to a different cut"));
+        }
+        Ok(())
     }
 
     /// The state of the committed erase at `erased`. It is purged only once every line of its receipt settled, and dated
@@ -199,19 +206,17 @@ impl<'a> ErasureRecords<'a> {
     pub async fn state(
         &self, erased: Basis, committed: &CommittedErase, backups: impl FnOnce(Timestamp) -> u64,
     ) -> Result<ErasureState> {
-        if settlement_step::foreign_cut(erased == committed.basis, erased.database_id() == self.issuer.into_bytes()) {
-            return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS, "The committed erase belongs to a different cut"));
-        }
+        self.check_cut(erased, committed)?;
         let entry = committed.entry();
         let position = erased.position();
         let erased = TimedCut { basis: erased, system_time: entry.t_e };
         // A purge target the arming rule refuses is no earlier than the legal deadline: it reports that alone. The target
         // runs from the commit and the deadline from the request, so the deadline of an old request can come first.
         let erase_by = entry.erase_by;
-        let target = rtdb_domain::erasure_time::purge_target(entry.t_e).unwrap_or(erase_by);
+        let target = settlement_step::target(rtdb_domain::erasure_time::purge_target(entry.t_e), erase_by);
         // The issuer's committed entry is the family mask: every member's reads admit it without resolving the erase.
         let family_masked = true;
-        let Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts } = match self.settlement(position, entry).await? {
+        let settled = match self.settlement(position, entry).await? {
             Settlement::Purged(settled) => settled,
             Settlement::Pending => return Ok(ErasureState::Pending {
                 erased, target, erase_by, family_masked, replica_unavailable_regions: Default::default(),
@@ -219,7 +224,7 @@ impl<'a> ErasureRecords<'a> {
             Settlement::StagingHeld => return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,
                 "Staging or unretired payload keys still hold the erase's purge receipt")),
         };
-        let settled = Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts };
+        let parts = settled.parts;
         let evidence = self.purge_evidence(erased, backups(erased.system_time), settled);
         self.answered(erased, entry, target, evidence, parts).await
     }
@@ -287,9 +292,7 @@ impl<'a> ErasureRecords<'a> {
     ) -> Result<ErasureState> {
         let Some(archive) = self.purge_archive() else { return Ok(state) };
         let ErasureState::Purged { erased, observed, target, erase_by, evidence } = state else { return Ok(state) };
-        if settlement_step::other_proposal(committed.basis == erased.basis, position, committed.basis.position()) {
-            return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS, "The archive proposal names a different erase"));
-        }
+        Self::check_proposal(committed, erased, position)?;
         let receipt = ArchivedPurge {
             recovery_bucket: committed.entry().recovery_bucket.clone(), erase_ordinals: committed.entry().erase_ordinals.clone(),
             erased, observed, target, erase_by, evidence,
@@ -317,6 +320,13 @@ impl<'a> ErasureRecords<'a> {
         Ok(published.map_or(pending, purged))
     }
 
+    fn check_proposal(committed: &CommittedErase, erased: TimedCut, position: u64) -> Result<()> {
+        if settlement_step::other_proposal(committed.basis == erased.basis, position, committed.basis.position()) {
+            return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS, "The archive proposal names a different erase"));
+        }
+        Ok(())
+    }
+
     /// Reopen every archived discharge at its source, including the issuer's own.
     /// Coverage in a sibling job cannot supply a missing claim or disposal end.
     /// Return every log whose historical image verdict needs a live review after fencing.
@@ -327,14 +337,30 @@ impl<'a> ErasureRecords<'a> {
         let Some(settlement) = &receipt.evidence.durable_settlement else { return Ok(None) };
         let own = receipt.erased.basis.position();
         let Some(sources) = self.discharge_sources(settlement, own).await? else { return Ok(None) };
+        self.current_images(own, entry, lower, settlement, sources, &receipt.evidence.databases).await
+    }
+
+    async fn current_images(
+        &self, own: u64, entry: &Entry, lower: i64, settlement: &DurableSettlement,
+        sources: BTreeMap<u64, Vec<(Uuid, MemberDischarge)>>, listed: &[DatabaseId],
+    ) -> Result<Option<BTreeMap<u64, BTreeSet<Uuid>>>> {
         let mut images = BTreeMap::new();
         for (at, members) in sources {
-            if !self.closed_again(at, own, entry).await? { return Ok(None); }
-            let Some(progress) = self.source_progress(at, own, lower, settlement, &members).await? else { return Ok(None) };
-            let Some(logs) = self.source_logs(at, own, progress, &receipt.evidence.databases).await? else { return Ok(None) };
+            let Some(logs) = self.current_member_logs(at, own, entry, lower, settlement, &members, listed).await? else {
+                return Ok(None);
+            };
             images.insert(at, logs);
         }
         Ok(Some(images))
+    }
+
+    async fn current_member_logs(
+        &self, at: u64, own: u64, entry: &Entry, lower: i64, settlement: &DurableSettlement,
+        members: &[(Uuid, MemberDischarge)], listed: &[DatabaseId],
+    ) -> Result<Option<BTreeSet<Uuid>>> {
+        if !self.closed_again(at, own, entry).await? { return Ok(None); }
+        let Some(progress) = self.source_progress(at, own, lower, settlement, members).await? else { return Ok(None) };
+        self.source_logs(at, own, progress, listed).await
     }
 
     /// The members of the archived settlement by the job that discharged each, the erase's own among them. `None` where it
@@ -347,13 +373,16 @@ impl<'a> ErasureRecords<'a> {
         sources.entry(own).or_default();
         let collection = CollectionRecords::new(self.store);
         for (database, discharge) in &settlement.members {
-            if let MemberDischarge::Disposed { end, .. } = discharge {
-                let recorded = collection.disposal_settled(database.uuid()).await?.map(|record| record.end);
-                if settlement_step::end_differs(recorded, *end) { return Ok(None); }
-            }
+            if !Self::disposal_current(&collection, database.uuid(), *discharge).await? { return Ok(None); }
             sources.entry(discharge.source(own)).or_default().push((database.uuid(), *discharge));
         }
         Ok(Some(sources))
+    }
+
+    async fn disposal_current(collection: &CollectionRecords<'_>, database: Uuid, discharge: MemberDischarge) -> Result<bool> {
+        let MemberDischarge::Disposed { end, .. } = discharge else { return Ok(true) };
+        let recorded = collection.disposal_settled(database).await?.map(|record| record.end);
+        Ok(!settlement_step::end_differs(recorded, end))
     }
 
     /// Whether the erase at `at` is the one of `entry` at `own`, or is committed and closes each unit that `entry` closes.
@@ -393,7 +422,7 @@ impl<'a> ErasureRecords<'a> {
         let logs_stand = source.logs.iter().all(|(db, log)| settlement_step::log_stands(
             member_log::settled(log.facts), at == own, listed.contains(&DatabaseId::from_uuid(*db)),
         ));
-        if !source.landings_judged || !logs_stand || records.evidence(self.issuer, at).await? != source.progress {
+        if !settlement_step::recheck_progress(source.landings_judged, logs_stand) || records.evidence(self.issuer, at).await? != source.progress {
             return Ok(None);
         }
         Ok(Some(source.logs.into_keys().collect()))
@@ -412,6 +441,12 @@ impl<'a> ErasureRecords<'a> {
         } else {
             None
         };
+        self.settle_receipt(position, entry, evidence, receipt).await
+    }
+
+    async fn settle_receipt(
+        &self, position: u64, entry: &Entry, evidence: EraseEvidence, receipt: Option<PaidWindow>,
+    ) -> Result<Settlement> {
         let Some((family_mask_digest, routers)) = self.audited_routers(position, entry, &evidence).await? else {
             return Ok(Settlement::Pending);
         };
@@ -427,22 +462,24 @@ impl<'a> ErasureRecords<'a> {
         &self, position: u64, entry: &Entry, evidence: &EraseEvidence,
     ) -> Result<Option<([u8; 32], BTreeSet<RouterRetirement>)>> {
         let same_bucket = entry.recovery_bucket.as_deref() == self.store.recovery_bucket();
-        if !settlement_step::recovery_source(same_bucket, evidence.covered.contains_key(&self.issuer)) || !evidence.recovery_settled() {
-            return Ok(None);
-        }
-        if !settlement_step::read_subjects(evidence.owes_a_root(), evidence.owes_search(self.issuer, position, entry)) {
-            return Ok(None);
-        }
+        if !settlement_step::router_review(
+            same_bucket, evidence.covered.contains_key(&self.issuer), evidence.recovery_settled(),
+            evidence.owes_a_root(), evidence.owes_search(self.issuer, position, entry),
+        ) { return Ok(None); }
         let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
         let family_mask_digest = erase_ledger::family_mask_digest(self.issuer, entry.units.as_slice(), &subjects);
         if !evidence.audited_under(&family_mask_digest) {
             return Ok(None);
         }
+        let routers = self.retired_models(position, evidence, &subjects);
+        Ok(routers.map(|routers| (family_mask_digest, routers)))
+    }
+
+    fn retired_models(
+        &self, position: u64, evidence: &EraseEvidence, subjects: &rtdb_fold_core::erasure::ErasedSubjects,
+    ) -> Option<BTreeSet<RouterRetirement>> {
         let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
-        let Some(routers) = evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys()) else {
-            return Ok(None);
-        };
-        Ok(Some((family_mask_digest, routers)))
+        evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys())
     }
 
     async fn reviewed_purge(
@@ -456,6 +493,14 @@ impl<'a> ErasureRecords<'a> {
         ) {
             return Ok(None);
         }
+        let purge = self.paid_purge(position, evidence, receipt).await?;
+        if settlement.members.keys().any(|db| !purge.logs.contains_key(&db.uuid())) {
+            return Ok(None);
+        }
+        Ok(Some((settlement, purge)))
+    }
+
+    async fn paid_purge(&self, position: u64, evidence: EraseEvidence, receipt: Option<PaidWindow>) -> Result<MemberPurge> {
         let mut purge = MemberPurge::read(self, position, evidence).await?;
         if let Some((receipt, later)) = receipt {
             for (at, evidence) in later {
@@ -463,10 +508,7 @@ impl<'a> ErasureRecords<'a> {
             }
             purge.attribute(receipt.work);
         }
-        if settlement.members.keys().any(|db| !purge.logs.contains_key(&db.uuid())) {
-            return Ok(None);
-        }
-        Ok(Some((settlement, purge)))
+        Ok(purge)
     }
 
     /// When the last entry settled that names rows of the erase by unit at `position` in place of its own: those of an issuer
@@ -482,13 +524,19 @@ impl<'a> ErasureRecords<'a> {
         let mut settled = Timestamp::MIN;
         if !settlement_step::originates(entry.units.len(), entry.resolves.len()) { return Ok(Some(settled)); }
         for member in standing_members(settlement) {
-            let resolution = erase_ledger::resolution(self.store, self.domain, member, self.issuer, position).await?;
-            let owes = settlement_step::owes_rows(member == self.issuer, entry.rows_owed);
-            if settlement_step::skip_resolution(owes, resolution.parts.len(), resolution.last.is_some()) { continue; }
-            let Some(observed) = self.resolution_settled(member, &resolution).await? else { return Ok(None) };
+            let Some(observed) = self.member_resolution(position, member, entry).await? else { return Ok(None) };
             settled = Timestamp(settlement_step::later(settled.0, observed.0));
         }
         Ok(Some(settled))
+    }
+
+    async fn member_resolution(&self, position: u64, member: Uuid, entry: &Entry) -> Result<Option<Timestamp>> {
+        let resolution = erase_ledger::resolution(self.store, self.domain, member, self.issuer, position).await?;
+        let owes = settlement_step::owes_rows(member == self.issuer, entry.rows_owed);
+        if settlement_step::skip_resolution(owes, resolution.parts.len(), resolution.last.is_some()) {
+            return Ok(Some(Timestamp::MIN));
+        }
+        self.resolution_settled(member, &resolution).await
     }
 
     /// When the last entry of `resolution` in the ledger of `member` settled, `None` while one is not settled or not written.
@@ -507,15 +555,20 @@ impl<'a> ErasureRecords<'a> {
         let mut read = LaterJobs::new();
         let listed = erase_ledger::listed(self.store, self.domain, self.issuer).await?;
         for later in listed.into_iter().filter(|later| *later > position) {
-            let Some(committed) = self.committed(later).await? else { continue };
-            let closes: BTreeSet<[u8; 32]> = committed.entry.units.iter().copied().collect();
-            if !units.is_subset(&closes) { continue; }
-            let progress = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, later).await?;
-            // What an audit still reaches after a later rewrite is not proved rewritten.
-            if progress.audits.still_reached() { continue; }
-            read.insert(later, (closes, progress, committed.entry.recovery_bucket.as_deref() == self.store.recovery_bucket()));
+            self.read_later_job(later, units, &mut read).await?;
         }
         Ok(read)
+    }
+
+    async fn read_later_job(&self, later: u64, units: &BTreeSet<[u8; 32]>, read: &mut LaterJobs) -> Result<()> {
+        let Some(committed) = self.committed(later).await? else { return Ok(()) };
+        let closes: BTreeSet<[u8; 32]> = committed.entry.units.iter().copied().collect();
+        if !units.is_subset(&closes) { return Ok(()); }
+        let progress = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, later).await?;
+        // What an audit still reaches after a later rewrite is not proved rewritten.
+        if progress.audits.still_reached() { return Ok(()); }
+        read.insert(later, (closes, progress, committed.entry.recovery_bucket.as_deref() == self.store.recovery_bucket()));
+        Ok(())
     }
 
     /// The family purge receipt of the originating erase by unit at `position` ([`settle`]), with the progress records of
@@ -529,25 +582,34 @@ impl<'a> ErasureRecords<'a> {
         let positions: BTreeMap<u64, Position<'_>> = std::iter::once((position, Position { units: &units, evidence }))
             .chain(read.iter().map(|(at, (closes, progress, _))| (*at, Position { units: closes, evidence: progress })))
             .collect();
-        let receipt = match settle(position, &positions) {
+        let receipt = match Self::covered_payments(position, &positions) {
             Ok(receipt) => receipt,
             Err(owed) => return Ok(Err(owed)),
         };
+        Ok(Self::paid_jobs(position, receipt, &mut read))
+    }
+
+    fn covered_payments(position: u64, positions: &BTreeMap<u64, Position<'_>>) -> std::result::Result<FamilyReceipt, Owed> {
+        let receipt = settle(position, positions)?;
         // A review in another job cannot replace the coverage of the pass that paid this member.
         for (database, discharge) in &receipt.discharged {
             let covered = positions.get(&discharge.at())
                 .map(|position| position.evidence.covered.contains_key(&Uuid::from_bytes(*database)));
             if !settlement_step::payment_covers(covered) {
-                return Ok(Err(Owed::Unread));
+                return Err(Owed::Unread);
             }
         }
+        Ok(receipt)
+    }
+
+    fn paid_jobs(position: u64, receipt: FamilyReceipt, read: &mut LaterJobs) -> std::result::Result<PaidWindow, Owed> {
         let mut later = Vec::new();
         for &at in receipt.positions.iter().filter(|&&at| at != position) {
             let source = read.remove(&at).map(|(_, progress, same_medium)| (progress, same_medium));
-            let Some(job) = settlement_step::borrowed_job(position, at, source) else { return Ok(Err(Owed::Unread)) };
+            let Some(job) = settlement_step::borrowed_job(position, at, source) else { return Err(Owed::Unread) };
             later.push(job);
         }
-        Ok(Ok((receipt, later)))
+        Ok((receipt, later))
     }
 }
 
@@ -566,12 +628,7 @@ fn standing_members(settlement: &DurableSettlement) -> Vec<Uuid> {
 }
 
 fn discharge_current(progress: &EraseEvidence, db: Uuid, at: u64, discharge: MemberDischarge) -> bool {
-    let archived = match discharge {
-        MemberDischarge::CoveredThrough(through) => Archived::Covered { through },
-        MemberDischarge::Disposed { at, end } => Archived::Disposed { at, end },
-        MemberDischarge::RewrittenAt(at) => Archived::Rewritten { at },
-        MemberDischarge::ClearAt(at) => Archived::Clear { at },
-    };
+    let archived = archived_discharge(discharge);
     let claim = match crate::receipt::completed_claim(at, progress, db.as_bytes()) {
         Some(Discharge::Rewritten { .. }) => Some(Claim::Rewritten),
         Some(Discharge::Clear { .. }) => Some(Claim::Clear),
@@ -579,6 +636,15 @@ fn discharge_current(progress: &EraseEvidence, db: Uuid, at: u64, discharge: Mem
     };
     let (covered, disposed) = (progress.covered.get(&db).copied(), progress.disposed.get(db.as_bytes()).copied());
     still_stands(archived, Shown { at, covered, disposed, claim })
+}
+
+fn archived_discharge(discharge: MemberDischarge) -> Archived {
+    match discharge {
+        MemberDischarge::CoveredThrough(through) => Archived::Covered { through },
+        MemberDischarge::Disposed { at, end } => Archived::Disposed { at, end },
+        MemberDischarge::RewrittenAt(at) => Archived::Rewritten { at },
+        MemberDischarge::ClearAt(at) => Archived::Clear { at },
+    }
 }
 
 /// What a purged erase's receipt is made of.
@@ -609,11 +675,7 @@ fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&F
     let key_shredded_positions = match family {
         Some(receipt) => {
             members.extend(receipt.discharged.iter().map(|(&database, &discharge)| {
-                let discharge = match discharge {
-                    Discharge::Rewritten { at, .. } => MemberDischarge::RewrittenAt(at),
-                    Discharge::Clear { at, .. } => MemberDischarge::ClearAt(at),
-                    Discharge::Disposed { at, end } => MemberDischarge::Disposed { at, end },
-                };
+                let discharge = member_discharge(discharge);
                 (DatabaseId(database), discharge)
             }));
             receipt.positions.clone()
@@ -621,6 +683,14 @@ fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&F
         None => BTreeSet::from([position]),
     };
     DurableSettlement { members, key_shredded_positions }
+}
+
+fn member_discharge(discharge: Discharge) -> MemberDischarge {
+    match discharge {
+        Discharge::Rewritten { at, .. } => MemberDischarge::RewrittenAt(at),
+        Discharge::Clear { at, .. } => MemberDischarge::ClearAt(at),
+        Discharge::Disposed { at, end } => MemberDischarge::Disposed { at, end },
+    }
 }
 
 /// What is left to write before the log of `database` shows the punctures of `issuer`'s erase at `position`. Nothing is left

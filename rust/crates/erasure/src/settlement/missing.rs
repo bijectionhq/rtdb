@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_erase_ledger::{erase_ledger, purge_archive::GaveUp};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_erase_ledger::purge::{DurableSettlement, MemberDischarge, MissingLine};
-use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{CommittedErase, ErasureRecords, MemberPurge, durable_settlement, lost_regions::LostRegions};
@@ -40,16 +40,26 @@ impl ErasureRecords<'_> {
     fn issuer_lines(&self, committed: &CommittedErase, evidence: &EraseEvidence, missing: &mut BTreeSet<MissingLine>) {
         let issuer = DatabaseId::from_uuid(self.issuer);
         let entry = committed.entry();
+        self.recovery_lines(committed, evidence, missing);
+        Self::root_lines(evidence, missing);
+        if evidence.owes_search(self.issuer, committed.position(), entry) {
+            missing.insert(MissingLine::Search { database: issuer });
+        }
+    }
+
+    fn recovery_lines(&self, committed: &CommittedErase, evidence: &EraseEvidence, missing: &mut BTreeSet<MissingLine>) {
+        let issuer = DatabaseId::from_uuid(self.issuer);
+        let entry = committed.entry();
         let same_bucket = entry.recovery_bucket.as_deref() == self.store.recovery_bucket();
         if missing_step::recovery(same_bucket, evidence.recovery_settled()) { missing.insert(MissingLine::Recovery); }
         if missing_step::files(evidence.covered.contains_key(&self.issuer)) {
             missing.insert(MissingLine::Files { database: issuer });
         }
+    }
+
+    fn root_lines(evidence: &EraseEvidence, missing: &mut BTreeSet<MissingLine>) {
         missing.extend(evidence.owed_roots.keys().filter(|database| evidence.database_owes_a_root(**database))
             .map(|database| MissingLine::Root { database: DatabaseId::from_uuid(*database) }));
-        if evidence.owes_search(self.issuer, committed.position(), entry) {
-            missing.insert(MissingLine::Search { database: issuer });
-        }
     }
 
     async fn subject_lines(
@@ -58,8 +68,7 @@ impl ErasureRecords<'_> {
         let position = committed.position();
         let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
         let mask = erase_ledger::family_mask_digest(self.issuer, &committed.entry().units, &subjects);
-        let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
-        let retired = evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys());
+        let retired = self.retired_models(position, evidence, &subjects);
         let (audit, routers) = missing_step::subject_lines(evidence.audited_under(&mask), retired.is_some());
         if audit { missing.insert(MissingLine::Audit); }
         if routers { missing.insert(MissingLine::Routers); }
@@ -98,17 +107,7 @@ impl ErasureRecords<'_> {
         let evidence = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?;
         let mut missing = BTreeSet::new();
         let by_unit = super::settlement_step::originates(entry.units.len(), entry.resolves.len());
-        let family = if by_unit {
-            match self.family_receipt(position, entry, &evidence).await? {
-                Ok(receipt) => Some(receipt),
-                Err(owed) => {
-                    missing.insert(line_of(owed));
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let family = self.family_lines(position, entry, &evidence, by_unit, &mut missing).await?;
         self.issuer_lines(committed, &evidence, &mut missing);
         self.subject_lines(committed, &evidence, &mut missing).await?;
         let settlement = durable_settlement(position, &evidence, family.as_ref().map(|(receipt, _)| receipt));
@@ -122,12 +121,32 @@ impl ErasureRecords<'_> {
         Ok(missing)
     }
 
+    async fn family_lines(
+        &self, position: u64, entry: &erase_ledger::Entry, evidence: &EraseEvidence, by_unit: bool, missing: &mut BTreeSet<MissingLine>,
+    ) -> Result<Option<super::PaidWindow>> {
+        if !by_unit { return Ok(None); }
+        match self.family_receipt(position, entry, evidence).await? {
+            Ok(receipt) => Ok(Some(receipt)),
+            Err(owed) => {
+                missing.insert(line_of(owed));
+                Ok(None)
+            }
+        }
+    }
+
     /// Publishes the receipt of `committed` where the erase settled, and answers whether one stands. The disposal of the issuer
     /// asks, so no invitation is armed: a pass that stops in between is repeated.
     pub(crate) async fn publish_settled(&self, committed: &CommittedErase) -> Result<bool> {
         use crate::purge::ErasureState;
         if self.published(committed).await?.is_some() { return Ok(true); }
         let judged = self.debts(committed).await?;
+        let Some(state) = self.purged_candidate(committed).await? else { return Ok(false) };
+        let answered = self.archive_settled(committed.basis.position(), committed, judged, state, std::future::ready(Ok(()))).await?;
+        Ok(matches!(answered, ErasureState::Purged { .. }))
+    }
+
+    pub(super) async fn purged_candidate(&self, committed: &CommittedErase) -> Result<Option<crate::purge::ErasureState>> {
+        use crate::purge::ErasureState;
         let reading = match self.state(committed.basis, committed, |_| 0).await {
             Ok(state) => {
                 let purged = matches!(state, ErasureState::Purged { .. });
@@ -138,9 +157,7 @@ impl ErasureRecords<'_> {
                 Err((error, held))
             }
         };
-        let Some(state) = missing_step::candidate(reading)? else { return Ok(false) };
-        let answered = self.archive_settled(committed.basis.position(), committed, judged, state, std::future::ready(Ok(()))).await?;
-        Ok(matches!(answered, ErasureState::Purged { .. }))
+        missing_step::candidate(reading)
     }
 
     /// Stores that the receipt of `committed` can not be made, with the lines that are `missing`, where the receipt is given up.
@@ -150,18 +167,23 @@ impl ErasureRecords<'_> {
         &self, committed: &CommittedErase, missing: BTreeSet<MissingLine>, judged: u64,
     ) -> Result<Option<GaveUp>> {
         let (Some(marks), Some(archive)) = (self.marks, self.purge_archive()) else { return Ok(None) };
-        let (basis, entry) = (committed.basis, committed.entry());
+        let basis = committed.basis;
         match archive.give_up(self.issuer, basis.position(), judged).await? {
             GaveUp::GivenUp => {}
             stays @ (GaveUp::Published | GaveUp::OwedSince) => return Ok(Some(stays)),
         }
-        marks.unproven().record(self.issuer, basis.position(), &rtdb_erase_ledger::unproven::UnprovenErase {
+        marks.unproven().record(self.issuer, basis.position(), &Self::unproven_record(committed, missing)).await?;
+        Ok(Some(GaveUp::GivenUp))
+    }
+
+    fn unproven_record(committed: &CommittedErase, missing: BTreeSet<MissingLine>) -> rtdb_erase_ledger::unproven::UnprovenErase {
+        let (basis, entry) = (committed.basis, committed.entry());
+        rtdb_erase_ledger::unproven::UnprovenErase {
             erased: rtdb_storage_encoding::coord::TimedCut { basis, system_time: entry.t_e },
-            target: rtdb_domain::erasure_time::purge_target(entry.t_e).unwrap_or(entry.erase_by),
+            target: super::settlement_step::target(rtdb_domain::erasure_time::purge_target(entry.t_e), entry.erase_by),
             erase_by: entry.erase_by,
             erase_ordinals: entry.erase_ordinals.clone(), missing,
-        }).await?;
-        Ok(Some(GaveUp::GivenUp))
+        }
     }
 
     /// How many roots relatives owed to `committed`. Read it before [`Self::state`] and [`Self::missing_lines`].
@@ -180,6 +202,12 @@ impl ErasureRecords<'_> {
         let late = archive.owed_late(self.issuer, position).await?;
         if !missing_step::read_late_roots(late.len()) { return Ok(late); }
         let evidence = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?;
+        self.open_late_roots(late, &evidence).await
+    }
+
+    async fn open_late_roots(
+        &self, late: BTreeMap<DatabaseId, Timestamp>, evidence: &EraseEvidence,
+    ) -> Result<BTreeMap<DatabaseId, Timestamp>> {
         let ledger = CollectionRecords::new(self.store);
         let mut open = BTreeMap::new();
         for (database, since) in late {

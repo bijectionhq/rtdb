@@ -235,3 +235,50 @@ mod tests {
         assert!(stands_in(false, originates(1, 0), true));
     }
 }
+
+/// A target beyond representable time falls back to the legal deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match computed { Some(target) => target, None => deadline }),
+))]
+pub(super) fn target<T>(computed: Option<T>, deadline: T) -> T {
+    match computed {
+        Some(target) => target,
+        None => deadline,
+    }
+}
+
+/// Consult the router inventory only after both recovery and the issuer's search are complete.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same && covered && recovered && !root && !search,
+))]
+pub(super) fn router_review(same: bool, covered: bool, recovered: bool, root: bool, search: bool) -> bool {
+    recovery_source(same, covered) && recovered && read_subjects(root, search)
+}
+
+/// Both conditions precede the second read of progress.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> judged && logs))]
+pub(super) fn recheck_progress(judged: bool, logs: bool) -> bool {
+    judged && logs
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Ok <==> swept,
+        swept ==> out == Ok::<Option<T>, E>(None),
+        !swept ==> out == Err::<Option<T>, E>(error),
+))]
+pub(super) fn unread_after_sweep<T, E>(swept: bool, error: E) -> Result<Option<T>, E> {
+    if swept { Ok(None) } else { Err(error) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn settlement_preserves_unexplained_refusals_and_requires_both_reviews() {
+    assert_eq!(unread_after_sweep::<u8, _>(false, 7), Err(7));
+    assert_eq!(unread_after_sweep::<u8, _>(true, 7), Ok(None));
+    assert_eq!(target(None, 9), 9);
+    assert_eq!(target(Some(4), 9), 4);
+    assert!(router_review(true, true, true, false, false));
+    assert!(!router_review(true, true, true, false, true));
+    assert!(!recheck_progress(true, false));
+    assert!(!recheck_progress(false, true));
+}

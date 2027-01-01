@@ -60114,7 +60114,11 @@
         "rtdb_erasure::passes::erasure::erasure_w51_step::staging_blocks": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
         "rtdb_erasure::passes::erasure::erasure_w51_step::archive_refusal": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
         "rtdb_erasure::passes::erasure::answers::retirement::evidence_at": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
-        "rtdb_erasure::passes::erasure::erasure_w51_step::named_descendants": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs"
+        "rtdb_erasure::passes::erasure::erasure_w51_step::named_descendants": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+        "rtdb_erasure::settlement::settlement_step::recheck_progress": "rust/crates/erasure/src/settlement_step.rs",
+        "rtdb_erasure::settlement::settlement_step::router_review": "rust/crates/erasure/src/settlement_step.rs",
+        "rtdb_erasure::settlement::settlement_step::target": "rust/crates/erasure/src/settlement_step.rs",
+        "rtdb_erasure::settlement::settlement_step::unread_after_sweep": "rust/crates/erasure/src/settlement_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -63215,6 +63219,34 @@
           "find": "    if count > 32 { 32 } else { count }",
           "replace": "    if count > 32 { count } else { count }",
           "defect": "Report an unbounded descendant list."
+        },
+        "erasure_recheck_progress_mutant": {
+          "function": "rtdb_erasure::settlement::settlement_step::recheck_progress",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "    judged && logs",
+          "replace": "    judged || logs",
+          "defect": "Accept an incomplete log review."
+        },
+        "erasure_router_review_mutant": {
+          "function": "rtdb_erasure::settlement::settlement_step::router_review",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "    recovery_source(same, covered) && recovered && read_subjects(root, search)",
+          "replace": "    recovery_source(same, covered) && recovered && read_subjects(root, false)",
+          "defect": "Ignore a missing unit search."
+        },
+        "erasure_target_mutant": {
+          "function": "rtdb_erasure::settlement::settlement_step::target",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "        Some(target) => target,",
+          "replace": "        Some(_target) => deadline,",
+          "defect": "Replace a representable target with the later deadline."
+        },
+        "erasure_unread_after_sweep_mutant": {
+          "function": "rtdb_erasure::settlement::settlement_step::unread_after_sweep",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "    if swept { Ok(None) } else { Err(error) }",
+          "replace": "    if !swept { Ok(None) } else { Err(error) }",
+          "defect": "Suppress a refusal without a sweep."
         }
       },
       "left_out": {

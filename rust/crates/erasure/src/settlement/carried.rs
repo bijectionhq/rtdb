@@ -20,8 +20,13 @@ impl ErasureRecords<'_> {
         let Some(erase) = marks.carried().read(self.issuer, position).await? else { return Ok(None) };
         let erased = TimedCut { basis: Cut::new(self.issuer.into_bytes(), position), system_time: erase.t_e };
         let erase_by = erase.erase_by;
-        let target = rtdb_domain::erasure_time::purge_target(erase.t_e).unwrap_or(erase_by);
+        let target = super::settlement_step::target(rtdb_domain::erasure_time::purge_target(erase.t_e), erase_by);
         let lost = LostRegions::read(self.store, replacement).await?;
+        let state = self.carried_state(erased, target, erase_by, lost);
+        Ok(Some(RetiredErase { state, erase_ordinals: erase.erase_ordinals }))
+    }
+
+    fn carried_state(&self, erased: TimedCut, target: Timestamp, erase_by: Timestamp, lost: LostRegions) -> ErasureState {
         let destroyed = !lost.destroyed.is_empty();
         let pending = !lost.outstanding.is_empty();
         let stated = record_at(lost.destroyed.iter().map(|region| Some(region.recorded_at)));
@@ -33,14 +38,13 @@ impl ErasureRecords<'_> {
             durable: None, family_mask_digest: None,
         }.evidence();
         evidence.lost_regions = lost.destroyed;
-        let state = match carried_observation(destroyed, pending, evidence.record_at().map(|at| at.0)) {
+        match carried_observation(destroyed, pending, evidence.record_at().map(|at| at.0)) {
             Some(at) => ErasureState::Purged { erased, observed: Timestamp(at), target, erase_by, evidence },
             None => ErasureState::Pending {
                 erased, target, erase_by, family_masked: true,
                 replica_unavailable_regions: outstanding_since(lost.outstanding),
             },
-        };
-        Ok(Some(RetiredErase { state, erase_ordinals: erase.erase_ordinals }))
+        }
     }
 }
 
