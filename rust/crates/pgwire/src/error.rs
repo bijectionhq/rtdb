@@ -93,7 +93,7 @@ pub(crate) fn frame_state(error: &Anomaly) -> &'static str {
     let reported = state(error);
     if crate::sqlstate::is_uncaught(&error.code) {
         // The message goes to its client alone: it can quote what the statement read.
-        tracing::error!(code = %error.code.name, kind = %error.kind.name(), "Uncaught exception processing a message");
+        tracing::error!(code = error.code.name, kind = error.kind.name(), "Uncaught exception processing a message");
     }
     reported
 }

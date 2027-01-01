@@ -360,9 +360,6 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/budget/src/memory/turns.rs::cancelling_the_woken_replay_passes_its_place_to_the_next"
     },
-    "rust/crates/catalog/src/page_names.rs::stored_key": {
-      "test": "rust/crates/catalog/src/page_names.rs::only_top_pages_take_a_digest_at_the_subspace_boundary"
-    },
     "rust/crates/cell/src/dues/due_queue.rs::due_batch": {
       "model": "Tenure",
       "test": "rust/crates/cell/src/dues/due_queue.rs::acquisition_yields_ready_work_and_finishes_the_page_range_despite_an_earlier_arm"

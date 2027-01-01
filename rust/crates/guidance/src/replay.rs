@@ -121,7 +121,7 @@ struct HierarchicalState<'a, Failure, F> {
     first_failure: &'a Failure,
     max_trials: usize,
     trials: usize,
-    rejected: std::collections::HashSet<(usize, usize)>,
+    rejected: std::collections::BTreeSet<(usize, usize)>,
     replay: F,
 }
 
@@ -261,7 +261,7 @@ pub fn reduce_hierarchical<Step, Failure: PartialEq, Error>(
         first_failure,
         max_trials,
         trials: 1,
-        rejected: std::collections::HashSet::new(),
+        rejected: std::collections::BTreeSet::new(),
         replay,
     };
     let mut widths = vec![len];

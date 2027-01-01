@@ -62,7 +62,7 @@ impl<C: Clone> Refreshing<C> {
                         cred, *lifetime, matches!(error.code.kind, Kind::Unavailable(_)), self.wall.now().as_micros(),
                     )
                 {
-                    tracing::warn!(code = %error.code.name, "Cloud credential refresh failed; using cached credential");
+                    tracing::warn!(code = error.code.name, "Cloud credential refresh failed; using cached credential");
                     return Ok(backup.clone());
                 }
                 Err(error)

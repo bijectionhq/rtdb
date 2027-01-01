@@ -127,7 +127,7 @@ impl DutyRunner {
             match self.storage.collection.damaged_members(&self.storage.opener.domain_floor(), self.database()).await {
                 Ok(damaged) if damaged.is_empty() => {}
                 Ok(_) => self.dues.arm(Duty::Collect, NOW),
-                Err(error) => tracing::warn!(code = %error.code.name, "A damaged root was not looked for; the next run does it"),
+                Err(error) => tracing::warn!(code = error.code.name, "A damaged root was not looked for; the next run does it"),
             }
         }
         done
@@ -304,7 +304,7 @@ impl DutyRunner {
         if lapsed || drive != Drive::Waits {
             let erase = (drive != Drive::Pressing).then_some(position);
             if let Err(error) = self.drive_frames(&collector, erase).await {
-                tracing::warn!(position, code = %error.code.name, "What the database owes an erase did not finish; the next review retries it");
+                tracing::warn!(position, code = error.code.name, "What the database owes an erase did not finish; the next review retries it");
             }
         }
         Ok(Left::At(review.0.max(self.dues.after(SOON))))

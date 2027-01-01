@@ -40,9 +40,9 @@ pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
 }
 
 fn stored_key(name: &ObjectName, digest: Option<(&ObjectNameKey, &[u8; 32])>) -> Result<ObjectKey> {
-    use page_names_w43_step::Key;
+    use page_names_w43_step::{Key, select as key_kind};
 
-    let (suffix, capacity) = match page_names_w43_step::select(is_top(name), digest) {
+    let (suffix, capacity) = match key_kind(is_top(name), digest) {
         Key::Direct => (None, address::CHILD_BYTES),
         Key::Root((names, digest)) => (Some(names.name(digest)), address::TOP_BYTES),
         Key::MissingDigest => return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest")),

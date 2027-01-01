@@ -1,6 +1,4 @@
-#![allow(clippy::disallowed_types, reason = "the interner is looked up by value and never walked; the dictionary keeps the order of first use")]
-
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::panic::RefUnwindSafe;
 use std::sync::Arc;
@@ -984,7 +982,7 @@ where
 {
     keys: FundedPrimitiveBuilder<K>,
     values: FundedStringBuilder,
-    interned: HashMap<String, K::Native>,
+    interned: BTreeMap<String, K::Native>,
     credit: Credit,
     interner_bytes: usize,
 }
@@ -997,7 +995,7 @@ where
         Self {
             keys: FundedPrimitiveBuilder::new(credit),
             values: FundedStringBuilder::new(credit),
-            interned: HashMap::new(),
+            interned: BTreeMap::new(),
             credit: credit.clone(),
             interner_bytes: 0,
         }
@@ -1010,9 +1008,10 @@ where
         }
         let next_index = self.values.len();
         let key = K::Native::from_usize(next_index).ok_or_else(builder_overflow)?;
+        // A tree node may be less than half full, so an entry takes at most three times its own size.
         let entry_bytes = builder_step::buffer_new_len(
             value.len(),
-            std::mem::size_of::<(String, K::Native)>() * 2,
+            std::mem::size_of::<(String, K::Native)>() * 3,
         ).ok_or_else(builder_overflow)?;
         self.credit.charge(entry_bytes)?;
         self.interner_bytes = builder_step::dict_interner_accumulate(self.interner_bytes, entry_bytes);

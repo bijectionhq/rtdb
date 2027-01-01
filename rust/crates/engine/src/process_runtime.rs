@@ -20,7 +20,10 @@ pub fn remove_abandoned_files() {
     match process_runtime_step::cleanup(rtdb_scratch::LocalDirectory::sweep(std::path::Path::new(SCRATCH_PARENT))) {
         Cleanup::Quiet => {}
         Cleanup::Removed(directories) => tracing::info!(directories, "Removed temporary directories that an earlier process left"),
-        Cleanup::Failed(error) => tracing::warn!(kind = ?error.kind(), "Could not remove a temporary directory that an earlier process left"),
+        Cleanup::Failed(error) => {
+            let kind = error.kind();
+            tracing::warn!(?kind, "Could not remove a temporary directory that an earlier process left");
+        }
     }
 }
 

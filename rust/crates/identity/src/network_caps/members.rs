@@ -169,7 +169,7 @@ impl<P: MemberProtocol> MemberAcceptor<P> {
             serve: Arc::new(move |stream| match peer.admit::<P>(stream, Usage::Client, None) {
                 Ok(channel) => Box::pin(serve(channel)),
                 Err(error) => {
-                    tracing::debug!(code = %error.code, "Member connection refused");
+                    tracing::debug!(code = error.code.name, "Member connection refused");
                     Box::pin(async {})
                 }
             }),
