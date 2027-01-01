@@ -804,11 +804,43 @@ impl Catalog for RecordingCatalog<'_> {
 pub fn key_side_of(condition: &Expr, left: &Schema, right: &Schema) -> Option<Side> {
     let Expr::Binary { op: BinaryOp::Eq, left: first, right: second } = condition else { return None };
     let side = |expression: &Expr| {
-        let columns = expression.referenced_columns();
-        let of = |schema: &Schema| columns.iter().all(|id| schema.get(*id).is_some());
-        side_of(Operand { volatile: expression.is_volatile(), reads: !columns.is_empty(), of_left: of(left), of_right: of(right) })
+        let mut operand = Operand { volatile: false, reads: false, of_left: true, of_right: true };
+        let mut read = |id| {
+            operand.reads = true;
+            operand.of_left = operand.of_left && left.get(id).is_some();
+            operand.of_right = operand.of_right && right.get(id).is_some();
+        };
+        if let Some(id) = expression.direct_column_id() {
+            read(id);
+        } else {
+            expression.visit_column_ids(false, &mut read);
+            operand.volatile = expression.is_volatile();
+        }
+        side_of(operand)
     };
     key_side(side(first), side(second))
+}
+
+#[test]
+fn join_key_scope_includes_row_copies_and_excludes_correlated_and_volatile_operands() {
+    let ty = LogicalType::Scalar(ScalarType::I64);
+    let mut binder = Binder::default();
+    let a = binder.field("k", None, ty.clone()).unwrap();
+    let b = binder.field("k", None, ty.clone()).unwrap();
+    let left = Schema::new(vec![a.clone()]).unwrap();
+    let right = Schema::new(vec![b.clone()]).unwrap();
+    let side = |first, second| key_side_of(&Expr::binary(BinaryOp::Eq, first, second), &left, &right);
+    assert!(matches!(side(b.expression(), a.expression()), Some(Side::Right)));
+    let row = Expr::RowCopy(vec![a.clone()]);
+    assert!(matches!(side(row, Expr::RowCopy(vec![b.clone()])), Some(Side::Left)));
+    assert!(side(Expr::RowCopy(vec![a.clone(), b.clone()]), b.expression()).is_none());
+    let outer = Expr::Correlated { depth: 1, id: b.id, data_type: ty.clone() };
+    assert!(side(outer.clone(), a.expression()).is_none());
+    let repeated = Expr::Coalesce(vec![a.expression(), outer, a.expression()]);
+    assert!(matches!(side(repeated, b.expression()), Some(Side::Left)));
+    assert!(side(Expr::column(ColumnId(99), ty), b.expression()).is_none());
+    let random = Expr::call(rtdb_lang::ScalarId::Random, vec![]).unwrap();
+    assert!(side(Expr::binary(BinaryOp::Add, a.expression(), random), b.expression()).is_none());
 }
 
 #[cfg(test)]
