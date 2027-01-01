@@ -1182978,11 +1182978,11 @@
       }
     },
     "rust/crates/query": {
-      "revision": "a4299dac95eb2f4c5edaabc573cfbe2d7d5cc113",
+      "revision": "b88a353425c32031cbddbc061e99a253b790727b",
       "verus": "0.2026.11.20.9da409b",
-      "source": "5b5a846ef3215c0e8ad8af9726469a6f850772f86e934a87faaaad1b91c3257e",
-      "interface": "c97fecadd4e50d57b46bb5d3c912709d6179d88ddc520591e29f23c6d5019ad1",
-      "proof_interface": "d94bd47f38e24a4d19a2ceb9b4256b9ac8e35344adf37f0d4b2304fac4938536",
+      "source": "adad3d6ee9fc3a5015c1713fe2bbe3c5201ed2bda17d283687f38182299fb19b",
+      "interface": "dc44e372901e95447cfa716a5cf71621ac17085879d6178e4446e31c4222cfb9",
+      "proof_interface": "e26b1650c528ef1a7919ac4bcdf38063afa7bc59d14aac1ce2d00d52f52c2a44",
       "modules": {
         "analysis::analysis_step": {
           "body": "52bae27798dbea95e74080eaa132542a7bc9ead855993c2ba82172d43d4e326e",

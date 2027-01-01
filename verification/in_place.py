@@ -44,6 +44,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shutil
 import subprocess
@@ -1646,8 +1647,10 @@ def module_index(root: Path, crate: str, mod: str, files: list[str] | None = Non
     if schema is None:
         schema = write_schema()
     if files is None:
+        ext = external_path_modules(root, crate)
         files = [file for file in visible_files(root, crate)
-                 if file.startswith((Path(crate) / "src").as_posix() + "/") and module_path_of(crate, file) == mod]
+                 if (file.startswith((Path(crate) / "src").as_posix() + "/") or file in ext)
+                 and module_path_of(crate, file, root=root) == mod]
     return index_module(mod, {file: live_tokens((root / file).read_bytes().decode(), schema=schema) for file in files}, schema=schema)
 
 
@@ -1693,8 +1696,74 @@ def dep_interface_digest(file: Path) -> str:
     return file_digests(file)[2]
 
 
-def module_path_of(crate: str, file: str) -> str:
-    rel = Path(file).relative_to(Path(crate) / "src").as_posix()
+def external_path_modules(root: Path, crate: str) -> dict[str, str]:
+    """External `#[path = "..."] mod <name>;` files loaded from outside `crate/src/`."""
+    prefix = "" if crate in ("", ".") else crate + "/"
+    src_prefix = prefix + "src/"
+    found: dict[str, str] = {}
+    for entry_name in ("src/lib.rs", "src/main.rs"):
+        entry_rel = prefix + entry_name
+        entry_path = root / entry_rel
+        if not entry_path.is_file():
+            continue
+        text = entry_path.read_text(encoding="utf-8")
+        if "path" not in text:
+            continue
+        tokens = live_tokens(text, schema=2)
+        pairs = brackets(tokens)
+        if not pairs:
+            continue
+        i, n = 0, len(tokens)
+        pending_path: str | None = None
+        while i < n:
+            tok = tokens[i]
+            if tok == "{":
+                pending_path = None
+                i = pairs[i] + 1
+                continue
+            if tok == ";" or tok == "}":
+                pending_path = None
+                i += 1
+                continue
+            if tok == "#" and i + 1 < n and tokens[i + 1] == "[":
+                end = pairs[i + 1]
+                attr = tokens[i + 2:end]
+                if len(attr) == 3 and attr[0] == "path" and attr[1] == "=" and attr[2].startswith('"') and attr[2].endswith('"'):
+                    pending_path = attr[2][1:-1]
+                i = end + 1
+                continue
+            if tok == "mod" and pending_path is not None and i + 2 < n and tokens[i + 2] == ";":
+                mod_name = tokens[i + 1]
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(entry_rel), pending_path))
+                if (resolved and not resolved.startswith("..") and not resolved.startswith("/")
+                        and not resolved.startswith(src_prefix) and (root / resolved).is_file()):
+                    found[resolved] = mod_name
+                pending_path = None
+                i += 3
+                continue
+            if tok == "pub":
+                if i + 1 < n and tokens[i + 1] == "(":
+                    i = pairs[i + 1] + 1
+                else:
+                    i += 1
+                continue
+            if tok in ("(", "["):
+                pending_path = None
+                i = pairs[i] + 1
+                continue
+            pending_path = None
+            i += 1
+    return found
+
+
+def module_path_of(crate: str, file: str, root: Path | None = None) -> str:
+    try:
+        rel = Path(file).relative_to(Path(crate) / "src").as_posix()
+    except ValueError:
+        ext = external_path_modules(root or ROOT, crate)
+        if file in ext:
+            return ext[file]
+        raise
     if rel in ("lib.rs", "main.rs"):
         return ""
     return rel.removesuffix(".rs").removesuffix("/mod").replace("/", "::")
@@ -1709,6 +1778,9 @@ def visible_files(root: Path, crate: str) -> list[str]:
         if rel in ("Cargo.toml", "build.rs") or (rel.startswith("src/") and rel.endswith(".rs")):
             if (root / file).is_file():
                 files.append(file)
+    ext = external_path_modules(root, crate)
+    if ext:
+        files = sorted(set(files) | set(ext))
     return files
 
 
@@ -1783,10 +1855,13 @@ class Snapshot:
         interfaces = [[file, digests[1]] for file, digests in own.items()]
         self.interface = compact([3 if schema == 4 else schema, interfaces, deps, []])
         self.bodies = {file: digests[0] for file, digests in own.items()}
+        ext = external_path_modules(root, crate)
         groups = {}
         for file in self.bodies:
             if file.startswith((Path(crate) / "src").as_posix() + "/"):
-                groups.setdefault(module_path_of(crate, file), []).append(file)
+                groups.setdefault(module_path_of(crate, file, root=root), []).append(file)
+            elif file in ext:
+                groups.setdefault(ext[file], []).append(file)
         self.indexes = {mod: index_module(mod, {file: tokens[root / file] for file in files}, schema=schema)
                         for mod, files in sorted(groups.items())}
         # Bind all other inputs independently for proof-only edits.
