@@ -203,7 +203,7 @@
         "rust/crates/cell-records/src/head_look/mod.rs"
       ],
       "require": {
-        "a head tells of a drop only where its End is one": "pub fn read_head_end\\(end: &HeadEnd\\) -> EndRead \\{\\s*read_end\\(match end \\{\\s*HeadEnd::Dropped => EndKind::Terminal \\{ named: false \\},\\s*HeadEnd::Decided => EndKind::Terminal \\{ named: true \\},\\s*HeadEnd::Lost \\{ successor \\} => EndKind::Lost \\{ succeeded: successor\\.is_some\\(\\) \\},\\s*\\}\\)\\s*\\}"
+        "a head tells of a drop only where its End is one": "fn\\s*end_parts\\s*\\(\\s*end\\s*:\\s*HeadEnd\\s*\\)\\s*\\->\\s*\\(\\s*EndKind\\s*,\\s*Option\\s*<\\s*DatabaseId\\s*>\\)\\s*\\{\\s*match\\s*end\\s*\\{\\s*HeadEnd\\s*::\\s*Dropped\\s*=>\\s*\\(\\s*EndKind\\s*::\\s*Terminal\\s*\\{\\s*named\\s*:\\s*false\\s*\\},\\s*None\\s*\\),\\s*HeadEnd\\s*::\\s*Decided\\s*=>\\s*\\(\\s*EndKind\\s*::\\s*Terminal\\s*\\{\\s*named\\s*:\\s*true\\s*\\},\\s*None\\s*\\),\\s*HeadEnd\\s*::\\s*Lost\\s*\\{\\s*successor\\s*\\}\\s*=>\\s*\\(\\s*EndKind\\s*::\\s*Lost\\s*\\{\\s*succeeded\\s*:\\s*successor\\s*\\.\\s*is_some\\s*\\(\\)\\s*\\},\\s*successor\\s*\\),\\s*\\}\\s*\\}\\s*(?:///[^\\n]*\\s*)*pub\\s*fn\\s*read_head_end\\s*\\(\\s*end\\s*:\\s*\\&\\s*HeadEnd\\s*\\)\\s*\\->\\s*EndRead\\s*\\{\\s*read_end\\s*\\(\\s*end_parts\\s*\\(\\*\\s*end\\s*\\)\\.\\s*0\\s*\\)\\s*\\}"
       }
     },
     {

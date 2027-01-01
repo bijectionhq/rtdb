@@ -35999,7 +35999,8 @@
         "rtdb_cell_records::head_look::told_end::reported_kind": "rust/crates/cell-records/src/head_look/told_end.rs",
         "rtdb_cell_records::head_look::told_end::same_end": "rust/crates/cell-records/src/head_look/told_end.rs",
         "rtdb_cell_records::head_look::told_end::state_end": "rust/crates/cell-records/src/head_look/told_end.rs",
-        "rtdb_cell_records::head_look::told_end::told_end": "rust/crates/cell-records/src/head_look/told_end.rs"
+        "rtdb_cell_records::head_look::told_end::told_end": "rust/crates/cell-records/src/head_look/told_end.rs",
+        "rtdb_cell_records::head_look::look_step::recorded_end": "rust/crates/cell-records/src/head_look/look_step.rs"
       },
       "controls": {
         "a_birth_under_way_is_gone": {
@@ -36237,6 +36238,20 @@
           "find": "BirthKind::Signed => 0,",
           "replace": "BirthKind::Signed => 1,",
           "defect": "Exit with the code of a failed command for a signed birth."
+        },
+        "a_lost_database_hides_its_successor": {
+          "function": "rtdb_cell_records::head_look::look_step::recorded_end",
+          "file": "rust/crates/cell-records/src/head_look/look_step.rs",
+          "find": "EndKind::Lost { .. } => successor,",
+          "replace": "EndKind::Lost { .. } => None,",
+          "defect": "Drops the successor that a declared loss names."
+        },
+        "a_standing_without_an_end_reads_as_dropped": {
+          "function": "rtdb_cell_records::head_look::look_step::recorded_end",
+          "file": "rust/crates/cell-records/src/head_look/look_step.rs",
+          "find": "None => (EndRead::Silent, None),",
+          "replace": "None => (EndRead::Dropped, None),",
+          "defect": "Reports a living database as dropped."
         }
       }
     },

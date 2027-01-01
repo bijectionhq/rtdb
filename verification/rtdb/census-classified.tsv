@@ -1724,6 +1724,8 @@ rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensi
 rust/crates/adapter-server/src/lib.rs	register	shell	Registers the admitted RTDB, peer directory and admin services on the shared router.
 rust/crates/adapter-services/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
 rust/crates/adapter-services/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
+rust/crates/cell-records/src/records.rs	key	shell	Passes the scope and suffix to RegisterFamily::key of the declaration.
+rust/crates/cell-records/src/records.rs	prefix	shell	Passes the scope and suffix to RegisterFamily::prefix of the declaration.
 rust/crates/embedded/src/checkpoint.rs	all_retained	shell	Checks each event mask for an unchanged event.
 rust/crates/embedded/src/checkpoint.rs	charge_stream	shell	Executes the stream charge plan and copies when subset costs are unknown.
 rust/crates/embedded/src/checkpoint.rs	charge_write	shell	Charges addresses, batch metadata and tables for an incremental write.
@@ -20862,13 +20864,14 @@ rust/crates/guidance/src/lib.rs	write_bool	shell	thin guidance wrapper delegatin
 rust/crates/guidance/src/lib.rs	write_record_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	write_step_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	write_u64	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
+rust/crates/cell-records/src/head_look/mod.rs	end_parts	shell	Projects each HeadEnd variant into its EndKind and the successor that it carries.
 rust/crates/cell-records/src/head_look/mod.rs	exit_code	shell	Projects BirthLook into BirthKind for look_step::birth_exit_code.
 rust/crates/cell-records/src/head_look/mod.rs	look	shell	Awaits one HeadReader root and passes the observation and named place to report.
 rust/crates/cell-records/src/head_look/mod.rs	look_at_birth	shell	Forwards the requested database to the caller’s HeadReader.
 rust/crates/cell-records/src/head_look/mod.rs	new	shell	Builds the database reference with validated cell and domain names and a placeholder pool.
-rust/crates/cell-records/src/head_look/mod.rs	read_head_end	shell	Projects HeadEnd and successor presence into EndKind for told_end::read_end.
+rust/crates/cell-records/src/head_look/mod.rs	read_head_end	shell	Passes the kind from end_parts to told_end::read_end.
 rust/crates/cell-records/src/head_look/mod.rs	report	shell	Renders the fields of own_look and takes exit_code from that same answer.
-rust/crates/cell-records/src/head_look/mod.rs	root_read	shell	Projects one DurableRoot into RootRead with the decoded End, successor id, observed coordinates and order or the register error.
+rust/crates/cell-records/src/head_look/mod.rs	root_read	shell	Projects one register observation into RootRead; look_step::recorded_end decides the end and its successor.
 rust/crates/cell-records/src/head_look/mod.rs	serialize_successor	shell	Serializes the successor database as its UUID.
 rust/crates/history/src/admission.rs	add	shell	Registers the schema as an ordinary write through insert.
 rust/crates/history/src/admission.rs	add_lazy	shell	Registers the schema for admission at first write through insert.

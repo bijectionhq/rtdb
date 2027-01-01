@@ -30,13 +30,18 @@ pub enum HeadEnd {
     Lost { successor: Option<DatabaseId> },
 }
 
+/// The kind of a recorded end, with the successor that it names.
+fn end_parts(end: HeadEnd) -> (EndKind, Option<DatabaseId>) {
+    match end {
+        HeadEnd::Dropped => (EndKind::Terminal { named: false }, None),
+        HeadEnd::Decided => (EndKind::Terminal { named: true }, None),
+        HeadEnd::Lost { successor } => (EndKind::Lost { succeeded: successor.is_some() }, successor),
+    }
+}
+
 /// How a database ended, as its recorded end says.
 pub fn read_head_end(end: &HeadEnd) -> EndRead {
-    read_end(match end {
-        HeadEnd::Dropped => EndKind::Terminal { named: false },
-        HeadEnd::Decided => EndKind::Terminal { named: true },
-        HeadEnd::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
-    })
+    read_end(end_parts(*end).0)
 }
 
 /// The database whose standing is looked at.
@@ -150,12 +155,8 @@ fn root_read(shown: std::result::Result<SeenHead, String>) -> RootRead<DatabaseI
         Err(because) => RootRead::Unread(because),
         Ok(SeenHead::Unborn) => RootRead::Unborn,
         Ok(SeenHead::Settled { at, end, order }) => {
-            let read = end.as_ref().map_or(EndRead::Silent, read_head_end);
-            let successor = match end {
-                Some(HeadEnd::Lost { successor }) => successor,
-                Some(HeadEnd::Dropped | HeadEnd::Decided) | None => None,
-            };
-            RootRead::Settled { at, end: read, successor, order }
+            let (end, successor) = look_step::recorded_end(end.map(end_parts));
+            RootRead::Settled { at, end, successor, order }
         }
     }
 }
