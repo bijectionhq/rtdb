@@ -287,11 +287,10 @@ struct MergeStart {
     retains: bool,
 }
 
-/// Surviving row keys and places of the typed table indexed by a `$changes` or `$places` compaction job.
+/// The one identity this index tests for each surviving put, either its place or its row key.
 struct IndexSurvivors {
     kind: rtdb_typed_index::seek::Index,
-    kept_keys: BTreeSet<Vec<u8>>,
-    kept_places: BTreeSet<Vec<u8>>,
+    kept: BTreeSet<Vec<u8>>,
 }
 
 impl IndexSurvivors {
@@ -303,8 +302,8 @@ impl IndexSurvivors {
             let binary = LogicalType::Scalar(ScalarType::Binary);
             match event.put_cell("_id", &binary).map(|v| v.into_owned()) {
                 Ok(Value::Binary(entry)) => match self.kind {
-                    Index::Places => Some(self.kept_places.contains(&entry)),
-                    Index::Changes | Index::Units | Index::Expires => self.kind.row_of(&entry).map(|key| self.kept_keys.contains(&key)),
+                    Index::Places => Some(self.kept.contains(&entry)),
+                    Index::Changes | Index::Units | Index::Expires => self.kind.row_of(&entry).map(|key| self.kept.contains(&key)),
                 },
                 _ => None,
             }
@@ -313,30 +312,32 @@ impl IndexSurvivors {
     }
 
     async fn scan_index_tries(
-        &mut self, tries: &[rtdb_catalog::CatalogTrie], storage: &Arc<rtdb_unit_store::cache::BufferPool>,
+        &mut self, tries: &[&rtdb_catalog::CatalogTrie], storage: &Arc<rtdb_unit_store::cache::BufferPool>,
         mask: &rtdb_fold_core::erasure::LineageErasures, table: &rtdb_storage_encoding::id::TableRef,
-        memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+        compactor: &SegmentCompactor, cancellation: &CancellationToken,
     ) -> Result<()> {
         use rtdb_fold_persisted::persisted::PageReader;
 
-        for trie in tries {
+        for &trie in tries {
             crate::unless_closed(cancellation)?;
             let reader = PageReader::for_trie(storage, trie)?;
-            let Some((mut file, _res)) = Self::readable_index_unit(reader.open_event_file(memory).await)? else { continue };
-            self.scan_index_file(&mut file, trie.fork_cap, mask, table, memory, cancellation)?;
+            let Some((mut file, _res)) = Self::readable_index_unit(reader.open_event_file(&compactor.memory).await)? else { continue };
+            self.scan_index_file(&mut file, trie.fork_cap, mask, table, compactor, cancellation).await?;
         }
         Ok(())
     }
 
-    fn scan_index_file(
+    async fn scan_index_file(
         &mut self, file: &mut rtdb_format::EventFile, cap: Option<rtdb_catalog::ForkCap>, mask: &rtdb_fold_core::erasure::LineageErasures,
-        table: &rtdb_storage_encoding::id::TableRef, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+        table: &rtdb_storage_encoding::id::TableRef, compactor: &SegmentCompactor, cancellation: &CancellationToken,
     ) -> Result<()> {
         for page in 0..file.page_count() {
             crate::unless_closed(cancellation)?;
-            let Some(funded) = Self::readable_index_unit(read_event_page(file, page, memory))? else { continue };
-            let batch = EventBatch::new(funded.as_record_batch().clone())?;
-            self.collect_index_page(&batch, cap, mask, table, memory)?;
+            if let Some(funded) = Self::readable_index_unit(read_event_page(file, page, &compactor.memory))? {
+                let batch = EventBatch::new(funded.as_record_batch().clone())?;
+                self.collect_index_page(&batch, cap, mask, table, &compactor.memory)?;
+            }
+            compactor.monotonic.yield_now().await;
         }
         Ok(())
     }
@@ -376,15 +377,21 @@ impl IndexSurvivors {
         })
     }
 
-    /// Records the key of a surviving row, and its place if the key has one.
+    /// A places entry is the leading ordered component of the row key, including its terminator.
     fn keep_key_of(&mut self, event: &impl EncodedEvent) {
-        use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, row_key::split_key, value::Value};
-        use rtdb_typed_index::seek::places_key;
+        use rtdb_storage_encoding::{index_key::{consumed, skip_ordered_component}, logical::{LogicalType, ScalarType}, value::Value};
+        use rtdb_typed_index::seek::Index;
 
         let binary = LogicalType::Scalar(ScalarType::Binary);
-        if let Ok(Value::Binary(key)) = event.put_cell("_id", &binary).map(|v| v.into_owned()) {
-            if let Some((place, _)) = split_key(&key) { self.kept_places.insert(places_key(&place)); }
-            self.kept_keys.insert(key);
+        let Ok(Value::Binary(key)) = event.put_cell("_id", &binary).map(|v| v.into_owned()) else { return };
+        match self.kind {
+            Index::Places => {
+                if let Some(place) = skip_ordered_component(&key).and_then(|rest| consumed(&key, rest))
+                    && !self.kept.contains(place) {
+                    self.kept.insert(place.to_vec());
+                }
+            }
+            Index::Changes | Index::Units | Index::Expires => { self.kept.insert(key); }
         }
     }
 }
@@ -801,28 +808,32 @@ impl SegmentCompactor {
         let Some(mask) = job.mask.as_deref().filter(|mask| !mask.is_empty()) else { return Ok(None) };
         let indexed_ref = indexed.table_ref();
         if basis.table_entry(&indexed_ref).is_none() { return Ok(None); }
-        let storage = self.index_pool();
-        let tries = self.index_source_tries(basis, &indexed_ref).await?;
-        let mut survivors = IndexSurvivors { kind, kept_keys: BTreeSet::new(), kept_places: BTreeSet::new() };
-        survivors.scan_index_tries(&tries, &storage, mask, &indexed_ref, &self.memory, cancellation).await?;
+        let mut survivors = IndexSurvivors { kind, kept: BTreeSet::new() };
+        self.index_source_tries(basis, &indexed_ref, mask, &mut survivors, cancellation).await?;
         Ok(Some(Arc::new(survivors)))
     }
 
+    /// Borrow the hot descriptors and resolve one cold run at a time through the same snapshot.
     async fn index_source_tries(
         &self, basis: &Snapshot, table: &rtdb_storage_encoding::id::TableRef,
-    ) -> Result<Vec<rtdb_catalog::CatalogTrie>> {
+        mask: &rtdb_fold_core::erasure::LineageErasures, survivors: &mut IndexSurvivors, cancellation: &CancellationToken,
+    ) -> Result<()> {
         use rtdb_fold_persisted::persisted::cold_run_trie;
 
-        let mut tries: Vec<rtdb_catalog::CatalogTrie> = basis.trie_entries(table)?.into_iter().cloned().collect();
+        let storage = self.index_pool();
+        survivors.scan_index_tries(&basis.trie_entries(table)?, &storage, mask, table, self, cancellation).await?;
         if let Some(archive) = basis.cold_archive(table) {
             for summary in &archive.manifests {
+                crate::unless_closed(cancellation)?;
                 let manifest = rtdb_catalog::read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
                 for entry in &manifest.entries {
-                    tries.push(cold_run_trie(basis, table, entry).await?);
+                    crate::unless_closed(cancellation)?;
+                    let trie = cold_run_trie(basis, table, entry).await?;
+                    survivors.scan_index_tries(&[&trie], &storage, mask, table, self, cancellation).await?;
                 }
             }
         }
-        Ok(tries)
+        Ok(())
     }
 
     /// The tasks of a merge of `inputs`, and how its first output begins.

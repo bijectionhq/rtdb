@@ -2632,6 +2632,74 @@ impl SnapshotSource for Held {
 }
 
 #[tokio::test]
+async fn an_index_rewrite_keeps_only_its_surviving_identities_across_hot_and_cold_files() -> Result<()> {
+    use rtdb_catalog::{CatalogTrie, ColdArchiveRoot, ColdManifest, ColdRunEntry, TableCatalog, TrieCatalog, put_cold_manifest};
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_storage_encoding::{coord::Version, key_id::KeyId, position::TxId, row_key::row_key, time::EventPosition};
+    use rtdb_typed_index::seek::{Index, changes_key, expires_key, places_key, posted_key};
+
+    let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0097);
+    let store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
+    let memory = MemoryBudget::new(32 << 20);
+    let table = TableRef::new("public", "rows");
+    let row = |id: u8, place: &[u8], version: i64, unit: &[u8]| StoredEvent {
+        position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }), origin: None, commit_position: 0,
+        entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(version * 10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([
+            ("_id".into(), Value::Binary(row_key(place, &[id]))),
+            (UNITS_COLUMN.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
+        ])),
+    };
+    let hot = [
+        row(1, b"a\0b", 2, b"open"), row(2, b"a\0b", 2, b"open"),
+        row(3, b"closed", 2, b"gone"), row(4, b"capped", 3, b"open"),
+    ];
+    let hot = stored_file(&store, &memory, database, 1, &TrieKey::l0(Version(3))?, &hot).await?;
+    let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20), valid_time: None };
+    let hot = CatalogTrie::published(&hot)?.with_fork_cap(Some(cap));
+    let cold_key = TrieKey::new(1, Some(CivilDate::from_epoch_day(1)?), Vec::new(), Version(1))?;
+    let cold = [StoredEvent { recency: Some(Timestamp(20)), ..row(5, b"", 1, b"open") }];
+    let cold = stored_file(&store, &memory, database, 3, &cold_key, &cold).await?;
+    let entry = ColdRunEntry::from_catalog_trie(&CatalogTrie::published(&cold)?.with_first(Version(1)),
+        Timestamp(10), Timestamp(10), Timestamp(20), Timestamp(20), None, Version(0))?;
+    let mut archive = ColdArchiveRoot::default();
+    archive.push_summary(put_cold_manifest(&store, input_key_of(database, 5), &ColdManifest::new(vec![entry])?).await?)?;
+    let catalog = TrieCatalog::default().with_live_tries(table.clone(), [hot])?.with_cold_archive(table.clone(), archive)?;
+    let state = Arc::new(PartitionValue::loaded(catalog, TableCatalog::default().with_entries_for([table.clone()])?, None,
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
+    let compactor = SegmentCompactor::new(OWNER, store, Arc::new(Held(Arc::clone(&state))), memory,
+        MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic())?;
+    let mut mask = LineageErasures::default();
+    mask.close_units([KeyId::of(b"gone").0], Timestamp(5));
+    let basis = state.snapshot();
+    for kind in Index::ALL {
+        let mut survivors = IndexSurvivors { kind, kept: BTreeSet::new() };
+        compactor.index_source_tries(&basis, &table, &mask, &mut survivors, &CancellationToken::new()).await?;
+        let expected = match kind {
+            Index::Places => BTreeSet::from([places_key(b"a\0b"), places_key(b"")]),
+            Index::Changes | Index::Expires | Index::Units => {
+                BTreeSet::from([row_key(b"a\0b", &[1]), row_key(b"a\0b", &[2]), row_key(b"", &[5])])
+            }
+        };
+        assert_eq!(survivors.kept, expected);
+        let posting = |id: u8| {
+            let key = match kind {
+                Index::Places => places_key(b"a\0b"),
+                Index::Changes => changes_key(b"a\0b", 3, &[id]),
+                Index::Expires => expires_key(b"a\0b", -1, &[id]),
+                Index::Units => posted_key(&[7; 32], &row_key(b"a\0b", &[id])),
+            };
+            StoredEvent { operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(key))])),
+                ..row(id, b"a\0b", 2, b"open") }
+        };
+        let entries = EventBatch::new(stored_page(&[posting(1), posting(9)], None)?)?.page_events()?;
+        assert!(survivors.keeps(&entries[0]));
+        assert_eq!(survivors.keeps(&entries[1]), kind == Index::Places);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_merge_of_an_input_unlike_its_record_writes_nothing_and_tells_which_file_it_is() -> Result<()> {
     use rtdb_catalog::{TableCatalog, proto::publication};
     use rtdb_observe::recording::IncidentRecorder;
