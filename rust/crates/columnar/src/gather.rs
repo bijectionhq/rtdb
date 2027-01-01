@@ -16,24 +16,30 @@ mod gather_w34_step;
 
 pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
     if !batch_step::selected_rows_contiguous_precheck(rows.start, rows.end, batch.len) { return Ok(None); }
-    let Some(metadata) = lent_metadata(batch, &rows, positions)? else { return Ok(None); };
-    let reservation = memory.reserve(metadata)?;
-    let _scratch = memory.reserve(gather_step::charge(positions.len()).ok_or_else(size_error)?)?;
-    assemble_span(batch, rows, positions, memory, reservation)
+    let spans = positions.iter().map(|&position| SpanColumn { batch, position, rows: rows.clone() });
+    retain_spans(spans, positions.len(), rows.len(), memory)
 }
 
-fn assemble_span(
-    batch: &ColumnBatch, rows: Range<usize>, positions: &[usize],
-    memory: &Arc<MemoryBudget>, reservation: Arc<MemoryReservation>,
+struct SpanColumn<'a> {
+    batch: &'a ColumnBatch,
+    position: usize,
+    rows: Range<usize>,
+}
+
+fn retain_spans<'a>(
+    spans: impl Iterator<Item = SpanColumn<'a>> + Clone, width: usize, count: usize, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
-    let Some((views, mut appended)) = lent_views(batch, &rows, positions) else { return Ok(None); };
+    let Some(metadata) = lent_metadata(spans.clone(), width)? else { return Ok(None); };
+    let reservation = memory.reserve(metadata)?;
+    let _scratch = memory.reserve(gather_step::charge(width).ok_or_else(size_error)?)?;
+    let Some((views, mut appended)) = lent_views(spans.clone(), width) else { return Ok(None); };
     let compact = pins_excess(&views, &appended, memory)?;
-    let mut columns = Vec::with_capacity(positions.len());
-    for ((&position, view), charge) in positions.iter().zip(views).zip(&mut appended) {
+    let mut columns = Vec::with_capacity(width);
+    for ((SpanColumn { batch, position, rows }, view), charge) in spans.zip(views).zip(&mut appended) {
         let Some(column) = lent_column(batch.columns.get(position), view, charge, compact, &rows, memory)? else { return Ok(None); };
         columns.push(column);
     }
-    Ok(Some(ColumnBatch::from_funded_parts(columns, rows.len(), reservation, appended)))
+    Ok(Some(ColumnBatch::from_funded_parts(columns, count, reservation, appended)))
 }
 
 fn lent_column(
@@ -51,13 +57,13 @@ fn lent_column(
     Ok(Some(Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }))
 }
 
-/// The bytes that describe a lent span of the columns at `positions`. `None` if one of them cannot be lent.
-fn lent_metadata(batch: &ColumnBatch, rows: &Range<usize>, positions: &[usize]) -> Result<Option<usize>> {
+/// The bytes that describe the lent spans. `None` if one of them cannot be lent.
+fn lent_metadata<'a>(spans: impl Iterator<Item = SpanColumn<'a>>, width: usize) -> Result<Option<usize>> {
     let mut metadata = batch_step::column_batch_capacity_bytes(
-        positions.len(), size_of::<Column>() + size_of::<Arc<MemoryReservation>>(),
+        width, size_of::<Column>() + size_of::<Arc<MemoryReservation>>(),
     ).ok_or_else(size_error)?;
-    for &position in positions {
-        let Some(next) = lent_charge(batch.columns.get(position), rows, metadata)? else { return Ok(None); };
+    for SpanColumn { batch, position, rows } in spans {
+        let Some(next) = lent_charge(batch.columns.get(position), &rows, metadata)? else { return Ok(None); };
         metadata = next;
     }
     Ok(Some(metadata))
@@ -93,10 +99,10 @@ fn null_payloads_clear(array: &ArrayRef, field: &ArrowField, rows: &Range<usize>
 }
 
 /// The rows of each column as a view, beside the charge that holds the column. `None` if one is no Arrow column.
-fn lent_views(batch: &ColumnBatch, rows: &Range<usize>, positions: &[usize]) -> Option<(Vec<ArrayRef>, Vec<Arc<MemoryReservation>>)> {
-    let mut appended = Vec::with_capacity(positions.len());
-    let mut views = Vec::with_capacity(positions.len());
-    for &position in positions {
+fn lent_views<'a>(spans: impl Iterator<Item = SpanColumn<'a>>, width: usize) -> Option<(Vec<ArrayRef>, Vec<Arc<MemoryReservation>>)> {
+    let mut appended = Vec::with_capacity(width);
+    let mut views = Vec::with_capacity(width);
+    for SpanColumn { batch, position, rows } in spans {
         let Some(Column::Arrow { array, .. }) = batch.columns.get(position) else { return None; };
         let view = if gather_step::is_whole_column(rows.len(), array.len()) { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
         views.push(view);
