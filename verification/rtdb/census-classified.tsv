@@ -28950,7 +28950,7 @@ rust/crates/resolve/src/lower/dml.rs	literal_endpoint	shell	converts null to the
 rust/crates/resolve/src/lower/dml.rs	clock_endpoint	shell	checks clock calls and casts through current_call and current_cast
 rust/crates/resolve/src/lower/dml.rs	write_field	shell	looks up the first field accepted by selected
 rust/crates/resolve/src/resolver.rs	apply	shell	opens the span of the operation, runs it, and gives back the span above; resolver_w29_step::nearest_span picks the parent
-rust/crates/resolve/src/resolver.rs	apply_inner	shell	hands each operation to the method of its own kind after the cancellation and document checks
+rust/crates/resolve/src/resolver.rs	apply_inner	shell	checks cancellation and dispatches each operation to its storage or SQL port
 rust/crates/resolve/src/resolver.rs	apply_sql	shell	binds the statement, runs it with or without arguments, and names its text in a failure
 rust/crates/resolve/src/resolver.rs	check_cancelled	shell	reads the cancellation token and constructs the typed refusal
 rust/crates/resolve/src/resolver.rs	check_table	shell	untyped_may_write decides; constructs the typed refusal that names the table
@@ -28968,6 +28968,9 @@ rust/crates/resolve/src/resolver.rs	write_arrow	shell	hands Arrow documents to t
 rust/crates/resolve/src/resolver.rs	sql	shell	borrows the transaction ports and current decision time for SQL
 rust/crates/resolve/src/resolver.rs	decision_time	shell	projects system time from the transaction key
 rust/crates/resolve/src/resolver.rs	time_value	shell	wraps a UTC microsecond timestamp
+rust/crates/resolve/src/resolver.rs	write_documents	shell	validates and applies the same verb returned by row_document_options
+rust/crates/resolve/src/resolver.rs	document_bounds	shell	projects supplied interval endpoints or the implicit open bounds
+rust/crates/resolve/src/resolver.rs	row_document_options	shell	projects bounds and supplies row operation tags to row_verb
 rust/crates/resolve/src/resolver/mutation_encoding.rs	alternating_document_run	shell	locates the first incompatible or repeating source using same_layout_run
 rust/crates/resolve/src/resolver/mutation_encoding.rs	buffered_put_batch	shell	collects page headers and reserves the checked copy bound
 rust/crates/resolve/src/resolver/mutation_encoding.rs	copy_put_documents	shell	copies nullable document cells and owns the resulting put
@@ -29034,7 +29037,13 @@ rust/crates/resolve/src/resolver/transaction_documents.rs	put_arrow_documents	sh
 rust/crates/resolve/src/resolver/transaction_documents.rs	put_documents	shell	checks the table and converts row input to Arrow for put_arrow_documents
 rust/crates/resolve/src/resolver/transaction_documents.rs	require_empty_insert	shell	drains the cursor until has_conflict reports an existing document
 rust/crates/resolve/src/resolver/transaction_documents.rs	validate_document_columns	shell	collects forbidden columns and attaches their names and table to the refusal
-rust/crates/resolve/src/resolver/transaction_documents.rs	validate_document_operation	shell	projects each document operation to its table, verb and permitted metadata
+rust/crates/resolve/src/resolver/transaction_documents.rs	validate_document_operation	shell	checks table access and applies the metadata list for the validated document verb
+rust/crates/resolve/src/resolver/transaction_documents.rs	insert_ordered	shell	replays headers in row order and scans before each append
+rust/crates/resolve/src/resolver/transaction_documents.rs	index_intervals	shell	indexes only intervals admitted by include_interval and returns their envelope
+rust/crates/resolve/src/resolver/transaction_documents.rs	batch_is_absent	shell	reads interval columns and tests each row against insert_interval_overlaps
+rust/crates/resolve/src/resolver/transaction_documents.rs	endpoint	shell	projects the first temporal field accepted by the endpoint rule
+rust/crates/resolve/src/resolver/transaction_documents.rs	row_time	shell	reads the endpoint column or uses the provided default when absent
+rust/crates/resolve/src/resolver/transaction_documents.rs	document_content	shell	builds a struct from the fields admitted by content_field
 rust/crates/resolve/src/resolver/transaction_reads.rs	contains_table	shell	asks the read with buffered writes whether the table exists
 rust/crates/resolve/src/resolver/transaction_reads.rs	context_with	shell	mounts the chosen read over the database capture and opens a query context
 rust/crates/resolve/src/resolver/transaction_reads.rs	interval_query	shell	builds a prepared point scan from the ordered binding and verified projection
@@ -29043,6 +29052,7 @@ rust/crates/resolve/src/resolver/transaction_reads.rs	read	shell	applies the tra
 rust/crates/resolve/src/resolver/transaction_reads.rs	scan_insert_intervals	shell	records missing points or executes the ordered scan and records its footprint
 rust/crates/resolve/src/resolver/transaction_reads.rs	statement_context	shell	supplies statement options and the selected side indexes
 rust/crates/resolve/src/resolver/transaction_reads.rs	asker_in_public	shell	constructs the public query identity from the submit user
+rust/crates/resolve/src/resolver/transaction_reads.rs	execute_interval_scan	shell	runs the interval cursor after the delay injection and maps its answer through scan_result
 rust/crates/resolve/src/resolver/transaction_sql.rs	argument_fields	shell	finds the document of the argument; document_fields reads it
 rust/crates/resolve/src/resolver/transaction_sql.rs	cell_state	shell	transaction_sql_step::empty_cell and stored_cell decide; follows a union to its leg
 rust/crates/resolve/src/resolver/transaction_sql.rs	check_argument_count	shell	transaction_sql_step::argument_count decides; names the refusal
@@ -29129,6 +29139,7 @@ rust/crates/resolve/src/resolver/writer_batch.rs	locality_column	shell	asks the 
 rust/crates/resolve/src/resolver/writer_batch.rs	open	shell	observed_time admits the clock before the writer assigns a key and opens the buffer
 rust/crates/resolve/src/resolver/writer_batch.rs	operation	shell	takes the staged writes and installs the plan and claim attachments
 rust/crates/resolve/src/resolver/writer_batch.rs	read	shell	opens the base read over the staged private writes
+rust/crates/resolve/src/resolver/writer_batch.rs	read_localities	shell	reads placed entities under the same admission and extends the table with located results
 rust/crates/s3/src/acts.rs	get_bucket_lifecycle_configuration	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	get_bucket_replication	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	get_object	shell	starts the one SDK request of its name

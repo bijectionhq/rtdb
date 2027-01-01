@@ -166,16 +166,23 @@ impl<'a> OpenTransaction<'a> {
 
     async fn apply_inner(&mut self, operation: &TxOp) -> Result<()> {
         self.reads.context.check_cancelled()?;
-        validate_document_operation(operation)?;
+        use TxOp::*;
         match operation {
-            TxOp::Sql { sql, args, binding } => self.apply_sql(sql, args.as_ref(), binding.as_ref()).await,
-            TxOp::PutArrowDocs { table, documents } => self.documents().put_arrow_documents(table, documents, None, None, false).await,
-            TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } => self.write_arrow(table, documents, *write, *valid_from, *valid_to).await,
-            TxOp::InsertDocs { table, documents, valid_from, valid_to } => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
-            TxOp::PutDocs { table, documents, valid_from, valid_to } => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
-            TxOp::DeleteDocs { table, ids, valid_from, valid_to } => self.delete_documents(table, ids.ids(), *valid_from, *valid_to),
-            TxOp::EraseDocs { table, ids } => self.erase_documents(table, ids.ids()),
-            TxOp::PatchDocs { table, documents, valid_from, valid_to } => self.sql().patch_documents(table, documents, *valid_from, *valid_to).await,
+            Sql { sql, args, binding } => self.apply_sql(sql, args.as_ref(), binding.as_ref()).await,
+            DeleteDocs { table, ids, valid_from, valid_to } => self.delete_documents(table, ids.ids(), *valid_from, *valid_to),
+            EraseDocs { table, ids } => self.erase_documents(table, ids.ids()),
+            InsertDocs { table, documents, .. } | PutDocs { table, documents, .. } | PatchDocs { table, documents, .. } => self.write_documents(operation, table, documents).await,
+            PutArrowDocs { table, documents } | WriteArrowDocs { table, documents, .. } => self.write_arrow(operation, table, documents).await,
+        }
+    }
+
+    async fn write_documents(&mut self, operation: &TxOp, table: &TableRef, documents: &rtdb_columnar::documents::Documents) -> Result<()> {
+        let (write, from, to) = row_document_options(operation);
+        validate_document_operation(table, documents.columns(), write)?;
+        match write {
+            ArrowDocumentWrite::Insert => self.documents().put_documents(table, documents, from, to, DocumentWrite::Insert).await,
+            ArrowDocumentWrite::Put => self.documents().put_documents(table, documents, from, to, DocumentWrite::Put).await,
+            ArrowDocumentWrite::Patch => self.sql().patch_documents(table, documents, from, to).await,
         }
     }
 
@@ -189,7 +196,10 @@ impl<'a> OpenTransaction<'a> {
         ran.map_err(|error| error.with_context("sql", sql.into()))
     }
 
-    async fn write_arrow(&mut self, table: &TableRef, documents: &rtdb_columnar::documents::ArrowDocuments, write: ArrowDocumentWrite, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+    async fn write_arrow(&mut self, operation: &TxOp, table: &TableRef, documents: &rtdb_columnar::documents::ArrowDocuments) -> Result<()> {
+        let (from, to) = document_bounds(operation);
+        let write = if let TxOp::WriteArrowDocs { write, .. } = operation { *write } else { ArrowDocumentWrite::Put };
+        validate_document_operation(table, documents.columns(), write)?;
         match write {
             ArrowDocumentWrite::Put => self.documents().put_arrow_documents(table, documents, from, to, false).await,
             ArrowDocumentWrite::Insert => self.documents().put_arrow_documents(table, documents, from, to, true).await,
@@ -213,6 +223,25 @@ impl<'a> OpenTransaction<'a> {
         check_table(table)?;
         for id in ids { self.writes.buffer.erase(table.clone(), id)?; }
         Ok(())
+    }
+}
+
+fn row_document_options(operation: &TxOp) -> (ArrowDocumentWrite, Option<Timestamp>, Option<Timestamp>) {
+    let (from, to) = document_bounds(operation);
+    let write = resolver_w29_step::row_verb(
+        matches!(operation, TxOp::InsertDocs { .. }), matches!(operation, TxOp::PatchDocs { .. }),
+        ArrowDocumentWrite::Insert, ArrowDocumentWrite::Patch, ArrowDocumentWrite::Put,
+    );
+    (write, from, to)
+}
+
+fn document_bounds(operation: &TxOp) -> (Option<Timestamp>, Option<Timestamp>) {
+    use TxOp::*;
+    match operation {
+        InsertDocs { valid_from, valid_to, .. } | PutDocs { valid_from, valid_to, .. }
+        | PatchDocs { valid_from, valid_to, .. } | WriteArrowDocs { valid_from, valid_to, .. }
+        | DeleteDocs { valid_from, valid_to, .. } => (*valid_from, *valid_to),
+        PutArrowDocs { .. } | EraseDocs { .. } | Sql { .. } => (None, None),
     }
 }
 

@@ -86,6 +86,10 @@ impl<'a> TransactionReads<'a> {
         if let Some(reads) = claims {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&[])));
         }
+        Self::execute_interval_scan(query, context).await
+    }
+
+    async fn execute_interval_scan(query: PreparedQuery, context: Arc<QueryContext>) -> Result<Option<QueryCursor>> {
         if rtdb_buggify::buggify!("resolve::delay_interval_scan") {
             rtdb_effects::yield_now().await;
         }

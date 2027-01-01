@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use arrow_array::Array;
 use rtdb_query::QueryCursor;
-use rtdb_tx_contract::values::{ArrowDocumentWrite, TxOp};
+use rtdb_tx_contract::values::ArrowDocumentWrite;
 use rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::Iid};
 use {rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
@@ -49,17 +49,8 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
         let bytes = step::scratch_bytes(header_bytes, column_bytes).ok_or_else(overflow)?;
         let _scratch = memory.reserve(bytes)?;
         let id = documents.id_reader()?;
-        let endpoint = |name: &str| -> Result<_> {
-            array.fields().iter().enumerate()
-                .find(|(_, field)| step::endpoint(field.name() == name, field.data_type() == &arrow_schema::DataType::Null))
-                .map(|(index, field)| OutputColumn::new(field, array.column(index).as_ref()))
-                .transpose()
-        };
-        let row_from = endpoint("_valid_from")?;
-        let row_to = endpoint("_valid_to")?;
-        let row_time = |column: &Option<OutputColumn<'_>>, row: usize, default| {
-            match column { Some(column) => column.time(row, default), None => Ok(default) }
-        };
+        let row_from = endpoint(array, "_valid_from")?;
+        let row_to = endpoint(array, "_valid_to")?;
         let system_from = self.writes.tx_key().system_time;
         let rows = self.writes.row_iids(table);
         let from = Timestamp(step::default_time(from.map(|at| at.0), system_from.0));
@@ -73,10 +64,7 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
                 .map_err(|error| error.with_context("table", table_ref_context(table)))?;
             Ok(EventHeader { position: None, commit_position: 0, iid, system_from, valid_time, op: EventOp::Put })
         };
-        let (fields, columns): (Vec<_>, Vec<_>) = array.fields().iter().zip(array.columns())
-            .filter(|(field, _)| step::content_field(field.name() == "_valid_from", field.name() == "_valid_to"))
-            .map(|(field, column)| (Arc::clone(field), Arc::clone(column))).unzip();
-        let content = rtdb_columnar::build_struct_array(fields.into(), &columns, array.len(), None)?;
+        let content = document_content(array)?;
         if create_only {
             return self.insert_documents(table, documents, content, header).await;
         }
@@ -95,6 +83,13 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
         {
             return self.writes.buffer.append_put_documents(table, content, headers, documents.source_bytes());
         }
+        self.insert_ordered(table, documents, content, header).await
+    }
+
+    async fn insert_ordered(
+        &mut self, table: &TableRef, documents: &rtdb_columnar::documents::ArrowDocuments,
+        content: arrow_array::ArrayRef, header: impl Fn(usize) -> Result<EventHeader>,
+    ) -> Result<()> {
         for row in 0..content.len() {
             let event = header(row)?;
             if let Some(cursor) = self.reads.scan_insert_intervals(&self.writes, table, [event.iid].into(), event.valid_time, &["_iid"]).await? {
@@ -107,32 +102,61 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
 
     async fn insert_batch_is_absent(&self, table: &TableRef, headers: &[EventHeader]) -> Result<bool> {
         let _scratch = self.reads.context.memory.reserve(step::interval_bytes(headers.len()).ok_or_else(overflow)?)?;
-        let mut intervals = BTreeMap::<(Iid, Timestamp), Timestamp>::new();
+        let mut intervals = BTreeMap::new();
         let mut iids = BTreeSet::new();
-        let mut lower = Timestamp::MAX;
-        let mut upper = Timestamp::MIN;
-        for header in headers {
-            let valid = header.valid_time;
-            if insert_interval_overlaps(&intervals, header.iid, valid) { return Ok(false); }
-            intervals.insert((header.iid, valid.lower()), valid.upper());
-            iids.insert(header.iid);
-            let (start, end) = step::extend(lower.0, upper.0, valid.lower().0, valid.upper().0);
-            lower = Timestamp(start);
-            upper = Timestamp(end);
-        }
+        let Some((lower, upper)) = index_intervals(headers, &mut intervals, &mut iids) else { return Ok(false); };
         let Some(mut cursor) = self.reads.scan_insert_intervals(&self.writes, table, iids, Interval::new(lower, upper)?, &["_iid", "_valid_from", "_valid_to"]).await? else { return Ok(true); };
         while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.as_record_batch();
-            let iids = mutation_column(batch, "_iid")?;
-            let from = mutation_column(batch, "_valid_from")?;
-            let to = mutation_column(batch, "_valid_to")?;
-            for row in 0..batch.num_rows() {
-                let valid = Interval::new(from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)?;
-                if insert_interval_overlaps(&intervals, iids.iid(row)?, valid) { return Ok(false); }
-            }
+            if !batch_is_absent(batch.as_record_batch(), &intervals)? { return Ok(false); }
         }
         Ok(true)
     }
+}
+
+fn index_intervals(
+    headers: &[EventHeader], intervals: &mut BTreeMap<(Iid, Timestamp), Timestamp>, iids: &mut BTreeSet<Iid>,
+) -> Option<(Timestamp, Timestamp)> {
+    let mut lower = Timestamp::MAX;
+    let mut upper = Timestamp::MIN;
+    for header in headers {
+        let valid = header.valid_time;
+        let overlap = insert_interval_overlaps(intervals, header.iid, valid);
+        let (start, end) = step::include_interval(overlap, lower.0, upper.0, valid.lower().0, valid.upper().0)?;
+        intervals.insert((header.iid, valid.lower()), valid.upper());
+        iids.insert(header.iid);
+        lower = Timestamp(start);
+        upper = Timestamp(end);
+    }
+    Some((lower, upper))
+}
+
+fn batch_is_absent(batch: &arrow_array::RecordBatch, intervals: &BTreeMap<(Iid, Timestamp), Timestamp>) -> Result<bool> {
+    let iids = mutation_column(batch, "_iid")?;
+    let from = mutation_column(batch, "_valid_from")?;
+    let to = mutation_column(batch, "_valid_to")?;
+    for row in 0..batch.num_rows() {
+        let valid = Interval::new(from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)?;
+        if insert_interval_overlaps(intervals, iids.iid(row)?, valid) { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn endpoint<'a>(array: &'a arrow_array::StructArray, name: &str) -> Result<Option<OutputColumn<'a>>> {
+    array.fields().iter().enumerate()
+        .find(|(_, field)| step::endpoint(field.name() == name, field.data_type() == &arrow_schema::DataType::Null))
+        .map(|(index, field)| OutputColumn::new(field, array.column(index).as_ref()))
+        .transpose()
+}
+
+fn row_time(column: &Option<OutputColumn<'_>>, row: usize, default: Timestamp) -> Result<Timestamp> {
+    match column { Some(column) => column.time(row, default), None => Ok(default) }
+}
+
+fn document_content(array: &arrow_array::StructArray) -> Result<arrow_array::ArrayRef> {
+    let (fields, columns): (Vec<_>, Vec<_>) = array.fields().iter().zip(array.columns())
+        .filter(|(field, _)| step::content_field(field.name() == "_valid_from", field.name() == "_valid_to"))
+        .map(|(field, column)| (Arc::clone(field), Arc::clone(column))).unzip();
+    rtdb_columnar::build_struct_array(fields.into(), &columns, array.len(), None)
 }
 
 async fn require_empty_insert(mut cursor: QueryCursor) -> Result<()> {
@@ -153,22 +177,12 @@ fn insert_exists() -> Anomaly {
     Anomaly::from_code(crate::errors::EXISTS, "Insert overlaps an existing document")
 }
 
-pub(super) fn validate_document_operation(operation: &TxOp) -> Result<()> {
+pub(super) fn validate_document_operation(table: &TableRef, columns: &[String], write: ArrowDocumentWrite) -> Result<()> {
     let put_columns = &["_id", "_fn", "_valid_from", "_valid_to"][..];
-    let (table, columns, verb, permitted) = match operation {
-        TxOp::InsertDocs { table, documents, .. } =>
-            (table, documents.columns(), "insert", put_columns),
-        TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Insert, .. } =>
-            (table, documents.columns(), "insert", put_columns),
-        TxOp::PutDocs { table, documents, .. } =>
-            (table, documents.columns(), "put", put_columns),
-        TxOp::PutArrowDocs { table, documents } | TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Put, .. } =>
-            (table, documents.columns(), "put", put_columns),
-        TxOp::PatchDocs { table, documents, .. } =>
-            (table, documents.columns(), "patch", &["_id", "_fn"][..]),
-        TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Patch, .. } =>
-            (table, documents.columns(), "patch", &["_id", "_fn"][..]),
-        _ => return Ok(()),
+    let (verb, permitted) = match write {
+        ArrowDocumentWrite::Insert => ("insert", put_columns),
+        ArrowDocumentWrite::Put => ("put", put_columns),
+        ArrowDocumentWrite::Patch => ("patch", &["_id", "_fn"][..]),
     };
     check_table(table)?;
     validate_document_columns(table, columns, verb, permitted)

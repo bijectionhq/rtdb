@@ -55,3 +55,15 @@ pub(crate) fn nearest_span<T>(own: Option<T>, around: Option<T>) -> Option<T> {
         None => around,
     }
 }
+
+/// The row operation selects the same verb for column validation and execution.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(insert && patch),
+    ensures
+        insert ==> out == on_insert,
+        patch ==> out == on_patch,
+        !insert && !patch ==> out == on_put,
+))]
+pub(crate) fn row_verb<T>(insert: bool, patch: bool, on_insert: T, on_patch: T, on_put: T) -> T {
+    if insert { on_insert } else if patch { on_patch } else { on_put }
+}

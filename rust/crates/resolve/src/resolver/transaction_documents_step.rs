@@ -91,3 +91,11 @@ pub(crate) fn has_conflict(rows: usize) -> bool {
 pub(crate) fn forbidden(reserved: bool, permitted: bool) -> bool {
     reserved && !permitted
 }
+
+/// Replay in row order if two incoming intervals conflict.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if overlap { None } else { Some(envelope(lower, upper, start, end)) },
+))]
+pub(crate) fn include_interval(overlap: bool, lower: i64, upper: i64, start: i64, end: i64) -> Option<(i64, i64)> {
+    if overlap { None } else { Some(extend(lower, upper, start, end)) }
+}

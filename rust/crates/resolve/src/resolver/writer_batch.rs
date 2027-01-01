@@ -1,5 +1,5 @@
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_storage_encoding::id::TableRef;
+use rtdb_storage_encoding::id::{EntityId, Iid, TableRef};
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold_persisted::live::TransactionBuffer;
@@ -126,13 +126,7 @@ impl ResolutionBatch for WriterBatch {
             }
             let mut admission = Admission::read(memory)?;
             let found = rtdb_fold_persisted::persisted::entities_ever(base.head(), storage, &table, &iids, &mut admission).await?;
-            if let Some(column) = locality_column(&base, &table) {
-                let entities = rtdb_fold_persisted::persisted::located_entities_ever(
-                    base.head(), storage, &table, Some(column.as_str()), &iids, &mut admission,
-                ).await?;
-                localities.entry(table.clone()).or_default().extend(entities.into_iter()
-                    .filter_map(|(iid, (_, locality))| writer_batch_w50_step::located(iid, locality)));
-            }
+            read_localities(&base, &self.resolve, &table, &iids, &mut admission, &mut localities).await?;
             ids.insert(table, found);
         }
         let (catalog_effects, row_effects) = session_ops(&staged, &ids, &localities)?;
@@ -145,6 +139,20 @@ impl ResolutionBatch for WriterBatch {
         };
         Ok(ResolvedWrite::new(catalog_effects, row_effects, evidence))
     }
+}
+
+async fn read_localities(
+    base: &Read, resolve: &SqlResolve, table: &TableRef, iids: &std::collections::BTreeSet<Iid>,
+    admission: &mut Admission, localities: &mut BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
+) -> Result<()> {
+    if let Some(column) = locality_column(base, table) {
+        let entities = rtdb_fold_persisted::persisted::located_entities_ever(
+            base.head(), &resolve.context.storage, table, Some(column.as_str()), iids, admission,
+        ).await?;
+        localities.entry(table.clone()).or_default().extend(entities.into_iter()
+            .filter_map(|(iid, (_, locality))| writer_batch_w50_step::located(iid, locality)));
+    }
+    Ok(())
 }
 
 fn locality_column(base: &Read, table: &TableRef) -> Option<String> {

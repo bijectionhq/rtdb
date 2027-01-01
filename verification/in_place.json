@@ -163871,7 +163871,9 @@
         "rtdb_resolve::resolver::writer_batch::writer_batch_w50_step::located": "rust/crates/resolve/src/resolver/writer_batch_w50_step.rs",
         "rtdb_resolve::lower::lower_step::removal": "rust/crates/resolve/src/lower/lower_step.rs",
         "rtdb_resolve::lower::lower_step::nonempty_group": "rust/crates/resolve/src/lower/lower_step.rs",
-        "rtdb_resolve::lower::dml::dml_step::document_field": "rust/crates/resolve/src/lower/dml_step.rs"
+        "rtdb_resolve::lower::dml::dml_step::document_field": "rust/crates/resolve/src/lower/dml_step.rs",
+        "rtdb_resolve::resolver::resolver_w29_step::row_verb": "rust/crates/resolve/src/resolver_w29_step.rs",
+        "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::include_interval": "rust/crates/resolve/src/resolver/transaction_documents_step.rs"
       },
       "controls": {
         "a_document_is_dropped": {
@@ -164488,6 +164490,20 @@
           "find": "    writable && !metadata\n",
           "replace": "    writable || !metadata\n",
           "defect": "Copy metadata into writable documents."
+        },
+        "resolve_l2_row_verb": {
+          "function": "rtdb_resolve::resolver::resolver_w29_step::row_verb",
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "find": "if insert { on_insert } else if patch { on_patch } else { on_put }",
+          "replace": "if insert { on_put } else if patch { on_patch } else { on_insert }",
+          "defect": "Swap the insert and put verbs."
+        },
+        "resolve_l2_include_interval": {
+          "function": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::include_interval",
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "if overlap { None } else { Some(extend(lower, upper, start, end)) }",
+          "replace": "if overlap { Some(extend(lower, upper, start, end)) } else { None }",
+          "defect": "Batch overlapping inserts instead of replaying them."
         }
       }
     },
