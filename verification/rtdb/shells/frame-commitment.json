@@ -248,7 +248,7 @@
         "rust/crates/reclaim-ledger/src/collection/trim.rs"
       ],
       "require": {
-        "a trim basis rests on the root of its checkpoint, read back intact and installed in the log": "let\\s+root\\s+=\\s+selected\\.checkpoint\\(\\);\\s+let\\s+bytes\\s+=\\s+roots\\.read_back\\(id\\.uuid\\(\\),\\s+root\\.cursor\\(\\)\\.through\\(\\),\\s+root\\.digest\\(\\)\\)\\.await\\?;\\s+if\\s+!bytes\\.is_some_and\\(\\|image\\|\\s+root\\.matches\\(&image\\)\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]*?let\\s+installed\\s+=\\s+log\\.durable_root\\(id\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s+if\\s+installed\\.as_ref\\(\\)\\s+!=\\s+Some\\(root\\)\\s+\\{\\s+return\\s+Ok\\(Err\\(TrimRefusal::Unnamed\\)\\);\\s+\\}\\s+Ok\\(Ok\\(TrimBasis\\(selected\\.into_root\\(\\)\\)\\)\\)"
+        "a trim basis rests on the root of its checkpoint, read back intact and installed in the log": "let\\s+root\\s+=\\s+selected\\.checkpoint\\(\\);\\s+let\\s+bytes\\s+=\\s+roots\\.read_back\\(id\\.uuid\\(\\),\\s+root\\.cursor\\(\\)\\.through\\(\\),\\s+root\\.digest\\(\\)\\)\\.await\\?;\\s+if\\s+!bytes\\.is_some_and\\(\\|image\\|\\s+root\\.matches\\(&image\\)\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]*?let\\s+installed\\s+=\\s+log\\.durable_root\\(id\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s+let\\s+named\\s+=\\s+super::basis::installed_step\\(installed\\.as_ref\\(\\)\\s+==\\s+Some\\(root\\),\\s+selected\\);\\s+Ok\\(named\\.map\\(\\|held\\|\\s+TrimBasis\\(held\\.into_root\\(\\)\\)\\)\\.ok_or\\(TrimRefusal::Unnamed\\)\\)"
       }
     }
   ]

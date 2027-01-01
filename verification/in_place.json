@@ -166222,6 +166222,9 @@
       }
     },
     "rust/crates/scalar": {
+      "in_part": [
+        "rust/crates/scalar/src/scalar_key.rs"
+      ],
       "required": {
         "rtdb_scalar::big_endian::heads": "rust/crates/scalar/src/big_endian.rs",
         "rtdb_scalar::packed_bits::PackedBits::its_bits_stand_in_its_words": "rust/crates/scalar/src/packed_bits.rs",
