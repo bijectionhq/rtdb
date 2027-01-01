@@ -768,11 +768,16 @@ impl ColumnBatch {
     }
 
     pub fn append_funded_column(&mut self, column: Column, reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let old_columns = self.columns.len().checked_mul(size_of::<Column>()).ok_or_else(size_error)?;
-        let old_leases = self.appended.len().checked_mul(size_of::<Arc<MemoryReservation>>()).ok_or_else(size_error)?;
-        let _scratch = memory.reserve(old_columns.checked_add(old_leases).ok_or_else(size_error)?)?;
-        self.columns.reserve_exact(1);
-        self.appended.reserve_exact(1);
+        let grow_columns = self.columns.len() == self.columns.capacity();
+        let grow_leases = self.appended.len() == self.appended.capacity();
+        if grow_columns || grow_leases {
+            let columns = if grow_columns { std::mem::size_of_val(self.columns.as_slice()) } else { 0 };
+            let leases = if grow_leases { std::mem::size_of_val(self.appended.as_slice()) } else { 0 };
+            let bytes = columns.checked_add(leases).ok_or_else(size_error)?;
+            let _scratch = (bytes != 0).then(|| memory.reserve(bytes)).transpose()?;
+            self.columns.reserve_exact(1);
+            self.appended.reserve_exact(1);
+        }
         self.columns.push(column);
         self.appended.push(reservation);
         Ok(())
@@ -2943,6 +2948,29 @@ pub type BoxBatchCursor = Box<dyn BatchCursor>;
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;
+
+    #[test]
+    fn appending_funded_columns_needs_scratch_only_for_moving_storage() {
+        let source = MemoryBudget::new(1 << 20);
+        let make = |n| pack_evaluated_column(&[Value::I64(n)], &source).unwrap();
+        let memory = MemoryBudget::new(projection_page_bytes(2).unwrap());
+        let mut batch = ColumnBatch::with_column_capacity(1, 2, &memory).unwrap();
+        for n in 0..2 {
+            let (column, charge) = make(n);
+            batch.append_funded_column(column, charge, &memory).unwrap();
+        }
+        let (column, charge) = make(2);
+        assert!(batch.append_funded_column(column, charge, &memory).unwrap_err().is_memory_exhausted());
+        assert_eq!(batch.columns.len(), 2);
+        assert_eq!(batch.columns[1].value(0).unwrap(), Value::I64(1));
+        drop(batch.remove_column(1));
+        let (column, charge) = make(3);
+        batch.append_funded_column(column, charge, &memory).unwrap();
+        assert_eq!(batch.columns[1].value(0).unwrap(), Value::I64(3));
+        drop(batch);
+        assert_eq!(source.used_bytes(), 0);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn shared_backing_is_counted_once_before_and_after_the_inline_inventory_fills() {

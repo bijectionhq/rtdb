@@ -541,6 +541,7 @@
 -- Opening retains input, offset and fetch error precedence and the sort prefix saturates at the signed row-count ceiling.
 -- A sort with an invalid bound admits its input without reading candidates, so an input opening error still wins.
 -- Each physical plan remains subject to memory admission, cancellation and deadline, independently of the visible row count.
+-- Appending an already funded column to a page needs temporary storage only for the column and reservation arrays that must grow.
 -- When parallel morsels fail, the lowest failing index wins among the reported causes.
 -- A worker that observes the shared abort cannot replace its cause with a cancellation.
 -- The execution of a query that alone needs more memory than its budget ever gives ends in LimitExceeded of MemoryBudget, which no retry repairs.
