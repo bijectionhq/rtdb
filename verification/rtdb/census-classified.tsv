@@ -37827,6 +37827,8 @@ rust/crates/query/src/sections/read/primary.rs	walk	shell	thin primary-read shel
 rust/crates/query/src/sections/read/primary.rs	with_logical_id_column	shell	Reads Arrow ID cells, passes split_key suffixes to logical_id_cell and rebuilds the batch.
 rust/crates/query/src/sections/read/primary.rs	compare_slices	shell	Passes both slices and the direction to primary_cmp, the second one as a cursor with its start.
 rust/crates/query/src/sections/read/primary.rs	unbounded	shell	Refuses with ROW_PAGE_UNBOUNDED and the caller's message.
+rust/crates/query/src/sections/read/primary.rs	check_slice_order	shell	Passes each adjacent pair of slices to in_walk and refuses the window at the first pair out of page order.
+rust/crates/query/src/sections/read/primary.rs	project_candidate	shell	Applies the projection to an owned row and copies the projected columns of a borrowed one.
 rust/crates/query/src/sections/read/spatial_filter.rs	answer	shell	Applies addition_step to staged rows and passes the committed and staged candidates to row_answer_bounded.
 rust/crates/query/src/sections/read/spatial_filter.rs	candidates	shell	Uses the spatial index only with database access and passes admits_spatial_row to both indexed and partition reads.
 rust/crates/query/src/sections/read/spatial_filter.rs	evidence	shell	charges and captures committed versions and staged units for eligible spatial answers
