@@ -325,9 +325,9 @@ fn check_requirements(request: &GuardedWrite, evaluate: impl Fn(&Guard) -> Resul
 }
 
 /// The rows that the request writes, and which of its guards fail before it writes them.
-fn judge_before(
-    view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>,
-) -> Result<(WrittenRows, Vec<usize>)> {
+fn judge_before<'r>(
+    view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'r>,
+) -> Result<(WrittenRows<'r>, Vec<usize>)> {
     let OpsDecisionInput { request, time, visibility, .. } = input;
     let written = WrittenRows::of(request, visibility);
     check_requirements(request, |guard: &Guard| evaluate_guard(guard, view, time, claims, visibility, &written))?;
@@ -359,8 +359,7 @@ fn decide_then(
     failed: &mut Vec<usize>,
 ) -> Result<Option<Decided>> {
     let OpsDecisionInput { request, cut, time, visibility, .. } = input;
-    let mut then = Candidate::new(view, cut)?;
-    then.execute(arm, visibility)?;
+    let then = Candidate::apply_arm(view, cut, arm, visibility, request.guards.iter().any(after))?;
     for (i, guard) in request.guards.iter().enumerate() {
         if after(guard) && !evaluate_guard(guard, &then, time, claims, visibility, written)? { failed.push(i); }
     }
@@ -368,15 +367,14 @@ fn decide_then(
     take_then(then, request, visibility).map(Some)
 }
 
-fn take_then(mut then: Candidate<'_>, request: &GuardedWrite, visibility: &DecisionScope) -> Result<Decided> {
+fn take_then(then: Candidate<'_>, request: &GuardedWrite, visibility: &DecisionScope) -> Result<Decided> {
     if !request.then.is_empty() { then.check_constraints(visibility)?; }
     Ok(then.into_decided())
 }
 
 fn decide_otherwise(view: &View<'_>, input: OpsDecisionInput<'_>, arm: &ClearedArm<'_>) -> Result<Decided> {
     let OpsDecisionInput { request, cut, visibility, .. } = input;
-    let mut otherwise = Candidate::new(view, cut)?;
-    otherwise.execute(arm, visibility)?;
+    let otherwise = Candidate::apply_arm(view, cut, arm, visibility, false)?;
     if !request.otherwise.is_empty() { otherwise.check_constraints(visibility)?; }
     Ok(otherwise.into_decided())
 }
@@ -449,29 +447,38 @@ fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibilit
     rows.count_at_most(range, time)
 }
 
-/// Rows supplied by this request, indexed by table and entity.
+/// A caller without the read right can support a point guard with a row it writes.
+/// Keep the request's identities in table order only when that distinction matters.
 #[derive(Default)]
-pub(super) struct WrittenRows(BTreeMap<TableRef, BTreeSet<EntityId>>);
+pub(super) struct WrittenRows<'a>(Vec<(&'a TableRef, &'a EntityId)>);
 
-impl WrittenRows {
-    pub(super) fn of(request: &GuardedWrite, visibility: &DecisionScope) -> Self {
-        let mut written: BTreeMap<TableRef, BTreeSet<EntityId>> = BTreeMap::new();
+impl<'a> WrittenRows<'a> {
+    fn of(request: &'a GuardedWrite, visibility: &DecisionScope) -> Self {
+        if !visibility.may_write() || visibility.require_read().is_ok()
+            || !request.requires.iter().chain(&request.guards).any(|g| matches!(g, Guard::Version { .. } | Guard::Unchanged(_)))
+        {
+            return Self::default();
+        }
+        let mut written = Vec::new();
         for effect in request.then.rows.iter().chain(&request.otherwise.rows) {
             let RowEffect::Put { table, rows, .. } = effect else { continue };
-            if visibility.may_write() {
-                for row in rows { written.entry(table.clone()).or_default().insert(row.id.clone()); }
-            }
+            written.extend(rows.iter().map(|row| (table, &row.id)));
         }
+        written.sort_unstable();
+        written.dedup();
         Self(written)
     }
 
-    pub(super) fn names(&self, table: &TableRef, id: &EntityId) -> bool {
-        self.0.get(table).is_some_and(|ids| ids.contains(id))
+    fn names(&self, table: &TableRef, id: &EntityId) -> bool {
+        self.0.binary_search(&(table, id)).is_ok()
     }
 
     /// Whether the request writes the row `table` keys at `iid`.
     fn names_iid(&self, rows: &dyn Rows, table: &TableRef, iid: rtdb_storage_encoding::id::Iid) -> bool {
-        self.0.get(table).is_some_and(|ids| ids.iter().any(|id| rows.reads().entity_iid(table, id).is_ok_and(|keyed| keyed == iid)))
+        let start = self.0.partition_point(|(named, _)| *named < table);
+        let (_, tail) = self.0.split_at(start);
+        tail.iter().copied().take_while(|(named, _)| *named == table)
+            .any(|(_, id)| rows.reads().entity_iid(table, id).is_ok_and(|keyed| keyed == iid))
     }
 }
 
@@ -598,6 +605,37 @@ fn history_intersects(
     history.iter().filter_map(|version| version.cells.as_ref())
         .filter_map(|cells| cells.get(column).and_then(db_writer::index_key))
         .any(|key| decide_w41_step::in_claim_range(lower.map(|lo| key.cmp(lo)), upper.map(|hi| key.cmp(hi))))
+}
+
+#[test]
+fn only_a_restricted_point_guard_indexes_the_rows_of_both_arms() {
+    use rtdb_domain::scope::{RowAnswers, RowWrites};
+    let table = TableRef::new("public", "docs");
+    let put = |name: &str| RowEffect::Put {
+        table: table.clone(), if_absent: false,
+        rows: vec![Row { id: EntityId::String(name.into()), valid: None, cells: StructFields::new() }],
+    };
+    let mut request = GuardedWrite {
+        key: RetryIdentity::perpetual(vec![1; 16]).unwrap(), window: Window::default(), require: Vec::new(),
+        guards: Vec::new(), requires: Vec::new(),
+        then: Effects::rows(vec![put("two"), put("two")]), otherwise: Effects::rows(vec![put("one")]),
+        adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
+    };
+    let restricted = DecisionScope::unrestricted().with_row_answers(RowAnswers::Refused);
+    assert!(WrittenRows::of(&request, &restricted).0.is_empty());
+    request.requires.push(Guard::Version {
+        table: table.clone(), id: EntityId::String("one".into()), valid_at: None, expect: Version::Present,
+    });
+    assert!(WrittenRows::of(&request, &DecisionScope::unrestricted()).0.is_empty());
+    assert!(WrittenRows::of(&request, &restricted.clone().with_row_writes(RowWrites::Refused)).0.is_empty());
+    let written = WrittenRows::of(&request, &restricted);
+    assert_eq!(written.0.len(), 2);
+    assert!(written.names(&table, &EntityId::String("two".into())));
+    assert!(!written.names(&table, &EntityId::String("absent".into())));
+    let [RowEffect::Put { table: owner, rows, .. }] = request.otherwise.rows.as_slice() else { panic!() };
+    let [(named, id), _] = written.0.as_slice() else { panic!() };
+    assert!(std::ptr::eq(*named, owner));
+    assert!(std::ptr::eq(*id, &rows[0].id));
 }
 
 #[test]

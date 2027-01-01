@@ -1,5 +1,7 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
+use std::borrow::Cow;
+
 use rtdb_value::error::public;
 use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_domain::scope::DecisionScope};
 use rtdb_storage_encoding::walks;
@@ -54,6 +56,36 @@ enum Written<'w> {
     Delete(&'w BTreeSet<Vec<u8>>),
 }
 
+/// Labels changed by the arm, including changes made before a single-scope declaration.
+#[derive(Default)]
+struct WriteScope {
+    labels: BTreeSet<Vec<u8>>,
+    single: bool,
+}
+
+impl WriteScope {
+    fn write<'l>(
+        &mut self, definition: &BranchTable, history: &'l [Version], valid: Interval, cells: Option<&'l StructFields<Value>>,
+    ) -> Result<()> {
+        let Some(visibility) = &definition.visibility else { return Ok(()); };
+        let incoming = cells.map(|cells| visibility.label(cells).ok_or_else(invalid_label)).transpose()?;
+        let replaced = visible_segments(history, valid)
+            .filter_map(|(_, _, version)| visibility.label(version.cells.as_ref()?));
+        self.affect(definition, replaced.chain(incoming))
+    }
+
+    fn affect<'l>(&mut self, definition: &BranchTable, labels: impl Iterator<Item = &'l [u8]>) -> Result<()> {
+        for label in labels {
+            if !self.labels.contains(label) { self.labels.insert(label.to_vec()); }
+        }
+        self.single |= definition.single_scope_per_tx;
+        if candidate_step::single_scope_exceeded(self.single, self.labels.len()) {
+            return Err(Anomaly::from_code(crate::errors::MIXED_WRITE_SCOPES, "The transaction must use a single scope label"));
+        }
+        Ok(())
+    }
+}
+
 /// Why the operations of a typed submission were not applied.
 pub(super) enum NotApplied {
     /// The catalog keeps another declaration of `table` than its submitted definition makes.
@@ -86,7 +118,7 @@ impl From<NotApplied> for Anomaly {
 
 pub(super) struct Candidate<'a> {
     view: &'a View<'a>,
-    meta: DbHead,
+    meta: Cow<'a, DbHead>,
     meta_advanced: bool,
     cut: Cut,
     /// The metadata this arm takes, which its record carries beside its effects.
@@ -96,8 +128,7 @@ pub(super) struct Candidate<'a> {
     own: BTreeMap<TableRef, BTreeMap<EntityId, Own>>,
     touched: BTreeSet<TableRef>,
     declared: BTreeSet<TableRef>,
-    affected_labels: BTreeSet<Vec<u8>>,
-    single_scope: bool,
+    scope: WriteScope,
     /// The history each tallied row had before its first write since the last fold of the tallies.
     before: BTreeMap<(TableRef, EntityId), tally::Before>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
@@ -111,10 +142,8 @@ pub(super) struct Candidate<'a> {
     /// The units this arm closes in a database that scopes its erases (SHARD-v2 §5.1 K1): the scoped `Xact` carries their
     /// closure to every participant, so no marker row is written, and every later put of this arm carrying one is refused.
     closing: BTreeSet<[u8; 32]>,
-    /// Whether `self.own` may be read during this candidate's execution (false for pure-Put adapter batches without visibility/tallies).
+    /// Only an arm of unconditional puts with no observer can dispense with its local history and touched tables.
     track_own: bool,
-    /// Whether `self.touched` needs to record written tables (true when non-Put ops may run or any table has constraints).
-    track_touched: bool,
 }
 
 /// What one arm decided: its metadata, its effects in the order its record carries them, and who wrote them.
@@ -229,20 +258,19 @@ impl<'a> Candidate<'a> {
             view.meta().check_advance(cut)?;
         }
         Ok(Self {
-            view, meta: view.meta().clone(), meta_advanced,
+            view, meta: Cow::Borrowed(view.meta()), meta_advanced,
             cut, metadata: Metadata::default(), effects: Vec::new(), author: Author::Nobody, own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(),
-            affected_labels: BTreeSet::new(), single_scope: false, before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
+            scope: WriteScope::default(), before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
             closing: BTreeSet::new(),
             track_own: true,
-            track_touched: true,
         })
     }
 
     fn ensure_meta_advanced(&mut self) -> Result<()> {
         if candidate_step::needs_meta_advance(self.meta_advanced) {
-            self.meta = self.meta.advance(self.cut)?;
+            self.meta = Cow::Owned(self.meta.advance(self.cut)?);
             self.meta_advanced = true;
         }
         Ok(())
@@ -373,7 +401,7 @@ impl<'a> Candidate<'a> {
     fn define(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
         self.ensure_meta_advanced()?;
         let floor = self.view.head.catalog().fold().read_floor();
-        self.meta = self.meta.define(table.clone(), definition.clone(), floor)?;
+        self.meta = Cow::Owned(self.meta.define(table.clone(), definition.clone(), floor)?);
         self.metadata.define(table.clone(), definition.clone());
         Ok(())
     }
@@ -397,9 +425,33 @@ impl<'a> Candidate<'a> {
     }
 
     fn touch(&mut self, table: &TableRef) {
-        if self.track_touched && !self.touched.contains(table) {
+        if self.track_own && !self.touched.contains(table) {
             self.touched.insert(table.clone());
         }
+    }
+
+    /// An after guard reads the whole speculative arm. A conditional put can read an earlier put in the same arm.
+    pub(super) fn apply_arm(
+        view: &'a View<'a>, cut: Cut, arm: &ClearedArm<'_>, visibility: &DecisionScope, after_guard: bool,
+    ) -> Result<Self> {
+        let mut candidate = Self::new(view, cut)?;
+        let effects = arm.effects();
+        candidate.track_own = after_guard || !effects.catalog.is_empty() || effects.rows.iter().any(|effect| match effect {
+            RowEffect::Put { table, if_absent: false, .. } => candidate.observes_put(table),
+            RowEffect::Put { if_absent: true, .. } | RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. }
+            | RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => true,
+        });
+        candidate.execute(arm, visibility)?;
+        Ok(candidate)
+    }
+
+    fn observes_put(&self, table: &TableRef) -> bool {
+        let definition = self.meta.definition(table, self.cut.basis);
+        candidate_step::track_versions(
+            definition.is_some_and(|d| d.visibility.is_some()),
+            !self.before.is_empty(),
+            definition.is_some_and(|d| !d.constraints.is_empty()) || self.tallied(table),
+        )
     }
 
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
@@ -407,6 +459,11 @@ impl<'a> Candidate<'a> {
     pub(super) fn execute(&mut self, arm: &ClearedArm<'_>, visibility: &DecisionScope) -> Result<()> {
         let effects = arm.effects();
         self.author = arm.author();
+        let puts = effects.rows.iter().map(|effect| match effect {
+            RowEffect::Put { rows, .. } => rows.len(),
+            _ => 0,
+        }).sum();
+        self.effects.reserve_exact(puts);
         let cut = self.terms();
         walks::each(self, effects.catalog.iter(), |held: &mut Self, effect| held.execute_catalog(effect, false))?;
         walks::each(self, effects.rows.iter(), |held: &mut Self, effect| held.execute_row(effect, cut, visibility))?;
@@ -416,7 +473,7 @@ impl<'a> Candidate<'a> {
     fn prepare_adapter_put(
         &mut self, table: &TableRef, id: EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
     ) -> std::result::Result<(Interval, Option<Timestamp>, Option<EntityId>), NotApplied> {
-        let definition = self.adapter_table(table)?;
+        let definition = Self::adapter_table(&self.meta, self.cut.basis, table)?;
         self.check_adapter_put_visibility(definition, cells, valid)?;
         let valid = effective_valid(valid, cut.system_time)?;
         admit_adapter_cells(definition, cells, &id)?;
@@ -426,19 +483,15 @@ impl<'a> Candidate<'a> {
         );
         let kept_id = store_identity(cells, id, keep);
         if let Some(id) = &kept_id && definition.visibility.is_some() {
-            let owned = definition.clone();
-            self.authorize_write(table, id, valid, &owned, Some(cells))?;
+            let history = self.standing(table, id, valid.lower())?;
+            self.scope.write(definition, &history, valid, Some(cells))?;
         }
         Ok((valid, expires_at, kept_id))
     }
 
-    fn adapter_table(&self, table: &TableRef) -> Result<&BranchTable> {
-        static EMPTY_TABLE: std::sync::OnceLock<BranchTable> = std::sync::OnceLock::new();
+    fn adapter_table<'m>(meta: &'m DbHead, basis: Basis, table: &TableRef) -> Result<&'m BranchTable> {
         validate_table(table)?;
-        let definition = match self.meta.definition(table, self.cut.basis) {
-            Some(definition) => definition,
-            None => EMPTY_TABLE.get_or_init(BranchTable::default),
-        };
+        let definition = meta.definition(table, basis).unwrap_or_else(|| empty_table());
         if !candidate_step::adapter_target(definition.dropped, rtdb_query::sections::seek::is_changes(table)) {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped").with_table(table));
         }
@@ -521,8 +574,12 @@ impl<'a> Candidate<'a> {
         &mut self, ops: super::adapter_resolve::Lowered, author: Author,
     ) -> std::result::Result<(), NotApplied> {
         self.author = author;
-        self.prepare_tracking(&ops);
-        self.effects.reserve(ops.len());
+        self.track_own = ops.iter().any(|op| match op {
+            LoweredOp::Put { table, .. } => self.observes_put(table),
+            LoweredOp::CloseUnits(_) | LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. }
+            | LoweredOp::Delete { .. } | LoweredOp::Row(_) | LoweredOp::EraseVersions { .. } | LoweredOp::FoldExpired { .. } => true,
+        });
+        self.effects.reserve_exact(ops.len());
         let cut = self.terms();
         for op in ops { self.execute_lowered(op, cut)?; }
         Ok(self.fold_tallies()?)
@@ -538,16 +595,6 @@ impl<'a> Candidate<'a> {
         }
     }
 
-    fn prepare_tracking(&mut self, ops: &super::adapter_resolve::Lowered) {
-        let observe = ops.iter().any(|op| match op {
-            LoweredOp::Put { table, .. } => self.tallied(table),
-            LoweredOp::CloseUnits(_) | LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. }
-            | LoweredOp::Delete { .. } | LoweredOp::Row(_) | LoweredOp::EraseVersions { .. } | LoweredOp::FoldExpired { .. } => true,
-        });
-        self.track_own = candidate_step::track_versions(self.meta.has_visibility_history(), !self.before.is_empty(), observe);
-        self.track_touched = self.track_own || self.has_range_constraints();
-    }
-
     fn vacated_counted(&self, range: &CountRange, id: &EntityId, index: &IndexDefinition, at: Timestamp) -> Result<bool> {
         let table = &range.table;
         let Some(iid) = self.view.reads.vacated_iid(table, id) else { return Ok(false); };
@@ -557,10 +604,6 @@ impl<'a> Candidate<'a> {
 
     fn declared_count_at(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64> {
         Ok(self.entities(&range.table)?.iter().filter(|(_, history)| candidate_reads::counted(history, range, index, at)).count() as u64)
-    }
-
-    fn has_range_constraints(&self) -> bool {
-        self.meta.tables(self.cut.basis).any(|(_, def)| !def.constraints.is_empty())
     }
 
     fn close_units(&mut self, units: BTreeSet<Vec<u8>>) -> Result<()> {
@@ -756,7 +799,11 @@ impl<'a> Candidate<'a> {
             if if_absent && self.present(table, &row.id, valid, visibility)? {
                 return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
             }
-            self.write(table, row.id.clone(), valid, Written::Put(cells, expires_at))?;
+            if !self.track_own && expires_at.is_none() {
+                self.write_plain_put_owned(table.clone(), valid, cells)?;
+            } else {
+                self.write(table, row.id.clone(), valid, Written::Put(cells, expires_at))?;
+            }
         }
         Ok(())
     }
@@ -830,15 +877,8 @@ impl<'a> Candidate<'a> {
         self.check_put_row_visibility(definition, row)?;
         let valid = effective_valid(row.valid, cut.system_time)?;
         let mut cells = StructFields::with_capacity(row.cells.len() + 2);
-        if row.cells.keys().is_sorted() {
-            for (name, value) in &row.cells {
-                cells.insert(name.clone(), value.resolve(cut));
-            }
-        } else {
-            for (name, value) in row.cells.sorted() {
-                cells.insert(name.clone(), value.resolve(cut));
-            }
-        }
+        cells.extend(row.cells.iter().map(|(name, value)| (name.clone(), value.resolve(cut))));
+        order_cells(&mut cells);
         let expires_at = self.admit_put_cells(table, &row.id, valid, definition, &mut cells)?;
         Ok((valid, cells, expires_at))
     }
@@ -882,7 +922,7 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    /// Fast path for a non-TTL, unplaced, untracked put that moves `table` directly into `Effect::Put`.
+    /// An admitted non-TTL put with no need for a local history.
     fn write_plain_put_owned(&mut self, table: TableRef, valid: Interval, mut cells: StructFields<Value>) -> Result<()> {
         cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
         let (live, _expired) = put_intervals(valid, None)?;
@@ -945,16 +985,13 @@ impl<'a> Candidate<'a> {
 
     fn erase_entity(&mut self, table: &TableRef, id: &EntityId, definition: &BranchTable) -> Result<()> {
         if let Some(visibility) = &definition.visibility {
-            let labels = |history: Vec<Version>| history.iter()
-                .filter_map(|version| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
-                .collect::<BTreeSet<_>>();
             let stored = self.over(table, id, |reads, table, id| {
                 let read = super::db_writer::shown_read(&self.meta, self.view.head.snapshot(), table, reads.entity_iid(table, id)?);
                 let shown = reads.shown(&read)?;
                 Ok(super::db_writer::versions(&shown.versions))
             })?;
-            let current = labels(current_generation(&self.meta, table, stored));
-            self.affect_labels(definition, current)?;
+            let current = current_generation(&self.meta, table, stored);
+            self.scope.affect(definition, current.iter().filter_map(|version| visibility.label(version.cells.as_ref()?)))?;
         }
         self.erase(table, id)
     }
@@ -988,30 +1025,13 @@ impl<'a> Candidate<'a> {
 
     fn authorize_write(&mut self, table: &TableRef, id: &EntityId, valid: Interval,
                        definition: &BranchTable, cells: Option<&StructFields<Value>>) -> Result<()> {
-        let Some(visibility) = &definition.visibility else { return Ok(()); };
+        if definition.visibility.is_none() { return Ok(()); }
         let history = self.standing(table, id, valid.lower())?;
-        let mut labels = visible_segments(&history, valid)
-            .filter_map(|(_, _, version)| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
-            .collect::<BTreeSet<_>>();
-        if let Some(cells) = cells {
-            labels.insert(Some(visibility.label(cells).ok_or_else(invalid_label)?.to_vec()));
-        }
-        self.affect_labels(definition, labels)
+        self.scope.write(definition, &history, valid, cells)
     }
 
-    /// Counts `labels` as changed by this decision, which a table of a single label per transaction limits to one.
-    fn affect_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Option<Vec<u8>>>) -> Result<()> {
-        self.affected_labels.extend(labels.into_iter().flatten());
-        self.single_scope |= definition.single_scope_per_tx;
-        if candidate_step::single_scope_exceeded(self.single_scope, self.affected_labels.len()) {
-            return Err(Anomaly::from_code(crate::errors::MIXED_WRITE_SCOPES, "The transaction must use a single scope label"));
-        }
-        Ok(())
-    }
-
-    fn definition(&self, table: &TableRef) -> Result<BranchTable> {
-        validate_table(table)?;
-        let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
+    fn write_definition(&self, table: &TableRef) -> Result<Cow<'a, BranchTable>> {
+        let definition = self.erase_definition(table)?;
         if definition.dropped {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped").with_table(table));
         }
@@ -1034,10 +1054,18 @@ impl<'a> Candidate<'a> {
 
     /// The definition an erase of `table` runs under: a dropped table's too, whose history still reads as of a cut
     /// before the drop.
-    fn erase_definition(&self, table: &TableRef) -> Result<BranchTable> {
+    fn erase_definition(&self, table: &TableRef) -> Result<Cow<'a, BranchTable>> {
         validate_table(table)?;
-        let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        Ok(definition)
+        // Rows may mutate the arm while retaining this definition. Only an arm that advanced
+        // the catalog has definitions whose lifetime is shorter than the predecessor's.
+        let basis = self.cut.basis;
+        Ok(match &self.meta {
+            Cow::Borrowed(head) => Cow::Borrowed((*head).definition(table, basis).unwrap_or_else(|| empty_table())),
+            Cow::Owned(head) => match head.definition(table, basis) {
+                Some(definition) => Cow::Owned(definition.clone()),
+                None => Cow::Borrowed(empty_table()),
+            },
+        })
     }
 
     /// Every stored version of `id`'s row of `table`, newest first, those of an earlier table of the name too.
@@ -1053,10 +1081,6 @@ impl<'a> Candidate<'a> {
             Some(own) => own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok)).collect(),
             None => Ok(prior),
         }
-    }
-
-    fn write_definition(&self, table: &TableRef) -> Result<BranchTable> {
-        self.definition(table)
     }
 
     /// Installs the backing storage of a typed table or index without applying the document-schema key contract.
@@ -1260,12 +1284,12 @@ impl<'a> Candidate<'a> {
     }
 
     fn declare_single_scope(&mut self, definition: &mut BranchTable) -> Result<()> {
-        match candidate_step::single_scope_action(definition.visibility.is_some(), self.affected_labels.len()) {
+        match candidate_step::single_scope_action(definition.visibility.is_some(), self.scope.labels.len()) {
             SingleScopeAction::RefuseNoVisibility => Err(Anomaly::from_code(crate::errors::VISIBILITY_COLUMN_REQUIRED, "The table requires a visibility column")),
             SingleScopeAction::RefuseMixedScopes => Err(Anomaly::from_code(crate::errors::MIXED_WRITE_SCOPES, "The transaction must use a single scope label")),
             SingleScopeAction::Admit => {
                 definition.single_scope_per_tx = true;
-                self.single_scope = true;
+                self.scope.single = true;
                 Ok(())
             }
         }
@@ -1329,7 +1353,8 @@ impl<'a> Candidate<'a> {
 
     pub(super) fn check_constraints(&self, visibility: &DecisionScope) -> Result<()> {
         let cut = self.terms();
-        let constrained = self.meta.tables(self.cut.basis)
+        let constrained = self.declared.union(&self.touched)
+            .filter_map(|table| self.meta.definition(table, self.cut.basis).filter(|d| !d.dropped).map(|d| (table, d)))
             .filter(|(table, definition)| {
                 candidate_step::check_ranges(!definition.constraints.is_empty(), self.declared.contains(*table), self.touched.contains(*table))
             })
@@ -1601,8 +1626,17 @@ fn deletion_interval(definition: &BranchTable, valid: Option<ValidTime>, cut: Cu
     effective_valid(valid, cut.system_time)
 }
 
+fn empty_table() -> &'static BranchTable {
+    static EMPTY: std::sync::OnceLock<BranchTable> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(BranchTable::default)
+}
+
+fn order_cells(cells: &mut StructFields<Value>) {
+    if !cells.keys().is_sorted() { cells.sort_unstable_keys(); }
+}
+
 fn admit_adapter_cells(definition: &BranchTable, cells: &mut StructFields<Value>, id: &EntityId) -> Result<()> {
-    cells.sort_keys();
+    order_cells(cells);
     if cells.contains_key("_id") {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The put supplies its ID separately"));
     }

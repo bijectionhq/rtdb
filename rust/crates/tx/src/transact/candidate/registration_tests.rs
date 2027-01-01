@@ -66,6 +66,60 @@ fn an_untyped_put_cannot_name_a_byte_id() {
 
 
 #[test]
+fn unobserved_puts_borrow_the_catalog_and_keep_only_the_final_effects() {
+    let head = head();
+    let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+    let reads = Reads::new(&set, &head);
+    let view = View { head: &head, cut: head.cut(), reads: &reads };
+    let table = TableRef::new("public", "docs");
+    let id = EntityId::String("repeat".into());
+    let row = |v| Row {
+        id: id.clone(), valid: Some(ValidTime::Literal(Interval::ALL)),
+        cells: StructFields::from([("z".into(), Cell::Value(Value::I64(v))), ("a".into(), Cell::Value(Value::Bool(true)))]),
+    };
+    let effects = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![row(1), row(2)], if_absent: false }]);
+    let arm = ClearedArm::of(&effects).unwrap();
+    let visibility = DecisionScope::unrestricted();
+    let unobserved = Candidate::apply_arm(&view, head.cut(), &arm, &visibility, false).unwrap();
+    let observed = Candidate::apply_arm(&view, head.cut(), &arm, &visibility, true).unwrap();
+    assert!(matches!(&unobserved.meta, Cow::Borrowed(meta) if std::ptr::eq(*meta, view.meta())));
+    assert!(matches!(unobserved.write_definition(&table).unwrap(), Cow::Borrowed(_)));
+    assert!(unobserved.own.is_empty());
+    assert!(unobserved.touched.is_empty());
+    assert_eq!(observed.own[&table][&id].versions.len(), 2);
+    assert_eq!(unobserved.effects, observed.effects);
+    let [Effect::Put { cells: first, .. }, Effect::Put { cells: second, .. }] = unobserved.effects.as_slice() else { panic!() };
+    assert_eq!(first.keys().map(String::as_str).collect::<Vec<_>>(), ["a", "z", "_id", SystemColumn::WrittenBasis.name()]);
+    assert_eq!(first.get("z"), Some(&Value::I64(1)));
+    assert_eq!(second.get("z"), Some(&Value::I64(2)));
+    assert_eq!(second.get("_id"), Some(&id.as_value()));
+}
+
+#[test]
+fn repeated_labels_share_storage_and_a_replaced_label_still_counts() {
+    let definition = BranchTable {
+        visibility: Some(ScopeTagColumn { column: "label".into() }), single_scope_per_tx: true,
+        ..BranchTable::default()
+    };
+    let cells = |label| StructFields::from([("label".into(), Value::Binary(vec![label]))]);
+    let history = [Version {
+        system_from: Timestamp(1), position: Some(1), valid: Interval::ALL, cells: Some(cells(1)),
+    }];
+    let mut scope = WriteScope::default();
+    scope.write(&definition, &history, Interval::ALL, Some(&cells(1))).unwrap();
+    assert_eq!(scope.labels.len(), 1);
+    let held = scope.labels.first().unwrap().as_ptr();
+    scope.write(&definition, &history, Interval::ALL, None).unwrap();
+    assert_eq!(scope.labels.first().unwrap().as_ptr(), held);
+    let mut replacing = WriteScope::default();
+    assert_eq!(replacing.write(&definition, &history, Interval::ALL, Some(&cells(2))).unwrap_err().code,
+        crate::errors::MIXED_WRITE_SCOPES);
+    let mut invalid = WriteScope::default();
+    assert_eq!(invalid.write(&definition, &history, Interval::ALL, Some(&StructFields::new())).unwrap_err().code,
+        crate::errors::SCOPE_LABEL);
+}
+
+#[test]
 fn a_same_arm_closure_masks_a_unit_before_a_marker_is_available() {
     use rtdb_query::erase::ErasedUnits;
 
