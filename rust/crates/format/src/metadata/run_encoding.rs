@@ -1,6 +1,6 @@
 //! Write the point directory and physical IID blocks of a metadata tree.
 
-use rtdb_columnar::frame_digest::frame_digest;
+use rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN, frame_digest};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use crate::page_directory::PageDirectory;
@@ -22,10 +22,27 @@ impl PointDirectory {
     pub(crate) fn encode<'a>(
         nodes: &'a [MetadataNode], pages: &PageDirectory, source: Source<'a>,
     ) -> Result<(Vec<u8>, Vec<&'a [u8]>)> {
-        let mut written = Encoding::begin(nodes.len(), pages, source)?;
+        let mut written = Encoding::begin(nodes, pages, source)?;
         for (at, node) in nodes.iter().enumerate() { written.node(at, node, source)?; }
         written.finish()
     }
+}
+
+/// Count the stored widths before copying the directory. The physical IID blocks follow the prefix separately.
+fn prefix_capacity(nodes: &[MetadataNode], directory: u32, first: bool) -> Option<usize> {
+    let start = (prefix::HEADER as usize).checked_add(directory as usize)?;
+    let length = nodes.iter().try_fold(start, |length, node| {
+        let payload = match node {
+            MetadataNode::Nil => 0,
+            MetadataNode::IidBranch(children) => children.len().checked_mul(size_of::<u32>())?,
+            MetadataNode::RecencyBranch(children) => children.len()
+                .checked_mul(size_of::<i64>() + size_of::<u32>())?.checked_add(size_of::<u32>())?,
+            MetadataNode::Leaf { .. } => 2 * size_of::<u32>() + if first { 0 } else { FRAME_DIGEST_LEN },
+        };
+        step::count_node(length, 1, payload)
+    })?;
+    let padded = prefix::padded(length)? as usize;
+    (padded <= isize::MAX as usize).then_some(padded)
 }
 
 /// The prefix of a run index while its nodes are written, and the blocks that follow it.
@@ -37,21 +54,22 @@ struct Encoding<'a> {
 }
 
 impl<'a> Encoding<'a> {
-    fn begin(nodes: usize, pages: &PageDirectory, source: Source<'_>) -> Result<Self> {
+    fn begin(nodes: &[MetadataNode], pages: &PageDirectory, source: Source<'_>) -> Result<Self> {
         let (rewrites, membership) = match source {
             Source::Pages => (false, true),
             Source::Slots(point, _) => (true, point.has_membership()),
         };
         let first = step::keeps_first_format(rewrites, membership);
-        let nodes_field = u32::try_from(nodes).map_err(invalid)?;
+        let nodes_field = u32::try_from(nodes.len()).map_err(invalid)?;
         let directory = u32::try_from(pages.encoded_len()?).map_err(invalid)?;
-        let mut bytes = start_header(first, nodes_field, directory);
+        let capacity = prefix_capacity(nodes, directory, first).ok_or_else(|| invalid("Run prefix too large"))?;
+        let mut bytes = start_header(first, nodes_field, directory, capacity);
         pages.encode_into(&mut bytes)?;
         Ok(Self {
             bytes,
             blocks: Vec::with_capacity(step::block_count(first, pages.page_count())),
             leaves: PageLeaves::of(pages.page_count()),
-            parents: OneParent::of(nodes),
+            parents: OneParent::of(nodes.len()),
         })
     }
 
@@ -159,6 +177,28 @@ mod tests {
         builder.write_iid_branch([Some(a), None, None, Some(b)]).unwrap();
         let data = rtdb_ipc::write_file(&left.schema(), &[left, right], memory).unwrap();
         (builder.finish(1).unwrap().0, PageDirectory::capture_bytes(&data, memory).unwrap())
+    }
+
+    #[test]
+    fn one_prefix_buffer_holds_the_complete_directory_topology_and_padding() {
+        let memory = MemoryBudget::new(1 << 24);
+        let (file, pages) = two_pages(&memory);
+        let mut nodes = file.nodes().to_vec();
+        nodes.push(MetadataNode::Nil);
+        nodes.push(MetadataNode::RecencyBranch(vec![(Timestamp(100), 2), (Timestamp::MAX, 3)]));
+        let directory = u32::try_from(pages.encoded_len().unwrap()).unwrap();
+        let mut written = Encoding::begin(&nodes, &pages, Source::Pages).unwrap();
+        let start = written.bytes.as_ptr();
+        for (at, node) in nodes.iter().enumerate() { written.node(at, node, Source::Pages).unwrap(); }
+        let (bytes, blocks) = written.finish().unwrap();
+        assert_eq!(bytes.as_ptr(), start);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(prefix_capacity(&nodes, directory, false), Some(bytes.len()));
+        assert_eq!(prefix_capacity(&nodes, directory, true), Some(bytes.len() - 2 * FRAME_DIGEST_LEN));
+        assert_eq!(prefix_capacity(&nodes, u32::MAX, false), None);
+        let bound = PointDirectory::allocation_bound(&bytes).unwrap();
+        let point = PointDirectory::decode(&bytes, memory.reserve(bound).unwrap()).unwrap();
+        assert_eq!(point.nodes().len(), nodes.len());
     }
 
     #[test]

@@ -98,8 +98,8 @@ fn form(magic: u64) -> Option<bool> {
     ensures out@ == spec_u64_to_le_bytes(if first { FIRST } else { SECOND })
         + bytes32(0) + bytes32(nodes) + bytes32(directory),
 ))]
-pub(crate) fn start_header(first: bool, nodes: u32, directory: u32) -> Vec<u8> {
-    let mut bytes = Vec::new();
+pub(crate) fn start_header(first: bool, nodes: u32, directory: u32, capacity: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(capacity);
     field::put_u64(&mut bytes, if first { FIRST } else { SECOND });
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= spec_u64_to_le_bytes(if first { FIRST } else { SECOND })); }
@@ -180,7 +180,7 @@ mod tests {
     fn a_prefix_states_its_form_its_length_and_its_directory() {
         for (magic, exact) in [(b"RTDBIDX1", false), (b"RTDBIDX2", true)] {
             let bytes = prefix(magic, 24, 3);
-            let mut written = start_header(!exact, 5, 3);
+            let mut written = start_header(!exact, 5, 3, bytes.len());
             assert_eq!(written.get(8..12), Some(&[0; 4][..]));
             written[8..12].copy_from_slice(&24u32.to_le_bytes());
             written.extend([1, 2, 3, 4]);
