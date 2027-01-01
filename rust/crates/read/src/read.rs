@@ -34,6 +34,9 @@ pub mod arrow_answer;
 pub mod arrow_rows;
 #[cfg(feature = "arrow")]
 pub mod arrow_value;
+#[cfg(feature = "arrow")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_layout;
 pub mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod reader_reach;

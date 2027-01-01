@@ -40997,3 +40997,24 @@ rust/crates/read/src/query/row_admission.rs	next_key	shell	Encodes only selected
 rust/crates/read/src/query/series_admission.rs	rows_admitted	shell	Visits samples in order with sample_admitted and compares the final address through resume_at_last.
 rust/crates/read/src/query/staged.rs	add_rows	shell	Charges additions, passes each replaced entry to accepts_edit and reports exhausted bytes after checking all keys.
 rust/crates/read/src/query/staged.rs	series_bytes	shell	Folds charge_bytes over the edit fields and any sample payload and units.
+rust/crates/read/src/read/arrow_rows.rs	append_declared	shell	Pairs each declared field with its built array, passing absent cells as null.
+rust/crates/read/src/read/arrow_rows.rs	append_origins	shell	Writes origin numbers and nullable sixteen-byte database identifiers.
+rust/crates/read/src/read/arrow_rows.rs	build_bytes	shell	Dispatches byte layouts to text, geometry or binary builders.
+rust/crates/read/src/read/arrow_rows.rs	build_complex	shell	Supplies the declared parameters to each nested Arrow builder.
+rust/crates/read/src/read/arrow_rows.rs	list_values	shell	Borrows the elements only for an admitted list, preserving nulls.
+rust/crates/read/src/read/arrow_rows.rs	member_value	shell	Projects a named child or a null placeholder for an absent field or parent.
+rust/crates/read/src/read/arrow_rows.rs	point_coordinates	shell	Borrows the two axes of a point and preserves nulls.
+rust/crates/read/src/read/arrow_rows.rs	unit_lists	shell	Writes one unit list per row in membership order.
+rust/crates/read/src/read/arrow_value.rs	nested_at	shell	Decodes a live nested value with the declared dimensions or child types.
+rust/crates/read/src/read/arrow_value.rs	struct_members	shell	Checks field name uniqueness and infers each member type.
+rust/crates/read/src/read/arrow_value.rs	text_or_time	shell	Recognizes text and passes timestamp unit and zone presence to instant_type.
+rust/crates/read/src/read/arrow_value.rs	unmarked_type	shell	Delegates decimal, fixed list and list declarations before plain type inference.
+rust/crates/read/src/read/arrow_value.rs	validate_bytes	shell	Downcasts the byte array and sends geometry to canonicality checking.
+rust/crates/read/src/read/arrow_value.rs	validate_decimal_rows	shell	Checks declared precision and scale before visiting the requested decimal rows.
+rust/crates/read/src/read/arrow_value.rs	validate_geometry_rows	shell	Projects the optional row to the single or whole geometry check.
+rust/crates/read/src/read/arrow_value.rs	validate_layout	shell	Dispatches one row or a column through the shared physical layout.
+rust/crates/read/src/read/arrow_value.rs	validate_list_at	shell	Borrows a list span for recursive column validation.
+rust/crates/read/src/read/arrow_value.rs	validate_nested	shell	Routes nested columns by layout and by whether the parent selects a single row.
+rust/crates/read/src/read/arrow_value.rs	validate_struct_at	shell	Looks up the declared member arrays for one live parent.
+rust/crates/read/src/read/primary.rs	byte_type	shell	Maps text to UTF-8 and the other byte layouts to binary.
+rust/crates/read/src/read/primary.rs	primitive_type	shell	Maps a fixed scalar layout to its Arrow type.

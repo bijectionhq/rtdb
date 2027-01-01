@@ -1,5 +1,7 @@
 #[cfg(feature = "arrow")]
 use std::sync::Arc;
+#[cfg(feature = "arrow")]
+use super::column_layout::{Bytes, Complex, Layout, Primitive, layout};
 
 #[cfg(feature = "arrow")]
 use arrow_array::RecordBatch;
@@ -56,31 +58,43 @@ pub(super) fn arrow_point_fields() -> Fields {
 }
 
 #[cfg(feature = "arrow")]
-fn arrow_complex_type(ty: &ColumnType) -> DataType {
+fn arrow_complex_type(ty: Complex<'_>) -> DataType {
     match ty {
-        ColumnType::Vector { dims } => DataType::FixedSizeList(
-            Arc::new(Field::new("item", DataType::Float32, false)),
-            i32::from(*dims),
+        Complex::Vector(dims) => DataType::FixedSizeList(
+            Arc::new(Field::new("item", DataType::Float32, false)), i32::from(dims),
         ),
-        ColumnType::Point => DataType::Struct(arrow_point_fields()),
-        ColumnType::List(element) => DataType::List(Arc::new(arrow_field("item", element, true))),
-        ColumnType::Struct(fields) => DataType::Struct(arrow_struct_fields(fields)),
-        _ => DataType::Binary,
+        Complex::Point => DataType::Struct(arrow_point_fields()),
+        Complex::List(element) => DataType::List(Arc::new(arrow_field("item", element, true))),
+        Complex::Struct(fields) => DataType::Struct(arrow_struct_fields(fields)),
+    }
+}
+
+#[cfg(feature = "arrow")]
+fn primitive_type(ty: Primitive) -> DataType {
+    match ty {
+        Primitive::Bool => DataType::Boolean,
+        Primitive::Int64 => DataType::Int64,
+        Primitive::Float64 => DataType::Float64,
+        Primitive::Timestamp => arrow_timestamp_type(),
     }
 }
 
 /// The Arrow data type corresponding to a declared RTDB column type on the `rtdb.v1.tables` wire.
 #[cfg(feature = "arrow")]
 pub fn arrow_data_type(ty: &ColumnType) -> DataType {
-    match ty {
-        ColumnType::Bool => DataType::Boolean,
-        ColumnType::Int64 => DataType::Int64,
-        ColumnType::Float64 => DataType::Float64,
-        ColumnType::Decimal { precision, scale } => DataType::Decimal128(*precision, *scale as i8),
-        ColumnType::Utf8 => DataType::Utf8,
-        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => DataType::Binary,
-        ColumnType::Timestamp => arrow_timestamp_type(),
-        other => arrow_complex_type(other),
+    match layout(ty) {
+        Layout::Primitive(kind) => primitive_type(kind),
+        Layout::Decimal(precision, scale) => DataType::Decimal128(precision, scale as i8),
+        Layout::Bytes(kind) => byte_type(kind),
+        Layout::Complex(kind) => arrow_complex_type(kind),
+    }
+}
+
+#[cfg(feature = "arrow")]
+fn byte_type(kind: Bytes) -> DataType {
+    match kind {
+        Bytes::Text => DataType::Utf8,
+        Bytes::Binary | Bytes::Id | Bytes::Geometry => DataType::Binary,
     }
 }
 

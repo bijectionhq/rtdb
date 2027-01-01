@@ -148191,6 +148191,15 @@
         "arrow"
       ],
       "required": {
+        "rtdb_read::read::arrow_rows::arrow_rows_step::empty_record": "rust/crates/read/src/read/arrow_rows_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::has_live_rows": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::instant_type": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::column_layout::layout": "rust/crates/read/src/read/column_layout.rs",
+        "rtdb_read::read::arrow_rows::arrow_rows_step::nested_validity": "rust/crates/read/src/read/arrow_rows_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::point_fields": "rust/crates/read/src/read/arrow_value_step.rs",
+        "rtdb_read::read::arrow_rows::arrow_rows_step::system_times": "rust/crates/read/src/read/arrow_rows_step.rs",
+        "rtdb_read::read::arrow_rows::arrow_rows_step::vector_validity": "rust/crates/read/src/read/arrow_rows_step.rs",
+        "rtdb_read::read::arrow_value::arrow_value_step::whole_member": "rust/crates/read/src/read/arrow_value_step.rs",
         "rtdb_read::query::series_admission::series_admission_step::cursor_ready": "rust/crates/read/src/query/series_admission_step.rs",
         "rtdb_read::query::series_admission::series_admission_step::address_widths": "rust/crates/read/src/query/series_admission_step.rs",
         "rtdb_read::query::row_admission_step::boundary_start": "rust/crates/read/src/query/row_admission_step.rs",
@@ -148706,6 +148715,83 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_empty_record": {
+          "function": "rtdb_read::read::arrow_rows::arrow_rows_step::empty_record",
+          "file": "rust/crates/read/src/read/arrow_rows_step.rs",
+          "find": "    if fields == 0 { Some(rows) } else { None }\n",
+          "replace": "    if fields == 0 { Some(0) } else { None }\n",
+          "defect": "Lose the row count of zero-field structs."
+        },
+        "read_has_live_rows": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::has_live_rows",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "    nulls != rows\n",
+          "replace": "    nulls == 0\n",
+          "defect": "Skip mixed columns with live values."
+        },
+        "read_instant_type": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::instant_type",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "    zone && micros\n",
+          "replace": "    micros\n",
+          "defect": "Infer instants without a timezone."
+        },
+        "read_layout_decimal": {
+          "function": "rtdb_read::read::column_layout::layout",
+          "file": "rust/crates/read/src/read/column_layout.rs",
+          "find": "ColumnType::Decimal { precision, scale } => Layout::Decimal(*precision, *scale)",
+          "replace": "ColumnType::Decimal { precision, scale } => Layout::Decimal(*scale, *precision)",
+          "defect": "Misclassify the Decimal layout."
+        },
+        "read_layout_id": {
+          "function": "rtdb_read::read::column_layout::layout",
+          "file": "rust/crates/read/src/read/column_layout.rs",
+          "find": "ColumnType::Id => Layout::Bytes(Bytes::Id)",
+          "replace": "ColumnType::Id => Layout::Bytes(Bytes::Binary)",
+          "defect": "Misclassify the Id layout."
+        },
+        "read_layout_point": {
+          "function": "rtdb_read::read::column_layout::layout",
+          "file": "rust/crates/read/src/read/column_layout.rs",
+          "find": "ColumnType::Point => Layout::Complex(Complex::Point)",
+          "replace": "ColumnType::Point => Layout::Complex(Complex::Vector(2))",
+          "defect": "Misclassify the Point layout."
+        },
+        "read_nested_validity": {
+          "function": "rtdb_read::read::arrow_rows::arrow_rows_step::nested_validity",
+          "file": "rust/crates/read/src/read/arrow_rows_step.rs",
+          "find": "    if null { Some(false) } else if fits { Some(true) } else { None }\n",
+          "replace": "    if null { Some(true) } else if fits { Some(true) } else { None }\n",
+          "defect": "Write a null parent as a live nested value."
+        },
+        "read_point_fields": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::point_fields",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "    plain && lon && lat\n",
+          "replace": "    plain && lon\n",
+          "defect": "Accept a misnamed latitude."
+        },
+        "read_system_times": {
+          "function": "rtdb_read::read::arrow_rows::arrow_rows_step::system_times",
+          "file": "rust/crates/read/src/read/arrow_rows_step.rs",
+          "find": "    match times { None => true, Some(n) => n == rows }\n",
+          "replace": "    match times { None => true, Some(n) => n <= rows }\n",
+          "defect": "Accept too few system timestamps."
+        },
+        "read_vector_validity": {
+          "function": "rtdb_read::read::arrow_rows::arrow_rows_step::vector_validity",
+          "file": "rust/crates/read/src/read/arrow_rows_step.rs",
+          "find": "    nested_validity(null, fits)\n",
+          "replace": "    nested_validity(null, true)\n",
+          "defect": "Accept a vector whose length differs from its fixed width."
+        },
+        "read_whole_member": {
+          "function": "rtdb_read::read::arrow_value::arrow_value_step::whole_member",
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "    if parents_missing != 0 { return Some(false); }\n",
+          "replace": "    if parents_missing != 0 { return Some(true); }\n",
+          "defect": "Validate masked children as live."
+        },
         "read_series_unselected_lower": {
           "defect": "Accept a lower cursor outside the selected series.",
           "file": "rust/crates/read/src/query/series_admission_step.rs",

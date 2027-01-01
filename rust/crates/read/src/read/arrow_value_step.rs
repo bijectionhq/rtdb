@@ -119,3 +119,38 @@ mod tests {
         assert!(plain_component(true, false));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (rows != nulls),
+))]
+pub(super) fn has_live_rows(rows: usize, nulls: usize) -> bool {
+    nulls != rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (lon && lat && plain),
+))]
+pub(super) fn point_fields(lon: bool, lat: bool, plain: bool) -> bool {
+    plain && lon && lat
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (micros && zone),
+))]
+pub(super) fn instant_type(micros: bool, zone: bool) -> bool {
+    zone && micros
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        None => parents_missing == 0 && !nullable && nulls > 0,
+        Some(whole) => whole == (parents_missing == 0) && (!whole || nullable || nulls == 0),
+    },
+))]
+pub(super) fn whole_member(parents_missing: usize, nullable: bool, nulls: usize) -> Option<bool> {
+    if parents_missing != 0 { return Some(false); }
+    match member_present(nullable, nulls != 0) {
+        None => None,
+        Some(_) => Some(true),
+    }
+}

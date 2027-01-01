@@ -19,6 +19,7 @@ use arrow_array::{
 use arrow_schema::{DataType, Field, Fields, TimeUnit};
 use rtdb_schema::model::{ColumnRules, ColumnType, F32, F64, FieldType, Value};
 
+use super::column_layout::{Bytes, Complex, Layout, Primitive, layout};
 use super::ARROW_TYPED_KEY as TYPED_KEY;
 
 const MISMATCH: &str = "a typed column does not have its declared Arrow type";
@@ -103,36 +104,64 @@ fn point_at(array: &dyn Array, index: usize) -> Result<Value, &'static str> {
 
 /// Validates every live value in `array` against `ty`.
 pub fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'static str> {
-    if array.null_count() == array.len() {
-        // decode_with skips type checking on null elements; all-null columns are always valid.
-        return Ok(());
-    }
-    match ty {
-        ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Utf8 | ColumnType::Binary
-        | ColumnType::Id | ColumnType::Timestamp => validate_plain(ty, array),
-        ColumnType::Decimal { precision, scale } => {
-            validate_decimals(ty, *scale, decimals(*precision, *scale, array)?)
-        }
-        ColumnType::Geometry => validate_geometries(typed::<BinaryArray>(array)?),
-        ColumnType::Vector { .. } | ColumnType::Point => {
-            (0..array.len()).try_for_each(|index| validate_element_at(ty, array, index))
-        }
-        ColumnType::List(element) => validate_lists(element, typed::<ListArray>(array)?),
-        ColumnType::Struct(fields) => validate_members(fields, typed::<StructArray>(array)?),
+    if !arrow_value_step::has_live_rows(array.len(), array.null_count()) { return Ok(()); }
+    validate_layout(ty, array, None)
+}
+
+/// A member under a nullable parent is checked at a single live position.
+fn validate_layout(ty: &ColumnType, array: &dyn Array, row: Option<usize>) -> Result<(), &'static str> {
+    match layout(ty) {
+        Layout::Primitive(kind) => validate_plain(kind, array),
+        Layout::Bytes(kind) => validate_bytes(kind, array, row),
+        Layout::Decimal(precision, scale) => validate_decimal_rows(ty, precision, scale, array, row),
+        Layout::Complex(kind) => validate_nested(ty, kind, array, row),
     }
 }
 
-/// Checks a type whose Arrow array admits every value that it can hold. Any other type is not judged by its array alone.
-fn validate_plain(ty: &ColumnType, array: &dyn Array) -> Result<(), &'static str> {
-    match ty {
-        ColumnType::Bool => typed::<BooleanArray>(array).map(|_| ()),
-        ColumnType::Int64 => typed::<Int64Array>(array).map(|_| ()),
-        ColumnType::Float64 => typed::<Float64Array>(array).map(|_| ()),
-        ColumnType::Utf8 => typed::<StringArray>(array).map(|_| ()),
-        ColumnType::Binary | ColumnType::Id => typed::<BinaryArray>(array).map(|_| ()),
-        ColumnType::Timestamp => typed::<TimestampMicrosecondArray>(array).map(|_| ()),
-        ColumnType::Decimal { .. } | ColumnType::Geometry | ColumnType::Vector { .. } | ColumnType::Point
-        | ColumnType::List(_) | ColumnType::Struct(_) => Err(MISMATCH),
+fn validate_decimal_rows(
+    ty: &ColumnType, precision: u8, scale: u8, array: &dyn Array, row: Option<usize>,
+) -> Result<(), &'static str> {
+    let values = decimals(precision, scale, array)?;
+    match row {
+        Some(i) => decimal_at(ty, scale, values, i).map(drop),
+        None => validate_decimals(ty, scale, values),
+    }
+}
+
+fn validate_bytes(kind: Bytes, array: &dyn Array, row: Option<usize>) -> Result<(), &'static str> {
+    match kind {
+        Bytes::Text => typed::<StringArray>(array).map(|_| ()),
+        Bytes::Binary | Bytes::Id => typed::<BinaryArray>(array).map(|_| ()),
+        Bytes::Geometry => typed::<BinaryArray>(array).and_then(|values| validate_geometry_rows(values, row)),
+    }
+}
+
+fn validate_geometry_rows(values: &BinaryArray, row: Option<usize>) -> Result<(), &'static str> {
+    match row {
+        Some(i) => validate_geometry_at(values, i),
+        None => validate_geometries(values),
+    }
+}
+
+fn validate_nested(
+    ty: &ColumnType, kind: Complex<'_>, array: &dyn Array, row: Option<usize>,
+) -> Result<(), &'static str> {
+    match (kind, row) {
+        (Complex::List(element), None) => typed::<ListArray>(array).and_then(|list| validate_lists(element, list)),
+        (Complex::Struct(fields), None) => typed::<StructArray>(array).and_then(|a| validate_members(fields, a)),
+        (Complex::Vector(_) | Complex::Point, None) => {
+            (0..array.len()).try_for_each(|index| validate_element_at(ty, array, index))
+        }
+        (kind, Some(i)) => validate_live_element(kind, array, i),
+    }
+}
+
+fn validate_plain(kind: Primitive, array: &dyn Array) -> Result<(), &'static str> {
+    match kind {
+        Primitive::Bool => typed::<BooleanArray>(array).map(|_| ()),
+        Primitive::Int64 => typed::<Int64Array>(array).map(|_| ()),
+        Primitive::Float64 => typed::<Float64Array>(array).map(|_| ()),
+        Primitive::Timestamp => typed::<TimestampMicrosecondArray>(array).map(|_| ()),
     }
 }
 
@@ -163,10 +192,7 @@ fn validate_lists(element: &ColumnType, list: &ListArray) -> Result<(), &'static
 fn validate_members(fields: &[FieldType], members: &StructArray) -> Result<(), &'static str> {
     for field_type in fields {
         let col: &dyn Array = members.column_by_name(&field_type.name).ok_or(MISMATCH)?.as_ref();
-        if members.null_count() == 0 {
-            if member_present(field_type.nullable, col.null_count() != 0).is_none() {
-                return Err(MISMATCH);
-            }
+        if arrow_value_step::whole_member(members.null_count(), field_type.nullable, col.null_count()).ok_or(MISMATCH)? {
             validate_column_array(&field_type.ty, col)?;
         } else {
             // Only validate positions where the enclosing struct is non-null.
@@ -181,7 +207,7 @@ fn validate_members(fields: &[FieldType], members: &StructArray) -> Result<(), &
 /// Checks a member of the struct at `index`, which is there.
 fn validate_member_at(member: &FieldType, column: &dyn Array, index: usize) -> Result<(), &'static str> {
     if member_present(member.nullable, column.is_null(index)).ok_or(MISMATCH)? {
-        validate_live_element(&member.ty, column, index)?;
+        validate_layout(&member.ty, column, Some(index))?;
     }
     Ok(())
 }
@@ -190,29 +216,27 @@ fn validate_element_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resu
     if array.is_null(index) {
         return Ok(());
     }
-    validate_live_element(ty, array, index)
+    validate_layout(ty, array, Some(index))
 }
 
-fn validate_live_element(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<(), &'static str> {
-    match ty {
-        ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Utf8 | ColumnType::Binary
-        | ColumnType::Id | ColumnType::Timestamp => validate_plain(ty, array),
-        ColumnType::Decimal { precision, scale } => {
-            decimal_at(ty, *scale, decimals(*precision, *scale, array)?, index).map(|_| ())
-        }
-        ColumnType::Geometry => validate_geometry_at(typed::<BinaryArray>(array)?, index),
-        ColumnType::Vector { dims } => vector_items(array, index, *dims).map(|_| ()),
-        ColumnType::Point => point_at(array, index).map(|_| ()),
-        ColumnType::List(element) => {
-            validate_column_array(element, list_items(typed::<ListArray>(array)?, index)?.as_ref())
-        }
-        ColumnType::Struct(fields) => {
-            let members = typed::<StructArray>(array)?;
-            fields.iter().try_for_each(|member| {
-                validate_member_at(member, members.column_by_name(&member.name).ok_or(MISMATCH)?.as_ref(), index)
-            })
-        }
+fn validate_live_element(kind: Complex<'_>, array: &dyn Array, index: usize) -> Result<(), &'static str> {
+    match kind {
+        Complex::Vector(dims) => vector_items(array, index, dims).map(|_| ()),
+        Complex::Point => point_at(array, index).map(drop),
+        Complex::List(element) => validate_list_at(element, array, index),
+        Complex::Struct(fields) => validate_struct_at(fields, array, index),
     }
+}
+
+fn validate_list_at(element: &ColumnType, array: &dyn Array, index: usize) -> Result<(), &'static str> {
+    validate_column_array(element, list_items(typed::<ListArray>(array)?, index)?.as_ref())
+}
+
+fn validate_struct_at(fields: &[FieldType], array: &dyn Array, index: usize) -> Result<(), &'static str> {
+    let members = typed::<StructArray>(array)?;
+    fields.iter().try_for_each(|member| {
+        validate_member_at(member, members.column_by_name(&member.name).ok_or(MISMATCH)?.as_ref(), index)
+    })
 }
 
 fn validate_geometry_at(array: &BinaryArray, index: usize) -> Result<(), &'static str> {
@@ -244,47 +268,41 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
 }
 
 fn live_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
-    match ty {
-        ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp | ColumnType::Utf8
-        | ColumnType::Point => scalar_at(ty, array, index),
-        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => {
-            binary_at(ty, typed::<BinaryArray>(array)?, index)
-        }
-        ColumnType::Decimal { precision, scale } => {
-            decimal_at(ty, *scale, decimals(*precision, *scale, array)?, index)
-        }
-        ColumnType::Vector { dims } => {
-            Ok(Value::Vector(vector_items(array, index, *dims)?.iter().copied().map(F32).collect()))
-        }
-        ColumnType::List(element) => list_at(element, typed::<ListArray>(array)?, index),
-        ColumnType::Struct(fields) => struct_at(fields, typed::<StructArray>(array)?, index),
+    match layout(ty) {
+        Layout::Primitive(kind) => scalar_at(kind, array, index),
+        Layout::Bytes(kind) => binary_at(kind, array, index),
+        Layout::Decimal(precision, scale) => decimals(precision, scale, array)
+            .and_then(|values| decimal_at(ty, scale, values, index)),
+        Layout::Complex(kind) => nested_at(kind, array, index),
     }
 }
 
-/// The value of a type that has one Arrow array and no parameter. No other type is decoded here.
-fn scalar_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
-    match ty {
-        ColumnType::Bool => Ok(Value::Bool(typed::<BooleanArray>(array)?.value(index))),
-        ColumnType::Int64 => cell(typed::<Int64Array>(array)?, index).map(Value::Int64),
-        ColumnType::Float64 => cell(typed::<Float64Array>(array)?, index).map(|value| Value::Float64(F64(value))),
-        ColumnType::Timestamp => cell(typed::<TimestampMicrosecondArray>(array)?, index).map(Value::Timestamp),
-        ColumnType::Utf8 => Ok(Value::Utf8(typed::<StringArray>(array)?.value(index).to_owned())),
-        ColumnType::Point => point_at(array, index),
-        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry | ColumnType::Decimal { .. }
-        | ColumnType::Vector { .. } | ColumnType::List(_) | ColumnType::Struct(_) => Err(MISMATCH),
+fn nested_at(kind: Complex<'_>, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
+    match kind {
+        Complex::Vector(dims) => vector_items(array, index, dims)
+            .map(|items| Value::Vector(items.iter().copied().map(F32).collect())),
+        Complex::Point => point_at(array, index),
+        Complex::List(element) => typed::<ListArray>(array).and_then(|list| list_at(element, list, index)),
+        Complex::Struct(fields) => typed::<StructArray>(array).and_then(|members| struct_at(fields, members, index)),
     }
 }
 
-/// The bytes of a row, as the type that its column gives them. No other type is written as bytes.
-fn binary_at(ty: &ColumnType, array: &BinaryArray, index: usize) -> Result<Value, &'static str> {
-    let bytes = bytes_at(array, index).ok_or(MISMATCH)?.to_vec();
-    match ty {
-        ColumnType::Binary => Ok(Value::Binary(bytes)),
-        ColumnType::Geometry => Ok(Value::Geometry(bytes)),
-        ColumnType::Id => Ok(Value::Id(bytes)),
-        ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp | ColumnType::Utf8
-        | ColumnType::Point | ColumnType::Decimal { .. } | ColumnType::Vector { .. } | ColumnType::List(_)
-        | ColumnType::Struct(_) => Err(MISMATCH),
+fn scalar_at(kind: Primitive, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
+    match kind {
+        Primitive::Bool => typed::<BooleanArray>(array).map(|a| Value::Bool(a.value(index))),
+        Primitive::Int64 => typed::<Int64Array>(array).and_then(|a| cell(a, index)).map(Value::Int64),
+        Primitive::Float64 => typed::<Float64Array>(array).and_then(|a| cell(a, index)).map(|v| Value::Float64(F64(v))),
+        Primitive::Timestamp => typed::<TimestampMicrosecondArray>(array).and_then(|a| cell(a, index)).map(Value::Timestamp),
+    }
+}
+
+fn binary_at(kind: Bytes, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
+    let bytes = || typed::<BinaryArray>(array).and_then(|a| bytes_at(a, index).ok_or(MISMATCH)).map(<[u8]>::to_vec);
+    match kind {
+        Bytes::Text => typed::<StringArray>(array).map(|a| Value::Utf8(a.value(index).to_owned())),
+        Bytes::Binary => bytes().map(Value::Binary),
+        Bytes::Geometry => bytes().map(Value::Geometry),
+        Bytes::Id => bytes().map(Value::Id),
     }
 }
 
@@ -319,23 +337,34 @@ fn infer_type(field: &Field) -> Result<ColumnType, &'static str> {
     match (field.data_type(), marked) {
         (DataType::Binary, marked) => binary_type(marked),
         (DataType::Struct(fields), marked) => struct_type(fields, marked),
-        (DataType::Decimal128(precision, scale), None) => decimal_type(*precision, *scale),
-        (DataType::FixedSizeList(item, width), None) => vector_type(item, *width),
-        (DataType::List(item), None) => Ok(ColumnType::List(Box::new(infer_type(item)?))),
-        (other, None) => plain_type(other),
+        (other, None) => unmarked_type(other),
         (_, Some(_)) => Err(UNMAPPED),
     }
 }
 
-/// The type of an Arrow type without a parameter that the declaration has to state.
+fn unmarked_type(arrow: &DataType) -> Result<ColumnType, &'static str> {
+    match arrow {
+        DataType::Decimal128(precision, scale) => decimal_type(*precision, *scale),
+        DataType::FixedSizeList(item, width) => vector_type(item, *width),
+        DataType::List(item) => infer_type(item).map(|child| ColumnType::List(Box::new(child))),
+        other => plain_type(other),
+    }
+}
+
 fn plain_type(arrow: &DataType) -> Result<ColumnType, &'static str> {
     match arrow {
         DataType::Boolean => Ok(ColumnType::Bool),
         DataType::Int64 => Ok(ColumnType::Int64),
         DataType::Float64 => Ok(ColumnType::Float64),
+        other => text_or_time(other),
+    }
+}
+
+fn text_or_time(arrow: &DataType) -> Result<ColumnType, &'static str> {
+    match arrow {
         DataType::Utf8 => Ok(ColumnType::Utf8),
-        DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => Ok(ColumnType::Timestamp),
-        DataType::Timestamp(..) => Err(NO_INSTANT),
+        DataType::Timestamp(unit, zone) => arrow_value_step::instant_type(*unit == TimeUnit::Microsecond, zone.is_some())
+            .then_some(ColumnType::Timestamp).ok_or(NO_INSTANT),
         _ => Err(UNMAPPED),
     }
 }
@@ -368,19 +397,24 @@ fn struct_type(fields: &Fields, marked: Option<&str>) -> Result<ColumnType, &'st
     match marked {
         Some("point") if is_point(fields) => Ok(ColumnType::Point),
         Some(_) => Err(UNMAPPED),
-        None => {
-            let mut names = BTreeSet::new();
-            if fields.iter().any(|child| !names.insert(child.name())) {
-                return Err("a typed struct repeats a field");
-            }
-            fields.iter().map(|field| member_type(field)).collect::<Result<_, _>>().map(ColumnType::Struct)
-        }
+        None => struct_members(fields),
     }
 }
 
+fn struct_members(fields: &Fields) -> Result<ColumnType, &'static str> {
+    let mut names = BTreeSet::new();
+    if fields.iter().any(|child| !names.insert(child.name())) {
+        return Err("a typed struct repeats a field");
+    }
+    fields.iter().map(|field| member_type(field)).collect::<Result<_, _>>().map(ColumnType::Struct)
+}
+
 fn is_point(fields: &Fields) -> bool {
-    matches!(&**fields, [lon, lat] if lon.name() == "lon" && lat.name() == "lat")
-        && fields.iter().all(|child| plain_component(child.data_type() == &DataType::Float64, child.metadata().contains_key(TYPED_KEY)))
+    let [lon, lat] = &**fields else { return false; };
+    let plain = fields.iter().all(|child| plain_component(
+        child.data_type() == &DataType::Float64, child.metadata().contains_key(TYPED_KEY),
+    ));
+    arrow_value_step::point_fields(lon.name() == "lon", lat.name() == "lat", plain)
 }
 
 fn member_type(field: &Field) -> Result<FieldType, &'static str> {

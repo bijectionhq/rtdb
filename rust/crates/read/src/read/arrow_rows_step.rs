@@ -34,3 +34,32 @@ pub(crate) fn encoded_from(always: bool, from: i64) -> Option<i64> {
 pub(crate) fn list_length(before: usize, after: usize) -> usize {
     after - before
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (times is None || times == Some(rows)),
+))]
+pub(super) fn system_times(rows: usize, times: Option<usize>) -> bool {
+    match times { None => true, Some(n) => n == rows }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if null { Some(false) } else if fits { Some(true) } else { None },
+))]
+pub(super) fn nested_validity(null: bool, fits: bool) -> Option<bool> {
+    if null { Some(false) } else if fits { Some(true) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if null { Some(false) } else if length == Some(width) { Some(true) } else { None },
+))]
+pub(super) fn vector_validity(null: bool, length: Option<usize>, width: usize) -> Option<bool> {
+    let fits = match length { Some(n) => vector_width(n, width), None => false };
+    nested_validity(null, fits)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if fields == 0 { Some(rows) } else { None },
+))]
+pub(super) fn empty_record(fields: usize, rows: usize) -> Option<usize> {
+    if fields == 0 { Some(rows) } else { None }
+}
