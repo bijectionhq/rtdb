@@ -5,7 +5,7 @@ use compiled_step as step;
 
 use std::sync::{Arc, OnceLock};
 
-use rtdb_plan::{Expr, PhysicalNode, Relation, Schema};
+use rtdb_plan::{Expr, PhysicalNode, Relation, Schema, TableBinding};
 use rtdb_value::error::Result;
 
 use super::row_batch_policy::RowBatchPolicy;
@@ -18,6 +18,7 @@ use super::row_batch_policy::RowBatchPolicy;
 pub struct CompiledQuery {
     allocation_bound: OnceLock<usize>,
     pub(super) declarations: OnceLock<super::runtime_schema::ParameterDeclarations>,
+    reads: OnceLock<PlanReads>,
     projection_has_computation: OnceLock<bool>,
     row_batches: OnceLock<RowBatchPolicy>,
 }
@@ -25,6 +26,10 @@ pub struct CompiledQuery {
 impl CompiledQuery {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn reads(&self, physical: &PhysicalNode) -> &PlanReads {
+        self.reads.get_or_init(|| PlanReads::of(physical))
     }
 
     pub fn projection_has_computation(&self, decide: impl FnOnce() -> bool) -> bool {
@@ -42,6 +47,67 @@ impl CompiledQuery {
         };
         let bound = rtdb_plan::relation_allocation_bound(relation)?;
         Ok(*self.allocation_bound.get_or_init(|| bound))
+    }
+}
+
+/// Keep the first scan of each distinct binding in written order.
+/// The plan already owns the scan and its column definitions.
+pub(crate) struct PlanReads {
+    scans: Box<[Arc<Relation>]>,
+}
+
+fn scan_table(relation: &Relation) -> Option<&TableBinding> {
+    match relation.node() {
+        rtdb_plan::RelationNode::Scan(scan) => Some(&scan.table),
+        _ => None,
+    }
+}
+
+impl PlanReads {
+    fn of(physical: &PhysicalNode) -> Self {
+        let mut scans = Vec::<Arc<Relation>>::new();
+        let mut pending = vec![physical];
+        while let Some(node) = pending.pop() {
+            if let Some(table) = scan_table(node.logical())
+                && !scans.iter().any(|scan| scan_table(scan) == Some(table))
+            {
+                scans.push(Arc::clone(node.logical()));
+            }
+            pending.extend(node.children().iter().rev().map(Arc::as_ref));
+        }
+        Self { scans: scans.into_boxed_slice() }
+    }
+
+    pub(crate) fn has_tables(&self) -> bool { !self.scans.is_empty() }
+
+    pub(crate) fn tables(&self) -> TableRefs<'_> {
+        let mut tables = self.scans.iter().filter_map(|scan| scan_table(scan));
+        let Some(first) = tables.next() else { return TableRefs::Empty; };
+        let Some(second) = tables.next() else { return TableRefs::One([first]); };
+        if self.scans.len() == 2 { return TableRefs::Pair([first, second]); }
+        let mut all = Vec::with_capacity(self.scans.len());
+        all.extend([first, second]);
+        all.extend(tables);
+        TableRefs::Many(all)
+    }
+}
+
+/// One statement's borrowed view, kept inline for scans and two-table joins.
+pub(crate) enum TableRefs<'a> {
+    Empty,
+    One([&'a TableBinding; 1]),
+    Pair([&'a TableBinding; 2]),
+    Many(Vec<&'a TableBinding>),
+}
+
+impl<'a> TableRefs<'a> {
+    pub(crate) fn as_slice(&self) -> &[&'a TableBinding] {
+        match self {
+            Self::Empty => &[],
+            Self::One(one) => one,
+            Self::Pair(pair) => pair,
+            Self::Many(many) => many,
+        }
     }
 }
 

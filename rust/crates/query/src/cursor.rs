@@ -345,9 +345,10 @@ impl PreparedQuery {
         if !cursor_step::parameters_sufficient(parameters.len(), self.required_parameter_count) {
             return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan"));
         }
-        let deps = self.relation().dependencies();
-        let context = context.open_statement(&deps).await?;
-        self.check_dependencies(&context, &deps)?;
+        let deps = self.compiled.reads(&self.physical).tables();
+        let context = context.open_statement(deps.as_slice()).await?;
+        self.check_dependencies(&context, deps.as_slice())?;
+        drop(deps);
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
             cursor_step::checked_param_value_bound(bytes, value.retained_bytes()?)
                 .ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
@@ -377,10 +378,11 @@ impl PreparedQuery {
         let declared = self.compiled.declared(self.relation(), types.len());
         let execution_types = declared.declared_field_types(types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
-        let deps = self.relation().dependencies();
-        let context = context.open_statement(&deps).await?;
+        let deps = self.compiled.reads(&self.physical).tables();
+        let context = context.open_statement(deps.as_slice()).await?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.as_parameters()); }
-        self.check_dependencies(&context, &deps)?;
+        self.check_dependencies(&context, deps.as_slice())?;
+        drop(deps);
         let schema = self.emit_result_schema(context.binding(), &declared.declared_field_types(types, EmissionMode::ArrowFields))?;
         drop(temporary);
         parameters.use_execution_budget(&context.memory);
@@ -426,7 +428,7 @@ impl PreparedQuery {
             span => Arc::clone(&context).under_span(span.as_ref().map(|span| span.context())),
         };
         if let QueryOutput::Plan(prepared) = &self.output {
-            let plan = if self.relation().dependencies().is_empty() {
+            let plan = if !self.compiled.reads(&self.physical).has_tables() {
                 Arc::clone(prepared)
             } else {
                 let claimed = self.claimed_relation(&context)?;
@@ -1515,9 +1517,24 @@ mod tests {
                 clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![], nullness: Default::default(), includes_expired: false, })?))
         };
         let inner = Arc::new(Relation::join(scan("b", 1)?, scan("a", 2)?, JoinKind::Cross, None)?);
-        let relation = Relation::join(scan("a", 0)?, inner, JoinKind::Cross, None)?;
-        let tables = relation.dependencies().into_iter().map(|table| table.name.table.table.as_str()).collect::<Vec<_>>();
-        assert_eq!(tables, ["a", "b"]);
+        let pair = Arc::new(Relation::join(scan("a", 0)?, inner, JoinKind::Cross, None)?);
+        let many = Arc::new(Relation::join(Arc::clone(&pair), scan("c", 3)?, JoinKind::Cross, None)?);
+        for (relation, names) in [
+            (parameter_values()?, vec![]), (scan("d", 0)?, vec!["d"]),
+            (pair, vec!["a", "b"]), (many, vec!["a", "b", "c"]),
+        ] {
+            let physical = PhysicalNode::lower(relation);
+            let compiled = CompiledQuery::new();
+            let reads = compiled.reads(&physical);
+            assert!(std::ptr::eq(reads, compiled.reads(&physical)));
+            assert_eq!(reads.has_tables(), !names.is_empty());
+            let tables = reads.tables();
+            let ordered = tables.as_slice().iter().map(|table| table.name.table.table.as_str()).collect::<Vec<_>>();
+            assert_eq!(ordered, names);
+            let expected = physical.logical().dependencies();
+            assert_eq!(tables.as_slice().len(), expected.len());
+            assert!(tables.as_slice().iter().zip(expected).all(|(&actual, found)| std::ptr::eq(actual, found)));
+        }
         Ok(())
     }
 

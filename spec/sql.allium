@@ -21,6 +21,8 @@
 -- A query takes one row of arguments and refuses more.
 -- Prepared plans may share the Arrow and execution type declarations of external parameters across argument rows.
 -- Locally bound parameters do not contribute to these declarations, and each argument row supplies its own missing types and nulls.
+-- A prepared plan may retain its distinct table bindings in first-scan order.
+-- Each execution opens the stored tables at its own capture and checks the bindings against that catalog.
 -- Before taking ownership of Arrow C bind inputs, RTDB refuses negative child counts and child pointer arrays larger than the addressable slice limit.
 -- A nonempty array of child pointers and every child must be non-null and aligned, and a present dictionary must be aligned.
 -- Before borrowing a root array or schema header, child pointer array, child header or dictionary header, RTDB refuses an extent whose end address would wrap.
