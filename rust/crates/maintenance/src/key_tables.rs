@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
 use rtdb_catalog::{Admission, proto::publication};
-use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_fold_core::erasure::{ErasedIids, LineageErasures};
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_index::section::{Section, SectionKey, Sign, SignedEntry};
 use rtdb_storage_encoding::{id::Iid, page_layout::FIXED};
@@ -23,14 +23,24 @@ pub(crate) mod section_step;
 /// without the occupancy postings of a unit that it closes.
 pub(crate) fn unerased(section: &Section, key: &SectionKey, mask: &LineageErasures) -> Result<Section> {
     let occupancy = rtdb_index::occupancy::is_occupancy(key);
-    let mut kept = Vec::new();
-    for entry in section.entries() {
-        let version = &entry.version;
-        let erased = mask.slot(&key.table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some();
-        let closed = section_step::check_occupancy(erased, occupancy) && rtdb_index::occupancy::closed(entry, |unit| mask.closes_in_memory(unit))?;
-        if carry_step::keeps_entry(erased, closed) { kept.push(entry.clone()); }
+    let rows = mask.table(&key.table);
+    if rows.is_none() && !occupancy { return Ok(section.clone()); }
+    let mut kept: Option<Vec<SignedEntry>> = None;
+    for (at, entry) in section.entries().iter().enumerate() {
+        match (&mut kept, keep_carried(entry, rows, occupancy, mask)?) {
+            (Some(entries), true) => entries.push(entry.clone()),
+            (None, false) => kept = Some(section.entries().split_at(at).0.to_vec()),
+            (Some(_), false) | (None, true) => {}
+        }
     }
-    Ok(Section::new(kept))
+    Ok(kept.map_or_else(|| section.clone(), Section::new))
+}
+
+fn keep_carried(entry: &SignedEntry, rows: Option<&ErasedIids>, occupancy: bool, mask: &LineageErasures) -> Result<bool> {
+    let version = &entry.version;
+    let erased = rows.is_some_and(|rows| rows.erases(Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal));
+    let closed = section_step::check_occupancy(erased, occupancy) && rtdb_index::occupancy::closed(entry, |unit| mask.closes_in_memory(unit))?;
+    Ok(carry_step::keeps_entry(erased, closed))
 }
 
 /// The most bytes of index sections that one merge or backfill holds before it stores a run of them.
@@ -300,6 +310,53 @@ mod tests {
         assert_eq!(decoded[0], decoded[1]);
         assert_eq!(decoded[0], Section::new(parts.to_vec()).into_entries());
         assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_mask_shares_an_untouched_run_and_copies_the_prefix_only_on_a_loss() -> Result<()> {
+        use rtdb_fold_core::erasure::EraseMark;
+
+        let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
+        let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 1 };
+        let section = Section::new((0..=u8::MAX).map(|iid| SignedEntry {
+            payload: vec![iid; 128], ..entry(iid, 12, 12, Sign::Plus)
+        }).collect());
+        let mut mask = LineageErasures::default();
+        let shared = |mask: &LineageErasures| -> Result<()> {
+            let kept = unerased(&section, &key, mask)?;
+            assert!(std::ptr::eq(kept.entries(), section.entries()));
+            Ok(())
+        };
+        shared(&mask)?;
+        let exact = EraseMark { time: Timestamp(12), version: 12, ordinal: 0 };
+        mask.erase_version(&table, Iid([200; 16]), EraseMark { ordinal: 1, ..exact }, (Timestamp(20), 20));
+        shared(&mask)?;
+        for iid in [200, 201, 255] { mask.erase_version(&table, Iid([iid; 16]), exact, (Timestamp(20), 20)); }
+        let kept = unerased(&section, &key, &mask)?;
+        let expected = section.entries().iter().filter(|e| !matches!(e.version.iid[0], 200 | 201 | 255)).cloned().collect::<Vec<_>>();
+        assert_eq!(kept.entries(), expected.as_slice());
+        assert_eq!(section.entries().len(), 256);
+        Ok(())
+    }
+
+    #[test]
+    fn a_unit_only_mask_checks_every_occupancy_posting_until_an_error() -> Result<()> {
+        use rtdb_index::occupancy;
+        use rtdb_storage_encoding::key_id::KeyId;
+
+        let key = occupancy::key(rtdb_storage_encoding::id::TableRef::new("public", "docs"));
+        let mut mask = LineageErasures::default();
+        mask.close_units([KeyId::of(b"gone").0], Timestamp(20));
+        let posting = |iid, unit: &[u8]| occupancy::posting(&[iid], entry(iid, 5, 5, Sign::Plus).version, 5, 0, [KeyId::of(unit)]);
+        let open = posting(1, b"here");
+        let lost = posting(2, b"gone");
+        let run = Section::new(vec![open.clone(), lost.clone()]);
+        assert_eq!(unerased(&run, &key, &mask)?.entries(), &[open]);
+        let mut damaged = posting(3, b"here");
+        damaged.payload.clear();
+        let run = Section::new(vec![lost, damaged]);
+        assert_eq!(unerased(&run, &key, &mask).err().unwrap().code, rtdb_index::errors::CORRUPT_SECTION);
         Ok(())
     }
 

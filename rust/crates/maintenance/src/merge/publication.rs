@@ -1,6 +1,6 @@
 //! Publish completed merge outputs and carry the historical sections they still need.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_catalog::{Admission, PublishRecord, Rewrite, proto::publication, recorded_rows};
 use rtdb_fold_core::erasure::LineageErasures;
@@ -280,20 +280,29 @@ impl SegmentCompactor {
         &self, section: Section, key: &SectionKey, mask: Option<&LineageErasures>, routing: (Option<&Written>, usize),
         carried: &mut [SectionRuns],
     ) -> Result<()> {
+        let (section, _opened) = self.open_carried(section, key, mask)?;
+        if let [runs] = carried { return runs.extend(key.clone(), section); }
         let (written, fallback) = routing;
+        let mut parts = BTreeMap::<usize, Vec<_>>::new();
+        for entry in section.into_entries() {
+            parts.entry(carrier(&entry, written, fallback)?).or_default().push(entry);
+        }
+        for (index, part) in parts {
+            let runs = carried.get_mut(index).ok_or_else(|| crate::invalid("An index entry belongs to no output of its merge"))?;
+            runs.extend(key.clone(), Section::new(part))?;
+        }
+        Ok(())
+    }
+
+    /// Drop the source handle before splitting the run so an unchanged section can yield its own entries.
+    fn open_carried(&self, section: Section, key: &SectionKey, mask: Option<&LineageErasures>) -> Result<(Section, Admission)> {
         let mut opened = Admission::read(&self.memory)?;
         opened.charge(section.read_bytes())?;
         let section = match mask {
             Some(mask) => unerased(&section, key, mask)?,
             None => section,
         };
-        let mut parts = vec![Vec::new(); carried.len()];
-        for entry in section.into_entries() {
-            parts.get_mut(carrier(&entry, written, fallback)?)
-                .ok_or_else(|| crate::invalid("An index entry belongs to no output of its merge"))?.push(entry);
-        }
-        for (runs, part) in carried.iter_mut().zip(parts) { runs.extend(key.clone(), Section::new(part))?; }
-        Ok(())
+        Ok((section, opened))
     }
 
     /// The keys of `table` that a merge derives again.

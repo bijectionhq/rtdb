@@ -3207,7 +3207,11 @@ async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_
         let version = version_of(event);
         occupancy::posting(&version.iid, version, version.version, event.valid_time.lower().0, [])
     }).collect());
-    file.sections.push(crate::key_tables::put_section(&store, &store.object_allocator()?, &key, postings).await?);
+    let sparse_key = rtdb_index::section::SectionKey { identity: [7; 32], ..key.clone() };
+    let sparse = Section::new(vec![postings.entries()[0].clone()]);
+    let names = store.object_allocator()?;
+    file.sections.push(crate::key_tables::put_section(&store, &names, &key, postings).await?);
+    file.sections.push(crate::key_tables::put_section(&store, &names, &sparse_key, sparse.clone()).await?);
     let state = Arc::new(PartitionValue::loaded(Default::default(), TableCatalog::default().with_entries_for([table.clone()])?, None,
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
     for (target, dated) in [(1, vec![(0, 2), (1, 2), (2, 2)]), (u64::MAX, vec![(0, 6)])] {
@@ -3242,6 +3246,14 @@ async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_
             let expected: BTreeSet<_> = pages.iter().enumerate().filter(|(page, _)| primary || dated.len() == 1 || *page == index)
                 .flat_map(|(_, page)| page.iter()).filter(|row| (row.system_from == Timestamp(30)) == primary).map(version_of).collect();
             assert_eq!(versions, expected);
+            let mut runs = trie.index_sections().runs(&sparse_key);
+            let section = read_section(&store, runs.next().unwrap(), &sparse_key, None, &memory).await?.unwrap();
+            assert!(runs.next().is_none());
+            if expected.contains(&sparse.entries()[0].version) {
+                assert_eq!(section.entries(), sparse.entries());
+            } else {
+                assert!(section.is_empty());
+            }
         }
         TrieCatalog::default().with_live_tries(table.clone(), tries)?;
     }
