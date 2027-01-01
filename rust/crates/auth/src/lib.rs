@@ -362,10 +362,36 @@ fn hash_policy_ids(ids: &[[u8; 32]]) -> [u8; 32] {
     hash.finalize().into()
 }
 
+/// The single-root comparison value lives only as long as this authenticator.
+/// Write it at its final address so moving the authenticator moves only the handle.
+struct RootPassword(Box<Zeroizing<[u8; 32]>>);
+
+impl RootPassword {
+    fn new(password: Secret) -> Self {
+        let mut expected = Box::new(Zeroizing::new([0; 32]));
+        Self::digest_into(password.expose(), &mut expected);
+        Self(expected)
+    }
+
+    fn digest_into(password: &str, digest: &mut Zeroizing<[u8; 32]>) {
+        Sha256::new_with_prefix(password.as_bytes()).finalize_into((&mut **digest).into());
+    }
+
+    fn prove(&self, user: &str, password: &str) -> Result<ProvedAccount> {
+        let mut supplied = Zeroizing::new([0; 32]);
+        Self::digest_into(password, &mut supplied);
+        let equal = bool::from(self.0.as_slice().ct_eq(supplied.as_slice()));
+        if !auth_step::single_root_password_admits(equal, user == ROOT_USERNAME) {
+            return Err(password_failed(user));
+        }
+        Ok(ProvedAccount { identity: AccountIdentity::root()?, refresh: None, entry: None })
+    }
+}
+
 enum Authentication {
     Disabled,
     SingleRootUser {
-        password: Secret,
+        password: RootPassword,
     },
     InsecureLocalRoot,
     UserList {
@@ -388,7 +414,7 @@ impl Authentication {
     ) -> Result<Self> {
         Ok(match config {
             AuthConfig::Disabled => Self::Disabled,
-            AuthConfig::SingleRootUser { password } => Self::SingleRootUser { password },
+            AuthConfig::SingleRootUser { password } => Self::SingleRootUser { password: RootPassword::new(password) },
             AuthConfig::InsecureLocalRoot => Self::InsecureLocalRoot,
             AuthConfig::UserList { users, rules, grants } => Self::user_list(users, rules, grants, monotonic, entropy)?,
             #[cfg(feature = "oidc")]
@@ -767,20 +793,11 @@ impl Authenticator {
         Ok(ProvedAccount { identity, refresh: None, entry: None })
     }
 
-    fn prove_root_password(configured: &Secret, user: &str, password: &str) -> Result<ProvedAccount> {
-        let expected = Sha256::digest(configured.expose().as_bytes());
-        let supplied = Sha256::digest(password.as_bytes());
-        if !auth_step::single_root_password_admits(bool::from(expected.as_slice().ct_eq(supplied.as_slice())), user == ROOT_USERNAME) {
-            return Err(password_failed(user));
-        }
-        Ok(ProvedAccount { identity: AccountIdentity::root()?, refresh: None, entry: None })
-    }
-
     /// Checks a password and no login rule. A listener asks [`Self::password_login`].
     async fn prove_password(&self, user: &str, password: &str) -> Result<ProvedAccount> {
         match (auth_step::password_auth_route(self.auth_mode_kind()), &self.authentication) {
             (auth_step::PasswordAuthRoute::SingleRoot, Authentication::SingleRootUser { password: configured }) => {
-                Self::prove_root_password(configured, user, password)
+                configured.prove(user, password)
             }
             (auth_step::PasswordAuthRoute::UserList, Authentication::UserList { users, passwords, .. }) => {
                 Self::prove_user_list_password(users, passwords, user, password).await
@@ -931,6 +948,21 @@ mod tests {
     fn listed(name: &str, incarnation: u8) -> BTreeMap<String, LocalAccount> {
         let hash = PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into());
         [(name.to_owned(), LocalAccount::new(hash, AccountIncarnation::new([incarnation; 16]).unwrap()))].into()
+    }
+
+    #[test]
+    fn each_root_verifier_compares_the_entire_password_and_still_requires_the_root_name() {
+        let first = "a".repeat(128) + "è";
+        let second = "a".repeat(128) + "é";
+        let configured = RootPassword::new(Secret::new(first.as_str()));
+        let rotated = RootPassword::new(Secret::new(second.as_str()));
+        for _ in 0..2 {
+            assert_eq!(configured.prove(ROOT_USERNAME, &first).unwrap().identity, AccountIdentity::root().unwrap());
+            assert!(configured.prove("other", &first).is_err());
+            assert!(configured.prove(ROOT_USERNAME, &second).is_err());
+            assert!(rotated.prove(ROOT_USERNAME, &first).is_err());
+            assert!(rotated.prove(ROOT_USERNAME, &second).is_ok());
+        }
     }
 
     #[test]
