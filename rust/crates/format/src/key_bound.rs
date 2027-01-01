@@ -200,12 +200,20 @@ impl ByteBounds {
         if matches!(lex_native::compare(prefix, bounds.min.as_slice()), Ordering::Less) {
             #[cfg(verus_keep_ghost)]
             proof! { lex::order(prefix@, before.0); }
-            bounds.min = copied(prefix);
+            if prefix.len() == bounds.min.len() {
+                bounds.min.as_mut_slice().copy_from_slice(prefix);
+            } else {
+                bounds.min = copied(prefix);
+            }
         }
         if matches!(lex_native::compare(prefix, bounds.max.as_slice()), Ordering::Greater) {
             #[cfg(verus_keep_ghost)]
             proof! { lex::order(before.1, prefix@); }
-            bounds.max = copied(prefix);
+            if prefix.len() == bounds.max.len() {
+                bounds.max.as_mut_slice().copy_from_slice(prefix);
+            } else {
+                bounds.max = copied(prefix);
+            }
         }
         #[cfg(verus_keep_ghost)]
         proof! { wider(before, bounds.bounds()); }
@@ -240,8 +248,14 @@ pub fn joined(left: Option<(Vec<u8>, Vec<u8>)>, right: Option<(&[u8], &[u8])>) -
         lex::order(other_min@, before.0);
         lex::order(other_max@, before.1);
     }
-    if matches!(lex_native::compare(other_min, min.as_slice()), Ordering::Less) { min = copied(other_min); }
-    if matches!(lex_native::compare(other_max, max.as_slice()), Ordering::Greater) { max = copied(other_max); }
+    if matches!(lex_native::compare(other_min, min.as_slice()), Ordering::Less) {
+        if other_min.len() == min.len() { min.as_mut_slice().copy_from_slice(other_min); }
+        else { min = copied(other_min); }
+    }
+    if matches!(lex_native::compare(other_max, max.as_slice()), Ordering::Greater) {
+        if other_max.len() == max.len() { max.as_mut_slice().copy_from_slice(other_max); }
+        else { max = copied(other_max); }
+    }
     #[cfg(verus_keep_ghost)]
     proof! {
         wider(before, (min@, max@));
@@ -517,6 +531,28 @@ pub fn walk_step(settled: usize, room: usize, unread: bool) -> WalkStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sorted_iids_and_truncated_keys_reuse_both_ends_at_their_stored_width() {
+        for width in [16, BYTE_BOUND_PREFIX + 1] {
+            let mut bounds = ByteBounds::with(None, &vec![128; width]);
+            let pointers = (bounds.min.as_ptr(), bounds.max.as_ptr());
+            for byte in 1u8..=126 {
+                bounds = ByteBounds::with(Some(bounds), &vec![128 - byte; width]);
+                bounds = ByteBounds::with(Some(bounds), &vec![128 + byte; width]);
+                assert_eq!((bounds.min.as_ptr(), bounds.max.as_ptr()), pointers);
+                assert_eq!(bounds.parts().0, &vec![128 - byte; width.min(BYTE_BOUND_PREFIX)]);
+                assert_eq!(bounds.parts().1, &vec![128 + byte; width.min(BYTE_BOUND_PREFIX)]);
+            }
+            let least = vec![1; width.min(BYTE_BOUND_PREFIX)];
+            let most = vec![255; least.len()];
+            let ends = joined(Some(bounds.into_parts()), Some((&least, &most))).unwrap();
+            assert_eq!((ends.0.as_ptr(), ends.1.as_ptr()), pointers);
+            assert_eq!(ends, (least, most));
+            let short = joined(Some(ends), Some((b"", &[255; BYTE_BOUND_PREFIX + 1]))).unwrap();
+            assert_eq!(short, (Vec::<u8>::new(), vec![255; BYTE_BOUND_PREFIX + 1]));
+        }
+    }
 
     #[test]
     fn a_page_encloses_every_key_added_in_any_order_and_a_joined_page_both_sides() {
