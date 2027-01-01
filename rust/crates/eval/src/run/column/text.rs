@@ -381,11 +381,14 @@ fn like_rows(
     input: &BatchValue, present: &arrow_buffer::BooleanBuffer, (patterns, count): (BatchValue, usize),
     mut programs: LikePatterns<'_>, case_insensitive: bool, negated: bool, ctx: &EvalContext<'_>,
 ) -> Result<BatchValue> {
-    let pattern_present = patterns.present(count);
-    let mut positions = 0..count;
     let text_only = text_step::both_text(
         input.monomorphic_scalar() == Some(ScalarType::Utf8), patterns.monomorphic_scalar() == Some(ScalarType::Utf8),
     );
+    if text_only && let BatchValue::Scalar(Value::Utf8(pattern)) = &patterns {
+        return like_broadcast(input, present, pattern, &mut programs, negated, ctx);
+    }
+    let pattern_present = patterns.present(count);
+    let mut positions = 0..count;
     let binary = if case_insensitive || text_only {
         None
     } else {
@@ -413,6 +416,26 @@ fn like_rows(
             }
         };
         Ok(matched.map(|matched| text_step::like_holds(matched, negated)))
+    })
+}
+
+/// The first present text demands the program, including any escape error.
+/// Later rows borrow it directly without comparing the pattern to the cache key.
+fn like_broadcast(
+    input: &BatchValue, present: &arrow_buffer::BooleanBuffer, pattern: &str, programs: &mut LikePatterns<'_>,
+    negated: bool, ctx: &EvalContext<'_>,
+) -> Result<BatchValue> {
+    let program = std::cell::LazyCell::new(move || {
+        let cache = programs;
+        cache.compiled(pattern)?.ok_or_else(dangling_escape)
+    });
+    evaluate_boolean_rows(present.len(), ctx, |row| {
+        if !present.value(row) { return Ok(None); }
+        let Some(text) = input.text(row)? else { return Ok(None); };
+        match &*program {
+            Ok(program) => Ok(Some(text_step::like_holds(program.is_match(&text), negated))),
+            Err(error) => Err(error.clone()),
+        }
     })
 }
 

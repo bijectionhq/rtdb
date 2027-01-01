@@ -398,6 +398,45 @@ mod tests {
     }
 
     #[test]
+    fn a_selected_broadcast_like_only_compiles_when_a_text_demands_it() {
+        let effects = DeterministicEffects::new(Seed(30), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 22);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let ty = LogicalType::Scalar(ScalarType::Utf8);
+        let field = Field { data_type: ty.clone().maybe(), ..int_field(0, "x") };
+        let pattern = Expr::Coalesce(vec![
+            Expr::Parameter { index: 0, data_type: ty.clone() },
+            Expr::Literal(Value::Utf8("%".into())),
+        ]);
+        let expr = Expr::Like {
+            expr: Box::new(Expr::column(field.id, field.data_type.clone())), pattern: Box::new(pattern),
+            escape: Some('!'), case_insensitive: true, negated: true,
+        };
+        let program = Program::bind_builtin(&expr, &Schema::new(vec![field]).unwrap()).unwrap();
+        let bindings = |s: &str| BoundParameters::bind(
+            &[ParameterSlot::Value(ty.clone())], vec![Value::Utf8(s.to_owned())],
+        ).unwrap();
+        let make = |values: &[Option<&str>]| {
+            let mut batch = ColumnBatch::with_column_capacity(values.len(), 1, &budget).unwrap();
+            let (array, charge) = rtdb_columnar::pack_utf8_cells(values.iter().copied(), &budget).unwrap();
+            let logical = ty.clone().maybe();
+            let field = Arc::new(rtdb_columnar::to_field("x", &logical).unwrap());
+            batch.append_column(Column::Arrow { array, field, logical: Some(logical) }, charge, &budget).unwrap();
+            batch
+        };
+        let empty = make(&[None, None]);
+        let texts = make(&[None, Some("I_"), Some("ıx"), None, Some("İ_tail")]);
+        let invalid = bindings("i!");
+        let mut run = ProgramRun::with_builtins(&program, &invalid);
+        assert_eq!(run.eval_truth(&empty, &ctx).unwrap(), [None, None]);
+        assert_eq!(run.eval_truth(&texts, &ctx).unwrap_err().code, errors::INVALID_ESCAPE_SEQUENCE);
+        let valid = bindings("i!_%");
+        let mut run = ProgramRun::with_builtins(&program, &valid);
+        assert_eq!(run.eval_truth(&texts, &ctx).unwrap(), [None, Some(false), Some(true), None, Some(false)]);
+    }
+
+    #[test]
     fn binary_like_reads_bytes_across_holes_with_literal_and_column_patterns() {
         let effects = DeterministicEffects::new(Seed(29), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 22);
