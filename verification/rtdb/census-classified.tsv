@@ -24196,7 +24196,9 @@ rust/crates/maintenance/src/job.rs	has_historical_window	shell	Counts the histor
 rust/crates/maintenance/src/job.rs	alone	shell	Reads the root files once, keeps one roll-up for each through version and passes the roots at that version to roll_up.
 rust/crates/maintenance/src/job.rs	can_have_caps	shell	Passes the fork edge and the fork caps of a head to head_may_cap.
 rust/crates/maintenance/src/job.rs	live_inputs	shell	Looks the inputs up by name in catalog order; every_input_live decides. More names than files return early with the same answer.
-rust/crates/maintenance/src/job.rs	open	shell	Reads one file as an input and marks its descriptor as validated.
+rust/crates/maintenance/src/job.rs	open	shell	SplitFile reads one file as an input and marks its descriptor as validated. RewritePart reads every file of a partition; in_requested_slot and needs_new_dates select the members of its slots.
+rust/crates/maintenance/src/job.rs	new	shell	SingleRollUps starts with no roots read. RewriteSlots groups the files by level and partition in catalog order, and leaves out the partitions that no candidate requested.
+rust/crates/maintenance/src/job.rs	includes	shell	Passes the level, the partition and the requested versions of one file to in_requested_slot.
 rust/crates/maintenance/src/job.rs	roll_up_inputs	shell	rolls_up, joins_roll_up and at_roll_up_root decide on each readable file; collects the inputs and the roots.
 rust/crates/maintenance/src/job.rs	root_files	shell	at_roll_up_root selects the files; validates each descriptor and projects its placement.
 rust/crates/maintenance/src/job.rs	root_placement	shell	at_roll_up_root decides; projects the through version, epoch and ordinal of a trie key.

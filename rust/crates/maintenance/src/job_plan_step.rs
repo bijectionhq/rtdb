@@ -282,6 +282,15 @@ pub fn redate_slot_needed(
     single_input && has_cap && preserve_recency
 }
 
+/// A file is a member of a requested slot only if its trie key has the level and the partition that the catalog gives it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (key_level == file_level && same_part && requested),
+))]
+pub(super) fn in_requested_slot(key_level: i64, file_level: u32, same_part: bool, requested: bool) -> bool {
+    key_level == file_level as i64 && same_part && requested
+}
+
 /// Epoch lower bound for a redated slot output: at least both the max input epoch and `base_version`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

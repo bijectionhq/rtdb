@@ -722,8 +722,8 @@ impl<'a> RewriteSlots<'a> {
 
 impl<'a> RewritePart<'a> {
     fn includes(&self, key: &TrieKey, file: &CatalogFile) -> bool {
-        key.level() == i64::from(file.meta.level) && key.part() == file.meta.part.as_slice()
-            && self.requested.as_ref().is_none_or(|versions| versions.contains(&key.through()))
+        let requested = self.requested.as_ref().is_none_or(|versions| versions.contains(&key.through()));
+        job_plan_step::in_requested_slot(key.level(), file.meta.level, key.part() == file.meta.part.as_slice(), requested)
     }
 
     /// Validate every descriptor in this partition, even a sibling of an unrelated through version.

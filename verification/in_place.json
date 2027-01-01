@@ -126640,6 +126640,7 @@
         "rtdb_maintenance::job_plan_step::joins_roll_up": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::head_may_cap": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::every_input_live": "rust/crates/maintenance/src/job_plan_step.rs",
+        "rtdb_maintenance::job_plan_step::in_requested_slot": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::job_plan_step::joins_window": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::merge_step::after_refusal": "rust/crates/maintenance/src/merge_step.rs",
         "rtdb_maintenance::merge_step::stays_in_memory": "rust/crates/maintenance/src/merge_step.rs",
@@ -129347,6 +129348,13 @@
           "find": "fn every_input_live(found: usize, named: usize) -> bool {\n    found == named\n}",
           "replace": "fn every_input_live(found: usize, named: usize) -> bool {\n    found <= named\n}",
           "defect": "Rank a publication as a cap rewrite although an input is not live."
+        },
+        "slot_member_at_another_level": {
+          "function": "rtdb_maintenance::job_plan_step::in_requested_slot",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "fn in_requested_slot(key_level: i64, file_level: u32, same_part: bool, requested: bool) -> bool {\n    key_level == file_level as i64 && same_part && requested\n}",
+          "replace": "fn in_requested_slot(key_level: i64, file_level: u32, same_part: bool, requested: bool) -> bool {\n    same_part && requested\n}",
+          "defect": "Redate a file whose trie key names another level than the catalog."
         },
         "roll_up_root_ignores_the_partition": {
           "function": "rtdb_maintenance::job_plan_step::at_roll_up_root",
