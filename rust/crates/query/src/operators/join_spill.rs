@@ -15,7 +15,7 @@ use {
     super::{operator_work::JoinWork, invalid, join_key::hash_join_page, keys::KeyHash, spill::{BlockingReader, BlockingWriter, SpillFile, SpillPosition, SpillReader, SpillWriter}},
     rtdb_columnar::{Column, ColumnBatch, relayout_output},
 };
-use super::hash_split::{Deal, Nesting, Split};
+use super::hash_split::{Nesting, Split};
 use super::join_storage::partition_count;
 
 const FRAME_ROWS: usize = 1024;
@@ -345,21 +345,19 @@ impl SpilledBlocks {
         let mut input = context.spill_reader(&self.file).await?;
         let mut writer = context.create_spill().await?;
         while let Some(batch) = self.schema.read(&mut input, None).await? {
-            let scratch = memory.reserve(deal_scratch(count, batch.len)?)?;
+            let hash_charge = memory.reserve(super::join_key::hash_bytes(batch.len).ok_or_else(size_error)?)?;
             let mut hashes = Vec::with_capacity(batch.len);
             hash_join_page(&batch, keys, shape, hashing, context, &mut hashes)?;
+            if let Some(index) = split.whole(&hashes) {
+                drop((hashes, hash_charge));
+                context.check_cancelled()?;
+                let part = offsets.get_mut(index).ok_or_else(|| super::broken("A spill page has no destination part"))?;
+                self.schema.write_indexed_part(batch, &mut writer, context, part).await?;
+                continue;
+            }
+            let _scratch = memory.reserve(deal_scratch(count, batch.len)?)?;
             let parts = split.deal(0, &hashes);
-            drop(hashes);
-            let parts = match parts {
-                Deal::Whole(index) => {
-                    drop(scratch);
-                    context.check_cancelled()?;
-                    let part = offsets.get_mut(index).ok_or_else(|| super::broken("A spill page has no destination part"))?;
-                    self.schema.write_indexed_part(batch, &mut writer, context, part).await?;
-                    continue;
-                }
-                Deal::Rows(parts) => parts,
-            };
+            drop((hashes, hash_charge));
             for (picks, offsets) in parts.into_iter().zip(&mut offsets) {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
@@ -373,7 +371,7 @@ impl SpilledBlocks {
 
 /// The scratch to deal `rows` rows to `count` parts.
 fn deal_scratch(count: usize, rows: usize) -> Result<usize> {
-    step::deal_bytes(count, size_of::<Vec<(usize, usize)>>(), rows, size_of::<u32>() + 4 * size_of::<(usize, usize)>())
+    step::deal_bytes(count, size_of::<Vec<(usize, usize)>>(), rows, 4 * size_of::<(usize, usize)>())
         .ok_or_else(size_error)
 }
 

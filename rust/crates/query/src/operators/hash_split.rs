@@ -1,13 +1,15 @@
 //! Which part of a spill a row goes to: some neighbouring bits of the hash of its key.
 //!
-//! How many parts there are is a guess about size and never about the answer. [`Split::of`] checks a guess, and a row's
-//! part then depends on its hash alone, so all rows of one key share a part. [`Split::deal`] is the one place that hands the
-//! rows of a page to their parts, for a join as for a grouping or a set operation (Lean `Splits.part`). A join may cut its probe side finer than its
-//! build side. [`Nesting`] checks the two splits and pairs their parts: while one build part is loaded, every probe row
-//! that can match it is read, and each probe part is read once. [`Walk`] takes the pairs in turn and closes a build part
-//! only past its last probe part, so its unmatched rows are known then. A part that is too large is split again by
-//! [`Split::again`], unless one hash fills it, and each such split leaves fewer bits, so the splitting ends (`laws.rs`
-//! `a_step_shrinks_the_work`). `verification/verus/hash_split` mounts this file.
+//! The estimated size determines how many parts to request.
+//! [`Split::of`] checks that request, then the hash alone chooses a part so all rows of one key stay together.
+//! [`Split::whole`] recognizes single-part pages.
+//! [`Split::deal`] distributes individual rows for a join, a grouping or a set operation (Lean `Splits.part`).
+//! A join may cut its probe side finer than its build side.
+//! [`Nesting`] checks and pairs the two splits so each probe part is read once while its matching build part is loaded.
+//! [`Walk`] closes a build part after its last probe part, when its unmatched rows are known.
+//! [`Split::again`] can subdivide an oversized part with different hashes.
+//! Each split leaves fewer bits, so the splitting ends (`laws.rs` `a_step_shrinks_the_work`).
+//! `verification/verus/hash_split` mounts this file.
 
 #![allow(unexpected_cfgs)]
 #![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -75,14 +77,6 @@ pub struct Split {
     shift: u32,
     bits: u32,
     mask: u32,
-}
-
-/// A whole nonempty page for one part, or the positions of each part in page order.
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
-pub enum Deal {
-    Whole(usize),
-    Rows(Vec<Vec<(usize, usize)>>),
 }
 
 /// A build split, and a probe split that cuts the same bits as fine or finer.
@@ -438,16 +432,11 @@ impl Split {
     /// hash and in no other (`laws.rs` `a_row_is_in_the_part_of_its_hash`), and a part keeps the order of the page.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.sound(),
-        ensures match out {
-            Deal::Whole(part) => hashes@.len() > 0 && part < self.count()
-                && (forall|i: int| 0 <= i < hashes@.len() ==> #[trigger] self.part_of(hashes@[i]) == part),
-            Deal::Rows(rows) => rows@.len() == self.count()
-                && (forall|part: int| 0 <= part < rows@.len() ==>
-                    #[trigger] rows@[part]@ == self.dealt(page, hashes@, part as nat, hashes@.len() as int)),
-        },
+        ensures out@.len() == self.count(),
+            forall|part: int| 0 <= part < out@.len() ==>
+                #[trigger] out@[part]@ == self.dealt(page, hashes@, part as nat, hashes@.len() as int),
     ))]
-    pub fn deal(self, page: usize, hashes: &[u32]) -> Deal {
-        if let Some(part) = self.whole(hashes) { return Deal::Whole(part); }
+    pub fn deal(self, page: usize, hashes: &[u32]) -> Vec<Vec<(usize, usize)>> {
         let parts = self.parts();
         let mut dealt: Vec<Vec<(usize, usize)>> = Vec::with_capacity(parts);
         #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -489,7 +478,7 @@ impl Split {
             }
             row += 1;
         }
-        Deal::Rows(dealt)
+        dealt
     }
 }
 
@@ -659,14 +648,17 @@ mod tests {
     #[test]
     fn a_page_is_dealt_whole_and_in_order() {
         let split = Split::of(4, 0).unwrap();
-        assert_eq!(split.deal(7, &[2, 6, 1, 2]), Deal::Rows(vec![vec![], vec![(7, 2)], vec![(7, 0), (7, 1), (7, 3)], vec![]]));
-        assert_eq!(split.deal(0, &[]), Deal::Rows(vec![vec![]; 4]));
-        assert_eq!(split.deal(9, &[2, 6, 10]), Deal::Whole(2));
-        assert_eq!(split.deal(9, &[u32::MAX]), Deal::Whole(3));
-        assert_eq!(Split::of(1, 0).unwrap().deal(3, &HASHES), Deal::Whole(0));
+        assert_eq!(split.whole(&[2, 6, 1, 2]), None);
+        assert_eq!(split.deal(7, &[2, 6, 1, 2]), vec![vec![], vec![(7, 2)], vec![(7, 0), (7, 1), (7, 3)], vec![]]);
+        assert_eq!(split.whole(&[]), None);
+        assert_eq!(split.deal(0, &[]), vec![Vec::<(usize, usize)>::new(); 4]);
+        assert_eq!(split.whole(&[2, 6, 10]), Some(2));
+        assert_eq!(split.whole(&[u32::MAX]), Some(3));
+        assert_eq!(Split::of(1, 0).unwrap().whole(&HASHES), Some(0));
         let next = split.next().unwrap();
-        assert_eq!(next.deal(4, &[4, 5, 6]), Deal::Whole(1));
-        assert_eq!(next.deal(4, &[4, 5, 8]), Deal::Rows(vec![vec![], vec![(4, 0), (4, 1)], vec![(4, 2)], vec![]]));
+        assert_eq!(next.whole(&[4, 5, 6]), Some(1));
+        assert_eq!(next.whole(&[4, 5, 8]), None);
+        assert_eq!(next.deal(4, &[4, 5, 8]), vec![vec![], vec![(4, 0), (4, 1)], vec![(4, 2)], vec![]]);
     }
 
     #[test]
