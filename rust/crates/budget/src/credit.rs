@@ -86,8 +86,10 @@ impl CreditState {
         let asked = step::refill_size(shortfall, chunk);
         match self.reservation.extend(asked) {
             Ok(()) => Ok(step::without(asked, shortfall)),
-            Err(_) if step::asks_less(asked, shortfall) => self.reservation.extend(shortfall).map(|()| 0),
-            Err(error) => Err(error),
+            Err(error) => match step::retry_refill(asked, shortfall) {
+                Some(bytes) => self.reservation.extend(bytes).map(|()| 0),
+                None => Err(error),
+            },
         }
     }
 }

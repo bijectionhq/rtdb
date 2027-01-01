@@ -57,6 +57,19 @@ pub(super) fn used_with(used: usize, weight: usize) -> usize {
     if weight <= usize::MAX - used { used + weight } else { usize::MAX }
 }
 
+/// A stale age carries no charge. Only a removed entry releases bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    removed is None ==> out == used,
+    removed matches Some(weight) ==> (weight <= used ==> out + weight == used),
+    removed matches Some(weight) ==> (weight > used ==> out == 0),
+))]
+pub(super) fn after_eviction(used: usize, removed: Option<usize>) -> usize {
+    match removed {
+        Some(weight) => used_without(used, weight),
+        None => used,
+    }
+}
+
 /// What is used once an entry went.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     weight <= used ==> out == used - weight,

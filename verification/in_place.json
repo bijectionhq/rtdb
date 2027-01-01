@@ -20147,7 +20147,11 @@
         "rtdb_budget::workspace::workspace_step::is_over_limit": "rust/crates/budget/src/workspace/workspace_step.rs",
         "rtdb_budget::workspace::workspace_step::should_drop_release": "rust/crates/budget/src/workspace/workspace_step.rs",
         "rtdb_budget::workspace::workspace_step::should_propagate_release": "rust/crates/budget/src/workspace/workspace_step.rs",
-        "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs"
+        "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs",
+        "rtdb_budget::memory::link_kind": "rust/crates/budget/src/memory.rs",
+        "rtdb_budget::memory::is_settled": "rust/crates/budget/src/memory.rs",
+        "rtdb_budget::credit::credit_step::retry_refill": "rust/crates/budget/src/credit_step.rs",
+        "rtdb_budget::lru::lru_step::after_eviction": "rust/crates/budget/src/lru_step.rs"
       },
       "controls": {
         "agreement_extends_to_descendants": {
@@ -21650,6 +21654,34 @@
           "find": "None => Some(Places { extra: 0 }),",
           "replace": "None => Some(Places { extra: 1 }),",
           "defect": "Charge two places to a holder that takes its first."
+        },
+        "budget_l2_link_kind": {
+          "function": "rtdb_budget::memory::link_kind",
+          "file": "rust/crates/budget/src/memory.rs",
+          "find": "Up::Prepaid(..) => memory_step::UpKind::Prepaid",
+          "replace": "Up::Prepaid(..) => memory_step::UpKind::Under",
+          "defect": "Walk a prepaid grant like an ordinary child."
+        },
+        "budget_l2_is_settled": {
+          "function": "rtdb_budget::memory::is_settled",
+          "file": "rust/crates/budget/src/memory.rs",
+          "find": "matches!(access, Opened::Settled(_))",
+          "replace": "matches!(access, Opened::Prepaid(_))",
+          "defect": "Walk a grant before settlement."
+        },
+        "budget_l2_retry_refill": {
+          "function": "rtdb_budget::credit::credit_step::retry_refill",
+          "file": "rust/crates/budget/src/credit_step.rs",
+          "find": "if asks_less(asked, shortfall) { Some(shortfall) }",
+          "replace": "if asks_less(asked, shortfall) { Some(asked) }",
+          "defect": "Retry the full refused chunk."
+        },
+        "budget_l2_after_eviction": {
+          "function": "rtdb_budget::lru::lru_step::after_eviction",
+          "file": "rust/crates/budget/src/lru_step.rs",
+          "find": "Some(weight) => used_without(used, weight)",
+          "replace": "Some(weight) => used",
+          "defect": "Retain the charge of a removed entry."
         }
       },
       "left_out": {

@@ -35,7 +35,7 @@ impl Turns {
         poll_fn(|cx| {
             let waker = cx.waker().clone();
             let mut queue = self.queue();
-            let place = queue.waiting.iter().position(|(id, _)| Arc::ptr_eq(id, &request.id));
+            let place = request.queue_index(&queue);
             let empty = queue.waiting.is_empty();
             if step::claim(&mut queue.held, empty, place) {
                 let old = queue.waiting.pop_front();
@@ -60,10 +60,16 @@ struct Request<'a> {
     id: Arc<()>,
 }
 
+impl Request<'_> {
+    fn queue_index(&self, queue: &Queue) -> Option<usize> {
+        queue.waiting.iter().position(|(id, _)| Arc::ptr_eq(id, &self.id))
+    }
+}
+
 impl Drop for Request<'_> {
     fn drop(&mut self) {
         let mut queue = self.turns.queue();
-        let Some(place) = queue.waiting.iter().position(|(id, _)| Arc::ptr_eq(id, &self.id)) else { return };
+        let Some(place) = self.queue_index(&queue) else { return };
         let removed = queue.waiting.remove(place);
         let next = if step::pass_wake(place, queue.held, queue.waiting.len()) { queue.waiting.front().cloned() } else { None };
         drop(queue);

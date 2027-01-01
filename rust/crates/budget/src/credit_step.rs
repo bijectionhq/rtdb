@@ -67,6 +67,16 @@ pub(crate) fn asks_less(asked: usize, shortfall: usize) -> bool {
     asked > shortfall
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires asked >= shortfall,
+    ensures
+        out is None <==> asked == shortfall,
+        out matches Some(bytes) ==> bytes == shortfall && bytes < asked,
+))]
+pub(crate) fn retry_refill(asked: usize, shortfall: usize) -> Option<usize> {
+    if asks_less(asked, shortfall) { Some(shortfall) } else { None }
+}
+
 /// The bytes that a release returns. It returns no more than are in use.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <= bytes, out <= in_use, out == bytes || out == in_use,

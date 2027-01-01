@@ -53,9 +53,8 @@ impl<K: Clone + Ord, V> Lru<K, V> {
                 Insertion::TooHeavy => return,
                 Insertion::EvictOldest => {
                     let Some((_, oldest)) = self.order.pop_first() else { return; };
-                    if let Some((_, _, removed)) = self.entries.remove(&oldest) {
-                        self.used = used_without(self.used, removed);
-                    }
+                    let removed = self.entries.remove(&oldest).map(|(_, _, weight)| weight);
+                    self.used = lru_step::after_eviction(self.used, removed);
                 }
                 Insertion::Store { charged, total } => break (charged, total),
             }

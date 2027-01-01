@@ -42,6 +42,7 @@ use held::{Account, Held};
 use kinds::{Beyond, Counts, Lease, Paid};
 use levels::{Chain, CounterIo, Denied, Journal, Level, Opened, Up};
 use memory_step::CauseKind;
+use crate::errors::{MEMORY_BUDGET_EXCEEDED, ERASE_READS_TOO_LONG, ERASE_PAGE_TOO_LARGE, ERASE_RESERVE_LENT, TOO_MANY_BUDGET_LEVELS};
 use room::{Kind, Room, Short};
 
 pub use levels::MOST_LEVELS;
@@ -66,19 +67,41 @@ struct Refusal { bytes: usize, limit: usize, retained: usize, cause: CauseKind }
 impl Refusal {
     fn into_anomaly(self) -> Anomaly {
         let Self { bytes, limit, retained, cause } = self;
-        match cause {
-            CauseKind::Full => Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED,
-                format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained")),
-            CauseKind::EraseTooLong => Anomaly::from_code(crate::errors::ERASE_READS_TOO_LONG,
-                format!("An erase that read {retained} bytes needs {bytes} more, and one erase may read {limit}")),
-            CauseKind::PageTooLarge => Anomaly::from_code(crate::errors::ERASE_PAGE_TOO_LARGE,
-                format!("A page of a file that an erase reads needs {bytes} bytes beside {retained}, and such a page may take {limit}")),
-            CauseKind::ReserveLent => Anomaly::from_code(crate::errors::ERASE_RESERVE_LENT,
-                format!("An erase needs {bytes} bytes beyond the memory of the node, and another erase holds the reserve")),
-            CauseKind::TooManyLevels => Anomaly::from_code(crate::errors::TOO_MANY_BUDGET_LEVELS,
-                format!("Cannot reserve {bytes} bytes: this budget stands under too many others, and a chain has at most {MOST_LEVELS}")),
-        }
+        let (code, message) = match cause {
+            CauseKind::Full => (MEMORY_BUDGET_EXCEEDED, format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained")),
+            CauseKind::EraseTooLong => (ERASE_READS_TOO_LONG, format!("An erase that read {retained} bytes needs {bytes} more, and one erase may read {limit}")),
+            CauseKind::PageTooLarge => (ERASE_PAGE_TOO_LARGE, format!("A page of a file that an erase reads needs {bytes} bytes beside {retained}, and such a page may take {limit}")),
+            CauseKind::ReserveLent => (ERASE_RESERVE_LENT, format!("An erase needs {bytes} bytes beyond the memory of the node, and another erase holds the reserve")),
+            CauseKind::TooManyLevels => (TOO_MANY_BUDGET_LEVELS, format!("Cannot reserve {bytes} bytes: this budget stands under too many others, and a chain has at most {MOST_LEVELS}")),
+        };
+        Anomaly::from_code(code, message)
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Root <==> (*up) is Root,
+    out is TooDeep <==> (*up) is TooDeep,
+    out is Under <==> (*up) is Under,
+    out is Shared <==> (*up) is Shared,
+    out is Beyond <==> (*up) is Beyond,
+    out is Prepaid <==> (*up) is Prepaid,
+))]
+fn link_kind<C, T, E, L>(up: &Up<C, T, E, L>) -> memory_step::UpKind {
+    match up {
+        Up::Root => memory_step::UpKind::Root,
+        Up::TooDeep => memory_step::UpKind::TooDeep,
+        Up::Under(_) => memory_step::UpKind::Under,
+        Up::Shared(..) => memory_step::UpKind::Shared,
+        Up::Beyond(..) => memory_step::UpKind::Beyond,
+        Up::Prepaid(..) => memory_step::UpKind::Prepaid,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (*access) is Settled))]
+fn is_settled<G>(access: &Opened<G>) -> bool {
+    matches!(access, Opened::Settled(_))
 }
 
 impl MemoryBudget {
@@ -87,14 +110,7 @@ impl MemoryBudget {
     }
 
     fn up_kind(&self) -> memory_step::UpKind {
-        match &self.up {
-            Up::Root => memory_step::UpKind::Root,
-            Up::TooDeep => memory_step::UpKind::TooDeep,
-            Up::Under(_) => memory_step::UpKind::Under,
-            Up::Shared(..) => memory_step::UpKind::Shared,
-            Up::Beyond(..) => memory_step::UpKind::Beyond,
-            Up::Prepaid(..) => memory_step::UpKind::Prepaid,
-        }
+        link_kind(&self.up)
     }
 
     /// A child for one database, which has `share` of what the databases of the node share.
@@ -154,17 +170,20 @@ impl MemoryBudget {
         self.overdraft_within(usize::MAX, Beyond { keeps_turn: true, turn: Some(turn), ..Beyond::default() })
     }
 
+    fn erase_owner(&self) -> Option<(&Self, &Arc<Self>, &Mutex<Beyond>)> {
+        let mut level = self;
+        loop {
+            if let Up::Beyond(node, beyond) = &level.up { return Some((level, node, beyond)); }
+            level = level.parent()?;
+        }
+    }
+
     /// Where an erase holds a page that does not fit within the limit of its reads beside what it holds already, or `None` where
     /// this budget belongs to no erase. A reader lets a page go before it opens the next one, so [`ERASE_PAGE_BYTES`] bounds one
     /// page and not a history. It needs the turn of the node to go beyond its memory, which the erase may hold already.
     pub fn pages_of_erase(&self) -> Result<Option<Arc<Self>>> {
-        let mut erase = self;
-        let (node, beyond) = loop {
-            if let Up::Beyond(node, beyond) = &erase.up { break (node, beyond); }
-            let Some(parent) = erase.parent() else { return Ok(None); };
-            erase = parent;
-        };
-        let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some((erase, node, beyond)) = self.erase_owner() else { return Ok(None); };
+        let mut beyond = beyond.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let cached_pages = beyond.pages.upgrade();
         match memory_step::pages_of_erase_action(beyond.for_pages, cached_pages.is_some()) {
             memory_step::PagesAction::NotEligible => return Ok(None),
@@ -312,21 +331,24 @@ impl MemoryBudget {
         let mut budget = Some(self);
         while let Some(current) = budget {
             available = memory_step::available_at_level(available, current.limit, current.used_bytes());
-            let prepaid_settled = match &current.up {
-                Up::Prepaid(_, lease) => matches!(lease.open(false).0, Opened::Settled(_)),
-                _ => false,
-            };
-            budget = match (memory_step::available_walk_next(current.up_kind(), prepaid_settled), &current.up) {
-                (memory_step::AvailableWalk::Parent, Up::Under(parent))
-                | (memory_step::AvailableWalk::Parent, Up::Prepaid(parent, _)) => Some(parent),
-                (memory_step::AvailableWalk::ParentWithShare, Up::Shared(parent, share)) => {
-                    available = memory_step::available_with_share(available, share.available_bytes());
-                    Some(parent)
-                }
-                _ => None,
-            };
+            budget = current.available_parent(&mut available);
         }
         available
+    }
+
+    fn available_parent(&self, available: &mut usize) -> Option<&Self> {
+        let settled = match &self.up {
+            Up::Prepaid(_, lease) => is_settled(&lease.open(false).0),
+            Up::Root | Up::TooDeep | Up::Under(_) | Up::Shared(..) | Up::Beyond(..) => false,
+        };
+        match (memory_step::available_walk_next(self.up_kind(), settled), &self.up) {
+            (memory_step::AvailableWalk::Parent, Up::Under(parent) | Up::Prepaid(parent, _)) => Some(parent),
+            (memory_step::AvailableWalk::ParentWithShare, Up::Shared(parent, share)) => {
+                *available = memory_step::available_with_share(*available, share.available_bytes());
+                Some(parent)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -375,7 +397,7 @@ impl<'a> CounterIo<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
     fn hold(&mut self, level: &'a MemoryBudget, excess: &Mutex<Beyond>, bytes: usize)
         -> std::result::Result<(), Denied<'a, Counts, TenantShare, Mutex<Beyond>, Lease>>
     {
-        let mut beyond = excess.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut beyond = excess.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Beyond { bytes: balance, turn, lent, .. } = &mut *beyond;
         let acquired = if overdraft::needs_turn(*balance, bytes, turn.is_some()) {
             lent.upgrade().or_else(|| level.reserve_turn())
