@@ -1,5 +1,6 @@
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use prost::Message;
+use bytes::BufMut;
+use prost::{Message, encoding::{WireType, btree_map, encode_key, encode_varint, encoded_len_varint, key_len, string}};
 use rtdb_storage_encoding::position::{TimeBasis, TxBasis, TxId};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::instant_text::Instant};
 
@@ -14,8 +15,12 @@ mod basis_step;
 const TX_BASIS: &str = "rtdb-tx-basis-v1:";
 const TIME_BASIS: &str = "rtdb-time-basis-v1:";
 
-fn encode(prefix: &str, body: impl Message) -> String {
-    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(body.encode_to_vec()))
+fn encode(prefix: &str, bytes: &[u8]) -> String {
+    // Unpadded base64 adds one byte for each complete or partial group of three.
+    let mut token = String::with_capacity(prefix.len() + bytes.len() + bytes.len().div_ceil(3));
+    token.push_str(prefix);
+    URL_SAFE_NO_PAD.encode_string(bytes, &mut token);
+    token
 }
 
 fn decode<M: Message + Default>(prefix: &str, token: &str) -> Result<M> {
@@ -27,12 +32,49 @@ fn decode<M: Message + Default>(prefix: &str, token: &str) -> Result<M> {
 }
 
 pub fn encode_tx_basis(basis: &TxBasis) -> String {
-    let wire = proto::TxBasis {
-        databases: basis.databases.iter().map(|(name, ids)| (
-            name.clone(), proto::MessageIds { message_ids: ids.iter().map(|id| id.0).collect() }
-        )).collect(),
-    };
-    encode(TX_BASIS, wire)
+    let length = btree_map::encoded_len(string::encoded_len, |tag, ids| message_ids_len(tag, ids), 1, &basis.databases);
+    let mut small = [0u8; 256];
+    if let Some(bytes) = small.get_mut(..length) {
+        write_tx_basis(basis, &mut &mut bytes[..]);
+        return encode(TX_BASIS, bytes);
+    }
+    let mut bytes = Vec::with_capacity(length);
+    write_tx_basis(basis, &mut bytes);
+    encode(TX_BASIS, &bytes)
+}
+
+/// Let prost handle sorted map entries and omission of default keys and values.
+/// The map value is a MessageIds submessage containing one packed int64 field.
+fn write_tx_basis(basis: &TxBasis, output: &mut impl BufMut) {
+    btree_map::encode(
+        string::encode, string::encoded_len,
+        |tag, ids, output| write_message_ids(tag, ids, output),
+        |tag, ids| message_ids_len(tag, ids),
+        1, &basis.databases, output,
+    );
+}
+
+fn field_len(tag: u32, length: usize) -> usize {
+    key_len(tag) + encoded_len_varint(length as u64) + length
+}
+
+fn packed_len(ids: &[TxId]) -> usize {
+    ids.iter().map(|id| encoded_len_varint(id.0 as u64)).sum()
+}
+
+fn message_ids_len(tag: u32, ids: &[TxId]) -> usize {
+    field_len(tag, field_len(1, packed_len(ids)))
+}
+
+fn write_message_ids(tag: u32, ids: &[TxId], output: &mut impl BufMut) {
+    let packed = packed_len(ids);
+    encode_key(tag, WireType::LengthDelimited, output);
+    encode_varint(field_len(1, packed) as u64, output);
+    encode_key(1, WireType::LengthDelimited, output);
+    encode_varint(packed as u64, output);
+    for id in ids {
+        encode_varint(id.0 as u64, output);
+    }
 }
 
 pub fn decode_tx_basis(token: &str) -> Result<TxBasis> {
@@ -63,7 +105,7 @@ pub fn encode_time_basis(basis: &TimeBasis) -> Result<String> {
         })).collect::<Result<_>>()?;
         Ok((name.clone(), proto::SystemTimes { system_times }))
     }).collect::<Result<_>>()?;
-    Ok(encode(TIME_BASIS, proto::TimeBasis { databases }))
+    Ok(encode(TIME_BASIS, &proto::TimeBasis { databases }.encode_to_vec()))
 }
 
 pub fn decode_time_basis(token: &str) -> Result<TimeBasis> {
@@ -83,6 +125,37 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn borrowed_partitions_match_prost_across_empty_entries_and_length_boundaries() {
+        for count in [0, 1, 123, 127, 128, 245, 256, 16_384] {
+            let tx = TxBasis { databases: BTreeMap::from([
+                (String::new(), Vec::new()),
+                ("empty".into(), Vec::new()),
+                ("partitions".into(), vec![TxId(0); count]),
+                ("é".into(), [i64::MIN, -1, 0, 127, 128, i64::MAX].map(TxId).to_vec()),
+            ]) };
+            let expected = proto::TxBasis {
+                databases: tx.databases.iter().map(|(name, ids)| (
+                    name.clone(), proto::MessageIds { message_ids: ids.iter().map(|id| id.0).collect() },
+                )).collect(),
+            };
+            let token = encode_tx_basis(&tx);
+            assert_eq!(token, format!("{TX_BASIS}{}", URL_SAFE_NO_PAD.encode(expected.encode_to_vec())));
+            assert_eq!(token.capacity(), token.len());
+            assert_eq!(decode_tx_basis(&token).unwrap(), tx);
+        }
+    }
+
+    #[test]
+    fn prefixed_tokens_fill_their_output_for_every_base64_remainder() {
+        for size in [0, 1, 2, 3, 4, 1024, 1025, 1026] {
+            let bytes = vec![0xfb; size];
+            let token = encode(TIME_BASIS, &bytes);
+            assert_eq!(token, format!("{TIME_BASIS}{}", URL_SAFE_NO_PAD.encode(bytes)));
+            assert_eq!(token.len(), token.capacity());
+        }
+    }
 
     #[test]
     fn await_tokens_keep_partition_order() {
@@ -124,7 +197,7 @@ mod tests {
             let wire = proto::TimeBasis {
                 databases: BTreeMap::from([("db".to_owned(), proto::SystemTimes { system_times: vec![time] })]),
             };
-            assert_eq!(decode_time_basis(&encode(TIME_BASIS, wire)).unwrap_err().code, rtdb_value::errors::INVALID_BASIS);
+            assert_eq!(decode_time_basis(&encode(TIME_BASIS, &wire.encode_to_vec())).unwrap_err().code, rtdb_value::errors::INVALID_BASIS);
         }
     }
 }
