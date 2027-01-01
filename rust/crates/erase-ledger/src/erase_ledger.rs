@@ -888,31 +888,40 @@ impl Rows<'_> {
 
 /// `items` ascending and each once, as an entry holds them.
 fn each_once<T: Ord + Copy>(items: &[T]) -> Vec<T> {
-    items.iter().copied().collect::<BTreeSet<_>>().into_iter().collect()
+    let mut ordered = items.to_vec();
+    ordered.sort_unstable();
+    ordered.dedup();
+    ordered
 }
 
 /// What an erase names in one table: whole subjects with their ordinals, exact versions and places.
 type TableRows = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>, BTreeSet<Iid>);
 
-fn rows_by_table(rows: Rows<'_>) -> BTreeMap<TableRef, TableRows> {
-    let mut by_table: BTreeMap<TableRef, TableRows> = BTreeMap::new();
+/// One ordinal per whole subject, regardless of record order.
+/// The issued record lends its table keys, so cloning a key here copies only a reference.
+fn keep_latest_ordinal<K: Ord + Clone>(by_table: &mut BTreeMap<K, TableRows>, table: &K, iid: &Iid, ordinal: &u64) {
+    let latest = by_table.entry(table.clone()).or_default().0.entry(*iid).or_insert(*ordinal);
+    *latest = (*latest).max(*ordinal);
+}
+
+fn rows_by_table(rows: Rows<'_>) -> BTreeMap<&TableRef, TableRows> {
+    let mut by_table: BTreeMap<&TableRef, TableRows> = BTreeMap::new();
     for (table, iid, ordinal) in rows.erased {
-        let latest = by_table.entry(table.clone()).or_default().0.entry(*iid).or_insert(*ordinal);
-        *latest = (*latest).max(*ordinal);
+        keep_latest_ordinal(&mut by_table, &table, iid, ordinal);
     }
     for (table, iid, version) in rows.versions {
-        by_table.entry(table.clone()).or_default().1.insert((*iid, *version));
+        by_table.entry(table).or_default().1.insert((*iid, *version));
     }
     for (table, place) in rows.places {
-        by_table.entry(table.clone()).or_default().2.insert(*place);
+        by_table.entry(table).or_default().2.insert(*place);
     }
     by_table
 }
 
 /// One digest for each table and all that `rows` name in it, whatever pages held them. Equal digests stand for equal rows.
 /// No digest is stored: one program forms both sides of a comparison.
-fn table_digests(rows: &BTreeMap<TableRef, TableRows>) -> Vec<[u8; 32]> {
-    rows.iter().map(|(table, rows)| table_digest(table, rows)).collect()
+fn table_digests<K: std::borrow::Borrow<TableRef>>(rows: &BTreeMap<K, TableRows>) -> Vec<[u8; 32]> {
+    rows.iter().map(|(table, rows)| table_digest(table.borrow(), rows)).collect()
 }
 
 /// Each name and each kind of rows follows its length, so no two contents give one text.
@@ -1166,8 +1175,9 @@ fn gather_subjects(
 ) {
     let PageSubjects { whole, exact, .. } = page;
     if !whole.is_empty() { tables.entry(table.clone()).or_default().extend(whole); }
-    for (iid, version) in exact {
-        versions.entry(table.clone()).or_default().entry(iid).or_default().insert(version);
+    if !exact.is_empty() {
+        let rows = versions.entry(table.clone()).or_default();
+        for (iid, version) in exact { rows.entry(iid).or_default().insert(version); }
     }
 }
 
@@ -1233,7 +1243,7 @@ fn form_pages(rows: Rows<'_>) -> Result<FormedPages> {
             ciborium::into_writer(&page, &mut bytes).map_err(corrupt)?;
             formed.pages.push((index, number, Bytes::from(bytes)));
         }
-        formed.tables.push((table, count));
+        formed.tables.push((table.clone(), count));
     }
     Ok(formed)
 }
@@ -2532,6 +2542,41 @@ mod tests {
             register.advance_masking_mark("test", Db(issuer), 8, None, 1).await.unwrap();
             assert_eq!(owed().await, Unsettled::Due(Timestamp(200)));
         })
+    }
+
+    #[test]
+    fn ledger_groups_borrow_the_first_table_name_and_hash_the_canonical_rows() {
+        let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
+        let (one, two) = (Iid([1; 16]), Iid([2; 16]));
+        let earlier = EraseMark { time: Timestamp(10), version: 3, ordinal: 1 };
+        let later = EraseMark { ordinal: 2, ..earlier };
+        let erased = [(docs.clone(), one, 9), (docs.clone(), one, 3)];
+        let versions = [(notes.clone(), two, later), (notes.clone(), two, earlier), (notes.clone(), two, later)];
+        let places = BTreeSet::from([(docs.clone(), two), (notes.clone(), one)]);
+        let grouped = rows_by_table(Rows { erased: &erased, versions: &versions, places: &places });
+        assert!(std::ptr::eq(*grouped.first_key_value().unwrap().0, &erased[0].0));
+        assert!(std::ptr::eq(*grouped.last_key_value().unwrap().0, &versions[0].0));
+        let standing: BTreeMap<TableRef, TableRows> = [
+            (docs.clone(), ([(one, 9)].into(), BTreeSet::new(), [two].into())),
+            (notes.clone(), (BTreeMap::new(), [(two, earlier), (two, later)].into(), [one].into())),
+        ].into();
+        assert_eq!(table_digests(&grouped), table_digests(&standing));
+
+        let (mut whole, mut exact) = (BTreeMap::new(), BTreeMap::new());
+        gather_subjects(&docs, PageSubjects { whole: vec![(one, 9)], exact: vec![], places: vec![two] }, &mut whole, &mut exact);
+        gather_subjects(&notes, PageSubjects {
+            whole: vec![], exact: vec![(two, later), (two, earlier), (two, later)], places: vec![one],
+        }, &mut whole, &mut exact);
+        assert_eq!(whole, BTreeMap::from([(docs.clone(), BTreeMap::from([(one, 9)]))]));
+        assert_eq!(exact, BTreeMap::from([(notes.clone(), BTreeMap::from([(two, BTreeSet::from([earlier, later]))]))]));
+    }
+
+    #[test]
+    fn closed_units_and_resolutions_are_distinct_and_in_ledger_order() {
+        assert_eq!(each_once(&[[8u8; 32], [1; 32], [8; 32], [2; 32]]), [[1; 32], [2; 32], [8; 32]]);
+        let (a, b, c) = (([1u8; 16], 4u64), ([1; 16], 6), ([2; 16], 3));
+        assert_eq!(each_once(&[c, b, a, b]), [a, b, c]);
+        assert!(each_once::<[u8; 32]>(&[]).is_empty());
     }
 
     #[test]
