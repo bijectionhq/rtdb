@@ -1671,10 +1671,10 @@ mod tests {
         writer.stage_publication_part(admission, &id, key, None, part, 4096).await.unwrap();
         assert!(writer.head().meta.staging_root().charged_bytes() > 0);
 
-        let request = GuardedWrite::adapter([1; 32], Submit {
+        let request = Arc::new(GuardedWrite::adapter([1; 32], Submit {
             blinding: None, database_id: binding.db_log.bytes(), retry_key: RetryIdentity::perpetual([6; 16]).unwrap(),
             guards: vec![], ops: vec![erase()], within: None,
-        });
+        }));
         let epoch = writer.authority().unwrap();
         let claims = VerifiedClaims::default();
         let decisions = writer.writes().decide_group(vec![DecisionInput {

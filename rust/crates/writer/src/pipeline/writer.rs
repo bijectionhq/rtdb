@@ -351,7 +351,7 @@ type Work = Box<QueuedWrite>;
 
 struct QueuedWrite {
     preparation: Preparation,
-    request: GuardedWrite,
+    request: Arc<GuardedWrite>,
     claims: VerifiedClaims,
     origin: Origin,
     /// The write's reads, prefetched by its caller at the writer's last published snapshot ([`WriterHandle::order`]).
@@ -866,6 +866,7 @@ impl WriterHandle {
         &self, epoch: u64, request: GuardedWrite, grant: Option<rtdb_submit::submit::SubmitGrant>,
         mut options: AdapterSubmitOptions, looked_up: Arc<OwnAnswers>,
     ) -> Result<(Receipt, Option<rtdb_log::CommittedPacket>)> {
+        let request = Arc::new(request);
         let mut reordering = Reordering::new(reorder_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         loop {
             let attempt = Box::pin(self.attempt_adapter(epoch, &request, grant, &mut options, &mut reordering, &looked_up)).await?;
@@ -875,14 +876,14 @@ impl WriterHandle {
 
     /// Orders the submission once, with claims verified anew. Only an attempt that answers passes on where it was decided.
     async fn attempt_adapter(
-        &self, epoch: u64, request: &GuardedWrite, grant: Option<rtdb_submit::submit::SubmitGrant>,
+        &self, epoch: u64, request: &Arc<GuardedWrite>, grant: Option<rtdb_submit::submit::SubmitGrant>,
         options: &mut AdapterSubmitOptions, reordering: &mut Reordering, looked_up: &OwnAnswers,
     ) -> Result<Attempt<Option<rtdb_log::CommittedPacket>>> {
         let mut applied = self.watch_applied();
         let (decided, progress) = oneshot::channel();
         let offered = attempt_options(options, decided);
         let claims = self.verify_claims(request).await;
-        let submitted = self.order(request.clone(), claims, |reply| Origin::Typed { epoch, grant, options: offered, reply });
+        let submitted = self.order(Arc::clone(request), claims, |reply| Origin::Typed { epoch, grant, options: offered, reply });
         let (result, progress) = bijection_effects::join2(submitted, progress).await;
         let attempt = Box::pin(self.finish_attempt(result, reordering, &mut applied, looked_up)).await?;
         if let Attempt::Answered(_) = &attempt
@@ -1007,19 +1008,19 @@ impl WriterHandle {
 
     pub async fn transact(&self, request: GuardedWrite) -> Result<Receipt> {
         let claims = self.verify_claims(&request).await;
-        self.order(request, claims, Origin::Local).await
+        self.order(Arc::new(request), claims, Origin::Local).await
     }
 
     pub async fn transact_admitted(
         &self, request: GuardedWrite, visibility: DecisionScope, namespace: Option<[u8; 32]>,
     ) -> Result<Receipt> {
         let claims = self.verify_claims(&request).await;
-        self.order(request, claims, |reply| Origin::Admitted { visibility, namespace, reply }).await
+        self.order(Arc::new(request), claims, |reply| Origin::Admitted { visibility, namespace, reply }).await
     }
 
     pub async fn transact_at_epoch(&self, request: GuardedWrite, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
         let claims = self.verify_claims(&request).await;
-        self.order(request, claims, |reply| Origin::Serving { epoch, expiry, reply }).await
+        self.order(Arc::new(request), claims, |reply| Origin::Serving { epoch, expiry, reply }).await
     }
 
     /// The claims `request` carries, verified here, off the writer's task.
@@ -1033,7 +1034,7 @@ impl WriterHandle {
     /// Queues `request` in arrival order behind every write before it.
     /// The caller prepares batchable writes at the last published prefix before joining the queue.
     async fn order<T>(
-        &self, request: GuardedWrite, claims: VerifiedClaims, origin: impl FnOnce(Reply<T>) -> Origin,
+        &self, request: Arc<GuardedWrite>, claims: VerifiedClaims, origin: impl FnOnce(Reply<T>) -> Origin,
     ) -> Result<T> {
         if let Some((_, submit)) = request.adapter_submit() {
             maintenance_authority::require_public_submit(submit).map_err(uncompared)?;
@@ -1301,7 +1302,7 @@ impl WriterHandle {
         let mut ready = Vec::new();
         for (request, origin) in writes {
             let claims = self.verify_claims(&request).await;
-            let mut work = Box::new(QueuedWrite { request, claims, origin, prefetched: None, timing: None, preparation: Preparation::Initial });
+            let mut work = Box::new(QueuedWrite { request: Arc::new(request), claims, origin, prefetched: None, timing: None, preparation: Preparation::Initial });
             assert!(work.batchable());
             work = self.prepare_work(work).await.unwrap();
             assert!(work.prefetched.is_some());
@@ -4353,7 +4354,7 @@ impl Writes<'_> {
         let mut admission = Admission::read(&self.database.options.memory)?;
         let features = self.database.write_view().write_features();
         let durable = snapshot.receipt_reads(request, None, &self.database.buffers, &mut admission).await?;
-        let (reads, resolved) = snapshot.prefetch(request, features, claims, None, None,
+        let (reads, resolved) = snapshot.prefetch(&Arc::new(request.clone()), features, claims, None, None,
             Some(self.database.authority()?.epoch), &self.database.buffers, &mut admission, None).await?;
         Ok(Prefetched { mark: snapshot.mark, durable, reads, resolved, admission })
     }

@@ -227,6 +227,8 @@
 -- A group that only answers receipts requires no round.
 -- A deferred suffix, refresh or later intake is decided in a later pass and cannot inherit the round of an earlier one.
 -- Every member retains its own time window, authority check, predecessor and grant.
+-- Preparation and ordered dispatch may share the same immutable submission.
+-- Sharing establishes equality only for that submission and does not carry authority, freshness or a grant across attempts.
 -- A candidate may stage only against the speculative generation and immutable metadata that completed its ordered decision.
 -- Advancing a witness can invalidate that predecessor even when the timed cut is unchanged.
 -- Before taking the grant, the writer checks the staged write's transaction basis, receipt identity and absence from the deciding set.

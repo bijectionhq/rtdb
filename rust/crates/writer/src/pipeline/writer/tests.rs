@@ -13,7 +13,7 @@ impl WriterHandle {
         for (request, origin) in writes {
             assert!(request.claims().next().is_none());
             let work = Box::new(QueuedWrite {
-                request, origin, claims: VerifiedClaims::default(), prefetched: None,
+                request: Arc::new(request), origin, claims: VerifiedClaims::default(), prefetched: None,
                 timing: Some(submission_time::WriteTime::Queued(self.monotonic.now())), preparation: Preparation::Pinned,
             });
             assert!(self.input.try_send(Submission::Write(work)).is_ok(), "the fixture writes fit in the actor's queue");
@@ -21,7 +21,7 @@ impl WriterHandle {
     }
 }
 
-fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims, prefetched: &'a mut Option<Prefetched>) -> decisions::DecisionInput<'a> {
+fn pinned_input<'a>(request: &'a Arc<GuardedWrite>, claims: &'a VerifiedClaims, prefetched: &'a mut Option<Prefetched>) -> decisions::DecisionInput<'a> {
     decisions::DecisionInput {
         request, prefetched, order: TransactionOrder::Local, premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims,
     }
@@ -1479,13 +1479,13 @@ async fn row_retries_need_an_available_durable_prefix() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.seat.phase.fail(|_| Health::Unavailable(None));
     let claims = VerifiedClaims::default();
-    let request = put(1, 1, "unavailable");
+    let request = Arc::new(put(1, 1, "unavailable"));
 
     let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await;
     assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
     let group = writer.writes().decide_group(vec![
         pinned_input(&request, &claims, &mut None),
-        pinned_input(&put(2, 2, "unavailable"), &claims, &mut None),
+        pinned_input(&Arc::new(put(2, 2, "unavailable")), &claims, &mut None),
     ]).await;
     assert_eq!(group.len(), 2);
     assert!(group.into_iter().all(|result| matches!(result, decisions::GroupDecision::Decided(Err(error)) if error.code.name == "rtdb/no-writer")));
@@ -1523,7 +1523,7 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     let upper = writer.db_log.log().time_window().await.unwrap().upper();
     let time = upper.max(predecessor.system_time.next().unwrap());
     let stream = writer.state().stream;
-    let writes = [put(2, 2, "first"), put(3, 3, "second")];
+    let writes = [put(2, 2, "first"), put(3, 3, "second")].map(Arc::new);
     let claims = VerifiedClaims::default();
     let mut prepared = [None, None];
     let requests = writes.iter().zip(&mut prepared).map(|(request, slot)| pinned_input(request, &claims, slot)).collect();
@@ -1587,8 +1587,8 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     let sibling = submission(3, vec![Mutation::Define(definition)]);
     let claims = VerifiedClaims::default();
     let decisions = writer.writes().decide_group(vec![
-        pinned_input(&blocked, &claims, &mut None),
-        pinned_input(&sibling, &claims, &mut None),
+        pinned_input(&Arc::new(blocked), &claims, &mut None),
+        pinned_input(&Arc::new(sibling), &claims, &mut None),
     ]).await;
     let [blocked, sibling]: [_; 2] = decisions.try_into().ok().unwrap();
     assert!(matches!(blocked, decisions::GroupDecision::Decided(Err(error)) if error.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED));
@@ -1616,8 +1616,8 @@ async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
 
     let claims = VerifiedClaims::default();
     let mut decisions = writer.writes().decide_group(vec![
-        pinned_input(&put(1, 2, "changed"), &claims, &mut None),
-        pinned_input(&put(2, 2, "new"), &claims, &mut None),
+        pinned_input(&Arc::new(put(1, 2, "changed")), &claims, &mut None),
+        pinned_input(&Arc::new(put(2, 2, "new")), &claims, &mut None),
     ]).await.into_iter();
     assert!(matches!(decisions.next(), Some(decisions::GroupDecision::Decided(Err(error))) if error.code.name == "rtdb/idempotency-key"));
     assert!(matches!(decisions.next(), Some(decisions::GroupDecision::Decided(Err(error))) if error.code.name == "rtdb/parking"));
@@ -1634,7 +1634,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Box::new(QueuedWrite { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, timing: None, preparation: Preparation::Pinned }), answer)
+        (Box::new(QueuedWrite { request: Arc::new(request), claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, timing: None, preparation: Preparation::Pinned }), answer)
     };
     let (original, mut original_answer) = work(put(1, 1, "original"));
     let (retry, mut retry_answer) = work(put(1, 1, "original"));

@@ -130,7 +130,7 @@ struct FreshWrite {
 
 /// Narrow input boundary for resolving one queued write inside a closed group pass.
 pub(super) struct DecisionInput<'a> {
-    pub request: &'a GuardedWrite,
+    pub request: &'a Arc<GuardedWrite>,
     pub prefetched: &'a mut Option<Prefetched>,
     pub order: TransactionOrder<'a>,
     pub premises: rtdb_tx_contract::premises::FreshPremises<'a>,
@@ -246,11 +246,11 @@ impl OrderedReads<'_> {
     /// A member without a reusable decision pins this read and repair loop separately
     /// so the common group pass does not carry its future.
     async fn resolve_group_reads(
-        self, pipeline: &SpeculativeHead, request: &GuardedWrite, prefetched: &mut Option<Prefetched>,
+        self, pipeline: &SpeculativeHead, request: &Arc<GuardedWrite>, prefetched: &mut Option<Prefetched>,
         buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Resolution> {
         let Self { mut admission, checked, kernel, frame, now, write, preparation } = self;
-        let kernel = match kernel { Some(kernel) => kernel, None => Request::Write(Box::new(request.clone())) };
+        let kernel = match kernel { Some(kernel) => kernel, None => Request::Write(Arc::clone(request)) };
         let (head, keys) = pipeline.read_keys_for(&kernel, write.authority)?;
         let reads = first_reads(pipeline, &head, &kernel, keys, prefetched.take(), &mut admission)?;
         let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(memory));
@@ -673,9 +673,9 @@ impl Writes<'_> {
 
     async fn fresh_kernel(&mut self, request: &GuardedWrite) -> Result<Request> {
         let write = if needs_erasure_admit(request) {
-            Box::new(Box::pin(self.database.erasure().admit_erase_ancestry(request)).await?)
+            Arc::new(Box::pin(self.database.erasure().admit_erase_ancestry(request)).await?)
         } else {
-            Box::new(request.clone())
+            Arc::new(request.clone())
         };
         Ok(Request::Write(write))
     }
@@ -841,7 +841,7 @@ impl Writes<'_> {
 
     #[allow(clippy::too_many_arguments)]
     async fn stage_group_member(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, claims: &VerifiedClaims,
+        &mut self, request: &Arc<GuardedWrite>, order: TransactionOrder<'_>, claims: &VerifiedClaims,
         prefetched: &mut Option<Prefetched>, preparation: Preparation, ordered: OrderedMember,
         buffers: &Arc<BufferPool>, family_mask_read: &rtdb_fold_core::erasure::LedgerMark, deferred_drops: &mut Vec<Prefetched>,
     ) -> Result<MemberResult> {
@@ -1094,7 +1094,7 @@ fn trace_rebound(installed: usize) {
 async fn enrich_group_request(database: &WriterCore, request: &GuardedWrite) -> Result<Option<Request>> {
     if !needs_erasure_admit(request) { return Ok(None); }
     let admitted = Box::pin(database.erasure().admit_erase_ancestry(request)).await?;
-    Ok(Some(Request::Write(Box::new(admitted))))
+    Ok(Some(Request::Write(Arc::new(admitted))))
 }
 
 /// Takes the append that was prepared with the reads, where both were made at the same head.
@@ -1883,14 +1883,14 @@ pub(super) mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
-        let request = put(1, 1, "scoped");
+        let request = Arc::new(put(1, 1, "scoped"));
         let namespace = [7; 32];
         let work = QueuedWrite {
-            request, claims: VerifiedClaims::default(), origin: Origin::Admitted { visibility: DecisionScope::unrestricted(), namespace: Some([7; 32]), reply: oneshot::channel().0 },
+            request: Arc::clone(&request), claims: VerifiedClaims::default(), origin: Origin::Admitted { visibility: DecisionScope::unrestricted(), namespace: Some([7; 32]), reply: oneshot::channel().0 },
             prefetched: None, timing: None, preparation: Preparation::Initial,
         };
         let work = handle.prepare_work(Box::new(work)).await.unwrap();
-        let request = &work.request;
+        assert!(Arc::ptr_eq(&request, &work.request));
         let prepared = work.prefetched.unwrap();
         for reads in [&prepared.durable, &prepared.reads] {
             assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(namespace), request.anchor)));
@@ -1929,7 +1929,7 @@ pub(super) mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut displaced = cell.writer(DATABASE, 1).await;
-        let request = put(1, 1, "original");
+        let request = Arc::new(put(1, 1, "original"));
         let original = displaced.apply_transaction(&request).await.unwrap();
         let mut successor = cell.writer(DATABASE, 2).await;
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
@@ -2188,11 +2188,11 @@ pub(super) mod tests {
         let next = database.seat.phase.writer().unwrap().next;
         let decisions = database.writes().decide_group(vec![
             DecisionInput {
-                request: &first, prefetched: &mut Some(ended), order: TransactionOrder::Local,
+                request: &Arc::new(first), prefetched: &mut Some(ended), order: TransactionOrder::Local,
                 premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
             },
             DecisionInput {
-                request: &second, prefetched: &mut Some(incomplete), order: TransactionOrder::Local,
+                request: &Arc::new(second), prefetched: &mut Some(incomplete), order: TransactionOrder::Local,
                 premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
             },
         ]).await;
@@ -2229,7 +2229,7 @@ pub(super) mod tests {
         let mut database = cell.writer(DATABASE, 1).await;
         database.apply_transaction(&put(9, 9, "prefix")).await.unwrap();
         let rejected = put(1, 1, "rejected");
-        let kernel = Request::Write(Box::new(rejected.clone()));
+        let kernel = Request::Write(Arc::new(rejected.clone()));
         let admission = database.write_view().admit(&rejected).unwrap();
         let stream = database.state().stream;
         let writer = database.seat.phase.writer().unwrap();
@@ -2304,7 +2304,7 @@ pub(super) mod tests {
             }
             let prefetched = database.writes().prefetch_at_snapshot(&req, &claims).await.unwrap();
             assert!(prefetched.resolved.is_some(), "request {i} must pre-resolve");
-            batch_requests.push((req, Some(prefetched)));
+            batch_requests.push((Arc::new(req), Some(prefetched)));
         }
 
         cell.at(20_000);
@@ -2470,7 +2470,7 @@ pub(super) mod tests {
                     (n % 2 == 0).then_some(HistoryWindow::Before(Timestamp(30_000_000))),
                 ),
             };
-            let req = GuardedWrite::adapter_admitted([4; 32], typed_submit(db_id, 20 + i, ops, within), vis.clone());
+            let req = Arc::new(GuardedWrite::adapter_admitted([4; 32], typed_submit(db_id, 20 + i, ops, within), vis.clone()));
             let snap = database.seat.phase.writer().unwrap().pipeline.decision_snapshot().unwrap();
             let seat = database.db_log.seat().unwrap();
             let mut admission = Admission::read(&database.options.memory).unwrap();
@@ -2693,7 +2693,7 @@ pub(super) mod tests {
                 DecisionScope::unrestricted());
             let prepared = db.writes().prefetch_at_snapshot(&req, &claims).await.unwrap();
             assert!(prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible()));
-            batch.push((req, Some(prepared)));
+            batch.push((Arc::new(req), Some(prepared)));
         }
         let inputs = batch.iter_mut().map(|(request, prefetched)| DecisionInput {
             request, prefetched,
@@ -2746,7 +2746,7 @@ pub(super) mod tests {
 
                 within: Some(HistoryWindow::Before(Timestamp(999_999_999))),
             };
-            let req = GuardedWrite::adapter_admitted([4; 32], submit, vis.clone());
+            let req = Arc::new(GuardedWrite::adapter_admitted([4; 32], submit, vis.clone()));
             let mut admission = Admission::read(&db.options.memory).unwrap();
             let durable = snap.receipt_reads(&req, None, &db.buffers, &mut admission).await.unwrap();
             let (reads, resolved) = snap.prefetch(

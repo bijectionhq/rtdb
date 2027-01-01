@@ -119,7 +119,7 @@ async fn single_row_commit_stays_within_allocation_budgets() {
 
     // Warm up table creation and caches.
     for i in 1..=5u64 {
-        let req = Request::Write(Box::new(put_doc(i, i as i64)));
+        let req = Request::Write(Arc::new(put_doc(i, i as i64)));
         let now = Timestamp(100 + i as i64);
         let frame = Frame::at(Version(i))
             .granted(GrantedTime { predecessor: state.cut().predecessor_time(), request: TimeReq::Observed(now.0), lead: None })
@@ -147,7 +147,7 @@ async fn single_row_commit_stays_within_allocation_budgets() {
 
     for step in 0..OPS {
         let seq = 10 + step;
-        let req = Request::Write(Box::new(put_doc(seq, seq as i64)));
+        let req = Request::Write(Arc::new(put_doc(seq, seq as i64)));
         let now = Timestamp(1000 + seq as i64);
         let frame = Frame::at(Version(seq))
             .granted(GrantedTime { predecessor: state.cut().predecessor_time(), request: TimeReq::Observed(now.0), lead: None })

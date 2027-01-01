@@ -1710,7 +1710,7 @@ mod tests {
             options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };
-        (Box::new(QueuedWrite { request, claims: VerifiedClaims::default(), origin, prefetched: None, timing: None, preparation: Preparation::Pinned }), result)
+        (Box::new(QueuedWrite { request: Arc::new(request), claims: VerifiedClaims::default(), origin, prefetched: None, timing: None, preparation: Preparation::Pinned }), result)
     }
 
     #[tokio::test]
@@ -1793,7 +1793,7 @@ mod tests {
         let local = |request| {
             let (reply, result) = oneshot::channel();
             (Box::new(QueuedWrite {
-                request, claims: VerifiedClaims::default(), origin: Origin::Local(reply),
+                request: Arc::new(request), claims: VerifiedClaims::default(), origin: Origin::Local(reply),
                 prefetched: None, timing: None, preparation: Preparation::Pinned,
             }), result)
         };
@@ -1834,7 +1834,7 @@ mod tests {
         });
         side.blocked_keys.insert(first.key(), Vec::new());
         side.blocked_keys.insert(last.key(), Vec::new());
-        let (mut retry, _retry) = work(first.request.clone(), epoch, basis);
+        let (mut retry, _retry) = work(first.request.as_ref().clone(), epoch, basis);
         let (mut ready, _ready) = work(put(3, 3, "ready"), epoch, basis);
         for item in [&mut retry, &mut ready] {
             item.preparation = Preparation::Initial;
@@ -2080,7 +2080,7 @@ mod tests {
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
         let (mut first, first_reply) = work(put(1, 1, "first"), epoch, basis);
-        let (mut retry, retry_reply) = work(first.request.clone(), epoch, basis);
+        let (mut retry, retry_reply) = work(first.request.as_ref().clone(), epoch, basis);
         let (mut next, next_reply) = work(put(2, 2, "pending"), epoch, basis);
         for item in [&mut first, &mut retry, &mut next] { item.preparation = Preparation::Initial; }
         let mut staged = VecDeque::new();
@@ -2382,7 +2382,9 @@ mod tests {
             options.versions = VersionExpectation::new(Some(u64::MAX - 1), None, vec![]);
         }
         writer.enqueue_ready_writes([
-            (first.request, first.origin), (retry.request, retry.origin), (fresh.request, fresh.origin),
+            (Arc::unwrap_or_clone(first.request), first.origin),
+            (Arc::unwrap_or_clone(retry.request), retry.origin),
+            (Arc::unwrap_or_clone(fresh.request), fresh.origin),
         ]).await;
         let receipt = original.await.unwrap().unwrap().0;
         let replay = joined.await.unwrap().unwrap().0;

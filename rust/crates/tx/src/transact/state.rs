@@ -67,7 +67,7 @@ pub struct RebindableAppend {
     tables: Vec<TableRef>,
     kind: RebindableKind,
     snapshot_cut: Cut,
-    original_request: Box<GuardedWrite>,
+    original_request: Arc<GuardedWrite>,
     canonical_len: usize,
     _payload: Arc<rtdb_budget::memory::MemoryReservation>,
 }
@@ -243,7 +243,10 @@ mod rebind_eligibility {
 
     fn same_rebindable_adapter_body(left: &GuardedWrite, right: &GuardedWrite, a: &AdapterSubmission, b: &AdapterSubmission) -> bool {
         rebind_step::plain_pair(left.then.rows.is_empty(), right.then.rows.is_empty(), is_plain_adapter_submission(a), is_plain_adapter_submission(b))
-            && rebind_step::adapter_identity(a.principal == b.principal, a.visibility == b.visibility, a.submit == b.submit)
+            && rebind_step::adapter_identity(
+                a.principal == b.principal, a.visibility == b.visibility,
+                std::ptr::eq(&a.submit, &b.submit) || a.submit == b.submit,
+            )
     }
 
     fn same_put_rows(same_table: bool, left: &[Row], right: &[Row]) -> bool {
@@ -816,7 +819,7 @@ mod rebinding {
         }
 
         pub fn into_rebindable(
-            self, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
+            self, request: &Arc<GuardedWrite>, head: &HeadState, reads: &ReadSet,
         ) -> Result<Option<RebindableAppend>> {
             match &request.adapter {
                 Some(_) => self.into_rebindable_adapter(request, head, reads),
@@ -824,7 +827,7 @@ mod rebinding {
             }
         }
 
-        fn into_rebindable_plain(self, request: &GuardedWrite, head: &HeadState) -> Result<Option<RebindableAppend>> {
+        fn into_rebindable_plain(self, request: &Arc<GuardedWrite>, head: &HeadState) -> Result<Option<RebindableAppend>> {
             let Some((table, definition, batch, canonical_len)) = self.plain_rebind_batch(request, head) else { return Ok(None) };
             let TransactionRecord::Tx(tx) = self.record();
             let Some((payload, rows)) = Self::reserve_plain_rows(tx, canonical_len, table, definition, head, batch)? else {
@@ -836,7 +839,7 @@ mod rebinding {
             Ok(Some(RebindableAppend {
                 prepared: self, footprint, tables: vec![table.clone()],
                 kind: RebindableKind::Plain { table, table_id, rows },
-                snapshot_cut: head.cut(), original_request: Box::new(request.clone()), canonical_len, _payload: payload,
+                snapshot_cut: head.cut(), original_request: Arc::clone(request), canonical_len, _payload: payload,
             }))
         }
 
@@ -924,7 +927,7 @@ mod rebinding {
         }
 
         fn into_rebindable_adapter(
-            self, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
+            self, request: &Arc<GuardedWrite>, head: &HeadState, reads: &ReadSet,
         ) -> Result<Option<RebindableAppend>> {
             let Some((state, canonical_len, budget, bytes)) = self.prepare_adapter_rebind_plan(request, head, reads)? else { return Ok(None) };
             let Some(payload) = budget.try_reserve(bytes) else { return Ok(None) };
@@ -932,7 +935,7 @@ mod rebinding {
             Ok(Some(RebindableAppend {
                 prepared: self, footprint, tables: request.tables().into_iter().collect(),
                 kind: RebindableKind::Adapter(Box::new(state)),
-                snapshot_cut: head.cut(), original_request: Box::new(request.clone()), canonical_len, _payload: payload,
+                snapshot_cut: head.cut(), original_request: Arc::clone(request), canonical_len, _payload: payload,
             }))
         }
     }
@@ -1296,12 +1299,12 @@ mod rebinding {
         fn rebind_plain_order(
             prepared: PreparedAppend, footprint: rtdb_fold_persisted::persisted::ReadFootprint,
             table: TableRef, table_id: rtdb_storage_encoding::id::Iid, rows: Vec<MeasuredCensusRow>,
-            snapshot_cut: Cut, original_request: Box<GuardedWrite>, request: &GuardedWrite, request_matched: bool,
+            snapshot_cut: Cut, original_request: &GuardedWrite, request: &GuardedWrite, request_matched: bool,
             reads: &ReadSet, frame: Frame, now: Timestamp, predecessor: Cut, meta: &DbHead,
             tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
         ) -> Result<Option<MovedAppend>> {
             let TransactionRecord::Tx(tx) = prepared.record();
-            let req_ok = plain_rebind_request_matches(tx, request, &original_request, request_matched, now, meta)?;
+            let req_ok = plain_rebind_request_matches(tx, request, original_request, request_matched, now, meta)?;
             if !state_step::plain_rebind_preconditions_ok(
                 frame.position.0, predecessor.basis.position(), meta.placed(),
                 frame.witnessed_lower == Some(now), tx.receipt.basis.database_id() == predecessor.basis.database_id(), req_ok,
@@ -1321,12 +1324,12 @@ mod rebinding {
             let Self { prepared, footprint, kind, snapshot_cut, original_request, .. } = self;
             match kind {
                 RebindableKind::Plain { table, table_id, rows } => Self::rebind_plain_order(
-                    prepared, footprint, table, table_id, rows, snapshot_cut, original_request,
+                    prepared, footprint, table, table_id, rows, snapshot_cut, &original_request,
                     request, request_matched, reads, frame, now, predecessor, meta, tx_basis, claims, memory,
                 ),
                 RebindableKind::Adapter(adapter_state) => {
                     let Some(payload) = Self::rebind_adapter_body(
-                        prepared, footprint, *adapter_state, snapshot_cut, original_request,
+                        prepared, footprint, *adapter_state, snapshot_cut, &original_request,
                         request, request_matched, Some(reads), frame, now, predecessor, Some(meta), tx_basis, memory,
                     )? else {
                         return Ok(None);
@@ -1359,10 +1362,9 @@ mod rebinding {
             if !adapter_state.unchanged_bases.is_empty() {
                 return Ok(None);
             }
-            let req_clone = original_request;
             Self::rebind_adapter_body(
-                prepared, footprint, *adapter_state, snapshot_cut, req_clone.clone(),
-                &req_clone, true, None, frame, now, predecessor, None, tx_basis, memory,
+                prepared, footprint, *adapter_state, snapshot_cut, &original_request,
+                &original_request, true, None, frame, now, predecessor, None, tx_basis, memory,
             )
         }
 
@@ -1452,7 +1454,7 @@ mod rebinding {
         #[allow(clippy::too_many_arguments)]
         fn rebind_adapter_body(
             prepared: PreparedAppend, footprint: rtdb_fold_persisted::persisted::ReadFootprint,
-            adapter_state: AdapterRebindable, snapshot_cut: Cut, original_request: Box<GuardedWrite>,
+            adapter_state: AdapterRebindable, snapshot_cut: Cut, original_request: &GuardedWrite,
             request: &GuardedWrite, request_matched: bool, reads: Option<&ReadSet>, frame: Frame,
             now: Timestamp, predecessor: Cut, meta_for_checks: Option<&DbHead>,
             tx_basis: Option<rtdb_storage_encoding::position::TransactionKey>, memory: &Arc<MemoryBudget>,
@@ -1460,7 +1462,7 @@ mod rebinding {
             let AdapterRebindable { split_frame, tables, index_effect_indices, changes_effect_offsets, sliced_sections, keyed_row_addresses, unchanged_bases, before_bound, lineage_keys } = adapter_state;
             let TransactionRecord::Tx(tx) = prepared.record();
             let check_meta = state_w47_step::check_metadata(meta_for_checks, prepared.meta.as_ref());
-            if !Self::check_adapter_rebind_pre(tx, request, &original_request, request_matched, &frame, now, predecessor, check_meta) { return Ok(None); }
+            if !Self::check_adapter_rebind_pre(tx, request, original_request, request_matched, &frame, now, predecessor, check_meta) { return Ok(None); }
             let Some((order, cut, census_moment)) = Self::adapter_rebound_order(&frame, predecessor, now, snapshot_cut, before_bound)? else {
                 return Ok(None);
             };

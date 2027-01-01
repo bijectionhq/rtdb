@@ -153,7 +153,7 @@ impl DecisionSnapshot {
 
     #[allow(clippy::too_many_arguments)]
     fn build_preresolved(
-        &self, prepared: PreparedAppend, request: &GuardedWrite, reads: &ReadSet, keys: BTreeSet<ReadKey>,
+        &self, prepared: PreparedAppend, request: &Arc<GuardedWrite>, reads: &ReadSet, keys: BTreeSet<ReadKey>,
         features: &'static [&'static str], authority: Option<WriteAuthority>,
         visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     ) -> Result<Option<PreResolved>> {
@@ -210,14 +210,14 @@ impl DecisionSnapshot {
     /// Resolve on the caller's task and retain the evidence even when the decision needs fresh dispatch.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn prefetch(
-        &self, request: &GuardedWrite, features: &'static [&'static str], claims: &(dyn ClaimVerifier + Sync),
+        &self, request: &Arc<GuardedWrite>, features: &'static [&'static str], claims: &(dyn ClaimVerifier + Sync),
         authority: Option<WriteAuthority>, visibility: Option<&rtdb_domain::scope::DecisionScope>,
         epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
         admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
     ) -> Result<(ReadSet, Option<PreResolved>)> {
         let cut = self.head.cut();
         if request.key.expired(self.durable.meta.effective_retry_floor()) { return Ok((ReadSet::empty(cut), None)); }
-        let kernel = Request::Write(Box::new(request.clone()));
+        let kernel = Request::Write(Arc::clone(request));
         let valid_from = rtdb_tx::decide::read_valid_from(&self.head, &kernel);
         let mut keys = dispatch_read_keys(&self.head, &kernel, authority)?;
         let mut reads = self.first_reads(&keys, usable_repair(repair, valid_from), valid_from, buffers, admission).await?;
@@ -1138,7 +1138,7 @@ mod tests {
         ));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
-        let kernel = Request::Write(Box::new(request.clone()));
+        let kernel = Request::Write(Arc::new(request.clone()));
         let (head, keys) = head_state.read_keys_for(&kernel, None)?;
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
         let context = DecisionContext::for_write(frame, Timestamp(1_000), WriteContext::new(&[], &NoClaims, None));
@@ -1204,7 +1204,7 @@ mod tests {
         decide_at(pipeline, store, Frame::at(Version(1)), &literal_put(1, 0)).await?;
         pipeline.acknowledge(1)?;
         let snapshot = pipeline.decision_snapshot()?;
-        let (reads, resolved) = snapshot.prefetch(request, &[], &NoClaims, None, None, Some(EPOCH), buffers, admission, None).await?;
+        let (reads, resolved) = snapshot.prefetch(&Arc::new(request.clone()), &[], &NoClaims, None, None, Some(EPOCH), buffers, admission, None).await?;
         let resolved = resolved.expect("literal write on an existing table");
         decide_at(pipeline, store, Frame::at(Version(2)), &literal_put(2, intervening_id)).await?;
         Ok((reads, resolved))
@@ -1221,7 +1221,7 @@ mod tests {
         let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 10 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         pipeline.fold_witness(Timestamp(100))?;
-        let kernel = Request::Write(Box::new(write));
+        let kernel = Request::Write(Arc::new(write));
         let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
         let mut reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
         let decide = |owner: &SpeculativeHead, set: &ReadSet, position, lower| {
@@ -1307,7 +1307,7 @@ mod tests {
         let context = judge_context();
         let fast = pipeline.judge_preresolved(resolved, &mut reads, &request, false, context, EPOCH, u64::MAX)?
             .expect("disjoint write");
-        let kernel = Request::Write(Box::new(request));
+        let kernel = Request::Write(Arc::new(request));
         let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
         let fresh = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
         let SpeculationDecision::Append(slow) = pipeline.decide_kernel(&kernel, &fresh, context, None, StagingRoom::UNBOUNDED)?
@@ -1427,7 +1427,7 @@ mod tests {
         let mut clock_batch = multi_row_put(3, 10, 8, true, false);
         let RowEffect::Put { rows, .. } = &mut clock_batch.then.rows[0] else { unreachable!() };
         rows[7].cells.insert("v".into(), rtdb_tx::transact::Cell::TxTime);
-        let (_, resolved) = snapshot.prefetch(&clock_batch, &[], &NoClaims, None, None, Some(EPOCH),
+        let (_, resolved) = snapshot.prefetch(&Arc::new(clock_batch), &[], &NoClaims, None, None, Some(EPOCH),
             &buffers, &mut admission, None).await?;
         assert!(resolved.is_none());
         Ok(())
@@ -1451,7 +1451,7 @@ mod tests {
         let rtdb_tx::transact::Guard::Version { valid_at, .. } = &mut current.guards[0] else { unreachable!() };
         *valid_at = None;
         for request in [clock, current] {
-            let (_, resolved) = snapshot.prefetch(&request, &[], &NoClaims, None, None, Some(EPOCH),
+            let (_, resolved) = snapshot.prefetch(&Arc::new(request), &[], &NoClaims, None, None, Some(EPOCH),
                 &buffers, &mut admission, None).await?;
             assert!(resolved.is_none());
         }
@@ -1471,7 +1471,7 @@ mod tests {
         let mark = resolved.mark;
         let context = judge_context();
         assert!(pipeline.judge_preresolved(resolved, &mut reads, &request, false, context, EPOCH, u64::MAX)?.is_none());
-        let kernel = Request::Write(Box::new(request));
+        let kernel = Request::Write(Arc::new(request));
         let (head, _) = pipeline.read_keys_for(&kernel, None)?;
         let (written, staged) = pipeline.staged_since(mark).unwrap();
         let touched = reads.touched(mark.position, &written);
@@ -1695,7 +1695,7 @@ mod tests {
         ));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
-        let kernel = Request::Write(Box::new(timed));
+        let kernel = Request::Write(Arc::new(timed));
         let (head, keys) = head_state.read_keys_for(&kernel, None).unwrap();
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
         let frame = Frame::at(Version(1)).granted(rtdb_tx::transact::GrantedTime { predecessor: None, request: rtdb_tx::system_time::TimeReq::Observed(2_000), lead: None }).with_census_moment(Timestamp(5_000));
@@ -1873,7 +1873,7 @@ mod tests {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(head.durable().memory())?;
         let snapshot = head.decision_snapshot()?;
-        let request = Request::Write(Box::new(guarded_insert()));
+        let request = Request::Write(Arc::new(guarded_insert()));
         let (_, keys) = head.read_keys_for(&request, None)?;
         let mut points: BTreeSet<_> = keys.into_iter().flat_map(|key| match key {
             ReadKey::Believed { table, iid, from } => vec![ReadKey::Point { table: table.clone(), iid }, ReadKey::Believed { table, iid, from }],
@@ -1921,7 +1921,7 @@ mod tests {
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
         let mark = head.decision_snapshot().unwrap().mark;
-        let request = Request::Write(Box::new(delete(&[1; 16])));
+        let request = Request::Write(Arc::new(delete(&[1; 16])));
         let (at_snapshot, keys) = head.read_keys_for(&request, None).unwrap();
         // A guard of the same batch asks what changed in the entity since its basis.
         let points: BTreeSet<ReadKey> = keys.into_iter().flat_map(|key| match key {
@@ -2163,6 +2163,7 @@ mod tests {
         use rtdb_fold_persisted::sections::TxBatch;
         use rtdb_storage_encoding::schema::Schema;
 
+        let request = Arc::new(request);
         let store = rtdb_unit_store::memory::writer();
         let (mut pipeline, buffers, mut admission) = setup_adapter_pipeline(&store, false, false).await?;
         let snapshot = pipeline.decision_snapshot()?;
@@ -2178,6 +2179,9 @@ mod tests {
             None,
         ).await?;
         let resolved = resolved.expect("standard typed adapter submit must pre-resolve");
+        let original = Arc::downgrade(&request);
+        drop(request);
+        let request = original.upgrade().expect("the prepared append retains the same immutable submission");
 
         // Stage a disjoint intervening typed put on the SAME table & place at position 3.
         let intervening = adapter_write(
@@ -2191,7 +2195,7 @@ mod tests {
         let context = adapter_judge_context(4, 1_002, 20_000, 19_000, 21_000, None);
         let fast = pipeline.judge_preresolved(resolved, &mut reads, &request, false, context, EPOCH, u64::MAX)?
             .expect("disjoint typed adapter submit must hit judge_preresolved");
-        let kernel = Request::Write(Box::new(request));
+        let kernel = Request::Write(request);
         let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
         let mut fresh = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
         let slow = loop {
@@ -2402,7 +2406,7 @@ mod tests {
 
         let mut prepared = Vec::new();
         for req in [&put_hit, &absent_hit, &unchanged_p1, &expiring_before, &unchanged_p2_retiring] {
-            let (reads, resolved) = snapshot.prefetch(req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
+            let (reads, resolved) = snapshot.prefetch(&Arc::new(req.clone()), &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
             prepared.push((reads, resolved.expect("must pre-resolve before conflict")));
         }
 
@@ -2474,7 +2478,7 @@ mod tests {
             adapter_write(36, vec![], vec![erase], None),
         ];
         for req in cases {
-            let (_, resolved) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
+            let (_, resolved) = snapshot.prefetch(&Arc::new(req), &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
             assert!(resolved.is_none(), "unsafe adapter submit must not pre-resolve");
         }
 
@@ -2484,7 +2488,7 @@ mod tests {
             let (p, b, mut adm) = setup_adapter_pipeline(&s, valid_time, expires).await?;
             let snap = p.decision_snapshot()?;
             let req = adapter_write(35, vec![], vec![adapter_put_item(b"p1", b"t1", b"v", "g1", 1)], None);
-            let (_, resolved) = snap.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &b, &mut adm, None).await?;
+            let (_, resolved) = snap.prefetch(&Arc::new(req), &[], &NoClaims, None, None, Some(EPOCH), &b, &mut adm, None).await?;
             assert!(resolved.is_none(), "temporal/expiring typed table must not pre-resolve");
         }
         Ok(())

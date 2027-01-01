@@ -437,7 +437,7 @@ mod tests {
         let claims = NoClaims;
 
         // 1. Write arm: put a row.
-        let put_req = Request::Write(Box::new(put_doc(1, 42)));
+        let put_req = Request::Write(Arc::new(put_doc(1, 42)));
         assert_eq!(put_req.kind(), RequestKind::Write);
         let frame1 = Frame::at(Version(1)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(10), lead: None }).with_census_moment(Timestamp(10));
         let Dispatched::Decided(prepared) =
@@ -483,7 +483,7 @@ mod tests {
 
         let mut req_tx = put_doc(11, 77);
         req_tx.window.not_before = Some(Timestamp(1_000));
-        let request = Request::Write(Box::new(req_tx.clone()));
+        let request = Request::Write(Arc::new(req_tx.clone()));
 
         // Witness interval [900, 1_200] straddles not_before = 1_000: assigned time would be 1_200 >= 1_000,
         // yet lo = 900 < 1_000 must return Dispatched::NotYet { retry_after: 100us } with nothing staged or receipted.
@@ -544,7 +544,7 @@ mod tests {
             &state,
             &buffers,
             &memory,
-            &Request::Write(Box::new(conflicting_tx)),
+            &Request::Write(Arc::new(conflicting_tx)),
             DecisionContext::for_write(replay_frame, Timestamp(500), WriteContext::new(&[], &claims, None)),
         )
         .await
@@ -570,7 +570,7 @@ mod tests {
         let mut write = put_doc(31, 7);
         write.then.catalog.push(CatalogEffect::Declare { table: docs.clone(), change: Declaration::Erasable });
         write.then.catalog.push(CatalogEffect::Declare { table: other.clone(), change: Declaration::Erasable });
-        let request = Request::Write(Box::new(write));
+        let request = Request::Write(Arc::new(write));
         let frame = Frame::at(Version(1)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(10), lead: None }).with_census_moment(Timestamp(10));
         let Dispatched::Decided(prepared) =
             decide_all(&state, &buffers, &memory, &request, DecisionContext::for_write(frame, Timestamp(10), WriteContext::new(&[], &claims, None)))
@@ -627,7 +627,7 @@ mod tests {
         let claims = NoClaims;
         let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: state.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
         let Dispatched::Decided(prepared) = decide_all(
-            state, buffers, memory, &Request::Write(Box::new(write)),
+            state, buffers, memory, &Request::Write(Arc::new(write)),
             DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
         ).await.unwrap() else {
             panic!("the write appends");
@@ -675,7 +675,7 @@ mod tests {
         let claims = NoClaims;
         let grant = |predecessor, at| crate::transact::GrantedTime { predecessor, request: crate::system_time::TimeReq::Observed(at), lead: None };
         let first = Frame::at(Version(1)).granted(grant(None, 10)).with_census_moment(Timestamp(10));
-        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Box::new(put_doc(1, 42))),
+        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Arc::new(put_doc(1, 42))),
             DecisionContext::for_write(first, Timestamp(10), WriteContext::new(&[], &claims, None))).await.unwrap()
         else { panic!("the write appends") };
         state.apply(1, prepared.into_record()).unwrap();
@@ -710,19 +710,19 @@ mod tests {
             .with_census_moment(Timestamp(at)).with_witnessed_lower(Timestamp(at));
         for (key, position, at) in [(1u8, 1u64, 10i64), (2, 2, 20)] {
             let context = DecisionContext::for_write(frame(position, state.cut().predecessor_time(), at), Timestamp(at), WriteContext::new(&[], &claims, None));
-            let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Box::new(put_doc(key, key.into()))), context).await.unwrap()
+            let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Arc::new(put_doc(key, key.into()))), context).await.unwrap()
             else { panic!("the write appends") };
             if position == 1 { state.apply(1, prepared.into_record()).unwrap(); continue; }
 
             // The write at 2 is decided twice over the head at 1, and another write takes the position.
-            let request = put_doc(3, 3);
+            let request = Arc::new(put_doc(3, 3));
             let mut rebound = Vec::new();
             let mut admission = Admission::read(&memory).unwrap();
-            let keys = read_keys(state.head(), &Request::Write(Box::new(request.clone())), None).unwrap();
+            let keys = read_keys(state.head(), &Request::Write(Arc::clone(&request)), None).unwrap();
             let mut reads = prefetch(state.head(), &buffers, &keys, state.cut(), &mut admission).await.unwrap();
             let mut appends = Vec::new();
             while appends.len() < 2 {
-                match dispatch_request(state.head(), &memory, &reads, &Request::Write(Box::new(request.clone())), context).unwrap() {
+                match dispatch_request(state.head(), &memory, &reads, &Request::Write(Arc::clone(&request)), context).unwrap() {
                     Dispatched::NeedReads(more) =>
                         reads.merge(prefetch(state.head(), &buffers, &more, state.cut(), &mut admission).await.unwrap()).unwrap(),
                     Dispatched::Decided(append) =>
@@ -760,7 +760,7 @@ mod tests {
         let [RowEffect::Put { rows, .. }] = later.then.rows.as_mut_slice() else { panic!("a put") };
         rows[0].valid = Some(ValidTime::Literal(Interval::new(Timestamp(25), Timestamp::MAX).unwrap()));
         let first = DecisionContext::for_write(frame(1, None, 10), Timestamp(10), WriteContext::new(&[], &NoClaims, None));
-        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Box::new(later)), first).await.unwrap()
+        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Arc::new(later)), first).await.unwrap()
         else { panic!("the write appends") };
         state.apply(1, prepared.into_record()).unwrap();
 
@@ -772,13 +772,14 @@ mod tests {
         });
         let mut request = put_doc(3, 3);
         request.guards.push(Guard::Unchanged(Claim::from_bytes(vec![1])));
+        let request = Arc::new(request);
         let context = DecisionContext::for_write(frame(2, Some(Timestamp(10)), 40), Timestamp(40), WriteContext::new(&[], &claims, None));
         let mut admission = Admission::read(&memory).unwrap();
-        let keys = read_keys(state.head(), &Request::Write(Box::new(request.clone())), None).unwrap();
+        let keys = read_keys(state.head(), &Request::Write(Arc::clone(&request)), None).unwrap();
         let mut reads = prefetch(state.head(), &buffers, &keys, state.cut(), &mut admission).await.unwrap();
         let mut appends = Vec::new();
         while appends.len() < 2 {
-            match dispatch_request(state.head(), &memory, &reads, &Request::Write(Box::new(request.clone())), context).unwrap() {
+            match dispatch_request(state.head(), &memory, &reads, &Request::Write(Arc::clone(&request)), context).unwrap() {
                 Dispatched::NeedReads(more) =>
                     reads.merge(prefetch(state.head(), &buffers, &more, state.cut(), &mut admission).await.unwrap()).unwrap(),
                 Dispatched::Decided(append) =>
@@ -787,7 +788,7 @@ mod tests {
             }
         }
         let other = DecisionContext::for_write(frame(2, Some(Timestamp(10)), 20), Timestamp(20), WriteContext::new(&[], &NoClaims, None));
-        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Box::new(put_doc(2, 2))), other).await.unwrap()
+        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Arc::new(put_doc(2, 2))), other).await.unwrap()
         else { panic!("the write appends") };
         state.apply(2, prepared.into_record()).unwrap();
 
@@ -817,7 +818,7 @@ mod tests {
         for (position, time, write) in [(1u64, 10i64, first), (2, 20, erase_doc(33, 42))] {
             let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: leader.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
             let Dispatched::Decided(prepared) = decide_all(
-                &leader, &buffers, &memory, &Request::Write(Box::new(write)),
+                &leader, &buffers, &memory, &Request::Write(Arc::new(write)),
                 DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
             ).await.unwrap() else {
                 panic!("the write appends");

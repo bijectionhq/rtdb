@@ -213,7 +213,7 @@ impl Branch {
             Edit::Delete => RowEffect::Delete { table, ids: vec![id], valid },
             Edit::Erase => RowEffect::Erase { table, ids: vec![id] },
         };
-        let req = Request::Write(Box::new(GuardedWrite {
+        let req = Request::Write(Arc::new(GuardedWrite {
             key: RetryIdentity::perpetual((step as u128 + 1).to_le_bytes()).unwrap(),
             require: vec![],
             window: Window::default(),

@@ -97,7 +97,7 @@ fn erasure_validation_and_dedicated_turns_each_block_burst_entry() {
     use rtdb_tx_contract::reservation::Turn;
 
     let batchable = |request| QueuedWrite {
-        request, origin: Origin::Local(oneshot::channel().0), claims: VerifiedClaims::default(),
+        request: Arc::new(request), origin: Origin::Local(oneshot::channel().0), claims: VerifiedClaims::default(),
         prefetched: None, timing: None, preparation: Preparation::Initial,
     }.batchable();
     let native = request(2, rtdb_tx::transact::RowEffect::Erase {

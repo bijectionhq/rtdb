@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod request_step;
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 pub use rtdb_catalog::{Decision as PublicationDecision, PublicationRequest};
 pub use rtdb_fold_persisted::catalog::PublicationView;
@@ -20,7 +20,8 @@ pub use rtdb_tx_contract::writer_admission::RequestKind;
 /// The closed set of requests admitted by the database writer.
 /// Dispatched by one exhaustive `match` in [`crate::decide`].
 pub enum Request {
-    Write(Box<GuardedWrite>),
+    /// The caller, ordered queue and read preparation share one immutable submission.
+    Write(Arc<GuardedWrite>),
     Publication(PublicationRequest),
     /// A fork family member's resolution of an erase by unit another database of its family issued: its writer's own,
     /// never a client's.
