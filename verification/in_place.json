@@ -60296,7 +60296,9 @@
         "rtdb_erasure::settlement::settlement_step::target": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::unread_after_sweep": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::passes::collector::collector_w50_step::publication_facts": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
-        "rtdb_erasure::passes::collector::collector_w50_step::review_holds": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs"
+        "rtdb_erasure::passes::collector::collector_w50_step::review_holds": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
+        "rtdb_erasure::searched_step::needs_conclusion": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::passes::erasure::retained::writer_hold": "rust/crates/erasure/src/passes/erasure/retained.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -63439,6 +63441,20 @@
           "find": "Err((error, false)) => Err(error),",
           "replace": "Err((_error, false)) => Ok(()),",
           "defect": "Release despite retryable failure."
+        },
+        "erasure_needs_conclusion_mutant": {
+          "function": "rtdb_erasure::searched_step::needs_conclusion",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "    covered && owes",
+          "replace": "    covered || owes",
+          "defect": "End a search for a position that lacks coverage."
+        },
+        "erasure_writer_hold_mutant": {
+          "function": "rtdb_erasure::passes::erasure::retained::writer_hold",
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "else if own { WriterHold::Local }",
+          "replace": "else if !own { WriterHold::Local }",
+          "defect": "Attribute an inherited root to the member."
         }
       },
       "left_out": {

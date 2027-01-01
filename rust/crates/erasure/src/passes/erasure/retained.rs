@@ -20,6 +20,26 @@ pub(super) fn needs_writer(turn: Option<bool>) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WriterHold {
+    Released,
+    Local,
+    Inherited,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Released <==> (turn matches Some(held) && !held),
+        out is Local <==> (own && !(turn matches Some(held) && !held)),
+        out is Inherited <==> (!own && !(turn matches Some(held) && !held)),
+))]
+pub(super) fn writer_hold(own: bool, turn: Option<bool>) -> WriterHold {
+    if !needs_writer(turn) { WriterHold::Released }
+    else if own { WriterHold::Local }
+    else { WriterHold::Inherited }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MemberHold {
     Newest,
     Registered,

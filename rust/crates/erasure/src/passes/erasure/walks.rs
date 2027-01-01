@@ -71,12 +71,21 @@ fn proven(
     walk_step::joins_clean(match source {
         Inherits::Unstated => BirthEvidence::Unknown,
         Inherits::Nothing => BirthEvidence::Empty,
-        Inherits::Root(root) if joined_clean.contains(&root.owner) => BirthEvidence::Descendant {
+        Inherits::Root(root) => root_evidence(root, joined_clean, walks, owed),
+    })
+}
+
+fn root_evidence(
+    root: NamedRoot, joined_clean: &BTreeSet<Uuid>, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>,
+) -> walk_step::BirthEvidence {
+    if joined_clean.contains(&root.owner) {
+        walk_step::BirthEvidence::Descendant {
             at: root.at,
             first_owed: owed.get(&root.owner).and_then(|roots| roots.first()).map(|(at, _)| *at),
-        },
-        Inherits::Root(root) => BirthEvidence::Audited(clean(root, walks, owed)),
-    })
+        }
+    } else {
+        walk_step::BirthEvidence::Audited(clean(root, walks, owed))
+    }
 }
 
 /// Whether one of the walks of the owner proves `root`. `owed` holds the owed roots of each database.
@@ -172,18 +181,28 @@ impl ErasureStorage {
         let mut facts = Vec::new();
         for position in erase_ledger::listed(self.store().as_ref(), self.domain_name(), issuer).await? {
             if walk_step::is_masked(masked, position) { continue; }
-            let receipt = match self.purge_archive() {
-                Some(archive) => archive.read(issuer, position).await,
-                None => Ok(None),
-            };
-            if let Some((erase, (at, digest))) = walk_step::debt(position, root, receipt)? {
+            if let Some((erase, (at, digest))) = self.root_debt(issuer, position, root).await? {
                 facts.push((erase, EraseProgress::RootOwed { db: *database.as_bytes(), at, root: digest }));
             }
         }
         self.record_progress(issuer, &facts).await?;
+        self.archive_debts(issuer, database, &facts).await
+    }
+
+    async fn root_debt(
+        &self, issuer: Uuid, position: u64, root: (u64, [u8; 32]),
+    ) -> Result<Option<(u64, (u64, [u8; 32]))>> {
+        let receipt = match self.purge_archive() {
+            Some(archive) => archive.read(issuer, position).await,
+            None => Ok(None),
+        };
+        walk_step::debt(position, root, receipt)
+    }
+
+    async fn archive_debts(&self, issuer: Uuid, database: Uuid, facts: &[(u64, EraseProgress)]) -> Result<()> {
         if let Some(archive) = self.purge_archive() {
             let at = Timestamp(self.options().wall.now().as_micros());
-            for (position, _) in &facts { archive.owe(issuer, *position, database, at).await?; }
+            for (position, _) in facts { archive.owe(issuer, *position, database, at).await?; }
         }
         Ok(())
     }
@@ -230,15 +249,27 @@ impl Collector {
         let answers = self.answered(erased, pass, evidence).await?;
         for member in members.iter().filter(|member| reached.contains(&member.database)) {
             let knew = audited.judged(member.database, &evidence.owed_of(member.database));
-            if walks.get(&member.database).is_some_and(|earlier| earlier.iter().any(|walk| {
-                walk_step::covers_audit(knew.is_subset(&walk.knew), answers.is_subset(&walk.answers))
-            })) { continue; }
-            let Some(walk) = self.walk(erased, member).await? else { continue };
-            let walk = Walk { knew, answers: answers.clone(), ..walk };
-            self.record_walk(progress, erased, member.database, &walk).await?;
-            walks.entry(member.database).or_default().insert(walk);
+            if Self::already_audited(walks.get(&member.database), &knew, &answers) { continue; }
+            self.add_walk(progress, erased, member, knew, &answers, walks).await?;
         }
         self.repeat_walks(progress, erased, reached, &answers, walks).await
+    }
+
+    async fn add_walk(
+        &self, progress: &EraseProgressRecords<'_>, erased: &Erased<'_>, member: &Member, knew: Roots,
+        answers: &BTreeSet<[u8; 16]>, walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
+    ) -> Result<()> {
+        let Some(walk) = self.walk(erased, member).await? else { return Ok(()) };
+        let walk = Walk { knew, answers: answers.clone(), ..walk };
+        self.record_walk(progress, erased, member.database, &walk).await?;
+        walks.entry(member.database).or_default().insert(walk);
+        Ok(())
+    }
+
+    fn already_audited(earlier: Option<&BTreeSet<Walk>>, knew: &Roots, answers: &BTreeSet<[u8; 16]>) -> bool {
+        earlier.is_some_and(|earlier| earlier.iter().any(|walk| {
+            walk_step::covers_audit(knew.is_subset(&walk.knew), answers.is_subset(&walk.answers))
+        }))
     }
 
     /// Records the walks of the databases that the pass did not reach again, under what its audit answers.
@@ -290,8 +321,14 @@ impl Collector {
         };
         if !needs_listing(opened.resolved, opened.published) { return Ok(collect(&opened, &[]).map(Walk::from)); }
 
+        let listed = self.listed_roots(member.database, &opened, &resolutions, &closed).await?;
+        Ok(collect(&opened, &listed).map(Walk::from))
+    }
+
+    async fn listed_roots(
+        &self, database: Uuid, opened: &OpenedRoot, resolutions: &images::Resolutions, closed: &BTreeSet<KeyId>,
+    ) -> Result<Vec<ListedRoot>> {
         let store = self.storage.store();
-        let database = member.database;
         let settled = settled_roots(store, database).await?;
         let retained = current_roots_unbounded(store, database, self.storage.disposed(database).await?).await?;
         let names = self.storage.object_names(database).await?;
@@ -303,11 +340,11 @@ impl Collector {
                 let catalog = BoundedCatalog::install(
                     root_ref(owner, Lsn(at), digest), store.clone(), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec(),
                 ).await?;
-                root.resolved = self.resolves(&catalog, &resolutions, &closed).await?;
+                root.resolved = self.resolves(&catalog, resolutions, closed).await?;
             }
             listed.push(root);
         }
-        Ok(collect(&opened, &listed).map(Walk::from))
+        Ok(listed)
     }
 
     /// Whether the image `catalog` names has resolved the erase, carries no inline row of its units and stages none.

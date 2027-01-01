@@ -12470,12 +12470,19 @@ rust/crates/erasure/src/passes/erasure/ended_issuer.rs	nothing_left_of	shell	Gat
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	relative_released	shell	Supplies settlement and final root observations to relative_gone without opening settled databases.
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	relatives_searched	shell	Reads the issuer scope and feeds each relative to relative_gone, by_own_entry or by_shared_search, raising reported misses.
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	roots_left	shell	Reads the retained roots and listing for roots_remain and propagates both read failures
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	end_position	shell	Reads coverage and ledger debt for needs_conclusion before recording exhausted searches.
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	issuer_exhausted	shell	Supplies writer, upload and root observations to issuer_is_over.
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	relative_entry	shell	Reads a relative's own entry and search evidence for by_own_entry.
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	search_relative	shell	Reads the relative resolution or audits its shared files for by_own_entry and by_shared_search.
 rust/crates/erasure/src/passes/erasure/expiry_names.rs	current_root	shell	Opens the published image, loads its lineage masks and builds the review head with the reservation sized by expiry_step::masks_bytes.
 rust/crates/erasure/src/passes/erasure/expiry_names.rs	expiry_table_names	shell	reads an expiry table page by page and asks has_ended_row of the rows that may_reach admits
 rust/crates/erasure/src/passes/erasure/expiry_names.rs	expiry_tables_name	shell	asks each expiry table that may_reach admits
 rust/crates/erasure/src/passes/erasure/expiry_names.rs	has_ended_row	shell	Skips the read for an empty batch and forwards all other entries to shows_none_of.
 rust/crates/erasure/src/passes/erasure/expiry_names.rs	names_ended_row	shell	Opens the newest published root and asks expiry_tables_name about the erased rows at that cut.
 rust/crates/erasure/src/passes/erasure/expiry_names.rs	shows_none_of	shell	Reads the visible ends, passes recorded timestamps to named_end and holds_erase, and reports unread versions for the first held row.
+rust/crates/erasure/src/passes/erasure/expiry_names.rs	expiry_ends	shell	Decodes visible expiry keys and collects row ends selected by may_reach.
+rust/crates/erasure/src/passes/erasure/expiry_names.rs	table_reached	shell	Looks up the table in erased places for may_reach.
+rust/crates/erasure/src/passes/erasure/expiry_names.rs	visible_ends	shell	Reads the requested end cells from a resident table when present.
 rust/crates/erasure/src/passes/erasure/fold.rs	at	shell	gives back the links that the map holds for a leaf
 rust/crates/erasure/src/passes/erasure/fold.rs	end	shell	gives back the leaf at the end of `path`
 rust/crates/erasure/src/passes/erasure/fold.rs	ends_as_before	shell	compares the end of a reader over the new links with the one it had
@@ -12535,6 +12542,10 @@ rust/crates/erasure/src/passes/erasure/frames.rs	whole	shell	asks the clock whet
 rust/crates/erasure/src/passes/erasure/holders.rs	held_by_member	shell	Projects full root identity and register membership into member_hold and maps its answer to the incident
 rust/crates/erasure/src/passes/erasure/holders.rs	root_holders	shell	Reads retained images for needs_writer and separates inherited holds from local roots for member_holders
 rust/crates/erasure/src/passes/erasure/holders.rs	member_holders	shell	Joins local roots to fork pins and the register and reports the result of held_by_member
+rust/crates/erasure/src/passes/erasure/holders.rs	fork_holders	shell	Enumerates child edges pinning a held root.
+rust/crates/erasure/src/passes/erasure/holders.rs	retained_holders	shell	Loads the live roots and resolutions needed to attribute writer and member holds.
+rust/crates/erasure/src/passes/erasure/holders.rs	root_turn	shell	Opens the image and reads its reservation register from the resolved version.
+rust/crates/erasure/src/passes/erasure/holders.rs	writer_holders	shell	Accumulates local roots and inherited owners according to writer_hold.
 rust/crates/erasure/src/passes/erasure/images.rs	ancestors	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	awaits_writer	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	by_erase_job	shell	looks for the claim of an erase job
@@ -12811,6 +12822,12 @@ rust/crates/erasure/src/passes/erasure/walks.rs	since	shell	reads the scope agai
 rust/crates/erasure/src/passes/erasure/walks.rs	source	shell	reads the birth of a database from its register
 rust/crates/erasure/src/passes/erasure/walks.rs	unwalked	shell	passes the databases without a walk to Joins::of, pinned by answer-guard
 rust/crates/erasure/src/passes/erasure/walks.rs	walk	shell	Uses needs_listing before reading retained roots, then passes their settlement and image evidence to collect. The answer-guard shell pins the owner, digest, staging check and refusal path.
+rust/crates/erasure/src/passes/erasure/walks.rs	add_walk	shell	Persists an available walk before adding it to the current pass.
+rust/crates/erasure/src/passes/erasure/walks.rs	already_audited	shell	Queries earlier walks for a covers_audit witness.
+rust/crates/erasure/src/passes/erasure/walks.rs	archive_debts	shell	Writes recorded debts to the configured purge archive.
+rust/crates/erasure/src/passes/erasure/walks.rs	listed_roots	shell	Opens retained catalogs chosen by opens_listed to supply collect.
+rust/crates/erasure/src/passes/erasure/walks.rs	root_debt	shell	Reads an optional purge receipt for the walk_step debt decision.
+rust/crates/erasure/src/passes/erasure/walks.rs	root_evidence	shell	Projects inherited root evidence and the earliest debt for joins_clean.
 rust/crates/erasure/src/passes/owed_erase.rs	admit_close	shell	reads the root and the relatives and asks owed_verdict after each fact
 rust/crates/erasure/src/passes/owed_erase.rs	end_of	shell	gives the end that a dropped database or an unsealed fork records, and zero for the others
 rust/crates/erasure/src/passes/owed_erase.rs	flagged	shell	Reads the named family and checks stored incident coverage

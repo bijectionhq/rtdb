@@ -48,12 +48,20 @@ impl Collector {
         if !self.issuer_lineage_resolved(issuer).await? { return Ok(()); }
         let records = EraseProgressRecords::new(store, domain);
         for position in positions {
-            let evidence = records.evidence(issuer, position).await?;
-            let entry = erase_ledger::entry(store, domain, issuer, position).await?;
-            if !evidence.covered.contains_key(&issuer) || !evidence.owes_search(issuer, position, &entry) { continue; }
-            if let Some(relatives) = self.nothing_left_of(issuer, position, &entry, evidence).await? {
-                self.storage.record_progress(issuer, &[(position, EraseProgress::NothingLeftToSearch { relatives })]).await?;
-            }
+            self.end_position(issuer, position, &records).await?;
+        }
+        Ok(())
+    }
+
+    async fn end_position(&self, issuer: Uuid, position: u64, records: &EraseProgressRecords<'_>) -> Result<()> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let evidence = records.evidence(issuer, position).await?;
+        let entry = erase_ledger::entry(store, domain, issuer, position).await?;
+        if !searched_step::needs_conclusion(evidence.covered.contains_key(&issuer), evidence.owes_search(issuer, position, &entry)) {
+            return Ok(());
+        }
+        if let Some(relatives) = self.nothing_left_of(issuer, position, &entry, evidence).await? {
+            self.storage.record_progress(issuer, &[(position, EraseProgress::NothingLeftToSearch { relatives })]).await?;
         }
         Ok(())
     }
@@ -65,14 +73,7 @@ impl Collector {
     ) -> Result<Option<BTreeSet<[u8; 16]>>> {
         // The issuer is read before its relatives. Without a root no database is born of it any more, so the scope that is read
         // afterwards names each one that reads its files or a parent that such a one is being born of.
-        let now = self.time.observe().await?;
-        let claims_closed = is_closed(self.storage.store().as_ref(), issuer, EndMark::Writers).await?;
-        let open_upload = !matches!(
-            self.images_through(issuer, issuer, position, now, &entry.units).await?,
-            Ok(_) | Err(crate::ImagesHeld::KeyLease)
-        );
-        let roots = self.roots_left(issuer).await?;
-        if !issuer_is_over(true, claims_closed, open_upload, roots) { return Ok(None); }
+        if !self.issuer_exhausted(issuer, position, entry).await? { return Ok(None); }
 
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let (_, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
@@ -94,31 +95,51 @@ impl Collector {
         }))
     }
 
+    async fn issuer_exhausted(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry) -> Result<bool> {
+        let now = self.time.observe().await?;
+        let claims_closed = is_closed(self.storage.store().as_ref(), issuer, EndMark::Writers).await?;
+        let open_upload = !matches!(
+            self.images_through(issuer, issuer, position, now, &entry.units).await?,
+            Ok(_) | Err(crate::ImagesHeld::KeyLease)
+        );
+        let roots = self.roots_left(issuer).await?;
+        Ok(issuer_is_over(true, claims_closed, open_upload, roots))
+    }
+
     /// How each relative of the issuer stands to its files. A row that the unit index missed is an incident and fails.
     async fn relatives_searched(
         &self, erased: &Erased<'_>, auditor: &ErasureAudit<'_>, content: &mut audit::ContentAudit<'_>,
     ) -> Result<Vec<Judged>> {
-        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let plan = ErasePlan::over(&self.storage);
-        let records = EraseProgressRecords::new(store, domain);
         let mut judged = Vec::new();
         for database in plan.scope(erased.issuer).await?.into_iter().filter(|database| *database != erased.issuer) {
-            let relative = if self.relative_released(database).await? {
-                Relative::Gone
-            } else if let Some(at) = erase_ledger::resolution(store, domain, database, erased.issuer, erased.position).await?.last {
-                let own = erase_ledger::entry(store, domain, database, at).await?;
-                let closes = erased.closed_units.iter().all(|unit| own.units.contains(unit));
-                by_own_entry(closes, records.evidence(database, at).await?.owes_search(database, at, &own))
-            } else {
-                let found = match plan.member(database).await? {
-                    Some(reader) => auditor.search_shared(erased, &plan, &reader, content).await?,
-                    None => None,
-                };
-                by_shared_search(found).map_err(|count| self.found_unnamed(erased, count))?
-            };
+            let relative = self.search_relative(database, erased, &plan, auditor, content).await?;
             judged.push(Judged { database: database.as_u128(), relative });
         }
         Ok(judged)
+    }
+
+    async fn search_relative(
+        &self, database: Uuid, erased: &Erased<'_>, plan: &ErasePlan<'_>, auditor: &ErasureAudit<'_>, content: &mut audit::ContentAudit<'_>,
+    ) -> Result<Relative> {
+        if self.relative_released(database).await? { return Ok(Relative::Gone); }
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        if let Some(at) = erase_ledger::resolution(store, domain, database, erased.issuer, erased.position).await?.last {
+            return self.relative_entry(database, erased, at).await;
+        }
+        let found = match plan.member(database).await? {
+            Some(reader) => auditor.search_shared(erased, plan, &reader, content).await?,
+            None => None,
+        };
+        by_shared_search(found).map_err(|count| self.found_unnamed(erased, count))
+    }
+
+    async fn relative_entry(&self, database: Uuid, erased: &Erased<'_>, at: u64) -> Result<Relative> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let records = EraseProgressRecords::new(store, domain);
+        let own = erase_ledger::entry(store, domain, database, at).await?;
+        let closes = erased.closed_units.iter().all(|unit| own.units.contains(unit));
+        Ok(by_own_entry(closes, records.evidence(database, at).await?.owes_search(database, at, &own)))
     }
 
     async fn relative_released(&self, database: Uuid) -> Result<bool> {

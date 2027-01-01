@@ -299,3 +299,17 @@ mod tests {
         assert!(!search_owed(1, true, 5, None, false) && !search_owed(0, false, 5, None, false));
     }
 }
+
+/// An ended issuer still needs a search conclusion only for a covered erase that owes a search.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (covered && owes)))]
+pub(crate) fn needs_conclusion(covered: bool, owes: bool) -> bool {
+    covered && owes
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn neither_coverage_nor_debt_alone_ends_a_search() {
+    assert!(!needs_conclusion(false, true));
+    assert!(!needs_conclusion(true, false));
+    assert!(needs_conclusion(true, true));
+}

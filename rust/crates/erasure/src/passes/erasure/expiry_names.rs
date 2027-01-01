@@ -68,10 +68,14 @@ impl Collector {
         &self, member: Uuid, head: &HeadState, buffers: Arc<BufferPool>, erased: Option<&ErasedRows>,
     ) -> Result<bool> {
         let indexes = head.meta.tables(head.cut().basis).filter_map(|(index, _)| Some((index, seek::expiry_table(index)?.table_ref())));
-        for (index, table) in indexes.filter(|(_, table)| expiry_step::may_reach(erased.map(|erased| erased.tables().any(|reached| reached == table)))) {
+        for (index, table) in indexes.filter(|(_, table)| Self::table_reached(erased, table)) {
             if self.expiry_table_names(member, head, Arc::clone(&buffers), index, table, erased).await? { return Ok(true); }
         }
         Ok(false)
+    }
+
+    fn table_reached(erased: Option<&ErasedRows>, table: &TableRef) -> bool {
+        expiry_step::may_reach(erased.map(|erased| erased.tables().any(|reached| reached == table)))
     }
 
     /// Whether the entries of `index`, the `expires` table of `table`, name an ended row.
@@ -85,14 +89,21 @@ impl Collector {
             let keys = expiry_keys(&resident, &buffers, memory, index, head.cut(), &from, &[], ENTRY_PAGE).await?;
             let Some((last, _)) = keys.last() else { return Ok(false) };
             from = expiry_step::key_after(last.clone());
-            let mut ends = Vec::new();
-            for (key, _) in keys.into_iter().filter(|(_, shown)| *shown) {
-                let (place, at, id) = seek::split_expires_key(&key).ok_or_else(|| corrupt(format!("{index} holds a malformed key")))?;
-                let row = rtdb_storage_encoding::row_key::row_key(&place, id);
-                if expiry_step::may_reach(erased.map(|erased| erased.names(&table, &row))) { ends.push((row, at)); }
-            }
+            let ends = Self::expiry_ends(keys, index, &table, erased)?;
             if self.has_ended_row(member, head, &buffers, &table, &ends, |_, _| Some(true)).await? { return Ok(true); }
         }
+    }
+
+    fn expiry_ends(
+        keys: Vec<(Vec<u8>, bool)>, index: &TableRef, table: &TableRef, erased: Option<&ErasedRows>,
+    ) -> Result<Vec<(Vec<u8>, i64)>> {
+        let mut ends = Vec::new();
+        for (key, _) in keys.into_iter().filter(|(_, shown)| *shown) {
+            let (place, at, id) = seek::split_expires_key(&key).ok_or_else(|| corrupt(format!("{index} holds a malformed key")))?;
+            let row = rtdb_storage_encoding::row_key::row_key(&place, id);
+            if expiry_step::may_reach(erased.map(|erased| erased.names(table, &row))) { ends.push((row, at)); }
+        }
+        Ok(ends)
     }
 
     /// Whether `head` shows, for one of `ends` that `taken` does not exclude, no version of the row of `table` with that end. A cell that
@@ -105,10 +116,9 @@ impl Collector {
         self.shows_none_of(member, head, buffers, table, ends, taken).await
     }
 
-    async fn shows_none_of(
-        &self, member: Uuid, head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, ends: &[(Vec<u8>, i64)],
-        taken: impl Fn(&[u8], i64) -> Option<bool>,
-    ) -> Result<bool> {
+    async fn visible_ends(
+        &self, head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, ends: &[(Vec<u8>, i64)],
+    ) -> Result<BTreeMap<Vec<u8>, Vec<ShownEnd>>> {
         // A table that is dropped or that the root does not know shows no row.
         let shown = if head.meta.tables(head.cut().basis).any(|(known, _)| known == table) {
             let resident = head.make_resident(std::slice::from_ref(table)).await?;
@@ -117,6 +127,14 @@ impl Collector {
         } else {
             BTreeMap::new()
         };
+        Ok(shown)
+    }
+
+    async fn shows_none_of(
+        &self, member: Uuid, head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, ends: &[(Vec<u8>, i64)],
+        taken: impl Fn(&[u8], i64) -> Option<bool>,
+    ) -> Result<bool> {
+        let shown = self.visible_ends(head, buffers, table, ends).await?;
         let named: Vec<_> = ends.iter().map(|(key, at)| {
             let left = shown.get(key).into_iter().flatten().copied().filter_map(expiry_names_w46_step::recorded_end).collect();
             named_end(*at, left, taken(key, *at))
