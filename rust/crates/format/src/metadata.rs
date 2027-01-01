@@ -1098,7 +1098,9 @@ impl MetadataFile {
             offsets.push(i32::try_from(values.len()).map_err(invalid)?);
             values.push(value);
         }
-        let children = fields.iter().zip(leg_values).map(|((_, field), values)| build_field_values(field, &values)).collect::<Result<Vec<_>>>()?;
+        let children = fields.iter().zip(leg_values)
+            .map(|((_, field), values)| build_field_values(field, &values.iter().collect::<Vec<_>>()))
+            .collect::<Result<Vec<_>>>()?;
         let nodes: ArrayRef = Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(invalid)?);
         RecordBatch::try_new(self.schema.clone(), vec![nodes]).map_err(invalid)
     }
@@ -1283,7 +1285,7 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
     let arrays = leaves.iter().map(|columns| {
         let array = match columns.0.as_ref() {
             LeafSource::Page(page, _, _) => align_statistics(item, page),
-            _ => build_field_values(item, &columns.values()?),
+            _ => build_field_values(item, &columns.values()?.iter().collect::<Vec<_>>()),
         }?;
         let array = placed_children(array, columns.base(), ends.last())?;
         push_length(&mut ends, array.len())?;
@@ -1462,41 +1464,61 @@ fn node_value(node: &MetadataNode) -> Result<(&'static str, Value)> {
     })
 }
 
-fn build_field_values(field: &Field, values: &[Value]) -> Result<ArrayRef> {
-    let nulls = values.iter().map(|value| !matches!(value, Value::Null | Value::Undefined)).collect::<Vec<_>>();
-    let nulls = nulls.iter().any(|valid| !valid).then(|| NullBuffer::from(nulls));
+fn build_field_values(field: &Field, values: &[&Value]) -> Result<ArrayRef> {
+    let present = |value: &&Value| !matches!(value, Value::Null | Value::Undefined);
+    let nulls = || {
+        let mut validity = NullBufferBuilder::new(values.len());
+        for value in values { validity.append(present(value)); }
+        validity.build()
+    };
     match field.data_type() {
-        DataType::Struct(fields) => build_struct_field_values(fields, values, nulls),
-        DataType::List(element) => build_list_field_values(element, values, nulls),
+        DataType::Struct(fields) => build_struct_field_values(fields, values, nulls()),
+        DataType::List(element) => build_list_field_values(element, values, nulls()),
         _ => {
             let ty = rtdb_columnar::from_field(field)?;
-            let ty = if nulls.is_some() && ty != LogicalType::Nothing { ty.maybe() } else { ty };
-            rtdb_columnar::copy_array(&ty, values)
+            let ty = if ty != LogicalType::Nothing && !values.iter().all(present) { ty.maybe() } else { ty };
+            rtdb_columnar::copy_array_refs(&ty, values)
         }
     }
 }
 
-fn build_struct_field_values(fields: &Fields, values: &[Value], nulls: Option<NullBuffer>) -> Result<ArrayRef> {
-    let children = fields.iter().map(|field| {
-        let values = values.iter().map(|value| value.field(field.name()).cloned().unwrap_or(Value::Null)).collect::<Vec<_>>();
-        build_field_values(field, &values)
-    }).collect::<Result<Vec<_>>>()?;
-    Ok(Arc::new(StructArray::try_new_with_length(Fields::from(fields.iter().cloned().collect::<Vec<_>>()), children, nulls, values.len()).map_err(invalid)?))
+fn build_struct_field_values(fields: &Fields, values: &[&Value], nulls: Option<NullBuffer>) -> Result<ArrayRef> {
+    let missing = Value::Null;
+    let mut column = Vec::with_capacity(values.len());
+    let mut children = Vec::with_capacity(fields.len());
+    for field in fields {
+        column.extend(values.iter().map(|value| value.field(field.name()).unwrap_or(&missing)));
+        children.push(build_field_values(field, &column)?);
+        column.clear();
+    }
+    Ok(Arc::new(StructArray::try_new_with_length(fields.clone(), children, nulls, values.len()).map_err(invalid)?))
 }
 
-fn build_list_field_values(element: &Arc<Field>, values: &[Value], nulls: Option<NullBuffer>) -> Result<ArrayRef> {
-    let mut elements = Vec::new();
-    let mut offsets = vec![0i32];
+fn build_list_field_values(element: &Arc<Field>, values: &[&Value], nulls: Option<NullBuffer>) -> Result<ArrayRef> {
+    use rtdb_storage_encoding::list_value::ListView;
+    use std::borrow::Cow;
+
+    let mut lists: Vec<Cow<'_, [Value]>> = Vec::new();
+    let mut ends = ListEnds::none();
     for value in values {
         match value {
-            Value::List(values) => elements.extend(values.iter().map(std::borrow::Cow::into_owned)),
-            Value::Null | Value::Undefined => {}
+            Value::List(list) => {
+                push_length(&mut ends, list.len())?;
+                if list.is_empty() { continue; }
+                lists.push(match list.view() {
+                    ListView::Values(cells) => Cow::Borrowed(cells),
+                    packed => Cow::Owned(packed.iter().map(Cow::into_owned).collect::<Vec<_>>()),
+                });
+            }
+            Value::Null | Value::Undefined => push_length(&mut ends, 0)?,
             _ => return Err(invalid("Metadata list field contains a non-list value")),
         }
-        offsets.push(i32::try_from(elements.len()).map_err(invalid)?);
     }
+    let mut elements = Vec::with_capacity(ends.total());
+    for list in &lists { elements.extend(list.iter()); }
     let elements = build_field_values(element, &elements)?;
-    Ok(Arc::new(ListArray::try_new(element.clone(), OffsetBuffer::new(ScalarBuffer::from(offsets)), elements, nulls).map_err(invalid)?))
+    let offsets = OffsetBuffer::new(ScalarBuffer::from(ends.into_offsets()));
+    Ok(Arc::new(ListArray::try_new(element.clone(), offsets, elements, nulls).map_err(invalid)?))
 }
 
 fn child_index(value: i32) -> Result<usize> { usize::try_from(value).map_err(|error| damaged(error.to_string())) }
@@ -2259,6 +2281,40 @@ mod metadata_wave_tests {
             assert!(file.write_recency_branch(vec![(Timestamp(89), node)]).is_err());
             assert!(file.write_recency_branch(vec![(Timestamp(70), late), (Timestamp(90), node)]).is_ok());
         }
+    }
+
+    #[test]
+    fn rebuilt_columns_share_struct_fields_and_keep_nested_absences_and_offsets() {
+        let fields = Fields::from(vec![
+            Field::new("bloom", DataType::Binary, true),
+            Field::new("bounds", DataType::List(Arc::new(Field::new("item", DataType::Float64, true))), true),
+        ]);
+        let field = Field::new("columns", DataType::List(Arc::new(Field::new("column", DataType::Struct(fields.clone()), true))), true);
+        let blob = vec![37; 65539];
+        let first = Value::list(vec![
+            Value::Struct(StructFields::from([
+                ("bloom".into(), Value::Binary(blob.clone())),
+                ("bounds".into(), Value::list(vec![Value::F64(-2.0), Value::Null, Value::F64(4.0)])),
+            ])),
+            Value::Null,
+        ]);
+        let last = Value::list(vec![Value::Struct(StructFields::from([("bounds".into(), Value::list(vec![]))]))]);
+        let array = build_field_values(&field, &[&first, &Value::Undefined, &Value::list(vec![]), &last]).unwrap();
+        let lists = array.as_any().downcast_ref::<ListArray>().unwrap();
+        assert_eq!(lists.value_offsets(), &[0, 2, 2, 2, 3]);
+        assert!(lists.is_null(1) && lists.is_valid(2));
+        let records = lists.values().as_any().downcast_ref::<StructArray>().unwrap();
+        assert_eq!(records.fields().as_ptr(), fields.as_ptr());
+        assert!(records.is_null(1) && records.is_valid(2));
+        let blooms = records.column(0).as_any().downcast_ref::<arrow_array::BinaryArray>().unwrap();
+        assert_eq!(blooms.value(0), blob.as_slice());
+        assert!(blooms.is_null(1) && blooms.is_null(2));
+        let bounds = records.column(1).as_any().downcast_ref::<ListArray>().unwrap();
+        assert_eq!(bounds.value_offsets(), &[0, 3, 3, 3]);
+        assert!(bounds.is_null(1) && bounds.is_valid(2));
+        let floats = bounds.values().as_any().downcast_ref::<arrow_array::Float64Array>().unwrap();
+        assert_eq!(floats.iter().collect::<Vec<_>>(), [Some(-2.0), None, Some(4.0)]);
+        assert!(build_field_values(&field, &[&first, &Value::I32(1)]).is_err());
     }
 
     #[test]
