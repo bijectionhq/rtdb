@@ -166,35 +166,24 @@ fn operator_and_sign_defs() -> Vec<FunctionDef> {
             operator_overload(Arithmetic::Multiply, Kernel::Elementwise(callback!(eval_mul))),
         ]),
         arithmetic_def(ScalarId::Div, vec![operator_overload(Arithmetic::Divide, Kernel::column(callback!(div_column), callback!(eval_div)))]),
-        FunctionDef {
-            id: ScalarId::Mod,
-            names: Nameable::named("mod"),
-            body: Body::Compute(vec![operator_overload(Arithmetic::Remainder, Kernel::column(callback!(mod_column), callback!(eval_mod)))]),
-        },
-        FunctionDef {
-            id: ScalarId::Negate,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute([TypePattern::Numeric, TypePattern::Interval].into_iter().map(|operand| {
-                let kernel = if matches!(operand, TypePattern::Numeric) {
-                    Kernel::column(callback!(negate_column), callback!(eval_negate))
-                } else {
-                    Kernel::Elementwise(callback!(eval_negate))
-                };
-                ComputeOverload { params: Params::fixed([operand]), result: ResultRule::SameAsArg(0), kernel, volatility: Volatility::Immutable }
-            }).collect()),
-        },
+        super::compute(ScalarId::Mod, Nameable::named("mod"), vec![operator_overload(Arithmetic::Remainder, Kernel::column(callback!(mod_column), callback!(eval_mod)))]),
+        super::compute(ScalarId::Negate, Nameable::SyntaxOnly, vec![
+            super::overload(
+                Params::fixed([TypePattern::Numeric]), ResultRule::SameAsArg(0),
+                Kernel::column(callback!(negate_column), callback!(eval_negate)), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Interval]), ResultRule::SameAsArg(0),
+                Kernel::Elementwise(callback!(eval_negate)), Volatility::Immutable,
+            ),
+        ]),
         float_def(ScalarId::RealAsDouble, |args| with_float(args, ScalarType::F32, ScalarType::F64), callback!(eval_real_as_double)),
         float_def(ScalarId::DoubleAsReal, |args| with_float(args, ScalarType::F64, ScalarType::F32), callback!(eval_double_as_real)),
-        FunctionDef {
-            id: ScalarId::Abs,
-            names: Nameable::named("abs"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Numeric]),
-                result: ResultRule::SameAsArg(0),
-                kernel: Kernel::column(callback!(abs_column), callback!(eval_abs)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        super::single(
+            ScalarId::Abs, Nameable::named("abs"),
+            Params::fixed([TypePattern::Numeric]), ResultRule::SameAsArg(0),
+            Kernel::column(callback!(abs_column), callback!(eval_abs)), Volatility::Immutable,
+        ),
         whole_def(ScalarId::Ceil, Nameable::with_aliases("ceil", &["ceiling"]), Kernel::column(callback!(ceil_column), callback!(eval_ceil)), callback!(eval_ceil)),
         whole_def(ScalarId::Floor, Nameable::named("floor"), Kernel::column(callback!(floor_column), callback!(eval_floor)), callback!(eval_floor)),
         round_def(ScalarId::Round, Nameable::named("round"), Kernel::column(callback!(round_column), callback!(eval_round)), callback!(eval_round)),
@@ -253,46 +242,26 @@ fn sql_math_and_extremum_defs() -> Vec<FunctionDef> {
         sql_math_def(ScalarId::SqlAcos, callback!(|args, ctx| in_range(args, eval_acos(args, ctx)))),
         sql_math_pair_def(ScalarId::SqlPower, callback!(eval_sql_power)),
         sql_math_pair_def(ScalarId::SqlLog, callback!(eval_sql_log)),
-        FunctionDef {
-            id: ScalarId::Double,
-            names: Nameable::named("double"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any]),
-                result: f64_rule(),
-                kernel: Kernel::Elementwise(callback!(eval_double)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::MetaDouble,
-            names: Nameable::named("_meta_double"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any]),
-                result: ResultRule::Derived(meta_double_type),
-                kernel: Kernel::Elementwise(callback!(eval_meta_double)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::Greatest,
-            names: Nameable::named("greatest"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::PromotePresent,
-                kernel: Kernel::Typed(callback!(eval_greatest)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::Least,
-            names: Nameable::named("least"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::PromotePresent,
-                kernel: Kernel::Typed(callback!(eval_least)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        super::single(
+            ScalarId::Double, Nameable::named("double"),
+            Params::fixed([TypePattern::Any]), f64_rule(),
+            Kernel::Elementwise(callback!(eval_double)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::MetaDouble, Nameable::named("_meta_double"),
+            Params::fixed([TypePattern::Any]), ResultRule::Derived(meta_double_type),
+            Kernel::Elementwise(callback!(eval_meta_double)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::Greatest, Nameable::named("greatest"),
+            Params::Variadic { min: 1, pattern: TypePattern::Any }, ResultRule::PromotePresent,
+            Kernel::Typed(callback!(eval_greatest)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::Least, Nameable::named("least"),
+            Params::Variadic { min: 1, pattern: TypePattern::Any }, ResultRule::PromotePresent,
+            Kernel::Typed(callback!(eval_least)), Volatility::Immutable,
+        ),
     ]
 }
 

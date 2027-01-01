@@ -67,56 +67,31 @@ pub fn defs() -> Vec<FunctionDef> {
 /// The constructor of a period and the scalars over one period.
 fn bound_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::Period,
-            names: Nameable::with_aliases("period", &["tstzrange"]),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Fixed(period_ty()),
-                kernel: Kernel::Elementwise(callback!(eval_period)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::PeriodLower,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Period]),
-                result: period_bound_type(),
-                kernel: Kernel::Elementwise(callback!(eval_period_lower)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::PeriodUpper,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Period]),
-                result: period_bound_type(),
-                kernel: Kernel::Elementwise(callback!(eval_period_upper)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::LowerInf,
-            names: Nameable::named("lower_inf"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Period]),
-                result: bool_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_lower_inf)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::UpperInf,
-            names: Nameable::named("upper_inf"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Period]),
-                result: bool_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_upper_inf)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        super::single(
+            ScalarId::Period, Nameable::with_aliases("period", &["tstzrange"]),
+            Params::fixed([TypePattern::Any, TypePattern::Any]), ResultRule::Fixed(period_ty()),
+            Kernel::Elementwise(callback!(eval_period)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::PeriodLower, Nameable::SyntaxOnly,
+            Params::fixed([TypePattern::Period]), period_bound_type(),
+            Kernel::Elementwise(callback!(eval_period_lower)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::PeriodUpper, Nameable::SyntaxOnly,
+            Params::fixed([TypePattern::Period]), period_bound_type(),
+            Kernel::Elementwise(callback!(eval_period_upper)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::LowerInf, Nameable::named("lower_inf"),
+            Params::fixed([TypePattern::Period]), bool_nullable(),
+            Kernel::Elementwise(callback!(eval_lower_inf)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::UpperInf, Nameable::named("upper_inf"),
+            Params::fixed([TypePattern::Period]), bool_nullable(),
+            Kernel::Elementwise(callback!(eval_upper_inf)), Volatility::Immutable,
+        ),
     ]
 }
 

@@ -50,84 +50,46 @@ pub fn defs() -> Vec<FunctionDef> {
 
 fn text_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::Match,
-            names: Nameable::named("match"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::Bool), args)),
-                kernel: Kernel::Elementwise(callback!(eval_match)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SearchScore,
-            names: Nameable::named("search_score"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                    result: f64_nullable(),
-                    kernel: Kernel::Elementwise(callback!(eval_deferred_index_fn)),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any]),
-                    result: f64_nullable(),
-                    kernel: Kernel::Elementwise(callback!(eval_deferred_index_fn)),
-                    volatility: Volatility::Stable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::SearchLength,
-            names: Nameable::named("search_length"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 1, max: 2, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::I64), args)),
-                kernel: Kernel::Elementwise(callback!(eval_search_length)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SearchTokenCount,
-            names: Nameable::named("search_token_count"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 1, max: 2, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::I64), args)),
-                kernel: Kernel::Elementwise(callback!(eval_search_token_count)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SearchTerms,
-            names: Nameable::named("search_terms"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 1, max: 2, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
-                kernel: Kernel::Elementwise(callback!(eval_search_terms)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SearchTermMatches,
-            names: Nameable::named("search_term_matches"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| document_result(LogicalType::list(LogicalType::Scalar(ScalarType::Bool)), args)),
-                kernel: Kernel::Elementwise(callback!(eval_search_term_matches)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SearchCorpusFingerprint,
-            names: Nameable::named("search_corpus_fingerprint"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                kernel: Kernel::Elementwise(callback!(eval_search_corpus_fingerprint)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        super::single(
+            ScalarId::Match, Nameable::named("match"),
+            Params::Optional { min: 2, max: 3, pattern: TypePattern::Any }, ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::Bool), args)),
+            Kernel::Elementwise(callback!(eval_match)), Volatility::Immutable,
+        ),
+        super::compute(ScalarId::SearchScore, Nameable::named("search_score"), vec![
+            super::overload(
+                Params::fixed([TypePattern::Any, TypePattern::Any]), f64_nullable(),
+                Kernel::Elementwise(callback!(eval_deferred_index_fn)), Volatility::Stable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any]), f64_nullable(),
+                Kernel::Elementwise(callback!(eval_deferred_index_fn)), Volatility::Stable,
+            ),
+        ]),
+        super::single(
+            ScalarId::SearchLength, Nameable::named("search_length"),
+            Params::Optional { min: 1, max: 2, pattern: TypePattern::Any }, ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::I64), args)),
+            Kernel::Elementwise(callback!(eval_search_length)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::SearchTokenCount, Nameable::named("search_token_count"),
+            Params::Optional { min: 1, max: 2, pattern: TypePattern::Any }, ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::I64), args)),
+            Kernel::Elementwise(callback!(eval_search_token_count)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::SearchTerms, Nameable::named("search_terms"),
+            Params::Optional { min: 1, max: 2, pattern: TypePattern::Any }, ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
+            Kernel::Elementwise(callback!(eval_search_terms)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::SearchTermMatches, Nameable::named("search_term_matches"),
+            Params::Optional { min: 2, max: 3, pattern: TypePattern::Any }, ResultRule::Derived(|args| document_result(LogicalType::list(LogicalType::Scalar(ScalarType::Bool)), args)),
+            Kernel::Elementwise(callback!(eval_search_term_matches)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::SearchCorpusFingerprint, Nameable::named("search_corpus_fingerprint"),
+            Params::fixed([TypePattern::Any, TypePattern::Any]), ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+            Kernel::Elementwise(callback!(eval_search_corpus_fingerprint)), Volatility::Immutable,
+        ),
     ]
 }
 

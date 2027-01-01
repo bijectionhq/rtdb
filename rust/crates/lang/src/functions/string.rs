@@ -38,129 +38,76 @@ fn bool_nullable() -> ResultRule {
 
 fn concat_and_str_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::Concat,
-            names: Nameable::named("concat"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::Variadic { min: 1, pattern: TypePattern::Text },
-                    result: utf8_nullable(),
-                    kernel: Kernel::column(callback!(concat_column), callback!(eval_concat)),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Exact(ScalarType::Binary), TypePattern::Exact(ScalarType::Binary)]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                    kernel: Kernel::column(callback!(concat_binary_column), callback!(eval_concat_binary)),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::Str,
-            names: Nameable::named("str"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Oid]),
-                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-                    kernel: Kernel::Elementwise(callback!(str_values)),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::Variadic { min: 0, pattern: TypePattern::Any },
-                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-                    kernel: Kernel::Elementwise(callback!(str_values)),
-                    volatility: Volatility::Stable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::SqlStr,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Oid]),
-                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-                    kernel: Kernel::Elementwise(callback!(eval_sql_str)),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::Variadic { min: 0, pattern: TypePattern::Any },
-                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-                    kernel: Kernel::Elementwise(callback!(eval_sql_str)),
-                    volatility: Volatility::Stable,
-                },
-            ]),
-        },
+        super::compute(ScalarId::Concat, Nameable::named("concat"), vec![
+            super::overload(
+                Params::Variadic { min: 1, pattern: TypePattern::Text }, utf8_nullable(),
+                Kernel::column(callback!(concat_column), callback!(eval_concat)), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Exact(ScalarType::Binary), TypePattern::Exact(ScalarType::Binary)]), ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                Kernel::column(callback!(concat_binary_column), callback!(eval_concat_binary)), Volatility::Immutable,
+            ),
+        ]),
+        super::compute(ScalarId::Str, Nameable::named("str"), vec![
+            super::overload(
+                Params::fixed([TypePattern::Oid]), ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                Kernel::Elementwise(callback!(str_values)), Volatility::Stable,
+            ),
+            super::overload(
+                Params::Variadic { min: 0, pattern: TypePattern::Any }, ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                Kernel::Elementwise(callback!(str_values)), Volatility::Stable,
+            ),
+        ]),
+        super::compute(ScalarId::SqlStr, Nameable::SyntaxOnly, vec![
+            super::overload(
+                Params::fixed([TypePattern::Oid]), ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                Kernel::Elementwise(callback!(eval_sql_str)), Volatility::Stable,
+            ),
+            super::overload(
+                Params::Variadic { min: 0, pattern: TypePattern::Any }, ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                Kernel::Elementwise(callback!(eval_sql_str)), Volatility::Stable,
+            ),
+        ]),
     ]
 }
 
 fn length_and_case_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::Length,
-            names: Nameable::with_aliases("length", &["char_length", "character_length"]),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text]),
-                result: i32_nullable(),
-                kernel: Kernel::Text(callback!(TextFn::Count(|text| text.chars().count()))),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::OctetLength,
-            names: Nameable::named("octet_length"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: i32_nullable(),
-                    kernel: Kernel::Text(callback!(TextFn::Count(str::len))),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary]),
-                    result: i32_nullable(),
-                    kernel: Kernel::column(callback!(octet_length_column), callback!(eval_octet_length)),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::Lower,
-            names: Nameable::named("lower"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Text(callback!(TextFn::Text(str::to_lowercase))),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Period]),
-                    result: super::period::period_bound_type(),
-                    kernel: Kernel::Elementwise(callback!(super::period::eval_period_lower)),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::Upper,
-            names: Nameable::named("upper"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Text(callback!(TextFn::Text(str::to_uppercase))),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Period]),
-                    result: super::period::period_bound_type(),
-                    kernel: Kernel::Elementwise(callback!(super::period::eval_period_upper)),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
+        super::single(
+            ScalarId::Length, Nameable::with_aliases("length", &["char_length", "character_length"]),
+            Params::fixed([TypePattern::Text]), i32_nullable(),
+            Kernel::Text(callback!(TextFn::Count(|text| text.chars().count()))), Volatility::Immutable,
+        ),
+        super::compute(ScalarId::OctetLength, Nameable::named("octet_length"), vec![
+            super::overload(
+                Params::fixed([TypePattern::Text]), i32_nullable(),
+                Kernel::Text(callback!(TextFn::Count(str::len))), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Binary]), i32_nullable(),
+                Kernel::column(callback!(octet_length_column), callback!(eval_octet_length)), Volatility::Immutable,
+            ),
+        ]),
+        super::compute(ScalarId::Lower, Nameable::named("lower"), vec![
+            super::overload(
+                Params::fixed([TypePattern::Text]), utf8_nullable(),
+                Kernel::Text(callback!(TextFn::Text(str::to_lowercase))), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Period]), super::period::period_bound_type(),
+                Kernel::Elementwise(callback!(super::period::eval_period_lower)), Volatility::Immutable,
+            ),
+        ]),
+        super::compute(ScalarId::Upper, Nameable::named("upper"), vec![
+            super::overload(
+                Params::fixed([TypePattern::Text]), utf8_nullable(),
+                Kernel::Text(callback!(TextFn::Text(str::to_uppercase))), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Period]), super::period::period_bound_type(),
+                Kernel::Elementwise(callback!(super::period::eval_period_upper)), Volatility::Immutable,
+            ),
+        ]),
     ]
 }
 
@@ -196,182 +143,104 @@ fn trim_and_slice_defs() -> Vec<FunctionDef> {
         trim_def(ScalarId::Trim, Nameable::with_aliases("trim", &["btrim"]), callback!(TextFn::Text(|t| t.trim().to_owned())), callback!(eval_trim)),
         trim_def(ScalarId::Ltrim, Nameable::with_aliases("ltrim", &["trim_leading"]), callback!(TextFn::Text(|t| t.trim_start().to_owned())), callback!(eval_ltrim)),
         trim_def(ScalarId::Rtrim, Nameable::with_aliases("rtrim", &["trim_trailing"]), callback!(TextFn::Text(|t| t.trim_end().to_owned())), callback!(eval_rtrim)),
-        FunctionDef {
-            id: ScalarId::Substring,
-            names: Nameable::with_aliases("substring", &["substr"]),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Int]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(callback!(eval_substring)),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Int, TypePattern::Int]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(callback!(eval_substring)),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary, TypePattern::Int]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                    kernel: Kernel::Elementwise(callback!(eval_substring)),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary, TypePattern::Int, TypePattern::Int]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                    kernel: Kernel::Elementwise(callback!(eval_substring)),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::Overlay,
-            names: Nameable::named("overlay"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(callback!(eval_overlay)),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int, TypePattern::Int]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(callback!(eval_overlay)),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
+        super::compute(ScalarId::Substring, Nameable::with_aliases("substring", &["substr"]), vec![
+            super::overload(
+                Params::fixed([TypePattern::Text, TypePattern::Int]), utf8_nullable(),
+                Kernel::Elementwise(callback!(eval_substring)), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Text, TypePattern::Int, TypePattern::Int]), utf8_nullable(),
+                Kernel::Elementwise(callback!(eval_substring)), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Binary, TypePattern::Int]), ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                Kernel::Elementwise(callback!(eval_substring)), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Binary, TypePattern::Int, TypePattern::Int]), ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                Kernel::Elementwise(callback!(eval_substring)), Volatility::Immutable,
+            ),
+        ]),
+        super::compute(ScalarId::Overlay, Nameable::named("overlay"), vec![
+            super::overload(
+                Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int]), utf8_nullable(),
+                Kernel::Elementwise(callback!(eval_overlay)), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int, TypePattern::Int]), utf8_nullable(),
+                Kernel::Elementwise(callback!(eval_overlay)), Volatility::Immutable,
+            ),
+        ]),
     ]
 }
 
 fn edit_and_position_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::Position,
-            names: Nameable::named("position"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text, TypePattern::Text]),
-                result: i32_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_position)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::OctetPosition,
-            names: Nameable::named("octet_position"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text, TypePattern::Text]),
-                result: i32_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_octet_position)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::Replace,
-            names: Nameable::named("replace"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_replace)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SqlReplace,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_sql_replace)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SqlOverlay,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int, TypePattern::Int]),
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_sql_overlay)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::Reverse,
-            names: Nameable::named("reverse"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text]),
-                result: utf8_nullable(),
-                kernel: Kernel::Text(callback!(TextFn::Text(|text| text.chars().rev().collect()))),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SplitPart,
-            names: Nameable::named("split_part"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int]),
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_split_part)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        super::single(
+            ScalarId::Position, Nameable::named("position"),
+            Params::fixed([TypePattern::Text, TypePattern::Text]), i32_nullable(),
+            Kernel::Elementwise(callback!(eval_position)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::OctetPosition, Nameable::named("octet_position"),
+            Params::fixed([TypePattern::Text, TypePattern::Text]), i32_nullable(),
+            Kernel::Elementwise(callback!(eval_octet_position)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::Replace, Nameable::named("replace"),
+            Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]), utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_replace)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::SqlReplace, Nameable::SyntaxOnly,
+            Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]), utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_sql_replace)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::SqlOverlay, Nameable::SyntaxOnly,
+            Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int, TypePattern::Int]), utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_sql_overlay)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::Reverse, Nameable::named("reverse"),
+            Params::fixed([TypePattern::Text]), utf8_nullable(),
+            Kernel::Text(callback!(TextFn::Text(|text| text.chars().rev().collect()))), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::SplitPart, Nameable::named("split_part"),
+            Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Int]), utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_split_part)), Volatility::Immutable,
+        ),
     ]
 }
 
 fn format_and_ident_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::Format,
-            names: Nameable::named("format"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
-                kernel: Kernel::Elementwise(callback!(eval_format)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SqlFormat,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
-                kernel: Kernel::Elementwise(callback!(eval_sql_format)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::QuoteIdent,
-            names: Nameable::named("quote_ident"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Text]),
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_quote_ident)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::ParseIdent,
-            names: Nameable::named("parse_ident"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
-                    kernel: Kernel::Elementwise(callback!(eval_parse_ident)),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Bool]),
-                    result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
-                    kernel: Kernel::Elementwise(callback!(eval_parse_ident)),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
+        super::single(
+            ScalarId::Format, Nameable::named("format"),
+            Params::Variadic { min: 1, pattern: TypePattern::Any }, ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
+            Kernel::Elementwise(callback!(eval_format)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::SqlFormat, Nameable::SyntaxOnly,
+            Params::Variadic { min: 1, pattern: TypePattern::Any }, ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
+            Kernel::Elementwise(callback!(eval_sql_format)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::QuoteIdent, Nameable::named("quote_ident"),
+            Params::fixed([TypePattern::Text]), utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_quote_ident)), Volatility::Immutable,
+        ),
+        super::compute(ScalarId::ParseIdent, Nameable::named("parse_ident"), vec![
+            super::overload(
+                Params::fixed([TypePattern::Text]), ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
+                Kernel::Elementwise(callback!(eval_parse_ident)), Volatility::Immutable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Text, TypePattern::Bool]), ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
+                Kernel::Elementwise(callback!(eval_parse_ident)), Volatility::Immutable,
+            ),
+        ]),
     ]
 }
 

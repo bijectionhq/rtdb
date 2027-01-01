@@ -152,36 +152,21 @@ fn series_nth_result_type(args: &[LogicalType]) -> Result<LogicalType> {
 
 fn collection_access_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::Nth,
-            names: Nameable::named("nth"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(nth_type),
-                kernel: Kernel::Elementwise(callback!(eval_nth)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::GetField,
-            names: Nameable::named("get_field"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Text]),
-                result: ResultRule::Fixed(LogicalType::Null),
-                kernel: Kernel::Elementwise(callback!(eval_get_field)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::Cardinality,
-            names: Nameable::named("cardinality"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List]),
-                result: i32_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_cardinality)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        super::single(
+            ScalarId::Nth, Nameable::named("nth"),
+            Params::fixed([TypePattern::Any, TypePattern::Any]), ResultRule::Derived(nth_type),
+            Kernel::Elementwise(callback!(eval_nth)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::GetField, Nameable::named("get_field"),
+            Params::fixed([TypePattern::Any, TypePattern::Text]), ResultRule::Fixed(LogicalType::Null),
+            Kernel::Elementwise(callback!(eval_get_field)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::Cardinality, Nameable::named("cardinality"),
+            Params::fixed([TypePattern::List]), i32_nullable(),
+            Kernel::Elementwise(callback!(eval_cardinality)), Volatility::Immutable,
+        ),
         array_bound_def(ScalarId::ArrayLength, Nameable::named("array_length"), i32_nullable(), callback!(eval_array_length)),
         array_bound_def(ScalarId::ArrayLower, Nameable::named("array_lower"), i32_nullable(), callback!(eval_array_lower)),
         array_bound_def(ScalarId::ArrayUpper, Nameable::named("array_upper"), i32_nullable(), callback!(eval_array_length)),
@@ -190,26 +175,16 @@ fn collection_access_defs() -> Vec<FunctionDef> {
         array_bound_def(ScalarId::SqlArrayUpper, Nameable::SyntaxOnly, sql_bound_type(), callback!(eval_sql_array_upper)),
         trim_array_def(ScalarId::TrimArray, Nameable::named("trim_array"), callback!(eval_trim_array)),
         trim_array_def(ScalarId::SqlTrimArray, Nameable::SyntaxOnly, callback!(eval_sql_trim_array)),
-        FunctionDef {
-            id: ScalarId::Coalesce,
-            names: Nameable::named("coalesce"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| Ok(crate::types::coalesce_type(args.iter().cloned()))),
-                kernel: Kernel::Elementwise(callback!(eval_coalesce)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::Nullif,
-            names: Nameable::named("nullif"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(nullif_result_type),
-                kernel: Kernel::Elementwise(callback!(eval_nullif)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        super::single(
+            ScalarId::Coalesce, Nameable::named("coalesce"),
+            Params::Variadic { min: 1, pattern: TypePattern::Any }, ResultRule::Derived(|args| Ok(crate::types::coalesce_type(args.iter().cloned()))),
+            Kernel::Elementwise(callback!(eval_coalesce)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::Nullif, Nameable::named("nullif"),
+            Params::fixed([TypePattern::Any, TypePattern::Any]), ResultRule::Derived(nullif_result_type),
+            Kernel::Elementwise(callback!(eval_nullif)), Volatility::Immutable,
+        ),
     ]
 }
 
@@ -265,86 +240,46 @@ fn keyword_and_uri_defs() -> Vec<FunctionDef> {
 
 fn series_and_misc_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::Patch,
-            names: Nameable::with_aliases("_patch", &["patch"]),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(|args| Ok(super::operand(args, 0)?.join(super::operand(args, 1)?))),
-                kernel: Kernel::Elementwise(callback!(eval_patch)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::Set,
-            names: Nameable::named("set"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 0, pattern: TypePattern::Any },
-                result: ResultRule::Derived(set_result_type),
-                kernel: Kernel::Typed(callback!(eval_set)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::GenerateSeries,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 2, max: 4, pattern: TypePattern::Any },
-                result: ResultRule::Derived(crate::series::result_type),
-                kernel: Kernel::Elementwise(callback!(crate::series::materialize)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::IntegerSeriesCardinality,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 2, max: 4, pattern: TypePattern::Any },
-                result: i32_nullable(),
-                kernel: Kernel::Elementwise(callback!(crate::series::cardinality)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::IntegerSeriesNth,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 3, max: 5, pattern: TypePattern::Any },
-                result: ResultRule::Derived(series_nth_result_type),
-                kernel: Kernel::Elementwise(callback!(crate::series::nth)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::RowNumber,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([]),
-                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
-                kernel: Kernel::Elementwise(callback!(|_, _| Err(col_err("ROW_NUMBER runs as a window/ordinal operator")))),
-                volatility: Volatility::Volatile,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::LocalRowNumber,
-            names: Nameable::SyntaxOnly,
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([]),
-                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
-                kernel: Kernel::Elementwise(callback!(|_, _| Err(col_err("LOCAL_ROW_NUMBER runs as a window/ordinal operator")))),
-                volatility: Volatility::Volatile,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::EntitySortKey,
-            names: Nameable::named("entity_sort_key"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any]),
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                kernel: Kernel::Elementwise(callback!(eval_entity_sort_key)),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        super::single(
+            ScalarId::Patch, Nameable::with_aliases("_patch", &["patch"]),
+            Params::fixed([TypePattern::Any, TypePattern::Any]), ResultRule::Derived(|args| Ok(super::operand(args, 0)?.join(super::operand(args, 1)?))),
+            Kernel::Elementwise(callback!(eval_patch)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::Set, Nameable::named("set"),
+            Params::Variadic { min: 0, pattern: TypePattern::Any }, ResultRule::Derived(set_result_type),
+            Kernel::Typed(callback!(eval_set)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::GenerateSeries, Nameable::SyntaxOnly,
+            Params::Optional { min: 2, max: 4, pattern: TypePattern::Any }, ResultRule::Derived(crate::series::result_type),
+            Kernel::Elementwise(callback!(crate::series::materialize)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::IntegerSeriesCardinality, Nameable::SyntaxOnly,
+            Params::Optional { min: 2, max: 4, pattern: TypePattern::Any }, i32_nullable(),
+            Kernel::Elementwise(callback!(crate::series::cardinality)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::IntegerSeriesNth, Nameable::SyntaxOnly,
+            Params::Optional { min: 3, max: 5, pattern: TypePattern::Any }, ResultRule::Derived(series_nth_result_type),
+            Kernel::Elementwise(callback!(crate::series::nth)), Volatility::Immutable,
+        ),
+        super::single(
+            ScalarId::RowNumber, Nameable::SyntaxOnly,
+            Params::fixed([]), ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
+            Kernel::Elementwise(callback!(|_, _| Err(col_err("ROW_NUMBER runs as a window/ordinal operator")))), Volatility::Volatile,
+        ),
+        super::single(
+            ScalarId::LocalRowNumber, Nameable::SyntaxOnly,
+            Params::fixed([]), ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
+            Kernel::Elementwise(callback!(|_, _| Err(col_err("LOCAL_ROW_NUMBER runs as a window/ordinal operator")))), Volatility::Volatile,
+        ),
+        super::single(
+            ScalarId::EntitySortKey, Nameable::named("entity_sort_key"),
+            Params::fixed([TypePattern::Any]), ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+            Kernel::Elementwise(callback!(eval_entity_sort_key)), Volatility::Immutable,
+        ),
     ]
 }
 

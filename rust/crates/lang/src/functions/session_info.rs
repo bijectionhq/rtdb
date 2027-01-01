@@ -84,165 +84,92 @@ fn name_defs() -> Vec<FunctionDef> {
 /// The functions that say settings and versions.
 fn server_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::CurrentSetting,
-            names: Nameable::named("current_setting"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(callback!(eval_current_setting)),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Bool]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(callback!(eval_current_setting)),
-                    volatility: Volatility::Stable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::Version,
-            names: Nameable::named("version"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([]),
-                result: utf8(),
-                kernel: Kernel::Elementwise(callback!(eval_version)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::XtVersion,
-            names: Nameable::named("xt_version"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([]),
-                result: utf8(),
-                kernel: Kernel::Elementwise(callback!(eval_xt_version)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::SnapshotToken,
-            names: Nameable::named("snapshot_token"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([]),
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_snapshot_token)),
-                volatility: Volatility::Stable,
-            }]),
-        },
+        super::compute(ScalarId::CurrentSetting, Nameable::named("current_setting"), vec![
+            super::overload(
+                Params::fixed([TypePattern::Text]), utf8_nullable(),
+                Kernel::Elementwise(callback!(eval_current_setting)), Volatility::Stable,
+            ),
+            super::overload(
+                Params::fixed([TypePattern::Text, TypePattern::Bool]), utf8_nullable(),
+                Kernel::Elementwise(callback!(eval_current_setting)), Volatility::Stable,
+            ),
+        ]),
+        super::single(
+            ScalarId::Version, Nameable::named("version"),
+            Params::fixed([]), utf8(),
+            Kernel::Elementwise(callback!(eval_version)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::XtVersion, Nameable::named("xt_version"),
+            Params::fixed([]), utf8(),
+            Kernel::Elementwise(callback!(eval_xt_version)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::SnapshotToken, Nameable::named("snapshot_token"),
+            Params::fixed([]), utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_snapshot_token)), Volatility::Stable,
+        ),
     ]
 }
 
 /// The functions that say what the catalogs keep.
 fn catalog_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::FormatType,
-            names: Nameable::named("format_type"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
-                kernel: Kernel::Elementwise(callback!(eval_format_type)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::ColDescription,
-            names: Nameable::named("col_description"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Fixed(LogicalType::Null),
-                kernel: Kernel::Elementwise(callback!(eval_null_stub)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::PgIndexamHasProperty,
-            names: Nameable::named("pg_indexam_has_property"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Fixed(LogicalType::Null),
-                kernel: Kernel::Elementwise(callback!(eval_null_stub)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::PgGetExpr,
-            names: Nameable::named("pg_get_expr"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_null_stub)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::PgGetIndexdef,
-            names: Nameable::named("pg_get_indexdef"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 1, max: 3, pattern: TypePattern::Any },
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_null_stub)),
-                volatility: Volatility::Stable,
-            }]),
-        },
+        super::single(
+            ScalarId::FormatType, Nameable::named("format_type"),
+            Params::fixed([TypePattern::Any, TypePattern::Any]), ResultRule::Derived(|args| utf8_nullable().derive(std::slice::from_ref(super::operand(args, 0)?))),
+            Kernel::Elementwise(callback!(eval_format_type)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::ColDescription, Nameable::named("col_description"),
+            Params::fixed([TypePattern::Any, TypePattern::Any]), ResultRule::Fixed(LogicalType::Null),
+            Kernel::Elementwise(callback!(eval_null_stub)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::PgIndexamHasProperty, Nameable::named("pg_indexam_has_property"),
+            Params::fixed([TypePattern::Any, TypePattern::Any]), ResultRule::Fixed(LogicalType::Null),
+            Kernel::Elementwise(callback!(eval_null_stub)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::PgGetExpr, Nameable::named("pg_get_expr"),
+            Params::Optional { min: 2, max: 3, pattern: TypePattern::Any }, utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_null_stub)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::PgGetIndexdef, Nameable::named("pg_get_indexdef"),
+            Params::Optional { min: 1, max: 3, pattern: TypePattern::Any }, utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_null_stub)), Volatility::Stable,
+        ),
     ]
 }
 
 /// The functions that say whose an object is and who may use it.
 fn right_defs() -> Vec<FunctionDef> {
     vec![
-        FunctionDef {
-            id: ScalarId::PgGetUserbyid,
-            names: Nameable::named("pg_get_userbyid"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any]),
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_pg_get_userbyid)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::PgTableIsVisible,
-            names: Nameable::named("pg_table_is_visible"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Any]),
-                result: ResultRule::Derived(|_| Ok(LogicalType::Scalar(ScalarType::Bool).maybe())),
-                kernel: Kernel::Elementwise(callback!(eval_pg_table_is_visible)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::HasTablePrivilege,
-            names: Nameable::named("has_table_privilege"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: bool_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_has_table_privilege)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::HasSchemaPrivilege,
-            names: Nameable::named("has_schema_privilege"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: bool_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_has_schema_privilege)),
-                volatility: Volatility::Stable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::HasAnyColumnPrivilege,
-            names: Nameable::named("has_any_column_privilege"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: bool_nullable(),
-                kernel: Kernel::Elementwise(callback!(eval_has_any_column_privilege)),
-                volatility: Volatility::Stable,
-            }]),
-        },
+        super::single(
+            ScalarId::PgGetUserbyid, Nameable::named("pg_get_userbyid"),
+            Params::fixed([TypePattern::Any]), utf8_nullable(),
+            Kernel::Elementwise(callback!(eval_pg_get_userbyid)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::PgTableIsVisible, Nameable::named("pg_table_is_visible"),
+            Params::fixed([TypePattern::Any]), ResultRule::Derived(|_| Ok(LogicalType::Scalar(ScalarType::Bool).maybe())),
+            Kernel::Elementwise(callback!(eval_pg_table_is_visible)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::HasTablePrivilege, Nameable::named("has_table_privilege"),
+            Params::Optional { min: 2, max: 3, pattern: TypePattern::Any }, bool_nullable(),
+            Kernel::Elementwise(callback!(eval_has_table_privilege)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::HasSchemaPrivilege, Nameable::named("has_schema_privilege"),
+            Params::Optional { min: 2, max: 3, pattern: TypePattern::Any }, bool_nullable(),
+            Kernel::Elementwise(callback!(eval_has_schema_privilege)), Volatility::Stable,
+        ),
+        super::single(
+            ScalarId::HasAnyColumnPrivilege, Nameable::named("has_any_column_privilege"),
+            Params::Optional { min: 2, max: 3, pattern: TypePattern::Any }, bool_nullable(),
+            Kernel::Elementwise(callback!(eval_has_any_column_privilege)), Volatility::Stable,
+        ),
     ]
 }

@@ -25,6 +25,23 @@ use crate::catalog::{
     FunctionCatalog, FunctionCatalogBuilder, FunctionDef, Nameable, Params, ResultRule, TableFnDef, TableFnId, TypePattern, WindowDef,
 };
 
+fn compute(id: crate::catalog::ScalarId, names: Nameable, overloads: Vec<crate::catalog::ComputeOverload>) -> FunctionDef {
+    FunctionDef { id, names, body: crate::catalog::Body::Compute(overloads) }
+}
+
+fn overload(
+    params: Params, result: ResultRule, kernel: crate::kernel::Kernel, volatility: crate::volatility::Volatility,
+) -> crate::catalog::ComputeOverload {
+    crate::catalog::ComputeOverload { params, result, kernel, volatility }
+}
+
+fn single(
+    id: crate::catalog::ScalarId, names: Nameable, params: Params, result: ResultRule,
+    kernel: crate::kernel::Kernel, volatility: crate::volatility::Volatility,
+) -> FunctionDef {
+    compute(id, names, vec![overload(params, result, kernel, volatility)])
+}
+
 impl FunctionCatalogBuilder {
     pub fn with_builtins() -> Self {
         Self::from_builtins(builtin_scalars(), crate::aggregate::builtin_aggregates(), builtin_windows(), builtin_table_fns())

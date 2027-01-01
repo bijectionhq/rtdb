@@ -143,54 +143,29 @@ fn ts_local_ty() -> LogicalType {
 
 fn clock_defs() -> Vec<FunctionDef> {
     let time_ty = LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Microsecond, bit_width: 64 });
+    let clock = |params, ty, read| super::overload(
+        params, ResultRule::Fixed(ty), Kernel::Elementwise(read), Volatility::Stable,
+    );
     vec![
-        FunctionDef {
-            id: ScalarId::CurrentTimestamp,
-            names: Nameable::with_aliases("current_timestamp", &["now", "transaction_timestamp", "statement_timestamp"]),
-            body: Body::Compute(vec![
-                ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(tstz_ty()), kernel: Kernel::Elementwise(callback!(eval_current_timestamp)), volatility: Volatility::Stable },
-                ComputeOverload { params: Params::fixed([TypePattern::Int]), result: ResultRule::Fixed(tstz_ty()), kernel: Kernel::Elementwise(callback!(eval_current_timestamp)), volatility: Volatility::Stable },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::CurrentDate,
-            names: Nameable::named("current_date"),
-            body: Body::Compute(vec![ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::DateDay)), kernel: Kernel::Elementwise(callback!(eval_current_date)), volatility: Volatility::Stable }]),
-        },
-        FunctionDef {
-            id: ScalarId::CurrentTime,
-            names: Nameable::named("current_time"),
-            body: Body::Compute(vec![
-                ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(time_ty.clone()), kernel: Kernel::Elementwise(callback!(eval_current_time)), volatility: Volatility::Stable },
-                ComputeOverload { params: Params::fixed([TypePattern::Int]), result: ResultRule::Fixed(time_ty.clone()), kernel: Kernel::Elementwise(callback!(eval_current_time)), volatility: Volatility::Stable },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::CurrentTimezone,
-            names: Nameable::named("current_timezone"),
-            body: Body::Compute(vec![ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)), kernel: Kernel::Elementwise(callback!(eval_current_timezone)), volatility: Volatility::Stable }]),
-        },
-        FunctionDef {
-            id: ScalarId::LocalDate,
-            names: Nameable::with_aliases("local_date", &["localdate"]),
-            body: Body::Compute(vec![ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::DateDay)), kernel: Kernel::Elementwise(callback!(eval_current_date)), volatility: Volatility::Stable }]),
-        },
-        FunctionDef {
-            id: ScalarId::LocalTime,
-            names: Nameable::with_aliases("local_time", &["localtime"]),
-            body: Body::Compute(vec![
-                ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(time_ty.clone()), kernel: Kernel::Elementwise(callback!(eval_local_time)), volatility: Volatility::Stable },
-                ComputeOverload { params: Params::fixed([TypePattern::Int]), result: ResultRule::Fixed(time_ty), kernel: Kernel::Elementwise(callback!(eval_local_time)), volatility: Volatility::Stable },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::LocalTimestamp,
-            names: Nameable::with_aliases("local_timestamp", &["localtimestamp"]),
-            body: Body::Compute(vec![
-                ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(ts_local_ty()), kernel: Kernel::Elementwise(callback!(eval_local_timestamp)), volatility: Volatility::Stable },
-                ComputeOverload { params: Params::fixed([TypePattern::Int]), result: ResultRule::Fixed(ts_local_ty()), kernel: Kernel::Elementwise(callback!(eval_local_timestamp)), volatility: Volatility::Stable },
-            ]),
-        },
+        super::compute(ScalarId::CurrentTimestamp, Nameable::with_aliases("current_timestamp", &["now", "transaction_timestamp", "statement_timestamp"]), vec![
+            clock(Params::fixed([]), tstz_ty(), callback!(eval_current_timestamp)),
+            clock(Params::fixed([TypePattern::Int]), tstz_ty(), callback!(eval_current_timestamp)),
+        ]),
+        super::compute(ScalarId::CurrentDate, Nameable::named("current_date"), vec![clock(Params::fixed([]), LogicalType::Scalar(ScalarType::DateDay), callback!(eval_current_date))]),
+        super::compute(ScalarId::CurrentTime, Nameable::named("current_time"), vec![
+            clock(Params::fixed([]), time_ty.clone(), callback!(eval_current_time)),
+            clock(Params::fixed([TypePattern::Int]), time_ty.clone(), callback!(eval_current_time)),
+        ]),
+        super::compute(ScalarId::CurrentTimezone, Nameable::named("current_timezone"), vec![clock(Params::fixed([]), LogicalType::Scalar(ScalarType::Utf8), callback!(eval_current_timezone))]),
+        super::compute(ScalarId::LocalDate, Nameable::with_aliases("local_date", &["localdate"]), vec![clock(Params::fixed([]), LogicalType::Scalar(ScalarType::DateDay), callback!(eval_current_date))]),
+        super::compute(ScalarId::LocalTime, Nameable::with_aliases("local_time", &["localtime"]), vec![
+            clock(Params::fixed([]), time_ty.clone(), callback!(eval_local_time)),
+            clock(Params::fixed([TypePattern::Int]), time_ty, callback!(eval_local_time)),
+        ]),
+        super::compute(ScalarId::LocalTimestamp, Nameable::with_aliases("local_timestamp", &["localtimestamp"]), vec![
+            clock(Params::fixed([]), ts_local_ty(), callback!(eval_local_timestamp)),
+            clock(Params::fixed([TypePattern::Int]), ts_local_ty(), callback!(eval_local_timestamp)),
+        ]),
     ]
 }
 
