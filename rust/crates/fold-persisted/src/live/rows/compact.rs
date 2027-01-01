@@ -702,6 +702,69 @@ impl CompactPuts {
         rows_step::compact_charge(self.bytes.as_slice().len(), rows, 128)
     }
 
+    /// Exact page-limit byte charge matching [`rtdb_format::event::PageEvent::stored_bytes`]
+    /// without materializing Arrow or constructing a `PageEvent`.
+    pub(super) fn stored_bytes(&self, put_field_types: &[LogicalType], row: usize) -> Option<usize> {
+        const HEADER_BYTES: usize = 160;
+        if put_field_types.len() != self.num_cols {
+            return None;
+        }
+        let base = row.checked_mul(self.num_cols)?;
+        let cells = self.cells.as_slice().get(base..base.checked_add(self.num_cols)?)?;
+        let list_spans = self.list_spans.as_slice();
+        // Struct cell validity mark for 1 row.
+        let mut doc_bytes = 1usize;
+        for (cell, ty) in cells.iter().zip(put_field_types.iter()) {
+            let inner = match ty { LogicalType::Maybe(inner) => inner.as_ref(), other => other };
+            let col_bytes = match inner {
+                LogicalType::Null => 0usize,
+                LogicalType::Scalar(ScalarType::Bool) => 2,
+                LogicalType::Scalar(ScalarType::I64 | ScalarType::F64 | ScalarType::Timestamp { .. }) => 9,
+                LogicalType::Scalar(ScalarType::FixedSizeBinary(width)) => {
+                    1usize.checked_add(usize::try_from(*width).ok()?)?
+                }
+                LogicalType::Scalar(ScalarType::Binary | ScalarType::Utf8) => {
+                    let len = match *cell {
+                        CompactCell::Null => 0usize,
+                        CompactCell::Bytes(_, len) => len as usize,
+                        _ => return None,
+                    };
+                    5usize.checked_add(len)?
+                }
+                LogicalType::List { kind: ListKind::List | ListKind::Set, element }
+                    if matches!(
+                        element.as_ref(),
+                        LogicalType::Scalar(ScalarType::Binary)
+                            | LogicalType::Maybe(_)
+                    ) =>
+                {
+                    let (start, count) = match *cell {
+                        CompactCell::Null => (0u32, 0u32),
+                        CompactCell::BinaryList(s, c) | CompactCell::BinarySet(s, c) => (s, c),
+                        _ => return None,
+                    };
+                    let count = count as usize;
+                    if count == 0 {
+                        5usize
+                    } else {
+                        let start = start as usize;
+                        let spans = list_spans.get(start..start.checked_add(count)?)?;
+                        let mut item_bytes = 0usize;
+                        for &(_, len) in spans {
+                            item_bytes = item_bytes.checked_add(len as usize)?;
+                        }
+                        let marks = count.div_ceil(8);
+                        let offsets = count.checked_mul(size_of::<i32>())?;
+                        5usize.checked_add(marks)?.checked_add(offsets)?.checked_add(item_bytes)?
+                    }
+                }
+                _ => return None,
+            };
+            doc_bytes = doc_bytes.checked_add(col_bytes)?;
+        }
+        HEADER_BYTES.checked_add(doc_bytes)
+    }
+
     pub(super) fn put_binary_id(&self, row: usize) -> Option<&[u8]> {
         let col = self.id_col?;
         let cell = *self.cells.as_slice().get(rows_step::cell_offset(row, self.num_cols, col)?)?;
@@ -915,12 +978,13 @@ impl CompactPuts {
             .expect("pre-validated and pre-reserved compact batch materialization must succeed");
             let events = EventBatch::new(funded.as_record_batch().clone())
                 .expect("materialized compact batch must form a valid EventBatch");
+            events.seed_put_types(put_types, &Arc::from(put_field_types));
             Box::new((funded, events))
         })
     }
 }
 
-pub(crate) struct CompactRowRef<'a> {
+pub struct CompactRowRef<'a> {
     compact: &'a CompactPuts,
     header: EventHeader,
     put_types: &'a StructFields<LogicalType>,

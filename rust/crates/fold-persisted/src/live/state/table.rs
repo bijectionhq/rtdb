@@ -350,8 +350,12 @@ impl LocatedRows {
 
 /// The leaves a snapshot's scans have located, keyed by the leaf's address in the snapshot's own trie.
 /// A clone starts empty so each snapshot releases its own located-row reservations when dropped.
+/// Single-leaf tables hit `first` lock-free without touching the mutex or map.
 #[derive(Debug, Default)]
-pub(super) struct LocatedLeaves(pub(super) std::sync::Mutex<std::collections::BTreeMap<usize, Arc<LocatedRows>>>);
+pub(super) struct LocatedLeaves {
+    first: OnceLock<(usize, Arc<LocatedRows>)>,
+    rest: std::sync::Mutex<std::collections::BTreeMap<usize, Arc<LocatedRows>>>,
+}
 impl Clone for LocatedLeaves { fn clone(&self) -> Self { Self::default() } }
 
 impl LiveTable {
@@ -408,12 +412,24 @@ impl LiveTable {
         let bytes = Self::located_row_bytes(rows.len())?;
         let reservation = self.shared_located_budget().map(|budget| budget.reserve(bytes)).transpose()?;
         let rows = self.copy_located_rows(&rows, reservation)?;
-        Ok(Arc::clone(self.located.0.lock().map_err(|_| invalid("Located leaf cache is poisoned"))?.entry(key).or_insert(rows)))
+        if self.located.first.set((key, Arc::clone(&rows))).is_ok() {
+            return Ok(rows);
+        }
+        if let Some((first_key, first_rows)) = self.located.first.get() && *first_key == key {
+            return Ok(Arc::clone(first_rows));
+        }
+        Ok(Arc::clone(self.located.rest.lock().map_err(|_| invalid("Located leaf cache is poisoned"))?.entry(key).or_insert(rows)))
     }
 
     pub(super) fn cached_located_rows(&self, leaf: &rtdb_format::trie::Leaf) -> Result<Option<Arc<LocatedRows>>> {
         let key = leaf as *const rtdb_format::trie::Leaf as usize;
-        Ok(self.located.0.lock().map_err(|_| invalid("Located leaf cache is poisoned"))?.get(&key).cloned())
+        let Some((first_key, first_rows)) = self.located.first.get() else {
+            return Ok(None);
+        };
+        if *first_key == key {
+            return Ok(Some(Arc::clone(first_rows)));
+        }
+        Ok(self.located.rest.lock().map_err(|_| invalid("Located leaf cache is poisoned"))?.get(&key).cloned())
     }
 
     /// The budget that funds rows this table locates for its snapshot's readers: its data's own.

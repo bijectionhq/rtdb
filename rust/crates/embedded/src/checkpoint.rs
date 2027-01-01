@@ -296,7 +296,7 @@ impl StreamBound {
     /// subset of `self.put_fields` (no column type widening), avoiding a full
     /// `IndexBatch::copy_page_events` repack on steady-state commits.
     fn subset_put_overhead(&self, rows: &IndexBatch, types: &StructFields<LogicalType>) -> Option<u64> {
-        let Some(row_put_fields) = put_struct_fields(rows.arrow().schema_ref().as_ref()) else {
+        let Some(row_put_fields) = put_struct_fields(rows.schema_ref().as_ref()) else {
             return Some(0);
         };
         match self.put_layout(row_put_fields, types.len()) {
@@ -321,11 +321,59 @@ impl StreamBound {
     fn append(&mut self, db: &Engine, name: &TableRef, table: &LiveTable, rows: &IndexBatch) -> Option<u64> {
         let types = table.column_types();
         if !additive(types) { return None; }
+        let row_schema = rows.schema_ref();
+        let same = Arc::ptr_eq(row_schema, &self.schema) || row_schema.as_ref() == self.schema.as_ref();
+        let known = same || row_schema.fields().iter().all(|field| self.fields.contains(field.name()));
+        let charge = checkpoint_step::stream_charge(same, rows.has_redacted_leg(), known);
+        if rows.is_compact() {
+            if let Some(charged) = self.try_append_compact(db, name, rows, types, &charge) {
+                return charged;
+            }
+        }
         let events = Self::retained_events(db, name, rows)?;
-        let same = rows.arrow().schema_ref().as_ref() == self.schema.as_ref();
-        let known = same || rows.arrow().schema().fields().iter().all(|field| self.fields.contains(field.name()));
-        let charge = checkpoint_step::stream_charge(same, rows.view().has_redacted_leg(), known);
         self.charge_stream(charge, rows, types, events, db)
+    }
+
+    /// Zero-Arrow fast path for [`StreamBound::append`] on `CompactPuts` batches:
+    /// checks erasure retention and computes exact `stored_bytes` directly from compact cells.
+    /// Returns `None` to fall back to the Arrow `PageEvent` path when a schema copy is required.
+    fn try_append_compact(
+        &mut self,
+        db: &Engine,
+        name: &TableRef,
+        rows: &IndexBatch,
+        types: &StructFields<LogicalType>,
+        charge: &StreamCharge,
+    ) -> Option<Option<u64>> {
+        let extra = match charge {
+            StreamCharge::Reject => return Some(None),
+            StreamCharge::Direct => 0u64,
+            StreamCharge::Subset => match self.subset_put_overhead(rows, types) {
+                Some(extra) => extra,
+                None => return None,
+            },
+            StreamCharge::Copy => return None,
+        };
+        let masks = db.head().snapshot().lineage_erasures();
+        if !masks.is_empty() {
+            let memory = db.state.memory();
+            for row in 0..rows.len() {
+                let event = rows.compact_event(row)?;
+                if !matches!(
+                    rtdb_fold_persisted::erasure::page_event_mask(masks, name, &event, memory),
+                    Ok(EventMask::Retain)
+                ) {
+                    return Some(None);
+                }
+            }
+        }
+        let mut total = self.reserve;
+        for row in 0..rows.len() {
+            let stored = rows.compact_stored_bytes(row)? as u64;
+            total = limits_step::event_charge(total, stored, extra, true)?;
+        }
+        self.reserve = 0;
+        Some(Some(total))
     }
 
     fn charge_stream(&mut self, charge: StreamCharge, rows: &IndexBatch, types: &StructFields<LogicalType>,

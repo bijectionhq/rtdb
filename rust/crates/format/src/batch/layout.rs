@@ -18,6 +18,8 @@ pub(super) struct EventLayout {
     places: Places,
     /// Its operation union has a put leg, which fixes the tag of each leg ([`super::legs::leg`]).
     pub has_put: bool,
+    /// Number of validated legs in the operation union (`0..leg_count` are valid tags).
+    pub leg_count: i8,
 }
 
 impl Deref for EventLayout {
@@ -45,7 +47,8 @@ impl EventLayout {
             let heads: Vec<_> = fields.iter().map(|field| to_head(field)).collect();
             event_columns::places(&heads, widths).map_err(refusal)?
         };
-        Ok(Self { places, has_put: has_put_leg(schema.field(places.op))? })
+        let (has_put, leg_count) = has_put_leg(schema.field(places.op))?;
+        Ok(Self { places, has_put, leg_count })
     }
 }
 
@@ -95,7 +98,7 @@ fn payload_requirement(column: EventColumn) -> &'static str {
 
 /// Whether the operation union has a put leg. Its legs are delete, erase, an optional put and an optional redacted, and
 /// their tags count up from zero.
-fn has_put_leg(op: &Field) -> Result<bool> {
+fn has_put_leg(op: &Field) -> Result<(bool, i8)> {
     let DataType::Union(legs, _) = op.data_type() else {
         return Err(invalid("Event operations must use a dense Arrow union"));
     };
@@ -104,16 +107,18 @@ fn has_put_leg(op: &Field) -> Result<bool> {
         LegFault::Put => "A put operation requires the canonical tag and a document struct",
         LegFault::Last => "The final event operation must be redacted with a null payload",
     });
-    if legs.len() <= 4 {
+    let has_put = if legs.len() <= 4 {
         let mut stack = [(0i8, page_rules::LegKind::Other); 4];
         let mut count = 0usize;
         for ((tag, field), slot) in legs.iter().zip(stack.iter_mut()) {
             *slot = (tag, page_rules::leg_of(field));
             count += 1;
         }
-        page_rules::has_put_leg(stack.get(..count).unwrap_or(&[])).map_err(map_fault)
+        page_rules::has_put_leg(stack.get(..count).unwrap_or(&[])).map_err(map_fault)?
     } else {
         let kinds: Vec<_> = legs.iter().map(|(tag, field)| (tag, page_rules::leg_of(field))).collect();
-        page_rules::has_put_leg(&kinds).map_err(map_fault)
-    }
+        page_rules::has_put_leg(&kinds).map_err(map_fault)?
+    };
+    let leg_count = i8::try_from(legs.len()).map_err(|_| invalid("Event operation union leg count overflow"))?;
+    Ok((has_put, leg_count))
 }

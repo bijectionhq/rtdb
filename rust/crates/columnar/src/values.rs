@@ -304,8 +304,25 @@ fn read_selected<'a, T>(
     read_leaf(logical, field, array, row)
 }
 
+fn same_data_type(a: &DataType, b: &DataType) -> bool {
+    match (a, b) {
+        (DataType::Struct(x), DataType::Struct(y)) if x.len() == y.len() && x.as_ptr() == y.as_ptr() => true,
+        (DataType::List(x), DataType::List(y)) | (DataType::LargeList(x), DataType::LargeList(y))
+            if std::sync::Arc::ptr_eq(x, y) => true,
+        (DataType::FixedSizeList(x, wx), DataType::FixedSizeList(y, wy))
+            if wx == wy && std::sync::Arc::ptr_eq(x, y) => true,
+        (DataType::Map(x, sx), DataType::Map(y, sy))
+            if sx == sy && std::sync::Arc::ptr_eq(x, y) => true,
+        (DataType::Union(x, mx), DataType::Union(y, my))
+            if mx == my
+                && x.len() == y.len()
+                && x.iter().zip(y.iter()).all(|((tx, fx), (ty, fy))| tx == ty && std::sync::Arc::ptr_eq(fx, fy)) => true,
+        _ => a == b,
+    }
+}
+
 fn check_read_position(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<()> {
-    match values_step::read_fault(row, array.len(), field.data_type() == array.data_type(), *logical == LogicalType::Nothing) {
+    match values_step::read_fault(row, array.len(), same_data_type(field.data_type(), array.data_type()), *logical == LogicalType::Nothing) {
         Some(fault) => Err(read_error(fault)),
         None => Ok(()),
     }
@@ -364,7 +381,12 @@ fn read_struct(children: &StructFields<LogicalType>, field: &Field, array: &dyn 
     let DataType::Struct(fields) = field.data_type() else { return Err(layout_error()); };
     let mut values = StructFields::with_capacity(fields.len());
     for (i, child) in fields.iter().enumerate() {
-        let child_type = children.get(child.name()).ok_or_else(layout_error)?;
+        let child_type = children
+            .get_index(i)
+            .filter(|(name, _)| *name == child.name())
+            .map(|(_, ty)| ty)
+            .or_else(|| children.get(child.name()))
+            .ok_or_else(layout_error)?;
         let value = if *child_type == LogicalType::Nothing { Value::Undefined }
             else { read_typed(child_type, child, array.column(i).as_ref(), row)? };
         values.insert(child.name().clone(), value);

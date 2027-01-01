@@ -219,6 +219,28 @@ impl EventBatch {
         Self::admit(batch, self.layout, Arc::clone(&self.put_type), Arc::clone(&self.put_field_types))
     }
 
+    /// Seeds cached put logical types when the caller already derived them from this batch's schema.
+    pub fn seed_put_types(
+        &self,
+        put_types: &StructFields<LogicalType>,
+        put_field_types: &Arc<[LogicalType]>,
+    ) {
+        if !self.layout.has_put || self.put_type.get().is_some() {
+            return;
+        }
+        let op_field = self.batch.schema_ref().field(self.layout.op);
+        let DataType::Union(fields, _) = op_field.data_type() else { return };
+        let Some((_, put_field)) = fields.iter().find(|(_, field)| field.name() == "put") else { return };
+        let DataType::Struct(children) = put_field.data_type() else { return };
+        if children.len() != put_types.len() || children.len() != put_field_types.len() {
+            return;
+        }
+        let base = LogicalType::Struct(put_types.clone());
+        let logical = if put_field.is_nullable() { base.maybe() } else { base };
+        let _ = self.put_type.set(logical);
+        let _ = self.put_field_types.set(Arc::clone(put_field_types));
+    }
+
     pub fn arrow(&self) -> &RecordBatch { &self.batch }
 
     /// Summarizes one page using authenticated history positions supplied by its caller.
@@ -524,8 +546,11 @@ impl EventBatch {
 
     pub fn header(&self, row: usize) -> Result<EventHeader> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
-        self.operation(row)?;
-        let op = legs::leg(self.operations()?.type_id(row), self.layout.has_put).map(leg_op)
+        let id = self.operations()?.type_id(row);
+        let op = (id >= 0 && id < self.layout.leg_count)
+            .then(|| legs::leg(id, self.layout.has_put))
+            .flatten()
+            .map(leg_op)
             .ok_or_else(|| invalid("Event operation type ID has no leg"))?;
         let valid_time = Interval::new(self.timestamp(self.layout.valid_from, row)?, self.timestamp(self.layout.valid_to, row)?)?;
         let position = self.event_position(row)?;
@@ -651,12 +676,31 @@ impl EventBatch {
 
     fn read_put_columns_or_all(&self, row: usize, columns: Option<&[String]>) -> Result<StructFields<Value>> {
         let Some(columns) = columns else { return self.read_put_document(row); };
-        let event = self.borrow_event(row)?;
-        let put = event.put.ok_or_else(|| invalid("Only a put event has document cells"))?;
-        let mut document = StructFields::new();
+        let (field, array, offset) = self.operation(row)?;
+        if field.name() != "put" { return Err(invalid("Only a put event has document cells")); }
+        let array = array.as_any().downcast_ref::<StructArray>().filter(|array| array.is_valid(offset))
+            .ok_or_else(|| invalid("A put operation must contain a document struct"))?;
+        let logical = self.put_layout(field)?;
+        let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+        let LogicalType::Struct(types) = logical else {
+            return Err(invalid("A put operation must contain a document struct"));
+        };
+        let fields = array.fields();
+        let mut document = StructFields::with_capacity(columns.len().min(fields.len()));
         for name in columns {
-            if let Some(position) = put.position(name) {
-                document.insert(name.clone(), put.value(name, put.field_type(position)?)?);
+            if let Some((pos, child_field)) = fields.iter().enumerate().find(|(_, f)| f.name() == name) {
+                let ty = types
+                    .get_index(pos)
+                    .filter(|(k, _)| *k == name)
+                    .map(|(_, ty)| ty)
+                    .or_else(|| types.get(name))
+                    .ok_or_else(|| invalid("Put column has no logical type"))?;
+                let value = if *ty == LogicalType::Nothing {
+                    Value::Undefined
+                } else {
+                    rtdb_columnar::read_value_as(ty, child_field, array.column(pos).as_ref(), offset)?
+                };
+                document.insert(name.clone(), value);
             }
         }
         Ok(document)

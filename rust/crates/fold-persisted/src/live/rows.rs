@@ -309,7 +309,11 @@ impl IndexBatch {
         let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
         let events = match &original.storage {
             BatchStorage::Arrow(arrow) => arrow.1.with_same_schema(funded.as_record_batch().clone())?,
-            BatchStorage::Compact(_) => EventBatch::new(funded.as_record_batch().clone())?,
+            BatchStorage::Compact(_) => {
+                let events = EventBatch::new(funded.as_record_batch().clone())?;
+                events.seed_put_types(&original.put_types, &original.put_field_types);
+                events
+            }
         };
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
@@ -354,6 +358,7 @@ impl IndexBatch {
         let schema = funded.schema();
         let index = schema.index_of("op").map_err(invalid)?;
         let (put_types, put_field_types) = extract_put_types(schema.field(index))?;
+        events.seed_put_types(&put_types, &put_field_types);
         let system_times = match &headers {
             Headers::Page(page) => page.system_times,
             _ => header_times(headers.as_slice()),
@@ -371,6 +376,7 @@ impl IndexBatch {
         let Some(first) = parts.clone().next().filter(|_| rows_step::reuse_headers(same_rows, same_layout)) else { return Self::from_funded(funded, budget); };
         let header_reservation = budget.reserve(Self::header_bytes(rows)?)?;
         let events = EventBatch::new(funded.as_record_batch().clone())?;
+        events.seed_put_types(&first.put_types, &first.put_field_types);
         let mut system_times: Option<(Timestamp, Timestamp)> = None;
         let mut headers = Vec::with_capacity(rows);
         for part in parts {
@@ -454,7 +460,7 @@ impl IndexBatch {
         }
         if rows_step::retry_column_unchanged(
             horizons.iter().any(Option::is_some),
-            self.arrow().column_by_name(rtdb_format::event::RETRY_HORIZON_FIELD).is_some(),
+            self.schema_ref().index_of(rtdb_format::event::RETRY_HORIZON_FIELD).is_ok(),
         ) {
             return Ok(Arc::clone(self));
         }
@@ -530,6 +536,7 @@ impl IndexBatch {
         let events = EventBatch::new(funded.as_record_batch().clone())?;
         let put_field_types: Arc<[LogicalType]> = fields.values().cloned().collect();
         let put_types = Arc::new(fields);
+        events.seed_put_types(&put_types, &put_field_types);
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
@@ -652,6 +659,7 @@ impl IndexBatch {
         }
         let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
         let events = EventBatch::new(funded.as_record_batch().clone())?;
+        events.seed_put_types(&hint.put_types, &hint.put_field_types);
         let system_times = header_times(&headers);
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
@@ -1002,9 +1010,17 @@ impl IndexBatch {
     }
 
     /// Borrows one compact row as an `EncodedEvent` without materializing Arrow.
-    pub(crate) fn compact_event(&self, row: usize) -> Option<compact::CompactRowRef<'_>> {
+    pub fn compact_event(&self, row: usize) -> Option<compact::CompactRowRef<'_>> {
         match &self.storage {
             BatchStorage::Compact(compact) => compact.row_ref(self.headers(), &self.put_types, &self.put_field_types, row),
+            BatchStorage::Arrow(_) => None,
+        }
+    }
+
+    /// Returns exact `PageEvent::stored_bytes` for one compact row without materializing Arrow.
+    pub fn compact_stored_bytes(&self, row: usize) -> Option<usize> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.stored_bytes(&self.put_field_types, row),
             BatchStorage::Arrow(_) => None,
         }
     }
@@ -1487,5 +1503,62 @@ mod tests {
         assert!(std::ptr::eq(compact.resident_view().unwrap(), compact.view()));
         drop((compact, rebound, template));
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn compact_stored_bytes_matches_page_event_stored_bytes() {
+        use rtdb_storage_encoding::{
+            list_value::ListValue,
+            logical::{ListKind, ScalarType, TimeUnit},
+        };
+        let budget = MemoryBudget::new(1 << 20);
+        let declared = StructFields::from([
+            ("_id".into(), LogicalType::Scalar(ScalarType::Binary)),
+            ("flag".into(), LogicalType::Scalar(ScalarType::Bool).maybe()),
+            ("count".into(), LogicalType::Scalar(ScalarType::I64).maybe()),
+            ("ratio".into(), LogicalType::Scalar(ScalarType::F64).maybe()),
+            ("at".into(), LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None }).maybe()),
+            ("label".into(), LogicalType::Scalar(ScalarType::Utf8).maybe()),
+            ("fixed".into(), LogicalType::Scalar(ScalarType::FixedSizeBinary(16)).maybe()),
+            ("_units".into(), LogicalType::List { kind: ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) }.maybe()),
+            ("tags".into(), LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) }.maybe()),
+        ]);
+        let make_row = |ord: u64, units: Vec<&[u8]>, nulls: bool| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(1), ordinal: ord }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([ord as u8; 16]),
+            system_from: Timestamp(10),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(vec![1, 2, 3, ord as u8])),
+                ("flag".into(), if nulls { Value::Null } else { Value::Bool(true) }),
+                ("count".into(), if nulls { Value::Null } else { Value::I64(42) }),
+                ("ratio".into(), if nulls { Value::Null } else { Value::F64(3.5) }),
+                ("at".into(), if nulls { Value::Null } else { Value::timestamp(99, TimeUnit::Microsecond, None).unwrap() }),
+                ("label".into(), if nulls { Value::Null } else { Value::Utf8("hello world".into()) }),
+                ("fixed".into(), if nulls { Value::Null } else { Value::FixedSizeBinary(vec![7u8; 16]) }),
+                ("_units".into(), if nulls { Value::Null } else { Value::List(ListValue::from_binary_slices(units.iter().copied())) }),
+                ("tags".into(), if nulls { Value::Null } else { Value::Set(units.iter().map(|b| Value::Binary(b.to_vec())).collect()) }),
+            ])),
+            recency: None,
+        };
+        let nine_units: Vec<&[u8]> = vec![b"u0", b"u1", b"u2", b"u3", b"u4", b"u5", b"u6", b"u7", b"u8"];
+        let eight_units: Vec<&[u8]> = vec![b"a", b"b", b"c", b"d", b"e", b"f", b"g", b"h"];
+        let events = [
+            make_row(0, vec![], false),
+            make_row(1, eight_units, false),
+            make_row(2, nine_units, false),
+            make_row(3, vec![], true),
+        ];
+        let template = IndexBatch::copy_events(&events, &declared, &budget).unwrap();
+        let compact = IndexBatch::copy_events_with_hint(&events, &declared, Some(&template), &budget).unwrap();
+        assert!(compact.is_compact());
+        let compact_bytes: Vec<usize> = (0..events.len()).map(|row| compact.compact_stored_bytes(row).unwrap()).collect();
+        assert!(compact.resident_view().is_none(), "compact_stored_bytes must not materialize Arrow");
+        let page_events = template.view().page_events().unwrap();
+        let arrow_bytes: Vec<usize> = page_events.iter().map(|e| e.stored_bytes().unwrap()).collect();
+        assert_eq!(compact_bytes, arrow_bytes);
     }
 }
