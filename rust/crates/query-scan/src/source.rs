@@ -134,10 +134,14 @@ impl PointPages {
 
 pub fn check_page_order(batch: &IndexBatch, lower: Iid, upper: Iid) -> Result<()> {
     let (lower, upper) = (u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0));
+    let on_path = |header: &EventHeader| source_step::on_path(u128::from_be_bytes(header.iid.0), lower, upper);
+    if batch.known_ordered() && batch.headers().first().is_none_or(on_path) && batch.headers().last().is_none_or(on_path) {
+        return Ok(());
+    }
     let mut previous = None;
     for index in 0..batch.len() {
         let header = batch.header(index)?;
-        if !source_step::on_path(u128::from_be_bytes(header.iid.0), lower, upper) { return Err(invalid(crate::errors::PAGE_PATH, "Data page contains an IID outside its metadata path")); }
+        if !on_path(&header) { return Err(invalid(crate::errors::PAGE_PATH, "Data page contains an IID outside its metadata path")); }
         let rank = header.rank((0, 0, 0));
         if !source_step::in_order(previous.map(|previous| precedes(rank, previous))) {
             return Err(invalid(crate::errors::PAGE_ORDER, "Data page is not in IID and descending system-position order"));

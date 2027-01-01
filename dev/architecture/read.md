@@ -346,6 +346,8 @@ For an exact set of entity IDs, the point reader locates live rows once per segm
 On a persisted page it takes the same projection, publication, lease and memory checks as a scan.
 A verified ordered IID column lets it seek every version of the requested IDs directly.
 Other encodings and unordered pages still visit every IID.
+The decoded page cache pays for the header column up front and fills it only when a read gathers the page.
+Each gather pays its own header reservation, binds the Arrow buffers to this read and checks its own path bounds against the ordered endpoints.
 When one live segment holds at most one version of each requested ID and there are no files, the reader applies the cut and point resolver in ID order without retaining a history map.
 History selects the applied Home version and supplies its recorded data time as an option.
 RTDB captures the answering head’s order time for expiry when it opens a read.

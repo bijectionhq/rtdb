@@ -1,7 +1,7 @@
 //! Persisted trie pages and metadata read through a funded storage view.
 
 use rtdb_value::error::public;
-use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
+use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock, Weak}};
 
 use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageSeen}, page_routes::Routes, read_ahead::ReadAhead};
 
@@ -255,6 +255,8 @@ pub struct AdmittedPage {
     events: Arc<EventBatch>,
     iids_sorted: bool,
     charge: Arc<MemoryReservation>,
+    // A point probe only pays for headers when it elects to gather the page.
+    page: Weak<CachedEventPage>,
 }
 
 impl AdmittedPage {
@@ -271,6 +273,9 @@ impl AdmittedPage {
 
     pub fn into_index_batch(self) -> Result<Arc<IndexBatch>> {
         let budget = Arc::clone(self.charge.budget());
+        if let Some(page) = self.page.upgrade() {
+            return IndexBatch::from_page(&page, self.charge, &budget);
+        }
         IndexBatch::from_funded(FundedBatch::admit_transport(self.events.arrow().clone(), self.charge, None)?, &budget)
     }
 }
@@ -834,7 +839,7 @@ mod decoding {
                 let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
                 let built = Arc::new(self.events(batch)?);
                 let sorted = event_batch_iids_sorted(&built);
-                return Ok(AdmittedPage { events: built, iids_sorted: sorted, charge: charged });
+                return Ok(AdmittedPage { events: built, iids_sorted: sorted, charge: charged, page: Weak::new() });
             }
             let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None).await?;
             let (events, iids_sorted) = match &entry.events {
@@ -845,7 +850,7 @@ mod decoding {
                     (built, sorted)
                 }
             };
-            Ok(AdmittedPage { events, iids_sorted, charge: charged })
+            Ok(AdmittedPage { events, iids_sorted, charge: charged, page: Arc::downgrade(&entry) })
         }
 
         /// Decodes an event page bypassing the decoded hot-batch cache so erasure audits verify live keys.
@@ -896,7 +901,7 @@ mod decoding {
             let narrow = self.open_layout_held()?.layout.decoder.narrow_put_projection(&selected);
             let Some(projection) = narrow else {
                 let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire).await?;
-                return IndexBatch::from_funded(FundedBatch::admit_transport(entry.batch.as_ref().clone(), charged, None)?, memory);
+                return IndexBatch::from_page(&entry, charged, memory);
             };
             self.decode_narrow_scan_page(page, memory, wire, projection).await
         }
@@ -1012,15 +1017,19 @@ mod decoding {
     }
 
     fn decoded_page_size_bytes(batch: &arrow_array::RecordBatch) -> usize {
+        use std::mem::size_of;
         reader_step::decoded_charge(
-            unique_batch_memory_size(batch), std::mem::size_of::<ResidentPage>(), std::mem::size_of::<EventBatch>(),
+            unique_batch_memory_size(batch), size_of::<ResidentPage>(), size_of::<EventBatch>(),
         )
+        .saturating_add(size_of::<CachedEventPage>())
+        .saturating_add(size_of::<rtdb_unit_store::decoded_page::CachedHeaders>())
+        .saturating_add(batch.num_rows().saturating_mul(size_of::<rtdb_storage_encoding::time::EventHeader>()))
     }
 
     fn build_cached_event_page(batch: arrow_array::RecordBatch, rows_only: bool) -> Arc<CachedEventPage> {
         let events = EventBatch::new(batch.clone()).ok().map(Arc::new);
         let iids_sorted = events.as_deref().is_some_and(event_batch_iids_sorted);
-        Arc::new(CachedEventPage { batch: Arc::new(batch), events, iids_sorted, rows_only })
+        Arc::new(CachedEventPage { batch: Arc::new(batch), events, iids_sorted, headers: OnceLock::new(), rows_only })
     }
 }
 

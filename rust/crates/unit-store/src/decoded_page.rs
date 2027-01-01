@@ -26,7 +26,7 @@ pub struct DecodedLease {
 mod arrow;
 #[cfg(feature = "arrow")]
 pub use arrow::{
-    CachedEventPage, ResidentHistoryDirectory, ResidentHistoryPage, ResidentKeyedMetadata,
+    CachedEventPage, CachedHeaders, ResidentHistoryDirectory, ResidentHistoryPage, ResidentKeyedMetadata,
     ResidentMembershipBlock, ResidentPage, ResidentPointDirectory,
 };
 

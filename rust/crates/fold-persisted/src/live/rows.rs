@@ -16,6 +16,7 @@ use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, EventSchema, owned_event_batch, owned_event_batch_ref, owned_event_batch_sharing};
+use rtdb_unit_store::decoded_page::{CachedEventPage, CachedHeaders};
 use rtdb_storage_encoding::{id::{TableIids, TableRef}, time::{EventHeader, EventOp}};
 use {rtdb_value::{
     error::{Anomaly, Result},
@@ -52,6 +53,7 @@ pub fn receipt_horizon(event: &impl EncodedEvent) -> Result<Option<Timestamp>> {
 pub(super) enum Headers {
     One([EventHeader; 1]),
     Many(Box<[EventHeader]>),
+    Page(Arc<CachedHeaders>),
 }
 
 impl Headers {
@@ -66,6 +68,7 @@ impl Headers {
         match self {
             Self::One(one) => one,
             Self::Many(many) => many,
+            Self::Page(page) => &page.rows,
         }
     }
 }
@@ -212,14 +215,51 @@ impl IndexBatch {
     pub fn from_funded_with_headers(funded: FundedBatch, header_reservation: Arc<MemoryReservation>) -> Result<Arc<Self>> {
         let events = EventBatch::new(funded.as_record_batch().clone())?;
         let headers = (0..events.len()).map(|row| events.header(row)).collect::<Result<Vec<_>>>()?;
-        Self::with_decoded_headers(funded, events, headers, header_reservation)
+        Self::with_decoded_headers(funded, events, Headers::from_vec(headers), header_reservation)
+    }
+
+    /// Rebind the Arrow buffers to this read's grant. Only decoded values, never
+    /// a grant or a visibility decision, are shared across queries.
+    pub(crate) fn from_page(
+        page: &CachedEventPage, charge: Arc<MemoryReservation>, budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        use rtdb_storage_encoding::time::row_rank::precedes;
+        let funded = FundedBatch::admit_transport(page.batch.as_ref().clone(), charge, None)?;
+        let Some(original) = &page.events else { return Self::from_funded(funded, budget); };
+        let header_reservation = budget.reserve(Self::header_bytes(funded.num_rows())?)?;
+        let events = original.with_same_schema(funded.as_record_batch().clone())?;
+        let headers = match page.headers.get() {
+            Some(headers) => Arc::clone(headers),
+            None => {
+                let mut rows = Vec::with_capacity(events.len());
+                let mut system_times = None;
+                let mut ordered = true;
+                let mut previous = None;
+                for at in 0..events.len() {
+                    let header = events.header(at)?;
+                    system_times = Some(extend_times(system_times, header.system_from, header.system_from));
+                    let rank = header.rank((0, 0, 0));
+                    if previous.is_some_and(|last| precedes(rank, last)) { ordered = false; }
+                    previous = Some(rank);
+                    rows.push(header);
+                }
+                let decoded = CachedHeaders { rows: rows.into_boxed_slice(), system_times, ordered };
+                Arc::clone(page.headers.get_or_init(|| Arc::new(decoded)))
+            }
+        };
+        Self::with_decoded_headers(funded, events, Headers::Page(headers), header_reservation)
+    }
+
+    /// Whether a stored page has already been checked in IID and descending system-position order.
+    pub fn known_ordered(&self) -> bool {
+        matches!(&self.headers.0, Headers::Page(page) if page.ordered)
     }
     /// As `from_funded`, for `funded` written from events whose headers are `headers`, in row order: the writer stores each
     /// header's fields as they are, so decoding them again gives the same headers.
     pub fn from_written_headers(funded: FundedBatch, headers: Vec<EventHeader>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
         let events = EventBatch::new(funded.as_record_batch().clone())?;
-        Self::with_decoded_headers(funded, events, headers, header_reservation)
+        Self::with_decoded_headers(funded, events, Headers::from_vec(headers), header_reservation)
     }
     /// As `from_written_headers`, reusing `original`'s derived put column types when the Arrow schema is unchanged.
     pub fn from_rebound(
@@ -278,15 +318,18 @@ impl IndexBatch {
         }))
     }
     fn with_decoded_headers(
-        funded: FundedBatch, events: EventBatch, headers: Vec<EventHeader>, header_reservation: Arc<MemoryReservation>,
+        funded: FundedBatch, events: EventBatch, headers: Headers, header_reservation: Arc<MemoryReservation>,
     ) -> Result<Arc<Self>> {
-        if !rows_step::headers_match(headers.len(), events.len()) { return Err(invalid("Event headers and rows disagree")); }
+        if !rows_step::headers_match(headers.as_slice().len(), events.len()) { return Err(invalid("Event headers and rows disagree")); }
         let schema = funded.schema();
         let index = schema.index_of("op").map_err(invalid)?;
         let (put_types, put_field_types) = extract_put_types(schema.field(index))?;
-        let system_times = header_times(&headers);
+        let system_times = match &headers {
+            Headers::Page(page) => page.system_times,
+            _ => header_times(headers.as_slice()),
+        };
         let retained_bytes = rows_step::batch_charge(funded.retained_bytes() as u64, header_reservation.bytes() as u64);
-        Ok(Arc::new(Self { storage: BatchStorage::Arrow(Box::new((funded, events))), schema: None, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (Headers::from_vec(headers), header_reservation) }))
+        Ok(Arc::new(Self { storage: BatchStorage::Arrow(Box::new((funded, events))), schema: None, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers, header_reservation) }))
     }
     /// As `from_funded`, for `funded` holding the rows of `parts` in order with their event columns unchanged, such as their
     /// concatenation or a copy with a column added: the parts' decoded headers and put types are taken rather than derived again.

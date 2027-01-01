@@ -1,17 +1,28 @@
-use std::{ops::Range, sync::Arc};
+use std::{ops::Range, sync::{Arc, OnceLock}};
 
 use rtdb_unit_contract::key::ObjectKey;
 use rtdb_format::{batch::EventBatch, keyed_page::KeyedPage, metadata::MetadataFile, run_index::PointDirectory};
 use rtdb_format_keys::DataFormat;
-use rtdb_storage_encoding::id::Iid;
+use rtdb_storage_encoding::{id::Iid, time::EventHeader};
+use rtdb_value::timestamp::Timestamp;
 
 use super::DecodedLease;
+
+/// Physical facts only. Each reader checks its own path, cut and masks.
+#[derive(Debug)]
+pub struct CachedHeaders {
+    pub rows: Box<[EventHeader]>,
+    pub system_times: Option<(Timestamp, Timestamp)>,
+    pub ordered: bool,
+}
 
 /// A decoded event page.
 pub struct CachedEventPage {
     pub batch: Arc<arrow_array::RecordBatch>,
     pub events: Option<Arc<EventBatch>>,
     pub iids_sorted: bool,
+    /// Funded at cache insertion, filled only for readers of the whole header column.
+    pub headers: OnceLock<Arc<CachedHeaders>>,
     /// `rtdb_columnar::page_holds_only_rows` of `batch`. A page that an erase read stays here for the next query.
     pub rows_only: bool,
 }
