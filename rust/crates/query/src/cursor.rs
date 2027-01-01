@@ -19,7 +19,7 @@ use crate::operators::result::{ResultArrowSchema, cached_column_batch, check_out
 use rtdb_eval::parameters::BoundParameters;
 use crate::operators::CompiledQuery;
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
-use crate::operators::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
+use crate::operators::{EmittedRelation, RuntimeSchema};
 
 #[derive(Clone)]
 pub struct PreparedQuery { physical: Arc<PhysicalNode>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
@@ -162,8 +162,8 @@ impl PreparedQuery {
         row: usize,
         types: &[LogicalType],
     ) -> Result<ClaimFootprint> {
-        let [declared] = self.compiled.declared(self.relation(), types.len(), [EmissionMode::Execution]);
-        let execution_types = declared_field_types(declared, types, EmissionMode::Execution);
+        let declared = self.compiled.declared(self.relation(), types.len());
+        let execution_types = declared.declared_field_types(types, EmissionMode::Execution);
         let parameters = BoundParameters::from_arrow(batch.clone(), row, execution_types, &context.memory)?;
         Ok(self.scan_claim_footprint(context, parameters.as_parameters(), true))
     }
@@ -353,11 +353,11 @@ impl PreparedQuery {
                 .ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
-        let [fields, execution] = self.declarations(parameters.len());
-        let schema = self.emit_result_schema(context.binding(), &declared_value_types(fields, &parameters))?;
+        let declared = self.compiled.declared(self.relation(), parameters.len());
+        let schema = self.emit_result_schema(context.binding(), &declared.declared_value_types(&parameters, EmissionMode::ArrowFields))?;
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         self.open_bound(context, schema, fill_row_batches, move |memory| {
-            let types = declared_value_types(execution, &parameters);
+            let types = declared.declared_value_types(&parameters, EmissionMode::Execution);
             let result = BoundParameters::new(parameters, types, memory);
             drop(temporary);
             result
@@ -374,21 +374,17 @@ impl PreparedQuery {
                 .ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
-        let [fields, execution] = self.declarations(types.len());
-        let execution_types = declared_field_types(execution, types, EmissionMode::Execution);
+        let declared = self.compiled.declared(self.relation(), types.len());
+        let execution_types = declared.declared_field_types(types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
         let deps = self.relation().dependencies();
         let context = context.open_statement(&deps).await?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.as_parameters()); }
         self.check_dependencies(&context, &deps)?;
-        let schema = self.emit_result_schema(context.binding(), &declared_field_types(fields, types, EmissionMode::ArrowFields))?;
+        let schema = self.emit_result_schema(context.binding(), &declared.declared_field_types(types, EmissionMode::ArrowFields))?;
         drop(temporary);
         parameters.use_execution_budget(&context.memory);
         self.open_bound(context, schema, fill_row_batches, |_| Ok(parameters)).await
-    }
-
-    fn declarations(&self, width: usize) -> [Vec<Option<LogicalType>>; 2] {
-        self.compiled.declared(self.relation(), width, [EmissionMode::ArrowFields, EmissionMode::Execution])
     }
 
     fn allocation_bound(&self) -> Result<usize> { self.compiled.allocation_bound(self.relation()) }

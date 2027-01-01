@@ -17,6 +17,7 @@ use super::row_batch_policy::RowBatchPolicy;
 #[derive(Default)]
 pub struct CompiledQuery {
     allocation_bound: OnceLock<usize>,
+    pub(super) declarations: OnceLock<super::runtime_schema::ParameterDeclarations>,
     projection_has_computation: OnceLock<bool>,
     row_batches: OnceLock<RowBatchPolicy>,
 }
@@ -239,17 +240,21 @@ mod tests {
     }
 
     #[test]
-    fn a_query_collects_both_parameter_modes_without_filling_unmentioned_slots() {
+    fn a_query_collects_both_parameter_modes_once_without_filling_unmentioned_slots() {
         let ty = L::Scalar(ScalarType::U32);
         let relation = parameter_values(ty.clone());
         let compiled = CompiledQuery::new();
-        let modes = [EmissionMode::ArrowFields, EmissionMode::Execution];
-        for width in [1, 3, 0, 2] {
-            let [fields, execution] = compiled.declared(&relation, width, modes);
-            for (slots, mode) in [fields, execution].into_iter().zip(modes) {
-                let expected = (0..width).map(|index| (index == 0).then(|| mode.field_type(&ty))).collect::<Vec<_>>();
-                assert_eq!(slots, expected);
-                assert_eq!(compiled.declared(&relation, width, [mode]), [expected]);
+        let empty = compiled.declared(&relation, 0);
+        assert!(empty.declared_field_types(&[], EmissionMode::Execution).is_empty());
+        assert!(compiled.declarations.get().is_none());
+        let first = compiled.declared(&relation, 1);
+        for width in [1, 3, 2] {
+            let declarations = compiled.declared(&relation, width);
+            assert!(std::ptr::eq(first, declarations));
+            let fields = vec![L::Scalar(ScalarType::Utf8); width];
+            for mode in [EmissionMode::ArrowFields, EmissionMode::Execution] {
+                let expected = fields.iter().enumerate().map(|(index, field)| mode.field_type(if index == 0 { &ty } else { field })).collect::<Vec<_>>();
+                assert_eq!(declarations.declared_field_types(&fields, mode), expected);
             }
         }
     }

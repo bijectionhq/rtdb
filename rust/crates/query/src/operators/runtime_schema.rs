@@ -13,10 +13,11 @@ mod schema_step;
 use schema_step::{BinaryRule, EmittedNode, OperandCheck, SourceRule, UnaryRule};
 
 impl super::compiled::CompiledQuery {
-    /// Arrow field and execution declarations follow the same scopes. Collect them in one walk.
-    pub fn declared<const N: usize>(&self, relation: &Relation, width: usize, modes: [EmissionMode; N]) -> [Vec<Option<L>>; N] {
-        if !super::compiled::compiled_step::has_parameters(width) { return modes.map(|_| Vec::new()); }
-        declared_parameter_types(relation, width, modes)
+    /// Arrow field and execution declarations follow the same scopes. Collect them once per plan, independent of the supplied row.
+    pub(crate) fn declared(&self, relation: &Relation, width: usize) -> &ParameterDeclarations {
+        static EMPTY: ParameterDeclarations = ParameterDeclarations(Vec::new());
+        if !super::compiled::compiled_step::has_parameters(width) { return &EMPTY; }
+        self.declarations.get_or_init(|| declared_parameter_types(relation))
     }
 
     /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
@@ -28,37 +29,55 @@ impl super::compiled::CompiledQuery {
 
 #[cfg(test)]
 fn parameter_types(relation: &Relation, values: &[rtdb_storage_encoding::value::Value], mode: EmissionMode) -> Vec<L> {
-    let [declared] = declared_parameter_types(relation, values.len(), [mode]);
-    declared_value_types(declared, values)
+    declared_parameter_types(relation).declared_value_types(values, mode)
 }
 
-/// Each value's type: the plan's `declared` parameter type, unless the value is a null that type cannot hold.
-pub fn declared_value_types(declared: Vec<Option<L>>, values: &[rtdb_storage_encoding::value::Value]) -> Vec<L> {
-    declared.into_iter().zip(values).map(|(declared, value)| {
-        let declaration = declared.map(|ty| {
-            let nullable = ty.nullable();
-            (ty, nullable)
-        });
-        schema_step::value_type_step(declaration, matches!(value, rtdb_storage_encoding::value::Value::Null), std::convert::identity, || value.logical_type())
-    }).collect()
+/// Sorted by external slot. The plan pays for its typed occurrences, never for a gap in their numbering.
+pub(crate) struct ParameterDeclarations(Vec<DeclaredParameter>);
+
+struct DeclaredParameter {
+    index: usize,
+    fields: L,
+    execution: L,
 }
 
-/// Each bound field's type: the plan's `declared` parameter type, or the field's own in `mode`.
-pub fn declared_field_types(declared: Vec<Option<L>>, fields: &[L], mode: EmissionMode) -> Vec<L> {
-    declared.into_iter().zip(fields).map(|(declared, field)| {
-        schema_step::resolved_type(declared, || mode.field_type(field))
-    }).collect()
+impl ParameterDeclarations {
+    fn resolve<T>(&self, inputs: &[T], mode: EmissionMode, mut resolve: impl FnMut(Option<&L>, &T) -> L) -> Vec<L> {
+        let mut declarations = self.0.iter().peekable();
+        inputs.iter().enumerate().map(|(index, input)| {
+            let declared = declarations.next_if(|slot| slot.index == index).map(|slot| match mode {
+                EmissionMode::ArrowFields => &slot.fields,
+                EmissionMode::Execution => &slot.execution,
+            });
+            resolve(declared, input)
+        }).collect()
+    }
+
+    /// A null outside the declaration takes its own type.
+    pub(crate) fn declared_value_types(&self, values: &[rtdb_storage_encoding::value::Value], mode: EmissionMode) -> Vec<L> {
+        self.resolve(values, mode, |declared, value| {
+            let declaration = declared.map(|ty| (ty, ty.nullable()));
+            schema_step::value_type_step(declaration, matches!(value, rtdb_storage_encoding::value::Value::Null), L::clone, || value.logical_type())
+        })
+    }
+
+    pub(crate) fn declared_field_types(&self, fields: &[L], mode: EmissionMode) -> Vec<L> {
+        self.resolve(fields, mode, |declared, field| {
+            schema_step::resolved_type(declared.cloned(), || mode.field_type(field))
+        })
+    }
 }
 
-fn declared_parameter_types<const N: usize>(relation: &Relation, width: usize, modes: [EmissionMode; N]) -> [Vec<Option<L>>; N] {
-    fn collect(relation: &Relation, declarations: &mut [Vec<Option<L>>], local: &mut Vec<usize>, modes: &[EmissionMode]) {
+fn declared_parameter_types(relation: &Relation) -> ParameterDeclarations {
+    fn collect(relation: &Relation, declarations: &mut BTreeMap<usize, [Option<L>; 2]>, local: &mut Vec<usize>) {
         relation.for_each_expression(|expression| {
             expression.visit(&mut |expression| {
                 if let Expr::Parameter { index, data_type } = expression {
                     let shadowed = local.contains(index);
-                    for (slots, mode) in declarations.iter_mut().zip(modes) {
+                    let slots = declarations.entry(*index).or_default();
+                    for (position, mode) in [EmissionMode::ArrowFields, EmissionMode::Execution].into_iter().enumerate() {
                         schema_step::declare_step(
-                            slots, *index, shadowed, matches!(data_type, L::Nothing | L::Null),
+                            slots, position, shadowed, matches!(data_type, L::Nothing | L::Null),
                             || mode.field_type(data_type), |prior, next| L::join_all(&[prior, next]),
                         );
                     }
@@ -66,18 +85,20 @@ fn declared_parameter_types<const N: usize>(relation: &Relation, width: usize, m
             });
         });
         if let RelationNode::Apply { input, dependent, arguments, .. } | RelationNode::Mark { input, dependent, arguments, .. } = relation.node() {
-            collect(input, declarations, local, modes);
+            collect(input, declarations, local);
             let outer = local.len();
             local.extend(arguments.iter().map(|(index, _)| *index));
-            collect(dependent, declarations, local, modes);
+            collect(dependent, declarations, local);
             local.truncate(outer);
         } else {
-            relation.for_each_child(|child| collect(child, declarations, local, modes));
+            relation.for_each_child(|child| collect(child, declarations, local));
         }
     }
-    let mut declarations = modes.map(|_| vec![None; width]);
-    collect(relation, &mut declarations, &mut Vec::new(), &modes);
-    declarations
+    let mut declarations = BTreeMap::new();
+    collect(relation, &mut declarations, &mut Vec::new());
+    ParameterDeclarations(declarations.into_iter().filter_map(|(index, [fields, execution])| {
+        Some(DeclaredParameter { index, fields: fields?, execution: execution? })
+    }).collect())
 }
 
 /// Result fields emitted from the plan and retained with their memory reservation.
@@ -617,6 +638,31 @@ mod parameter_tests {
     fn unknown_parameter_annotations_infer_the_admitted_cell_type() {
         let input = parameter(0, L::Null);
         assert_eq!(parameter_types(&input, &[Value::I64(7)], EmissionMode::Execution), [L::Scalar(ScalarType::I64)]);
+    }
+
+    #[test]
+    fn sparse_declarations_join_in_use_order_and_do_not_retain_a_bind_row() {
+        let unsigned = L::Scalar(ScalarType::U32);
+        let text = L::Scalar(ScalarType::Utf8);
+        let schema = Schema::new(vec![field(0, unsigned.clone()), field(1, L::Null), field(2, text.clone()), field(3, text.clone())]).unwrap();
+        let row = vec![
+            Expr::Parameter { index: 2, data_type: unsigned.clone() },
+            Expr::Parameter { index: 1, data_type: L::Null },
+            Expr::Parameter { index: usize::MAX, data_type: text.clone() },
+            Expr::Parameter { index: 2, data_type: text.clone() },
+        ];
+        let relation = Relation::new(schema, RelationNode::Values { rows: vec![row] }).unwrap();
+        let compiled = super::super::compiled::CompiledQuery::new();
+        let narrow = compiled.declared(&relation, 1);
+        assert_eq!(narrow.0.iter().map(|slot| slot.index).collect::<Vec<_>>(), [2, usize::MAX]);
+        assert_eq!(narrow.declared_field_types(std::slice::from_ref(&unsigned), EmissionMode::Execution), [L::Scalar(ScalarType::I32)]);
+        let wide = compiled.declared(&relation, 3);
+        assert!(std::ptr::eq(narrow, wide));
+        for mode in [EmissionMode::ArrowFields, EmissionMode::Execution] {
+            let joined = L::join_all(&[mode.field_type(&unsigned), text.clone()]);
+            assert_eq!(wide.declared_field_types(&[L::Null, text.clone(), L::Null], mode), [L::Null, text.clone(), joined]);
+            assert_eq!(wide.declared_value_types(&[Value::Null, Value::I64(2), Value::Null], mode), [L::Null, L::Scalar(ScalarType::I64), L::Null]);
+        }
     }
 
     /// (Unrun.)

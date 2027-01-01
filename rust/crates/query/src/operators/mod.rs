@@ -15,7 +15,7 @@ mod row_chains;
 
 pub use compiled::{CompiledQuery, OperatorTemplate, Operators, Predicates, ProjectionTemplate, Projections, StackedFilters};
 pub use row_batch_policy::RowBatchPolicy;
-pub use runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
+pub use runtime_schema::{EmittedRelation, RuntimeSchema};
 
 fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(code, message)
