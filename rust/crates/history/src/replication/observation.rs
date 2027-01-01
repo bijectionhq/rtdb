@@ -203,7 +203,7 @@ impl Selection<'_> {
 
     async fn selected(
         &self, db: &impl Capture, position: u64, remaining: &mut usize,
-        mut accept: impl FnMut(RowKey, &mut Vec<u8>) -> Result<(), Refusal> + Send,
+        mut accept: impl FnMut(RowKey, &mut Vec<u8>, &TypedRow) -> Result<(), Refusal> + Send,
     ) -> Result<(), Refusal> {
         let mut after = None;
         let mut address = Vec::new();
@@ -214,7 +214,7 @@ impl Selection<'_> {
             if !step::page_advances(resume.is_some(), page.is_empty(), resume == after) { return Err(Refusal::InvalidHistory); }
             for row in page {
                 let key = self.hold(&row, remaining, &mut address, &mut bytes)?;
-                accept(key, &mut bytes)?;
+                accept(key, &mut bytes, &row)?;
             }
             if resume.is_none() { return Ok(()); }
             after = resume;
@@ -592,7 +592,7 @@ fn admit(relations: &mut [Relation], dependencies: &BTreeSet<Digest>) -> Result<
 /// A subscriber can still hold units it saw in earlier cuts, even for
 /// rows deleted before the replacement population was sampled.
 pub async fn baseline_tracking(
-    db: &impl Capture, mut relations: Vec<Relation>, mut dependencies: BTreeSet<Digest>, budget: usize,
+    db: &impl Capture, mut relations: Vec<Relation>, dependencies: BTreeSet<Digest>, budget: usize,
 ) -> Result<(SourceTip, Baseline), Refusal> {
     admit(&mut relations, &dependencies)?;
     let position = db.frontier().head;
@@ -601,16 +601,21 @@ pub async fn baseline_tracking(
     let mut remaining = budget;
     charge(&mut remaining, encoded_size(&schema)?)?;
     let mut records: Vec<Record> = Vec::new();
+    let mut observed = ObservedUnits::Held(dependencies);
     for group in selected_tables(&relations) {
         let SelectedTable { table, places } = group?;
         for relation in places {
             let selection = Selection { table: &table, place: &relation.place, ids: None };
             let mut rows = BTreeMap::new();
-            selection.selected(db, position, &mut remaining, |key, bytes| unique(&mut rows, key, std::mem::take(bytes))).await?;
+            selection.selected(db, position, &mut remaining, |key, bytes, row| {
+                unique(&mut rows, key, std::mem::take(bytes))?;
+                observed.observe(row, MAX_UNITS);
+                Ok(())
+            }).await?;
             records.extend(rows.into_iter().map(|(key, bytes)| Record { key, bytes }));
         }
     }
-    for record in &records { observe(&mut dependencies, record)?; }
+    let dependencies = observed.finish()?;
     if !db.closed(&dependencies)?.is_empty() { return Err(Refusal::InvalidHistory); }
     let tip = tip(db, relations, position, &schema, dependencies).await?;
     Ok((tip, Baseline { records, schema }))
@@ -627,28 +632,32 @@ enum Image {
     Seen,
 }
 
-fn difference(rows: &mut BTreeMap<RowKey, Image>, edits: &mut Vec<Edit>, key: RowKey, after: &mut Vec<u8>) -> Result<(), Refusal> {
+/// Whether the after image entered the observation.
+fn difference(rows: &mut BTreeMap<RowKey, Image>, edits: &mut Vec<Edit>, key: RowKey, after: &mut Vec<u8>) -> Result<bool, Refusal> {
     let before = match rows.insert(key, Image::Seen) {
         Some(Image::Seen) => return Err(Refusal::InvalidHistory),
-        Some(Image::Before(bytes)) if bytes.as_slice() == after.as_slice() => return Ok(()),
+        Some(Image::Before(bytes)) if bytes.as_slice() == after.as_slice() => return Ok(false),
         Some(Image::Before(bytes)) => Some(Record { key, bytes }),
         None => None,
     };
     let after = Record { key, bytes: std::mem::take(after) };
     edits.push(Edit::Put { before, after });
-    Ok(())
+    Ok(true)
 }
 
 impl Selection<'_> {
     async fn append_edits(
-        &self, db: &impl Capture, position: u64, remaining: &mut usize, edits: &mut Vec<Edit>,
+        &self, db: &impl Capture, position: u64, remaining: &mut usize, edits: &mut Vec<Edit>, observed: &mut ObservedUnits,
     ) -> Result<(), Refusal> {
         let mut rows = BTreeMap::new();
-        self.selected(db, position - 1, remaining, |key, bytes| {
+        self.selected(db, position - 1, remaining, |key, bytes, _| {
             unique(&mut rows, key, Image::Before(std::mem::take(bytes)))
         }).await?;
         let start = edits.len();
-        self.selected(db, position, remaining, |key, bytes| difference(&mut rows, edits, key, bytes)).await?;
+        self.selected(db, position, remaining, |key, bytes, row| {
+            if difference(&mut rows, edits, key, bytes)? { observed.observe(row, MAX_UNITS); }
+            Ok(())
+        }).await?;
 
         // A relation emits puts by address followed by removals by address, regardless of page order.
         edits.split_at_mut(start).1.sort_unstable_by_key(|edit| match edit {
@@ -663,12 +672,31 @@ impl Selection<'_> {
     }
 }
 
-fn observe(units: &mut BTreeSet<[u8; 32]>, record: &Record) -> Result<(), Refusal> {
-    for unit in decode(&record.bytes)?.units {
-        units.insert(unit_id(&unit));
-        if !step::within(units.len(), MAX_UNITS) { return Err(Refusal::TooLarge); }
+/// Collect the units of the exact typed rows just encoded, without opening their columns again.
+/// A full inventory cannot shrink. Defer its refusal until all the rows and the catalog have been charged.
+enum ObservedUnits {
+    Held(BTreeSet<Digest>),
+    Overflow,
+}
+
+impl ObservedUnits {
+    fn observe(&mut self, row: &TypedRow, limit: usize) {
+        let Self::Held(held) = self else { return };
+        for unit in &row.units {
+            held.insert(unit_id(unit));
+            if !step::within(held.len(), limit) {
+                *self = Self::Overflow;
+                return;
+            }
+        }
     }
-    Ok(())
+
+    fn finish(self) -> Result<BTreeSet<Digest>, Refusal> {
+        match self {
+            Self::Held(held) => Ok(held),
+            Self::Overflow => Err(Refusal::TooLarge),
+        }
+    }
 }
 
 /// The ancestry of the predecessor, where the frontier still has it.
@@ -739,7 +767,7 @@ async fn replay(
 ) -> Result<Advancement, Refusal> {
     let SourceTip { relations, dependencies, position: start, .. } = prior;
     let tables = selected_tables(&relations).collect::<Result<Vec<_>, _>>()?;
-    let mut replay = Replay { db, tables, next: Vec::new(), budget, remaining: budget, dependencies };
+    let mut replay = Replay { db, tables, next: Vec::new(), budget, remaining: budget, observed: ObservedUnits::Held(dependencies) };
     let mut catalog = TurnCatalog::Opened(schema);
     let mut turns = Vec::new();
     for position in start + 1..=through {
@@ -749,8 +777,9 @@ async fn replay(
         if turn.schema.is_some() { catalog = TurnCatalog::Replacement(turns.len()); }
         turns.push(turn);
     }
-    let Replay { dependencies, tables, next, .. } = replay;
+    let Replay { observed, tables, next, .. } = replay;
     drop((tables, next));
+    let dependencies = observed.finish()?;
     let closed = db.closed(&dependencies)?;
     if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
     let tip = tip(db, relations, through, catalog.current(&turns)?, dependencies).await?;
@@ -787,7 +816,7 @@ struct Replay<'a, C> {
     next: Vec<TableDef>,
     budget: usize,
     remaining: usize,
-    dependencies: BTreeSet<Digest>,
+    observed: ObservedUnits,
 }
 
 impl<C: Capture> Replay<'_, C> {
@@ -816,7 +845,7 @@ impl<C: Capture> Replay<'_, C> {
             let size = encoded_size(replacement)?;
             if charge(&mut self.remaining, size).is_err() { return Ok(None); }
         }
-        self.observe(&edits)?;
+        if matches!(self.observed, ObservedUnits::Overflow) { return Err(Refusal::TooLarge); }
         Ok(Some(Turn { position, timestamp_us, schema, edits }))
     }
 
@@ -828,17 +857,10 @@ impl<C: Capture> Replay<'_, C> {
                 if ids.as_ref().is_some_and(BTreeSet::is_empty) { continue; }
                 let ids = ids.as_ref().filter(|ids| step::within(ids.len(), MAX_NAMED_IDS));
                 let selection = Selection { table, place: &relation.place, ids };
-                selection.append_edits(self.db, position, &mut self.remaining, &mut edits).await?;
+                selection.append_edits(self.db, position, &mut self.remaining, &mut edits, &mut self.observed).await?;
             }
         }
         Ok(edits)
-    }
-
-    fn observe(&mut self, edits: &[Edit]) -> Result<(), Refusal> {
-        for edit in edits {
-            if let Some(record) = edit.images().1 { observe(&mut self.dependencies, record)?; }
-        }
-        Ok(())
     }
 }
 
@@ -1030,7 +1052,8 @@ mod tests {
         let selection = Selection { table: &table, place: &[5], ids: None };
         let old = row(1, -8, Some(0));
         let updated = row(1, -8, Some(-2));
-        let same = row(1, 0, None);
+        let mut same = row(1, 0, None);
+        same.units = [vec![11]].into();
         let deleted = [row(3, 0, None), row(2, 0, None)];
         let added = [row(6, i64::MIN, None), row(4, 0, None)];
         let db = Pages {
@@ -1042,7 +1065,9 @@ mod tests {
         };
         let mut remaining = db.rows.values().flatten().map(|r| 64 + codec().serialize(&(&table, r)).unwrap().len()).sum();
         let mut edits = vec![Edit::Remove(Record { key: [255; 32], bytes: vec![] })];
-        ready(selection.append_edits(&db, 8, &mut remaining, &mut edits)).unwrap();
+        let mut observed = ObservedUnits::Held([[9; 32]].into());
+        ready(selection.append_edits(&db, 8, &mut remaining, &mut edits, &mut observed)).unwrap();
+        assert_eq!(observed.finish().unwrap(), BTreeSet::from([[9; 32], unit_id(&[1]), unit_id(&[4]), unit_id(&[6])]));
         assert_eq!(remaining, 0);
         let [Edit::Remove(prefix), puts @ .., Edit::Remove(first), Edit::Remove(last)] = edits.as_slice() else { panic!() };
         assert_eq!(prefix.key, [255; 32]);
@@ -1082,14 +1107,15 @@ mod tests {
         let key = selection.hold(&same, &mut budget, &mut Vec::new(), &mut bytes).unwrap();
         let mut images = BTreeMap::from([(key, Image::Before(bytes.clone()))]);
         let mut equal = Vec::new();
-        difference(&mut images, &mut equal, key, &mut bytes).unwrap();
+        assert!(!difference(&mut images, &mut equal, key, &mut bytes).unwrap());
         assert!(equal.is_empty());
         assert_eq!(bytes.len() + 64, size);
         assert!(matches!(images.first_key_value(), Some((_, Image::Seen))));
         let run = |before, after, mut remaining| {
             let db = Pages { rows: [(0, before), (1, after)].into(), ..Pages::default() };
             let mut edits = Vec::new();
-            ready(selection.append_edits(&db, 1, &mut remaining, &mut edits)).map(|()| (edits.len(), remaining))
+            let mut observed = ObservedUnits::Held(BTreeSet::new());
+            ready(selection.append_edits(&db, 1, &mut remaining, &mut edits, &mut observed)).map(|()| (edits.len(), remaining))
         };
         let one = vec![same.clone()];
         let repeated = vec![same.clone(), same.clone()];
@@ -1154,6 +1180,61 @@ mod tests {
         db.closed.clear();
         db.rows.get_mut(&0).unwrap().push(row(2, 1, Some(5)));
         assert!(matches!(read(&db), Err(Refusal::InvalidHistory)));
+    }
+
+    #[test]
+    fn replay_keeps_units_of_removed_rows_and_checks_new_units_before_release() {
+        use rtdb_schema::model::Value;
+        let table = TableName::new("app", "orders").unwrap();
+        let mut changed = row(1, -8, None);
+        changed.units = [vec![8], vec![9]].into();
+        changed.columns.insert("payload".into(), Value::Binary(vec![42; 64 << 10]));
+        let mut db = Pages {
+            head: 3,
+            rows: [
+                (3, vec![row(1, -8, None), row(2, 0, None), row(3, 0, None)]),
+                (4, vec![row(2, 0, None), changed, row(4, 0, None)]),
+            ].into(),
+            ..Pages::default()
+        };
+        let (prior, baseline) = ready(baseline_tracking(&db, vec![relation(&table, &[5])], [[7; 32]].into(), MAX_BYTES)).unwrap();
+        let mut expected = BTreeSet::from([[7; 32]]);
+        for record in baseline.records { expected.extend(decode(&record.bytes).unwrap().units.iter().map(|u| unit_id(u))); }
+        assert_eq!(prior.dependencies, expected);
+        db.head = 4;
+        let Continuation::Changes((next, turns)) = ready(resume(&db, prior.clone(), 4, MAX_BYTES, 1)).unwrap() else { panic!() };
+        assert_eq!(turns.len(), 1);
+        for after in turns[0].edits.iter().filter_map(|edit| edit.images().1) {
+            expected.extend(decode(&after.bytes).unwrap().units.iter().map(|unit| unit_id(unit)));
+        }
+        assert!(expected.contains(&unit_id(&[3])));
+        assert!(expected.contains(&unit_id(&[9])));
+        assert_eq!(next.dependencies, expected);
+        db.closed.insert(unit_id(&[9]));
+        assert!(matches!(ready(resume(&db, prior, 4, MAX_BYTES, 1)),
+            Ok(Continuation::Invalidated { closed }) if closed == BTreeSet::from([unit_id(&[9])])));
+    }
+
+    #[test]
+    fn inventory_overflow_waits_for_page_validation_and_budget_admission() {
+        let table = TableName::new("app", "orders").unwrap();
+        let relations = [relation(&table, &[5])];
+        let mut db = Pages { head: 1, rows: [(1, vec![row(3, 0, None)])].into(), ..Pages::default() };
+        let schema = ready(catalog(&db, &relations, 0, MAX_BYTES)).unwrap();
+        let read = |db: &Pages, remaining| {
+            let mut observed = ObservedUnits::Held([unit_id(&[1])].into());
+            observed.observe(&row(1, 0, None), 1);
+            assert!(matches!(observed, ObservedUnits::Held(_)));
+            observed.observe(&row(2, 0, None), 1);
+            assert!(matches!(observed, ObservedUnits::Overflow));
+            let tables = selected_tables(&relations).collect::<Result<Vec<_>, _>>().unwrap();
+            let mut replay = Replay { db, tables, next: Vec::new(), budget: MAX_BYTES, remaining, observed };
+            ready(replay.turn(1, &schema)).map(|turn| turn.is_some())
+        };
+        assert_eq!(read(&db, MAX_BYTES), Err(Refusal::TooLarge));
+        assert_eq!(read(&db, 0), Ok(false));
+        db.rows.get_mut(&1).unwrap().push(row(3, 0, None));
+        assert_eq!(read(&db, MAX_BYTES), Err(Refusal::InvalidHistory));
     }
 
     #[test]
@@ -1257,7 +1338,7 @@ mod tests {
         assert!(tables.iter().all(|table| table.places.len() == 32));
         assert!(tables.iter().map(|table| &table.table).eq(initial.iter().map(|def| &def.table)));
         let mut replay = Replay {
-            db: &db, tables, next: Vec::new(), budget: MAX_BYTES, remaining: MAX_BYTES, dependencies: BTreeSet::new(),
+            db: &db, tables, next: Vec::new(), budget: MAX_BYTES, remaining: MAX_BYTES, observed: ObservedUnits::Held(BTreeSet::new()),
         };
         assert!(ready(replay.replacement(2, &initial)).unwrap().is_none());
         let allocation = replay.next.as_ptr();
