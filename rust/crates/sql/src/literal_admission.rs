@@ -61,12 +61,12 @@ impl LiteralAdmission {
         if let Some(admitted) = self
             .temporal
             .iter()
-            .find(|entry| entry.occurrence == occurrence && entry.kind == kind)
+            .find(|entry| sql_step::same_literal(entry.occurrence == occurrence, entry.kind == kind))
         {
-            return admitted.parsed.clone().unwrap_or(Value::Null);
+            return sql_step::admitted_value(admitted.parsed.clone(), Value::Null);
         }
         let parsed = kind.parse(input);
-        let value = parsed.clone().unwrap_or(Value::Null);
+        let value = sql_step::admitted_value(parsed.clone(), Value::Null);
         self.temporal.push(AdmittedLiteral {
             occurrence,
             kind,
@@ -84,7 +84,7 @@ impl LiteralAdmission {
             Some(
                 PlanningDiagnostic::new(format!(
                     "Cannot parse {kind}: {input} - failed with message {}",
-                    cause.as_deref().unwrap_or("null")
+                    sql_step::parse_message(cause.as_deref())
                 ))
                 .with_detail(key, input.clone())
                 .with_detail("msg", serde_json::json!(cause)),
@@ -143,24 +143,37 @@ impl LiteralAdmission {
     }
 }
 
+pub(crate) fn temporal_kind(data_type: &ast::DataType) -> Option<TemporalLiteralKind> {
+    use ast::DataType as D;
+    match data_type {
+        D::Date => Some(TemporalLiteralKind::Date),
+        D::Timestamp { precision, is_timestamptz, .. } =>
+            sql_step::plain_temporal(*precision, *is_timestamptz, TemporalLiteralKind::Timestamp),
+        D::Time { precision, with_time_zone } =>
+            sql_step::plain_temporal(*precision, *with_time_zone, TemporalLiteralKind::Time),
+        _ => None,
+    }
+}
+
+fn typed_string_kind(data_type: &ast::DataType) -> Result<Option<TemporalLiteralKind>> {
+    use ast::DataType as D;
+    match data_type {
+        D::Uuid | D::Uri | D::Keyword | D::Duration(None) => Ok(None),
+        other => temporal_kind(other).map(Some)
+            .ok_or_else(|| grammar_rejected(format!("Typed string literal {other:?}"))),
+    }
+}
+
 impl SyntaxReader for LiteralAdmission {
     type Stop = Anomaly;
 
     fn literal(&mut self, literal: &ast::Literal) -> Result<()> {
         match literal {
-            ast::Literal::TypedString { data_type, value, value_span } => match data_type {
-                ast::DataType::Date => {
-                    self.temporal(*value_span, TemporalLiteralKind::Date, value);
+            ast::Literal::TypedString { data_type, value, value_span } => {
+                if let Some(kind) = typed_string_kind(data_type)? {
+                    self.temporal(*value_span, kind, value);
                 }
-                ast::DataType::Timestamp { precision: None, is_timestamptz: false, .. } => {
-                    self.temporal(*value_span, TemporalLiteralKind::Timestamp, value);
-                }
-                ast::DataType::Time { precision: None, with_time_zone: false } => {
-                    self.temporal(*value_span, TemporalLiteralKind::Time, value);
-                }
-                ast::DataType::Uuid | ast::DataType::Uri | ast::DataType::Keyword | ast::DataType::Duration(None) => {}
-                other => return Err(grammar_rejected(format!("Typed string literal {other:?}"))),
-            },
+            }
             ast::Literal::Interval { value, value_span, leading: None, .. } => {
                 self.temporal(*value_span, TemporalLiteralKind::Interval, value);
             }

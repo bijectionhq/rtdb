@@ -1524,3 +1524,262 @@ fn a_custom_type_requires_exactly_one_identifier() {
     assert_eq!(type_name_step(&[7]), Some(&7));
     assert_eq!(type_name_step(&[7, 8]), None);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is RowNumber <==> name@ == "row_number"@,
+    (out == WindowKind::Offset(Direction::Lead)) <==> name@ == "lead"@,
+    (out == WindowKind::Offset(Direction::Lag)) <==> name@ == "lag"@,
+    out is Unsupported <==> name@ != "row_number"@ && name@ != "lead"@ && name@ != "lag"@,
+))]
+pub(crate) fn window_kind(name: &str) -> WindowKind {
+    match name {
+        "row_number" => WindowKind::RowNumber,
+        "lead" => WindowKind::Offset(Direction::Lead),
+        "lag" => WindowKind::Offset(Direction::Lag),
+        _ => WindowKind::Unsupported,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (descending == other_descending && first == other_first),
+))]
+pub(crate) fn same_sort_flags(descending: bool, first: bool, other_descending: bool, other_first: bool) -> bool {
+    descending == other_descending && first == other_first
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if local.len() == 0 { inherited } else { local },
+))]
+pub(crate) fn inherited_order<'a, T>(local: &'a [T], inherited: &'a [T]) -> &'a [T] {
+    if local.is_empty() { inherited } else { local }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModifierIssue { Unsupported(&'static str), Invalid(&'static str) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match modifiers {
+        WindowModifiers::Plain => None,
+        WindowModifiers::Frame => Some(ModifierIssue::Unsupported("Window frames are unsupported")),
+        WindowModifiers::UnsupportedCall => Some(ModifierIssue::Unsupported("Window function modifiers")),
+        WindowModifiers::UnsupportedArguments => Some(ModifierIssue::Unsupported("Window argument modifiers")),
+        WindowModifiers::InvalidCall => Some(ModifierIssue::Invalid("Window function modifiers")),
+        WindowModifiers::InvalidArguments => Some(ModifierIssue::Invalid("Window argument modifiers")),
+    },
+))]
+pub(crate) fn modifier_issue(modifiers: WindowModifiers) -> Option<ModifierIssue> {
+    use ModifierIssue::{Invalid, Unsupported};
+    match modifiers {
+        WindowModifiers::Plain => None,
+        WindowModifiers::Frame => Some(Unsupported("Window frames are unsupported")),
+        WindowModifiers::UnsupportedCall => Some(Unsupported("Window function modifiers")),
+        WindowModifiers::UnsupportedArguments => Some(Unsupported("Window argument modifiers")),
+        WindowModifiers::InvalidCall => Some(Invalid("Window function modifiers")),
+        WindowModifiers::InvalidArguments => Some(Invalid("Window argument modifiers")),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowDiagnostic {
+    Grammar(&'static str),
+    Named,
+    Unsupported,
+    DefaultExpression,
+    NullTreatment,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Named <==> refusal is RowNumberArguments,
+    out is Unsupported <==> refusal is Unsupported,
+    out is DefaultExpression <==> refusal is HasDefault,
+    out is NullTreatment <==> refusal is HasNullTreatment,
+    out matches WindowDiagnostic::Grammar(message) ==> message@ == if refusal is Wildcard {
+        "A named or wildcard window function argument"@
+    } else { "LEAD/LAG without one to three arguments"@ },
+))]
+pub(crate) fn window_diagnostic(refusal: WindowRefusal) -> WindowDiagnostic {
+    match refusal {
+        WindowRefusal::Wildcard => WindowDiagnostic::Grammar("A named or wildcard window function argument"),
+        WindowRefusal::BadArity => WindowDiagnostic::Grammar("LEAD/LAG without one to three arguments"),
+        WindowRefusal::RowNumberArguments => WindowDiagnostic::Named,
+        WindowRefusal::Unsupported => WindowDiagnostic::Unsupported,
+        WindowRefusal::HasDefault => WindowDiagnostic::DefaultExpression,
+        WindowRefusal::HasNullTreatment => WindowDiagnostic::NullTreatment,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PartitionIssue<E> { Syntax, Binding(E), NotColumn }
+
+/// Never bind a partition key whose syntax is already inadmissible.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires reference ==> call_requires(bind, ()),
+    ensures
+        (out == Err(PartitionIssue::Syntax)) <==> !reference,
+        out matches Ok(id) ==> call_ensures(bind, (), Ok::<Option<T>, E>(Some(id))),
+        out matches Err(PartitionIssue::Binding(e)) ==> call_ensures(bind, (), Err::<Option<T>, E>(e)),
+        out == Err(PartitionIssue::NotColumn) ==> call_ensures(bind, (), Ok::<Option<T>, E>(None)),
+))]
+pub(crate) fn partition_key<T, E, F: FnOnce() -> Result<Option<T>, E>>(
+    reference: bool, bind: F,
+) -> Result<T, PartitionIssue<E>> {
+    if !reference { return Err(PartitionIssue::Syntax); }
+    match bind() {
+        Ok(Some(id)) => Ok(id),
+        Ok(None) => Err(PartitionIssue::NotColumn),
+        Err(e) => Err(PartitionIssue::Binding(e)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == if text { "#>>"@ } else { "#>"@ },
+))]
+pub(crate) fn path_operator(text: bool) -> &'static str {
+    if text { "#>>" } else { "#>" }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (keyword matches Some(word) && word@ == "PREPARE"@),
+))]
+pub(crate) fn starts_prepare(keyword: Option<&str>) -> bool {
+    match keyword {
+        Some(word) => word == "PREPARE",
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if eof && count > 0 { (count - 1) as usize } else { count },
+))]
+pub(crate) fn before_eof(count: usize, eof: bool) -> usize {
+    if eof && count > 0 { count - 1 } else { count }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (first, last) {
+        (Some(start), Some(end)) => Some((start, end)),
+        _ => None,
+    },
+))]
+pub(crate) fn statement_bounds(first: Option<usize>, last: Option<usize>) -> Option<(usize, usize)> {
+    match first {
+        Some(start) => match last {
+            Some(end) => Some((start, end)),
+            None => None,
+        },
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match parsed { Ok(value) => value, Err(_) => null },
+))]
+pub(crate) fn admitted_value<T, E>(parsed: Result<T, E>, null: T) -> T {
+    match parsed {
+        Ok(value) => value,
+        Err(_) => null,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_span && same_kind),
+))]
+pub(crate) fn same_literal(same_span: bool, same_kind: bool) -> bool {
+    same_span && same_kind
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match cause { Some(message) => message@, None => "null"@ },
+))]
+pub(crate) fn parse_message(cause: Option<&str>) -> &str {
+    match cause {
+        Some(message) => message,
+        None => "null",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !bypass && count > 0,
+))]
+pub(crate) fn emit_diagnostics(bypass: bool, count: usize) -> bool {
+    !bypass && count > 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> shape is Integer,
+    out matches Some(token) ==> token == digits,
+))]
+pub(crate) fn ordinal_digits(shape: NumericShape, digits: &str) -> Option<&str> {
+    match shape {
+        NumericShape::Integer => Some(digits),
+        NumericShape::Float | NumericShape::MissingDigits => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        shape is Integer ==> call_requires(integer, ()),
+        shape is Float ==> call_requires(float, ()),
+        shape is MissingDigits ==> call_requires(missing, ()),
+    ensures
+        shape is Integer ==> call_ensures(integer, (), out),
+        shape is Float ==> call_ensures(float, (), out),
+        shape is MissingDigits ==> call_ensures(missing, (), out),
+))]
+pub(crate) fn parse_numeric<T, I: FnOnce() -> T, F: FnOnce() -> T, M: FnOnce() -> T>(
+    shape: NumericShape, integer: I, float: F, missing: M,
+) -> T {
+    match shape {
+        NumericShape::Integer => integer(),
+        NumericShape::Float => float(),
+        NumericShape::MissingDigits => missing(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if precision is None && !zoned { Some(kind) } else { None },
+))]
+pub(crate) fn plain_temporal<T>(precision: Option<u64>, zoned: bool, kind: T) -> Option<T> {
+    if precision.is_none() && !zoned { Some(kind) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn window_selection_preserves_inheritance_and_error_priority() {
+    assert_eq!(window_kind("lead"), WindowKind::Offset(Direction::Lead));
+    assert_eq!(window_kind("lag"), WindowKind::Offset(Direction::Lag));
+    assert_eq!(window_kind("LEAD"), WindowKind::Unsupported);
+    assert_eq!(inherited_order(&[], &[1]), &[1]);
+    assert_eq!(inherited_order(&[2], &[1]), &[2]);
+    assert!(!same_sort_flags(true, false, true, true));
+    assert_eq!(partition_key(false, || Ok::<_, u8>(Some(1))), Err(PartitionIssue::Syntax));
+    assert_eq!(partition_key(true, || Err::<Option<u8>, _>(7)), Err(PartitionIssue::Binding(7)));
+    assert_eq!(partition_key(true, || Ok::<Option<u8>, u8>(None)), Err(PartitionIssue::NotColumn));
+    assert_eq!(modifier_issue(WindowModifiers::InvalidCall), Some(ModifierIssue::Invalid("Window function modifiers")));
+    assert_eq!(window_diagnostic(WindowRefusal::HasDefault), WindowDiagnostic::DefaultExpression);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn batch_bounds_and_literal_diagnostics_preserve_source_distinctions() {
+    assert_eq!(before_eof(0, true), 0);
+    assert_eq!(before_eof(2, true), 1);
+    assert_eq!(before_eof(2, false), 2);
+    assert!(starts_prepare(Some("PREPARE")));
+    assert!(!starts_prepare(None));
+    assert_eq!(statement_bounds(Some(3), Some(8)), Some((3, 8)));
+    assert_eq!(statement_bounds(None, None), None);
+    assert_eq!(ordinal_digits(NumericShape::Float, "1e2"), None);
+    assert_eq!(parse_numeric(NumericShape::Integer, || 1, || 2, || 3), 1);
+    assert_eq!(path_operator(true), "#>>");
+    assert_eq!(plain_temporal(Some(0), false, 1), None);
+    assert_eq!(plain_temporal(None, true, 1), None);
+    assert!(!same_literal(true, false));
+    assert_eq!(admitted_value(Err("invalid"), 0), 0);
+    assert_eq!(parse_message(None), "null");
+    assert!(!emit_diagnostics(true, 1));
+    assert!(emit_diagnostics(false, 1));
+}

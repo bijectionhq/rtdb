@@ -7,7 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::attachment::{BoundWindow, ExpressionInput};
 use crate::errors::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::expression::{ExpressionBinder, Replacements};
-use crate::sql_step::{self, DerivedWindowVerdict, Direction, OrderRefusal, WindowCall, WindowKind, WindowModifiers, WindowRefusal};
+use crate::sql_step::{self, DerivedWindowVerdict, Direction, OrderRefusal, WindowCall, WindowModifiers, WindowRefusal};
 
 /// A SELECT's definitions in declaration order, with inheritance resolved within that SELECT.
 pub(crate) struct NamedWindows<'a>(BTreeMap<String, WindowSpecification<'a>>);
@@ -70,23 +70,25 @@ impl<'a> NamedWindows<'a> {
         };
         if let Some(base) = &spec.base_window {
             let base = self.named(base)?;
-            match sql_step::derived_window_valid(
+            validate_inheritance(sql_step::derived_window_valid(
                 !specification.partition_by.is_empty(),
                 !specification.order_by.is_empty(),
                 !base.order_by.is_empty(),
                 base.has_frame,
-            ) {
-                DerivedWindowVerdict::HasPartitionBy => return Err(error("A derived window cannot specify PARTITION BY")),
-                DerivedWindowVerdict::OverridesOrderBy => return Err(error("A derived window cannot override ORDER BY")),
-                DerivedWindowVerdict::BaseHasFrame => return Err(error("A window with a frame cannot be inherited")),
-                DerivedWindowVerdict::Ok => {}
-            }
+            ))?;
             specification.partition_by = base.partition_by;
-            if specification.order_by.is_empty() {
-                specification.order_by = base.order_by;
-            }
+            specification.order_by = sql_step::inherited_order(specification.order_by, base.order_by);
         }
         Ok(specification)
+    }
+}
+
+fn validate_inheritance(verdict: DerivedWindowVerdict) -> Result<()> {
+    match verdict {
+        DerivedWindowVerdict::HasPartitionBy => Err(error("A derived window cannot specify PARTITION BY")),
+        DerivedWindowVerdict::OverridesOrderBy => Err(error("A derived window cannot override ORDER BY")),
+        DerivedWindowVerdict::BaseHasFrame => Err(error("A window with a frame cannot be inherited")),
+        DerivedWindowVerdict::Ok => Ok(()),
     }
 }
 
@@ -147,13 +149,11 @@ pub(crate) fn bind_window(
 }
 
 fn check_modifiers(name: &str, modifiers: WindowModifiers) -> Result<()> {
-    match modifiers {
-        WindowModifiers::Frame => Err(unsupported("Window frames are unsupported")),
-        WindowModifiers::UnsupportedCall => Err(unsupported("Window function modifiers")),
-        WindowModifiers::InvalidCall => Err(grammar_rejected(format!("Window function modifiers on {name}"))),
-        WindowModifiers::UnsupportedArguments => Err(unsupported("Window argument modifiers")),
-        WindowModifiers::InvalidArguments => Err(grammar_rejected(format!("Window argument modifiers on {name}"))),
-        WindowModifiers::Plain => Ok(()),
+    use sql_step::ModifierIssue;
+    match sql_step::modifier_issue(modifiers) {
+        Some(ModifierIssue::Unsupported(message)) => Err(unsupported(message)),
+        Some(ModifierIssue::Invalid(site)) => Err(grammar_rejected(format!("{site} on {name}"))),
+        None => Ok(()),
     }
 }
 
@@ -168,23 +168,18 @@ fn window_arguments<'a>(name: &str, args: &'a [ast::CallArg], treatment: bool) -
             sql_step::window_argument(value, name == "count").map_err(|refusal| window_refusal(name, refusal))
         })
         .collect::<Result<Vec<_>>>()?;
-    let kind = match name {
-        "row_number" => WindowKind::RowNumber,
-        "lead" => WindowKind::Offset(Direction::Lead),
-        "lag" => WindowKind::Offset(Direction::Lag),
-        _ => WindowKind::Unsupported,
-    };
+    let kind = sql_step::window_kind(name);
     sql_step::window_call(kind, &arguments, treatment).map_err(|refusal| window_refusal(name, refusal))
 }
 
 fn window_refusal(name: &str, refusal: WindowRefusal) -> Anomaly {
-    match refusal {
-        WindowRefusal::Wildcard => grammar_rejected("A named or wildcard window function argument"),
-        WindowRefusal::BadArity => grammar_rejected("LEAD/LAG without one to three arguments"),
-        WindowRefusal::HasDefault => Anomaly::from_code(crate::errors::LEAD_LAG_DEFAULT_EXPR, "LEAD/LAG default expressions are not currently supported"),
-        WindowRefusal::HasNullTreatment => Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported"),
-        WindowRefusal::RowNumberArguments => grammar_rejected(format!("Window function {name}")),
-        WindowRefusal::Unsupported => unsupported(format!("Window function {name}")),
+    use sql_step::WindowDiagnostic;
+    match sql_step::window_diagnostic(refusal) {
+        WindowDiagnostic::Grammar(message) => grammar_rejected(message),
+        WindowDiagnostic::DefaultExpression => Anomaly::from_code(crate::errors::LEAD_LAG_DEFAULT_EXPR, "LEAD/LAG default expressions are not currently supported"),
+        WindowDiagnostic::NullTreatment => Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported"),
+        WindowDiagnostic::Named => grammar_rejected(format!("Window function {name}")),
+        WindowDiagnostic::Unsupported => unsupported(format!("Window function {name}")),
     }
 }
 
@@ -221,6 +216,21 @@ fn order_flags(order: &ast::OrderByExpr) -> Result<(bool, bool)> {
         })
 }
 
+fn bind_partition(
+    expressions: &mut ExpressionBinder<'_, '_>, input: &ExpressionInput<'_>,
+    replacements: &Replacements, column: &ast::Expr,
+) -> Result<ColumnId> {
+    use sql_step::PartitionIssue;
+    let reference = matches!(column.kind, ast::ExprKind::Ident(_) | ast::ExprKind::CompoundIdent(_));
+    sql_step::partition_key(reference, || {
+        expressions.expr_in(column, input.scope(), replacements).map(|expr| expr.direct_column_id())
+    }).map_err(|issue| match issue {
+        PartitionIssue::Syntax => grammar_rejected("A non-column-reference window partition key"),
+        PartitionIssue::Binding(e) => e,
+        PartitionIssue::NotColumn => error("Window partitions require column references"),
+    })
+}
+
 fn bind_specification(
     expressions: &mut ExpressionBinder<'_, '_>,
     input: &mut ExpressionInput<'_>,
@@ -229,19 +239,9 @@ fn bind_specification(
     result_name: String,
     function: WindowFunction,
 ) -> Result<(Field, BoundWindow)> {
-    let partition_by = specification
-        .partition_by
-        .iter()
-        .map(|column| {
-            if !matches!(column.kind, ast::ExprKind::Ident(_) | ast::ExprKind::CompoundIdent(_)) {
-                return Err(grammar_rejected("A non-column-reference window partition key"));
-            }
-            match expressions.expr_in(column, input.scope(), replacements)? {
-                Expr::Column { id, .. } => Ok(id),
-                _ => Err(error("Window partitions require column references")),
-            }
-        })
-        .collect::<Result<Vec<ColumnId>>>()?;
+    let partition_by = specification.partition_by.iter()
+        .map(|column| bind_partition(expressions, input, replacements, column))
+        .collect::<Result<Vec<_>>>()?;
     let mut keys = Vec::new();
     let order_by = specification
         .order_by

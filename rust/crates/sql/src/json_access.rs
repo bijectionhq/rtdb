@@ -36,7 +36,7 @@ impl JsonAccess {
         let ast::ExprKind::Array(elements) = &unwrap(argument).kind else {
             return Err(Anomaly::from_code(crate::errors::NON_LITERAL_JSON_PATH, format!(
                     "PostgreSQL {} operator currently only supports literal array paths",
-                    if matches!(self, Self::Path) { "#>" } else { "#>>" }
+                    crate::sql_step::path_operator(self.returns_text())
                 )));
         };
         elements.iter().map(step).collect()
@@ -59,18 +59,25 @@ fn step(mut expression: &ast::Expr) -> Result<PathStep<&str>> {
         let ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr } = kind else {
             break path_literal(kind)?;
         };
-        let minimum = matches!(&expr.kind, ast::ExprKind::Literal(ast::Literal::Number(raw))
-            if minimum_magnitude(raw));
+        let minimum = immediate_minimum(&expr.kind);
         let Some(next) = path_minus(signs, minimum) else {
             break Some(PathStep::Index(i64::MIN));
         };
         signs = next;
         expression = expr;
     };
-    signed_path(signs, literal).map_err(|refusal| match refusal {
+    signed_path(signs, literal).map_err(path_error)
+}
+
+fn immediate_minimum(kind: &ast::ExprKind) -> bool {
+    matches!(kind, ast::ExprKind::Literal(ast::Literal::Number(raw)) if minimum_magnitude(raw))
+}
+
+fn path_error(refusal: PathRefusal) -> Anomaly {
+    match refusal {
         PathRefusal::NonLiteral => nonliteral(),
         PathRefusal::Overflow => crate::errors::error("Integer literal exceeds signed 64 bits"),
-    })
+    }
 }
 
 fn path_literal(kind: &ast::ExprKind) -> Result<Option<PathStep<&str>>> {

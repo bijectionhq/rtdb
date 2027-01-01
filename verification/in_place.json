@@ -174900,7 +174900,24 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::substring": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::temporal_axes": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::trim": "rust/crates/sql/src/syntax_walk_step.rs",
-        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
+        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs",
+        "rtdb_sql::sql_step::window_kind": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::same_sort_flags": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::inherited_order": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::modifier_issue": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::window_diagnostic": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::partition_key": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::path_operator": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::starts_prepare": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::before_eof": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::statement_bounds": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::admitted_value": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::same_literal": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::parse_message": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::emit_diagnostics": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::ordinal_digits": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::parse_numeric": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::plain_temporal": "rust/crates/sql/src/sql_step.rs"
       },
       "controls": {
         "an_excess_precision_reads_as_a_zoned_time": {
@@ -176758,6 +176775,125 @@
           "find": "if name == \"pg_get_indexdef\" { return CatalogName::IndexDef; }",
           "replace": "if name == \"pg_get_indexdef\" { return CatalogName::GetExpr; }",
           "defect": "Take the definition of an index for an expression."
+        },
+        "sql_window_kind_mutant": {
+          "function": "rtdb_sql::sql_step::window_kind",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "\"lead\" => WindowKind::Offset(Direction::Lead),",
+          "replace": "\"lead\" => WindowKind::Offset(Direction::Lag),",
+          "defect": "Reverse the offset direction for LEAD."
+        },
+        "sql_same_sort_flags_mutant": {
+          "function": "rtdb_sql::sql_step::same_sort_flags",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "descending == other_descending && first == other_first\n}",
+          "replace": "descending == other_descending || first == other_first\n}",
+          "defect": "Merge windows when only one sort flag matches."
+        },
+        "sql_inherited_order_mutant": {
+          "function": "rtdb_sql::sql_step::inherited_order",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if local.is_empty() { inherited } else { local }",
+          "replace": "if local.is_empty() { local } else { inherited }",
+          "defect": "Reverse inheritance preference."
+        },
+        "sql_modifier_issue_mutant": {
+          "function": "rtdb_sql::sql_step::modifier_issue",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(Invalid(\"Window argument modifiers\"))",
+          "replace": "Some(Unsupported(\"Window argument modifiers\"))",
+          "defect": "Treat invalid argument syntax as unsupported."
+        },
+        "sql_window_diagnostic_mutant": {
+          "function": "rtdb_sql::sql_step::window_diagnostic",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "WindowRefusal::HasDefault => WindowDiagnostic::DefaultExpression",
+          "replace": "WindowRefusal::HasDefault => WindowDiagnostic::NullTreatment",
+          "defect": "Report a default as a null treatment."
+        },
+        "sql_partition_key_mutant": {
+          "function": "rtdb_sql::sql_step::partition_key",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if !reference { return Err(PartitionIssue::Syntax); }",
+          "replace": "if reference { return Err(PartitionIssue::Syntax); }",
+          "defect": "Reject column references instead of other expressions."
+        },
+        "sql_path_operator_mutant": {
+          "function": "rtdb_sql::sql_step::path_operator",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if text { \"#>>\" } else { \"#>\" }",
+          "replace": "if text { \"#>\" } else { \"#>>\" }",
+          "defect": "Reverse JSON path operator labels."
+        },
+        "sql_starts_prepare_mutant": {
+          "function": "rtdb_sql::sql_step::starts_prepare",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(word) => word == \"PREPARE\",",
+          "replace": "Some(word) => word != \"PREPARE\",",
+          "defect": "Recognize other keywords as PREPARE."
+        },
+        "sql_before_eof_mutant": {
+          "function": "rtdb_sql::sql_step::before_eof",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if eof && count > 0 { count - 1 }",
+          "replace": "if !eof && count > 0 { count - 1 }",
+          "defect": "Remove a real token instead of EOF."
+        },
+        "sql_statement_bounds_mutant": {
+          "function": "rtdb_sql::sql_step::statement_bounds",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(end) => Some((start, end)),",
+          "replace": "Some(end) => Some((end, start)),",
+          "defect": "Reverse statement bounds."
+        },
+        "sql_admitted_value_mutant": {
+          "function": "rtdb_sql::sql_step::admitted_value",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Ok(value) => value,\n        Err(_) => null,",
+          "replace": "Ok(value) => null,\n        Err(_) => null,",
+          "defect": "Drop successfully parsed temporal literals."
+        },
+        "sql_same_literal_mutant": {
+          "function": "rtdb_sql::sql_step::same_literal",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    same_span && same_kind\n}",
+          "replace": "    same_span || same_kind\n}",
+          "defect": "Reuse literals across different occurrences."
+        },
+        "sql_parse_message_mutant": {
+          "function": "rtdb_sql::sql_step::parse_message",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "None => \"null\",",
+          "replace": "None => \"\",",
+          "defect": "Lose the missing message placeholder."
+        },
+        "sql_emit_diagnostics_mutant": {
+          "function": "rtdb_sql::sql_step::emit_diagnostics",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    !bypass && count > 0\n}",
+          "replace": "    !bypass && count > 1\n}",
+          "defect": "Suppress a single planning error."
+        },
+        "sql_ordinal_digits_mutant": {
+          "function": "rtdb_sql::sql_step::ordinal_digits",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "NumericShape::Integer => Some(digits),",
+          "replace": "NumericShape::Integer => None,",
+          "defect": "Ignore integer ordinals."
+        },
+        "sql_parse_numeric_mutant": {
+          "function": "rtdb_sql::sql_step::parse_numeric",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "NumericShape::Integer => integer(),",
+          "replace": "NumericShape::Integer => float(),",
+          "defect": "Use floating point parsing for integer tokens."
+        },
+        "sql_plain_temporal_mutant": {
+          "function": "rtdb_sql::sql_step::plain_temporal",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if precision.is_none() && !zoned { Some(kind) }",
+          "replace": "if precision.is_none() || !zoned { Some(kind) }",
+          "defect": "Admit temporal literal qualifiers."
         }
       },
       "in_part": [

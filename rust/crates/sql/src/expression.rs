@@ -98,6 +98,19 @@ impl<'bind, 'input> ExpressionBinder<'bind, 'input> {
     }
 }
 
+fn duration_literal(value: &str) -> Result<Expr> {
+    rtdb_storage_encoding::temporal_text::DurationLiteral::parse(value)
+        .map(Expr::DurationLiteral)
+        .map_err(|message| error(format!("Cannot parse duration: {value} - failed with message {message}")))
+}
+
+fn uri_literal(value: &str) -> Result<Expr> {
+    rtdb_storage_encoding::uri::UriParts::parse(value).map_err(|failure| {
+        error(format!("Cannot parse uri: {}", sql_step::parse_message(failure.message.as_deref())))
+    })?;
+    Ok(Expr::Literal(Value::Uri(value.to_owned())))
+}
+
 fn with_negation(expr: Expr, negated: bool) -> Expr {
     step::predicate(expr, negated, |value| Expr::unary(UnaryOp::Not, value))
 }
@@ -888,20 +901,14 @@ impl ExpressionBinder<'_, '_> {
     }
 
     fn typed_literal(&mut self, data_type: &ast::DataType, value: &str, value_span: Span) -> Result<Expr> {
-        use crate::literal_admission::TemporalLiteralKind as Temporal;
-        Ok(match data_type {
-            ast::DataType::Date => {
-                Expr::Literal(self.state.literals.temporal(value_span, Temporal::Date, value))
-            }
-            ast::DataType::Timestamp { precision: None, is_timestamptz: false, .. } => {
-                Expr::Literal(self.state.literals.temporal(value_span, Temporal::Timestamp, value))
-            }
-            ast::DataType::Time { precision: None, with_time_zone: false } => {
-                let admitted = self.state.literals.temporal(value_span, Temporal::Time, value);
-                Expr::cast_target(Expr::Literal(admitted), self.cast_target(data_type)?)
-            }
-            other => self.scalar_literal(other, value)?,
-        })
+        use crate::literal_admission::{TemporalLiteralKind, temporal_kind};
+        let Some(kind) = temporal_kind(data_type) else { return self.scalar_literal(data_type, value) };
+        let literal = Expr::Literal(self.state.literals.temporal(value_span, kind, value));
+        if kind == TemporalLiteralKind::Time {
+            Ok(Expr::cast_target(literal, self.cast_target(data_type)?))
+        } else {
+            Ok(literal)
+        }
     }
 
     fn scalar_literal(&self, data_type: &ast::DataType, value: &str) -> Result<Expr> {
@@ -910,20 +917,11 @@ impl ExpressionBinder<'_, '_> {
                 Expr::Literal(Value::Utf8(value.to_owned())),
                 self.cast_target(data_type)?,
             ),
-            ast::DataType::Uri => {
-                rtdb_storage_encoding::uri::UriParts::parse(value).map_err(|failure| {
-                    error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null")))
-                })?;
-                Expr::Literal(Value::Uri(value.to_owned()))
-            }
+            ast::DataType::Uri => return uri_literal(value),
             ast::DataType::Keyword => {
                 Expr::Literal(Value::Keyword(rtdb_storage_encoding::id::Keyword::parse(value)?))
             }
-            ast::DataType::Duration(None) => Expr::DurationLiteral(
-                rtdb_storage_encoding::temporal_text::DurationLiteral::parse(value).map_err(|message| {
-                    error(format!("Cannot parse duration: {value} - failed with message {message}"))
-                })?,
-            ),
+            ast::DataType::Duration(None) => return duration_literal(value),
             other => return Err(grammar_rejected(format!("Typed string literal {other:?}"))),
         })
     }

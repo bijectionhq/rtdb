@@ -69,12 +69,12 @@ impl PlanningReport {
     }
 
     pub(crate) fn check(&mut self, terminal: Option<&Anomaly>) -> Result<()> {
-        let bypass = sql_step::report_bypassed(
-            terminal.is_some(),
-            terminal.is_some_and(Anomaly::is_caller_error),
-            terminal.is_some_and(stands_alone),
-        );
-        if bypass {
+        let flags = terminal.map(|cause| (cause.is_caller_error(), stands_alone(cause)));
+        let bypass = match flags {
+            Some((caller, alone)) => sql_step::report_bypassed(true, caller, alone),
+            None => false,
+        };
+        if !sql_step::emit_diagnostics(bypass, self.errors.len()) {
             return Ok(());
         }
         let mut errors = std::mem::take(&mut self.errors).into_iter();

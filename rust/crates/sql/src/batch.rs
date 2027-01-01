@@ -267,12 +267,20 @@ pub fn parse_extended_statement<'input>(source: &'input str, memory: &Arc<Memory
     let allocation = memory.reserve(command_size(source.len())?)?;
     let mut budget = ParseBudget::new(Arc::clone(memory));
     let mut tokens = Lexer::new(source).tokenize(&mut budget).map_err(|err| parse_error_to_anomaly(err, source))?;
-    if matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) { tokens.pop(); }
+    strip_eof(&mut tokens);
     let mut ranges = tokens
         .split(|token| token.kind == TokenKind::Punct(Punct::Semi))
         .filter_map(|range| Some((range.first()?, range.last()?, range)));
     let statement = classify_extended_range(source, ranges.next(), ranges.next().is_some(), &allocation, memory)?;
     Ok(ExtendedParse { statement, _allocation: allocation })
+}
+
+fn prepare_token(token: &Token) -> bool {
+    let keyword = match &token.kind {
+        TokenKind::Word { keyword: Some(kw), .. } => Some(kw.canonical),
+        _ => None,
+    };
+    sql_step::starts_prepare(keyword)
 }
 
 fn classify_extended_range<'input>(
@@ -284,8 +292,7 @@ fn classify_extended_range<'input>(
 ) -> Result<ExtendedStatement<'input>> {
     let first = first.map(|(first, last, range)| {
         let span = SourceSpan { start: first.span.start, end: last.span.end };
-        let prepare = matches!(&first.kind, TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "PREPARE");
-        ((span, range), prepare)
+        ((span, range), prepare_token(first))
     });
     match sql_step::extended_batch_shape(first, has_second) {
         ExtendedShape::Empty => Ok(ExtendedStatement::Empty),
@@ -301,16 +308,19 @@ fn classify_extended_range<'input>(
     }
 }
 
+fn strip_eof(tokens: &mut Vec<Token>) {
+    let eof = matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof));
+    tokens.truncate(sql_step::before_eof(tokens.len(), eof));
+}
+
 fn simple_tokens<'a>(tokens: &'a mut Vec<Token>, source: &str) -> Result<&'a [Token]> {
-    if matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) {
-        tokens.pop();
-    }
+    strip_eof(tokens);
     let trailing = tokens.last().is_some_and(|last| last.kind == TokenKind::Punct(Punct::Semi));
     let Some(body) = sql_step::batch_body(tokens.len(), trailing) else {
         let span = tokens.last().map_or_else(|| Span::empty(0), |token| token.span);
         return Err(sql_error("Expected an SQL statement", source, span));
     };
-    Ok(&tokens[..body])
+    tokens.get(..body).ok_or_else(batch_size)
 }
 
 /// Parses every statement before returning. Inline XTQL text and option values remain unresolved.
@@ -331,14 +341,7 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
     })?;
     let mut next = 0;
     for range in ranges {
-        let (Some(first), Some(last)) = (range.first(), range.last()) else {
-            let span = tokens.get(next).or_else(|| tokens.last()).map_or_else(|| Span::empty(0), |t| t.span);
-            return Err(sql_error("Expected an SQL statement between semicolons", source, span));
-        };
-        let end = last.span.end;
-        let (bytes, after) = sql_step::batch_range(
-            next, range.len(), tokens.len(), first.span.start, end, source.len(),
-        ).ok_or_else(batch_size)?;
+        let (bytes, after, end) = range_budget(source, tokens, range, next)?;
         let allocation = memory.reserve(bytes)?;
         let (preparations, command) = parse_batch_statement(source, range, end, memory)?;
         statements.push(BatchStatement { preparations, command, allocation });
@@ -349,6 +352,18 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
         prepare_source: BatchPrepareSource { input: source, retained: None },
         _storage: storage,
     })
+}
+
+fn range_budget(source: &str, tokens: &[Token], range: &[Token], next: usize) -> Result<(usize, usize, usize)> {
+    let first = range.first().map(|token| token.span.start);
+    let last = range.last().map(|token| token.span.end);
+    let Some((start, end)) = sql_step::statement_bounds(first, last) else {
+        let span = tokens.get(next).or_else(|| tokens.last()).map_or_else(|| Span::empty(0), |t| t.span);
+        return Err(sql_error("Expected an SQL statement between semicolons", source, span));
+    };
+    let (bytes, after) = sql_step::batch_range(next, range.len(), tokens.len(), start, end, source.len())
+        .ok_or_else(batch_size)?;
+    Ok((bytes, after, end))
 }
 
 fn batch_size() -> Anomaly {

@@ -8,17 +8,11 @@ use crate::errors::{error, grammar_rejected, identifiers, unsupported};
 use crate::sql_step::{self, NumericShape, TemporalSyntax, TemporalTarget, TemporalUnit};
 
 pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
-    if let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind
-        && numeric_shape(number) == NumericShape::Integer
-    {
-        return number
-            .parse::<usize>()
-            .ok()
-            .and_then(crate::bind_step::ordinal_one_based_to_zero_based)
-            .map(Some)
-            .ok_or_else(|| error("SQL column positions start at one"));
-    }
-    Ok(None)
+    let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind else { return Ok(None) };
+    let Some(digits) = sql_step::ordinal_digits(numeric_shape(number), number) else { return Ok(None) };
+    let invalid = || error("SQL column positions start at one");
+    let position = digits.parse::<usize>().map_err(|_| invalid())?;
+    crate::bind_step::ordinal_one_based_to_zero_based(position).map(Some).ok_or_else(invalid)
 }
 
 pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {
@@ -206,16 +200,19 @@ pub(crate) fn literal(value: &ast::Literal) -> Result<Value> {
     Ok(match value {
         ast::Literal::Null => Value::Null,
         ast::Literal::Bool(value) => Value::Bool(*value),
-        ast::Literal::Number(value) => match numeric_shape(value) {
-            NumericShape::MissingDigits => return Err(grammar_rejected(format!("Numeric literal {value}"))),
-            NumericShape::Float => Value::F64(value.parse().map_err(error)?),
-            NumericShape::Integer => {
-                Value::I64(value.parse().map_err(|_| error(format!("Cannot parse integer: {value}")))?)
-            }
-        },
+        ast::Literal::Number(value) => return numeric_literal(value),
         ast::Literal::String(value) => Value::Utf8(value.clone()),
         other => return Err(grammar_rejected(format!("Literal {other:?}"))),
     })
+}
+
+fn numeric_literal(value: &str) -> Result<Value> {
+    sql_step::parse_numeric(
+        numeric_shape(value),
+        || value.parse().map(Value::I64).map_err(|_| error(format!("Cannot parse integer: {value}"))),
+        || value.parse().map(Value::F64).map_err(error),
+        || Err(grammar_rejected(format!("Numeric literal {value}"))),
+    )
 }
 
 pub(crate) fn numeric_shape(value: &str) -> NumericShape {

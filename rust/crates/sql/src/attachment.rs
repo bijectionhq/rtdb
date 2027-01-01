@@ -34,7 +34,7 @@ impl BoundWindow {
         let same_partition = self.partition_by == next.partition_by;
         let same_order_len = self.order_by.len() == next.order_by.len();
         let all_orders_match = self.order_by.iter().zip(&next.order_by).all(|(left, right)| {
-            left.descending == right.descending && left.nulls_first == right.nulls_first
+            sql_step::same_sort_flags(left.descending, left.nulls_first, right.descending, right.nulls_first)
         });
         let all_keys_match = self.keys.iter().zip(&next.keys).all(|(left, right)| left.expr == right.expr);
         if sql_step::window_append_compatible(same_partition, same_order_len, all_orders_match, all_keys_match) {
