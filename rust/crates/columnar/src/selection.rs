@@ -77,8 +77,16 @@ impl PredicateSelection {
     pub fn contains(&self, row: usize) -> bool { self.mask.value(row) }
 
     pub fn contiguous_span(&self) -> Option<Range<usize>> {
+        self.contiguous_prefix(self.count)
+    }
+
+    /// The first `limit` surviving positions, when a single source range covers them.
+    pub fn contiguous_prefix(&self, limit: usize) -> Option<Range<usize>> {
+        let requested = self.count.min(limit);
+        if self.is_all() { return crate::selection_step::single_span(0, requested, requested); }
         let (start, end) = self.mask.values().set_slices().next()?;
-        crate::selection_step::single_span(start, end, self.count)
+        let stop = start.checked_add(requested)?;
+        crate::selection_step::single_span(start, end.min(stop), requested)
     }
 }
 
@@ -100,6 +108,9 @@ mod tests {
             selection.validate_len(4).unwrap();
             assert_eq!(selection.count(), 2);
             assert_eq!(selection.contiguous_span(), None);
+            assert_eq!(selection.contiguous_prefix(0), None);
+            assert_eq!(selection.contiguous_prefix(1), Some(0..1));
+            assert_eq!(selection.contiguous_prefix(2), None);
             assert_eq!([0, 1, 2, 3].map(|i| selection.contains(i)), [true, false, true, false]);
         }
         assert_eq!(memory.used_bytes(), 0);
@@ -110,12 +121,15 @@ mod tests {
         let memory = MemoryBudget::new(4096);
         let empty = PredicateSelection::from_bits(std::iter::empty(), &memory).unwrap();
         assert!(empty.is_empty() && empty.is_all());
+        assert_eq!(empty.contiguous_prefix(1), None);
         assert!(empty.validate_len(1).is_err());
         drop(empty);
         let bits = BooleanBuffer::from(vec![true, false, true, true, false, true]);
         let selection = PredicateSelection::settled(bits.slice(1, 4), memory.reserve(512).unwrap()).unwrap();
         assert_eq!(selection.count(), 2);
         assert_eq!(selection.contiguous_span(), Some(1..3));
+        assert_eq!(selection.contiguous_prefix(usize::MAX), Some(1..3));
+        assert_eq!(selection.contiguous_prefix(1), Some(1..2));
         assert!(!selection.is_all());
         drop(selection);
         for emitted in [0, 1, 3] {

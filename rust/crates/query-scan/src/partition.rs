@@ -437,9 +437,8 @@ impl<W: ScanEvaluator> FilteredScan<'_, W> {
         if selection.is_empty() { return Ok((&[], None)); }
         let count = selection.count().min(limit);
         if count == rows.len() { return Ok((rows, input)); }
-        if let Some(mut span) = selection.contiguous_span() {
+        if let Some(span) = selection.contiguous_prefix(limit) {
             drop(selection);
-            span.end = span.start + count;
             let page = match input {
                 Some(input) if input.filter_slice_fits(span.clone(), memory) => Some(input.slice(span.start, span.len(), memory)?),
                 _ => None,
@@ -2859,14 +2858,16 @@ mod pruning_tests {
     #[test]
     fn a_prefix_counts_survivors_in_mask_order() {
         let memory = MemoryBudget::new(1 << 20);
-        for mask in [[false, true, true, true, false], [false, true, false, true, true]] {
+        for mask in [[false, true, true, true, false], [false, true, true, false, true], [false, true, false, true, true]] {
             let mut rows = [0, 1, 2, 3, 4].map(|row| ResolvedRow {
                 source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL,
             });
             let expected = if mask[2] { [1, 2] } else { [1, 3] };
+            let first_run = rows[1..].as_ptr();
             let selection = PredicateSelection::from_bits(mask.into_iter(), &memory).unwrap();
             let (kept, _) = FilteredScan::<TestEval>::apply_selection(selection, None, &mut rows, 2, &memory).unwrap();
             assert_eq!(kept.iter().map(|row| row.source.1).collect::<Vec<_>>(), expected);
+            assert_eq!(kept.as_ptr() == first_run, mask[2]);
             assert_eq!(memory.used_bytes(), 0);
         }
     }
