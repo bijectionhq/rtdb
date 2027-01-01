@@ -2460,20 +2460,21 @@ impl ColumnBatch {
     /// Arrow can share a materialized selection across arrays.
     /// Its other strategy walks the same mask lazily and needs no index storage.
     fn filter_index_scratch(&self, selected: usize, memory: &Arc<MemoryBudget>) -> Option<Arc<MemoryReservation>> {
-        if selected == 0 || selected == self.len { return None; }
+        let runs = batch_step::filter_run_bound(self.len, selected)?;
         let mut arrays = self.columns.iter().filter_map(|column| match column {
             Column::Arrow { array, .. } => Some(array),
             Column::Selected(_) => None,
         });
         let first = arrays.next()?;
-        if arrays.next().is_none() && !FilterBuilder::is_optimize_beneficial(first.data_type()) { return None; }
+        let shared = arrays.next().is_some();
+        let beneficial = !shared && FilterBuilder::is_optimize_beneficial(first.data_type());
 
         // Arrow 60 allocates either exactly one index per survivor or a growing vector of (start, end) runs.
-        // Each run needs a survivor and consecutive runs need a gap. Cover old and doubled storage during growth.
-        let runs = selected.min(self.len.checked_sub(selected)?.checked_add(1)?);
-        let indices = batch_step::column_batch_capacity_bytes(selected, size_of::<usize>())?;
-        let slices = batch_step::column_batch_capacity_bytes(runs, 3 * size_of::<(usize, usize)>())?;
-        memory.try_reserve(indices.max(slices))
+        // Cover old and doubled storage during growth.
+        let bytes = batch_step::filter_index_bytes(
+            shared, beneficial, selected, runs, size_of::<usize>(), 3 * size_of::<(usize, usize)>(),
+        )?;
+        memory.try_reserve(bytes)
     }
 
     fn reserve_filter_output(&self, selected: usize, has_span: bool, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {

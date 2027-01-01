@@ -111,6 +111,41 @@ pub fn is_absent_null_source(
     is_null_type && is_nullable && !is_nothing_logical
 }
 
+/// Each run needs a survivor and consecutive runs need a gap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 < selected < rows,
+    out matches Some(runs) ==> {
+        &&& runs <= selected
+        &&& runs <= rows - selected + 1
+        &&& (runs == selected || runs == rows - selected + 1)
+    },
+))]
+pub(crate) fn filter_run_bound(rows: usize, selected: usize) -> Option<usize> {
+    if selected == 0 || selected >= rows { return None; }
+    let gaps = rows - selected;
+    Some(if selected <= gaps { selected } else { gaps + 1 })
+}
+
+/// Shared masks amortize the index even when one array alone would walk the mask lazily.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (shared || beneficial)
+        && selected * index_bytes + 256 <= usize::MAX
+        && runs * run_bytes + 256 <= usize::MAX,
+    out matches Some(bytes) ==> {
+        &&& bytes >= selected * index_bytes + 256
+        &&& bytes >= runs * run_bytes + 256
+        &&& (bytes == selected * index_bytes + 256 || bytes == runs * run_bytes + 256)
+    },
+))]
+pub(crate) fn filter_index_bytes(
+    shared: bool, beneficial: bool, selected: usize, runs: usize, index_bytes: usize, run_bytes: usize,
+) -> Option<usize> {
+    if !shared && !beneficial { return None; }
+    let Some(indices) = column_batch_capacity_bytes(selected, index_bytes) else { return None; };
+    let Some(slices) = column_batch_capacity_bytes(runs, run_bytes) else { return None; };
+    Some(if indices >= slices { indices } else { slices })
+}
+
 /// Whether a zero-copy filter slice stays within `2 * visible + 4096` backing bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

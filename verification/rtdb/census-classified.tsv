@@ -8644,6 +8644,7 @@ rust/crates/columnar/src/batch.rs	expansion_source	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	expression_cell	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	fill_unmatched_until	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	filter_one_column	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	filter_index_scratch	shell	Projects Arrow array sharing and optimization hints into batch_step::filter_run_bound and filter_index_bytes, then tries the reservation.
 rust/crates/columnar/src/batch.rs	filter_slice_fits	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	find_target_leg	shell	Uses only_one and union_leg_matches to resolve an Arrow field to a unique target id.
 rust/crates/columnar/src/batch.rs	finish_arrow_relayout	shell	batch_step decides
@@ -9569,6 +9570,7 @@ rust/crates/columnar/src/funded.rs	wrap_slice	shell	thin funded Arrow allocation
 rust/crates/columnar/src/funded.rs	wrap_transport_columns	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	zero_columns	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	adopt_group	shell	keeps the buffers under one owner that charges the bytes of their reservation once
+rust/crates/columnar/src/funded.rs	adopt_single	shell	Retains one immutable Arrow buffer and its custody under the supplied reservation, recording its byte charge once like adopt_group.
 rust/crates/columnar/src/funded.rs	from_union_arrays_with_owners	shell	hands the parts to the checked Arrow union builder and keeps the shared owners beside the array
 rust/crates/columnar/src/funded.rs	direct_buffers	shell	Iterate direct Arrow buffers including the null bitmap.
 rust/crates/columnar/src/funded.rs	record_inline	shell	Write the next address or spill the inline owner table.

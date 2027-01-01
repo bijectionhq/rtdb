@@ -44508,6 +44508,8 @@
         "rtdb_columnar::batch_step::borrowable_field": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::decimal_magnitude_fits": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::exact_leg_field": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::filter_index_bytes": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::filter_run_bound": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::filter_needs_picks": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::list_page_layout": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::nested_result_stable": "rust/crates/columnar/src/batch_step.rs",
@@ -49217,6 +49219,20 @@
           "find": "    same_name && same_type && same_metadata\n",
           "replace": "    same_type && same_metadata\n",
           "defect": "Select the wrong union leg with matching storage."
+        },
+        "columnar_filter_index_bytes_mutant": {
+          "function": "rtdb_columnar::batch_step::filter_index_bytes",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "if indices >= slices { indices } else { slices }",
+          "replace": "if indices >= slices { slices } else { indices }",
+          "defect": "Reserve the smaller of the two Arrow scratch layouts."
+        },
+        "columnar_filter_run_bound_mutant": {
+          "function": "rtdb_columnar::batch_step::filter_run_bound",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "if selected <= gaps { selected } else { gaps + 1 }",
+          "replace": "if selected <= gaps { selected } else { gaps }",
+          "defect": "Omit the survivor run before the first gap."
         },
         "columnar_filter_needs_picks_mutant": {
           "function": "rtdb_columnar::batch_step::filter_needs_picks",
