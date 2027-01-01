@@ -13065,6 +13065,7 @@ rust/crates/erasure/src/passes/collection.rs	require_regional_collection	shell	t
 rust/crates/erasure/src/passes/collection.rs	require_rooted_seals	shell	Refuse missing_rooted_seal before covering claims.
 rust/crates/erasure/src/passes/collection.rs	reserve_decided	shell	Prepare leases and reserve all revision keys before removal.
 rust/crates/erasure/src/passes/collection.rs	reserve_one_swap_claim	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	reserve_swap_batch	shell	collection_w50_step::needs_swap_listing gates one claims listing shared by all sampled uploads, then reserve_one_swap_claim checks each probe in order
 rust/crates/erasure/src/passes/collection.rs	reserve_swap_discard	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	reset_graph	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	retained_candidate_bytes	shell	thin collection shell; ring_step::probe_bytes_within_limit decides

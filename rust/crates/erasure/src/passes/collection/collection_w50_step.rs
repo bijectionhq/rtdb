@@ -165,6 +165,12 @@ pub(super) fn writer_transfer_work(items: usize) -> bool {
     items != 0
 }
 
+/// Even a single sampled upload needs a fresh ownership listing before closure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (probes > 0)))]
+pub(super) fn needs_swap_listing(probes: usize) -> bool {
+    probes != 0
+}
+
 /// A final retirement can supply page evidence even after all ordinary records drain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (records > 0 || retired > 0)))]
 pub(super) fn needs_chain_names(records: usize, retired: usize) -> bool {
@@ -264,6 +270,13 @@ mod tests {
         assert!(landed_object(false, true));
         assert!(landed_object(true, true));
         assert!(!landed_object(false, false));
+    }
+
+    #[test]
+    fn swap_listing_skips_only_empty_batches() {
+        assert!(!needs_swap_listing(0));
+        assert!(needs_swap_listing(1));
+        assert!(needs_swap_listing(usize::MAX));
     }
 
     #[test]

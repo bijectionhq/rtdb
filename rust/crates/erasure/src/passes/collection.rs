@@ -3278,7 +3278,7 @@ impl Reclamation<'_> {
     async fn reserve_swap_batch(
         &self, issuer: Uuid, claims: &DiscardClaims<'_>, probed: &mut Vec<(&ClaimName, RetirementProbe)>,
     ) -> Result<()> {
-        if probed.is_empty() { return Ok(()); }
+        if !collection_w50_step::needs_swap_listing(probed.len()) { return Ok(()); }
         let owners = CollectionRecords::new(self.storage.store().as_ref()).claims_listing(issuer).await?;
         for sample in probed.drain(..) {
             self.reserve_one_swap_claim(issuer, sample, claims, &owners).await?;
