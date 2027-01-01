@@ -1471,7 +1471,7 @@ pub fn materialize_cells(children: &[Option<StoredVector>], cells: &[(usize, usi
     }
 }
 
-fn join_children(children: &[Option<StoredVector>], cells: &Arc<Vec<(usize, usize)>>, name: &str,
+fn join_children(children: &[Option<StoredVector>], cells: &[(usize, usize)], name: &str,
     field: &Arc<ArrowField>, logical: &Option<LogicalType>) -> Result<Option<Column>> {
     if let Some(column) = joined_nullable(children, cells, field, logical)? { return Ok(Some(column)); }
     joined_union(children, cells, name)
