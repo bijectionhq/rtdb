@@ -158,6 +158,11 @@ impl Reading {
         if page.is_current() {
             self.current.insert(keeper);
         }
+        self.charge(selection, keeper, &page);
+    }
+
+    /// Charges every commit of the page, and names the databases that the reader may be told of.
+    fn charge(&mut self, selection: &FeedSelection, keeper: SourceId, page: &CommitPage) {
         self.left = page_step::charge_commits(self.left, page.hints.len());
         for commit in &page.hints {
             let db = commit.database.uuid();
@@ -187,13 +192,24 @@ impl Reading {
         let gone: Vec<SourceId> = self.position.cursors().iter().map(|held| held.keeper)
             .filter(|keeper| !roster.keepers.contains(keeper)).collect();
         for keeper in gone {
-            if self.refused.contains_key(&keeper) {
-                self.position.owe_heads();
-                self.position.leave(keeper);
-            } else if self.current.contains(&keeper) {
-                self.position.leave(keeper);
-            }
+            self.depart(keeper);
         }
+    }
+
+    fn depart(&mut self, keeper: SourceId) {
+        let (leaves, owes) = page_step::departure(self.refused.contains_key(&keeper), self.current.contains(&keeper));
+        if owes {
+            self.position.owe_heads();
+        }
+        if leaves {
+            self.position.leave(keeper);
+        }
+    }
+
+    /// The refusal that stands for the page where no keeper answered it.
+    fn refusal(&self) -> Option<StorageRefusal> {
+        let silent = self.position.cursors().iter().all(|held| self.refused.contains_key(&held.keeper));
+        page_step::page_refusal(silent, worst(self.refused.values()))
     }
 }
 
@@ -213,8 +229,7 @@ impl PoolFeed {
         if rtdb_buggify::buggify!("pool_feed::delay_commit_reply") {
             rtdb_effects::yield_now().await;
         }
-        if page.from.source != cursor.keeper || page.next.source != cursor.keeper || page.from.store != page.next.store
-            || !page_step::admit_commits(page.from.sequence, page.next.sequence, page.hints.len(), max) {
+        if !answers(cursor, &page, max) {
             return Err(StorageRefusal::IntegrityFault);
         }
         Ok(page)
@@ -233,17 +248,10 @@ impl PoolFeed {
 
     async fn look_up(&self, roster: &KeeperRoster) -> std::result::Result<FeedPosition, FeedPollError> {
         let ends = join_all(roster.keepers.iter().map(|keeper| self.end_of(*keeper))).await;
-        let mut cursors = Vec::with_capacity(ends.len());
-        let mut refused = Vec::new();
-        for end in ends {
-            match end {
-                Ok(cursor) => cursors.push(cursor),
-                Err(cause) => refused.push(cause),
-            }
-        }
-        match worst(refused.iter()) {
-            Some(cause) if cursors.is_empty() => Err(FeedPollError::KeeperRefused(cause)),
-            _ => Ok(FeedPosition::new(cursors)),
+        let (cursors, refused) = sorted(ends);
+        match page_step::page_refusal(cursors.is_empty(), worst(refused.iter())) {
+            Some(cause) => Err(FeedPollError::KeeperRefused(cause)),
+            None => Ok(FeedPosition::new(cursors)),
         }
     }
 
@@ -259,25 +267,31 @@ impl PoolFeed {
         Ok(cursor)
     }
 
+    /// Where a page begins: at `position` or else where the keepers stand now, with every keeper of the roster in it.
+    async fn starting_at(
+        &self, position: Option<&FeedPosition>, roster: &KeeperRoster,
+    ) -> std::result::Result<FeedPosition, FeedPollError> {
+        let mut position = match position {
+            Some(position) => position.clone(),
+            None => self.look_up(roster).await?,
+        };
+        position.join(&roster.keepers);
+        Ok(position)
+    }
+
     /// Reads what the feed tells after `position`, of at most `limit` databases, or from now on where there is no position.
     pub async fn read_page(
         &self, selection: &FeedSelection, position: Option<&FeedPosition>, limit: usize,
     ) -> std::result::Result<FeedPage, FeedPollError> {
         let roster = self.source.keepers().await.map_err(FeedPollError::Unread)?;
-        let mut position = match position {
-            Some(position) => position.clone(),
-            None => self.look_up(&roster).await?,
-        };
-        position.join(&roster.keepers);
+        let position = self.starting_at(position, &roster).await?;
         let budget = page_step::page_budget(limit);
         let share = page_step::commit_budget(budget, position.owes_heads());
         let mut reading = Reading {
             position, current: BTreeSet::new(), refused: BTreeMap::new(), named: BTreeMap::new(), left: share,
         };
         self.read_keepers(selection, &mut reading).await;
-        if let Some(cause) = worst(reading.refused.values())
-            && reading.position.cursors().iter().all(|held| reading.refused.contains_key(&held.keeper))
-        {
+        if let Some(cause) = reading.refusal() {
             return Err(FeedPollError::KeeperRefused(cause));
         }
         reading.dismiss(&roster);
@@ -297,21 +311,29 @@ impl PoolFeed {
 
     async fn read_keepers(&self, selection: &FeedSelection, reading: &mut Reading) {
         for _ in 0..PAGE_ROUNDS {
-            let mut open = reading.open();
-            let cut = open.len() > reading.left;
-            open.truncate(reading.left);
-            if open.is_empty() {
+            if !self.read_round(selection, reading).await {
                 return;
             }
-            let each = page_step::commits_each(rtdb_buggify::buggify!("pool_feed::short_commit_read"), reading.left, open.len());
-            for (keeper, reply) in self.read_each(&open, each).await {
-                reading.take(selection, keeper, reply);
-            }
-            if cut {
-                let read: Vec<SourceId> = open.iter().map(|held| held.keeper).collect();
-                reading.position.pass_turn(&read);
-            }
         }
+    }
+
+    /// Asks each keeper that is still open once, as far as the page has room. Whether there was one to ask.
+    async fn read_round(&self, selection: &FeedSelection, reading: &mut Reading) -> bool {
+        let mut open = reading.open();
+        let cut = open.len() > reading.left;
+        open.truncate(reading.left);
+        if open.is_empty() {
+            return false;
+        }
+        let each = page_step::commits_each(rtdb_buggify::buggify!("pool_feed::short_commit_read"), reading.left, open.len());
+        for (keeper, reply) in self.read_each(&open, each).await {
+            reading.take(selection, keeper, reply);
+        }
+        if cut {
+            let read: Vec<SourceId> = open.iter().map(|held| held.keeper).collect();
+            reading.position.pass_turn(&read);
+        }
+        true
     }
 
     /// The next `limit` databases that a gap left to read.
@@ -324,13 +346,7 @@ impl PoolFeed {
             return Ok(vec![*db]);
         }
         let page = self.source.databases(ring.after.map(Uuid::from_u128), limit).await.map_err(FeedPollError::Unread)?;
-        let next = match (page.more, page.databases.last()) {
-            (true, Some(last)) => Some(last.as_u128()),
-            (true, None) => return Err(FeedPollError::Unread(Anomaly::from_code(
-                errors::POOL_FEED_CODEC, "A page without databases says that others follow",
-            ))),
-            (false, _) => None,
-        };
+        let next = ring_step::page_end(page.more, page.databases.last().map(Uuid::as_u128)).ok_or_else(endless_page)?;
         position.set_ring(ring_step::taken(ring, next));
         Ok(page.databases.into_iter().filter(|db| ring_step::takes(ring, db.as_u128())).collect())
     }
@@ -379,18 +395,39 @@ impl PoolFeed {
         &self, selection: &FeedSelection, position: &mut FeedPosition,
     ) -> std::result::Result<(), FeedPollError> {
         let mut poll = Poll::Quiet;
-        loop {
-            match poll {
-                Poll::Due => return Ok(()),
-                Poll::More => {}
-                Poll::Quiet | Poll::Unanswered => self.clock.sleep(COMMIT_POLL_PERIOD).await,
-            }
-            let roster = self.source.keepers().await.map_err(FeedPollError::Unread)?;
-            if roster.page_due(position) {
-                return Ok(());
-            }
-            poll = self.poll_keepers(selection, position).await?;
+        while !page_step::is_due(poll) {
+            self.pace(poll).await;
+            poll = self.poll_once(selection, position).await?;
         }
+        Ok(())
+    }
+
+    /// Waits for the next period, unless the last poll left something to read.
+    async fn pace(&self, last: Poll) {
+        if page_step::rests(last) {
+            self.clock.sleep(COMMIT_POLL_PERIOD).await;
+        }
+    }
+
+    async fn poll_once(
+        &self, selection: &FeedSelection, position: &mut FeedPosition,
+    ) -> std::result::Result<Poll, FeedPollError> {
+        let roster = self.source.keepers().await.map_err(FeedPollError::Unread)?;
+        if roster.page_due(position) {
+            return Ok(Poll::Due);
+        }
+        self.poll_keepers(selection, position).await
+    }
+
+    /// Whether `page` names a selected database, and `None` for a page that does not go on from `cursor`.
+    async fn selected(
+        &self, selection: &FeedSelection, cursor: &KeeperCursor, page: &CommitPage,
+    ) -> std::result::Result<Option<bool>, FeedPollError> {
+        Ok(if cursor.is_continued_by(page) {
+            Some(self.names_selected(selection, page).await?)
+        } else {
+            None
+        })
     }
 
     async fn poll_keepers(
@@ -398,21 +435,12 @@ impl PoolFeed {
     ) -> std::result::Result<Poll, FeedPollError> {
         let held = position.cursors().to_vec();
         let replies = self.read_each(&held, MAX_COMMITS as usize).await;
-        let mut refused = Vec::new();
+        let (pages, refused) = sorted(replies.into_iter().zip(&held).map(|((keeper, reply), cursor)| {
+            reply.map(|page| (keeper, cursor, page))
+        }));
         let mut poll = Poll::Unanswered;
-        for (cursor, (keeper, reply)) in held.iter().zip(replies) {
-            let page = match reply {
-                Ok(page) => page,
-                Err(cause) => {
-                    refused.push(cause);
-                    continue;
-                }
-            };
-            let selected = if cursor.is_continued_by(&page) {
-                Some(self.names_selected(selection, &page).await?)
-            } else {
-                None
-            };
+        for (keeper, cursor, page) in pages {
+            let selected = self.selected(selection, cursor, &page).await?;
             let (next, advance) = page_step::wait_page(poll, selected, page.is_current());
             poll = next;
             if advance {
@@ -437,6 +465,29 @@ impl PoolFeed {
     }
 }
 
+/// The answers among some replies, and the refusals, each in the order of the replies.
+fn sorted<T, E>(replies: impl IntoIterator<Item = std::result::Result<T, E>>) -> (Vec<T>, Vec<E>) {
+    let mut answered = Vec::new();
+    let mut refused = Vec::new();
+    for reply in replies {
+        match reply {
+            Ok(answer) => answered.push(answer),
+            Err(cause) => refused.push(cause),
+        }
+    }
+    (answered, refused)
+}
+
+/// Whether `page` answers the request for at most `max` commits after `cursor`.
+fn answers(cursor: &KeeperCursor, page: &CommitPage, max: u32) -> bool {
+    page_step::one_store(cursor.keeper.0, page.from.source.0, page.next.source.0, page.from.store.0, page.next.store.0)
+        && page_step::admit_commits(page.from.sequence, page.next.sequence, page.hints.len(), max)
+}
+
+fn endless_page() -> FeedPollError {
+    FeedPollError::Unread(Anomaly::from_code(errors::POOL_FEED_CODEC, "A page without databases says that others follow"))
+}
+
 /// The low half of the keeper's id, which names it in diagnostics.
 #[allow(clippy::cast_possible_truncation, reason = "The low half is what is meant.")]
 fn keeper_name(keeper: SourceId) -> u64 { keeper.0 as u64 }
@@ -455,7 +506,7 @@ fn worst<'a>(causes: impl Iterator<Item = &'a StorageRefusal>) -> Option<Storage
 }
 
 /// Whether no second attempt changes the refusal.
-fn is_definite(cause: &StorageRefusal) -> bool {
+pub(super) fn is_definite(cause: &StorageRefusal) -> bool {
     matches!(cause, StorageRefusal::Invalid | StorageRefusal::Unauthorized | StorageRefusal::IntegrityFault | StorageRefusal::Gone | StorageRefusal::Unsupported)
 }
 

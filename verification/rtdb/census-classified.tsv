@@ -26216,50 +26216,68 @@ rust/crates/plan/src/side_index.rs	update_claim	shell	Reuse the relation when it
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
 rust/crates/plan/src/statement.rs	retained_bytes	shell	Projects literal measurement results and timestamp capacities into retain and renders SETTINGS_SIZE on overflow.
 rust/crates/plan/src/statement.rs	returning	shell	Borrows the optional Returning payload from the three DML variants that carry one.
+rust/crates/pool-feed/src/commits.rs	selected	shell	Looks up the selection only for a page that continues the cursor.
+rust/crates/pool-feed/src/commits.rs	poll_once	shell	Returns due on a due roster and otherwise polls its keepers.
+rust/crates/pool-feed/src/commits.rs	pace	shell	Sleeps one poll period where page_step::rests.
+rust/crates/pool-feed/src/commits.rs	endless_page	shell	Constructs the typed codec anomaly of an empty page that others follow.
+rust/crates/pool-feed/src/commits.rs	read_round	shell	Distributes one round with commits_each and rotates the cursors when the remaining budget cuts it short.
+rust/crates/pool-feed/src/commits.rs	starting_at	shell	Starts at the given position or at the sampled one and joins the keepers of the roster.
+rust/crates/pool-feed/src/commits.rs	sorted	shell	Parts replies into answers and refusals in their order.
+rust/crates/pool-feed/src/commits.rs	answers	shell	Projects the page and its request into page_step::one_store and admit_commits.
+rust/crates/pool-feed/src/commits.rs	refusal	shell	Asks page_step::page_refusal whether the worst refusal stands for the page.
+rust/crates/pool-feed/src/commits.rs	depart	shell	page_step::departure decides; owes every head and leaves the keeper.
+rust/crates/pool-feed/src/commits.rs	charge	shell	Applies charge_commits and names each database that may be told.
 rust/crates/pool-feed/src/commits.rs	await_commit	shell	Bounds the wait for a due page and maps timeout to Elapsed.
-rust/crates/pool-feed/src/commits.rs	dismiss	shell	Removes departed keepers on a complete roster and owes heads for any that refused.
+rust/crates/pool-feed/src/commits.rs	dismiss	shell	Finds the held keepers that a complete roster lacks and lets each depart.
 rust/crates/pool-feed/src/commits.rs	end_of	shell	Samples bounded pages until the keeper is current or the lookup rounds run out.
 rust/crates/pool-feed/src/commits.rs	is_definite	shell	Recognizes malformed, out-of-scope, corrupt and storage-denied keeper replies.
 rust/crates/pool-feed/src/commits.rs	is_open	shell	Projects current and refused membership into page_step::keeper_open.
 rust/crates/pool-feed/src/commits.rs	keeper_name	shell	Projects the low half of the keeper identifier for diagnostics.
-rust/crates/pool-feed/src/commits.rs	look_up	shell	Collects sampled cursors and reports the worst refusal if no keeper answered.
+rust/crates/pool-feed/src/commits.rs	look_up	shell	Collects the sampled cursors; page_step::page_refusal decides whether the worst refusal stands.
 rust/crates/pool-feed/src/commits.rs	lookup	shell	Reads the roster and asks look_up for its current position.
 rust/crates/pool-feed/src/commits.rs	may_tell	shell	Checks a database selection before looking up its feed key.
 rust/crates/pool-feed/src/commits.rs	name	shell	Keeps the furthest commit within one segment and drops the claim across segments.
 rust/crates/pool-feed/src/commits.rs	names_selected	shell	Looks up candidate feed keys until the selection accepts one.
 rust/crates/pool-feed/src/commits.rs	open	shell	Collects the cursors of keepers still open for this page.
 rust/crates/pool-feed/src/commits.rs	page_due	shell	Projects roster membership and owed heads into page_step::page_due.
-rust/crates/pool-feed/src/commits.rs	poll_keepers	shell	Joins keeper replies, looks up selection only on continuous pages and applies wait_page and poll_refusal.
-rust/crates/pool-feed/src/commits.rs	read_commits	shell	Issues the request_size bound and maps admit_commits failure to Corrupted.
+rust/crates/pool-feed/src/commits.rs	poll_keepers	shell	Joins keeper replies, folds them through page_step::wait_page and applies poll_refusal.
+rust/crates/pool-feed/src/commits.rs	read_commits	shell	Issues the request_size bound and refuses a page that answers does not admit.
 rust/crates/pool-feed/src/commits.rs	read_each	shell	Joins one bounded commit read per cursor in cursor order.
-rust/crates/pool-feed/src/commits.rs	read_keepers	shell	Distributes each round with commits_each and rotates cursors when the remaining budget cuts the round short.
+rust/crates/pool-feed/src/commits.rs	read_keepers	shell	Runs rounds until no keeper is left to ask or the page rounds run out.
 rust/crates/pool-feed/src/commits.rs	read_page	shell	Uses page_step budgets for keeper and head reads and applies caught_up to the resulting position.
-rust/crates/pool-feed/src/commits.rs	read_ring	shell	Reads the selected database or a listing page and delegates ring progress and membership to ring_step.
-rust/crates/pool-feed/src/commits.rs	take	shell	Records a refusal or advances the keeper cursor, applies charge_commits and names candidate commits.
+rust/crates/pool-feed/src/commits.rs	read_ring	shell	Reads the selected database or a listing page; ring_step::page_end, taken and takes decide the progress.
+rust/crates/pool-feed/src/commits.rs	take	shell	Records a refusal or advances the keeper cursor and charges the commits of the page.
 rust/crates/pool-feed/src/commits.rs	tell	shell	Joins head reads in bounded chunks and collects the selected changes.
 rust/crates/pool-feed/src/commits.rs	tell_one	shell	Looks up the feed key, observes a selected head and attaches its keeper coordinates.
 rust/crates/pool-feed/src/commits.rs	tells	shell	Tests the selected database or asks each interval whether it contains the feed key.
-rust/crates/pool-feed/src/commits.rs	until_due	shell	Paces keeper polls according to Poll and returns on a due roster or page.
+rust/crates/pool-feed/src/commits.rs	until_due	shell	Polls until page_step::is_due.
 rust/crates/pool-feed/src/commits.rs	worst	shell	Returns the first retryable refusal or the first definite refusal when none can be retried.
 rust/crates/pool-feed/src/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
 rust/crates/pool-feed/src/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
-rust/crates/pool-feed/src/lib.rs	carry_out	shell	executes one FeedAct chosen by verified Following actor core
-rust/crates/pool-feed/src/lib.rs	classify_head	shell	Maps the change and its payload from classify_head_step or reports a log and standing mismatch.
+rust/crates/pool-feed/src/lib.rs	wait	shell	Waits for a commit within the configured bound and notes a wait that elapsed.
+rust/crates/pool-feed/src/lib.rs	read	shell	Reads the next page and takes it in or files its refusal.
+rust/crates/pool-feed/src/lib.rs	refused_end	shell	Names the end of each refusal that has one of its own.
+rust/crates/pool-feed/src/lib.rs	ended_by	shell	Ends on an anomaly that is never retried or a refusal that is_definite recognizes.
+rust/crates/pool-feed/src/lib.rs	keeper_fault	shell	feed_step::keeper_fault decides between the three refusals of a keeper answer.
+rust/crates/pool-feed/src/lib.rs	end_tag	shell	Tells a declared loss from every other end for classify_head_step.
+rust/crates/pool-feed/src/lib.rs	carry_out	shell	Executes the one FeedAct that the verified Following core chose.
+rust/crates/pool-feed/src/lib.rs	classify_head	shell	Maps the log cut from classify_head_step, passes a told change on, or reports a log and standing mismatch.
 rust/crates/pool-feed/src/lib.rs	default	shell	constructs default bounded SubscriptionConfig
 rust/crates/pool-feed/src/lib.rs	head_shape	shell	Projects the log state and parked position into HeadShape.
-rust/crates/pool-feed/src/lib.rs	into_anomaly	shell	maps FeedEnd variants to canonical Anomaly codes
-rust/crates/pool-feed/src/lib.rs	refused	shell	maps FeedPollError into FeedNews::Refused or terminal FeedEnd
+rust/crates/pool-feed/src/lib.rs	into_anomaly	shell	Maps the end to its refusal, its own anomaly or the typed code of an unavailable or cancelled feed.
+rust/crates/pool-feed/src/lib.rs	refused	shell	Files the end of ended_by or reports a refusal that another attempt can change.
 rust/crates/pool-feed/src/lib.rs	run	shell	drives verified Following state machine via rtdb_effects::actor::drive_exclusive
 rust/crates/pool-feed/src/lib.rs	sleep_pause	shell	computes bounded backoff sleep via verified feed_step::backoff_shift
 rust/crates/pool-feed/src/lib.rs	sources	shell	wires CancellationToken future into ExclusiveCore actor driver
-rust/crates/pool-feed/src/lib.rs	standing_tag	shell	Projects the standing and borrows its terminal evidence for classify_head_step.
+rust/crates/pool-feed/src/lib.rs	standing_tag	shell	Projects the standing with the change that it is told as for classify_head_step.
 rust/crates/pool-feed/src/lib.rs	take_in	shell	installs page position and delegates tells/caught_up to verified feed_step::page_disposition
+rust/crates/pool-feed/src/position.rs	take_database	shell	Reads a database identifier only where the frame says that it is present.
 rust/crates/pool-feed/src/position.rs	decode	shell	Checks the position tag, decodes the body and asks cursor_step whether the entire input was consumed.
 rust/crates/pool-feed/src/position.rs	decode_body	shell	Reads the counted cursors, rejects repeated keeper identities and reads the trailing ring.
 rust/crates/pool-feed/src/position.rs	decode_cursor	shell	Reads a keeper and uses position_step to decode the presence of its store and WAL position.
-rust/crates/pool-feed/src/position.rs	decode_ring	shell	Reads the ring tag and optional bounds, rejecting unknown tags and invalid presence bytes.
+rust/crates/pool-feed/src/position.rs	decode_ring	shell	Reads the ring tag and its optional bounds; ring_step::names_end and until_of refuse unknown frames.
 rust/crates/pool-feed/src/position.rs	encode	shell	Writes the tagged keeper positions with position_step presence bytes and appends the encoded ring.
-rust/crates/pool-feed/src/position.rs	encode_ring	shell	Writes the ring variant, optional starting point and endpoint in wire order.
+rust/crates/pool-feed/src/position.rs	encode_ring	shell	Writes ring_step::until_frame around the optional starting point in wire order.
 rust/crates/pool-feed/src/position.rs	holds	shell	Looks up the keeper by identity in the cursor list.
 rust/crates/pool-feed/src/position.rs	is_continued_by	shell	Checks the first page of a joined keeper or delegates continuity to CommitPage for an existing cursor.
 rust/crates/pool-feed/src/position.rs	join	shell	Adds a joined cursor for each keeper missing from the current position.

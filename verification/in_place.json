@@ -136234,6 +136234,16 @@
     },
     "rust/crates/pool-feed": {
       "required": {
+        "rtdb_pool_feed::page_step::one_store": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::page_refusal": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::departure": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::is_due": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::rests": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::ring_step::until_frame": "rust/crates/pool-feed/src/ring_step.rs",
+        "rtdb_pool_feed::ring_step::names_end": "rust/crates/pool-feed/src/ring_step.rs",
+        "rtdb_pool_feed::ring_step::until_of": "rust/crates/pool-feed/src/ring_step.rs",
+        "rtdb_pool_feed::ring_step::page_end": "rust/crates/pool-feed/src/ring_step.rs",
+        "rtdb_pool_feed::feed_step::keeper_fault": "rust/crates/pool-feed/src/feed_step.rs",
         "rtdb_pool_feed::cursor_step::body_complete": "rust/crates/pool-feed/src/cursor_step.rs",
         "rtdb_pool_feed::feed_step::backoff_shift": "rust/crates/pool-feed/src/feed_step.rs",
         "rtdb_pool_feed::feed_step::classify_head_step": "rust/crates/pool-feed/src/feed_step.rs",
@@ -136278,6 +136288,76 @@
         "rtdb_pool_feed::ring_step::takes": "rust/crates/pool-feed/src/ring_step.rs"
       },
       "controls": {
+        "pool_feed_l2_one_store": {
+          "function": "rtdb_pool_feed::page_step::one_store",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "from == keeper && next == keeper && from_store == next_store\n}",
+          "replace": "from == keeper && next == keeper\n}",
+          "defect": "A page that changes its store in the middle is an answer."
+        },
+        "pool_feed_l2_page_refusal": {
+          "function": "rtdb_pool_feed::page_step::page_refusal",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "if silent { refusal } else { None }",
+          "replace": "refusal",
+          "defect": "One refusal fails a page that other keepers answered."
+        },
+        "pool_feed_l2_departure": {
+          "function": "rtdb_pool_feed::page_step::departure",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    (refused || current, refused)",
+          "replace": "    (refused || current, false)",
+          "defect": "A keeper that leaves while it refuses hides its commits."
+        },
+        "pool_feed_l2_is_due": {
+          "function": "rtdb_pool_feed::page_step::is_due",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "        Poll::Unanswered | Poll::Quiet | Poll::More => false,",
+          "replace": "        Poll::Unanswered | Poll::Quiet | Poll::More => true,",
+          "defect": "A wait ends without a page to read."
+        },
+        "pool_feed_l2_rests": {
+          "function": "rtdb_pool_feed::page_step::rests",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "        Poll::More | Poll::Due => false,",
+          "replace": "        Poll::More | Poll::Due => true,",
+          "defect": "A poll that found more commits waits a whole period."
+        },
+        "pool_feed_l2_until_frame": {
+          "function": "rtdb_pool_feed::ring_step::until_frame",
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "find": "        Until::Wrap(end) => (2, Some(end)),",
+          "replace": "        Until::Wrap(end) => (3, Some(end)),",
+          "defect": "A ring that wraps is stored as one that ends at its database."
+        },
+        "pool_feed_l2_names_end": {
+          "function": "rtdb_pool_feed::ring_step::names_end",
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "find": "        2 | 3 => Some(true),\n        _ => None,",
+          "replace": "        2 | 3 => Some(true),\n        _ => Some(false),",
+          "defect": "An unknown tag is read as a ring to the end."
+        },
+        "pool_feed_l2_until_of": {
+          "function": "rtdb_pool_feed::ring_step::until_of",
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "find": "        (3, Some(end)) => Some(Until::At(end)),",
+          "replace": "        (3, Some(end)) => Some(Until::Wrap(end)),",
+          "defect": "A stored ring reads databases that it does not owe."
+        },
+        "pool_feed_l2_page_end": {
+          "function": "rtdb_pool_feed::ring_step::page_end",
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "find": "        (true, None) => None,\n",
+          "replace": "        (true, None) => Some(None),\n",
+          "defect": "A page without databases ends the ring although others follow."
+        },
+        "pool_feed_l2_keeper_fault": {
+          "function": "rtdb_pool_feed::feed_step::keeper_fault",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    } else if malformed {\n        invalid",
+          "replace": "    } else if malformed {\n        corrupt",
+          "defect": "A malformed request is told as a corrupt answer."
+        },
         "following_step_forgets_refusals": {
           "function": "rtdb_pool_feed::following::Following::step",
           "file": "rust/crates/pool-feed/src/following.rs",
@@ -136567,12 +136647,12 @@
           "find": "        (HeadShape::Closed, _) => None,\n",
           "replace": "        (HeadShape::Closed, _) => Some(ClassifiedChange::Cold(0)),\n"
         },
-        "a_suspended_database_is_resuming": {
+        "a_paused_database_is_hot": {
           "function": "rtdb_pool_feed::feed_step::classify_head_step",
           "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "(_, StandingTag::Suspended) => Some(ClassifiedChange::Suspended),",
-          "replace": "(_, StandingTag::Suspended) => Some(ClassifiedChange::Resuming),",
-          "defect": "Announce a suspended database as resuming."
+          "find": "(_, StandingTag::Paused(told)) => Some(ClassifiedChange::Paused(told)),",
+          "replace": "(_, StandingTag::Paused(_)) => Some(ClassifiedChange::Hot),",
+          "defect": "Announce a paused database as hot."
         }
       },
       "left_out": {

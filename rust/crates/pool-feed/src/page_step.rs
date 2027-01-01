@@ -76,6 +76,33 @@ pub(crate) fn admit_commits(start: u64, next: u64, count: usize, requested: u32)
     start <= next && count <= requested as usize
 }
 
+/// Whether a page of `keeper` begins and ends in one store of that keeper.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (from == keeper && next == keeper && from_store == next_store),
+))]
+pub(crate) fn one_store(keeper: u128, from: u128, next: u128, from_store: u128, next_store: u128) -> bool {
+    from == keeper && next == keeper && from_store == next_store
+}
+
+/// The refusals of some keepers stand for a read only where no keeper answered it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    silent ==> out == refusal,
+    !silent ==> out == None::<T>,
+))]
+pub(crate) fn page_refusal<T>(silent: bool, refusal: Option<T>) -> Option<T> {
+    if silent { refusal } else { None }
+}
+
+/// Whether a keeper that holds no open segment is read no more, and whether it leaves every head to read. One that told
+/// everything is not missed. One that refuses may have held a commit that this reader never saw.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> (refused || current),
+    out.1 <==> refused,
+))]
+pub(crate) fn departure(refused: bool, current: bool) -> (bool, bool) {
+    (refused || current, refused)
+}
+
 /// Charge every commit before selection and coalescing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     count <= left ==> out + count == left,
@@ -112,6 +139,24 @@ pub(crate) enum Poll {
     Quiet,
     More,
     Due,
+}
+
+/// Whether a wait ends after this poll.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> poll is Due))]
+pub(crate) fn is_due(poll: Poll) -> bool {
+    match poll {
+        Poll::Due => true,
+        Poll::Unanswered | Poll::Quiet | Poll::More => false,
+    }
+}
+
+/// Whether the next poll waits for its period. One that found more unselected commits is followed at once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (poll is Quiet || poll is Unanswered)))]
+pub(crate) fn rests(poll: Poll) -> bool {
+    match poll {
+        Poll::Quiet | Poll::Unanswered => true,
+        Poll::More | Poll::Due => false,
+    }
 }
 
 /// A gap has no selection result. Only a continuous, unselected page may move

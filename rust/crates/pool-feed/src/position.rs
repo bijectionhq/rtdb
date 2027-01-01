@@ -5,7 +5,7 @@ use bytes::BufMut;
 use rtdb_log::{CommitPage, FeedCursor, SourceId, StoreId};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{cursor_step, errors, position_step, ring_step::{self, Ring, Until}};
+use super::{cursor_step, errors, position_step, ring_step::{self, Ring}};
 
 const POSITION_TAG: &[u8] = b"rtdb/pool-feed-pos/v3\0";
 
@@ -127,24 +127,14 @@ impl FeedPosition {
 }
 
 const NO_RING: u8 = 0;
-const RING_TO_END: u8 = 1;
-const RING_WRAPS: u8 = 2;
-const RING_TO: u8 = 3;
 
 fn encode_ring(out: &mut Vec<u8>, ring: Option<Ring>) {
     let Some(Ring { after, until }) = ring else { return out.put_u8(NO_RING) };
-    out.put_u8(match until {
-        Until::End => RING_TO_END,
-        Until::Wrap(_) => RING_WRAPS,
-        Until::At(_) => RING_TO,
-    });
+    let (tag, end) = ring_step::until_frame(until);
+    out.put_u8(tag);
     out.put_u8(position_step::presence_tag(after.is_some()));
-    if let Some(after) = after {
-        out.put_u128(after);
-    }
-    match until {
-        Until::End => {}
-        Until::Wrap(end) | Until::At(end) => out.put_u128(end),
+    for database in [after, end].into_iter().flatten() {
+        out.put_u128(database);
     }
 }
 
@@ -179,14 +169,15 @@ fn decode_ring(input: &mut &[u8]) -> Option<Option<Ring>> {
     if tag == NO_RING {
         return Some(None);
     }
-    let after = if position_step::is_present(take_u8(input)?)? { Some(take_u128(input)?) } else { None };
-    let until = match tag {
-        RING_TO_END => Until::End,
-        RING_WRAPS => Until::Wrap(take_u128(input)?),
-        RING_TO => Until::At(take_u128(input)?),
-        _ => return None,
-    };
-    Some(Some(Ring { after, until }))
+    let after = position_step::is_present(take_u8(input)?)?;
+    let after = take_database(input, after)?;
+    let end = take_database(input, ring_step::names_end(tag)?)?;
+    Some(Some(Ring { after, until: ring_step::until_of(tag, end)? }))
+}
+
+/// The outer `None` is an input that ends before the database that it has to hold.
+fn take_database(input: &mut &[u8], present: bool) -> Option<Option<u128>> {
+    if present { take_u128(input).map(Some) } else { Some(None) }
 }
 
 fn take_bytes<const N: usize>(input: &mut &[u8]) -> Option<[u8; N]> {
@@ -206,6 +197,7 @@ fn take_u128(input: &mut &[u8]) -> Option<u128> { take_bytes(input).map(u128::fr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ring_step::Until;
 
     fn cursor(keeper: u128, store: u128, wal_seq: u64) -> KeeperCursor {
         KeeperCursor { keeper: SourceId(keeper), point: KeeperPoint::At { store: StoreId(store), wal_seq } }
@@ -241,9 +233,13 @@ mod tests {
         for cut in 0..whole.len() {
             assert_eq!(FeedPosition::decode(&whole[..cut]).unwrap_err().code, errors::MALFORMED_POSITION, "cut at {cut}");
         }
+        let mut tagged = whole.clone();
+        let tag = whole.len() - 2;
+        assert_eq!(tagged[tag..], [1, 0], "a ring to the end, from the first database");
+        tagged[tag] = 4;
         let trailing = [whole.as_slice(), &[0]].concat();
         let twice = FeedPosition::new(vec![cursor(1, 2, 3), cursor(1, 2, 4)]).encode().unwrap();
-        for bytes in [trailing, twice, b"rtdb/pool-feed-pos/v2\0\0\0\0\0\0\0\0\0".to_vec()] {
+        for bytes in [tagged, trailing, twice, b"rtdb/pool-feed-pos/v2\0\0\0\0\0\0\0\0\0".to_vec()] {
             assert_eq!(FeedPosition::decode(&bytes).unwrap_err().code, errors::MALFORMED_POSITION);
         }
     }

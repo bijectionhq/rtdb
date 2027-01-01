@@ -95,15 +95,23 @@ fn head_shape(state: &State) -> feed_step::HeadShape {
     }
 }
 
-fn standing_tag(standing: &FeedStanding) -> feed_step::StandingTag<&HeadEnd> {
+fn standing_tag(standing: &FeedStanding) -> feed_step::StandingTag<FeedChangeKind> {
     use feed_step::StandingTag;
     match standing {
         FeedStanding::Serving => StandingTag::Serving,
-        FeedStanding::Suspended => StandingTag::Suspended,
-        FeedStanding::Resuming => StandingTag::Resuming,
-        FeedStanding::Quarantined => StandingTag::Quarantined,
-        FeedStanding::Ended(end @ HeadEnd::Lost { .. }) => StandingTag::Lost(end),
-        FeedStanding::Ended(end @ (HeadEnd::Dropped | HeadEnd::Decided { .. })) => StandingTag::Ended(end),
+        FeedStanding::Suspended => StandingTag::Paused(FeedChangeKind::Suspended),
+        FeedStanding::Resuming => StandingTag::Paused(FeedChangeKind::Resuming),
+        FeedStanding::Quarantined => StandingTag::Paused(FeedChangeKind::Quarantined),
+        FeedStanding::Ended(end) => end_tag(end),
+    }
+}
+
+fn end_tag(end: &HeadEnd) -> feed_step::StandingTag<FeedChangeKind> {
+    use feed_step::StandingTag;
+    let told = FeedChangeKind::Ended(end.clone());
+    match end {
+        HeadEnd::Lost { .. } => StandingTag::Lost(told),
+        HeadEnd::Dropped | HeadEnd::Decided { .. } => StandingTag::Ended(told),
     }
 }
 
@@ -113,12 +121,9 @@ pub fn classify_head(state: &State, standing: &FeedStanding) -> Result<FeedChang
     let change = feed_step::classify_head_step(head_shape(state), standing_tag(standing))
         .ok_or_else(|| Anomaly::from_code(errors::POOL_FEED_CODEC, "The log and cell register disagree on the database end"))?;
     Ok(match change {
-        ClassifiedChange::Ended(end) => FeedChangeKind::Ended(end.clone()),
+        ClassifiedChange::Ended(told) | ClassifiedChange::Paused(told) => told,
         ClassifiedChange::Cold(through) => FeedChangeKind::Cold { through },
         ClassifiedChange::Hot => FeedChangeKind::Hot,
-        ClassifiedChange::Quarantined => FeedChangeKind::Quarantined,
-        ClassifiedChange::Suspended => FeedChangeKind::Suspended,
-        ClassifiedChange::Resuming => FeedChangeKind::Resuming,
     })
 }
 
@@ -188,14 +193,36 @@ pub enum FeedEnd {
 impl FeedEnd {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
-            Self::NotInScope => StorageRefusal::Unauthorized.anomaly(),
+            fault @ (Self::NotInScope | Self::MalformedRequest | Self::Corrupted) => fault.keeper_fault().anomaly(),
             Self::Refused(reason) => reason.anomaly(),
-            Self::MalformedRequest => StorageRefusal::Invalid.anomaly(),
-            Self::Corrupted => StorageRefusal::IntegrityFault.anomaly(),
             Self::Unavailable { .. } => Anomaly::from_code(errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
             Self::Unread(error) => error,
             Self::Cancelled => Anomaly::from_code(errors::CANCELLED, "Pool feed subscription cancelled"),
         }
+    }
+
+    /// The refusal behind an end that a keeper's answer made. Every end but a denied scope and a malformed request is a fault of
+    /// the answer itself.
+    fn keeper_fault(&self) -> StorageRefusal {
+        let (denied, malformed) = (matches!(self, Self::NotInScope), matches!(self, Self::MalformedRequest));
+        feed_step::keeper_fault(denied, malformed, StorageRefusal::Unauthorized, StorageRefusal::Invalid, StorageRefusal::IntegrityFault)
+    }
+}
+
+/// The end that a failed read makes of a subscription. `None` where another attempt can change the failure.
+fn ended_by(error: FeedPollError) -> Option<FeedEnd> {
+    match error {
+        FeedPollError::Unread(error) => (error.retry() == Retry::Never).then_some(FeedEnd::Unread(error)),
+        FeedPollError::KeeperRefused(reason) => commits::is_definite(&reason).then_some(refused_end(reason)),
+    }
+}
+
+fn refused_end(reason: StorageRefusal) -> FeedEnd {
+    match reason {
+        StorageRefusal::Invalid => FeedEnd::MalformedRequest,
+        StorageRefusal::Unauthorized => FeedEnd::NotInScope,
+        StorageRefusal::IntegrityFault => FeedEnd::Corrupted,
+        reason => FeedEnd::Refused(reason),
     }
 }
 
@@ -305,30 +332,16 @@ where
     }
 
     async fn carry_out(&mut self, act: FeedAct) -> FeedNews {
-        let FeedSubscription { feed, selection, position, config } = &mut self.subscription;
         match act {
-            FeedAct::Read => match feed.read_page(selection, position.as_ref(), config.page_limit).await {
-                Ok(page) => self.take_in(page),
-                Err(error) => self.refused(error),
-            },
+            FeedAct::Read => self.read().await,
             FeedAct::Deliver => {
                 #[allow(clippy::expect_used, reason = "Only a page that tells something is delivered, and the desk filed it. The position is past it already, so a lost page would be a silent gap.")]
                 let page = self.page.take().expect("a page to deliver");
                 FeedNews::Delivered { more: (self.deliver)(page).await }
             }
-            FeedAct::Wait => {
-                #[allow(clippy::expect_used, reason = "A wait follows only a page, and each page sets the position.")]
-                let position = position.as_mut().expect("a page was read");
-                match feed.await_commit(selection, position, config.commit_wait).await {
-                    Ok(waited) => {
-                        self.elapsed |= waited == CommitWait::Elapsed;
-                        FeedNews::Waited
-                    }
-                    Err(error) => self.refused(error),
-                }
-            }
+            FeedAct::Wait => self.wait().await,
             FeedAct::Pause { refusals } => {
-                sleep_pause(feed.clock.as_ref(), *config, refusals).await;
+                sleep_pause(self.subscription.feed.clock.as_ref(), self.subscription.config, refusals).await;
                 FeedNews::Paused
             }
         }
@@ -342,6 +355,27 @@ async fn sleep_pause(clock: &dyn bijection_effects::Monotonic, config: Subscript
 }
 
 impl<F> FeedDesk<F> {
+    async fn read(&mut self) -> FeedNews {
+        let FeedSubscription { feed, selection, position, config } = &mut self.subscription;
+        match feed.read_page(selection, position.as_ref(), config.page_limit).await {
+            Ok(page) => self.take_in(page),
+            Err(error) => self.refused(error),
+        }
+    }
+
+    async fn wait(&mut self) -> FeedNews {
+        let FeedSubscription { feed, selection, position, config } = &mut self.subscription;
+        #[allow(clippy::expect_used, reason = "A wait follows only a page, and each page sets the position.")]
+        let position = position.as_mut().expect("a page was read");
+        match feed.await_commit(selection, position, config.commit_wait).await {
+            Ok(waited) => {
+                self.elapsed |= waited == CommitWait::Elapsed;
+                FeedNews::Waited
+            }
+            Err(error) => self.refused(error),
+        }
+    }
+
     fn take_in(&mut self, page: FeedPage) -> FeedNews {
         let moved = self.delivered.as_ref() != Some(&page.position);
         let feed_step::PageDisposition { tells, caught_up } = feed_step::page_disposition(
@@ -359,17 +393,13 @@ impl<F> FeedDesk<F> {
     }
 
     fn refused(&mut self, error: FeedPollError) -> FeedNews {
-        let end = match error {
-            FeedPollError::Unread(error) if error.retry() == Retry::Never => FeedEnd::Unread(error),
-            FeedPollError::Unread(_) => return FeedNews::Refused,
-            FeedPollError::KeeperRefused(StorageRefusal::Invalid) => FeedEnd::MalformedRequest,
-            FeedPollError::KeeperRefused(StorageRefusal::Unauthorized) => FeedEnd::NotInScope,
-            FeedPollError::KeeperRefused(StorageRefusal::IntegrityFault) => FeedEnd::Corrupted,
-            FeedPollError::KeeperRefused(reason @ (StorageRefusal::Gone | StorageRefusal::Unsupported)) => FeedEnd::Refused(reason),
-            FeedPollError::KeeperRefused(_) => return FeedNews::Refused,
-        };
-        self.broken = Some(end);
-        FeedNews::Broken
+        match ended_by(error) {
+            Some(end) => {
+                self.broken = Some(end);
+                FeedNews::Broken
+            }
+            None => FeedNews::Refused,
+        }
     }
 }
 
@@ -388,6 +418,34 @@ mod tests {
         assert!(!page_step::admit_commits(1, 900, 129, max));
         assert_eq!(page_step::charge_commits(130, 128), 2);
         assert_eq!(page_step::charge_commits(1, 2), 0);
+    }
+
+    #[test]
+    fn a_refusal_ends_a_subscription_only_if_no_other_attempt_changes_it() {
+        for (reason, end) in [
+            (StorageRefusal::Invalid, FeedEnd::MalformedRequest), (StorageRefusal::Unauthorized, FeedEnd::NotInScope),
+            (StorageRefusal::IntegrityFault, FeedEnd::Corrupted), (StorageRefusal::Gone, FeedEnd::Refused(StorageRefusal::Gone)),
+            (StorageRefusal::Unsupported, FeedEnd::Refused(StorageRefusal::Unsupported)),
+        ] {
+            let told = reason.anomaly().code;
+            assert_eq!(ended_by(FeedPollError::KeeperRefused(reason)), Some(end.clone()));
+            assert_eq!(end.into_anomaly().code, told);
+        }
+        for reason in [StorageRefusal::Transient, StorageRefusal::NotFound, StorageRefusal::Changed] {
+            assert_eq!(ended_by(FeedPollError::KeeperRefused(reason)), None);
+        }
+    }
+
+    #[test]
+    fn a_paused_database_is_told_by_its_standing_whether_its_log_is_open_or_parked() {
+        let parked = State::Parked { through: Lsn(3), digest: [1; 32] };
+        for (standing, told) in [
+            (FeedStanding::Suspended, FeedChangeKind::Suspended), (FeedStanding::Resuming, FeedChangeKind::Resuming),
+            (FeedStanding::Quarantined, FeedChangeKind::Quarantined),
+        ] {
+            assert_eq!(classify_head(&parked, &standing).unwrap(), told);
+            assert!(classify_head(&State::Closed { through: Lsn(3) }, &standing).is_err());
+        }
     }
 
     #[test]

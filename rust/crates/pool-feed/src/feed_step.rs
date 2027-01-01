@@ -20,9 +20,8 @@ pub(crate) enum HeadShape {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StandingTag<E> {
     Serving,
-    Suspended,
-    Resuming,
-    Quarantined,
+    /// It lives but serves nothing, for the reason that is told.
+    Paused(E),
     Ended(E),
     /// Ended by a declared loss.
     Lost(E),
@@ -33,9 +32,7 @@ pub(crate) enum StandingTag<E> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClassifiedChange<E> {
     Ended(E),
-    Quarantined,
-    Suspended,
-    Resuming,
+    Paused(E),
     Hot,
     Cold(u64),
 }
@@ -59,9 +56,7 @@ pub(crate) struct PageDisposition {
             HeadShape::Cold(through) => Some(ClassifiedChange::Cold(through)),
             HeadShape::Closed | HeadShape::Lost => None,
         },
-        StandingTag::Suspended => if head is Closed || head is Lost { None } else { Some(ClassifiedChange::Suspended) },
-        StandingTag::Resuming => if head is Closed || head is Lost { None } else { Some(ClassifiedChange::Resuming) },
-        StandingTag::Quarantined => if head is Closed || head is Lost { None } else { Some(ClassifiedChange::Quarantined) },
+        StandingTag::Paused(told) => if head is Closed || head is Lost { None } else { Some(ClassifiedChange::Paused(told)) },
     },
 ))]
 pub(crate) fn classify_head_step<E>(head: HeadShape, standing: StandingTag<E>) -> Option<ClassifiedChange<E>> {
@@ -70,11 +65,23 @@ pub(crate) fn classify_head_step<E>(head: HeadShape, standing: StandingTag<E>) -
         (HeadShape::Lost, _) | (_, StandingTag::Lost(_)) => None,
         (_, StandingTag::Ended(end)) => Some(ClassifiedChange::Ended(end)),
         (HeadShape::Closed, _) => None,
-        (_, StandingTag::Quarantined) => Some(ClassifiedChange::Quarantined),
-        (_, StandingTag::Suspended) => Some(ClassifiedChange::Suspended),
-        (_, StandingTag::Resuming) => Some(ClassifiedChange::Resuming),
+        (_, StandingTag::Paused(told)) => Some(ClassifiedChange::Paused(told)),
         (HeadShape::Hot, StandingTag::Serving) => Some(ClassifiedChange::Hot),
         (HeadShape::Cold(through), StandingTag::Serving) => Some(ClassifiedChange::Cold(through)),
+    }
+}
+
+/// Which of three refusals an end by a keeper's answer stands for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if denied { unauthorized } else if malformed { invalid } else { corrupt },
+))]
+pub(crate) fn keeper_fault<T>(denied: bool, malformed: bool, unauthorized: T, invalid: T, corrupt: T) -> T {
+    if denied {
+        unauthorized
+    } else if malformed {
+        invalid
+    } else {
+        corrupt
     }
 }
 
