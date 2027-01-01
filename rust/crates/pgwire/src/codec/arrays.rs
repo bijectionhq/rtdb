@@ -1,5 +1,6 @@
 //! One-dimensional PostgreSQL arrays shared by value and Bind readers.
 use std::borrow::Cow;
+use arrow_array::{ArrowPrimitiveType, PrimitiveArray, builder::PrimitiveBuilder};
 use {rtdb_storage_encoding::array_text::visit_array_elements, rtdb_value::error::Result};
 use super::{PgType, codec_step, invalid};
 
@@ -46,26 +47,52 @@ fn parse_text_bounds(text: &str) -> Result<(&str, Option<usize>)> {
     Ok((contents.trim(), Some(count)))
 }
 
-pub(crate) fn visit_binary(
-    mut input: &[u8],
-    ty: PgType,
-    mut visit: impl FnMut(Option<&[u8]>) -> Result<()>,
-) -> Result<()> {
-    let (count, nullable) = read_count(&mut input, ty)?;
-    if !codec_step::binary_array_count_fits(count, input.len()) {
-        return Err(invalid("Binary array count exceeds remaining bytes"));
-    }
-    for _ in 0..count {
-        let value = read_element(&mut input)?;
-        if !arrays_w47_step::accepts_element(nullable, value.is_none()) {
-            return Err(invalid("Unexpected NULL in binary array"));
+/// An array whose header and minimum room for every length word have been checked.
+pub(super) struct BinaryElements<'a> {
+    input: &'a [u8],
+    count: usize,
+    nullable: bool,
+}
+
+impl<'a> BinaryElements<'a> {
+    pub(super) fn read(mut input: &'a [u8], ty: PgType) -> Result<Self> {
+        let (count, nullable) = read_count(&mut input, ty)?;
+        if !codec_step::binary_array_count_fits(count, input.len()) {
+            return Err(invalid("Binary array count exceeds remaining bytes"));
         }
-        visit(value)?;
+        Ok(Self { input, count, nullable })
     }
-    if float_array_step::has_trailing(input.len()) {
-        return Err(invalid("Trailing bytes in PostgreSQL binary value"));
+
+    pub(super) fn count(&self) -> usize { self.count }
+
+    /// Nulls and empty strings occupy only their length words.
+    pub(super) fn payload_bytes(&self) -> usize { self.input.len() - self.count * 4 }
+
+    pub(super) fn visit(self, mut visit: impl FnMut(Option<&'a [u8]>) -> Result<()>) -> Result<()> {
+        let Self { mut input, count, nullable } = self;
+        for _ in 0..count {
+            let value = read_element(&mut input)?;
+            if !arrays_w47_step::accepts_element(nullable, value.is_none()) {
+                return Err(invalid("Unexpected NULL in binary array"));
+            }
+            visit(value)?;
+        }
+        if float_array_step::has_trailing(input.len()) {
+            return Err(invalid("Trailing bytes in PostgreSQL binary value"));
+        }
+        Ok(())
     }
-    Ok(())
+
+    pub(super) fn primitive<T: ArrowPrimitiveType>(
+        self, decode: impl Fn(&[u8]) -> Result<T::Native>,
+    ) -> Result<PrimitiveArray<T>> {
+        let mut builder = PrimitiveBuilder::<T>::with_capacity(self.count);
+        self.visit(|bytes| {
+            builder.append_option(bytes.map(&decode).transpose()?);
+            Ok(())
+        })?;
+        Ok(builder.finish())
+    }
 }
 
 fn integer(input: &mut &[u8]) -> Result<i32> {

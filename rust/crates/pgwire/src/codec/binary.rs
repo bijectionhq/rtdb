@@ -4,13 +4,13 @@ mod binary_step;
 
 use std::{io::Write, sync::Arc};
 
-use arrow_array::{ArrayRef, Int32Array, Int64Array, builder::StringBuilder};
+use arrow_array::{ArrayRef, builder::StringBuilder, types::{Int32Type, Int64Type}};
 use arrow_buffer::i256;
 use num_bigint::BigInt;
 use num_traits::Zero;
 use {rtdb_storage_encoding::{byte_reader::{Misread, Reader}, logical::TimeUnit, value::Value}, rtdb_value::error::{Anomaly, Result}};
 use super::PgType;
-use super::{arrays::visit_binary, codec_step};
+use super::{arrays::BinaryElements, codec_step};
 use super::errors::{
     UNSUPPORTED_BINARY_TYPE, UNSUPPORTED_JSONB_VERSION, invalid, numeric_overflow, size_error,
     temporal_overflow,
@@ -70,8 +70,10 @@ fn read_list(ty: PgType, bytes: &[u8]) -> Result<Value> {
         _ => {
             let element = ty.descriptor().element_oid.and_then(PgType::from_oid)
                 .ok_or_else(|| invalid("Unsupported binary array element type"))?;
+            let elements = BinaryElements::read(bytes, ty)?;
             let mut values = Vec::new();
-            visit_binary(bytes, ty, |bytes| {
+            values.try_reserve_exact(elements.count()).map_err(|_| size_error())?;
+            elements.visit(|bytes| {
                 values.push(bytes.map_or(Ok(Value::Null), |bytes| read(element, bytes))?);
                 Ok(())
             })?;
@@ -92,26 +94,16 @@ fn boolean(input: &mut Input<'_>) -> Result<bool> {
 }
 
 pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> {
+    let elements = || BinaryElements::read(bytes, ty);
     let child: ArrayRef = match ty {
-        PgType::Int4s => {
-            let mut values = Vec::new();
-            visit_binary(bytes, ty, |bytes| {
-                values.push(bytes.map(super::fixed_binary).transpose()?.map(i32::from_be_bytes));
-                Ok(())
-            })?;
-            Arc::new(Int32Array::from(values))
-        }
-        PgType::Int8s => {
-            let mut values = Vec::new();
-            visit_binary(bytes, ty, |bytes| {
-                values.push(bytes.map(super::fixed_binary).transpose()?.map(i64::from_be_bytes));
-                Ok(())
-            })?;
-            Arc::new(Int64Array::from(values))
-        }
+        PgType::Int4s => Arc::new(elements()?.primitive::<Int32Type>(|bytes| super::fixed_binary(bytes).map(i32::from_be_bytes))?),
+        PgType::Int8s => Arc::new(elements()?.primitive::<Int64Type>(|bytes| super::fixed_binary(bytes).map(i64::from_be_bytes))?),
         PgType::Texts => {
-            let mut builder = StringBuilder::new();
-            visit_binary(bytes, ty, |bytes| {
+            let elements = elements()?;
+            let payload = elements.payload_bytes();
+            i32::try_from(payload).map_err(invalid)?;
+            let mut builder = StringBuilder::with_capacity(elements.count(), payload);
+            elements.visit(|bytes| {
                 builder.append_option(bytes.map(utf8).transpose()?);
                 Ok(())
             })?;
@@ -316,6 +308,53 @@ impl<'a> Input<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binary_arrays_size_only_from_checked_headers_and_keep_masked_slots_zero() {
+        use arrow_array::{Array, cast::AsArray};
+        let frame = |words: &[i32]| words.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>();
+        let bytes = frame(&[1, 1, 20, 3, -2, -1, 8, i32::MIN, 7, -1]);
+        let elements = BinaryElements::read(&bytes, PgType::Int8s).unwrap();
+        assert_eq!((elements.count(), elements.payload_bytes()), (3, 8));
+        let array = read_array_argument(PgType::Int8s, &bytes).unwrap();
+        let list = array.as_list::<i32>();
+        let values = list.values().as_primitive::<Int64Type>();
+        assert_eq!(list.value_offsets(), &[0, 3]);
+        assert_eq!(values.values().as_ref(), &[0, i64::MIN + 7, 0]);
+        assert_eq!(values.iter().collect::<Vec<_>>(), [None, Some(i64::MIN + 7), None]);
+        let reference = Value::list(vec![Value::Null, Value::I64(i64::MIN + 7), Value::Null]);
+        assert_eq!(read(PgType::Int8s, &bytes).unwrap(), reference);
+
+        let bytes = frame(&[1, 1, 23, 2, 1, -1, -1]);
+        let array = read_array_argument(PgType::Int4s, &bytes).unwrap();
+        let child = array.as_list::<i32>().values();
+        assert_eq!(child.data_type(), &arrow_schema::DataType::Null);
+        assert_eq!(child.len(), 2);
+        let bytes = frame(&[1, 1, 25, 3, 1, 0, -1, 4, i32::from_be_bytes(*b"NULL")]);
+        let elements = BinaryElements::read(&bytes, PgType::Texts).unwrap();
+        assert_eq!((elements.count(), elements.payload_bytes()), (3, 4));
+        let array = read_array_argument(PgType::Texts, &bytes).unwrap();
+        let text = array.as_list::<i32>().values().as_string::<i32>();
+        assert_eq!(text.value_offsets(), &[0, 0, 0, 4]);
+        assert!(text.is_null(1));
+        assert_eq!(text.value(2), "NULL");
+    }
+
+    #[test]
+    fn binary_array_header_and_element_refusals_agree_for_values_and_bind() {
+        for (ty, words) in [
+            (PgType::Int4s, vec![1, 1, 23, i32::MAX, 0, -1]),
+            (PgType::Int4s, vec![1, 1, 23, 1, 1, 3, 7]),
+            (PgType::Int8s, vec![1, 1, 20, 1, 1, 8, 0]),
+            (PgType::Texts, vec![1, 0, 25, 1, 1, -1]),
+            (PgType::Texts, vec![1, 2, 25, 1, 1, 0]),
+            (PgType::Texts, vec![1, 1, 25, 1, 1, 0, 0]),
+        ] {
+            let bytes = words.into_iter().flat_map(i32::to_be_bytes).collect::<Vec<_>>();
+            let refused = read(ty, &bytes).unwrap_err();
+            assert_eq!(read_array_argument(ty, &bytes).unwrap_err(), refused);
+        }
+    }
 
     #[test]
     fn binary_numerics_fit_the_significant_groups_of_every_width_and_alignment() {

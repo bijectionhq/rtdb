@@ -26,7 +26,8 @@ Their output allocations must remain covered until transferred into another char
 Text input follows `core/src/main/kotlin/xtdb/pgwire/PgType.kt`, `PgTypes.kt`, and the Arrow object writer's value-type choices.
 `bytea` text input decodes the PostgreSQL hexadecimal and escape forms.
 Text Bind uses native float parsing for `real` and `double precision` scalars and arrays.
-Binary `text[]` Bind accepts null elements with either the nullable header flag or the legacy zero flag.
+Binary arrays admit null elements only when the header flag is one.
+The decoder checks the element OID, bounds and room for every length word before sizing the Arrow child buffers.
 Text `integer[]` and `bigint[]` Bind preserve null elements through execution.
 Binary numerics follow `NumericBin` framing, including the pinned sign bit for zero.
 All signed-short header fields and scale/weight calculations are checked and return an error on overflow rather than wrapping; a zero digit count returns zero before reading the remaining header.
@@ -54,8 +55,7 @@ Embedded MessagePack requests reserve native conversion storage from the decoded
 
 Several pinned encoders differ from PostgreSQL's usual binary representations.
 Interval and timestamp-range output remain textual in both formats, and OID/regclass/regproc output remains unsigned decimal ASCII in both formats.
-Duration has no binary writer, JSONB has no writer, and integer binary arrays reject null elements.
-The text-array binary writer can emit null elements, while the pinned array reader rejects them.
+Duration has no binary writer, and JSONB has no writer.
 Known types without a pinned reader fail explicitly.
 The low-level text reader returns UTF-8 for unrecognized OIDs.
 

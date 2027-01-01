@@ -1,65 +1,73 @@
 use std::sync::Arc;
 
 use arrow_array::{
-    ListArray,
-    builder::{ArrayBuilder, ListBuilder, PrimitiveBuilder},
+    ArrayRef, Float32Array, Float64Array, ListArray, PrimitiveArray,
+    builder::PrimitiveBuilder,
     types::{ArrowPrimitiveType, Float32Type, Float64Type},
 };
+use arrow_buffer::OffsetBuffer;
 use arrow_schema::FieldRef;
 use {rtdb_storage_encoding::{list_value::ListValue, value::Value}, rtdb_value::error::Result};
 
 use super::{float32, float};
 use super::super::{
-    Format, PgType, arrays::{visit_array, visit_binary}, invalid,
+    Format, PgType, arrays::{BinaryElements, visit_array}, invalid,
 };
 
 pub(crate) fn read(ty: PgType, format: Format, bytes: &[u8], item: FieldRef) -> Result<ListArray> {
+    let values: ArrayRef = match elements(ty, format, bytes)? {
+        FloatElements::Real(values) => Arc::new(values),
+        FloatElements::Double(values) => Arc::new(values),
+    };
+    let end = i32::try_from(values.len()).map_err(invalid)?;
+    ListArray::try_new(item, OffsetBuffer::new(vec![0, end].into()), values, None).map_err(invalid)
+}
+
+pub(crate) fn read_value(ty: PgType, format: Format, bytes: &[u8]) -> Result<Value> {
+    let list = match elements(ty, format, bytes)? {
+        FloatElements::Real(values) => ListValue::from_f32(values),
+        FloatElements::Double(values) => ListValue::from_f64(values),
+    };
+    Ok(Value::List(list))
+}
+
+enum FloatElements {
+    Real(Float32Array),
+    Double(Float64Array),
+}
+
+fn elements(ty: PgType, format: Format, bytes: &[u8]) -> Result<FloatElements> {
     match ty {
-        PgType::Float4s => read_list::<Float32Type>(format, bytes, item, ty, float32, |bytes| {
+        PgType::Float4s => components::<Float32Type>(format, bytes, ty, float32, |bytes| {
             Ok(f32::from_be_bytes(bytes.try_into().map_err(invalid)?))
-        }),
-        PgType::Float8s => read_list::<Float64Type>(format, bytes, item, ty, float, |bytes| {
+        }).map(FloatElements::Real),
+        PgType::Float8s => components::<Float64Type>(format, bytes, ty, float, |bytes| {
             Ok(f64::from_be_bytes(bytes.try_into().map_err(invalid)?))
-        }),
+        }).map(FloatElements::Double),
         _ => Err(invalid("A float array reader needs a float array type")),
     }
 }
 
-fn read_list<T: ArrowPrimitiveType>(
+fn components<T: ArrowPrimitiveType>(
     format: Format,
     bytes: &[u8],
-    item: FieldRef,
     ty: PgType,
     parse: impl Fn(&str) -> Result<T::Native>,
     decode: impl Fn(&[u8]) -> Result<T::Native>,
-) -> Result<ListArray> {
-    let values = PrimitiveBuilder::<T>::with_capacity(0);
-    let mut list = ListBuilder::with_capacity(values, 1).with_field(item);
+) -> Result<PrimitiveArray<T>> {
     match format {
-        Format::Text => visit_array(std::str::from_utf8(bytes).map_err(invalid)?, |value| {
-            list.values().append_option(value.as_deref().map(&parse).transpose()?);
-            Ok(())
-        })?,
-        Format::Binary => visit_binary(bytes, ty, |bytes| {
-            list.values().append_option(bytes.map(&decode).transpose()?);
-            Ok(())
-        })?,
+        Format::Text => {
+            let mut values = PrimitiveBuilder::<T>::with_capacity(0);
+            visit_array(std::str::from_utf8(bytes).map_err(invalid)?, |value| {
+                values.append_option(value.as_deref().map(&parse).transpose()?);
+                Ok(())
+            })?;
+            let values = values.finish();
+            i32::try_from(values.len()).map_err(invalid)?;
+            Ok(values)
+        }
+        Format::Binary => BinaryElements::read(bytes, ty)?.primitive::<T>(decode),
     }
-    i32::try_from(list.values().len()).map_err(invalid)?;
-    list.append(true);
-    Ok(list.finish())
-}
-
-pub(crate) fn read_value(ty: PgType, format: Format, bytes: &[u8]) -> Result<Value> {
-    let field = rtdb_columnar::to_field("", &ty.logical_type().ok_or_else(|| invalid("A float array reader needs a float array type"))?)?;
-    let arrow_schema::DataType::List(item) = field.data_type() else {
-        return Err(invalid("A float array needs a list layout"));
-    };
-    let array = read(ty, format, bytes, Arc::clone(item))?;
-    Ok(Value::List(
-        ListValue::from_numeric_arrow(Arc::clone(item), Arc::clone(array.values()))
-            .ok_or_else(|| invalid("A float array needs numeric elements"))?,
-    ))
 }
 
 #[cfg(test)]
@@ -72,6 +80,23 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use super::super::super::PgType;
     use std::sync::Arc;
+
+    #[test]
+    fn value_reader_keeps_the_primitive_child_width_nulls_and_nan_bits() {
+        use rtdb_storage_encoding::list_value::ListView;
+        let text = super::read_value(PgType::Float4s, Format::Text, b"{-0,NULL,1.25}").unwrap();
+        let Some(ListView::F32(values)) = text.list_view() else { panic!("expected REALs") };
+        assert_eq!(values.value(0).to_bits(), (-0.0f32).to_bits());
+        assert!(values.is_null(1));
+        assert_eq!(values.value(2), 1.25);
+        let bytes = [1i32, 1, 701, 3, 1, 8, i32::MIN, 0, -1, 8, 0x7ff0_0000, 42]
+            .into_iter().flat_map(i32::to_be_bytes).collect::<Vec<_>>();
+        let binary = super::read_value(PgType::Float8s, Format::Binary, &bytes).unwrap();
+        let Some(ListView::F64(values)) = binary.list_view() else { panic!("expected DOUBLEs") };
+        assert_eq!(values.value(0).to_bits(), (-0.0f64).to_bits());
+        assert!(values.is_null(1));
+        assert_eq!(values.value(2).to_bits(), 0x7ff0_0000_0000_002a);
+    }
 
     #[test]
     fn float_array_codecs_keep_nulls_and_exact_binary_components() {
