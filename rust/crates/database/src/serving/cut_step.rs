@@ -166,3 +166,35 @@ mod tests {
         assert!(tip_answers(Some(4), 4) && !tip_answers(Some(4), 5) && !tip_answers(None, 0));
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum EraseLookup<S, E> {
+    Receipt(S),
+    Live,
+    Locate(E),
+}
+
+/// Only a missing local record can send the lookup to a different issuer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    record matches Ok(Some(state)) ==> out == Ok(EraseLookup::<S, E>::Receipt(state)),
+    record matches Ok(None) ==> out == Ok(EraseLookup::<S, E>::Live),
+    record matches Err(error) ==> (unknown ==> out == Ok(EraseLookup::<S, E>::Locate(error))),
+    record matches Err(error) ==> (!unknown ==> out == Err(error)),
+))]
+pub(super) fn erase_lookup<S, E>(record: Result<Option<S>, E>, unknown: bool) -> Result<EraseLookup<S, E>, E> {
+    match record {
+        Ok(Some(state)) => Ok(EraseLookup::Receipt(state)),
+        Ok(None) => Ok(EraseLookup::Live),
+        Err(error) if unknown => Ok(EraseLookup::Locate(error)),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_unknown_erases_need_an_issuer_lookup() {
+    assert!(matches!(erase_lookup::<u8, u8>(Err(9), false), Err(9)));
+    assert!(matches!(erase_lookup::<u8, u8>(Err(9), true), Ok(EraseLookup::Locate(9))));
+    assert!(matches!(erase_lookup::<u8, u8>(Ok(None), false), Ok(EraseLookup::Live)));
+    assert!(matches!(erase_lookup::<u8, u8>(Ok(Some(4)), false), Ok(EraseLookup::Receipt(4))));
+}

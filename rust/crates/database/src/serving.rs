@@ -1235,25 +1235,36 @@ impl HostedDatabase {
         // An erase above this head is denied, so the head must cover every commit: a deposed writer refuses here.
         let head = self.handle.linearizable_head().await?;
         let current = head.cut();
-        if !can_be_recorded(position, current.basis.position()) {
+        let state = match self.erase_record(position, ordinal, current.basis.position()).await? {
+            cut_step::EraseLookup::Receipt(state) => state,
+            cut_step::EraseLookup::Live => {
+                let erased = rtdb_storage_encoding::coord::Cut::new(current.basis.database_id(), position);
+                self.handle.erase_status(erased, &head).await?
+            }
+            cut_step::EraseLookup::Locate(error) => return self.locate_erase(position, ordinal, current, error).await,
+        };
+        Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, read_at: current, births: Vec::new() }))
+    }
+
+    async fn erase_record(
+        &self, position: u64, ordinal: u32, head_position: u64,
+    ) -> Result<cut_step::EraseLookup<rtdb_erasure::purge::ErasureState, Anomaly>> {
+        if !can_be_recorded(position, head_position) {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
         }
-        let retired = match self.handle.recorded_erase(position, ordinal).await {
-            Err(error) if error.code == crate::errors::UNKNOWN_ERASURE => {
-                use rtdb_writer::cut_evidence::PositionHolder;
-                return match self.handle.writes.position_holder(position).await? {
-                    PositionHolder::Own => Err(error),
-                    PositionHolder::Ancestor(issuer) => self.inherited_erase_status(issuer, position, ordinal, current).await,
-                };
-            }
-            recorded => recorded?,
-        };
-        if let Some(state) = retired {
-            return Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, read_at: current, births: Vec::new() }));
+        let record = self.handle.recorded_erase(position, ordinal).await;
+        let unknown = record.as_ref().is_err_and(|error| error.code == crate::errors::UNKNOWN_ERASURE);
+        cut_step::erase_lookup(record, unknown)
+    }
+
+    async fn locate_erase(
+        &self, position: u64, ordinal: u32, current: rtdb_storage_encoding::coord::TimedCut, error: Anomaly,
+    ) -> Result<EraseStatusAnswer> {
+        use rtdb_writer::cut_evidence::PositionHolder;
+        match self.handle.writes.position_holder(position).await? {
+            PositionHolder::Own => Err(error),
+            PositionHolder::Ancestor(issuer) => self.inherited_erase_status(issuer, position, ordinal, current).await,
         }
-        let erased = rtdb_storage_encoding::coord::Cut::new(current.basis.database_id(), position);
-        let state = self.handle.erase_status(erased, &head).await?;
-        Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, read_at: current, births: Vec::new() }))
     }
 
     /// The answer for an erase of the ancestor `issuer`, which can have ended. A pending answer has the same form

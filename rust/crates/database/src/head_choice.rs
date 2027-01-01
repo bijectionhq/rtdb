@@ -46,6 +46,37 @@ pub(crate) fn same_masks(current: &[u8; 32], sealed: &[u8; 32]) -> bool {
     equal
 }
 
+/// Which evidence to acquire before deciding whether a time is settled.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatementPlan {
+    Confirm,
+    Applied,
+    Settle(i64),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Confirm <==> point is Linearizable,
+    out is Applied <==> (point is Head || point is Exact),
+    point matches ReadPoint::AsOf(time) ==> out == StatementPlan::Settle(time.0),
+))]
+pub(crate) fn statement_plan(point: ReadPoint) -> StatementPlan {
+    match point {
+        ReadPoint::Linearizable => StatementPlan::Confirm,
+        ReadPoint::Head | ReadPoint::Exact(_) => StatementPlan::Applied,
+        ReadPoint::AsOf(time) => StatementPlan::Settle(time.0),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_time_reads_need_settlement() {
+    use rtdb_value::timestamp::Timestamp;
+    assert_eq!(statement_plan(ReadPoint::Linearizable), StatementPlan::Confirm);
+    assert_eq!(statement_plan(ReadPoint::Head), StatementPlan::Applied);
+    assert_eq!(statement_plan(ReadPoint::AsOf(Timestamp(-1))), StatementPlan::Settle(-1));
+}
+
 /// The head of a statement as of a time.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -10537,6 +10537,7 @@ rust/crates/database/src/adapter.rs	adapter_writer	shell	passes the call to the 
 rust/crates/database/src/adapter.rs	ancestor_erase_status	shell	finds the ancestor that holds the position and asks inherited_erase for its state
 rust/crates/database/src/adapter.rs	answers	shell	asks whether the ordinals hold the one asked for; adapter_step::answers_ordinal decides
 rust/crates/database/src/adapter.rs	arm_archive_review	shell	Registers the archive review for the issuer and position on the site’s reporter when one is installed.
+rust/crates/database/src/adapter.rs	arm_pending_audit	shell	Consults audit_reporter before querying and arming any outstanding audit.
 rust/crates/database/src/adapter.rs	collect_purged	shell	Passes receipt state and both database identities to collection_due and arms its returned reporter.
 rust/crates/database/src/adapter.rs	committed_tip	shell	Forwards the committed tip request to the writer adapter_tip_seal port.
 rust/crates/database/src/adapter.rs	entry_answer	shell	asks whether the entry holds the ordinal; adapter_step::is_recorded decides
@@ -10552,6 +10553,7 @@ rust/crates/database/src/adapter.rs	read_cut_opening	shell	asks the followed rep
 rust/crates/database/src/adapter.rs	receipt_answer	shell	asks whether the receipt holds the ordinal; adapter_step::is_recorded decides
 rust/crates/database/src/adapter.rs	recorded_adapter_answer	shell	asks the writer for the receipt of the key and for its frame; open callees: reopen_adapter_frame (writer/src/pipeline/adapter_submit.rs)
 rust/crates/database/src/adapter.rs	recorded_erase	shell	reads the entry of the ledger, then the receipt; entry_answer and receipt_answer decide
+rust/crates/database/src/adapter.rs	refused_erase_status	shell	Reads the archive or ancestor selected by teller and preserves an unanswered refusal.
 rust/crates/database/src/adapter.rs	unrecorded	shell	builds one fixed refusal
 rust/crates/database/src/attached.rs	cancel_all	shell	cancels each attachment
 rust/crates/database/src/attached.rs	clear	shell	empties the map
@@ -10599,6 +10601,7 @@ rust/crates/database/src/errors.rs	seal_unavailable	shell	Queries the writer sea
 rust/crates/database/src/held_read.rs	admit_local_write_cut	shell	opens the head that local_head admits; read_capture admits the cut
 rust/crates/database/src/held_read.rs	admit_read	shell	orders head, admission and cut, held by the shell law view-cache; read_capture admits
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded
+rust/crates/database/src/held_read.rs	confirm_statement	shell	Returns the head and confirmation together after a successful writer read.
 rust/crates/database/src/held_read.rs	cut	shell	reads the cut of the admitted read
 rust/crates/database/src/held_read.rs	erase_head	shell	Forwards the admitted cut erase head.
 rust/crates/database/src/held_read.rs	erase_masks	shell	Borrows erase masks from the admitted cut.
@@ -10607,10 +10610,13 @@ rust/crates/database/src/held_read.rs	floor_held	shell	delegates the floor check
 rust/crates/database/src/held_read.rs	fragment_capture	shell	opens the named table and its batch records
 rust/crates/database/src/held_read.rs	history_incarnation	shell	asks the head for the incarnation at the cut
 rust/crates/database/src/held_read.rs	require_erasure	shell	Passes the admitted and sealed fingerprints to same_masks and maps a mismatch to ERASED_SINCE_BASIS.
+rust/crates/database/src/held_read.rs	settle_statement	shell	Samples applied and wall times for instant_head and obtains confirmation only on request.
+rust/crates/database/src/held_read.rs	statement_admission	shell	Reads one floor and uses confirmed masks or obtains current masks after head capture.
 rust/crates/database/src/held_read.rs	statement_head	shell	Dispatches the linearizable selector first, reads the applied predecessor for AsOf and executes instant_head with the live seat and clock under view-cache.
-rust/crates/database/src/held_read.rs	statement_head_with_confirmation	shell	instant_head decides between the applied head, the confirmed one and a refusal; true accompanies only a head that linearizable_head gave.
+rust/crates/database/src/held_read.rs	statement_head_with_confirmation	shell	Acquires the evidence selected by statement_plan.
 rust/crates/database/src/history.rs	check_read_floor	shell	Forwards the selected table iterator and both cut coordinates to check_history_floor, preserving each refusal and the reported position. The open callee check_history_floor is in reclaim/src/history.rs.
 rust/crates/database/src/lib.rs	applied_head	shell	seat_head of the verified handle_step decides where a seat's head comes from
+rust/crates/database/src/lib.rs	applied_seat_head	shell	Dispatches writer confirmation through seat_head before replay.
 rust/crates/database/src/lib.rs	assembled	shell	gives each capability of the writer handle its field
 rust/crates/database/src/lib.rs	bind_jobs	shell	puts a token in a field and cancels the one before it
 rust/crates/database/src/lib.rs	coalesced_head	shell	runs applied_head once for the callers that wait together
@@ -10804,7 +10810,8 @@ rust/crates/database/src/serving.rs	check_typed_read_versions	shell	thin serving
 rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
 rust/crates/database/src/serving.rs	committed_tip	shell	Runs the handle tip lookup under caller cancellation.
 rust/crates/database/src/serving.rs	cut_frame	shell	Pairs frames with log positions in order and returns the first opens_version match or a cut evidence refusal.
-rust/crates/database/src/serving.rs	erase_status	shell	cut_step::can_be_recorded decides; reads the erase and hands an inherited one to inherited_erase_status
+rust/crates/database/src/serving.rs	erase_record	shell	Applies can_be_recorded before the ledger read and passes the result to erase_lookup.
+rust/crates/database/src/serving.rs	erase_status	shell	Checks the confirmed cut with can_be_recorded and dispatches erase_lookup to receipt, live ledger or issuer.
 rust/crates/database/src/serving.rs	execute_typed_read_queries	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	explicit_ceilings	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
@@ -10820,6 +10827,7 @@ rust/crates/database/src/serving.rs	judged_time	shell	Reads the recorded time at
 rust/crates/database/src/serving.rs	keeper_round	shell	reads one witnessed time
 rust/crates/database/src/serving.rs	linearizable_head	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	local_writer_epoch	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	locate_erase	shell	Asks the position holder for an ancestor only after erase_lookup requests location.
 rust/crates/database/src/serving.rs	new	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	operation_cancelled	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	pin_feed	shell	Passes the pin name, version, expiry and class to the writer with default options.

@@ -12,9 +12,9 @@ use rtdb_fold_core::{erasure::{EraseBasis, LineageErasures}, temporal::time_map:
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, ReadCut};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
-use super::{DatabaseHandle, head_choice::{InstantHead, instant_head, same_masks}};
+use super::{DatabaseHandle, head_choice::{InstantHead, StatementPlan, instant_head, same_masks, statement_plan}};
 use rtdb_adapter_feeds::{read_capture::{self, UnopenedHead}, read_files::DatabaseFiles};
-use rtdb_history::attachment::read_selector::{ReadPoint, ReadSelector};
+use rtdb_history::attachment::read_selector::ReadSelector;
 
 /// A read the cell admitted: a cut of one head, or across shards (SHARD-v1 §4) each touched shard's cut at one
 /// version. Binding reads its catalog unloaded; a statement opens exactly the stored tables it scans.
@@ -94,15 +94,20 @@ impl DatabaseHandle {
             self.statement_head_with_confirmation(at).await?
         };
         let requested = at.required_basis().map(|basis| basis.position());
-        let admission = if masks_confirmed {
-            let floor = self.read_floor(requested).await?;
-            rtdb_adapter_feeds::read::ReadAdmission::from_confirmed(floor.0, head.erase_masks())
-        } else {
-            self.admit_replica_read(&head, requested).await?
-        };
+        let admission = self.statement_admission(&head, requested, masks_confirmed).await?;
         let read = read_capture::admit(&admission.mask(&head), storage, at).await?;
         admission.require_cut(read.cut().basis.position())?;
         Ok(read)
+    }
+
+    async fn statement_admission(
+        &self, head: &UnopenedHead, requested: Option<u64>, masks_confirmed: bool,
+    ) -> Result<rtdb_adapter_feeds::read::ReadAdmission> {
+        let floor = self.read_floor(requested).await?;
+        Ok(match masks_confirmed {
+            true => rtdb_adapter_feeds::read::ReadAdmission::from_confirmed(floor.0, head.erase_masks()),
+            false => self.admit_head(floor, head).await?,
+        })
     }
 
     /// The head that a statement at `at` may read, scoped or not.
@@ -117,15 +122,23 @@ impl DatabaseHandle {
     }
 
     async fn statement_head_with_confirmation(&self, at: ReadSelector) -> Result<(Arc<UnopenedHead>, bool)> {
-        if at.is_linearizable() {
-            return Ok((Arc::new(self.linearizable_head().await?.into_head()), true));
+        match statement_plan(at.point) {
+            StatementPlan::Confirm => self.confirm_statement().await,
+            StatementPlan::Applied => Ok((self.coalesced_head().await?, false)),
+            StatementPlan::Settle(asked) => self.settle_statement(asked).await,
         }
+    }
+
+    async fn confirm_statement(&self) -> Result<(Arc<UnopenedHead>, bool)> {
+        Ok((Arc::new(self.linearizable_head().await?.into_head()), true))
+    }
+
+    async fn settle_statement(&self, asked: i64) -> Result<(Arc<UnopenedHead>, bool)> {
         let applied = self.coalesced_head().await?;
-        let ReadPoint::AsOf(asked) = at.point else { return Ok((applied, false)) };
         let last = applied.cut().predecessor_time().map(|time| time.0);
-        match instant_head(last, asked.0, self.is_seat(), self.wall.now().as_micros()) {
+        match instant_head(last, asked, self.is_seat(), self.wall.now().as_micros()) {
             InstantHead::Applied => Ok((applied, false)),
-            InstantHead::Confirmed => Ok((Arc::new(self.linearizable_head().await?.into_head()), true)),
+            InstantHead::Confirmed => self.confirm_statement().await,
             InstantHead::Ahead => Err(rtdb_fold_persisted::persisted::basis_ahead()),
         }
     }

@@ -51280,7 +51280,9 @@
         "rtdb_database::replica::replica_step::coalesced_batch": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::published_age": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::serving::feed_wait::FeedWait::next_window": "rust/crates/database/src/serving/feed_wait.rs",
-        "rtdb_database::serving::observations::observations_step::closure_step": "rust/crates/database/src/serving/observations/observations_step.rs"
+        "rtdb_database::serving::observations::observations_step::closure_step": "rust/crates/database/src/serving/observations/observations_step.rs",
+        "rtdb_database::head_choice::statement_plan": "rust/crates/database/src/head_choice.rs",
+        "rtdb_database::serving::cut_step::erase_lookup": "rust/crates/database/src/serving/cut_step.rs"
       },
       "controls": {
         "failed_read_renews_prefix": {
@@ -52241,6 +52243,20 @@
           "find": "Ok(closed) => (pending, closed)",
           "replace": "Ok(closed) => (false, closed)",
           "defect": "Loses a previous missing page on success."
+        },
+        "database_redirect_refusal": {
+          "function": "rtdb_database::serving::cut_step::erase_lookup",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "Err(error) if unknown => Ok(EraseLookup::Locate(error))",
+          "replace": "Err(error) if !unknown => Ok(EraseLookup::Locate(error))",
+          "defect": "Redirects a ledger failure to an ancestor and hides its cause."
+        },
+        "database_unconfirmed_statement": {
+          "function": "rtdb_database::head_choice::statement_plan",
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "ReadPoint::Linearizable => StatementPlan::Confirm",
+          "replace": "ReadPoint::Linearizable => StatementPlan::Applied",
+          "defect": "Serves a linearizable statement from an unconfirmed head."
         }
       }
     },

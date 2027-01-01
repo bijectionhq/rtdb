@@ -253,10 +253,13 @@ impl DatabaseHandle {
     /// its cut and claims nothing after it. A claim about the present takes [`Self::linearizable_head`].
     pub async fn applied_head(&self) -> Result<UnopenedHead> {
         match &self.source {
-            Source::Followed(followed) => return followed.replica.head().map(UnopenedHead::from),
-            Source::Viewed(viewed) => return Ok(viewed.head.clone()),
-            Source::Seat => {}
+            Source::Followed(followed) => followed.replica.head().map(UnopenedHead::from),
+            Source::Viewed(viewed) => Ok(viewed.head.clone()),
+            Source::Seat => self.applied_seat_head().await,
         }
+    }
+
+    async fn applied_seat_head(&self) -> Result<UnopenedHead> {
         let reply = ConfirmedHead::of(&self.writes).await;
         let no_writer = reply.as_ref().is_err_and(lost_writer);
         match handle_step::seat_head(reply, no_writer) {
@@ -277,8 +280,9 @@ impl DatabaseHandle {
     /// transfer there, by this writer or a successor, changes them, and so does an erase an ancestor's ledger gained
     /// since the head read it, so the read then takes the confirmed path however old its basis.
     pub async fn mirrored_head(&self, selector: ReadSelector) -> Result<Option<UnopenedHead>> {
-        let Some(basis) = retained_cut(selector) else { return Ok(None) };
-        let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
+        let Some(mirrored) = retained_cut(selector).and_then(|basis| self.exact_mirror.probe(basis)) else {
+            return Ok(None);
+        };
         let live = self.log_end.run(false, |_| {
             let (log, database) = (Arc::clone(&mirrored.probe), DatabaseId(self.database_id));
             async move { MirrorEvidence::probe(log.as_ref(), database).await }

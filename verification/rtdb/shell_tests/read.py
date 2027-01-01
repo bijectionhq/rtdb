@@ -796,9 +796,9 @@ class ReadShellTests(ShellCase):
              "        if self.is_seat() {\n            return self.linearizable_head()",
              "        if self.follows() {\n            return self.linearizable_head()"),
             ("a statement as of a time takes a head that settles it or that the writer confirmed",
-             "InstantHead::Confirmed => Ok(Arc::new(self.linearizable_head().await?.into_head())),", "InstantHead::Confirmed => Ok(applied),"),
+             "InstantHead::Confirmed => self.confirm_statement().await,", "InstantHead::Confirmed => Ok((applied, false)),"),
             ("a statement as of a time takes a head that settles it or that the writer confirmed",
-             "instant_head(last, asked.0, self.is_seat(),", "instant_head(last, asked.0, true,"),
+             "instant_head(last, asked, self.is_seat(),", "instant_head(last, asked, true,"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("view-cache", law, original, (mutant,))
@@ -875,10 +875,10 @@ class ReadShellTests(ShellCase):
             ("the guard is built from the attachment admitted for this replay",
              "Arc::clone(self.catalog()), &held, inflight,", "Arc::clone(self.catalog()), &other, inflight,"),
             ("the mirror applies read admission to the same head that it returns",
-             "            Arc::new(mirrored)\n",
-             "            self.coalesced_head().await?\n"),
+             "            (Arc::new(mirrored), false)\n",
+             "            (self.coalesced_head().await?, false)\n"),
             ("read admission resolves the cut on the same head",
-             "self.statement_head(at).await?", "self.coalesced_head().await?"),
+             "self.statement_head_with_confirmation(at).await?", "(self.coalesced_head().await?, false)"),
             ("read admission resolves the cut on the same head",
              "read_capture::admit(&admission.mask(&head), storage, at).await?",
              "read_capture::admit(&admission.mask(&self.applied_head().await?), storage, at).await?"),

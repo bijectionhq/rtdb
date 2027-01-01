@@ -217,6 +217,12 @@ impl DatabaseHandle {
             Ok(state) => return Ok(state),
             Err(error) => error,
         };
+        self.refused_erase_status(&records, position, error).await
+    }
+
+    async fn refused_erase_status(
+        &self, records: &ErasureRecords<'_>, position: u64, error: Anomaly,
+    ) -> Result<rtdb_erasure::purge::ErasureState> {
         let (retired, unknown) =
             (error.code == rtdb_erase_ledger::errors::ERASE_RETIRED, error.code == crate::errors::UNKNOWN_ERASURE);
         match adapter_step::teller(retired, unknown, position) {
@@ -246,26 +252,34 @@ impl DatabaseHandle {
         let issuer = rtdb_storage_encoding::coord::DatabaseId(erased.database_id()).uuid();
         let committed = records.committed(erased.position()).await?.ok_or_else(||
             Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"))?;
-        let dues = site.erase_dues();
         let state = match records.published(&committed).await? {
             Some(purged) => purged,
             None => {
                 let judged = records.debts(&committed).await?;
                 let live = records.state(erased, &committed, backups).await?;
                 let position = erased.position();
-                // The pass that owed the audit may have lost its due to another one that finished.
-                let pending = matches!(&live, rtdb_erasure::purge::ErasureState::Pending { .. });
-                if let Some(dues) = adapter_step::audit_reporter(dues, pending)
-                    && records.audit_owed(position).await?
-                {
-                    dues.arm_erase(issuer, site.database).await?;
-                }
+                Self::arm_pending_audit(site, records, issuer, position, &live).await?;
                 let arm = Self::arm_archive_review(site, issuer, position);
                 records.archive_settled(position, &committed, judged, live, arm).await?
             }
         };
         Self::collect_purged(site, issuer, &state).await?;
         Ok(state)
+    }
+
+    async fn arm_pending_audit(
+        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: uuid::Uuid, position: u64,
+        live: &rtdb_erasure::purge::ErasureState,
+    ) -> Result<()> {
+        // The pass that owed the audit may have lost its due to another one that finished.
+        let dues = site.erase_dues();
+        let pending = matches!(live, rtdb_erasure::purge::ErasureState::Pending { .. });
+        if let Some(dues) = adapter_step::audit_reporter(dues, pending)
+            && records.audit_owed(position).await?
+        {
+            dues.arm_erase(issuer, site.database).await?;
+        }
+        Ok(())
     }
 
     async fn arm_archive_review(site: &rtdb_writer::EraseSite, issuer: uuid::Uuid, position: u64) -> Result<()> {
