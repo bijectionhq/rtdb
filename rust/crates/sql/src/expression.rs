@@ -15,7 +15,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
 use vstd::prelude::*;
 
 use crate::PrepareOptions;
-use crate::attachment::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
+use crate::attachment::{ColumnOperation, ExpressionAttachment, ExpressionInput, ExpressionScope, Nesting, SubqueryValue, negated_operator};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};
 use crate::errors::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::literal_admission::LiteralAdmission;
@@ -103,6 +103,18 @@ fn duration_literal(value: &str) -> Result<Expr> {
         .map_err(|message| error(format!("Cannot parse duration: {value} - failed with message {message}")))
 }
 
+fn extract_call(name: &str, source: Expr, extraction: sql_step::Extraction<LogicalType>) -> Result<Expr> {
+    use sql_step::Extraction;
+    let invalid = |message| Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD, message);
+    match extraction {
+        Extraction::MissingOffset => Err(invalid(format!("EXTRACT {name} requires a timestamp with a time zone"))),
+        Extraction::DateEpoch(ty) => Err(invalid(format!("EXTRACT {name} is unsupported for {ty:?}"))),
+        Extraction::Second => call(B::SqlSecond, vec![source]),
+        Extraction::Epoch => call(B::SqlEpoch, vec![source]),
+        Extraction::Named => call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source]),
+    }
+}
+
 fn numeric_token(expr: &ast::Expr) -> Option<&str> {
     match &expr.kind {
         K::Literal(ast::Literal::Number(value)) => Some(value.as_str()),
@@ -116,6 +128,44 @@ fn known_argument(value: &Expr) -> bool {
         matches!(value, Expr::Literal(Value::Null)),
         matches!(value, Expr::Literal(Value::Undefined)),
     )
+}
+
+fn binary_operands(plan: crate::infix_step::OperandPlan, left: Expr, rhs: Expr) -> Result<Expr> {
+    use crate::infix_step::OperandPlan;
+    Ok(match plan {
+        OperandPlan::Comparison(op) => comparison(op, left, rhs)?,
+        OperandPlan::Arithmetic(op) => {
+            let (left, rhs) = arithmetic_operands(left, rhs)?;
+            Expr::operator(op, left, rhs)?
+        }
+        OperandPlan::Concat => {
+            reject_array_concat(&left.data_type(), &rhs.data_type())?;
+            Expr::operator(BinaryOp::Concat, left, rhs)?
+        }
+        OperandPlan::Direct(op) => Expr::operator(op, left, rhs)?,
+    })
+}
+
+fn sleep_effect(bound_args: Vec<Expr>) -> Result<(Expr, rtdb_plan::EffectDispatch, LogicalType)> {
+    let Some(source) = bound_args.into_iter().next() else {
+        return Err(error("PG_SLEEP requires one argument"));
+    };
+    let target = CastTarget::Duration {
+        unit: rtdb_storage_encoding::logical::TimeUnit::Millisecond,
+        precision: None,
+    };
+    let source = Expr::written_cast(source, target)?;
+    let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
+    let selected = catalog.select_scalar(B::Sleep, &[source.data_type()])?;
+    let rtdb_lang::Selected::Effect { dispatch, result_type } = selected else {
+        return Err(error("SLEEP requires an effect callable"));
+    };
+    Ok((source, dispatch, result_type))
+}
+
+fn keyword_literal(value: &str) -> Result<Expr> {
+    let keyword = rtdb_storage_encoding::id::Keyword::parse(value)?;
+    Ok(Expr::Literal(Value::Keyword(keyword)))
 }
 
 fn uri_literal(value: &str) -> Result<Expr> {
@@ -135,6 +185,16 @@ fn is_test(expr: Expr, test: ast::IsTest) -> Expr {
         test, UnaryOp::IsNull, UnaryOp::IsNotNull, UnaryOp::IsTrue, UnaryOp::IsFalse, UnaryOp::IsUnknown,
     );
     with_negation(Expr::unary(op, expr), negated)
+}
+
+fn special_call(kind: call_step::SpecialCall, id: B, args: Vec<Expr>) -> Result<Expr> {
+    use call_step::SpecialCall;
+    match kind {
+        SpecialCall::Concat => concat_value(id, args),
+        SpecialCall::Coalesce => Ok(Expr::Coalesce(args)),
+        SpecialCall::Mod => mod_value(id, args),
+        SpecialCall::Nullif => nullif(args),
+    }
 }
 
 fn concat_value(id: B, args: Vec<Expr>) -> Result<Expr> {
@@ -522,8 +582,16 @@ impl ExpressionBinder<'_, '_> {
         Ok(match kind {
             K::Subquery(query) => self.query_value(query, input, SubqueryValue::Scalar)?,
             K::ArraySubquery(query) => self.query_value(query, input, SubqueryValue::Array)?,
-            K::NestOne(query) => self.query_value(query, input, SubqueryValue::NestOne)?,
-            K::NestMany(query) => self.query_value(query, input, SubqueryValue::NestMany)?,
+            K::NestOne(query) => self.query_value(query, input, SubqueryValue::Nest(Nesting::One))?,
+            K::NestMany(query) => self.query_value(query, input, SubqueryValue::Nest(Nesting::Many))?,
+            _ => return self.query_predicate(kind, input, replacements, demand),
+        })
+    }
+
+    fn query_predicate(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
             K::Exists { subquery, negated } => {
                 let expression = self.query_value(subquery, input, SubqueryValue::Exists)?;
                 with_negation(expression, *negated)
@@ -565,6 +633,15 @@ impl ExpressionBinder<'_, '_> {
             K::Parameter { index } => self.parameter_value(*index)?,
             K::BinaryString { prefix, hex } => binary_string(prefix, hex)?,
             K::Literal(lit) => self.literal_value(lit)?,
+            _ => return self.compound_value(kind, input, replacements, demand),
+        })
+    }
+
+    fn compound_value(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Unary { op, expr } => self.unary_value(*op, expr, input, replacements)?,
             K::Nested(expr) => self.expr_with_demand(expr, input, replacements, demand)?,
             K::Case { operand, branches, otherwise } => self.case_value(
                 operand.as_deref(), branches, otherwise.as_deref(), input, replacements, demand,
@@ -584,7 +661,6 @@ impl ExpressionBinder<'_, '_> {
         &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
     ) -> Result<Expr> {
         Ok(match kind {
-            K::Unary { op, expr } => self.unary_value(*op, expr, input, replacements)?,
             K::IsTest { expr, test } => is_test(self.expr_bound(expr, input, replacements)?, *test),
             K::IsDistinctFrom { left, right, negated } => {
                 let op = crate::infix_step::distinct_operator(*negated);
@@ -593,14 +669,20 @@ impl ExpressionBinder<'_, '_> {
             K::Quantified { left, op, all, right } => {
                 let op = binary_operator(*op)?;
                 let test = step::quantified_test(op, negated_operator(op)?, *all);
-                if let K::Subquery(query) = &right.kind {
-                    self.quantified_subquery(left, query, test.0, test.1, input, replacements)?
-                } else {
-                    self.quantified_array(left, right, test, input, replacements)?
-                }
+                self.quantified_value(left, right, test, input, replacements)?
             }
             _ => return self.range_predicate(kind, input, replacements, demand),
         })
+    }
+
+    fn quantified_value(
+        &mut self, left: &ast::Expr, right: &ast::Expr, test: (BinaryOp, bool),
+        input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        match &right.kind {
+            K::Subquery(query) => self.quantified_subquery(left, query, test.0, test.1, input, replacements),
+            _ => self.quantified_array(left, right, test, input, replacements),
+        }
     }
 
     fn unary_value(
@@ -646,6 +728,19 @@ impl ExpressionBinder<'_, '_> {
         })
     }
 
+    fn regex_call(
+        &mut self, expr: &ast::Expr, pattern: &ast::Expr, flag: Option<&ast::Expr>,
+        input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        let left = self.expr_bound(expr, input, replacements)?;
+        let pattern = self.expr_bound(pattern, input, replacements)?;
+        let flags = text_argument_step(
+            flag, |f| self.expr_bound(f, input, replacements),
+            || Expr::Literal(Value::Utf8(String::new())),
+        )?;
+        call(B::LikeRegex, vec![left, pattern, flags])
+    }
+
     fn pattern_value(
         &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
     ) -> Result<Expr> {
@@ -660,45 +755,38 @@ impl ExpressionBinder<'_, '_> {
                 }
             }
             K::LikeRegex { expr, pattern, flag, negated } => {
-                let left = self.expr_bound(expr, input, replacements)?;
-                let pat = self.expr_bound(pattern, input, replacements)?;
-                let flags = text_argument_step(
-                    flag.as_deref(), |f| self.expr_bound(f, input, replacements),
-                    || Expr::Literal(Value::Utf8(String::new())),
-                )?;
-                let matched = call(B::LikeRegex, vec![left, pat, flags])?;
+                let matched = self.regex_call(expr, pattern, flag.as_deref(), input, replacements)?;
                 with_negation(matched, *negated)
             }
-            K::PeriodPredicate { left, kind, right } => {
-                let left = self.expr_bound(left, input, replacements)?;
-                let right = self.expr_bound(right, input, replacements)?;
-                call(period_predicate(*kind), vec![left, right])?
-            }
+            K::PeriodPredicate { left, kind, right } =>
+                self.pair_call(period_predicate(*kind), left, right, input, replacements)?,
             _ => return self.temporal_value(kind, input, replacements, demand),
         })
+    }
+
+    fn pair_call(
+        &mut self, id: B, left: &ast::Expr, right: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        let left = self.expr_bound(left, input, replacements)?;
+        let right = self.expr_bound(right, input, replacements)?;
+        call(id, step::pair_arguments(left, right))
+    }
+
+    fn written_cast(
+        &mut self, expr: &ast::Expr, data_type: &ast::DataType, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        let value = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
+        Expr::written_cast(value, self.cast_target(data_type)?)
     }
 
     fn temporal_value(
         &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
     ) -> Result<Expr> {
         Ok(match kind {
-            K::Cast { expr, data_type } => Expr::written_cast(
-                self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
-                self.cast_target(data_type)?,
-            )?,
-            K::AtTimeZone { expr, zone } => {
-                let left = self.expr_bound(expr, input, replacements)?;
-                let right = self.expr_bound(zone, input, replacements)?;
-                call(B::AtTimeZone, vec![left, right])?
-            }
+            K::Cast { expr, data_type } => self.written_cast(expr, data_type, input, replacements)?,
+            K::AtTimeZone { expr, zone } => self.pair_call(B::AtTimeZone, expr, zone, input, replacements)?,
             K::Extract { field, expr } => self.extract_value(*field, expr, input, replacements)?,
-            K::Period { from, to } => call(
-                B::Period,
-                vec![
-                    self.expr_bound(from, input, replacements)?,
-                    self.expr_bound(to, input, replacements)?,
-                ],
-            )?,
+            K::Period { from, to } => self.pair_call(B::Period, from, to, input, replacements)?,
             _ => return self.collection_value(kind, input, replacements, demand),
         })
     }
@@ -706,23 +794,11 @@ impl ExpressionBinder<'_, '_> {
     fn extract_value(
         &mut self, field: ast::DateTimeField, expr: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
     ) -> Result<Expr> {
-        use sql_step::Extraction;
         let name = crate::types::extract_field_name(field)?;
         let source = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
         let missing_offset = || source.data_type().legs().iter().any(has_no_offset);
-        Ok(match sql_step::extraction(field, missing_offset, || date_legs(&source)) {
-            Extraction::MissingOffset => return Err(Anomaly::from_code(
-                rtdb_lang::errors::INVALID_FIELD,
-                format!("EXTRACT {name} requires a timestamp with a time zone"),
-            )),
-            Extraction::DateEpoch(ty) => return Err(Anomaly::from_code(
-                rtdb_lang::errors::INVALID_FIELD,
-                format!("EXTRACT {name} is unsupported for {ty:?}"),
-            )),
-            Extraction::Second => call(B::SqlSecond, vec![source])?,
-            Extraction::Epoch => call(B::SqlEpoch, vec![source])?,
-            Extraction::Named => call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?,
-        })
+        let extraction = sql_step::extraction(field, missing_offset, || date_legs(&source));
+        extract_call(name, source, extraction)
     }
 
     fn collection_value(
@@ -739,6 +815,14 @@ impl ExpressionBinder<'_, '_> {
                     .map(|(k, v)| Ok((identifier(k).normalized(), self.expr_bound(v, input, replacements)?)))
                     .collect::<Result<_>>()?,
             ),
+            _ => return self.access_value(kind, input, replacements),
+        })
+    }
+
+    fn access_value(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        Ok(match kind {
             K::FieldAccess { expr, field } => {
                 let target = self.expr_bound(expr, input, replacements)?;
                 field_access(target, identifier(field).normalized())
@@ -793,6 +877,14 @@ impl ExpressionBinder<'_, '_> {
             K::Substring { expr, from, length, .. } => self.substring_value(
                 expr, from.as_deref(), length.as_deref(), input, replacements,
             )?,
+            _ => return self.string_edit(kind, input, replacements),
+        })
+    }
+
+    fn string_edit(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        Ok(match kind {
             K::Overlay { expr, placing, from, length, .. } => {
                 let target = self.expr_bound(expr, input, replacements)?;
                 let repl = self.expr_bound(placing, input, replacements)?;
@@ -812,29 +904,20 @@ impl ExpressionBinder<'_, '_> {
     fn binary_value(
         &mut self, left: &ast::Expr, op: ast::BinaryOp, right: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
     ) -> Result<Expr> {
-        use crate::infix_step::Lowering;
+        use crate::infix_step::BinaryPlan;
         let left = self.expr_bound(left, input, replacements)?;
         let rhs = self.expr_bound(right, input, replacements)?;
-        let bound = match crate::infix_step::operator(op) {
-            Lowering::Json(access) => {
+        let bound = match crate::infix_step::binary_plan(crate::infix_step::operator(op)) {
+            BinaryPlan::Path(access) => {
                 drop(rhs);
                 return access.lower(left, right);
             }
-            Lowering::Regex { insensitive, negated } => {
+            BinaryPlan::Regex { insensitive, negated } => {
                 let flags = Expr::Literal(Value::Utf8(crate::infix_step::regex_flags_step(insensitive).into()));
                 let matched = call(B::LikeRegex, vec![left, rhs, flags])?;
                 with_negation(matched, negated)
             }
-            Lowering::Comparison(op) => comparison(op, left, rhs)?,
-            Lowering::Arithmetic(op) => {
-                let (left, rhs) = arithmetic_operands(left, rhs)?;
-                Expr::operator(op, left, rhs)?
-            }
-            Lowering::Concat => {
-                reject_array_concat(&left.data_type(), &rhs.data_type())?;
-                Expr::operator(BinaryOp::Concat, left, rhs)?
-            }
-            Lowering::Direct(op) => Expr::operator(op, left, rhs)?,
+            BinaryPlan::Operands(plan) => binary_operands(plan, left, rhs)?,
         };
         rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)
     }
@@ -875,20 +958,8 @@ impl ExpressionBinder<'_, '_> {
     fn sleep_value(
         &mut self, bound_args: Vec<Expr>, input: &mut ExpressionInput<'_>, demand: EffectDemand,
     ) -> Result<Expr> {
-        let Some(source) = bound_args.into_iter().next() else {
-            return Err(error("PG_SLEEP requires one argument"));
-        };
-        let target = CastTarget::Duration {
-            unit: rtdb_storage_encoding::logical::TimeUnit::Millisecond,
-            precision: None,
-        };
-        let source = Expr::written_cast(source, target)?;
-        let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
-        let selected = catalog.select_scalar(B::Sleep, &[source.data_type()])?;
+        let (source, dispatch, result_type) = sleep_effect(bound_args)?;
         let args = vec![source];
-        let rtdb_lang::Selected::Effect { dispatch, result_type } = selected else {
-            return Err(error("SLEEP requires an effect callable"));
-        };
         let bound = match step::sleep_answer(demand, self.setting_metadata, result_type == LogicalType::Null) {
             SleepAnswer::Metadata => {
                 self.setting_effect_args.extend(args);
@@ -897,7 +968,8 @@ impl ExpressionBinder<'_, '_> {
             SleepAnswer::Attach => {
                 let output = self.internal_field("_sleep".to_owned(), result_type)?;
                 let value = output.expression();
-                input.attach(ExpressionAttachment::Effect { dispatch, args, output })?;
+                let operation = ColumnOperation::Effect { dispatch, args };
+                input.attach(ExpressionAttachment::Column { operation, output })?;
                 value
             }
             SleepAnswer::Null => Expr::Literal(Value::Null),
@@ -918,18 +990,13 @@ impl ExpressionBinder<'_, '_> {
     }
 
     fn scalar_literal(&self, data_type: &ast::DataType, value: &str) -> Result<Expr> {
-        Ok(match data_type {
-            ast::DataType::Uuid => Expr::cast_target(
-                Expr::Literal(Value::Utf8(value.to_owned())),
-                self.cast_target(data_type)?,
-            ),
-            ast::DataType::Uri => return uri_literal(value),
-            ast::DataType::Keyword => {
-                Expr::Literal(Value::Keyword(rtdb_storage_encoding::id::Keyword::parse(value)?))
-            }
-            ast::DataType::Duration(None) => return duration_literal(value),
-            other => return Err(grammar_rejected(format!("Typed string literal {other:?}"))),
-        })
+        match data_type {
+            ast::DataType::Uuid => Ok(Expr::cast_target(Expr::Literal(Value::Utf8(value.to_owned())), self.cast_target(data_type)?)),
+            ast::DataType::Uri => uri_literal(value),
+            ast::DataType::Keyword => keyword_literal(value),
+            ast::DataType::Duration(None) => duration_literal(value),
+            other => Err(grammar_rejected(format!("Typed string literal {other:?}"))),
+        }
     }
 
     fn literal_value(&mut self, lit: &ast::Literal) -> Result<Expr> {
@@ -1020,16 +1087,14 @@ impl ExpressionBinder<'_, '_> {
     }
 
     fn builtin_value(&self, id: B, args: Vec<Expr>) -> Result<Expr> {
-        use call_step::BuiltinForm;
-        match call_step::builtin_form(id, self.setting_metadata) {
-            BuiltinForm::Concat => concat_value(id, args),
-            BuiltinForm::Coalesce => Ok(Expr::Coalesce(args)),
-            BuiltinForm::Mod => mod_value(id, args),
-            BuiltinForm::Nullif => nullif(args),
-            BuiltinForm::Overlaps => crate::period::overlaps(args),
-            BuiltinForm::RangeBins => range_bins_value(id, args),
-            BuiltinForm::Setting => setting_call(sql_rule(id), args),
-            BuiltinForm::Function => call(sql_rule(id), args),
+        use call_step::CallRoute;
+        let form = call_step::builtin_form(id, self.setting_metadata);
+        match call_step::call_route(form) {
+            CallRoute::Special(kind) => special_call(kind, id, args),
+            CallRoute::Overlaps => crate::period::overlaps(args),
+            CallRoute::RangeBins => range_bins_value(id, args),
+            CallRoute::Setting => setting_call(sql_rule(id), args),
+            CallRoute::Function => call(sql_rule(id), args),
         }
     }
 
@@ -1549,8 +1614,7 @@ fn date_trunc_reports_the_first_invalid_slot() {
 }
 
 fn unsigned_precision(arg: &ast::CallArg) -> bool {
-    matches!(arg, ast::CallArg::Expr(ast::Expr { kind: K::Literal(ast::Literal::Number(text)), .. })
-        if step::precision_ok(text.as_bytes()))
+    argument_expr(arg).and_then(numeric_token).is_some_and(|text| step::precision_ok(text.as_bytes()))
 }
 
 fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
@@ -1672,7 +1736,7 @@ pub(crate) fn aggregate_notices(expr: &ast::Expr, output: &mut Vec<SqlNotice>) {
     }
 }
 
-fn aggregate_root(expr: &ast::Expr) -> bool {
+pub(crate) fn aggregate_root(expr: &ast::Expr) -> bool {
     let ast::ExprKind::Call { name, distinct, args, order_by, within_group, filter, over: None, .. } = &expr.kind else {
         return false;
     };
@@ -1966,9 +2030,7 @@ pub(crate) fn children(expr: &ast::Expr) -> Vec<&ast::Expr> {
         | K::Position { needle: left, haystack: right, .. }
         | K::Subscript { expr: left, index: right }
         | K::Period { from: left, to: right } => vec![left, right],
-        K::Between { expr, low, high, .. } => vec![expr, low, high],
-        K::InList { expr, list, .. } => std::iter::once(expr.as_ref()).chain(list).collect(),
-        K::Like { .. } | K::LikeRegex { .. } | K::Case { .. } | K::Call { .. } | K::Array(_) | K::Tuple(_)
+        K::Between { .. } | K::InList { .. } | K::Like { .. } | K::LikeRegex { .. } | K::Case { .. } | K::Call { .. } | K::Array(_) | K::Tuple(_)
         | K::Record(_) | K::Substring { .. } | K::Overlay { .. } | K::Trim { .. }
         | K::Literal(_) | K::BinaryString { .. } | K::Ident(_)
         | K::CompoundIdent(_) | K::Parameter { .. } | K::Niladic(_)
@@ -1979,21 +2041,30 @@ pub(crate) fn children(expr: &ast::Expr) -> Vec<&ast::Expr> {
 
 fn variable_children(kind: &K) -> Vec<&ast::Expr> {
     match kind {
+        K::Between { expr, low, high, .. } => step::range_children(expr.as_ref(), low.as_ref(), high.as_ref()),
+        K::InList { expr, list, .. } => std::iter::once(expr.as_ref()).chain(list).collect(),
+        K::Array(items) | K::Tuple(items) => items.iter().collect(),
+        K::Record(fields) => fields.iter().map(|(_, v)| v).collect(),
+        other => call_children(other),
+    }
+}
+
+fn argument_expr(arg: &ast::CallArg) -> Option<&ast::Expr> {
+    match arg {
+        ast::CallArg::Expr(expr) => Some(expr),
+        ast::CallArg::Wildcard => None,
+    }
+}
+
+fn call_children(kind: &K) -> Vec<&ast::Expr> {
+    match kind {
         K::Case { operand, branches, otherwise } => operand
             .as_deref()
             .into_iter()
             .chain(branches.iter().flat_map(|(c, r)| [c, r]))
             .chain(otherwise.as_deref())
             .collect(),
-        K::Call { args, .. } => args
-            .iter()
-            .filter_map(|arg| match arg {
-                ast::CallArg::Expr(expr) => Some(expr),
-                ast::CallArg::Wildcard => None,
-            })
-            .collect(),
-        K::Array(items) | K::Tuple(items) => items.iter().collect(),
-        K::Record(fields) => fields.iter().map(|(_, v)| v).collect(),
+        K::Call { args, .. } => args.iter().filter_map(argument_expr).collect(),
         other => string_children(other),
     }
 }
@@ -2006,6 +2077,12 @@ fn string_children(kind: &K) -> Vec<&ast::Expr> {
         K::LikeRegex { expr, pattern, flag, .. } => {
             step::pattern_children(expr.as_ref(), pattern.as_ref(), step::PatternOption::Flag(flag.as_deref()))
         }
+        other => text_children(other),
+    }
+}
+
+fn text_children(kind: &K) -> Vec<&ast::Expr> {
+    match kind {
         K::Substring { expr, from, length, .. } => {
             std::iter::once(expr.as_ref()).chain(from.as_deref()).chain(length.as_deref()).collect()
         }

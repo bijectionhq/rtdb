@@ -12,18 +12,17 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     zone::ZoneId,
 }};
 
-use crate::attachment::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, aggregate_relation};
+use crate::attachment::{ColumnOperation, DependentOperation, Nesting, ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, aggregate_relation};
 use crate::column_bindings::HiddenColumn;
 use crate::errors::{error, identifiers};
 use crate::expression::{
-    ExpressionBinder, Replacements, children, expression_step::EffectDemand, is_modified,
-    is_ordinary_aggregate_call, object_name_str,
+    ExpressionBinder, Replacements, aggregate_root, children, expression_step::EffectDemand,
 };
 use crate::sql_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod subquery_step;
-use subquery_step::{self as step, Clauses, Leg, Listed, Lookup, Modified};
+use subquery_step::{self as step, Clauses, Listed, Lookup};
 
 fn apply_attachment(
     dependent: Arc<Relation>,
@@ -31,25 +30,19 @@ fn apply_attachment(
     kind: ApplyKind,
     output: Field,
 ) -> ExpressionAttachment {
-    if step::joins_once(kind == ApplyKind::Scalar, arguments.len()) {
-        ExpressionAttachment::SingleJoin { dependent, output }
+    let operation = if step::joins_once(kind == ApplyKind::Scalar, arguments.len()) {
+        DependentOperation::SingleJoin
     } else {
-        ExpressionAttachment::Apply { dependent, arguments, kind, output }
-    }
+        DependentOperation::Apply { arguments, kind }
+    };
+    ExpressionAttachment::Column { operation: ColumnOperation::Dependent { dependent, operation }, output }
 }
 
 pub(crate) fn validate_in_list_item(expr: &ast::Expr) -> Result<()> {
     use ast::ExprKind as K;
     use sql_step::ListRefusal;
     let window = matches!(&expr.kind, K::Call { over: Some(_), .. });
-    sql_step::in_list_item_step(contains_subquery(expr), window, || {
-        let K::Call { name, distinct, args, order_by, within_group, filter, .. } = &expr.kind else { return false; };
-        let raw = object_name_str(name);
-        let modified = is_modified(
-            false, filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
-        );
-        is_ordinary_aggregate_call(&raw, args.len(), modified)
-    }).map_err(|refusal| match refusal {
+    sql_step::in_list_item_step(contains_subquery(expr), window, || aggregate_root(expr)).map_err(|refusal| match refusal {
         ListRefusal::Subquery => error("Subqueries are not allowed in this context"),
         ListRefusal::Window => error("Window functions are not allowed in this context"),
         ListRefusal::Aggregate => error("Aggregates are not allowed in this context"),
@@ -113,10 +106,25 @@ fn is_indexed(needle: &Expr) -> bool {
 /// Whether two literals of one type are equal, where that is known before the statement runs.
 fn known_equal(needle: &Expr, candidate: &Expr) -> Option<bool> {
     let (Expr::Literal(needle), Expr::Literal(candidate)) = (needle, candidate) else { return None };
-    if needle.logical_type() != candidate.logical_type() { return None; }
-    let needle = OrderKey::from_value(needle, ZoneId::utc()).ok()?;
-    let candidate = OrderKey::from_value(candidate, ZoneId::utc()).ok()?;
-    needle.sql_eq(&candidate)
+    step::literal_equality(needle.logical_type() == candidate.logical_type(), || {
+        let left = step::comparable_key(OrderKey::from_value(needle, ZoneId::utc()))?;
+        let right = step::comparable_key(OrderKey::from_value(candidate, ZoneId::utc()))?;
+        left.sql_eq(&right)
+    })
+}
+
+fn compare_candidates(rows: Vec<(Arc<Relation>, Expr)>, written: &Expr) -> (Vec<Arc<Relation>>, Vec<(Expr, Expr)>) {
+    rows.into_iter().map(|(input, candidate)| {
+        (input, crate::expression::comparison_operands(written.clone(), candidate))
+    }).unzip()
+}
+
+/// A shared needle cannot represent per-candidate coercions or repeated volatile draws.
+fn expand_candidates(plain: bool, written: &Expr, compared: &[(Expr, Expr)]) -> bool {
+    let differs = compared.iter().any(|(needle, candidate)| {
+        step::varies_per_candidate(candidate.is_volatile(), needle == written)
+    });
+    step::writes_out(plain, differs)
 }
 
 /// The OR of the equalities of a list, each candidate reading the outer row itself.
@@ -156,11 +164,8 @@ fn element_type(array: &Expr) -> Result<LogicalType> {
     for leg in array.data_type().legs() {
         let null = matches!(leg, LogicalType::Null | LogicalType::Nothing);
         let element = if let LogicalType::List { element, .. } = leg { Some(*element) } else { None };
-        match step::leg_of(element.is_some(), null) {
-            Leg::Element => elements.extend(element),
-            Leg::Nothing => {}
-            Leg::Refused => return Err(error("Quantified comparison requires an array or subquery")),
-        }
+        elements.extend(step::array_leg(element, null)
+            .map_err(|()| error("Quantified comparison requires an array or subquery"))?);
     }
     Ok(LogicalType::join_all(&elements).maybe())
 }
@@ -182,25 +187,23 @@ impl ExpressionBinder<'_, '_> {
 
     pub(crate) fn query_value(&mut self, query: &ast::Query, input: &mut ExpressionInput<'_>, value: SubqueryValue) -> Result<Expr> {
         let (dependent, arguments) = self.dependent(query, input)?;
-        match value {
-            SubqueryValue::Exists => self.apply_expression(input, existence_rows(dependent)?, arguments, ApplyKind::Exists),
-            SubqueryValue::NestOne => self.nested(input, dependent, arguments, ApplyKind::Pull),
-            SubqueryValue::NestMany => self.nested(input, dependent, arguments, ApplyKind::PullMany),
-            SubqueryValue::Array => {
-                let dependent = self.collected(dependent)?;
-                self.apply_expression(input, dependent, arguments, ApplyKind::Scalar)
-            }
+        let (dependent, kind) = match value {
+            SubqueryValue::Exists => (existence_rows(dependent)?, ApplyKind::Exists),
+            SubqueryValue::Nest(nesting) => return self.nested(input, dependent, arguments, nesting),
+            SubqueryValue::Array => (self.collected(dependent)?, ApplyKind::Scalar),
             SubqueryValue::Scalar => {
                 single_column(&dependent)?;
-                self.apply_expression(input, dependent, arguments, ApplyKind::Scalar)
+                (dependent, ApplyKind::Scalar)
             }
-        }
+        };
+        self.apply_expression(input, dependent, arguments, kind)
     }
 
     /// The rows of a dependent query as documents: one of them, or a list of all.
     fn nested(
-        &mut self, input: &mut ExpressionInput<'_>, dependent: Arc<Relation>, arguments: Vec<(usize, Expr)>, kind: ApplyKind,
+        &mut self, input: &mut ExpressionInput<'_>, dependent: Arc<Relation>, arguments: Vec<(usize, Expr)>, nesting: Nesting,
     ) -> Result<Expr> {
+        let kind = step::pull_kind(matches!(nesting, Nesting::Many), ApplyKind::Pull, ApplyKind::PullMany);
         let document = LogicalType::Struct(
             dependent
                 .schema()
@@ -253,7 +256,7 @@ impl ExpressionBinder<'_, '_> {
 
     fn materialize(&mut self, expression: Expr, input: &mut ExpressionInput<'_>) -> Result<Field> {
         let field = self.hidden_field(expression.data_type())?;
-        input.attach(ExpressionAttachment::Materialize(NamedExpr { field: field.clone(), expr: expression }))?;
+        input.attach(ExpressionAttachment::Column { operation: ColumnOperation::Materialize(expression), output: field.clone() })?;
         Ok(field)
     }
 
@@ -264,6 +267,10 @@ impl ExpressionBinder<'_, '_> {
         let listed = step::listed(values.len(), constructors.iter().any(Option::is_some), is_key(&needle, input), constant);
         if listed == Listed::Table { return self.in_table(needle, values, constructors, input); }
         let values = self.scalar_candidates(&needle, values, input)?;
+        Self::scalar_list(needle, values, listed)
+    }
+
+    fn scalar_list(needle: Expr, values: Vec<Expr>, listed: Listed) -> Result<Expr> {
         // A volatile needle has one value for the whole list, and an OR would draw it for each candidate.
         if step::stands_once(listed == Listed::Points, values.len(), needle.is_volatile()) {
             let values = values.into_iter().map(|value| crate::expression::comparison_operands(needle.clone(), value).1).collect();
@@ -309,23 +316,25 @@ impl ExpressionBinder<'_, '_> {
         Ok((rows?, arguments))
     }
 
+    fn materialized_needle(&mut self, expr: Expr, input: &mut ExpressionInput<'_>) -> Result<(Field, Expr)> {
+        let constant = matches!(expr, Expr::Literal(_)).then(|| expr.clone());
+        let field = self.materialize(expr, input)?;
+        let written = step::written_needle(constant, || field.expression());
+        Ok((field, written))
+    }
+
     /// The needle marked against a table of the candidates, which computes each of them once.
     fn in_table(
         &mut self, needle: Expr, values: &[ast::Expr], constructors: Vec<Option<&ast::Expr>>, input: &mut ExpressionInput<'_>,
     ) -> Result<Expr> {
-        let constant = matches!(needle, Expr::Literal(_)).then(|| needle.clone());
-        let needle = self.materialize(needle, input)?;
+        let (needle, written) = self.materialized_needle(needle, input)?;
         let unit = Arc::new(Relation::unit());
         let (rows, arguments) = self.in_rows(values, constructors, &unit, input)?;
-        let written = match constant { Some(constant) => constant, None => needle.expression() };
         let plain = rows.iter().all(|(input, _)| Arc::ptr_eq(input, &unit));
-        let (inputs, compared): (Vec<_>, Vec<_>) = rows.into_iter()
-            .map(|(input, candidate)| (input, crate::expression::comparison_operands(written.clone(), candidate))).unzip();
-        // The table compares every candidate with one needle. A list for which that is not the OR of its equalities is
-        // written out: a candidate is volatile, or the needle is a text beside a date.
-        let differs = compared.iter().any(|(needle, candidate)| candidate.is_volatile() || *needle != written);
-        if step::writes_out(plain, differs) { return written_out(compared, arguments); }
-        let rows = inputs.into_iter().zip(compared.into_iter().map(|(_, candidate)| candidate)).collect();
+        let (inputs, compared) = compare_candidates(rows, &written);
+        if expand_candidates(plain, &written, &compared) { return written_out(compared, arguments); }
+        let candidates = compared.into_iter().map(|(_, candidate)| candidate);
+        let rows = inputs.into_iter().zip(candidates).collect();
         self.marked(&needle, rows, arguments, plain, input)
     }
 
@@ -341,7 +350,8 @@ impl ExpressionBinder<'_, '_> {
         let dependent = candidate_table(&candidate, rows, plain)?;
         let output = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
         let expression = output.expression();
-        input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
+        let operation = DependentOperation::Mark { arguments, comparison };
+        input.attach(ExpressionAttachment::Column { operation: ColumnOperation::Dependent { dependent, operation }, output })?;
         Ok(expression)
     }
 
@@ -427,7 +437,8 @@ impl ExpressionBinder<'_, '_> {
         let comparison = crate::expression::compared(op, needle, candidate.expression())?;
         let output = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
         let result = output.expression();
-        input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
+        let operation = DependentOperation::Mark { arguments, comparison };
+        input.attach(ExpressionAttachment::Column { operation: ColumnOperation::Dependent { dependent, operation }, output })?;
         Ok(if negate { Expr::unary(UnaryOp::Not, result) } else { result })
     }
 }
@@ -436,7 +447,7 @@ impl ExpressionBinder<'_, '_> {
 fn in_row(value: &ast::Expr) -> Result<Option<&ast::Expr>> {
     match &value.kind {
         ast::ExprKind::Tuple(values) => {
-            values.first().filter(|_| step::is_single(values.len())).map(Some).ok_or_else(|| arity(values.len()))
+            step::sole(values.len(), values.first()).map(Some).ok_or_else(|| arity(values.len()))
         }
         ast::ExprKind::Call { name, distinct, args, units, order_by, within_group, filter, null_treatment, over } => {
             if !names_row(name) { return Ok(None); }
@@ -456,12 +467,10 @@ pub(crate) fn names_row(name: &ast::ObjectName) -> bool {
 }
 
 fn row_argument(args: &[ast::CallArg], clauses: Clauses) -> Result<&ast::Expr> {
-    match step::modified(clauses) {
-        Modified::Function => return Err(error("ROW constructor does not accept function modifiers")),
-        Modified::Argument => return Err(error("ROW constructor does not accept argument modifiers")),
-        Modified::Nothing => {}
+    if let Some(message) = step::row_issue(step::modified(clauses)) {
+        return Err(error(message));
     }
-    match args.first().filter(|_| step::is_single(args.len())) {
+    match step::sole(args.len(), args.first()) {
         Some(ast::CallArg::Expr(expr)) => Ok(expr),
         Some(_) => Err(error("ROW constructor requires an expression")),
         None => Err(arity(args.len())),

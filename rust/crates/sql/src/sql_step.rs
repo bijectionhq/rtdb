@@ -1783,3 +1783,68 @@ fn batch_bounds_and_literal_diagnostics_preserve_source_distinctions() {
     assert!(!emit_diagnostics(true, 1));
     assert!(emit_diagnostics(false, 1));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TemporalStorage {
+    Time(TemporalUnit),
+    Duration(TemporalUnit),
+    Timestamp(TemporalUnit, Option<&'static str>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DeclarationIssue { ZonedTime, Precision }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match declaration {
+        DeclaredTemporal::ZonedTime => Err(DeclarationIssue::ZonedTime),
+        DeclaredTemporal::ExcessPrecision => Err(DeclarationIssue::Precision),
+        DeclaredTemporal::Time(unit) => Ok(TemporalStorage::Time(unit)),
+        DeclaredTemporal::Duration(unit) => Ok(TemporalStorage::Duration(unit)),
+        DeclaredTemporal::Local(unit) => Ok(TemporalStorage::Timestamp(unit, None)),
+        DeclaredTemporal::Utc(unit) => Ok(TemporalStorage::Timestamp(unit, Some("UTC"))),
+    },
+))]
+pub(crate) fn temporal_storage(declaration: DeclaredTemporal) -> Result<TemporalStorage, DeclarationIssue> {
+    use DeclaredTemporal as D;
+    match declaration {
+        D::ZonedTime => Err(DeclarationIssue::ZonedTime),
+        D::ExcessPrecision => Err(DeclarationIssue::Precision),
+        D::Time(unit) => Ok(TemporalStorage::Time(unit)),
+        D::Duration(unit) => Ok(TemporalStorage::Duration(unit)),
+        D::Local(unit) => Ok(TemporalStorage::Timestamp(unit, None)),
+        D::Utc(unit) => Ok(TemporalStorage::Timestamp(unit, Some("UTC"))),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires target matches TemporalTarget::Explicit(zone) ==> call_requires(explicit, (zone,)),
+    ensures
+        target is Time ==> out == time,
+        target is Duration ==> out == duration,
+        target is Local ==> out == local,
+        target is Session ==> out == session,
+        target matches TemporalTarget::Explicit(zone) ==> call_ensures(explicit, (zone,), out),
+))]
+pub(crate) fn cast_storage<T, Z, F: FnOnce(Z) -> T>(
+    target: TemporalTarget<Z>, time: T, duration: T, local: T, session: T, explicit: F,
+) -> T {
+    match target {
+        TemporalTarget::Time => time,
+        TemporalTarget::Duration => duration,
+        TemporalTarget::Local => local,
+        TemporalTarget::Session => session,
+        TemporalTarget::Explicit(zone) => explicit(zone),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn temporal_declarations_and_casts_keep_local_and_session_zones_distinct() {
+    let unit = TemporalUnit::Microsecond;
+    assert_eq!(temporal_storage(DeclaredTemporal::Utc(unit)), Ok(TemporalStorage::Timestamp(unit, Some("UTC"))));
+    assert_eq!(temporal_storage(DeclaredTemporal::Local(unit)), Ok(TemporalStorage::Timestamp(unit, None)));
+    assert_eq!(cast_storage(TemporalTarget::Session, 1, 2, 3, 4, |zone: u8| zone), 4);
+    assert_eq!(cast_storage(TemporalTarget::Explicit(5), 1, 2, 3, 4, |zone| zone), 5);
+}

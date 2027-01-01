@@ -29927,7 +29927,9 @@ rust/crates/sql-syntax/src/parser/query.rs	try_parse_qualified_wildcard	shell	re
 rust/crates/sql/src/attachment.rs	aggregate_relation	shell	Builds the Aggregate node with the fields of its groups before those of its aggregates.
 rust/crates/sql/src/attachment.rs	appended_schema	shell	Appends the output field to the schema of the input.
 rust/crates/sql/src/attachment.rs	attach	shell	Refuses a scalar input. Binds the attachment to a relation at once, or extends the schema of a deferred input and queues it.
-rust/crates/sql/src/attachment.rs	bind	shell	Builds the node that each attachment names over its input. A window extends its input only for sort keys. Deferred attachments bind in the order in which they were queued.
+rust/crates/sql/src/attachment.rs	bind	shell	Binds a window or filter directly and sends single-output attachments to bind_column.
+rust/crates/sql/src/attachment.rs	bind_column	shell	Applies a dependent operation, materialization or effect with its declared output.
+rust/crates/sql/src/attachment.rs	bind_dependent	shell	Appends one field for APPLY or MARK and delegates uncorrelated scalar projection to single_join.
 rust/crates/sql/src/attachment.rs	group_source	shell	Projects the source schema of a grouped input, and gives none for any other.
 rust/crates/sql/src/attachment.rs	materialized	shell	Projects every column of the input and then the expression.
 rust/crates/sql/src/attachment.rs	negated_operator	shell	Refuses an operator that is no comparison and takes the negation from the verified flat_truth::negated.
@@ -30249,6 +30251,7 @@ rust/crates/sql/src/errors.rs	grammar_rejected	shell	Puts the named construct in
 rust/crates/sql/src/errors.rs	identifier	shell	Copies the identifier text and quoting bit into the plan.
 rust/crates/sql/src/errors.rs	identifiers	shell	Maps each name component to a plan identifier in source order.
 rust/crates/sql/src/errors.rs	unsupported	shell	Puts the rendered message under the fixed code SQL_UNSUPPORTED.
+rust/crates/sql/src/expression.rs	access_value	shell	Binds record access or one-based subscripts before string operations.
 rust/crates/sql/src/expression.rs	aggregate	shell	Checks validate_aggregate before binding ordered or ordinary aggregate inputs.
 rust/crates/sql/src/expression.rs	aggregate_argument	shell	Uses aggregate_binding to choose star, exact SUM or ordinary projection.
 rust/crates/sql/src/expression.rs	aggregate_calls	shell	Stops at aggregate_root and visits the tested expression of IN lists.
@@ -30260,30 +30263,34 @@ rust/crates/sql/src/expression.rs	aggregate_order	shell	Binds order arguments be
 rust/crates/sql/src/expression.rs	aggregate_root	shell	Projects ordinary aggregate syntax and is_modified evidence.
 rust/crates/sql/src/expression.rs	aggregate_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	allocate_symbol	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	argument_expr	shell	Projects expression arguments and omits wildcards for traversal and precision checks.
 rust/crates/sql/src/expression.rs	argument_usage	shell	Projects interval syntax and renders scalar_inputs refusals before binding arguments
 rust/crates/sql/src/expression.rs	arithmetic_operands	shell	Folds numeric_leg_step over scalar legs and supplies RealAsDouble to widen_operand_step for the sides selected by widening_step
 rust/crates/sql/src/expression.rs	array_element_label	shell	Uses signed_width for integer array diagnostic labels.
 rust/crates/sql/src/expression.rs	bare_scalar_name	shell	Folds the spelling for bare_step and checks the permitted qualification with bare_name_ok
 rust/crates/sql/src/expression.rs	between	shell	Supplies the lower and upper byte-kind checks to between_order_step and builds the selected range predicate
+rust/crates/sql/src/expression.rs	binary_operands	shell	Applies the comparison, promotion or concatenation selected by binary_plan.
 rust/crates/sql/src/expression.rs	binary_operator	shell	Converts the absence of a direct plan_operator into the binder's grammar diagnostic.
 rust/crates/sql/src/expression.rs	binary_string	shell	Checks hex_literal_len_valid and maps a declined hex_pair_step to the SQL literal diagnostic.
-rust/crates/sql/src/expression.rs	binary_value	shell	Prepares both operands in order before applying the infix operator and regex_flags_step
+rust/crates/sql/src/expression.rs	binary_value	shell	Binds both operands and follows binary_plan for JSON, regex or ordinary operators.
 rust/crates/sql/src/expression.rs	bind_form	shell	Separates calls and infix operators with early results from ordinary clock timezone binding
 rust/crates/sql/src/expression.rs	bind_subquery	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	builtin	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	builtin_value	shell	Dispatches builtin_form to plan constructors and validated calls. Maps SQL string coercion over CONCAT parts, passes MOD operands through arithmetic_operands and supplies the period accessors to range_arguments before the optional origin.
+rust/crates/sql/src/expression.rs	builtin_value	shell	Dispatches call_route to special calls, period calls or catalog rules.
 rust/crates/sql/src/expression.rs	call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	call_children	shell	Visits case branches and expression arguments before string syntax.
 rust/crates/sql/src/expression.rs	case_value	shell	Binds guards through case_guard_step, threads case_arm reachability to case_else_step and passes the operand, branches and fallback to case_form_step.
 rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	Supplies literal text membership and the optional comparison target to cast_literal_step.
 rust/crates/sql/src/expression.rs	cast_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	catalog_arguments	shell	Projects wildcard and single column syntax for constant_written
 rust/crates/sql/src/expression.rs	catalog_constant	shell	Supplies the user and null payloads to catalog_literal.
-rust/crates/sql/src/expression.rs	children	shell	Projects fixed operand positions and delegates variadic syntax and leaves to variable_children
+rust/crates/sql/src/expression.rs	children	shell	Projects unary and binary operands before variable_children.
 rust/crates/sql/src/expression.rs	collection_value	shell	Uses element_demand for arrays and binds record fields and selectors in source order
 rust/crates/sql/src/expression.rs	column_path	shell	Projects simple or compound column syntax for lookup.
 rust/crates/sql/src/expression.rs	compared	shell	Uses comparison_order_step to select SQL byte ordering or the direct plan operator
 rust/crates/sql/src/expression.rs	comparison	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	comparison_operands	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	compound_value	shell	Preserves expression demand for nested and case expressions.
 rust/crates/sql/src/expression.rs	concat_value	shell	Converts each part to SQL text and coalesces nulls before concat_step selects a singleton or calls the catalog
 rust/crates/sql/src/expression.rs	date_legs	shell	Projects date membership from the logical type for extraction
 rust/crates/sql/src/expression.rs	duration_literal	shell	Wraps a parsed duration and reports parser failures.
@@ -30294,6 +30301,7 @@ rust/crates/sql/src/expression.rs	expr_in	shell	thin SQL planner/AST shell deleg
 rust/crates/sql/src/expression.rs	expr_inner	shell	Looks up the exact occurrence before the textual replacement and supplies bind_form to bound_or_step
 rust/crates/sql/src/expression.rs	expr_key	shell	Uses parameter_slots and folds key_token over the lexer spans.
 rust/crates/sql/src/expression.rs	expr_with_demand	shell	Grows the binding stack and supplies expression_error_step with the span and position annotation
+rust/crates/sql/src/expression.rs	extract_call	shell	Renders the field extraction verdict with the original date type.
 rust/crates/sql/src/expression.rs	extract_value	shell	Supplies time zone and date facts to extraction and emits the selected function or typed refusal
 rust/crates/sql/src/expression.rs	field_access	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	finish_call	shell	Adds default_space and dispatches scalar, series and sleep calls
@@ -30305,6 +30313,7 @@ rust/crates/sql/src/expression.rs	ignored_null_order	shell	Supplies percentile m
 rust/crates/sql/src/expression.rs	internal_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	is_ordinary_aggregate_call	shell	Folds the name once and passes ordinary and percentile recognition, arity and modifiers to aggregate_dispatch_step.
 rust/crates/sql/src/expression.rs	is_test	shell	Constructs the operator chosen by truth_operator and applies predicate negation.
+rust/crates/sql/src/expression.rs	keyword_literal	shell	Wraps a parsed keyword in a scalar expression.
 rust/crates/sql/src/expression.rs	known_argument	shell	Supplies literal, null and undefined tags to known_argument.
 rust/crates/sql/src/expression.rs	literal_guard	shell	Projects known Boolean and null guards for case_arm
 rust/crates/sql/src/expression.rs	literal_or_scalar	shell	Routes literals, parameters, parentheses and CASE with the inherited effect demand
@@ -30321,6 +30330,7 @@ rust/crates/sql/src/expression.rs	numeric_token	shell	Projects numeric text for 
 rust/crates/sql/src/expression.rs	object_name_str	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	operand_error	shell	Renders the aggregate_binding issue as grammar or argument failure.
 rust/crates/sql/src/expression.rs	order_column	shell	Projects the visible field selected by order_field_step and renders a rejected ordinal as a planning diagnostic.
+rust/crates/sql/src/expression.rs	pair_call	shell	Binds both arguments in order and uses pair_arguments to construct a call.
 rust/crates/sql/src/expression.rs	parameter_slots	shell	Collects absolute parameter slots for key_token.
 rust/crates/sql/src/expression.rs	parameter_value	shell	Supplies parameter_binding_step with the declaration lookup and passes its slot and type to PlanIds.
 rust/crates/sql/src/expression.rs	parse_signed_i64_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -30330,11 +30340,14 @@ rust/crates/sql/src/expression.rs	percentile_fraction	shell	Converts bound param
 rust/crates/sql/src/expression.rs	percentile_kind	shell	Folds case and delegates the two ordered-set names to percentile_named.
 rust/crates/sql/src/expression.rs	predicate_value	shell	Uses truth_step, distinct_operator and quantified_test before binding the corresponding operands
 rust/crates/sql/src/expression.rs	projected_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	quantified_value	shell	Applies quantified_test to a subquery or an array.
 rust/crates/sql/src/expression.rs	quantifier_error	shell	Renders invalid grammar and unsupported DISTINCT separately.
-rust/crates/sql/src/expression.rs	query_or_scalar	shell	Binds query results through query_value and quantified_subquery before scalar syntax
+rust/crates/sql/src/expression.rs	query_or_scalar	shell	Projects relational value syntax with explicit nesting cardinality.
+rust/crates/sql/src/expression.rs	query_predicate	shell	Applies predicate negation to EXISTS and routes IN to quantified_subquery.
 rust/crates/sql/src/expression.rs	range_bins_value	shell	Supplies the stride and period to range_bounds_step before range_arguments appends the optional origin.
 rust/crates/sql/src/expression.rs	range_predicate	shell	Uses bound_target_step for BETWEEN target precedence and binds IN needles under null-only demand before predicate negation.
 rust/crates/sql/src/expression.rs	references_unqualified_names	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	regex_call	shell	Binds regex operands and uses text_argument_step for the default flags.
 rust/crates/sql/src/expression.rs	regexp_replace_literal	shell	Supplies literal_sign to regexp_replace_arg_kind and parses the chosen literal.
 rust/crates/sql/src/expression.rs	reject_ambiguous_columns	shell	Reports ambiguous schema lookup for each column_path.
 rust/crates/sql/src/expression.rs	reject_array_concat	shell	Reports the first list operand using array_element_label.
@@ -30348,9 +30361,12 @@ rust/crates/sql/src/expression.rs	scalar_value	shell	Uses scalar_binding_step fo
 rust/crates/sql/src/expression.rs	series	shell	Appends the optional stride and endpoint flag selected by series_step before binding GenerateSeries
 rust/crates/sql/src/expression.rs	setting_call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	setting_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	sleep_effect	shell	Casts the duration and obtains the selected effect dispatch.
 rust/crates/sql/src/expression.rs	sleep_value	shell	Resolves the duration overload and follows sleep_answer to attach, defer or call the effect
+rust/crates/sql/src/expression.rs	special_call	shell	Constructs the special expression selected by call_route.
 rust/crates/sql/src/expression.rs	spelling	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	string_children	shell	Uses pattern_children for LIKE forms, then visits the written string operands or returns no children
+rust/crates/sql/src/expression.rs	string_edit	shell	Uses overlay_arguments_step and trim_value to construct edit calls.
 rust/crates/sql/src/expression.rs	string_function	shell	Renders a rejected string_unit_step measure as an illegal argument.
 rust/crates/sql/src/expression.rs	string_value	shell	Binds string operands in source order and uses string_unit_step and overlay_arguments_step for unit selection and length defaults
 rust/crates/sql/src/expression.rs	substring_value	shell	Requires the start before binding the target and start, then supplies the optional length to substring_arguments_step.
@@ -30358,6 +30374,7 @@ rust/crates/sql/src/expression.rs	sum_inputs	shell	Applies include_scalar then p
 rust/crates/sql/src/expression.rs	sum_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	temporal_literal_target	shell	Supplies the first non-null scalar, presence of another leg and temporal classifier to temporal_target_step.
 rust/crates/sql/src/expression.rs	temporal_value	shell	Binds cast, timezone, extraction and period operands in syntax order
+rust/crates/sql/src/expression.rs	text_children	shell	Visits the written operands of substring, overlay and trim.
 rust/crates/sql/src/expression.rs	trim_value	shell	Binds the target before supplying the character set and space default to text_argument_step for the selected trim side.
 rust/crates/sql/src/expression.rs	trunc_field	shell	Folds the written field to uppercase and passes literal or identifier syntax to trunc_field_step
 rust/crates/sql/src/expression.rs	typed_literal	shell	Uses shared temporal_kind and casts admitted time values.
@@ -30369,9 +30386,10 @@ rust/crates/sql/src/expression.rs	validate_aggregate	shell	Renders aggregate_cal
 rust/crates/sql/src/expression.rs	validate_arity	shell	Formats arity_diagnostic with the scalar spelling when required.
 rust/crates/sql/src/expression.rs	validate_date_trunc	shell	Supplies field syntax, time zone syntax and diagnostics to date_trunc_step.
 rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Projects unsigned_precision into temporal_call_precision_ok for precision calls.
-rust/crates/sql/src/expression.rs	variable_children	shell	Enumerates CASE pairs, call expressions and collection items in written order
+rust/crates/sql/src/expression.rs	variable_children	shell	Uses range_children for BETWEEN and preserves list and record order.
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	with_negation	shell	Supplies the NOT constructor to predicate.
+rust/crates/sql/src/expression.rs	written_cast	shell	Binds the operand before resolving its cast target.
 rust/crates/sql/src/json_access.rs	immediate_minimum	shell	Tests the immediate numeric operand using minimum_magnitude.
 rust/crates/sql/src/json_access.rs	lower	shell	Builds field and zero-based subscript expressions in path order and applies the text cast selected by JsonAccess::returns_text
 rust/crates/sql/src/json_access.rs	nonliteral	shell	Constructs the fixed NON_LITERAL_FIELD_ACCESS refusal
@@ -30510,32 +30528,36 @@ rust/crates/sql/src/subquery.rs	arity	shell	passes values on without a branch of
 rust/crates/sql/src/subquery.rs	candidate_table	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/sql/src/subquery.rs	check_candidates	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/sql/src/subquery.rs	collected	shell	passes values on without a branch of its own
+rust/crates/sql/src/subquery.rs	compare_candidates	shell	Keeps each input beside its candidate after comparison coercion.
 rust/crates/sql/src/subquery.rs	contains_subquery	shell	Names the syntactic site for the verified subquery_step and supplies the recursive walk of the children.
 rust/crates/sql/src/subquery.rs	dependent	shell	passes values on without a branch of its own
-rust/crates/sql/src/subquery.rs	element_type	shell	takes its decision from the verified `leg_of`, and moves values around it
+rust/crates/sql/src/subquery.rs	element_type	shell	Joins the elements admitted by array_leg.
 rust/crates/sql/src/subquery.rs	existence_rows	shell	selects among cases and passes refusals on; nothing here is proved
+rust/crates/sql/src/subquery.rs	expand_candidates	shell	Reduces varies_per_candidate evidence before writes_out.
 rust/crates/sql/src/subquery.rs	hidden_field	shell	passes values on without a branch of its own
-rust/crates/sql/src/subquery.rs	in_list	shell	takes its decision from the verified `listed`, `stands_once`, and moves values around it
-rust/crates/sql/src/subquery.rs	in_row	shell	takes its decision from the verified `is_single`, and moves values around it
+rust/crates/sql/src/subquery.rs	in_list	shell	Uses listed before choosing candidate table or scalar_list.
+rust/crates/sql/src/subquery.rs	in_row	shell	Checks tuple arity through sole and delegates ROW syntax to row_argument.
 rust/crates/sql/src/subquery.rs	in_rows	shell	passes values on without a branch of its own
-rust/crates/sql/src/subquery.rs	in_table	shell	takes its decision from the verified `writes_out`, and moves values around it
+rust/crates/sql/src/subquery.rs	in_table	shell	Binds each candidate once and uses expand_candidates before attaching a mark.
 rust/crates/sql/src/subquery.rs	is_indexed	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/sql/src/subquery.rs	is_key	shell	selects among cases and passes refusals on; nothing here is proved
-rust/crates/sql/src/subquery.rs	known_equal	shell	selects among cases and passes refusals on; nothing here is proved
+rust/crates/sql/src/subquery.rs	known_equal	shell	Delegates type compatibility and failed key conversion to literal_equality and comparable_key.
 rust/crates/sql/src/subquery.rs	marked	shell	passes values on without a branch of its own
 rust/crates/sql/src/subquery.rs	materialize	shell	passes values on without a branch of its own
+rust/crates/sql/src/subquery.rs	materialized_needle	shell	Uses written_needle to retain constants for coercion after materialization.
 rust/crates/sql/src/subquery.rs	names_row	shell	takes its decision from the verified `constructs_row`, and moves values around it
-rust/crates/sql/src/subquery.rs	nested	shell	selects among cases and passes refusals on; nothing here is proved
+rust/crates/sql/src/subquery.rs	nested	shell	Constructs the document type and the apply operation selected by pull_kind.
 rust/crates/sql/src/subquery.rs	quantified	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/sql/src/subquery.rs	quantified_array	shell	takes its decision from the verified `looks_up`, and moves values around it
 rust/crates/sql/src/subquery.rs	quantified_subquery	shell	selects among cases and passes refusals on; nothing here is proved
-rust/crates/sql/src/subquery.rs	query_value	shell	selects among cases and passes refusals on; nothing here is proved
-rust/crates/sql/src/subquery.rs	row_argument	shell	takes its decision from the verified `is_single`, `modified`, and moves values around it
+rust/crates/sql/src/subquery.rs	query_value	shell	Binds dependent queries and hands document cardinality to nested.
+rust/crates/sql/src/subquery.rs	row_argument	shell	Checks row_issue before sole and expression syntax.
 rust/crates/sql/src/subquery.rs	row_constructor	shell	Recognizes a tuple, and a call whose name names_row accepts.
 rust/crates/sql/src/subquery.rs	scalar_candidates	shell	takes its decision from the verified `matched_by`, and moves values around it
+rust/crates/sql/src/subquery.rs	scalar_list	shell	Applies stands_once before binding an IN expression or its OR expansion.
 rust/crates/sql/src/subquery.rs	single_column	shell	takes its decision from the verified `is_single`, and moves values around it
 rust/crates/sql/src/subquery.rs	unnested_array	shell	selects among cases and passes refusals on; nothing here is proved
-rust/crates/sql/src/subquery.rs	validate_in_list_item	shell	Renders the first refusal of the verified in_list_item_step and visits the children of an admitted candidate in order.
+rust/crates/sql/src/subquery.rs	validate_in_list_item	shell	Supplies shared aggregate_root to in_list_item_step and reports refusals.
 rust/crates/sql/src/subquery.rs	written_out	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/sql/src/syntax_walk.rs	literal	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/syntax_walk.rs	read_arguments	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
@@ -30569,26 +30591,31 @@ rust/crates/sql/src/syntax_walk.rs	read_update	shell	Dispatch statement and quer
 rust/crates/sql/src/syntax_walk.rs	read_window	shell	Visits partitions and ordering before the ordered frame bounds.
 rust/crates/sql/src/syntax_walk.rs	table	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default reader callback leaves the walk running
-rust/crates/sql/src/types.rs	builtin_scalar	shell	Projects numeric syntax to its storage type and forwards decimal parameters to decimal_type
-rust/crates/sql/src/types.rs	cast_target	shell	Dispatches cast syntax to target constructors and applies the same lowering recursively to array elements
+rust/crates/sql/src/types.rs	builtin_scalar	shell	Maps integer widths and passes floating and fixed precision to real_scalar.
+rust/crates/sql/src/types.rs	cast_target	shell	Handles array, decimal and interval casts before scalar_target.
+rust/crates/sql/src/types.rs	catalog_scalar	shell	Maps OID and registry references before temporal_scalar.
 rust/crates/sql/src/types.rs	custom_scalar	shell	Normalizes the identifier from type_name_step and renders the custom_type verdict
-rust/crates/sql/src/types.rs	data_type	shell	Recurses through array elements and validates each scalar returned by custom_scalar or builtin_scalar
+rust/crates/sql/src/types.rs	data_type	shell	Resolves lists and named scalars then validates the resulting scalar.
 rust/crates/sql/src/types.rs	decimal_target	shell	Translates decimal_cast into a plan target or the existing scale and precision diagnostics
 rust/crates/sql/src/types.rs	decimal_type	shell	Maps the storage tuple or typed issue selected by sql_decimal_spec to a scalar or SQL diagnostic.
 rust/crates/sql/src/types.rs	extract_field_name	shell	Maps an absent extract_name to the SQL field syntax diagnostic.
 rust/crates/sql/src/types.rs	float_type	shell	Maps the width that the verified float_width selects to a scalar, and its refusal to the precision diagnostic.
 rust/crates/sql/src/types.rs	fraction_digits	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/types.rs	identifier_scalar	shell	Maps UUID, URI and keyword syntax before catalog_scalar.
 rust/crates/sql/src/types.rs	interval_field	shell	Formats the parsed field in the diagnostic when qualifier_field rejects it.
 rust/crates/sql/src/types.rs	interval_target	shell	Projects written interval fields and narrows the fractional precision from interval_digits into the plan qualifier
 rust/crates/sql/src/types.rs	literal	shell	Projects scalar syntax to storage and delegates numeric forms to numeric_literal.
-rust/crates/sql/src/types.rs	non_numeric_scalar	shell	Projects binary, identifier and catalog syntax to storage and passes time types to temporal_scalar
+rust/crates/sql/src/types.rs	non_numeric_scalar	shell	Maps bool and binary syntax before identifier_scalar.
 rust/crates/sql/src/types.rs	numeric_literal	shell	Supplies integer and floating parsers and the missing digits error to parse_numeric.
 rust/crates/sql/src/types.rs	numeric_shape	shell	Reads point and exponent markers from token text for sql_step::numeric_shape
 rust/crates/sql/src/types.rs	ordinal	shell	Parses ordinal_digits and delegates position conversion to ordinal_one_based_to_zero_based.
 rust/crates/sql/src/types.rs	precision_unit	shell	Translates each temporal storage unit to the corresponding logical TimeUnit
+rust/crates/sql/src/types.rs	real_scalar	shell	Uses float_width and sql_decimal_spec through float_type and decimal_type.
+rust/crates/sql/src/types.rs	scalar_target	shell	Routes temporal_syntax through temporal_target and delegates other type resolution.
 rust/crates/sql/src/types.rs	temporal_scalar	shell	Forwards temporal syntax and precision to temporal_type and renders unsupported interval and range errors
-rust/crates/sql/src/types.rs	temporal_target	shell	Wraps the unit and timezone selected by sql_step::temporal_target with the fractional precision accepted by the plan
-rust/crates/sql/src/types.rs	temporal_type	shell	Constructs the declared_temporal result as a logical time, timestamp or duration and formats its two refusal kinds.
+rust/crates/sql/src/types.rs	temporal_syntax	shell	Projects declared temporal syntax and the precision token for casts and storage.
+rust/crates/sql/src/types.rs	temporal_target	shell	Uses cast_storage to select the target and preserves written fractional digits.
+rust/crates/sql/src/types.rs	temporal_type	shell	Renders temporal_storage units, zones and declaration errors.
 rust/crates/sql/src/window.rs	aggregate_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	bind_function	shell	Binds the column and offset supplied by window_call in diagnostic order and constructs the directed plan node
 rust/crates/sql/src/window.rs	bind_partition	shell	Supplies the column binder to partition_key and renders its refusal.

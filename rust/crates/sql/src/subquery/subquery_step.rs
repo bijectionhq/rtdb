@@ -176,3 +176,100 @@ fn in_list_expansion_stops_at_eight_or_a_row_constructor() {
     assert_eq!(listed(9, false, true, false), Listed::Table);
     assert_eq!(listed(8, true, false, true), Listed::Table);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (volatile || !same_needle),
+))]
+pub(super) fn varies_per_candidate(volatile: bool, same_needle: bool) -> bool {
+    volatile || !same_needle
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if count == 1 { first } else { None },
+))]
+pub(super) fn sole<T>(count: usize, first: Option<T>) -> Option<T> {
+    if is_single(count) { first } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match modifier {
+        Modified::Nothing => None,
+        Modified::Function => Some("ROW constructor does not accept function modifiers"),
+        Modified::Argument => Some("ROW constructor does not accept argument modifiers"),
+    },
+))]
+pub(super) fn row_issue(modifier: Modified) -> Option<&'static str> {
+    match modifier {
+        Modified::Function => Some("ROW constructor does not accept function modifiers"),
+        Modified::Argument => Some("ROW constructor does not accept argument modifiers"),
+        Modified::Nothing => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if element is Some || null { Ok(element) } else { Err(()) },
+))]
+pub(super) fn array_leg<T>(element: Option<T>, null: bool) -> Result<Option<T>, ()> {
+    match leg_of(element.is_some(), null) {
+        Leg::Element => Ok(element),
+        Leg::Nothing => Ok(None),
+        Leg::Refused => Err(()),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires same_type ==> call_requires(compare, ()),
+    ensures
+        !same_type ==> out is None,
+        same_type ==> call_ensures(compare, (), out),
+))]
+pub(super) fn literal_equality<F: FnOnce() -> Option<bool>>(same_type: bool, compare: F) -> Option<bool> {
+    if same_type { compare() } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match key { Ok(value) => Some(value), Err(_) => None },
+))]
+pub(super) fn comparable_key<T, E>(key: Result<T, E>) -> Option<T> {
+    match key {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if many { pull_many } else { pull },
+))]
+pub(super) fn pull_kind<T>(many: bool, pull: T, pull_many: T) -> T {
+    if many { pull_many } else { pull }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires constant is None ==> call_requires(column, ()),
+    ensures
+        constant matches Some(value) ==> out == value,
+        constant is None ==> call_ensures(column, (), out),
+))]
+pub(super) fn written_needle<T, F: FnOnce() -> T>(constant: Option<T>, column: F) -> T {
+    match constant {
+        Some(value) => value,
+        None => column(),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn scalar_comparisons_and_rows_keep_unknown_distinct_from_false() {
+    assert_eq!(literal_equality(false, || Some(false)), None);
+    assert_eq!(literal_equality(true, || Some(false)), Some(false));
+    assert_eq!(comparable_key::<_, u8>(Ok(7)), Some(7));
+    assert_eq!(comparable_key::<u8, _>(Err(9)), None);
+    assert_eq!(written_needle(Some(1), || 2), 1);
+    assert_eq!(written_needle(None, || 2), 2);
+    assert_eq!(array_leg::<u8>(None, true), Ok(None));
+    assert_eq!(array_leg::<u8>(None, false), Err(()));
+    assert_eq!(sole(2, Some(1)), None);
+    assert_eq!(pull_kind(true, 1, 2), 2);
+    assert!(varies_per_candidate(false, false));
+    assert!(row_issue(Modified::Argument).is_some());
+}

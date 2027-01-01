@@ -176666,7 +176666,21 @@
         "rtdb_sql::control::control_step::uses_groups": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::scoping::resolution": "rust/crates/sql/src/scoping.rs",
         "rtdb_sql::column_bindings::column_bindings_step::group_result": "rust/crates/sql/src/column_bindings_step.rs",
-        "rtdb_sql::syntax_walk::syntax_walk_step::call_orders": "rust/crates/sql/src/syntax_walk_step.rs"
+        "rtdb_sql::syntax_walk::syntax_walk_step::call_orders": "rust/crates/sql/src/syntax_walk_step.rs",
+        "rtdb_sql::subquery::subquery_step::varies_per_candidate": "rust/crates/sql/src/subquery/subquery_step.rs",
+        "rtdb_sql::subquery::subquery_step::sole": "rust/crates/sql/src/subquery/subquery_step.rs",
+        "rtdb_sql::subquery::subquery_step::row_issue": "rust/crates/sql/src/subquery/subquery_step.rs",
+        "rtdb_sql::subquery::subquery_step::array_leg": "rust/crates/sql/src/subquery/subquery_step.rs",
+        "rtdb_sql::subquery::subquery_step::literal_equality": "rust/crates/sql/src/subquery/subquery_step.rs",
+        "rtdb_sql::subquery::subquery_step::comparable_key": "rust/crates/sql/src/subquery/subquery_step.rs",
+        "rtdb_sql::subquery::subquery_step::pull_kind": "rust/crates/sql/src/subquery/subquery_step.rs",
+        "rtdb_sql::subquery::subquery_step::written_needle": "rust/crates/sql/src/subquery/subquery_step.rs",
+        "rtdb_sql::sql_step::temporal_storage": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::cast_storage": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::expression::expression_step::pair_arguments": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::range_children": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::call_step::call_route": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::infix_step::binary_plan": "rust/crates/sql/src/infix_step.rs"
       },
       "controls": {
         "an_excess_precision_reads_as_a_zoned_time": {
@@ -179070,6 +179084,104 @@
           "find": "    [arguments, within_group]",
           "replace": "    [within_group, arguments]",
           "defect": "Visit WITHIN GROUP before argument order."
+        },
+        "sql_varies_per_candidate_mutant": {
+          "function": "rtdb_sql::subquery::subquery_step::varies_per_candidate",
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "    volatile || !same_needle\n}",
+          "replace": "    volatile && !same_needle\n}",
+          "defect": "Ignore a changed needle on a stable candidate."
+        },
+        "sql_sole_mutant": {
+          "function": "rtdb_sql::subquery::subquery_step::sole",
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "if is_single(count) { first } else { None }",
+          "replace": "if !is_single(count) { first } else { None }",
+          "defect": "Allow a multiargument ROW."
+        },
+        "sql_row_issue_mutant": {
+          "function": "rtdb_sql::subquery::subquery_step::row_issue",
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "Modified::Argument => Some(\"ROW constructor does not accept argument modifiers\"),\n        Modified::Nothing",
+          "replace": "Modified::Argument => None,\n        Modified::Nothing",
+          "defect": "Accept ROW argument modifiers."
+        },
+        "sql_array_leg_mutant": {
+          "function": "rtdb_sql::subquery::subquery_step::array_leg",
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "Leg::Nothing => Ok(None),",
+          "replace": "Leg::Nothing => Err(()),",
+          "defect": "Refuse null array legs."
+        },
+        "sql_literal_equality_mutant": {
+          "function": "rtdb_sql::subquery::subquery_step::literal_equality",
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "if same_type { compare() } else { None }",
+          "replace": "if same_type { None } else { None }",
+          "defect": "Discard all known equalities."
+        },
+        "sql_comparable_key_mutant": {
+          "function": "rtdb_sql::subquery::subquery_step::comparable_key",
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "Ok(value) => Some(value),\n        Err(_) => None,",
+          "replace": "Ok(value) => None,\n        Err(_) => None,",
+          "defect": "Discard a comparable literal."
+        },
+        "sql_pull_kind_mutant": {
+          "function": "rtdb_sql::subquery::subquery_step::pull_kind",
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "if many { pull_many } else { pull }\n}",
+          "replace": "if many { pull } else { pull_many }\n}",
+          "defect": "Exchange NEST ONE and NEST MANY."
+        },
+        "sql_written_needle_mutant": {
+          "function": "rtdb_sql::subquery::subquery_step::written_needle",
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "Some(value) => value,\n        None => column(),",
+          "replace": "Some(value) => column(),\n        None => column(),",
+          "defect": "Lose a constant needle before coercion."
+        },
+        "sql_temporal_storage_mutant": {
+          "function": "rtdb_sql::sql_step::temporal_storage",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "D::Utc(unit) => Ok(TemporalStorage::Timestamp(unit, Some(\"UTC\"))),",
+          "replace": "D::Utc(unit) => Ok(TemporalStorage::Timestamp(unit, None)),",
+          "defect": "Lose the UTC zone."
+        },
+        "sql_cast_storage_mutant": {
+          "function": "rtdb_sql::sql_step::cast_storage",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "TemporalTarget::Session => session,",
+          "replace": "TemporalTarget::Session => local,",
+          "defect": "Treat a session zone as local."
+        },
+        "sql_pair_arguments_mutant": {
+          "function": "rtdb_sql::expression::expression_step::pair_arguments",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "args.push(left);\n    args.push(right);",
+          "replace": "args.push(right);\n    args.push(left);",
+          "defect": "Reverse temporal arguments."
+        },
+        "sql_range_children_mutant": {
+          "function": "rtdb_sql::expression::expression_step::range_children",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "children.push(low);\n    children.push(high);",
+          "replace": "children.push(high);\n    children.push(low);",
+          "defect": "Reverse BETWEEN bounds."
+        },
+        "sql_call_route_mutant": {
+          "function": "rtdb_sql::expression::call_step::call_route",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "F::Nullif => CallRoute::Special(SpecialCall::Nullif),",
+          "replace": "F::Nullif => CallRoute::Special(SpecialCall::Coalesce),",
+          "defect": "Bind NULLIF as COALESCE."
+        },
+        "sql_binary_plan_mutant": {
+          "function": "rtdb_sql::infix_step::binary_plan",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "L::Arithmetic(op) => BinaryPlan::Operands(OperandPlan::Arithmetic(op)),",
+          "replace": "L::Arithmetic(op) => BinaryPlan::Operands(OperandPlan::Direct(op)),",
+          "defect": "Bypass arithmetic promotion."
         }
       },
       "in_part": [

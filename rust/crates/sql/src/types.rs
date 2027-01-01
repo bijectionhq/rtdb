@@ -5,7 +5,7 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::{
 }};
 
 use crate::errors::{error, grammar_rejected, identifiers, unsupported};
-use crate::sql_step::{self, NumericShape, TemporalSyntax, TemporalTarget, TemporalUnit};
+use crate::sql_step::{self, NumericShape, TemporalSyntax, TemporalUnit};
 
 pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
     let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind else { return Ok(None) };
@@ -20,11 +20,15 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
     match data_type {
         D::Decimal { precision, scale } => decimal_target(*precision, *scale),
         D::Array(element) => Ok(rtdb_plan::CastTarget::List(Box::new(cast_target(element, timezone)?))),
-        D::Time { precision, with_time_zone } => temporal_target(TemporalSyntax::Time(*with_time_zone), *precision, timezone),
-        D::Timestamp { precision, with_time_zone, .. } => temporal_target(TemporalSyntax::Timestamp(*with_time_zone), *precision, timezone),
-        D::Duration(precision) => temporal_target(TemporalSyntax::Duration, *precision, timezone),
         D::Interval { leading, trailing, precision } => interval_target(*leading, *trailing, *precision),
-        other => Ok(rtdb_plan::CastTarget::sql(self::data_type(other)?)),
+        other => scalar_target(other, timezone),
+    }
+}
+
+fn scalar_target(data_type: &ast::DataType, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {
+    match temporal_syntax(data_type) {
+        Some((syntax, precision)) => temporal_target(syntax, precision, timezone),
+        None => self::data_type(data_type).map(rtdb_plan::CastTarget::sql),
     }
 }
 
@@ -45,13 +49,14 @@ fn temporal_target(syntax: TemporalSyntax, precision: Option<u64>, timezone: Opt
     let (target, unit) = sql_step::temporal_target(syntax, precision, timezone);
     let unit = precision_unit(unit);
     let timestamp = |timezone| CastTarget::Timestamp { unit, timezone, precision: None };
-    let target = match target {
-        TemporalTarget::Time => CastTarget::Time { unit, precision: None },
-        TemporalTarget::Duration => CastTarget::Duration { unit, precision: None },
-        TemporalTarget::Local => timestamp(CastTimezone::Local),
-        TemporalTarget::Session => timestamp(CastTimezone::Session),
-        TemporalTarget::Explicit(zone) => timestamp(CastTimezone::Explicit(zone.into())),
-    };
+    let target = sql_step::cast_storage(
+        target,
+        CastTarget::Time { unit, precision: None },
+        CastTarget::Duration { unit, precision: None },
+        timestamp(CastTimezone::Local),
+        timestamp(CastTimezone::Session),
+        |zone| timestamp(CastTimezone::Explicit(zone.into())),
+    );
     Ok(CastTarget::sql_temporal(target, digits))
 }
 
@@ -100,8 +105,7 @@ pub(crate) fn data_type(data_type: &ast::DataType) -> Result<LogicalType> {
         D::Array(element) => return Ok(LogicalType::list(self::data_type(element)?)),
         D::Custom(name) => custom_scalar(name)?,
         D::Char | D::Varchar | D::Text | D::BpChar | D::Name => ScalarType::Utf8,
-        D::Bool => ScalarType::Bool,
-        D::SmallInt | D::Int | D::BigInt | D::Real | D::Float(_) | D::Double | D::Decimal { .. }
+        D::Bool | D::SmallInt | D::Int | D::BigInt | D::Real | D::Float(_) | D::Double | D::Decimal { .. }
         | D::Bytea | D::Uuid | D::Uri | D::Keyword
         | D::Oid | D::RegClass | D::RegProc | D::Date | D::Time { .. } | D::Timestamp { .. }
         | D::Duration(_) | D::Interval { .. } | D::TstzRange => builtin_scalar(data_type)?,
@@ -127,6 +131,13 @@ fn builtin_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
         D::SmallInt => ScalarType::I16,
         D::Int => ScalarType::I32,
         D::BigInt => ScalarType::I64,
+        other => return real_scalar(other),
+    })
+}
+
+fn real_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
+    use ast::DataType as D;
+    Ok(match data_type {
         D::Real => ScalarType::F32,
         D::Float(precision) => float_type(*precision)?,
         D::Double => ScalarType::F64,
@@ -138,10 +149,25 @@ fn builtin_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
 fn non_numeric_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
     use ast::DataType as D;
     Ok(match data_type {
+        D::Bool => ScalarType::Bool,
         D::Bytea => ScalarType::Binary,
+        other => return identifier_scalar(other),
+    })
+}
+
+fn identifier_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
+    use ast::DataType as D;
+    Ok(match data_type {
         D::Uuid => ScalarType::Uuid,
         D::Uri => ScalarType::Uri,
         D::Keyword => ScalarType::Keyword,
+        other => return catalog_scalar(other),
+    })
+}
+
+fn catalog_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
+    use ast::DataType as D;
+    Ok(match data_type {
         D::Oid => ScalarType::Oid,
         D::RegClass => ScalarType::RegClass,
         D::RegProc => ScalarType::RegProc,
@@ -149,15 +175,21 @@ fn non_numeric_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
     })
 }
 
-fn temporal_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
+fn temporal_syntax(data_type: &ast::DataType) -> Option<(TemporalSyntax, Option<u64>)> {
     use ast::DataType as D;
-    Ok(match data_type {
-        D::Date => ScalarType::DateDay,
-        D::Time { precision, with_time_zone } => temporal_type(TemporalSyntax::Time(*with_time_zone), *precision)?,
-        D::Timestamp { precision, with_time_zone, .. } => temporal_type(TemporalSyntax::Timestamp(*with_time_zone), *precision)?,
-        D::Duration(precision) => temporal_type(TemporalSyntax::Duration, *precision)?,
-        other => return Err(unsupported(format!("Cast type: {other:?}"))),
-    })
+    match data_type {
+        D::Time { precision, with_time_zone } => Some((TemporalSyntax::Time(*with_time_zone), *precision)),
+        D::Timestamp { precision, with_time_zone, .. } => Some((TemporalSyntax::Timestamp(*with_time_zone), *precision)),
+        D::Duration(precision) => Some((TemporalSyntax::Duration, *precision)),
+        _ => None,
+    }
+}
+
+fn temporal_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
+    if matches!(data_type, ast::DataType::Date) { return Ok(ScalarType::DateDay); }
+    let (syntax, precision) = temporal_syntax(data_type)
+        .ok_or_else(|| unsupported(format!("Cast type: {data_type:?}")))?;
+    temporal_type(syntax, precision)
 }
 
 fn float_type(precision: Option<u64>) -> Result<ScalarType> {
@@ -185,15 +217,17 @@ fn decimal_type(precision: Option<u64>, scale: Option<i64>) -> Result<ScalarType
 }
 
 fn temporal_type(syntax: TemporalSyntax, precision: Option<u64>) -> Result<ScalarType> {
-    use sql_step::DeclaredTemporal as D;
-    match sql_step::declared_temporal(syntax, precision) {
-        D::ZonedTime => Err(unsupported("TIME WITH TIME ZONE cast")),
-        D::ExcessPrecision => Err(error("Temporal precision cannot exceed nine digits")),
-        D::Time(unit) => Ok(ScalarType::Time { unit: precision_unit(unit), bit_width: 64 }),
-        D::Local(unit) => Ok(ScalarType::Timestamp { unit: precision_unit(unit), timezone: None }),
-        D::Utc(unit) => Ok(ScalarType::Timestamp { unit: precision_unit(unit), timezone: Some("UTC".to_owned()) }),
-        D::Duration(unit) => Ok(ScalarType::Duration(precision_unit(unit))),
-    }
+    use sql_step::{DeclarationIssue, TemporalStorage};
+    let declaration = sql_step::declared_temporal(syntax, precision);
+    let storage = sql_step::temporal_storage(declaration).map_err(|issue| match issue {
+        DeclarationIssue::ZonedTime => unsupported("TIME WITH TIME ZONE cast"),
+        DeclarationIssue::Precision => error("Temporal precision cannot exceed nine digits"),
+    })?;
+    Ok(match storage {
+        TemporalStorage::Time(unit) => ScalarType::Time { unit: precision_unit(unit), bit_width: 64 },
+        TemporalStorage::Timestamp(unit, zone) => ScalarType::Timestamp { unit: precision_unit(unit), timezone: zone.map(str::to_owned) },
+        TemporalStorage::Duration(unit) => ScalarType::Duration(precision_unit(unit)),
+    })
 }
 
 pub(crate) fn literal(value: &ast::Literal) -> Result<Value> {

@@ -882,3 +882,44 @@ fn truth_and_arity_preserve_the_selected_operator_and_message() {
     assert_eq!(arity_diagnostic(ArityCheck::Sleep), ArityDiagnostic::Named("requires one argument"));
     assert_eq!(arity_diagnostic(ArityCheck::Coalesce), ArityDiagnostic::Grammar("COALESCE with no arguments"));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum SpecialCall { Concat, Coalesce, Mod, Nullif }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum CallRoute { Special(SpecialCall), Overlaps, RangeBins, Setting, Function }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match form {
+        BuiltinForm::Concat => CallRoute::Special(SpecialCall::Concat),
+        BuiltinForm::Coalesce => CallRoute::Special(SpecialCall::Coalesce),
+        BuiltinForm::Mod => CallRoute::Special(SpecialCall::Mod),
+        BuiltinForm::Nullif => CallRoute::Special(SpecialCall::Nullif),
+        BuiltinForm::Overlaps => CallRoute::Overlaps,
+        BuiltinForm::RangeBins => CallRoute::RangeBins,
+        BuiltinForm::Setting => CallRoute::Setting,
+        BuiltinForm::Function => CallRoute::Function,
+    },
+))]
+pub(super) fn call_route(form: BuiltinForm) -> CallRoute {
+    use BuiltinForm as F;
+    match form {
+        F::Concat => CallRoute::Special(SpecialCall::Concat),
+        F::Coalesce => CallRoute::Special(SpecialCall::Coalesce),
+        F::Mod => CallRoute::Special(SpecialCall::Mod),
+        F::Nullif => CallRoute::Special(SpecialCall::Nullif),
+        F::Overlaps => CallRoute::Overlaps,
+        F::RangeBins => CallRoute::RangeBins,
+        F::Setting => CallRoute::Setting,
+        F::Function => CallRoute::Function,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn nullif_and_coalesce_have_distinct_constructors() {
+    assert_eq!(call_route(BuiltinForm::Nullif), CallRoute::Special(SpecialCall::Nullif));
+    assert_eq!(call_route(BuiltinForm::Coalesce), CallRoute::Special(SpecialCall::Coalesce));
+}

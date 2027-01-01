@@ -1001,3 +1001,31 @@ fn aggregate_and_catalog_decisions_keep_refusals_distinct() {
     assert_eq!(function_schema(&[1, 2, 3]), None);
     assert_eq!(promote_input(Some(2), 3, |a, b| Some(a + b)), Some(5));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == seq![left, right],
+))]
+pub(super) fn pair_arguments<T>(left: T, right: T) -> Vec<T> {
+    let mut args = Vec::with_capacity(2);
+    args.push(left);
+    args.push(right);
+    args
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == seq![value, low, high],
+))]
+pub(super) fn range_children<T>(value: T, low: T, high: T) -> Vec<T> {
+    let mut children = Vec::with_capacity(3);
+    children.push(value);
+    children.push(low);
+    children.push(high);
+    children
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn paired_operands_and_ranges_retain_expression_order() {
+    assert_eq!(pair_arguments(8, 3), [8, 3]);
+    assert_eq!(range_children(8, 3, 10), [8, 3, 10]);
+}

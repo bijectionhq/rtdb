@@ -75,12 +75,13 @@ impl BoundWindow {
     }
 }
 
+pub(crate) enum Nesting { One, Many }
+
 pub(crate) enum SubqueryValue {
     Scalar,
     Exists,
     Array,
-    NestOne,
-    NestMany,
+    Nest(Nesting),
 }
 
 #[derive(Clone, Copy)]
@@ -167,25 +168,46 @@ impl DeferredExpressionInput {
     }
 }
 
+pub(crate) enum DependentOperation {
+    SingleJoin,
+    Apply { arguments: Vec<(usize, Expr)>, kind: ApplyKind },
+    Mark { arguments: Vec<(usize, Expr)>, comparison: Expr },
+}
+
+impl DependentOperation {
+    fn bind_dependent(self, input: Arc<Relation>, dependent: Arc<Relation>, output: Field) -> Result<Relation> {
+        match self {
+            Self::SingleJoin => single_join(input, dependent, output),
+            Self::Apply { arguments, kind } => {
+                let schema = appended_schema(&input, &output)?;
+                Relation::new(schema, RelationNode::Apply { input, dependent, arguments, kind, output: Some(output) })
+            }
+            Self::Mark { arguments, comparison } => {
+                let schema = appended_schema(&input, &output)?;
+                Relation::new(schema, RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output })
+            }
+        }
+    }
+}
+
+pub(crate) enum ColumnOperation {
+    Dependent { dependent: Arc<Relation>, operation: DependentOperation },
+    Materialize(Expr),
+    Effect { dispatch: rtdb_plan::EffectDispatch, args: Vec<Expr> },
+}
+
+impl ColumnOperation {
+    fn bind_column(self, input: Arc<Relation>, output: Field) -> Result<Relation> {
+        match self {
+            Self::Dependent { dependent, operation } => operation.bind_dependent(input, dependent, output),
+            Self::Materialize(expr) => materialized(input, NamedExpr { field: output, expr }),
+            Self::Effect { dispatch, args } => input.effect(dispatch, args, output),
+        }
+    }
+}
+
 pub(crate) enum ExpressionAttachment {
-    SingleJoin {
-        dependent: Arc<Relation>,
-        output: Field,
-    },
-    Apply {
-        dependent: Arc<Relation>,
-        arguments: Vec<(usize, Expr)>,
-        kind: ApplyKind,
-        output: Field,
-    },
-    Materialize(NamedExpr),
-    Effect { dispatch: rtdb_plan::EffectDispatch, args: Vec<Expr>, output: Field },
-    Mark {
-        dependent: Arc<Relation>,
-        arguments: Vec<(usize, Expr)>,
-        comparison: Expr,
-        output: Field,
-    },
+    Column { operation: ColumnOperation, output: Field },
     Filter(Expr),
     Window(BoundWindow),
 }
@@ -193,36 +215,18 @@ pub(crate) enum ExpressionAttachment {
 impl ExpressionAttachment {
     fn output_schema(&self) -> Result<Schema> {
         match self {
-            Self::SingleJoin { output, .. }
-            | Self::Apply { output, .. }
-            | Self::Mark { output, .. }
-            | Self::Effect { output, .. }
-            | Self::Materialize(NamedExpr { field: output, .. }) => Schema::new(vec![output.clone()]),
+            Self::Column { output, .. } => Schema::new(vec![output.clone()]),
             Self::Filter(_) => Ok(Schema::default()),
             Self::Window(window) => window.output_schema(),
         }
     }
 
     fn bind(self, input: Arc<Relation>) -> Result<Arc<Relation>> {
-        let relation = match self {
-            Self::SingleJoin { dependent, output } => single_join(input, dependent, output)?,
-            Self::Apply { dependent, arguments, kind, output } => {
-                let schema = appended_schema(&input, &output)?;
-                Relation::new(schema, RelationNode::Apply { input, dependent, arguments, kind, output: Some(output) })?
-            }
-            Self::Materialize(expression) => materialized(input, expression)?,
-            Self::Mark { dependent, arguments, comparison, output } => {
-                let schema = appended_schema(&input, &output)?;
-                Relation::new(
-                    schema,
-                    RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output },
-                )?
-            }
-            Self::Effect { dispatch, args, output } => input.effect(dispatch, args, output)?,
-            Self::Filter(predicate) => input.filter(predicate)?,
-            Self::Window(window) => return window.bind(input),
-        };
-        Ok(Arc::new(relation))
+        match self {
+            Self::Column { operation, output } => operation.bind_column(input, output).map(Arc::new),
+            Self::Filter(predicate) => input.filter(predicate).map(Arc::new),
+            Self::Window(window) => window.bind(input),
+        }
     }
 }
 

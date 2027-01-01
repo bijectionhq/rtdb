@@ -207,3 +207,42 @@ impl JsonAccess {
 pub(crate) fn regex_flags_step(insensitive: bool) -> &'static str {
     if insensitive { "i" } else { "" }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum OperandPlan { Comparison(Plan), Arithmetic(Plan), Concat, Direct(Plan) }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum BinaryPlan {
+    Path(JsonAccess),
+    Regex { insensitive: bool, negated: bool },
+    Operands(OperandPlan),
+}
+
+/// JSON uses the written right operand, while regular expressions require flags and possible negation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match lowering {
+        Lowering::Json(access) => BinaryPlan::Path(access),
+        Lowering::Regex { insensitive, negated } => BinaryPlan::Regex { insensitive, negated },
+        Lowering::Comparison(op) => BinaryPlan::Operands(OperandPlan::Comparison(op)),
+        Lowering::Arithmetic(op) => BinaryPlan::Operands(OperandPlan::Arithmetic(op)),
+        Lowering::Concat => BinaryPlan::Operands(OperandPlan::Concat),
+        Lowering::Direct(op) => BinaryPlan::Operands(OperandPlan::Direct(op)),
+    },
+))]
+pub(crate) fn binary_plan(lowering: Lowering) -> BinaryPlan {
+    use Lowering as L;
+    match lowering {
+        L::Json(access) => BinaryPlan::Path(access),
+        L::Regex { insensitive, negated } => BinaryPlan::Regex { insensitive, negated },
+        L::Comparison(op) => BinaryPlan::Operands(OperandPlan::Comparison(op)),
+        L::Arithmetic(op) => BinaryPlan::Operands(OperandPlan::Arithmetic(op)),
+        L::Concat => BinaryPlan::Operands(OperandPlan::Concat),
+        L::Direct(op) => BinaryPlan::Operands(OperandPlan::Direct(op)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn arithmetic_requires_promotion_before_applying_the_operator() {
+    assert!(matches!(binary_plan(Lowering::Arithmetic(Plan::Add)), BinaryPlan::Operands(OperandPlan::Arithmetic(Plan::Add))));
+}
