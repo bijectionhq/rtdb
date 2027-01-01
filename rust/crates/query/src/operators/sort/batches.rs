@@ -1710,6 +1710,46 @@ mod bound_tests {
         }
     }
 
+    #[test]
+    fn serial_top_k_resolves_tied_suffixes_before_discarding_later_occurrences() {
+        let fields: Vec<_> = [ScalarType::I64, ScalarType::Utf8, ScalarType::I64].into_iter().enumerate().map(|(i, ty)| {
+            rtdb_plan::Field {
+                id: rtdb_plan::ColumnId(i as u32), name: format!("k{i}"), qualifier: None, qualified_only: false,
+                unnamed: false, data_type: LogicalType::Scalar(ty).maybe(),
+            }
+        }).collect();
+        let rows: Vec<_> = (0..1211).map(|i| {
+            let suffix = (i % 7 != 0).then(|| format!("customer-{}", (i / 9) % 4));
+            vec![Value::I64(i % 3), suffix.map_or(Value::Null, Value::Utf8), Value::I64(i)]
+        }).collect();
+        for width in [2, 3] {
+            let memory = MemoryBudget::new(1 << 20);
+            let plan = SortPlan {
+                schema: Arc::new(Schema::new(fields.clone()).unwrap()),
+                work: Arc::new(TestWork(Arc::clone(&memory), "UTC")), limit: 53,
+                order: fields[..width].iter().enumerate().map(|(i, field)| SortExpr {
+                    expr: field.expression(), descending: i != 0, nulls_first: false,
+                }).collect(),
+            };
+            let types = KeyTypes::declared(&plan).unwrap();
+            let mut heap = TopKHeap::try_new(53, &types.values, &plan, &[0, 1, 2][..width]).unwrap().unwrap();
+            for page in rows.chunks(83) {
+                let batch = ColumnBatch::from_rows(page, &memory).unwrap();
+                assert!(heap.push_batch(batch, &plan, MorselConfig::default()).unwrap().is_none());
+            }
+            let mut expected: Vec<_> = (0..rows.len()).collect();
+            expected.sort_by_key(|&i| (
+                i % 3, i % 7 == 0, std::cmp::Reverse(if i % 7 == 0 { 0 } else { (i / 9) % 4 }),
+                std::cmp::Reverse(if width == 3 { i } else { 0 }),
+            ));
+            let mut run = heap.finish(9, &plan).unwrap();
+            let page = run.next(&plan, &[2], 53).unwrap().unwrap();
+            let actual: Vec<_> = (0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect();
+            let wanted: Vec<_> = expected[9..53].iter().map(|&i| Value::I64(i as i64)).collect();
+            assert_eq!(actual, wanted);
+        }
+    }
+
     fn integer_plan(memory: &Arc<MemoryBudget>) -> SortPlan {
         let field = rtdb_plan::Field {
             id: rtdb_plan::ColumnId(0), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,

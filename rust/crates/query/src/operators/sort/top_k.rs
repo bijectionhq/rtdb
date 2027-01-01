@@ -19,9 +19,11 @@ use rtdb_columnar::{
     gather::{GatherCustody, gather_rows},
 };
 use rtdb_storage_encoding::order::OrderBound;
+use rtdb_storage_encoding::signed_word::signed_order;
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType};
 
 use super::super::BatchShape;
+use super::super::flat_keys::KeyColumn;
 use super::super::morsel::{MorselConfig, MorselOutcome, ScopedMorselWork, run_morsel_workers};
 use super::super::sort::{SortPlan, sort_size_error};
 
@@ -90,13 +92,14 @@ impl RowOrder<'_> {
         SortColumn::bind(&batch.columns[self.key_columns[at]], batch.len, self.keys[at].kind).expect("admitted TopK source batch")
     }
 
-    /// Borrow the current cutoff once for a run of rejected rows. Stop before
-    /// the first possible replacement, which may release the cutoff's page.
+    /// Borrow the cutoff only until the first contender. Its page may
+    /// be released on replacement. Bind the second column on the first
+    /// leading tie and reuse it for the rest of the rejected rows.
     #[inline]
-    #[allow(clippy::indexing_slicing, reason = "A heap has at least one key.")]
+    #[allow(clippy::indexing_slicing, reason = "The incoming batch binds every key, and its columns cover every offered row.")]
     fn next_contender(
         &self, rows: &mut std::ops::Range<usize>, cutoff: Option<HeapItem>,
-        leading: SortColumn<'_>, work: &dyn BatchWork,
+        columns: &[SortColumn<'_>], work: &impl BatchWork,
     ) -> Result<Option<usize>> {
         let Some(last) = cutoff else {
             let row = rows.next();
@@ -104,23 +107,25 @@ impl RowOrder<'_> {
             return Ok(row);
         };
         let key = self.keys[0];
-        if key.is_word() {
-            for row in rows {
-                work.check_cancelled_at(row)?;
-                if step::serial_contender(key.words(last.word, leading.word(row)), self.keys.len()) {
-                    return Ok(Some(row));
-                }
+        let leading = columns[0];
+        let mut secondary = None;
+        let mut contender = |first: Ordering, row| {
+            if first.is_eq() && self.keys.len() > 1 {
+                let bound = *secondary.get_or_insert_with(|| self.column(last, 1));
+                let second = self.keys[1].cells(bound, last.row as usize, columns[1], row);
+                step::serial_contender(second, self.keys.len() - 1)
+            } else {
+                step::serial_contender(first, self.keys.len())
             }
+        };
+        if let SortColumn::Key(KeyColumn::I64(values, None)) = leading {
+            find_row(rows, work, |row| contender(key.words(last.word, Some(signed_order(values[row]))), row))
+        } else if key.is_word() {
+            find_row(rows, work, |row| contender(key.words(last.word, leading.word(row)), row))
         } else {
             let bytes = self.column(last, 0).bytes(last.row as usize);
-            for row in rows {
-                work.check_cancelled_at(row)?;
-                if step::serial_contender(key.compare_bytes(bytes, leading.bytes(row)), self.keys.len()) {
-                    return Ok(Some(row));
-                }
-            }
+            find_row(rows, work, |row| contender(key.compare_bytes(bytes, leading.bytes(row)), row))
         }
-        Ok(None)
     }
 
     /// Offers a row to the first `limit` rows in `kept`. `whole` gives what an item leaves out.
@@ -132,6 +137,17 @@ impl RowOrder<'_> {
         }
         top_rows::offer(kept, limit, item, whole, |left, right| self.compare(left, right) == Ordering::Greater)
     }
+}
+
+#[inline]
+fn find_row(
+    rows: &mut std::ops::Range<usize>, work: &impl BatchWork, mut keep: impl FnMut(usize) -> bool,
+) -> Result<Option<usize>> {
+    for row in rows {
+        work.check_cancelled_at(row)?;
+        if keep(row) { return Ok(Some(row)); }
+    }
+    Ok(None)
 }
 
 fn absent_source() -> rtdb_value::error::Anomaly { super::super::broken("A Top-K row has no source page") }
@@ -247,7 +263,7 @@ impl TopKHeap {
             } else {
                 if rows.is_empty() { break; }
                 let last = step::cutoff_step(self.heap.first().copied(), self.heap.len(), self.limit);
-                let Some(row) = order.next_contender(&mut rows, last, leading, context)? else { break };
+                let Some(row) = order.next_contender(&mut rows, last, &columns, &plan.work)? else { break };
                 item(row)
             };
             let offer = order.offer(&mut self.heap, self.limit, candidate, |item| item);
