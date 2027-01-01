@@ -918,35 +918,54 @@ impl EntryBlock {
 #[derive(Clone, Debug)]
 struct SummaryBlock {
     all: CutSummary,
-    temporal: Vec<(ValidSlice, i64, CutSummary)>,
+    temporal: TemporalPrefixes,
+}
+
+#[derive(Clone, Debug)]
+enum TemporalPrefixes {
+    /// Every entry has these bounds, so its prefix is the whole block's.
+    Uniform(ValidSlice, i64),
+    ByBounds(Vec<(ValidSlice, i64, CutSummary)>),
 }
 
 impl SummaryBlock {
     fn new(entries: &[SignedEntry]) -> Self {
         let mut all = Vec::with_capacity(entries.len());
         let mut temporal: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let mut common = None;
         for entry in entries {
             let delta = (entry.at, Contribution::of(entry));
-            if let Some(bounds) = temporal_bounds(entry) {
+            let bounds = temporal_bounds(entry);
+            if all.is_empty() { common = bounds; }
+            if bounds != common && let Some(previous) = common.take() {
+                temporal.insert(previous, all.clone());
+            }
+            if common.is_none() && let Some(bounds) = bounds {
                 temporal.entry(bounds).or_default().push(delta);
             }
             all.push(delta);
         }
-        Self {
-            all: CutSummary::from_deltas(all),
-            temporal: temporal.into_iter().map(|((slice, expiry), deltas)| (slice, expiry, CutSummary::from_deltas(deltas))).collect(),
-        }
+        let temporal = match common {
+            Some((slice, expiry)) => TemporalPrefixes::Uniform(slice, expiry),
+            None => TemporalPrefixes::ByBounds(temporal.into_iter().map(|((slice, expiry), deltas)| {
+                (slice, expiry, CutSummary::from_deltas(deltas))
+            }).collect()),
+        };
+        Self { all: CutSummary::from_deltas(all), temporal }
     }
 
     fn add_at(&self, cut: u64, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
-        if let Some((window, now)) = window {
-            for (slice, expiry, summary) in &self.temporal {
-                if slice.live_width(window, now, *expiry) > 0 {
-                    summary.add_at(cut, total);
+        let Some((window, now)) = window else { return self.all.add_at(cut, total); };
+        match &self.temporal {
+            TemporalPrefixes::Uniform(slice, expiry) => {
+                if slice.live_width(window, now, *expiry) > 0 { self.all.add_at(cut, total); }
+            }
+            TemporalPrefixes::ByBounds(groups) => {
+                for (slice, expiry, summary) in groups {
+                    if slice.from >= window.to { break; }
+                    if slice.live_width(window, now, *expiry) > 0 { summary.add_at(cut, total); }
                 }
             }
-        } else {
-            self.all.add_at(cut, total);
         }
     }
 }
@@ -1971,6 +1990,51 @@ mod tests {
         assert!(current.with_admitted_versions(Some(&admitted)).scan_valid(&all, window, 7).next().is_none());
         let erased = EraseMask::new([replacement.version]);
         assert!(read(&sections, 2, &erased).scan_valid(&all, window, 7).next().is_none());
+    }
+
+    #[test]
+    fn temporal_prefix_reuse_requires_the_same_slice_and_expiry_on_every_sign() {
+        let early = ValidSlice { from: -5, to: 5 };
+        let late = ValidSlice { from: 5, to: 10 };
+        let posting = |key, at, sign, slice: ValidSlice, expiry: i64| {
+            let mut item = entry(&[key], key, at, sign, i128::from(key));
+            item.version.encode(&mut item.key);
+            slice.append(&mut item.key);
+            item.payload = expiry.to_be_bytes().to_vec();
+            item
+        };
+        let uniform = vec![
+            posting(1, 1, Sign::Plus, early, 10),
+            posting(1, 2, Sign::Minus, early, 10),
+            posting(2, 1, Sign::Plus, early, 10),
+        ];
+        let mut cases = vec![uniform.clone()];
+        for extra in [entry(b"x", 8, 2, Sign::Plus, 7), posting(3, 1, Sign::Plus, late, 10), posting(4, 1, Sign::Plus, early, 11)] {
+            for index in 0..=uniform.len() {
+                let mut items = uniform.clone();
+                items.insert(index, extra.clone());
+                cases.push(items);
+            }
+        }
+        for (case, entries) in cases.into_iter().enumerate() {
+            let block = SummaryBlock::new(&entries);
+            assert_eq!(matches!(&block.temporal, TemporalPrefixes::Uniform(..)), case == 0);
+            for cut in 0..=2 {
+                for window in [None, Some((early, 9)), Some((late, 9)), Some((early, 10)), Some((late, 10))] {
+                    let mut answer = SectionSummary::default();
+                    block.add_at(cut, window, &mut answer);
+                    let mut expected = SectionSummary::default();
+                    for item in &entries {
+                        if item.at <= cut && window.is_none_or(|(wanted, now)| item.temporal_bounds()
+                            .is_some_and(|(slice, expiry)| now < expiry && slice.within(wanted) > 0)) {
+                            expected.add(Contribution::of(item));
+                        }
+                    }
+                    assert_eq!(answer.values, expected.values);
+                    assert_eq!(answer.contributors, expected.contributors);
+                }
+            }
+        }
     }
 
     #[test]
