@@ -110,10 +110,21 @@ impl PinOccupancy {
     /// Counts the pins [`charged`] at `witnessed` with no new pin asking, each in the class that admitted it: every pin
     /// that still holds. The register's admission ([`fold_pin`]) counts by the same rule.
     pub fn of<'a>(pins: impl IntoIterator<Item = &'a HistoryPinState>, witnessed: Option<WitnessedLower>) -> Self {
-        let pins: Vec<_> = pins.into_iter().copied().collect();
+        let mut occupancy = Self::default();
+        for pin in pins {
+            occupancy.record(pin, witnessed);
+        }
+        occupancy
+    }
+
+    /// With no placement asking, a pin makes the same contribution to its class and its named account.
+    fn record(&mut self, pin: &HistoryPinState, witnessed: Option<WitnessedLower>) -> usize {
+        let pins = [*pin];
         let witnessed = floor(witnessed);
         let live = |class| charges(&pins, Payer::Class(class), None, witnessed);
-        Self { read: live(PinClass::Read), durable: live(PinClass::Durable), system: live(PinClass::System) }
+        let contribution = live(pin.class);
+        *self.class_mut(pin.class) += contribution;
+        contribution
     }
 
     fn class_mut(&mut self, class: PinClass) -> &mut usize {
@@ -219,11 +230,34 @@ impl HoldingPins {
     /// Reads `pins`, each with the version that it keeps readable. Where that is not known it is the same for all, and the
     /// time decides.
     pub fn of<'a>(pins: impl IntoIterator<Item = (u64, &'a String, HistoryPinState)>) -> Option<Self> {
-        let pins: Vec<_> = pins.into_iter().collect();
-        if !history_pin_step::holding_pins_has_entries(pins.len()) { return None; }
-        let places: Vec<_> = pins.iter().map(|(at, _, pin)| (*at, pin.time)).collect();
-        let (_, name, pin) = pins.get(first_to_hold(&places)?)?;
-        Some(Self { name: (*name).clone(), time: pin.time, expires: pin.expires, pins: pins.len() })
+        let mut holding = HoldingSummary::default();
+        for (at, name, pin) in pins {
+            holding.record(at, name, &pin);
+        }
+        holding.finish()
+    }
+}
+
+#[derive(Default)]
+struct HoldingSummary<'a> {
+    count: usize,
+    first: Option<((u64, Timestamp), &'a str, Timestamp)>,
+}
+
+impl<'a> HoldingSummary<'a> {
+    fn record(&mut self, at: u64, name: &'a str, pin: &HistoryPinState) {
+        self.count += 1;
+        let place = (at, pin.time);
+        // Compare in encounter order so the first pin wins an exact tie.
+        if self.first.is_none_or(|(prior, ..)| first_to_hold(&[prior, place]) == Some(1)) {
+            self.first = Some((place, name, pin.expires));
+        }
+    }
+
+    fn finish(self) -> Option<HoldingPins> {
+        if !history_pin_step::holding_pins_has_entries(self.count) { return None; }
+        let ((_, time), name, expires) = self.first?;
+        Some(HoldingPins { name: name.to_owned(), time, expires, pins: self.count })
     }
 }
 
@@ -246,21 +280,33 @@ pub struct PinAccountOccupancy {
 }
 
 impl PinRegister {
-    /// The register over `pins` at `witnessed`: every class by [`PinOccupancy::of`] and each asked account by
-    /// [`charges`], both with no new pin asking. The one read of a register.
+    /// Read the register once, charging each pin to its class and any requested account with no new pin asking.
+    /// Repeated account ids share a count but keep their separate holder names and quotas in request order.
     pub fn read<'a, P>(limits: PinLimits, pins: P, asked: &[PinAccountAsked], witnessed: Option<WitnessedLower>) -> Self
     where
-        P: IntoIterator<Item = (&'a String, &'a HistoryPinState)> + Clone,
+        P: IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
     {
-        let occupancy = PinOccupancy::of(pins.clone().into_iter().map(|(_, pin)| pin), witnessed);
-        let states: Vec<_> = pins.clone().into_iter().map(|(_, pin)| *pin).collect();
+        let mut counts = std::collections::BTreeMap::new();
+        for ask in asked {
+            counts.insert(&ask.account.id, 0_usize);
+        }
+        let mut occupancy = PinOccupancy::default();
+        let mut holding = HoldingSummary::default();
+        for (name, pin) in pins {
+            let contribution = occupancy.record(pin, witnessed);
+            if let Some(account) = &pin.account && let Some(count) = counts.get_mut(&account.id) {
+                *count += contribution;
+            }
+            if pin.holds(witnessed) {
+                holding.record(0, name, pin);
+            }
+        }
         let accounts = asked.iter().map(|asked| PinAccountOccupancy {
             holder: asked.holder.clone(),
             quota: asked.account.quota,
-            live: charges(&states, Payer::Account(asked.account.id), None, floor(witnessed)),
+            live: *counts.entry(&asked.account.id).or_default(),
         }).collect();
-        let holding = HoldingPins::of(pins.into_iter().filter(|(_, pin)| pin.holds(witnessed)).map(|(name, pin)| (0, name, *pin)));
-        Self { limits, occupancy, accounts, holding }
+        Self { limits, occupancy, accounts, holding: holding.finish() }
     }
 
     /// The slots of `class` a new key can still take.
@@ -1126,6 +1172,52 @@ mod tests {
             (DEFAULT_PIN_LIMITS.read - 1, DEFAULT_PIN_LIMITS.durable - 1, DEFAULT_PIN_LIMITS.system));
         assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1, system: 0 }, accounts: Vec::new(), holding: None }.free(PinClass::Durable), 0);
         assert_eq!(PinOccupancy::of(both.values(), at_least(Timestamp(100))), PinOccupancy::default());
+    }
+
+    #[test]
+    fn one_register_pass_matches_slice_charges_with_repeated_accounts_and_tied_holds() {
+        let account = PinAccount::of(b"orders", 1);
+        let arm = PinSettling { request: settling_key(b"replace"), on: SettlesOn::Commit, fence: Timestamp(60) };
+        let old = HistoryPinState {
+            time: Timestamp(5), expires: Timestamp(80), at: Some(5), after: None, cursor_started: None,
+            class: PinClass::Durable, settling: Some(arm), account: Some(account),
+        };
+        let states = [
+            HistoryPinState { time: Timestamp(-5), expires: Timestamp(20), class: PinClass::Read, settling: None, ..old },
+            old,
+            HistoryPinState { expires: Timestamp(90), settling: Some(PinSettling { on: SettlesOn::Refusal, ..arm }), ..old },
+            HistoryPinState { time: Timestamp(8), class: PinClass::System, settling: None, account: None, ..old },
+            HistoryPinState { account: Some(PinAccount::of(b"other", 2)), settling: None, ..old },
+        ];
+        let names = ["expired", "z", "a", "system", "other"].map(String::from);
+        let asked = [
+            PinAccountAsked { holder: b"one".to_vec(), account },
+            PinAccountAsked { holder: b"empty".to_vec(), account: PinAccount::of(b"missing", 2) },
+            PinAccountAsked { holder: b"again".to_vec(), account: PinAccount { quota: 4, ..account } },
+        ];
+        for (witnessed, expected) in [
+            (None, Some(("expired", 5, 20))),
+            (at_least(Timestamp(20)), Some(("z", 4, 80))),
+            (at_least(Timestamp(80)), Some(("a", 1, 90))),
+            (at_least(Timestamp(90)), None),
+        ] {
+            let mut pins = names.iter().zip(&states);
+            let register = PinRegister::read(DEFAULT_PIN_LIMITS, &mut pins, &asked, witnessed);
+            assert_eq!(pins.len(), 0);
+            assert_eq!(register.occupancy, PinOccupancy::of(&states, witnessed));
+            for class in [PinClass::Read, PinClass::Durable, PinClass::System] {
+                assert_eq!(register.occupancy.of_class(class), charges(&states, Payer::Class(class), None, floor(witnessed)));
+            }
+            assert_eq!(register.accounts.len(), asked.len());
+            for (answer, ask) in register.accounts.iter().zip(&asked) {
+                assert_eq!(answer.holder, ask.holder);
+                assert_eq!(answer.quota, ask.account.quota);
+                assert_eq!(answer.live, charges(&states, Payer::Account(ask.account.id), None, floor(witnessed)));
+            }
+            assert_eq!(register.holding.as_ref().map(|h| (h.name.as_str(), h.pins, h.expires.0)), expected);
+        }
+        let tied = HoldingPins::of([9, 7, 7, 7, 7].into_iter().zip(&names).zip(states).map(|((at, name), pin)| (at, name, pin)));
+        assert_eq!(tied, Some(HoldingPins { name: "z".into(), time: Timestamp(5), expires: Timestamp(80), pins: 5 }));
     }
 
     #[test]
