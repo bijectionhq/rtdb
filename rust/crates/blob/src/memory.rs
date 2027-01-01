@@ -33,6 +33,25 @@ enum Creator {
     Fork(ForkUploadToken),
 }
 
+/// Compute the digest before taking the state lock.
+/// A stage retains it with the same immutable bytes until publication or revocation.
+#[derive(Clone)]
+struct Prepared {
+    bytes: Bytes,
+    digest: [u8; 32],
+}
+
+impl Prepared {
+    fn new(bytes: Bytes) -> Self {
+        Self { digest: sha256(&bytes), bytes }
+    }
+
+    fn verified(key: &ObjectKey, payload: StagePayload, expected: ExpectedObject) -> Result<Self> {
+        let bytes = payload.into_verified_bytes(key, expected)?;
+        Ok(Self { bytes, digest: expected.sha256 })
+    }
+}
+
 #[derive(Clone)]
 struct Version {
     bytes: Bytes,
@@ -44,7 +63,7 @@ struct Version {
 #[derive(Clone, Default)]
 struct State {
     versions: BTreeMap<ObjectKey, Version>,
-    stages: BTreeMap<Uuid, (ObjectKey, Stage<Bytes>)>,
+    stages: BTreeMap<Uuid, (ObjectKey, Stage<Prepared>)>,
     forks: BTreeMap<Uuid, ForkUploadToken>,
     sequence: u64,
     now: i64,
@@ -61,8 +80,8 @@ impl State {
         self.versions.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))
     }
 
-    fn owned(&self, key: &ObjectKey, creator: Creator) -> Option<BlobMeta> {
-        self.versions.get(key).filter(|v| v.creator.as_ref() == Some(&creator)).map(|v| v.meta.clone())
+    fn owned(&self, key: &ObjectKey, creator: Creator) -> Option<&Version> {
+        self.versions.get(key).filter(|v| v.creator.as_ref() == Some(&creator))
     }
 }
 
@@ -112,40 +131,41 @@ impl MemoryBlobStore {
     }
 
     fn write(
-        &self, state: &mut State, key: &ObjectKey, bytes: Bytes, condition: Condition, creator: Option<Creator>,
+        &self, state: &mut State, key: &ObjectKey, payload: Prepared, condition: Condition, creator: Option<Creator>,
         already_charged: usize,
     ) -> Result<Tag> {
-        if !condition.holds(state.versions.get(key).map(|version| &version.meta.tag)) {
+        let current = state.versions.get(key);
+        if !condition.holds(current.map(|version| &version.meta.tag)) {
             return Err(Error::RegisterChanged { key: key.to_string() });
         }
-        let previous = state.versions.get(key).map_or(0, |version| version.bytes.len());
-        let incoming = bytes.len();
+        let previous = current.map_or(0, |version| version.bytes.len());
+        let incoming = payload.bytes.len();
         self.admit_bytes(state, incoming, previous.saturating_add(already_charged))?;
-        let meta = self.describe(key, &bytes, state.next()?);
+        let meta = self.describe(key, &payload, state.next()?);
         let tag = meta.tag.clone();
-        state.versions.insert(key.clone(), Version { bytes, meta, hold: None, creator });
+        state.versions.insert(key.clone(), Version { bytes: payload.bytes, meta, hold: None, creator });
         state.retained_bytes = memory_step::retained_after(state.retained_bytes, previous, incoming);
         Ok(tag)
     }
 
-    fn describe(&self, key: &ObjectKey, bytes: &Bytes, revision: u64) -> BlobMeta {
-        let digest = sha256(bytes);
+    fn describe(&self, key: &ObjectKey, payload: &Prepared, revision: u64) -> BlobMeta {
+        let digest = payload.digest;
         let (tag, stated) = match self.tags {
             Tags::Generation => (Tag(format!("etag-{revision}")), Some(digest)),
             Tags::ReadBack => (Tag(format!("etag-{revision}")), None),
-            Tags::Content => (Tag(format!("\"{:x}\"", <sha2::Sha256 as sha2::Digest>::digest(bytes))), Some(digest)),
+            Tags::Content => (Tag(format!("\"{:x}\"", sha2::digest::Output::<sha2::Sha256>::from(digest))), Some(digest)),
         };
         let version = PhysicalObjectVersion {
             namespace: ObjectNamespace { bucket: self.namespace.to_string(), endpoint: Some("memory:".into()), region: None },
             key: key.to_string(), version: format!("v-{revision}"),
         };
-        BlobMeta { key: key.clone(), size: bytes.len() as u64, tag, sha256: stated, version: Some(version) }
+        BlobMeta { key: key.clone(), size: payload.bytes.len() as u64, tag, sha256: stated, version: Some(version) }
     }
 
     fn create_as(
-        &self, state: &mut State, key: &ObjectKey, bytes: Bytes, creator: Option<Creator>, already_charged: usize,
+        &self, state: &mut State, key: &ObjectKey, payload: Prepared, creator: Option<Creator>, already_charged: usize,
     ) -> Result<CreateOutcome> {
-        match self.write(state, key, bytes, Condition::Absent, creator, already_charged) {
+        match self.write(state, key, payload, Condition::Absent, creator, already_charged) {
             Ok(tag) => Ok(CreateOutcome::Created(tag)),
             Err(Error::RegisterChanged { .. }) => Ok(CreateOutcome::Occupied),
             Err(error) => Err(error),
@@ -216,11 +236,13 @@ impl BlobStore for MemoryBlobStore {
     fn certifies_tagged_absence(&self) -> bool { true }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        self.create_as(&mut self.state.lock(), key, bytes, None, 0)
+        let payload = Prepared::new(bytes);
+        self.create_as(&mut self.state.lock(), key, payload, None, 0)
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        match self.write(&mut self.state.lock(), key, bytes, Condition::Matches(tag.clone()), None, 0) {
+        let payload = Prepared::new(bytes);
+        match self.write(&mut self.state.lock(), key, payload, Condition::Matches(tag.clone()), None, 0) {
             Ok(tag) => Ok(ReplaceOutcome::Replaced(tag)),
             Err(Error::RegisterChanged { .. }) => Ok(ReplaceOutcome::Conflict),
             Err(error) => Err(error),
@@ -269,12 +291,12 @@ impl BlobStore for MemoryBlobStore {
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let bytes = payload.0;
-        let incoming = bytes.len();
+        let payload = Prepared::new(payload.0);
+        let incoming = payload.bytes.len();
         let mut state = self.state.lock();
         self.admit_bytes(&state, incoming, 0)?;
         let id = Uuid::from_u128(u128::from(state.next()?));
-        state.stages.insert(id, (key.clone(), Stage::Ready(bytes)));
+        state.stages.insert(id, (key.clone(), Stage::Ready(payload)));
         state.retained_bytes = memory_step::retained_after(state.retained_bytes, 0, incoming);
         Ok(UploadToken::mint(self.namespace.clone(), key.clone(), STAGED_UPLOAD, id.as_bytes()))
     }
@@ -285,14 +307,14 @@ impl BlobStore for MemoryBlobStore {
         let mut state = self.state.lock();
         let creator = Creator::Staged(id);
         let entry = state.stages.get(&id).map(|(held, stage)| (held == key, stage));
-        let bytes = match memory_step::completion(entry) {
-            Completion::Publish(bytes) => bytes.clone(),
-            Completion::CheckOwner => return state.owned(key, creator).map(|m| CreateOutcome::Created(m.tag))
+        let payload = match memory_step::completion(entry) {
+            Completion::Publish(payload) => payload.clone(),
+            Completion::CheckOwner => return state.owned(key, creator).map(|v| CreateOutcome::Created(v.meta.tag.clone()))
                 .ok_or_else(|| Error::Closed("Completed upload no longer owns its key".into())),
             Completion::Inactive => return Err(Error::Closed("Inactive upload".into())),
         };
-        let staged_len = bytes.len();
-        let outcome = self.create_as(&mut state, key, bytes, Some(creator), staged_len)?;
+        let staged_len = payload.bytes.len();
+        let outcome = self.create_as(&mut state, key, payload, Some(creator), staged_len)?;
         if let CreateOutcome::Created(_) = &outcome {
             state.stages.insert(id, (key.clone(), Stage::Published));
             state.retained_bytes = memory_step::retained_after(state.retained_bytes, staged_len, 0);
@@ -305,17 +327,17 @@ impl BlobStore for MemoryBlobStore {
         let mut state = self.state.lock();
         let (key, stage) = state.stages.get_mut(&id).ok_or_else(|| Error::MissingObject(token.key().to_string()))?;
         if key != token.key() { return Err(Error::InvalidKey(token.key().to_string())); }
-        let staged_len = match stage { Stage::Ready(bytes) => bytes.len(), _ => 0 };
+        let staged_len = match stage { Stage::Ready(payload) => payload.bytes.len(), _ => 0 };
         if memory_step::revoke(stage) {
             state.retained_bytes = memory_step::retained_after(state.retained_bytes, staged_len, 0);
             return Ok(AbortOutcome::Revoked);
         }
-        Ok(AbortOutcome::AlreadyEnded { completed: state.owned(token.key(), Creator::Staged(id)) })
+        Ok(AbortOutcome::AlreadyEnded { completed: state.owned(token.key(), Creator::Staged(id)).map(|v| v.meta.clone()) })
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
         let id = self.stage_id(token)?;
-        Ok(self.state.lock().owned(token.key(), Creator::Staged(id)))
+        Ok(self.state.lock().owned(token.key(), Creator::Staged(id)).map(|v| v.meta.clone()))
     }
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _: u64) -> Result<ForkUploadToken> {
@@ -328,14 +350,14 @@ impl BlobStore for MemoryBlobStore {
 
     async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
         let id = self.fork_id(token)?;
-        let bytes = payload.into_verified_bytes(token.key(), expected)?;
+        let payload = Prepared::verified(token.key(), payload, expected)?;
         let mut state = self.state.lock();
         let exact = state.forks.get(&id).map(|held| held == token);
         if !memory_step::permits_fork(ForkRequest::Transfer, exact) {
             return Err(Error::Closed("Inactive fork upload".into()));
         }
         state.forks.remove(&id);
-        let answer = self.create_as(&mut state, token.key(), bytes, Some(Creator::Fork(token.clone())), 0)?;
+        let answer = self.create_as(&mut state, token.key(), payload, Some(Creator::Fork(token.clone())), 0)?;
         Ok(token.reply(expected, answer))
     }
 
@@ -352,13 +374,16 @@ impl BlobStore for MemoryBlobStore {
 
     async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
         self.fork_id(token)?;
-        let state = self.state.lock();
-        let owned = state.owned(token.key(), Creator::Fork(token.clone()));
-        if let Some(meta) = &owned {
-            let bytes = &state.version(token.key())?.bytes;
-            if expected.check(token.key(), sha256(bytes), meta.size).is_err() { return Ok(token.reply(expected, None)); }
-        }
-        Ok(token.reply(expected, owned))
+        let (meta, bytes) = {
+            let state = self.state.lock();
+            let Some(version) = state.owned(token.key(), Creator::Fork(token.clone())) else {
+                return Ok(token.reply(expected, None));
+            };
+            (version.meta.clone(), version.bytes.clone())
+        };
+        let digest = meta.sha256.unwrap_or_else(|| sha256(&bytes));
+        let matches = expected.check(token.key(), digest, meta.size).is_ok();
+        Ok(token.reply(expected, matches.then_some(meta)))
     }
 }
 
@@ -454,11 +479,53 @@ mod tests {
         let key = ObjectKey::new("a").unwrap();
         let original = Bytes::from_static(b"first");
         let CreateOutcome::Created(tag) = source.create(&key, original.clone()).await.unwrap() else { panic!() };
+        assert_eq!(tag, Tag(format!("\"{:x}\"", <sha2::Sha256 as sha2::Digest>::digest(&original))));
         let fork = source.fork_snapshot();
         let ReplaceOutcome::Replaced(next) = source.replace(&key, &tag, Bytes::from_static(b"next")).await.unwrap() else { panic!() };
         assert!(matches!(fork.replace(&key, &next, Bytes::new()).await.unwrap(), ReplaceOutcome::Conflict));
         assert_eq!(fork.get_tagged(&key, &ReadContext::foreground()).await.unwrap(), Some((original, tag.clone())));
         assert!(matches!(fork.replace(&key, &tag, Bytes::new()).await.unwrap(), ReplaceOutcome::Replaced(_)));
+    }
+
+    #[tokio::test]
+    async fn staged_content_keeps_its_digest_and_creator_across_a_snapshot() {
+        let store = MemoryBlobStore::content_tagged("stages");
+        let key = ObjectKey::new("one").unwrap();
+        let bytes = Bytes::from_static(b"content");
+        let token = store.stage(&key, StagePayload(bytes.clone())).await.unwrap();
+        let snapshot = store.fork_snapshot();
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Revoked);
+        assert_eq!(store.retained_bytes(), 0);
+        let created = snapshot.complete(&token).await.unwrap();
+        assert_eq!(snapshot.complete(&token).await.unwrap(), created);
+        assert_eq!(snapshot.retained_bytes(), bytes.len());
+        let meta = snapshot.completed(&token).await.unwrap().unwrap();
+        assert_eq!(meta.sha256, Some(sha256(&bytes)));
+        assert_eq!(created, CreateOutcome::Created(meta.tag.clone()));
+        assert_eq!(snapshot.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded { completed: Some(meta) });
+        assert!(store.completed(&token).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn fork_receipts_bind_verified_bytes_and_the_original_owner_in_both_digest_modes() {
+        for store in [MemoryBlobStore::new("native"), MemoryBlobStore::without_native_sha256("readback")] {
+            let key = ObjectKey::new("fork").unwrap();
+            let bytes = Bytes::from_static(b"abc");
+            let token = store.allocate_fork(&key, ForkUploadId(Uuid::from_u128(1)), 3).await.unwrap();
+            let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(3) };
+            let wrong = ExpectedObject { sha256: sha256(b"abd"), ..expected };
+            assert!(matches!(store.transfer_fork(&token, StagePayload(bytes.clone()), wrong).await, Err(Error::CorruptUnit { .. })));
+            let reply = store.transfer_fork(&token, StagePayload(bytes.clone()), expected).await.unwrap();
+            let CreateOutcome::Created(tag) = reply.open(&token, expected).unwrap() else { panic!() };
+            let receipt = store.completed_fork(&token, expected).await.unwrap().open(&token, expected).unwrap().unwrap();
+            assert_eq!(receipt.tag, tag);
+            assert_eq!(receipt.sha256, matches!(store.tags, Tags::Generation).then_some(expected.sha256));
+            for other in [wrong, ExpectedObject { length: Some(4), ..expected }] {
+                assert!(store.completed_fork(&token, other).await.unwrap().open(&token, other).unwrap().is_none());
+            }
+            assert!(matches!(store.replace(&key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
+            assert!(store.completed_fork(&token, expected).await.unwrap().open(&token, expected).unwrap().is_none());
+        }
     }
 
     #[tokio::test]
