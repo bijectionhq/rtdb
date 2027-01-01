@@ -310,10 +310,15 @@ fn array_payload<'a, T>(
     ty: PgType,
     format: Format,
     cells: impl ExactSizeIterator<Item = T>,
-    encode: impl FnMut(PgType, T) -> Result<ArrayElement<'a>>,
+    mut encode: impl FnMut(PgType, T) -> Result<ArrayElement<'a>>,
 ) -> Result<Vec<u8>> {
     let mut output = Vec::new();
-    let has_nulls = write_array_payload(ty, format, cells, false, encode, &mut String::new(), &mut output)?;
+    let mut scratch = String::new();
+    let mut writer = ArrayWriter::begin(ty, format, cells.len(), false, &mut scratch, &mut output)?;
+    for cell in cells {
+        writer.push(|element| encode(element, cell))?;
+    }
+    let has_nulls = writer.finish()?;
     if output_w29_step::owes_null_flag(format == Format::Binary, has_nulls) {
         let flags = output.get_mut(4..).and_then(|header| header.first_chunk_mut()).ok_or_else(size_error)?;
         *flags = 1i32.to_be_bytes();
@@ -321,26 +326,59 @@ fn array_payload<'a, T>(
     Ok(output)
 }
 
-fn write_array_payload<'a, T>(
-    ty: PgType,
-    format: Format,
-    cells: impl ExactSizeIterator<Item = T>,
-    has_nulls: bool,
-    mut encode: impl FnMut(PgType, T) -> Result<ArrayElement<'a>>,
-    scratch: &mut String,
-    output: &mut impl Write,
-) -> Result<bool> {
-    let element = array_element_type(ty)?;
-    let binary = format == Format::Binary;
-    if binary { write_array_header(ty, element, cells.len(), has_nulls, output)?; } else { write_bytes(output, b"{")?; }
-    let mut saw_null = false;
-    for (index, cell) in cells.enumerate() {
-        if output_w29_step::is_separated(binary, index) { write_bytes(output, b",")?; }
-        let cell = encode(element, cell)?;
-        if binary { saw_null |= write_binary_cell(element, cell, output)?; } else { write_text_cell(ty, element, cell, scratch, output)?; }
+/// The framing of one array, independent of how its caller visits the elements.
+struct ArrayWriter<'a, W> {
+    element: PgType,
+    frame: ArrayFrame<'a>,
+    output: &'a mut W,
+}
+
+enum ArrayFrame<'a> {
+    Text { ty: PgType, index: usize, scratch: &'a mut String },
+    Binary { saw_null: bool },
+}
+
+impl<'a, W: Write> ArrayWriter<'a, W> {
+    fn begin(
+        ty: PgType, format: Format, count: usize, has_nulls: bool, scratch: &'a mut String, output: &'a mut W,
+    ) -> Result<Self> {
+        let element = array_element_type(ty)?;
+        let frame = match format {
+            Format::Binary => {
+                write_array_header(ty, element, count, has_nulls, output)?;
+                ArrayFrame::Binary { saw_null: false }
+            }
+            Format::Text => {
+                write_bytes(output, b"{")?;
+                ArrayFrame::Text { ty, index: 0, scratch }
+            }
+        };
+        Ok(Self { element, frame, output })
     }
-    if !binary { write_bytes(output, b"}")?; }
-    Ok(saw_null)
+
+    fn push<'v>(&mut self, encode: impl FnOnce(PgType) -> Result<ArrayElement<'v>>) -> Result<()> {
+        match &mut self.frame {
+            ArrayFrame::Binary { saw_null } => {
+                *saw_null |= write_binary_cell(self.element, encode(self.element)?, self.output)?;
+            }
+            ArrayFrame::Text { ty, index, scratch } => {
+                if output_w29_step::is_separated(false, *index) { write_bytes(self.output, b",")?; }
+                write_text_cell(*ty, self.element, encode(self.element)?, scratch, self.output)?;
+                *index += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<bool> {
+        match self.frame {
+            ArrayFrame::Binary { saw_null } => Ok(saw_null),
+            ArrayFrame::Text { .. } => {
+                write_bytes(self.output, b"}")?;
+                Ok(false)
+            }
+        }
+    }
 }
 
 fn write_array_header(ty: PgType, element: PgType, count: usize, has_nulls: bool, output: &mut impl Write) -> Result<()> {
@@ -535,4 +573,26 @@ pub fn encode_error(error: &Anomaly, format: PgType) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     write_json(&mut output, &rtdb_storage_encoding::diagnostics::JsonAnomaly::from(error))?;
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_separator_stops_before_reading_the_next_array_element() {
+        let mut bytes = [0; 2];
+        let mut out = bytes.as_mut_slice();
+        let mut scratch = String::new();
+        let mut writer = ArrayWriter::begin(PgType::Int4s, Format::Text, 2, false, &mut scratch, &mut out).unwrap();
+        writer.push(|_| Ok(ArrayElement::Integer(1))).unwrap();
+        let mut visited = false;
+        let result = writer.push(|_| {
+            visited = true;
+            Ok(ArrayElement::Null)
+        });
+        assert!(result.is_err());
+        assert!(!visited);
+        assert_eq!(&bytes, b"{1");
+    }
 }

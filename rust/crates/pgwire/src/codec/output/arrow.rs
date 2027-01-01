@@ -11,10 +11,10 @@ use rtdb_storage_encoding::decimal_arrow::{DecimalParameters, decimal_coefficien
 use rtdb_storage_encoding::logical::{ListKind, LogicalType};
 
 use super::{
-    Anomaly, ArrayElement, EncodedValue, Format, JSON_ENCODE, MemoryBudget, MemoryReservation,
+    Anomaly, ArrayElement, ArrayWriter, EncodedValue, Format, JSON_ENCODE, MemoryBudget, MemoryReservation,
     PgType, Result, SessionEnvironment, TemporalText, TextDialect, Value, Write, array_element_type,
     array_payload, date_binary, encode, encode_value, invalid, nanos, size_error, time_binary,
-    unsupported, write_array_payload, write_bytes,
+    unsupported, write_bytes,
     write_error, write_integer, write_json, write_range, write_timestamp,
 };
 use std::sync::Arc;
@@ -644,15 +644,11 @@ fn write_arrow_array(
         has_nulls |= matches!(value, ArrayElement::Null);
     }
     scratch.with_workspace(array_bound(ty, cell, range.len())?, |float| {
-        write_array_payload(
-            ty,
-            format,
-            values(),
-            has_nulls,
-            |element, value| typed_array_element(element, value.physical()?)?.ok_or_else(size_error),
-            float,
-            output,
-        )
+        let mut writer = ArrayWriter::begin(ty, format, range.len(), has_nulls, float, output)?;
+        for value in values() {
+            writer.push(|element| typed_array_element(element, value.physical()?)?.ok_or_else(size_error))?;
+        }
+        writer.finish()
     })?;
     Ok(ArrowWrite::Written)
 }
