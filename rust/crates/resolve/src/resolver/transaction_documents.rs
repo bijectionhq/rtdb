@@ -68,7 +68,7 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
         if create_only {
             return self.insert_documents(table, documents, content, header).await;
         }
-        let headers = (0..array.len()).map(header).collect::<Result<Vec<_>>>()?;
+        let headers = document_headers(array.len(), header)?;
         self.writes.buffer.append_put_documents(table, content, headers, documents.source_bytes())
     }
 
@@ -76,22 +76,18 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
         &mut self, table: &TableRef, documents: &rtdb_columnar::documents::ArrowDocuments,
         content: arrow_array::ArrayRef, header: impl Fn(usize) -> Result<EventHeader>,
     ) -> Result<()> {
+        let count = content.len();
         // A header error is left to ordered replay, after any earlier row's conflict.
-        if step::try_batch(content.len())
-            && let Ok(headers) = (0..content.len()).map(&header).collect::<Result<Vec<_>>>()
-            && self.insert_batch_is_absent(table, &headers).await?
-        {
-            return self.writes.buffer.append_put_documents(table, content, headers, documents.source_bytes());
-        }
-        self.insert_ordered(table, documents, content, header).await
-    }
-
-    async fn insert_ordered(
-        &mut self, table: &TableRef, documents: &rtdb_columnar::documents::ArrowDocuments,
-        content: arrow_array::ArrayRef, header: impl Fn(usize) -> Result<EventHeader>,
-    ) -> Result<()> {
-        for row in 0..content.len() {
-            let event = header(row)?;
+        let prepared = if step::try_batch(count) { document_headers(count, &header).ok() } else { None };
+        let ready = match prepared {
+            Some(headers) if self.insert_batch_is_absent(table, &headers).await? => {
+                return self.writes.buffer.append_put_documents(table, content, headers, documents.source_bytes());
+            }
+            Some(headers) => headers,
+            None => Vec::new(),
+        };
+        for (row, event) in ordered_headers(ready, count, header).enumerate() {
+            let event = event?;
             if let Some(cursor) = self.reads.scan_insert_intervals(&self.writes, table, [event.iid].into(), event.valid_time, &["_iid"]).await? {
                 require_empty_insert(cursor).await?;
             }
@@ -110,6 +106,19 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
         }
         Ok(true)
     }
+}
+
+fn document_headers(count: usize, header: impl Fn(usize) -> Result<EventHeader>) -> Result<Vec<EventHeader>> {
+    let mut headers = Vec::with_capacity(count);
+    for row in 0..count { headers.push(header(row)?); }
+    Ok(headers)
+}
+
+fn ordered_headers(
+    ready: Vec<EventHeader>, count: usize, header: impl Fn(usize) -> Result<EventHeader>,
+) -> impl Iterator<Item = Result<EventHeader>> {
+    let remaining = ready.len()..count;
+    ready.into_iter().map(Ok).chain(remaining.map(header))
 }
 
 /// Only this index is sorted. The headers keep their original order for staging and conflict replay.
@@ -174,10 +183,19 @@ fn row_time(column: &Option<OutputColumn<'_>>, row: usize, default: Timestamp) -
 }
 
 fn document_content(array: &arrow_array::StructArray) -> Result<arrow_array::ArrayRef> {
-    let (fields, columns): (Vec<_>, Vec<_>) = array.fields().iter().zip(array.columns())
-        .filter(|(field, _)| step::content_field(field.name() == "_valid_from", field.name() == "_valid_to"))
-        .map(|(field, column)| (Arc::clone(field), Arc::clone(column))).unzip();
-    rtdb_columnar::build_struct_array(fields.into(), &columns, array.len(), None)
+    let content = |field: &arrow_schema::FieldRef| step::content_field(field.name() == "_valid_from", field.name() == "_valid_to");
+    if array.nulls().is_none() && array.fields().iter().all(content) {
+        return Ok(Arc::new(array.clone()));
+    }
+    let mut fields = Vec::with_capacity(array.fields().len());
+    let mut columns = Vec::with_capacity(array.fields().len());
+    for (field, column) in array.fields().iter().zip(array.columns()) {
+        if content(field) {
+            fields.push(Arc::clone(field));
+            columns.push(Arc::clone(column));
+        }
+    }
+    rtdb_columnar::build_struct_array_owned(fields.into(), columns, array.len(), None)
 }
 
 async fn require_empty_insert(mut cursor: QueryCursor) -> Result<()> {
@@ -222,6 +240,51 @@ mod tests {
             position: None, commit_position: 0, iid: Iid([id; 16]), system_from: Timestamp(0),
             valid_time: Interval::from_micros(lower, upper).unwrap(), op: EventOp::Put,
         }
+    }
+
+    #[test]
+    fn replay_uses_validated_headers_but_leaves_failed_batches_lazy() {
+        let calls = std::cell::Cell::new(0);
+        let read = |row| {
+            calls.set(calls.get() + 1);
+            Ok(put(row as u8, 1, 4))
+        };
+        let ready = document_headers(3, read).unwrap();
+        let replayed = ordered_headers(ready, 3, read).collect::<Result<Vec<_>>>().unwrap();
+        assert_eq!(calls.get(), 3);
+        assert_eq!(replayed, [put(0, 1, 4), put(1, 1, 4), put(2, 1, 4)]);
+
+        let mut replay = ordered_headers(Vec::new(), 2, |row| {
+            if row == 0 { read(row) } else { Err(overflow()) }
+        });
+        assert_eq!(calls.get(), 3);
+        assert_eq!(replay.next().unwrap().unwrap(), put(0, 1, 4));
+        assert_eq!(calls.get(), 4);
+        assert!(replay.next().unwrap().is_err());
+    }
+
+    #[test]
+    fn content_shares_unchanged_fields_and_projects_even_null_validity_columns() {
+        use arrow_array::{Int64Array, NullArray, StructArray};
+        use arrow_schema::{DataType, Field};
+
+        let id = Arc::new(Field::new("_id", DataType::Int64, false));
+        let values = Arc::new(Int64Array::from(vec![42])) as arrow_array::ArrayRef;
+        let plain = StructArray::new(vec![Arc::clone(&id)].into(), vec![Arc::clone(&values)], None);
+        let shared = document_content(&plain).unwrap();
+        let shared = shared.as_any().downcast_ref::<StructArray>().unwrap();
+        assert_eq!(shared.fields().as_ptr(), plain.fields().as_ptr());
+        assert!(Arc::ptr_eq(shared.column(0), &values));
+
+        let from = Arc::new(Field::new("_valid_from", DataType::Null, true));
+        let to = Arc::new(Field::new("_valid_to", DataType::Int64, false));
+        let timed = StructArray::new(vec![from, id, to].into(), vec![
+            Arc::new(NullArray::new(1)), Arc::clone(&values), Arc::new(Int64Array::from(vec![99])),
+        ], None);
+        let projected = document_content(&timed).unwrap();
+        let projected = projected.as_any().downcast_ref::<StructArray>().unwrap();
+        assert_eq!(projected.fields(), plain.fields());
+        assert!(Arc::ptr_eq(projected.column(0), &values));
     }
 
     #[test]
