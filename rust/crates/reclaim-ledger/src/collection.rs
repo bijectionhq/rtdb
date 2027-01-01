@@ -1027,6 +1027,14 @@ pub async fn fold_inventory_names<T>(
     key_step::whole_walk_step(pages.finish(Some(prefix)).map_err(Anomaly::from), parsed)
 }
 
+/// All names in provider order, including repeated entries, for passes that must finish listing before reading bodies.
+pub async fn inventory_names(store: &UnitStore, prefix: &ObjectKey) -> Result<Vec<ObjectKey>> {
+    Ok(fold_inventory_names(store, prefix, Vec::new(), |names, key| {
+        names.push(key);
+        Ok(())
+    }).await?.into_value())
+}
+
 /// Passive IO owner of the unified plaintext `collection/` family.
 pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
@@ -1349,8 +1357,8 @@ impl<'a> CollectionRecords<'a> {
     /// Reads one pending retirement record at a time in root order.
     pub async fn retirement_records(&self, database: Uuid) -> Result<impl futures::Stream<Item = Result<(ObjectKey, Retirement)>> + Send + '_> {
         let prefix = CollectionKind::Retirement.of(database)?.into_key();
-        let mut keys: Vec<ObjectKey> = self.store.list(Some(&prefix)).await?.into_iter().map(|object| object.key).collect();
-        keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        let mut keys = inventory_names(self.store, &prefix).await?;
+        keys.sort_unstable();
         let store = self.store;
         Ok(futures::stream::try_unfold(keys.into_iter(), move |mut keys| async move {
             for key in keys.by_ref() {
@@ -1758,8 +1766,8 @@ impl<'a> CollectionRecords<'a> {
         }
         let prefix = CollectionKind::Tombstone.of(database)?.into_key();
         let mut observed = Vec::new();
-        for listed in self.store.list(Some(&prefix)).await? {
-            observed.extend(self.listed_tombstone(database, listed.key).await?);
+        for key in inventory_names(self.store, &prefix).await? {
+            observed.extend(self.listed_tombstone(database, key).await?);
         }
         Ok(observed)
     }
@@ -3472,6 +3480,12 @@ mod tests {
         records.write_tombstone(db, Some(parent), DisposalEnd::Unborn).await.unwrap();
         records.delete_tombstone(observed.pop().unwrap()).await.unwrap();
         assert_eq!(records.tombstones(db).await.unwrap().len(), 1);
+        records.write_tombstone(db, Some(parent), DisposalEnd::Unborn).await.unwrap();
+        let directory = CollectionKind::Tombstone.of(db).unwrap().into_key();
+        let listed = store.list(Some(&directory)).await.unwrap();
+        let stones = records.tombstones(db).await.unwrap();
+        assert_eq!(stones.len(), 2);
+        assert!(stones.iter().map(Tombstone::key).eq(listed.iter().map(|object| &object.key)));
 
         let bad = ObjectKey::new(format!("collection/tombstone/{}", db.simple())).unwrap();
         assert!(matches!(store.create(&bad, Bytes::new()).await.unwrap(), CreateOutcome::Created(_)));
@@ -3695,6 +3709,25 @@ mod tests {
         assert_eq!(retirement_cas_step(RecordAttempt::Created(0)), Ok(Some(false)));
         assert_eq!(retirement_cas_step(RecordAttempt::Unchanged(1)), Ok(Some(true)));
         assert_eq!(retirement_cas_step(RecordAttempt::Replaced(2)), Ok(Some(true)));
+    }
+
+    #[tokio::test]
+    async fn pending_retirements_keep_the_full_root_order_across_provider_pages() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(913);
+        let count = rtdb_blob::DEFAULT_LIST_PAGE_LIMIT + 3;
+        let roots: Vec<_> = (0..count).map(|i| (1 + (i / 2) as u64, [(i % 2) as u8; 32])).collect();
+        for &(at, root) in roots.iter().rev() {
+            let record = Retirement::new(at, root, [retired_object("page")].into(), BTreeSet::new());
+            store.put(&record.record_key(db).unwrap(), record.encode().unwrap()).await.unwrap();
+        }
+        let listed = records.retirements(db).await.unwrap();
+        assert!(listed.iter().map(|(_, record)| record.identity()).eq(roots));
+        let prefix = CollectionKind::Retirement.of(db).unwrap().into_key();
+        let malformed = prefix.join(&ObjectKey::new("zzz").unwrap()).unwrap();
+        store.put(&malformed, Bytes::new()).await.unwrap();
+        assert_eq!(records.retirements(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
     }
 
     #[tokio::test]
