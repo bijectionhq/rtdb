@@ -142,15 +142,32 @@ pub(super) fn fixed_array_payload(elements: usize, present: usize) -> Option<usi
     parts.checked_mul(32)
 }
 
+/// Text pays for every slot and the bytes between the offsets of its present rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures held(out, 32 * elements + visible),
+))]
+pub(super) fn text_array_payload(elements: usize, visible: usize) -> Option<usize> {
+    let Some(slots) = elements.checked_mul(32) else { return None; };
+    slots.checked_add(visible)
+}
+
+/// One length word per element, including nulls. Empty text arrays keep their dimension.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures held(out, (if dimensionless { 12 } else { 20 }) + 4 * count + values),
+))]
+pub(super) fn array_frame_bytes(count: usize, values: usize, dimensionless: bool) -> Option<usize> {
+    let Some(lengths) = count.checked_mul(4) else { return None; };
+    let Some(body) = lengths.checked_add(values) else { return None; };
+    body.checked_add(if dimensionless { 12 } else { 20 })
+}
+
 /// One length word per element, then the payload of each present element.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures held(out, (if dimensionless { 12 } else { 20 }) + 4 * count + (if wide { 8 * present } else { 4 * present })),
 ))]
 pub(super) fn numeric_array_bytes(count: usize, present: usize, wide: bool, dimensionless: bool) -> Option<usize> {
-    let Some(lengths) = count.checked_mul(4) else { return None; };
     let Some(values) = present.checked_mul(if wide { 8 } else { 4 }) else { return None; };
-    let Some(body) = lengths.checked_add(values) else { return None; };
-    body.checked_add(if dimensionless { 12 } else { 20 })
+    array_frame_bytes(count, values, dimensionless)
 }
 
 /// What an array is funded with, by the bytes that it stores and its number of elements. The text of a float can be longer than
