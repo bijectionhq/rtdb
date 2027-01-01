@@ -722,8 +722,7 @@ impl MetadataBuilder {
         };
         let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;
         let file = match &self.sketches {
-            SketchFold::Folding(sketches) =>
-                file.with_sketch_bytes(sketches.iter().map(|(name, sketch)| (name.as_str(), sketch.as_bytes())))?,
+            SketchFold::Folding(sketches) => file.with_sketch_bytes(sketches, rtdb_storage_encoding::hll::Hll::as_bytes)?,
             SketchFold::Off => file,
         };
         Ok((file, metadata))
@@ -776,6 +775,27 @@ fn sketch_metadata(source: &Schema) -> arrow_schema::Metadata {
     if metadata.len() == 1 { return metadata.clone(); }
     arrow_schema::Metadata::new().with(COLUMN_SKETCHES, sketches.clone())
 }
+
+struct SketchMap<'a, T>(&'a BTreeMap<String, T>, fn(&T) -> &[u8]);
+
+impl<T> serde::Serialize for SketchMap<'_, T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(name, sketch)| (name, SketchText((self.1)(sketch)))))
+    }
+}
+
+struct SketchText<'a>(&'a [u8]);
+
+impl serde::Serialize for SketchText<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        use base64::{display::Base64Display, engine::general_purpose::STANDARD};
+        serializer.collect_str(&Base64Display::new(self.0, &STANDARD))
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(transparent)]
+struct EncodedSketch<'a>(#[serde(borrow)] std::borrow::Cow<'a, str>);
 
 impl MetadataFile {
     pub fn read(bytes: Arc<[u8]>) -> Result<Self> { Self::read_reader(Cursor::new(bytes)) }
@@ -915,13 +935,12 @@ impl MetadataFile {
 
     /// This file recording `sketches` as its column sketches, which a sealed run index carries in its statistics suffix.
     pub fn with_column_sketches(self, sketches: &BTreeMap<String, Vec<u8>>) -> Result<Self> {
-        self.with_sketch_bytes(sketches.iter().map(|(name, sketch)| (name.as_str(), sketch.as_slice())))
+        self.with_sketch_bytes(sketches, Vec::as_slice)
     }
 
-    fn with_sketch_bytes<'a>(mut self, sketches: impl Iterator<Item = (&'a str, &'a [u8])>) -> Result<Self> {
-        use base64::{Engine, engine::general_purpose::STANDARD};
-        let encoded: BTreeMap<&str, String> = sketches.map(|(name, sketch)| (name, STANDARD.encode(sketch))).collect();
-        Arc::make_mut(&mut self.schema).metadata.insert(COLUMN_SKETCHES, serde_json::to_string(&encoded).map_err(invalid)?);
+    fn with_sketch_bytes<T>(mut self, sketches: &BTreeMap<String, T>, bytes: fn(&T) -> &[u8]) -> Result<Self> {
+        let encoded = serde_json::to_string(&SketchMap(sketches, bytes)).map_err(invalid)?;
+        Arc::make_mut(&mut self.schema).metadata.insert(COLUMN_SKETCHES, encoded);
         Ok(self)
     }
 
@@ -929,9 +948,9 @@ impl MetadataFile {
     pub fn column_sketches(&self) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let Some(encoded) = self.schema.metadata().get(COLUMN_SKETCHES) else { return Ok(None); };
-        let encoded: BTreeMap<String, String> = serde_json::from_str(encoded).map_err(|error| damaged(error.to_string()))?;
-        encoded.into_iter().map(|(name, sketch)| {
-            let bytes = STANDARD.decode(sketch).map_err(|error| damaged(error.to_string()))?;
+        let encoded: BTreeMap<String, EncodedSketch<'_>> = serde_json::from_str(encoded).map_err(|error| damaged(error.to_string()))?;
+        encoded.into_iter().map(|(name, EncodedSketch(sketch))| {
+            let bytes = STANDARD.decode(sketch.as_bytes()).map_err(|error| damaged(error.to_string()))?;
             Ok((name, rtdb_storage_encoding::hll::Hll::from_bytes(bytes)?.into_bytes()))
         }).collect::<Result<_>>().map(Some)
     }
@@ -1873,6 +1892,36 @@ mod metadata_wave_tests {
         assert!(file(|low, _| [Some(low), None, None, None]).require_placed(&[]).is_err(), "a page is not in the tree");
         assert!(file(|low, high| [Some(low), Some(high), None, None]).require_placed(&[0]).is_err(), "a row is not in the partition");
         MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).require_placed(&[]).unwrap();
+    }
+
+    #[test]
+    fn sketch_json_streams_sorted_base64_and_borrows_unescaped_values() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use rtdb_storage_encoding::hll::Hll;
+        use std::borrow::Cow;
+
+        let sketches = BTreeMap::from([
+            ("λ\n\"".to_owned(), Hll::new(2048).unwrap().into_bytes()),
+            ("a".to_owned(), Hll::default().into_bytes()),
+            ("z".to_owned(), Hll::new(2).unwrap().into_bytes()),
+        ]);
+        let expected = sketches.iter().map(|(name, sketch)| (name, STANDARD.encode(sketch))).collect::<BTreeMap<_, _>>();
+        let mut file = MetadataFile::from_nodes(vec![MetadataNode::Nil], false).unwrap().with_column_sketches(&sketches).unwrap();
+        let json = file.schema().metadata().get(COLUMN_SKETCHES).unwrap();
+        assert_eq!(*json, serde_json::to_string(&expected).unwrap());
+        let borrowed: BTreeMap<String, EncodedSketch<'_>> = serde_json::from_str(json).unwrap();
+        assert!(borrowed.values().all(|value| matches!(&value.0, Cow::Borrowed(_))));
+        drop(borrowed);
+        assert_eq!(file.column_sketches().unwrap(), Some(sketches));
+
+        let escaped = STANDARD.encode([0; 8]).replacen('A', r"\u0041", 1);
+        let json = format!(r#"{{"z":"!","z":"{escaped}"}}"#);
+        Arc::make_mut(&mut file.schema).metadata.insert(COLUMN_SKETCHES, json);
+        assert_eq!(file.column_sketches().unwrap(), Some(BTreeMap::from([("z".to_owned(), vec![0; 8])])));
+        for invalid in [r#"{"z":"!"}"#, r#"{"z":"AA=="}"#, r#"{"z":17}"#] {
+            Arc::make_mut(&mut file.schema).metadata.insert(COLUMN_SKETCHES, invalid);
+            assert!(file.column_sketches().is_err());
+        }
     }
 
     #[test]
