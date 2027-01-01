@@ -1,0 +1,81 @@
+use std::sync::Arc;
+
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_fold_persisted::head::HeadState;
+
+use super::*;
+
+fn head() -> HeadState {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let meta = DbHead::genesis([1; 16]);
+    HeadState::empty(
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), meta, &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    )
+}
+
+#[test]
+fn an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table() {
+    let typed = rtdb_schema::model::TableName::new("app", "docs").unwrap();
+    for table in [
+        rtdb_fold_core::temporal::time_map::receipts_table(),
+        rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
+        typed.table_ref(), rtdb_typed_index::seek::Index::Changes.of(&typed), TableRef::new("rtdb", "_tables"),
+        TableRef::new("rtdb", "bounds"),
+    ] {
+        let write = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
+            id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default(),
+        }], if_absent: false }]);
+        let drop = Effects::catalog(vec![CatalogEffect::Declare { table, change: Declaration::Drop }]);
+        for effects in [write, drop] {
+            assert_eq!(ClearedArm::of(&effects).err().unwrap().code, crate::errors::SYSTEM_TABLE);
+        }
+    }
+}
+
+#[test]
+fn an_untyped_put_cannot_name_a_unit() {
+    let row = |units: Value| Row {
+        id: EntityId::Integer(1), valid: None,
+        cells: StructFields::from([(rtdb_schema::model::UNITS.to_owned(), Cell::Value(units))]),
+    };
+    let put = |rows| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows, if_absent: false }]);
+    assert!(ClearedArm::of(&put(vec![row(Value::Null)])).is_ok(), "a SQL update copies a null");
+    assert!(ClearedArm::of(&put(vec![row(Value::Utf8("unit".into()))])).is_err(), "a cell that lists no units cannot be read back");
+    let named = row(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
+    let effects = put(vec![named.clone()]);
+    let reserved = rtdb_storage_encoding::key_id::require_application_column(rtdb_schema::model::UNITS).unwrap_err();
+    let refused = ClearedArm::of(&effects).err().unwrap();
+    assert_eq!(refused.code, reserved.code);
+    assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");
+    let mixed = put(vec![Row { id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default() }, named]);
+    assert_eq!(ClearedArm::of(&mixed).err().unwrap().code, reserved.code);
+}
+
+#[test]
+fn an_untyped_put_cannot_name_a_byte_id() {
+    let put = |id| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
+        id, valid: None, cells: StructFields::default(),
+    }], if_absent: false }]);
+    assert!(ClearedArm::of(&put(EntityId::Integer(1))).is_ok());
+    let refused = ClearedArm::of(&put(EntityId::Binary(vec![1]))).err().unwrap();
+    assert_eq!(refused.code, Value::Binary(vec![1]).entity_id().unwrap_err().code);
+}
+
+
+#[test]
+fn a_same_arm_closure_masks_a_unit_before_a_marker_is_available() {
+    use rtdb_query::erase::ErasedUnits;
+
+    let head = head();
+    let unit = vec![0, 8];
+    let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+    let reads = Reads::new(&set, &head);
+    let view = View { head: &head, cut: head.cut(), reads: &reads };
+    let mut candidate = Candidate::new(&view, head.cut()).unwrap();
+    assert!(candidate.is_erased(&unit).is_err());
+    candidate.closing.insert(rtdb_storage_encoding::key_id::KeyId::of(&unit).0);
+    assert!(candidate.is_erased(&unit).unwrap());
+}
