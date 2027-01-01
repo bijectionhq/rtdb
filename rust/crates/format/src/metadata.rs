@@ -768,6 +768,15 @@ impl LeafMetadata {
     }
 }
 
+/// The statistics suffix carries only the column sketches.
+/// A schema that already has just that entry can share its entire metadata allocation.
+fn sketch_metadata(source: &Schema) -> arrow_schema::Metadata {
+    let metadata = source.metadata();
+    let Some(sketches) = metadata.get(COLUMN_SKETCHES) else { return arrow_schema::Metadata::new() };
+    if metadata.len() == 1 { return metadata.clone(); }
+    arrow_schema::Metadata::new().with(COLUMN_SKETCHES, sketches.clone())
+}
+
 impl MetadataFile {
     pub fn read(bytes: Arc<[u8]>) -> Result<Self> { Self::read_reader(Cursor::new(bytes)) }
 
@@ -844,7 +853,7 @@ impl MetadataFile {
     }
 
     fn from_run_statistics(batch: RecordBatch, point: &PointDirectory) -> Result<Self> {
-        let schema = batch.schema();
+        let schema = batch.schema_ref();
         let [field] = schema.fields().as_ref() else { return Err(damaged("Run statistics require one columns list")); };
         let columns = batch.column(0);
         let list = columns.as_any().downcast_ref::<ListArray>().ok_or_else(|| damaged("Run statistics column must be a list"))?;
@@ -859,11 +868,9 @@ impl MetadataFile {
         let stored_bytes = stored_column_bytes(columns)?
             .checked_add(point.metadata_inventory_bound()?)
             .and_then(|bytes| bytes.checked_add(sketches.map_or(0, String::capacity))).ok_or_else(metadata_size)?;
-        let mut schema = metadata_schema(field.as_ref().clone(), recency);
-        if let Some(sketches) = sketches {
-            schema = Arc::new(schema.as_ref().clone().with_metadata([(COLUMN_SKETCHES, sketches.clone())]));
-        }
-        Self::rooted(nodes, schema, stored_bytes).ok_or_else(unrooted)
+        let mut rooted = metadata_schema(field.as_ref().clone(), recency);
+        Arc::make_mut(&mut rooted).metadata = sketch_metadata(schema);
+        Self::rooted(nodes, rooted, stored_bytes).ok_or_else(unrooted)
     }
 
     /// The one maker of a file. None where `nodes` has no root.
@@ -902,9 +909,7 @@ impl MetadataFile {
     }
 
     pub fn with_page_directory(mut self, directory: &PageDirectory) -> Result<Self> {
-        let mut metadata = self.schema.metadata().clone();
-        metadata.insert(PAGE_DIRECTORY, directory.encode()?);
-        self.schema = Arc::new(self.schema.as_ref().clone().with_metadata(metadata));
+        Arc::make_mut(&mut self.schema).metadata.insert(PAGE_DIRECTORY, directory.encode()?);
         Ok(self)
     }
 
@@ -916,9 +921,7 @@ impl MetadataFile {
     fn with_sketch_bytes<'a>(mut self, sketches: impl Iterator<Item = (&'a str, &'a [u8])>) -> Result<Self> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let encoded: BTreeMap<&str, String> = sketches.map(|(name, sketch)| (name, STANDARD.encode(sketch))).collect();
-        let mut metadata = self.schema.metadata().clone();
-        metadata.insert(COLUMN_SKETCHES, serde_json::to_string(&encoded).map_err(invalid)?);
-        self.schema = Arc::new(self.schema.as_ref().clone().with_metadata(metadata));
+        Arc::make_mut(&mut self.schema).metadata.insert(COLUMN_SKETCHES, serde_json::to_string(&encoded).map_err(invalid)?);
         Ok(self)
     }
 
@@ -977,8 +980,7 @@ impl MetadataFile {
         let field = leaf_columns_field(&self.schema)?;
         let columns = self.nodes.iter().filter_map(leaf_columns_ref).collect::<Vec<_>>();
         let values = build_leaf_columns(&field, &columns)?;
-        let sketches = self.schema.metadata().get(COLUMN_SKETCHES).map(|sketches| (COLUMN_SKETCHES.to_owned(), sketches.clone()));
-        let schema = Arc::new(Schema::new(vec![field]).with_metadata(sketches.into_iter().collect::<arrow_schema::Metadata>()));
+        let schema = Arc::new(Schema::new(vec![field]).with_metadata(sketch_metadata(&self.schema)));
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![values]).map_err(invalid)?;
         let sink = rtdb_ipc::write_file_pages_to(&schema, [&batch], sink, memory)?;
         Ok((sink, RunIndexRef { prefix_length }))
@@ -1871,6 +1873,30 @@ mod metadata_wave_tests {
         assert!(file(|low, _| [Some(low), None, None, None]).require_placed(&[]).is_err(), "a page is not in the tree");
         assert!(file(|low, high| [Some(low), Some(high), None, None]).require_placed(&[0]).is_err(), "a row is not in the partition");
         MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).require_placed(&[]).unwrap();
+    }
+
+    #[test]
+    fn statistics_share_the_sketch_map_but_never_carry_the_directory() {
+        let memory = MemoryBudget::new(1 << 24);
+        let batch = RecordBatch::try_from_iter([("v", Arc::new(Int32Array::from(vec![17])) as ArrayRef)]).unwrap();
+        let data = rtdb_ipc::write_file(&batch.schema(), &[batch], &memory).unwrap();
+        let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+        let file = MetadataFile::from_nodes(vec![MetadataNode::Nil], false).unwrap();
+        let unique = Arc::as_ptr(file.schema());
+        let sketches = BTreeMap::from([("v".to_owned(), rtdb_storage_encoding::hll::Hll::default().into_bytes())]);
+        let file = file.with_column_sketches(&sketches).unwrap();
+        assert_eq!(Arc::as_ptr(file.schema()), unique);
+        let suffix = sketch_metadata(file.schema());
+        assert!(Arc::ptr_eq(suffix.as_arc().unwrap(), file.schema().metadata().as_arc().unwrap()));
+        let combined = file.clone().with_page_directory(&directory).unwrap();
+        assert_ne!(Arc::as_ptr(combined.schema()), unique);
+        assert_eq!(file.schema().metadata().len(), 1);
+        assert_eq!(combined.schema().metadata().len(), 2);
+        assert_eq!(sketch_metadata(combined.schema()), suffix);
+        let just_directory = MetadataFile::from_nodes(vec![MetadataNode::Nil], false).unwrap()
+            .with_page_directory(&directory).unwrap();
+        assert!(sketch_metadata(just_directory.schema()).is_empty());
+        assert_eq!(combined.column_sketches().unwrap(), Some(sketches));
     }
 
     #[test]
