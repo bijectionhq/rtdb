@@ -17,6 +17,7 @@ use rtdb_storage_encoding::column_type::ColumnKind;
 use rtdb_storage_encoding::logical::{LogicalType, TimeUnit};
 
 pub(crate) use super::key_kind::KeyKind;
+use super::arrow_window::ArrowWindow;
 use super::{key_kind, slot_table};
 use super::reduction::without_nullability;
 
@@ -129,13 +130,19 @@ pub(crate) fn flat(column: &Column, len: usize) -> Option<(&dyn Array, Option<&L
 pub(crate) fn flat_layout<'a>(
     array: &'a dyn Array, field: &arrow_schema::Field, logical: Option<&'a LogicalType>, len: usize,
 ) -> Option<(&'a dyn Array, Option<&'a LogicalType>)> {
-    if !step::is_flat(array.len(), len, array.data_type() == field.data_type(), field.metadata().len()) {
-        return None;
-    }
-    if !step::holds_cells(logical.map(|logical| matches!(without_nullability(logical), LogicalType::Nothing))) {
-        return None;
-    }
-    Some((array, logical))
+    admits(array.len(), array.data_type(), field, logical, len).then_some((array, logical))
+}
+
+pub(crate) fn flat_window(column: &Column, len: usize) -> Option<(ArrowWindow<&dyn Array>, Option<&LogicalType>)> {
+    let (array, field, logical) = ArrowWindow::column(column)?;
+    admits(array.len(), array.data_type(), field, logical, len).then_some((array, logical))
+}
+
+fn admits(
+    rows: usize, ty: &arrow_schema::DataType, field: &arrow_schema::Field, logical: Option<&LogicalType>, len: usize,
+) -> bool {
+    step::is_flat(rows, len, ty == field.data_type(), field.metadata().len())
+        && step::holds_cells(logical.map(|logical| matches!(without_nullability(logical), LogicalType::Nothing)))
 }
 
 /// The values of a primitive array, and its nulls when it has any.

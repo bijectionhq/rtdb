@@ -47,6 +47,9 @@ impl<'a> ArrowWindow<&'a dyn Array> {
 }
 
 impl<'a, A: Array + ?Sized> ArrowWindow<&'a A> {
+    #[cfg(test)]
+    pub(super) fn all(source: &'a A) -> Self { Self { source, first: 0, len: source.len() } }
+
     pub(super) fn data_type(self) -> &'a DataType { self.source.data_type() }
 
     pub(super) fn nulls(self) -> Option<ArrowWindow<&'a NullBuffer>> {
@@ -65,7 +68,12 @@ impl<'a> ArrowWindow<&'a BooleanArray> {
 }
 
 impl<'a> ArrowWindow<&'a NullBuffer> {
+    #[cfg(test)]
+    pub(super) fn mask(source: &'a NullBuffer) -> Self { Self { source, first: 0, len: source.len() } }
+
     pub(super) fn inner(self) -> ArrowWindow<&'a BooleanBuffer> { self.over(self.source.inner()) }
+
+    pub(super) fn source_has_nulls(self) -> bool { self.source.null_count() != 0 }
 
     pub(super) fn null_count(self) -> usize {
         if self.len == self.source.len() || self.source.null_count() == 0 { return self.source.null_count(); }

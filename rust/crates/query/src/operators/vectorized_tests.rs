@@ -808,10 +808,10 @@ async fn vectorized_grouped_demotes_cleanly_on_midstream_selected_batch() {
         3,
         mem,
     );
-    // Batch 2: SelectedColumn (forces mid-stream demotion of both key table and accumulator).
     let k_src: ArrayRef = Arc::new(Int64Array::from(vec![Some(2), Some(3), None]));
-    let v_src: ArrayRef = Arc::new(Int64Array::from(vec![Some(5), Some(7), Some(11)]));
-    let k_field = Arc::new(rtdb_columnar::to_field("k", &f_k.data_type).unwrap());
+    let v_src: ArrayRef = Arc::new(Int64Array::from(vec![Some(5), Some(99), Some(7), Some(11)]));
+    let mut k_field = Arc::new(rtdb_columnar::to_field("k", &f_k.data_type).unwrap());
+    Arc::make_mut(&mut k_field).metadata_mut().insert("test", "group");
     let v_field = Arc::new(rtdb_columnar::to_field("v", &f_v.data_type).unwrap());
     let sel_k = Column::Selected(SelectedColumn::new(
         vec![Some((k_src, k_field, Some(f_k.data_type.clone()), None))],
@@ -819,7 +819,7 @@ async fn vectorized_grouped_demotes_cleanly_on_midstream_selected_batch() {
     ));
     let sel_v = Column::Selected(SelectedColumn::new(
         vec![Some((v_src, v_field, Some(f_v.data_type.clone()), None))],
-        Arc::new(vec![(0, 0), (0, 1), (0, 2)]),
+        Arc::new(vec![(0, 0), (0, 2), (0, 3)]),
     ));
     let b2 = make_batch(vec![sel_k, sel_v], 3, mem);
 
@@ -871,7 +871,7 @@ async fn an_integer_average_rounds_once_on_the_flat_the_row_and_the_demoted_path
         mem,
     );
     let selected = |values: &[i64]| {
-        let positions = Arc::new((0..values.len()).map(|row| (0, row)).collect::<Vec<_>>());
+        let positions = Arc::new((0..values.len()).rev().map(|row| (0, row)).collect::<Vec<_>>());
         let column = |field: &Field, array: ArrayRef| {
             let arrow = Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap());
             Column::Selected(SelectedColumn::new(
@@ -882,7 +882,7 @@ async fn an_integer_average_rounds_once_on_the_flat_the_row_and_the_demoted_path
         make_batch(
             vec![
                 column(&f_k, Arc::new(Int64Array::from(vec![1; values.len()]))),
-                column(&f_v, Arc::new(Int64Array::from(values.to_vec()))),
+                column(&f_v, Arc::new(Int64Array::from_iter_values(values.iter().rev().copied()))),
             ],
             values.len(),
             mem,
@@ -895,7 +895,7 @@ async fn an_integer_average_rounds_once_on_the_flat_the_row_and_the_demoted_path
     let layouts: [&dyn Fn() -> Vec<ColumnBatch>; 3] = [
         &|| vec![flat(&values)],
         &|| vec![selected(&values)],
-        &|| vec![flat(&values[..2]), selected(&values[2..])],
+        &|| vec![flat(&values[..1]), selected(&values[1..])],
     ];
     for batches in layouts {
         for groups in [vec![], vec![key.clone()]] {

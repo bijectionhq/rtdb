@@ -16,7 +16,6 @@
 use std::mem::size_of;
 use std::sync::Arc;
 
-use arrow_array::cast::AsArray;
 use arrow_array::types::{Float64Type, Int64Type};
 use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, NullArray, PrimitiveArray, StringArray};
 use arrow_buffer::{NullBuffer, NullBufferBuilder, ScalarBuffer};
@@ -46,7 +45,8 @@ use {
 use super::operator_work::{AggregateWork, PageFilters};
 use super::errors::agg_size_error;
 use super::aggregate_types::{Fold, VectorizedKind, input_of, kind_of};
-use super::flat_keys::flat;
+use super::arrow_window::ArrowWindow;
+use super::flat_keys::flat_window;
 use super::group_order::{Merge, Step};
 use super::group_table::GroupTable;
 use super::grouped::{GroupMapping, GroupStates, ScalarGroups};
@@ -94,13 +94,13 @@ fn is_flat_null_exact_type(dt: &DataType) -> bool {
 enum CountedRows<'a> {
     None,
     All,
-    Present(&'a NullBuffer),
+    Present(ArrowWindow<&'a NullBuffer>),
 }
 
 /// The rows that `COUNT(*)` or `COUNT(col)` reads of a batch, or `None` when the column has no flat layout.
 fn counted_rows(batch: &ColumnBatch, all: bool, argument: Option<usize>) -> Option<CountedRows<'_>> {
     if all { return Some(CountedRows::All); }
-    let (array, _) = flat(batch.columns.get(argument?)?, batch.len)?;
+    let (array, _) = flat_window(batch.columns.get(argument?)?, batch.len)?;
     if !is_flat_null_exact_type(array.data_type()) { return None; }
     if array.data_type() == &DataType::Null { return Some(CountedRows::None); }
     Some(present_nulls(array.nulls()).map_or(CountedRows::All, CountedRows::Present))
@@ -111,7 +111,9 @@ pub(crate) fn can_accumulate_counts(batch: &ColumnBatch, all: bool, argument: Op
     counted_rows(batch, all, argument).is_some()
 }
 
-fn present_nulls(nulls: Option<&NullBuffer>) -> Option<&NullBuffer> { nulls.filter(|nulls| nulls.null_count() > 0) }
+fn present_nulls(nulls: Option<ArrowWindow<&NullBuffer>>) -> Option<ArrowWindow<&NullBuffer>> {
+    nulls.filter(|nulls| nulls.source_has_nulls())
+}
 
 /// Gives `take` the row and the group of every row that the filter keeps and whose cell is present. Whether there is a
 /// filter, a null or a grouping is asked once and not for each row.
@@ -119,7 +121,7 @@ fn present_nulls(nulls: Option<&NullBuffer>) -> Option<&NullBuffer> { nulls.filt
 #[allow(clippy::indexing_slicing, reason = "A grouped page has one group number for each row.")]
 fn for_each_kept(
     len: usize,
-    nulls: Option<&NullBuffer>,
+    nulls: Option<ArrowWindow<&NullBuffer>>,
     mapping: GroupMapping<'_>,
     filter: Option<&PredicateSelection>,
     work: &impl BatchWork,
@@ -137,7 +139,7 @@ fn for_each_kept(
 #[inline]
 fn for_each_of(
     len: usize,
-    nulls: Option<&NullBuffer>,
+    nulls: Option<ArrowWindow<&NullBuffer>>,
     group: impl Fn(usize) -> usize,
     filter: Option<&PredicateSelection>,
     work: &impl BatchWork,
@@ -147,8 +149,8 @@ fn for_each_of(
         filter.validate_len(len)?;
         if filter.is_empty() { return work.check_cancelled(); }
     }
-    let selected = filter.filter(|filter| !filter.is_all()).map(|filter| filter.mask().values());
-    let present = present_nulls(nulls).map(NullBuffer::inner);
+    let selected = filter.filter(|filter| !filter.is_all()).map(|filter| filter.mask().values().bit_chunks());
+    let present = present_nulls(nulls).map(|nulls| nulls.inner().bit_chunks());
     match (selected, present) {
         (None, None) => {
             for start in (0..len).step_by(1024) {
@@ -158,9 +160,9 @@ fn for_each_of(
             Ok(())
         }
         (Some(bits), None) | (None, Some(bits)) =>
-            for_each_masked(len, bits.bit_chunks().iter_padded(), group, work, take),
+            for_each_masked(len, bits.iter_padded(), group, work, take),
         (Some(filter), Some(valid)) => {
-            let words = filter.bit_chunks().iter_padded().zip(valid.bit_chunks().iter_padded()).map(|(a, b)| a & b);
+            let words = filter.iter_padded().zip(valid.iter_padded()).map(|(a, b)| a & b);
             for_each_masked(len, words, group, work, take)
         }
     }
@@ -191,7 +193,7 @@ fn for_each_masked(
     Ok(())
 }
 
-fn count_filtered_nulls(sel: &PredicateSelection, nulls: &NullBuffer, work: &impl BatchWork) -> Result<usize> {
+fn count_filtered_nulls(sel: &PredicateSelection, nulls: ArrowWindow<&NullBuffer>, work: &impl BatchWork) -> Result<usize> {
     let mut total = 0usize;
     let sel_chunks = sel.mask().values().bit_chunks();
     let null_chunks = nulls.inner().bit_chunks();
@@ -206,7 +208,7 @@ fn count_filtered_nulls(sel: &PredicateSelection, nulls: &NullBuffer, work: &imp
 }
 
 fn global_count_delta(
-    len: usize, filter: Option<&PredicateSelection>, col_nulls: Option<&NullBuffer>, work: &impl BatchWork,
+    len: usize, filter: Option<&PredicateSelection>, col_nulls: Option<ArrowWindow<&NullBuffer>>, work: &impl BatchWork,
 ) -> Result<usize> {
     match (filter, col_nulls) {
         (None, None) => Ok(len),
@@ -329,8 +331,8 @@ impl VectorizedAccumulator {
     }
 
     /// The argument's cells when they are flat and have this accumulator's type or the null type.
-    fn input<'a>(&self, batch: &'a ColumnBatch, argument: Option<usize>) -> Option<&'a dyn Array> {
-        let (array, logical) = flat(batch.columns.get(argument?)?, batch.len)?;
+    fn input<'a>(&self, batch: &'a ColumnBatch, argument: Option<usize>) -> Option<ArrowWindow<&'a dyn Array>> {
+        let (array, logical) = flat_window(batch.columns.get(argument?)?, batch.len)?;
         if array.data_type() == &DataType::Null { return Some(array); }
         let scalar = input_of(self.kind);
         let laid_out = matches!((&scalar, array.data_type()),
@@ -425,7 +427,7 @@ impl VectorizedAccumulator {
     #[allow(clippy::too_many_arguments)]
     fn accumulate_storage(
         &mut self,
-        array: &dyn Array,
+        array: ArrowWindow<&dyn Array>,
         mapping: GroupMapping<'_>,
         filter: Option<&PredicateSelection>,
         winners: Option<(&mut PaidVec<usize>, usize)>,
@@ -434,15 +436,15 @@ impl VectorizedAccumulator {
         let is_min = self.kind.is_min();
         match &mut self.storage {
             AccStorage::Linear { sums, counts } => {
-                let cells = array.as_primitive::<Int64Type>();
-                accumulate_integer_sum(sums, counts, cells.values(), cells.nulls(), mapping, filter, work)?;
+                let cells = array.primitives::<Int64Type>().ok_or_else(storage_mismatch)?;
+                accumulate_integer_sum(sums, counts, cells, array.nulls(), mapping, filter, work)?;
                 Ok(false)
             }
             AccStorage::ExactFloat { sums, fraction_bytes } =>
                 accumulate_exact_float_storage(sums, fraction_bytes, array, mapping, filter, work),
             AccStorage::I64 { values, valid } => {
-                let cells = array.as_primitive::<Int64Type>();
-                accumulate_extremum(values, valid, cells.values(), cells.nulls(), mapping, filter, is_min, work,
+                let cells = array.primitives::<Int64Type>().ok_or_else(storage_mismatch)?;
+                accumulate_extremum(values, valid, cells, array.nulls(), mapping, filter, is_min, work,
                     |value, kept| scalar_order::integers(value.into(), kept.into()), |_, _| {})?;
                 Ok(false)
             }
@@ -579,11 +581,11 @@ fn demote_exact_float(average: bool, sums: Vec<LinearSum>, groups: &mut ScalarGr
 }
 
 fn accumulate_exact_float_storage(
-    sums: &mut [LinearSum], fraction_bytes: &mut usize, array: &dyn Array,
+    sums: &mut [LinearSum], fraction_bytes: &mut usize, array: ArrowWindow<&dyn Array>,
     mapping: GroupMapping<'_>, filter: Option<&PredicateSelection>, work: &impl BatchWork,
 ) -> Result<bool> {
-    let cells = array.as_primitive::<Float64Type>();
-    let added = accumulate_exact_float_sum(sums, cells.values(), cells.nulls(), mapping, filter, work)?;
+    let cells = array.primitives::<Float64Type>().ok_or_else(storage_mismatch)?;
+    let added = accumulate_exact_float_sum(sums, cells, array.nulls(), mapping, filter, work)?;
     if added > 0 { *fraction_bytes = fraction_bytes.checked_add(added).ok_or_else(agg_size_error)?; }
     Ok(added > 0)
 }
@@ -591,22 +593,23 @@ fn accumulate_exact_float_storage(
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
 fn accumulate_f64_storage(
-    values: &mut [f64], valid: &mut [u8], array: &dyn Array,
+    values: &mut [f64], valid: &mut [u8], array: ArrowWindow<&dyn Array>,
     mapping: GroupMapping<'_>, filter: Option<&PredicateSelection>, is_min: bool,
     mut winners: Option<(&mut PaidVec<usize>, usize)>, work: &impl BatchWork,
 ) -> Result<bool> {
-    let cells = array.as_primitive::<Float64Type>();
-    accumulate_extremum(values, valid, cells.values(), cells.nulls(), mapping, filter, is_min, work,
+    let cells = array.primitives::<Float64Type>().ok_or_else(storage_mismatch)?;
+    accumulate_extremum(values, valid, cells, array.nulls(), mapping, filter, is_min, work,
         |value: f64, kept: f64| scalar_order::floats(value.to_bits(), kept.to_bits()),
         |row, group| if let Some((rows, first)) = &mut winners { rows[group] = *first + row; })?;
     Ok(false)
 }
 
 fn accumulate_utf8_storage(
-    values: &mut [Option<String>], string_bytes: &mut usize, array: &dyn Array,
+    values: &mut [Option<String>], string_bytes: &mut usize, array: ArrowWindow<&dyn Array>,
     mapping: GroupMapping<'_>, filter: Option<&PredicateSelection>, is_min: bool, work: &impl BatchWork,
 ) -> Result<bool> {
-    let delta = accumulate_extremum_utf8(values, array.as_string::<i32>(), mapping, filter, is_min, work)?;
+    let cells = array.downcast::<StringArray>().ok_or_else(storage_mismatch)?;
+    let delta = accumulate_extremum_utf8(values, cells, mapping, filter, is_min, work)?;
     if delta != 0 { *string_bytes = (*string_bytes as isize + delta) as usize; }
     Ok(delta != 0)
 }
@@ -823,7 +826,7 @@ fn emit_text(values: &[Option<String>], total_bytes: usize, memory: &Arc<MemoryB
 fn accumulate_exact_float_sum(
     sums: &mut [LinearSum],
     values: &[f64],
-    nulls: Option<&NullBuffer>,
+    nulls: Option<ArrowWindow<&NullBuffer>>,
     mapping: GroupMapping<'_>,
     filter: Option<&PredicateSelection>,
     work: &impl BatchWork,
@@ -854,7 +857,7 @@ fn accumulate_integer_sum(
     sums: &mut [i128],
     counts: &mut [i64],
     values: &[i64],
-    nulls: Option<&NullBuffer>,
+    nulls: Option<ArrowWindow<&NullBuffer>>,
     mapping: GroupMapping<'_>,
     filter: Option<&PredicateSelection>,
     work: &impl BatchWork,
@@ -894,7 +897,7 @@ fn accumulate_extremum<T: Copy>(
     out: &mut [T],
     valid: &mut [u8],
     values: &[T],
-    nulls: Option<&NullBuffer>,
+    nulls: Option<ArrowWindow<&NullBuffer>>,
     mapping: GroupMapping<'_>,
     filter: Option<&PredicateSelection>,
     is_min: bool,
@@ -937,7 +940,7 @@ fn beats_text(text: &str, kept: Option<&str>, is_min: bool) -> bool {
 #[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
 fn accumulate_extremum_utf8(
     out: &mut [Option<String>],
-    arr: &StringArray,
+    arr: ArrowWindow<&StringArray>,
     mapping: GroupMapping<'_>,
     filter: Option<&PredicateSelection>,
     is_min: bool,
@@ -1385,6 +1388,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
 mod tests {
     use super::*;
     use crate::operators::aggregate::fixtures::{TestExecution, TestOptions};
+    use arrow_array::cast::AsArray;
     use rtdb_plan::{BinaryOp, Expr, ScalarId, Schema};
 
     fn answer(ty: ScalarType) -> PlanField {
@@ -1392,6 +1396,62 @@ mod tests {
             id: rtdb_plan::ColumnId(0), name: "answer".into(), qualifier: None, qualified_only: false,
             unnamed: false, data_type: LogicalType::Scalar(ty),
         }
+    }
+
+    #[test]
+    fn selected_aggregates_read_only_the_window_and_intersect_its_validity_with_the_filter() {
+        use arrow_array::{Float64Array, Int64Array};
+        use rtdb_columnar::{SelectedColumn, SelectedRows};
+        use VectorizedKind::*;
+
+        let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+        let memory = exec.memory();
+        let before = memory.used_bytes();
+        let len = 131;
+        let mask = arrow_buffer::BooleanBuffer::from_iter((0..160).map(|row| row % 7 != 5)).slice(3, len);
+        let filter = PredicateSelection::settled(mask, memory.reserve(4096).unwrap()).unwrap();
+        let groups = (0..len).map(|row| (row % 5) as i32).collect::<Vec<_>>();
+        let ints: ArrayRef = Arc::new(Int64Array::from_iter((0_i64..160).map(|i| (i % 5 != 2).then_some(i - 93))));
+        let floats: ArrayRef = Arc::new(Float64Array::from_iter((0..160).map(|i| (i % 3 != 1).then_some(i as f64 * 0.125))));
+        let texts: ArrayRef = Arc::new(StringArray::from_iter((0..160).map(|i| (i % 4 != 0).then(|| format!("é/{i:03}")))));
+        for (kind, input, output, source) in [
+            (SumI64, ScalarType::I64, ScalarType::I64, ints.clone()),
+            (AvgI64, ScalarType::I64, ScalarType::F64, ints.clone()),
+            (MinI64, ScalarType::I64, ScalarType::I64, ints),
+            (AvgF64, ScalarType::F64, ScalarType::F64, floats.clone()),
+            (MaxF64, ScalarType::F64, ScalarType::F64, floats),
+            (MinUtf8, ScalarType::Utf8, ScalarType::Utf8, texts.clone()),
+            (MaxUtf8, ScalarType::Utf8, ScalarType::Utf8, texts),
+        ] {
+            let logical = LogicalType::Scalar(input).maybe();
+            let field = Arc::new(rtdb_columnar::to_field("v", &logical).unwrap());
+            let direct = Column::Arrow { array: source.slice(17, len), field: field.clone(), logical: Some(logical.clone()) };
+            let selected = Column::Selected(SelectedColumn {
+                sources: Arc::new(vec![Some((source.slice(6, 150), field, Some(logical), None))]),
+                cells: SelectedRows::Span(11..11 + len),
+            });
+            let page = |col| ColumnBatch::settled(vec![col], len, memory.reserve(8192).unwrap()).unwrap();
+            let (direct, selected) = (page(direct), page(selected));
+            for predicate in [None, Some(&filter)] {
+                let mut counts = [0];
+                assert!(can_accumulate_counts(&selected, false, Some(0)));
+                assert!(try_accumulate_counts(&mut counts, &selected, GroupMapping::Global(len), false, Some(0), predicate, &exec).unwrap());
+                let kept = (0..len).filter(|&i| source.is_valid(i + 17) && predicate.is_none_or(|m| m.contains(i)));
+                assert_eq!(counts[0], kept.count() as i64);
+                for (mapping, n) in [(GroupMapping::Global(len), 1), (GroupMapping::Grouped(&groups), 5)] {
+                    let run = |batch: &ColumnBatch| {
+                        let mut acc = VectorizedAccumulator::empty(kind, memory).unwrap();
+                        assert!(acc.can_accumulate(batch, Some(0)));
+                        assert!(acc.try_accumulate(batch, Some(0), mapping, predicate, n, &exec).unwrap());
+                        let (col, _owner) = acc.finish(n, &answer(output.clone()), &exec).unwrap();
+                        (0..n).map(|i| col.value(i).unwrap()).collect::<Vec<_>>()
+                    };
+                    assert_eq!(run(&selected), run(&direct));
+                }
+            }
+        }
+        drop(filter);
+        assert_eq!(memory.used_bytes(), before);
     }
 
     #[test]
@@ -1414,7 +1474,8 @@ mod tests {
                     let mapping = if groups == 1 { GroupMapping::Global(array.len()) } else { GroupMapping::Grouped(&ordinals) };
                     let held = (pass == 2).then(|| memory.reserve(memory.available_bytes()).unwrap());
                     let before = memory.used_bytes();
-                    let changed = accumulate_utf8_storage(&mut out, &mut bytes, &array, mapping, Some(&filter), minimum, &exec).unwrap();
+                    let window = ArrowWindow::all(&array as &dyn Array);
+                    let changed = accumulate_utf8_storage(&mut out, &mut bytes, window, mapping, Some(&filter), minimum, &exec).unwrap();
                     assert_eq!(memory.used_bytes(), before);
                     drop(held);
                     for (row, text) in cells.iter().enumerate() {
@@ -1500,7 +1561,7 @@ mod tests {
             let groups = (0..len).map(|row| (row % 13) as i32).collect::<Vec<_>>();
             let mapping = GroupMapping::Grouped(&groups);
             for predicate in [None, Some(&filter)] {
-                for nulls in [None, Some(&valid)] {
+                for nulls in [None, Some(ArrowWindow::mask(&valid))] {
                     let mut actual = Vec::new();
                     for_each_kept(len, nulls, mapping, predicate, &exec, |row, group| actual.push((row, group))).unwrap();
                     let expected = (0..len)
