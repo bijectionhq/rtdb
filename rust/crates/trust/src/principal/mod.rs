@@ -143,26 +143,42 @@ impl PolicyGrant {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct AccessPolicy {
     default: PolicyGrant,
     overrides: BTreeMap<String, PolicyGrant>,
+    retained: usize,
+    some_footprint: bool,
 }
 
+impl PartialEq for AccessPolicy {
+    fn eq(&self, other: &Self) -> bool {
+        self.default == other.default && self.overrides == other.overrides
+    }
+}
+
+impl Eq for AccessPolicy {}
+
 impl AccessPolicy {
-    pub fn new(default: RightSet, overrides: BTreeMap<String, RightSet>) -> Self {
-        Self {
-            default: PolicyGrant::rights(default),
-            overrides: overrides.into_iter().map(|(db, rights)| (db, PolicyGrant::rights(rights))).collect(),
-        }
+    pub fn new(default: RightSet, overrides: BTreeMap<String, RightSet>) -> Arc<Self> {
+        Self::from_grants(
+            PolicyGrant::rights(default),
+            overrides.into_iter().map(|(db, rights)| (db, PolicyGrant::rights(rights))).collect(),
+        )
     }
 
-    pub fn from_grants(default: PolicyGrant, overrides: BTreeMap<String, PolicyGrant>) -> Self {
-        Self { default, overrides }
+    pub fn from_grants(default: PolicyGrant, overrides: BTreeMap<String, PolicyGrant>) -> Arc<Self> {
+        // Any principal can outlive the authenticator and retain the entire policy.
+        let base = principal_w41_step::charged(default.memory_bytes(), size_of::<Self>(), size_of::<[usize; 2]>());
+        let retained = overrides.iter().fold(base, |bytes, (name, grant)| {
+            principal_w41_step::charged(principal_w41_step::charged(bytes, name.capacity(), 64), grant.memory_bytes(), 0)
+        });
+        let some_footprint = std::iter::once(&default).chain(overrides.values()).any(|grant| grant.rights.contains(Right::ReadFootprint));
+        Arc::new(Self { default, overrides, retained, some_footprint })
     }
 
     /// The fixed policy of the single root account.
-    pub fn superuser() -> Result<Self> {
+    pub fn superuser() -> Result<Arc<Self>> {
         let grant = PolicyGrant::rights(RightSet::ALL).with_control()?;
         Ok(Self::from_grants(grant, BTreeMap::new()))
     }
@@ -177,7 +193,7 @@ impl AccessPolicy {
     }
 
     /// The policy that `grants` gives one account: no right at all where they name neither a database nor the default `*`.
-    pub fn for_account(grants: Option<&BTreeMap<String, PolicyGrant>>) -> Self {
+    pub fn for_account(grants: Option<&BTreeMap<String, PolicyGrant>>) -> Arc<Self> {
         let mut overrides = grants.cloned().unwrap_or_default();
         let default = overrides.remove("*").unwrap_or_else(|| PolicyGrant::rights(RightSet::NONE));
         Self::from_grants(default, overrides)
@@ -198,7 +214,7 @@ impl AccessPolicy {
 
     /// Whether the default or any named database grants the read of a whole footprint.
     fn grants_some_footprint(&self) -> bool {
-        std::iter::once(&self.default).chain(self.overrides.values()).any(|grant| grant.rights.contains(Right::ReadFootprint))
+        self.some_footprint
     }
 
     /// The stable identity of the configured entry that decides `database` for the proved `actor`.
@@ -208,9 +224,7 @@ impl AccessPolicy {
     }
 
     fn memory_bytes(&self) -> usize {
-        self.overrides.iter().fold(self.default.memory_bytes(), |bytes, (name, grant)| {
-            principal_w41_step::charged(principal_w41_step::charged(bytes, name.capacity(), 64), grant.memory_bytes(), 0)
-        })
+        self.retained
     }
 }
 
@@ -332,7 +346,7 @@ pub enum TokenSubject {
 enum Authority {
     Configured {
         account: AccountIdentity,
-        policy: AccessPolicy,
+        policy: Arc<AccessPolicy>,
         proof: AccountProof,
         refresh: Option<Arc<dyn CredentialRefresh>>,
         cell: Option<Arc<CellPolicy>>,
@@ -349,7 +363,7 @@ pub use principal_step::AccountProof;
 /// What a node's configuration admits for one account. The code that proves accounts forms it, and nothing else.
 pub struct ConfiguredAuthority {
     pub account: AccountIdentity,
-    pub policy: AccessPolicy,
+    pub policy: Arc<AccessPolicy>,
     pub proof: AccountProof,
     pub refresh: Option<Arc<dyn CredentialRefresh>>,
     /// The recorded policy that every decision is read against, or none outside any cell.
@@ -718,6 +732,37 @@ pub fn authentication_required() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_policies_charge_each_holder_for_the_map_and_only_compare_grants() {
+        let reader = PolicyGrant::table_reader(BTreeSet::from([TableName { schema: "app".into(), name: "items".into() }])).unwrap();
+        let footprint = PolicyGrant::rights(RightSet::only(Right::ReadFootprint));
+        let mut name = String::with_capacity(4096);
+        name.push_str("orders");
+        let policy = AccessPolicy::from_grants(reader.clone(), [(name, footprint.clone())].into());
+        let compact = AccessPolicy::from_grants(reader, [("orders".to_owned(), footprint)].into());
+        assert_eq!(policy, compact);
+        assert!(policy.memory_bytes() >= compact.memory_bytes() + 4000);
+        assert!(policy.grants_some_footprint());
+        assert!(AccessPolicy::superuser().unwrap().grants_some_footprint());
+        assert!(!AccessPolicy::for_account(None).grants_some_footprint());
+
+        let admit = |memory: &Arc<MemoryBudget>| Principal::configured(ConfiguredAuthority {
+            account: AccountIdentity::root().unwrap(), policy: Arc::clone(&policy), proof: AccountProof::Named,
+            refresh: None, cell: None, entry: None,
+        }, memory);
+        let budget = MemoryBudget::new(1 << 20);
+        let first = admit(&budget).unwrap();
+        let charge = budget.used_bytes();
+        assert!(charge >= policy.memory_bytes() + size_of::<Principal>());
+        assert!(admit(&MemoryBudget::new(charge - 1)).is_err());
+        let second = admit(&budget).unwrap();
+        assert_eq!(budget.used_bytes(), 2 * charge);
+        drop(first);
+        assert_eq!(budget.used_bytes(), charge);
+        drop(second);
+        assert_eq!(budget.used_bytes(), 0);
+    }
 
     #[test]
     fn borrowed_grant_ids_match_the_deciding_entries_of_each_account() {

@@ -267,6 +267,23 @@ pub enum AuthConfig {
 
 pub type Grants = BTreeMap<String, BTreeMap<String, PolicyGrant>>;
 
+/// One immutable grant map per configured subject, scoped to this authenticator.
+struct AccountPolicies {
+    by_subject: BTreeMap<String, Arc<AccessPolicy>>,
+    denied: Arc<AccessPolicy>,
+}
+
+impl AccountPolicies {
+    fn new(grants: Grants) -> Self {
+        let by_subject = grants.into_iter().map(|(subject, entries)| (subject, AccessPolicy::for_account(Some(&entries)))).collect();
+        Self { by_subject, denied: AccessPolicy::for_account(None) }
+    }
+
+    fn for_subject(&self, subject: Option<&str>) -> Arc<AccessPolicy> {
+        Arc::clone(subject.and_then(|name| self.by_subject.get(name)).unwrap_or(&self.denied))
+    }
+}
+
 /// A configured local account: its password hash, which may change, and its incarnation, which changes only when the
 /// name is given to another person.
 #[derive(Clone, Debug)]
@@ -395,7 +412,7 @@ enum Authentication {
     UserList {
         users: BTreeMap<String, LocalAccount>,
         rules: Vec<MethodRule>,
-        grants: Grants,
+        grants: AccountPolicies,
         passwords: password::PasswordAdmission,
     },
     #[cfg(feature = "oidc")]
@@ -425,7 +442,7 @@ impl Authentication {
         entropy: &dyn bijection_effects::Entropy,
     ) -> Result<Self> {
         let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password), monotonic, entropy)?;
-        Ok(Self::UserList { users, rules, grants, passwords })
+        Ok(Self::UserList { users, rules, grants: AccountPolicies::new(grants), passwords })
     }
 }
 
@@ -672,11 +689,11 @@ impl Authenticator {
     }
 
     /// What the configuration grants an account, which is nothing unless it says so.
-    fn configured_policy(&self, account: &AccountIdentity) -> Result<AccessPolicy> {
+    fn configured_policy(&self, account: &AccountIdentity) -> Result<Arc<AccessPolicy>> {
         Ok(match (&self.authentication, account) {
             (Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot, AccountIdentity::Local { name: user, .. })
                 if self.is_superuser(user.as_str()) => AccessPolicy::superuser()?,
-            (Authentication::UserList { grants, .. }, AccountIdentity::Local { name: user, .. }) => AccessPolicy::for_account(grants.get(user.as_str())),
+            (Authentication::UserList { grants, .. }, AccountIdentity::Local { name: user, .. }) => grants.for_subject(Some(user.as_str())),
             #[cfg(feature = "oidc")]
             (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
             _ => AccessPolicy::for_account(None),
@@ -1169,10 +1186,18 @@ mod tests {
             config, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), rtdb_effects::system::entropy().as_ref(), None, realm, recorded.clone(),
         ).await.unwrap();
         let alice = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
+        let second = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
+        assert!(!Arc::ptr_eq(&alice, &second));
+        let policy = auth.configured_policy(alice.account().unwrap()).unwrap();
+        assert!(Arc::ptr_eq(&policy, &auth.configured_policy(second.account().unwrap()).unwrap()));
+        let other = auth.configured_named(UserName::new("Alice").unwrap()).unwrap();
+        assert!(!other.reads_some_footprint().unwrap());
+        assert!(second.reads_some_footprint().unwrap());
         assert!(alice.configured_footprint("allowed").is_ok());
         assert!(alice.configured_footprint("rows").is_err());
         *recorded.0.lock().unwrap() = [9; 32];
         assert!(alice.configured_footprint("allowed").is_err());
+        assert!(second.reads_some_footprint().is_err());
     }
 
     #[tokio::test]

@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::{
-    AccessPolicy, AccountIdentity, Grants, MethodRule,
+    AccessPolicy, AccountIdentity, AccountPolicies, Grants, MethodRule,
     Login, Method, MethodOutcome, OidcSub, ProvedAccount, Secret,
 };
 use oidc_step::DeviceStepAction;
@@ -167,7 +167,7 @@ pub(crate) struct Provider {
     max_proof_age: Duration,
     accepted_client_credentials: BTreeSet<String>,
     pub rules: Vec<MethodRule>,
-    grants: Grants,
+    grants: AccountPolicies,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     issuer_exchange: IssuerExchange,
@@ -355,7 +355,7 @@ impl Provider {
             max_proof_age: config.max_proof_age,
             accepted_client_credentials: config.accepted_client_credentials,
             rules: config.rules,
-            grants: config.grants,
+            grants: AccountPolicies::new(config.grants),
             monotonic,
             wall,
             issuer_exchange: exchange,
@@ -569,14 +569,13 @@ impl Provider {
         Ok(ProvedAccount { identity, refresh: Some(refresh), entry: None })
     }
 
-    pub(crate) fn configured_policy(&self, account: &AccountIdentity) -> AccessPolicy {
-        let grants = match account {
+    pub(crate) fn configured_policy(&self, account: &AccountIdentity) -> Arc<AccessPolicy> {
+        let subject = match account {
             AccountIdentity::Oidc { issuer, sub } =>
-                proof_step::grant_subject(issuer.as_bytes(), self.issuer.as_bytes(), sub.as_str())
-                    .and_then(|subject| self.grants.get(subject)),
+                proof_step::grant_subject(issuer.as_bytes(), self.issuer.as_bytes(), sub.as_str()),
             _ => None,
         };
-        AccessPolicy::for_account(grants)
+        self.grants.for_subject(subject)
     }
 
     pub async fn authenticate_password(self: &Arc<Self>, user: &str, password: &str) -> Result<ProvedAccount> {
@@ -1013,6 +1012,29 @@ mod issuer_exchange_tests {
         let provider = Provider::open(config(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), Some(transport)).await;
         let seen = http.seen.lock().unwrap().clone();
         (provider, seen)
+    }
+
+    #[tokio::test]
+    async fn policy_sharing_requires_the_same_issuer_and_exact_subject() {
+        use crate::{PolicyGrant, Right, RightSet};
+
+        let http = Arc::new(Recording { token_endpoint: "https://tokens.example/token", seen: Mutex::new(Vec::new()) });
+        let transport = OidcTransport { http, wall: rtdb_effects::system::wall() };
+        let rights = RightSet::only(Right::Read);
+        let mut config = config();
+        config.grants.insert("alice".to_owned(), [("*".to_owned(), PolicyGrant::rights(rights))].into());
+        let provider = Provider::open(config, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), Some(transport)).await.unwrap();
+        let account = |issuer: &str, sub: &str| AccountIdentity::Oidc {
+            issuer: issuer.to_owned(), sub: OidcSub::new(sub).unwrap(),
+        };
+        let issuer = "https://issuer.example";
+        let alice = account(issuer, "alice");
+        let policy = provider.configured_policy(&alice);
+        assert_eq!(policy.rights_on("orders"), rights);
+        assert!(Arc::ptr_eq(&policy, &provider.configured_policy(&alice)));
+        for other in [account("https://issuer.example/", "alice"), account(issuer, "Alice"), AccountIdentity::root().unwrap()] {
+            assert_eq!(provider.configured_policy(&other).rights_on("orders"), RightSet::NONE);
+        }
     }
 
     #[tokio::test]
