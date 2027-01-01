@@ -101,36 +101,22 @@ mod platform {
         Ok((metadata.dev(), metadata.ino()))
     }
 
-    pub(crate) struct PinnedDirectory(File);
-
-    impl PinnedDirectory {
-        pub(crate) fn open(
-            root: &Path,
-            prefix: &str,
-            caller: &Weak<()>,
-        ) -> Result<Option<Self>> {
-            Ok(open_directory(root, prefix, caller)?.map(Self))
-        }
-
-        pub(crate) fn open_child(
-            &self,
-            component: &str,
-            path: &Path,
-            caller: &Weak<()>,
-        ) -> Result<Option<Self>> {
-            Ok(open_at(&self.0, component, path, OFlags::DIRECTORY, caller)?.map(Self))
-        }
-
-        pub(crate) fn open_regular(
-            &self,
-            _root: &Path,
-            _key: &ObjectKey,
-            component: &str,
-            path: &Path,
-            caller: &Weak<()>,
-        ) -> Result<Option<File>> {
-            open_at(&self.0, component, path, OFlags::NONBLOCK, caller)
-        }
+    /// Observe children relative to a single directory descriptor and recheck its identity before returning.
+    fn with_parent<T>(
+        root: &Path,
+        key: &ObjectKey,
+        caller: &Weak<()>,
+        read: impl FnOnce(&File, (&str, &str)) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let (prefix, name) = crate::settled::path_pair(key.as_str().rsplit_once('/'), ("", key.as_str()));
+        let Some(directory) = open_directory(root, prefix, caller)? else {
+            return Ok(None);
+        };
+        let result = read(&directory, (prefix, name))?;
+        require_read_caller(caller)?;
+        let held = identity(&directory).map_err(|error| Error::io(root.join(key.as_str()), error))?;
+        crate::settled::confirmed(Some(result), same_directory(root, prefix, held, caller)?)
+            .ok_or_else(|| Error::InvalidKey(key.to_string()))
     }
 
     pub(crate) fn open_regular(
@@ -138,16 +124,10 @@ mod platform {
         key: &ObjectKey,
         caller: &Weak<()>,
     ) -> Result<Option<File>> {
-        let (prefix, name) = crate::settled::path_pair(key.as_str().rsplit_once('/'), ("", key.as_str()));
-        let Some(directory) = open_directory(root, prefix, caller)? else {
-            return Ok(None);
-        };
-        let path = root.join(key.as_str());
-        let result = open_at(&directory, name, &path, OFlags::NONBLOCK, caller)?;
-        require_read_caller(caller)?;
-        let held = identity(&directory).map_err(|error| Error::io(&path, error))?;
-        crate::settled::confirmed(result, same_directory(root, prefix, held, caller)?)
-            .ok_or_else(|| Error::InvalidKey(key.to_string()))
+        let opened = with_parent(root, key, caller, |directory, (_, name)| {
+            open_at(directory, name, &root.join(key.as_str()), OFlags::NONBLOCK, caller)
+        })?;
+        Ok(opened.flatten())
     }
 
     fn same_directory(root: &Path, prefix: &str, expected: (u64, u64), caller: &Weak<()>) -> Result<bool> {
@@ -313,6 +293,30 @@ mod platform {
 
     #[cfg(test)]
     #[test]
+    fn a_replaced_parent_refuses_even_an_already_open_child() {
+        use std::{fs, sync::Arc};
+
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        let key = ObjectKey::new("members/item").unwrap();
+        fs::create_dir(root.join("members")).unwrap();
+        fs::write(root.join(key.as_str()), b"original").unwrap();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        let result = with_parent(root, &key, &caller, |directory, (prefix, name)| {
+            assert_eq!((prefix, name), ("members", "item"));
+            let file = open_at(directory, name, &root.join(key.as_str()), OFlags::NONBLOCK, &caller)?;
+            assert!(file.is_some());
+            fs::rename(root.join(prefix), root.join("old")).unwrap();
+            fs::create_dir(root.join(prefix)).unwrap();
+            fs::write(root.join(key.as_str()), b"replacement").unwrap();
+            Ok(file)
+        });
+        assert!(matches!(result, Err(Error::InvalidKey(name)) if name == key.as_str()));
+    }
+
+    #[cfg(test)]
+    #[test]
     fn a_missing_child_of_a_replaced_parent_cannot_certify_absence() {
         use std::{fs, sync::Arc};
 
@@ -439,38 +443,6 @@ mod platform {
         Ok(Some(file))
     }
 
-    pub(crate) struct PinnedDirectory;
-
-    impl PinnedDirectory {
-        pub(crate) fn open(
-            _root: &Path,
-            _prefix: &str,
-            _caller: &Weak<()>,
-        ) -> Result<Option<Self>> {
-            Ok(Some(Self))
-        }
-
-        pub(crate) fn open_child(
-            &self,
-            _component: &str,
-            _path: &Path,
-            _caller: &Weak<()>,
-        ) -> Result<Option<Self>> {
-            Ok(Some(Self))
-        }
-
-        pub(crate) fn open_regular(
-            &self,
-            root: &Path,
-            key: &ObjectKey,
-            _component: &str,
-            _path: &Path,
-            caller: &Weak<()>,
-        ) -> Result<Option<File>> {
-            open_regular(root, key, caller)
-        }
-    }
-
     fn open_locked_directory(path: &Path, is_root: bool, caller: &Weak<()>) -> Result<Option<File>> {
         require_read_caller(caller)?;
         // While held, these handles deny write and delete access to the
@@ -567,38 +539,6 @@ mod platform {
         crate::directory_io::optional_path(&path, fs::File::open(&path))
     }
 
-    pub(crate) struct PinnedDirectory;
-
-    impl PinnedDirectory {
-        pub(crate) fn open(
-            _root: &Path,
-            _prefix: &str,
-            _caller: &Weak<()>,
-        ) -> Result<Option<Self>> {
-            Ok(Some(Self))
-        }
-
-        pub(crate) fn open_child(
-            &self,
-            _component: &str,
-            _path: &Path,
-            _caller: &Weak<()>,
-        ) -> Result<Option<Self>> {
-            Ok(Some(Self))
-        }
-
-        pub(crate) fn open_regular(
-            &self,
-            root: &Path,
-            key: &ObjectKey,
-            _component: &str,
-            _path: &Path,
-            caller: &Weak<()>,
-        ) -> Result<Option<fs::File>> {
-            open_regular(root, key, caller)
-        }
-    }
-
     impl Entry {
         pub(crate) fn name(&self) -> OsString {
             self.0.file_name()
@@ -606,4 +546,4 @@ mod platform {
     }
 }
 
-pub(crate) use platform::{Directory, Entry, PinnedDirectory, open_regular};
+pub(crate) use platform::{Directory, Entry, open_regular};
