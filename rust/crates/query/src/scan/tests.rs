@@ -1515,6 +1515,48 @@ async fn run_index_scan_rechecks_the_published_total_on_a_directory_hit() {
 }
 
 #[tokio::test]
+async fn unrestricted_scan_beside_live_updates_reads_only_the_run_prefix() {
+    let units = MemoryUnits::new();
+    let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
+    let memory = MemoryBudget::new(1 << 24);
+    let mut update = TransactionBuffer::new(
+        state.value().snapshot(),
+        TransactionKey { tx_id: TxId(10), system_time: Timestamp(200) },
+        Arc::clone(&memory),
+    ).unwrap();
+    update.append(
+        table.clone(),
+        StoredEvent {
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: events[0].iid,
+            system_from: Timestamp(200),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(999))])),
+            recency: None,
+        },
+    ).unwrap();
+    state.apply(&update.stage().unwrap()).unwrap();
+
+    let snapshot = state.value().snapshot();
+    let record = snapshot.trie_catalog().iter_tries(&table).next().unwrap();
+    let prefix = 0..u64::from(record.run_index.unwrap().prefix_length);
+    let meta_key = record.metadata_key();
+    let probe = Probe::new();
+    let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
+    let storage = Arc::new(BufferPool::new(observed, 8 << 20, rtdb_effects::system::monotonic()));
+    let (scan, execution, _) = descriptor_scan(snapshot, table.clone(), storage);
+    let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+    let mut rows = 0usize;
+    while let Some(page) = cursor.next_batch().await.unwrap() { rows += page.len; }
+    // `descriptor_scan` uses `FOR ALL SYSTEM_TIME`, returning all 3 persisted versions plus the 1 live update.
+    assert_eq!(rows, events.len() + 1);
+    assert_eq!(page_reads(&inner, &probe, &meta_key).await, sealed_reads(&inner, &meta_key, [prefix]).await);
+}
+
+#[tokio::test]
 async fn run_index_point_reads_and_reuses_only_the_prefix_and_routed_block() {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;

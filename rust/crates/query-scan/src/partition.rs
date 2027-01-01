@@ -834,7 +834,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 pages.push(Page {
                     lower, upper, priority, content_matches: true,
                     source: PageSource::File { file, page, rows: Some(rows), trie: Arc::clone(trie_key), cap: trie.fork_cap },
-                    summary: PageSummary { page_index: 0, temporal: None, recency: None, iid_range: Some((lower, upper)), iid_filter: None },
+                    summary: PageSummary {
+                        page_index: 0,
+                        temporal: trie_temporal(trie),
+                        recency: trie.bounding_recency(),
+                        iid_range: Some((lower, upper)),
+                        iid_filter: None,
+                    },
                 }, memory)
             }
             PageRoute::Leaf { page, columns } => self.push_metadata_leaf(
@@ -887,9 +893,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         pages: &mut PageDescriptors,
     ) -> Result<FileDescriptors> {
         let mut files = FileDescriptors::default();
-        let unrestricted = selected.len() == 1 && pages.entries.is_empty() && zone_map_query.is_unrestricted()
+        let unrestricted = zone_map_query.is_unrestricted()
             && matches!(predicate_test, PageTest::Always) && matches!(visibility_test, PageTest::Always)
-            && self.read.pushdowns.is_none() && self.visibility.admits_every_winner();
+            && self.read.pushdowns.is_none() && self.visibility.admits_every_winner()
+            && self.iid_scope().is_none();
         for &index in selected {
             let trie = tries.get(index).ok_or_else(|| invalid(crate::errors::FILE_COUNT, "A selected file names no trie"))?;
             let (lower, upper) = path_range(trie.key.part())?;

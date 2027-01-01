@@ -378,7 +378,7 @@ On a persisted page it takes the same projection, publication, lease and memory 
 Single and batched lookups can keep matching projected pages for the gather up to one eighth of the reader's allowance, dropping unselected pages before gathering and retrying without retention on memory exhaustion.
 A query can reuse a rooted trie index while the lease that opened the sealed metadata remains live in the same buffer pool.
 The reader matches the publication, index prefix and recorded row count and pays again for the decoded file and its directory.
-A scan of a single current run can take the same sealed prefix as a point read when no content or visibility test can prune a page and the catalog extrema place every row inside the scan's temporal horizon.
+A scan can take the same sealed prefix as a point read for any current run when no content, IID or visibility test can prune a page and the catalog extrema place every row of that run inside the scan's temporal horizon, even beside live updates or sibling runs.
 The reader counts the prefix's leaf rows against the catalog even on a hit, falls back to statistics for recency branches and still checks each decoded page against its leaf.
 For a directory embedded in Arrow metadata the pool can reserve its decoded size alongside the index, then open it when the first page reader needs it.
 An inspection or erase that needs the full index opens the stored object directly.
