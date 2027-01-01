@@ -34,6 +34,39 @@ pub(super) fn created_before(after: usize, edit: usize) -> bool {
     after <= edit
 }
 
+/// Only placement by a column other than the id requires a separate locality value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match column {
+        Some((name, false)) => Some(name),
+        Some((_, true)) | None => None,
+    },
+))]
+pub(super) fn separate_locality<T>(column: Option<(T, bool)>) -> Option<T> {
+    match column {
+        Some((name, is_id)) => if is_id { None } else { Some(name) },
+        None => None,
+    }
+}
+
+/// Every occurrence advances the final use, but only a naming put replaces the id.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures
+        final(slot).0 == at,
+        final(slot).1 == if put is Some { put } else { old(slot).1 },
+))]
+pub(super) fn record_use<T>(slot: &mut (usize, Option<T>), at: usize, put: Option<T>) {
+    slot.0 = at;
+    if put.is_some() { slot.1 = put; }
+}
+
+/// Earlier occurrences need a copy so the final occurrence can take ownership.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (at != last),
+))]
+pub(super) fn final_use(at: usize, last: usize) -> bool {
+    at == last
+}
+
 /// Whether the caller has to name an entity by its id: no put of the same write does.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (put || named),

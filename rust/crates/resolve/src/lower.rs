@@ -82,7 +82,8 @@ pub(super) fn prepare_session<'a, 'p>(
     let mut decoded = BTreeMap::new();
     for (table, write) in staged.tables() {
         let class = if write.placement().is_home() { placed(table) } else { write.placement() };
-        let Some(column) = class.column().filter(|column| *column != "_id") else { continue; };
+        let column = class.column().map(|name| (name, name == "_id"));
+        let Some(column) = step::separate_locality(column) else { continue; };
         let events = table_events(write)?;
         localities.insert(table.clone(), put_values(&events, column)?);
         decoded.insert(table, events);
@@ -252,15 +253,17 @@ fn assign_names(events: &mut [SessionEvent]) -> Result<BTreeSet<Iid>> {
     }
     let mut names = BTreeMap::<Iid, (usize, Option<EntityId>)>::new();
     for (at, event) in events.iter_mut().enumerate() {
-        if let Some(id) = take_put_id(&mut event.operation)? {
-            names.insert(event.iid, (at, Some(id)));
-        } else if let Some((last, _)) = names.get_mut(&event.iid) {
-            *last = at;
+        let put = take_put_id(&mut event.operation)?;
+        match names.entry(event.iid) {
+            std::collections::btree_map::Entry::Occupied(mut entry) => step::record_use(entry.get_mut(), at, put),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                if put.is_some() { entry.insert((at, put)); }
+            }
         }
     }
     for (at, event) in events.iter_mut().enumerate() {
         event.id = names.get_mut(&event.iid).and_then(|(last, name)| {
-            if *last == at { name.take() } else { name.clone() }
+            if step::final_use(at, *last) { name.take() } else { name.clone() }
         });
         if step::is_unnamed(matches!(event.operation, StoredOperation::Put(_)), event.id.is_some()) {
             unnamed.insert(event.iid);

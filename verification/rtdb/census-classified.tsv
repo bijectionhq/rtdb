@@ -29651,6 +29651,9 @@ rust/crates/register-schema/src/register.rs	parse	shell	Forwards length, family 
 rust/crates/register-schema/src/register.rs	path	shell	Appends the checked suffix segments to the family base in input order.
 rust/crates/register-schema/src/register.rs	prefix	shell	Appends the prefix separator and applies check_key_bounds to the resulting path.
 rust/crates/register-schema/src/register.rs	segment	shell	Formats one slash-prefixed segment after check_component succeeds.
+rust/crates/resolve/src/lower.rs	assign_names	shell	indexes naming puts by IID using lower_step::record_use, moves each id at lower_step::final_use and collects lower_step::is_unnamed removals
+rust/crates/resolve/src/lower.rs	prepare_session	shell	decodes staged batches for lower_step::separate_locality before naming events and collecting nonempty lookup groups
+rust/crates/resolve/src/lower.rs	take_put_id	shell	extracts the put document’s _id, moving owned buffers and delegating scalar conversion and refusals to Value::owned_entity_id
 rust/crates/resolve/src/lower.rs	catalog_effects	shell	merges tables and index edits in the order of lower_step::created_before
 rust/crates/resolve/src/lower.rs	declared_schema	shell	strips the null leg of the declared type of _id
 rust/crates/resolve/src/lower.rs	index_edit	shell	translates one index edit to its declaration and refuses an ordered index without a column

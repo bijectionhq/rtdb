@@ -166257,6 +166257,9 @@
     },
     "rust/crates/resolve": {
       "required": {
+        "rtdb_resolve::lower::lower_step::final_use": "rust/crates/resolve/src/lower/lower_step.rs",
+        "rtdb_resolve::lower::lower_step::record_use": "rust/crates/resolve/src/lower/lower_step.rs",
+        "rtdb_resolve::lower::lower_step::separate_locality": "rust/crates/resolve/src/lower/lower_step.rs",
         "rtdb_resolve::lower::dml::dml_step::content_column": "rust/crates/resolve/src/lower/dml_step.rs",
         "rtdb_resolve::lower::dml::dml_step::current_call": "rust/crates/resolve/src/lower/dml_step.rs",
         "rtdb_resolve::lower::dml::dml_step::current_cast": "rust/crates/resolve/src/lower/dml_step.rs",
@@ -166969,6 +166972,27 @@
           "find": "(Some(l), None) => Removal::ErasePlaced(l)",
           "replace": "(Some(l), None) => Removal::Erase",
           "defect": "Drop the known locality on erase."
+        },
+        "resolve_session_final_use": {
+          "function": "rtdb_resolve::lower::lower_step::final_use",
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "    at == last\n}",
+          "replace": "    at != last\n}",
+          "defect": "Consume the id before its final use."
+        },
+        "resolve_session_record_use": {
+          "function": "rtdb_resolve::lower::lower_step::record_use",
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "if put.is_some() { slot.1 = put; }",
+          "replace": "slot.1 = put;",
+          "defect": "Forget the naming put on a later removal."
+        },
+        "resolve_session_separate_locality": {
+          "function": "rtdb_resolve::lower::lower_step::separate_locality",
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "if is_id { None } else { Some(name) }",
+          "replace": "if is_id { Some(name) } else { None }",
+          "defect": "Collect locality only for placement by id."
         },
         "resolve_l2_nonempty_group": {
           "function": "rtdb_resolve::lower::lower_step::nonempty_group",
