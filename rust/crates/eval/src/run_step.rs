@@ -307,6 +307,18 @@ pub(crate) fn reads_patch_member(named: bool, list: bool) -> bool {
     named || !list
 }
 
+/// A present update wins even when its value is SQL NULL.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if members.1 is Some { members.1 } else { members.0 },
+))]
+pub(crate) fn patched_member<T>(members: (Option<T>, Option<T>)) -> Option<T> {
+    let (base, update) = members;
+    match update {
+        Some(value) => Some(value),
+        None => base,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures (row ==> out is True), (!row ==> out is False),
 ))]

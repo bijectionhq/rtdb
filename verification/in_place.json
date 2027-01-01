@@ -66483,6 +66483,7 @@
         "rtdb_eval::run_step::needs_pattern": "rust/crates/eval/src/run_step.rs",
         "rtdb_eval::run_step::payload_limit": "rust/crates/eval/src/run_step.rs",
         "rtdb_eval::run_step::reads_patch_member": "rust/crates/eval/src/run_step.rs",
+        "rtdb_eval::run_step::patched_member": "rust/crates/eval/src/run_step.rs",
         "rtdb_eval::run::arrays::array_step::checks_trim_source": "rust/crates/eval/src/run/arrays/array_step.rs",
         "rtdb_eval::run::column::text::text_step::null_regex": "rust/crates/eval/src/run/column/text/text_step.rs",
         "rtdb_eval::run::column::selection::selection_step::only_piece": "rust/crates/eval/src/run/column/selection/selection_step.rs",
@@ -67493,6 +67494,13 @@
           "find": "    named || !list\n}",
           "replace": "    !list\n}",
           "defect": "Reject incorrect reads patch member"
+        },
+        "eval_patched_member": {
+          "function": "rtdb_eval::run_step::patched_member",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "    let (base, update) = members;",
+          "replace": "    let (update, base) = members;",
+          "defect": "Reject giving an existing base field precedence over a present PATCH update."
         },
         "eval_checks_trim_source": {
           "function": "rtdb_eval::run::arrays::array_step::checks_trim_source",

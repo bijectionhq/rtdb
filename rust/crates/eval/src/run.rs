@@ -581,7 +581,7 @@ impl<'a> ProgramRun<'a> {
     ) -> Result<Vec<Option<Value>>> {
         let base = self.eval_patch_field(base, name, input, mask, ctx)?;
         let updates = self.eval_patch_field(updates, name, input, mask, ctx)?;
-        Ok(base.into_iter().zip(updates).map(|(old, new)| new.or(old)).collect())
+        Ok(base.into_iter().zip(updates).map(run_step::patched_member).collect())
     }
 
     fn scalar_without_payload(node: &ProgramNode) -> bool {
