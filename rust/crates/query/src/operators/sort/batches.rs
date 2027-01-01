@@ -1687,11 +1687,23 @@ mod bound_tests {
     #[tokio::test]
     #[ignore = "local release measurement of full block ordering and output"]
     async fn profile_full_block_order() {
+        profile_block_order(None).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "local release measurement of bounded ordering and output"]
+    async fn profile_top_100_order() {
+        profile_block_order(Some(100)).await;
+    }
+
+    async fn profile_block_order(fetch: Option<usize>) {
         const ROWS: usize = 65_536;
         const PAGE_ROWS: usize = 2048;
         for (name, ty) in [("integer", ScalarType::I64), ("text", ScalarType::Utf8), ("ties", ScalarType::I64)] {
             let value = |i: usize| ((i as u64).wrapping_mul(0x9e3779b97f4a7c15) >> 32) as i64;
-            let fields: Vec<_> = [ty, ScalarType::I64].into_iter().enumerate().map(|(i, ty)| rtdb_plan::Field {
+            // Top-K compacts the surviving rows. Carry their original ordinals through compaction.
+            let types = [ty, ScalarType::I64].into_iter().chain(fetch.map(|_| ScalarType::I64));
+            let fields: Vec<_> = types.enumerate().map(|(i, ty)| rtdb_plan::Field {
                 id: rtdb_plan::ColumnId(i as u32), name: format!("k{i}"), qualifier: None, qualified_only: false,
                 unnamed: false, data_type: LogicalType::Scalar(ty),
             }).collect();
@@ -1702,6 +1714,7 @@ mod bound_tests {
             }).collect();
             let mut expected: Vec<_> = (0..ROWS).collect();
             expected.sort_by_key(|&i| if name == "ties" { (value(i) % 8, -(value(i) % 127)) } else { (value(i), 0) });
+            expected.truncate(fetch.unwrap_or(ROWS));
             let source = MemoryBudget::new(1 << 28);
             let pages: Vec<_> = (0..ROWS).step_by(PAGE_ROWS).map(|start| {
                 let rows: Vec<_> = (start..start + PAGE_ROWS).map(|i| {
@@ -1711,7 +1724,9 @@ mod bound_tests {
                         "ties" => Value::I64(v % 8),
                         _ => Value::I64(v),
                     };
-                    vec![first, Value::I64(v % 127)]
+                    let mut row = vec![first, Value::I64(v % 127)];
+                    if fetch.is_some() { row.push(Value::I64(i as i64)); }
+                    row
                 }).collect();
                 ColumnBatch::from_rows(&rows, &source).unwrap()
             }).collect();
@@ -1725,12 +1740,12 @@ mod bound_tests {
                     polls: Arc::new(AtomicUsize::new(0)),
                 };
                 let mut sort = BatchSort::new(BatchInput::native(Box::new(input)), schema.clone(), order.clone(),
-                    Arc::new(TestWork(Arc::clone(&memory), "UTC")), 0, u64::MAX).unwrap().in_memory();
+                    Arc::new(TestWork(Arc::clone(&memory), "UTC")), 0, fetch.map_or(u64::MAX, |n| n as u64)).unwrap().in_memory();
                 let input = sort.input.take().unwrap();
                 let start = std::time::Instant::now();
                 let Sorted::Memory(mut block) = sort.sort(input).await.unwrap() else { panic!("unexpected spill") };
                 let elapsed = start.elapsed();
-                assert_eq!(block.order.as_slice(), expected);
+                if fetch.is_none() { assert_eq!(block.order.as_slice(), expected); }
                 if run != 0 { samples.push(elapsed); }
                 let order_peak = memory.peak_bytes();
                 let mut emitted = 0;
@@ -1740,7 +1755,7 @@ mod bound_tests {
                     let page = block.next(&sort.plan, &sort.projection, PAGE_ROWS).unwrap();
                     output_time += start.elapsed();
                     let Some(page) = page else { break };
-                    assert_eq!(page.columns.len(), 2);
+                    assert_eq!(page.columns.len(), fields.len());
                     for row in 0..page.len {
                         let input = expected[emitted];
                         for (column, source) in page.columns.iter().zip(&pages[input / PAGE_ROWS].columns) {
@@ -1749,7 +1764,7 @@ mod bound_tests {
                         emitted += 1;
                     }
                 }
-                assert_eq!(emitted, ROWS);
+                assert_eq!(emitted, expected.len());
                 if run != 0 { output_samples.push(output_time); }
                 drop(block);
                 assert_eq!(memory.used_bytes(), 0);
