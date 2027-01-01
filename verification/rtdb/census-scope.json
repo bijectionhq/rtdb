@@ -252,6 +252,9 @@
       "model": "Following",
       "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change"
     },
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::poll_response": {
+      "model": "Following"
+    },
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::poll_interval": {
       "model": "Following",
       "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::a_keeper_refusal_is_told_by_what_it_says_of_the_request_and_the_log"
@@ -344,11 +347,11 @@
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/blob/src/io_region.rs::cancelled_async_waiter_keeps_admitted_work_until_its_final_effect"
     },
-    "rust/crates/blob/src/io_region.rs::run_until_cancelled": {
+    "rust/crates/blob/src/io_region.rs::run_until_any_cancelled": {
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/blob/src/io_region.rs::either_cancellation_signal_can_stop_the_operation"
     },
-    "rust/crates/blob/src/spaces.rs::settle_attached": {
+    "rust/crates/blob/src/spaces.rs::cancel_racing_completion": {
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/blob/src/spaces.rs::attached_settlement_distinguishes_ownership_from_fenced_read_back"
     },
@@ -805,7 +808,7 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/database/src/replica.rs::a_feed_waits_for_what_the_replica_publishes_and_not_for_what_the_log_holds"
     },
-    "rust/crates/database/src/read_progress.rs::changed": {
+    "rust/crates/database/src/read_progress.rs::until_deadline": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/database/src/replica.rs::a_final_replica_publication_wakes_only_eligible_waiters_at_closure_and_deadline"
     },
@@ -853,6 +856,14 @@
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/embedded/src/upkeep.rs::a_wake_runs_the_work_and_the_drop_ends_the_worker"
     },
+    "rust/crates/embedded/src/session/interests.rs::wait_notice": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/embedded/tests/session.rs::cancelling_an_idle_interest_wait_preserves_the_cursor_and_reply_order"
+    },
+    "rust/crates/embedded/src/session/interests.rs::poll_page": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/embedded/tests/session.rs::shared_interests_filter_one_embedded_snapshot_and_unregister_independently"
+    },
     "rust/crates/keys/src/keyrings.rs::retire": {
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/keyrings.rs::retirement_clears_the_lease_and_blocks_a_new_reader_until_the_tombstone_lands"
@@ -882,6 +893,10 @@
       "test": "rust/crates/identity/src/local.rs::the_renewal_loop_keeps_the_client_listener_current_while_the_node_runs"
     },
     "rust/crates/deploy/src/providers.rs::static_standing": {
+      "model": "IdentityAndMembershipConcurrency",
+      "test": "rust/crates/deploy/src/providers/standing_step.rs::a_certificate_is_handed_off_before_it_ends"
+    },
+    "rust/crates/deploy/src/providers.rs::await_change": {
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/deploy/src/providers/standing_step.rs::a_certificate_is_handed_off_before_it_ends"
     },
@@ -935,7 +950,7 @@
     },
     "rust/crates/fold-persisted/src/persisted/page_reader.rs::next_prefetched": {
       "model": "StorageAndEffectsConcurrency",
-      "test": "rust/crates/fold-persisted/src/persisted/page_reader.rs::cancellation_releases_a_blocked_lookahead_without_a_storage_reply"
+      "test": "rust/crates/fold-persisted/src/persisted/page_reader/zone_map_tests.rs::cancellation_releases_a_blocked_lookahead_without_a_storage_reply"
     },
     "rust/crates/fold-persisted/src/persisted/visible.rs::selected_event": {
       "model": "StorageAndEffectsConcurrency",
@@ -950,6 +965,10 @@
       "test": "rust/crates/grpc/src/admission.rs::one_actor_leaves_places_for_another"
     },
     "rust/crates/grpc/src/deadline.rs::before": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/deadline.rs::work_ends_at_its_deadline_and_what_is_ready_then_still_counts"
+    },
+    "rust/crates/grpc/src/deadline.rs::work_turn": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/grpc/src/deadline.rs::work_ends_at_its_deadline_and_what_is_ready_then_still_counts"
     },
@@ -1272,7 +1291,7 @@
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/keyrings/lineage_secrets.rs::the_replica_alone_opens_a_lost_sources_lineage_key_and_never_a_retired_one"
     },
-    "rust/crates/keys/src/keyrings/lineage_secrets.rs::standing": {
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs::secondary_standing": {
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/keyrings/lineage_secrets.rs::family_keys_are_made_in_an_outage_of_the_recovery_region_and_retired_only_after_it"
     },
@@ -1412,6 +1431,9 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/outbound/src/infrastructure.rs::only_a_configured_infrastructure_metadata_destination_dials_metadata"
     },
+    "rust/crates/outbound/src/http_client.rs::drive_metadata": {
+      "model": "NetAndGrpcConcurrency"
+    },
     "rust/crates/outbound/src/refresh.rs::get_or_refresh": {
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/outbound/src/refresh.rs::concurrent_callers_share_the_first_unfinished_refresh"
@@ -1421,6 +1443,10 @@
       "test": "rust/crates/pool-feed/src/commits/tests.rs::a_due_keeper_does_not_stop_a_wait_from_passing_unselected_commits_elsewhere"
     },
     "rust/crates/pool-feed/src/commits.rs::until_due": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/pool-feed/src/commits/tests.rs::a_wait_moves_past_other_databases_and_past_no_commit_of_its_own"
+    },
+    "rust/crates/pool-feed/src/commits.rs::poll_once": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/pool-feed/src/commits/tests.rs::a_wait_moves_past_other_databases_and_past_no_commit_of_its_own"
     },
@@ -1463,6 +1489,9 @@
     "rust/crates/query/src/query_cpu.rs::measure": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query/src/query_cpu.rs::protected_query_cpu_refuses_more_work_until_the_next_window"
+    },
+    "rust/crates/eval/src/run/column/text.rs::poll_join": {
+      "model": "QueryAndMaintenanceConcurrency"
     },
     "rust/crates/query/src/text_score_admission.rs::bind": {
       "model": "QueryAndMaintenanceConcurrency",
@@ -1512,11 +1541,11 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/session/src/scan_dispatch.rs::dropping_the_fragment_answer_stops_in_flight_work"
     },
-    "rust/crates/session/src/statement_time.rs::run_step": {
+    "rust/crates/session/src/statement_time.rs::done_before": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/session/src/statement_time.rs::a_step_past_the_time_is_cancelled_and_still_gives_its_own_end"
     },
-    "rust/crates/session/src/txn.rs::execute_action": {
+    "rust/crates/session/src/txn.rs::slept_through": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/session/src/txn.rs::submitting_machine_256_seed_interleavings_always_terminate_and_preserve_invariants"
     },
@@ -1612,16 +1641,28 @@
       "model": "WriterConcurrency",
       "test": "rust/crates/writer/src/pipeline/tests.rs::a_flush_cut_publishes_the_live_rows_and_a_fresh_database_opens_from_its_root"
     },
-    "rust/crates/writer/src/pipeline/writer.rs::advance_cut": {
+    "rust/crates/writer/src/pipeline/writer.rs::plan_cut_tables": {
       "model": "Turns",
-      "test": "rust/crates/writer/src/pipeline/writer/turns/tests.rs::a_writer_that_takes_no_submission_hears_the_end_of_its_cut"
+      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::policy_flush_reserves_the_last_retention_search_and_keeps_the_current_lease"
     },
-    "rust/crates/writer/src/pipeline/writer.rs::await_pair": {
+    "rust/crates/writer/src/pipeline/writer.rs::hear_first": {
       "model": "WriterBackground"
     },
-    "rust/crates/writer/src/pipeline/writer.rs::checkpoint": {
+    "rust/crates/writer/src/pipeline/writer.rs::image_worker": {
       "model": "Turns",
-      "test": "rust/crates/writer/src/pipeline/writer/turns/tests.rs::only_an_idle_cut_slot_is_offered_a_new_cut"
+      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::policy_flush_reserves_the_last_retention_search_and_keeps_the_current_lease"
+    },
+    "rust/crates/writer/src/pipeline/writer.rs::retention_worker": {
+      "model": "Turns",
+      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::policy_flush_reserves_the_last_retention_search_and_keeps_the_current_lease"
+    },
+    "rust/crates/writer/src/pipeline/writer.rs::trim_worker": {
+      "model": "Turns",
+      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_withdrawal"
+    },
+    "rust/crates/writer/src/pipeline/writer.rs::trim_successor": {
+      "model": "Turns",
+      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_withdrawal"
     },
     "rust/crates/writer/src/pipeline/writer.rs::look_up": {
       "model": "Turns",
@@ -1631,7 +1672,7 @@
       "model": "Turns",
       "test": "rust/crates/writer/src/pipeline/writer.rs::cut_lifecycle_starts_idle"
     },
-    "rust/crates/writer/src/pipeline/writer.rs::order": {
+    "rust/crates/writer/src/pipeline/writer.rs::hear_reply": {
       "model": "WriterConcurrency",
       "test": "rust/crates/writer/src/pipeline/writer/tests.rs::closing_the_fifo_before_and_after_handoff_has_different_retry_advice"
     },
@@ -1643,7 +1684,7 @@
       "model": "Turns",
       "test": "rust/crates/writer/src/pipeline/writer.rs::cut_lifecycle_starts_idle"
     },
-    "rust/crates/writer/src/pipeline/writer.rs::start_cut_for": {
+    "rust/crates/writer/src/pipeline/writer.rs::upload_cut": {
       "model": "Turns",
       "test": "rust/crates/writer/src/pipeline/writer/turns/tests.rs::only_an_idle_cut_slot_is_offered_a_new_cut"
     },
