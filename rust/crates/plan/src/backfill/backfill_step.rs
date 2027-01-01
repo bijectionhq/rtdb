@@ -180,3 +180,20 @@ fn span_shape_requires_the_right_connective() {
     assert!(!span_step(BinaryOp::Or, true));
     assert!(!span_step(BinaryOp::Eq, false));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires valid_predicate ==> call_requires(parts, ()),
+    ensures
+        !valid_predicate ==> out is None,
+        valid_predicate ==> call_ensures(parts, (), out),
+))]
+pub(crate) fn probe_parts<T, F: FnOnce() -> Option<T>>(valid_predicate: bool, parts: F) -> Option<T> {
+    if valid_predicate { parts() } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (column == output),
+))]
+pub(crate) fn replace_backfill_column(column: u32, output: u32) -> bool {
+    column == output
+}

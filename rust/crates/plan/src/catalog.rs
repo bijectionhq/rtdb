@@ -176,34 +176,28 @@ fn parse_system_field(field: &str) -> (String, LogicalType) {
         Some(base) => (base, true),
         None => (ty, false),
     };
+    let base = catalog_step::system_type(base);
     let value = parse_system_scalar_type(base).unwrap_or_else(|| parse_system_complex_type(base));
     (name.to_owned(), if nullable { value.maybe() } else { value })
 }
 
-fn parse_system_scalar_type(base: &str) -> Option<LogicalType> {
-    Some(match base {
-        "s" => LogicalType::Scalar(ScalarType::Utf8),
-        "i" => LogicalType::Scalar(ScalarType::I32),
-        "l" => LogicalType::Scalar(ScalarType::I64),
-        "i16" => LogicalType::Scalar(ScalarType::I16),
-        "b" => LogicalType::Scalar(ScalarType::Bool),
-        "f" => LogicalType::Scalar(ScalarType::F64),
-        "null" => LogicalType::Null,
-        _ => return None,
-    })
+fn parse_system_scalar_type(base: catalog_step::SystemType) -> Option<LogicalType> {
+    use catalog_step::SystemType;
+    match base {
+        SystemType::Text => Some(LogicalType::Scalar(ScalarType::Utf8)),
+        SystemType::Bool => Some(LogicalType::Scalar(ScalarType::Bool)),
+        SystemType::Null => Some(LogicalType::Null),
+        _ => system_number(base).map(LogicalType::Scalar),
+    }
 }
 
-#[allow(clippy::unreachable, reason = "The field list is a literal of this file, never input.")]
-fn parse_system_complex_type(base: &str) -> LogicalType {
+fn parse_system_complex_type(base: catalog_step::SystemType) -> LogicalType {
+    use catalog_step::SystemType;
     match base {
-        "li" => LogicalType::list(LogicalType::Scalar(ScalarType::I32)),
-        "ls" => LogicalType::list(LogicalType::Scalar(ScalarType::Utf8)),
-        "date" => LogicalType::Scalar(ScalarType::DateDay),
-        "duration" => LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)),
-        "instant" => system_instant_type(),
-        "tags" => system_tags_type(),
-        "temporal" => system_temporal_type(),
-        _ => unreachable!("catalog field type"),
+        SystemType::Ints => LogicalType::list(LogicalType::Scalar(ScalarType::I32)),
+        SystemType::Strings => LogicalType::list(LogicalType::Scalar(ScalarType::Utf8)),
+        SystemType::Tags => system_tags_type(),
+        _ => system_clock(base),
     }
 }
 
@@ -446,20 +440,8 @@ fn build_table_candidates(catalog: &dyn Catalog, normalized: &[String], search_p
             .map(|schema| QualifiedTable { database: default_database.to_owned(), table: TableRef::new(schema, table) })
             .chain(std::iter::once(QualifiedTable { database: default_database.to_owned(), table: TableRef::new("pg_catalog", table) }))
             .collect()),
-        (TableNameArity::Two, [prefix, table]) => {
-            let mut candidates = vec![QualifiedTable { database: default_database.to_owned(), table: TableRef::new(prefix, table) }];
-            if catalog_step::two_part_checks_database(catalog.transaction_scoped(), catalog.databases().contains(prefix)) {
-                candidates.push(QualifiedTable { database: prefix.clone(), table: TableRef::new("public", table) });
-            }
-            Ok(candidates)
-        }
-        (TableNameArity::Three, [database, schema, table]) => match catalog_step::three_part_database_check(
-            catalog.transaction_scoped(), database == default_database, catalog.databases().contains(database),
-        ) {
-            ThreePartVerdict::CrossDbInTransaction => Err(table_not_found(format!("A transaction resolves tables only within its own database ('{default_database}')"))),
-            ThreePartVerdict::UnknownDatabase => Err(Anomaly::from_code(crate::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
-            ThreePartVerdict::Allowed => Ok(vec![QualifiedTable { database: database.clone(), table: TableRef::new(schema, table) }]),
-        },
+        (TableNameArity::Two, [prefix, table]) => two_part_tables(catalog, default_database, prefix, table),
+        (TableNameArity::Three, [database, schema, table]) => three_part_tables(catalog, default_database, database, schema, table),
         _ => Err(Anomaly::from_code(crate::errors::SQL_ERROR, "Table names have one, two, or three components")),
     }
 }
@@ -471,9 +453,9 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
     candidates.retain(|candidate| seen.insert(candidate.clone()));
     let mut matches = Vec::new();
     for candidate in candidates {
-        if let Some(binding) = catalog.table(&candidate)? {
-            if normalized.len() == 1 { return Ok(binding); }
-            matches.push(binding);
+        match catalog_step::first_table_wins(normalized.len(), catalog.table(&candidate)?) {
+            Ok(binding) => return Ok(binding),
+            Err(binding) => matches.extend(binding),
         }
     }
     finish_table_resolution(catalog, &normalized, matches)
@@ -529,15 +511,19 @@ impl ColumnQualifier {
 
     fn matches(&self, parts: &[String]) -> bool {
         let Some(alias) = parts.last() else { return true; };
-        let (is_base, schema_ok, db_ok) = match self {
+        let (is_base, schema_ok, db_ok) = self.qualifier_parts(parts);
+        catalog_step::qualifier_matches_components(alias.as_str() == self.alias(), is_base, schema_ok, db_ok)
+    }
+
+    fn qualifier_parts(&self, parts: &[String]) -> (bool, bool, bool) {
+        match self {
             Self::BaseTable { database, schema, .. } => (
                 true,
                 parts.iter().rev().nth(1).is_none_or(|part| part.as_str() == schema.as_ref()),
                 parts.iter().rev().nth(2).is_none_or(|part| part.as_str() == database.as_ref()),
             ),
             Self::Alias(_) | Self::ScopedAlias { .. } => (false, true, true),
-        };
-        catalog_step::qualifier_matches_components(alias.as_str() == self.alias(), is_base, schema_ok, db_ok)
+        }
     }
 }
 
@@ -578,20 +564,16 @@ impl Schema {
         if fields.is_empty() {
             return Ok(Self(empty_fields()));
         }
-        if catalog_step::schema_uses_linear_dup_check(fields.len()) {
-            for (index, field) in fields.iter().enumerate() {
-                if fields.iter().take(index).any(|prior| prior.id == field.id) {
-                    return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0)));
-                }
-                field.data_type.validate()?;
-            }
-        } else {
-            let mut ids = BTreeSet::new();
-            for field in &fields {
-                if !ids.insert(field.id) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0))); }
-                field.data_type.validate()?;
-            }
-        }
+        let linear = catalog_step::schema_uses_linear_dup_check(fields.len());
+        let mut ids = BTreeSet::new();
+        fields.iter().enumerate().try_for_each(|(index, field)| {
+            let duplicate = if linear {
+                fields.iter().take(index).any(|prior| prior.id == field.id)
+            } else {
+                !ids.insert(field.id)
+            };
+            validate_schema_field(field, duplicate)
+        })?;
         Ok(Self(Arc::from(fields)))
     }
     pub fn fields(&self) -> &[Field] { &self.0 }
@@ -697,18 +679,8 @@ fn lookup_entry_retained_bytes(lookup: &Lookup) -> Result<usize> {
         Lookup::Databases(databases) => databases.iter().try_fold(0usize, |size, database| {
             catalog_step::lookup_db_entry_bytes(size, database.capacity()).ok_or_else(catalog_lookup_overflow)
         }),
-        Lookup::Table(name, table) => {
-            let table_size = match table { Some(table) => binding_retained_bytes(table)?, None => 0 };
-            catalog_step::checked_bytes_add(qualified_name_bytes(name), table_size).ok_or_else(catalog_lookup_overflow)
-        }
-        Lookup::Tables(database, tables) => {
-            let base = tables.capacity().checked_mul(std::mem::size_of::<TableBinding>())
-                .and_then(|n| catalog_step::checked_bytes_add(n, database.capacity()))
-                .ok_or_else(catalog_lookup_overflow)?;
-            tables.iter().try_fold(base, |size, table| {
-                catalog_step::checked_bytes_add(size, binding_retained_bytes(table)?).ok_or_else(catalog_lookup_overflow)
-            })
-        }
+        Lookup::Table(name, table) => table_lookup_bytes(name, table.as_ref()),
+        Lookup::Tables(database, tables) => table_list_bytes(database, tables),
         Lookup::TransactionScoped(_) => Ok(0),
     }
 }
@@ -737,15 +709,8 @@ impl CatalogLookups {
         let mut passed: Vec<&QualifiedTable> = Vec::new();
         for lookup in &self.0 {
             let Lookup::Table(name, binding) = lookup else { continue };
-            passed.retain(|earlier| earlier.table.table == name.table.table && earlier.database == name.database);
-            match catalog_step::reached_table_action(bound, binding.is_some()) {
-                ReachedAction::RecordMissingAndPass => { reached.entry(name.table.clone()).or_insert(false); passed.push(name); }
-                ReachedAction::PassOnly => { passed.push(name); }
-                ReachedAction::RecordFoundAndDrainPassed => {
-                    reached.insert(name.table.clone(), true);
-                    for earlier in passed.drain(..) { reached.insert(earlier.table.clone(), false); }
-                }
-            }
+            passed.retain(|earlier| catalog_step::same_lookup_chain(earlier.table.table == name.table.table, earlier.database == name.database));
+            record_reached(&mut reached, &mut passed, name, catalog_step::reached_table_action(bound, binding.is_some()));
         }
         reached.into_iter().collect()
     }
@@ -883,4 +848,87 @@ mod user_column_name_tests {
         assert_eq!(catalog.place_demand(SystemRelationId::LiveTrieArtefacts), PlaceDemand::EveryPlace);
         assert_eq!(catalog.place_demand(SystemRelationId::Indexes), PlaceDemand::Home);
     }
+}
+
+fn system_number(base: catalog_step::SystemType) -> Option<ScalarType> {
+    use catalog_step::SystemType;
+    match base {
+        SystemType::I16 => Some(ScalarType::I16),
+        SystemType::I32 => Some(ScalarType::I32),
+        SystemType::I64 => Some(ScalarType::I64),
+        SystemType::F64 => Some(ScalarType::F64),
+        _ => None,
+    }
+}
+
+#[allow(clippy::unreachable, reason = "The field list is a literal of this file, never input.")]
+fn system_clock(base: catalog_step::SystemType) -> LogicalType {
+    use catalog_step::SystemType;
+    match base {
+        SystemType::Date => LogicalType::Scalar(ScalarType::DateDay),
+        SystemType::Duration => LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)),
+        SystemType::Instant => system_instant_type(),
+        SystemType::Temporal => system_temporal_type(),
+        _ => unreachable!("catalog field type"),
+    }
+}
+
+fn validate_schema_field(field: &Field, duplicate: bool) -> Result<()> {
+    if duplicate { return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0))); }
+    field.data_type.validate()?;
+    Ok(())
+}
+
+fn two_part_tables(catalog: &dyn Catalog, default_database: &str, prefix: &String, table: &str) -> Result<Vec<QualifiedTable>> {
+    let mut candidates = vec![QualifiedTable { database: default_database.to_owned(), table: TableRef::new(prefix, table) }];
+    if catalog_step::two_part_checks_database(catalog.transaction_scoped(), catalog.databases().contains(prefix)) {
+        candidates.push(QualifiedTable { database: prefix.clone(), table: TableRef::new("public", table) });
+    }
+    Ok(candidates)
+}
+
+fn three_part_tables(catalog: &dyn Catalog, default_database: &str, database: &String, schema: &str, table: &str) -> Result<Vec<QualifiedTable>> {
+    match catalog_step::three_part_database_check(
+        catalog.transaction_scoped(), database == default_database, catalog.databases().contains(database),
+    ) {
+        ThreePartVerdict::CrossDbInTransaction => Err(table_not_found(format!("A transaction resolves tables only within its own database ('{default_database}')"))),
+        ThreePartVerdict::UnknownDatabase => Err(Anomaly::from_code(crate::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
+        ThreePartVerdict::Allowed => Ok(vec![QualifiedTable { database: database.clone(), table: TableRef::new(schema, table) }]),
+    }
+}
+
+fn table_list_bytes(database: &String, tables: &Vec<TableBinding>) -> Result<usize> {
+    let base = tables.capacity().checked_mul(std::mem::size_of::<TableBinding>())
+        .and_then(|n| catalog_step::checked_bytes_add(n, database.capacity()))
+        .ok_or_else(catalog_lookup_overflow)?;
+    tables.iter().try_fold(base, |size, table| {
+        catalog_step::checked_bytes_add(size, binding_retained_bytes(table)?).ok_or_else(catalog_lookup_overflow)
+    })
+}
+
+fn record_reached<'a>(
+    reached: &mut BTreeMap<TableRef, bool>, passed: &mut Vec<&'a QualifiedTable>, name: &'a QualifiedTable, action: ReachedAction,
+) {
+    match action {
+        ReachedAction::RecordMissingAndPass => { reached.entry(name.table.clone()).or_insert(false); passed.push(name); }
+        ReachedAction::PassOnly => { passed.push(name); }
+        ReachedAction::RecordFoundAndDrainPassed => {
+            reached.insert(name.table.clone(), true);
+            for earlier in passed.drain(..) { reached.insert(earlier.table.clone(), false); }
+        }
+    }
+}
+
+fn table_lookup_bytes(name: &QualifiedTable, table: Option<&TableBinding>) -> Result<usize> {
+    let table_size = match table { Some(table) => binding_retained_bytes(table)?, None => 0 };
+    catalog_step::checked_bytes_add(qualified_name_bytes(name), table_size).ok_or_else(catalog_lookup_overflow)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn catalog_codes_and_search_path_resolution() {
+    assert_eq!(parse_system_field("v:i16").1, LogicalType::Scalar(ScalarType::I16));
+    assert_eq!(parse_system_field("v:ls").1, LogicalType::list(LogicalType::Scalar(ScalarType::Utf8)));
+    assert_eq!(catalog_step::first_table_wins(1, Some(7)), Ok(7));
+    assert_eq!(catalog_step::first_table_wins(2, Some(7)), Err(Some(7)));
 }

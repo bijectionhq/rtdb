@@ -519,3 +519,49 @@ fn a_null_key_is_skipped_but_an_unreadable_key_invalidates_the_selection() {
     assert_eq!(retain_original_step(vec![1, 2], 1, true), [1, 2]);
     assert_eq!(retain_original_step(vec![1, 2], 3, false), [1, 2, 3]);
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum CastIdentity<B, S> { Native, Bytes(B), Text(S), Refuse }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !cast { CastIdentity::Native } else { match (bytes, text) {
+        (Some(b), _) => CastIdentity::Bytes(b),
+        (None, Some(s)) => CastIdentity::Text(s),
+        (None, None) => CastIdentity::Refuse,
+    }},
+))]
+pub(crate) fn cast_identity<B, S>(cast: bool, bytes: Option<B>, text: Option<S>) -> CastIdentity<B, S> {
+    if !cast { CastIdentity::Native } else { match (bytes, text) {
+        (Some(b), _) => CastIdentity::Bytes(b),
+        (None, Some(s)) => CastIdentity::Text(s),
+        (None, None) => CastIdentity::Refuse,
+    }}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match cell {
+        None => false,
+        Some(_) => true,
+    },
+    final(ids)@ == match cell {
+        Some(Some(key)) => old(ids)@.push(key),
+        _ => old(ids)@,
+    },
+))]
+pub(crate) fn append_array_key<T>(ids: &mut Vec<T>, cell: Option<Option<T>>) -> bool {
+    match cell {
+        None => false,
+        Some(None) => true,
+        Some(Some(key)) => { ids.push(key); true }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match decoded { Ok(key) => Some(key), Err(_) => None },
+))]
+pub(crate) fn decoded_key<T, E>(decoded: Result<T, E>) -> Option<T> {
+    match decoded {
+        Ok(key) => Some(key),
+        Err(_) => None,
+    }
+}

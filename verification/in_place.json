@@ -128069,6 +128069,14 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::access_step::append_array_key": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::cast_identity": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::decoded_key": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::backfill::backfill_step::probe_parts": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::replace_backfill_column": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::catalog_step::first_table_wins": "rust/crates/plan/src/catalog_step.rs",
+        "rtdb_plan::catalog_step::same_lookup_chain": "rust/crates/plan/src/catalog_step.rs",
+        "rtdb_plan::catalog_step::system_type": "rust/crates/plan/src/catalog_step.rs",
         "rtdb_plan::explain::binary_op_name": "rust/crates/plan/src/explain.rs",
         "rtdb_plan::explain::binary_op_name_rest": "rust/crates/plan/src/explain.rs",
         "rtdb_plan::explain::binary_op_name_tail": "rust/crates/plan/src/explain.rs",
@@ -128636,6 +128644,62 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_append_array_key_mutant": {
+          "function": "rtdb_plan::access_step::append_array_key",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "        Some(Some(key)) => { ids.push(key); true }",
+          "replace": "        Some(Some(key)) => { ids.push(key); false }",
+          "defect": "Reject a decoded non-null key."
+        },
+        "plan_cast_identity_mutant": {
+          "function": "rtdb_plan::access_step::cast_identity",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "    if !cast { CastIdentity::Native }",
+          "replace": "    if cast { CastIdentity::Native }",
+          "defect": "Bypass UUID casting on cast operands."
+        },
+        "plan_decoded_key_mutant": {
+          "function": "rtdb_plan::access_step::decoded_key",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "        Ok(key) => Some(key),",
+          "replace": "        Ok(key) => None,",
+          "defect": "Drop successfully decoded identity keys."
+        },
+        "plan_first_table_wins_mutant": {
+          "function": "rtdb_plan::catalog_step::first_table_wins",
+          "file": "rust/crates/plan/src/catalog_step.rs",
+          "find": "Some(table) if components == 1 => Ok(table),",
+          "replace": "Some(table) if components == 2 => Ok(table),",
+          "defect": "Stop early on ambiguous two-part names."
+        },
+        "plan_probe_parts_mutant": {
+          "function": "rtdb_plan::backfill::backfill_step::probe_parts",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "    if valid_predicate { parts() } else { None }",
+          "replace": "    if !valid_predicate { parts() } else { None }",
+          "defect": "Probe a predicate with nonconstant operands."
+        },
+        "plan_replace_backfill_column_mutant": {
+          "function": "rtdb_plan::backfill::backfill_step::replace_backfill_column",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "    column == output\n}",
+          "replace": "    column != output\n}",
+          "defect": "Replace other columns instead of the shown one."
+        },
+        "plan_same_lookup_chain_mutant": {
+          "function": "rtdb_plan::catalog_step::same_lookup_chain",
+          "file": "rust/crates/plan/src/catalog_step.rs",
+          "find": "    same_table && same_database\n}",
+          "replace": "    same_table || same_database\n}",
+          "defect": "Link lookups across database boundaries."
+        },
+        "plan_system_type_mutant": {
+          "function": "rtdb_plan::catalog_step::system_type",
+          "file": "rust/crates/plan/src/catalog_step.rs",
+          "find": "    else if base == \"i16\" { SystemType::I16 }",
+          "replace": "    else if base == \"i16\" { SystemType::I64 }",
+          "defect": "Widen a catalog short integer to a long integer."
+        },
         "plan_binary_op_name_mutant": {
           "function": "rtdb_plan::explain::binary_op_name",
           "file": "rust/crates/plan/src/explain.rs",

@@ -253,3 +253,62 @@ pub(crate) fn checked_bytes_add(acc: usize, add: usize) -> Option<usize> {
         Some(acc + add)
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SystemType { Text, I32, I64, I16, Bool, F64, Null, Ints, Strings, Date, Duration, Instant, Tags, Temporal, Unknown }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if base@ == "s"@ { SystemType::Text }
+        else if base@ == "i"@ { SystemType::I32 }
+        else if base@ == "l"@ { SystemType::I64 }
+        else if base@ == "i16"@ { SystemType::I16 }
+        else if base@ == "b"@ { SystemType::Bool }
+        else if base@ == "f"@ { SystemType::F64 }
+        else if base@ == "null"@ { SystemType::Null }
+        else if base@ == "li"@ { SystemType::Ints }
+        else if base@ == "ls"@ { SystemType::Strings }
+        else if base@ == "date"@ { SystemType::Date }
+        else if base@ == "duration"@ { SystemType::Duration }
+        else if base@ == "instant"@ { SystemType::Instant }
+        else if base@ == "tags"@ { SystemType::Tags }
+        else if base@ == "temporal"@ { SystemType::Temporal }
+        else { SystemType::Unknown },
+))]
+pub(crate) fn system_type(base: &str) -> SystemType {
+    if base == "s" { SystemType::Text }
+    else if base == "i" { SystemType::I32 }
+    else if base == "l" { SystemType::I64 }
+    else if base == "i16" { SystemType::I16 }
+    else if base == "b" { SystemType::Bool }
+    else if base == "f" { SystemType::F64 }
+    else if base == "null" { SystemType::Null }
+    else if base == "li" { SystemType::Ints }
+    else if base == "ls" { SystemType::Strings }
+    else if base == "date" { SystemType::Date }
+    else if base == "duration" { SystemType::Duration }
+    else if base == "instant" { SystemType::Instant }
+    else if base == "tags" { SystemType::Tags }
+    else if base == "temporal" { SystemType::Temporal }
+    else { SystemType::Unknown }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match binding {
+        Some(table) => if components == 1 { Ok(table) } else { Err(Some(table)) },
+        None => Err(None),
+    },
+))]
+pub(crate) fn first_table_wins<T>(components: usize, binding: Option<T>) -> Result<T, Option<T>> {
+    match binding {
+        Some(table) if components == 1 => Ok(table),
+        other => Err(other),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_table && same_database),
+))]
+pub(crate) fn same_lookup_chain(same_table: bool, same_database: bool) -> bool {
+    same_table && same_database
+}

@@ -78,10 +78,10 @@ fn literal_bytes(expr: &Expr) -> Option<[u8; 8]> {
 /// The written basis and the span that `condition` tests, where [`within`] made it.
 fn span_of(condition: &Expr) -> Option<(&Expr, SpanBytes)> {
     let Expr::Binary { op, left, right } = condition else { return None };
-    let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return None };
+    let added = upper_endpoint(right)?;
     let (written, from) = lower_endpoint(left)?;
     if !backfill_step::span_step(*op, from.is_some()) { return None; }
-    let span = SpanBytes { from, added: literal_bytes(added)? };
+    let span = SpanBytes { from, added };
     within(written.clone(), span).is_ok_and(|made| made == *condition).then_some((written, span))
 }
 
@@ -113,8 +113,7 @@ fn backfill_parts(expr: &Expr) -> Option<(&Expr, &Expr)> {
             (stored, value, None)
         }
         Expr::Case { branches, otherwise } => {
-            let [(condition, value)] = branches.as_slice() else { return None };
-            let (written, _) = span_of(condition)?;
+            let (written, value) = backfill_branch(branches)?;
             (otherwise.as_ref(), value, Some(operand(written)))
         }
         _ => return None,
@@ -134,16 +133,14 @@ pub(crate) fn shows_backfill(expr: &Expr) -> bool {
 /// It relies on that a row which shows the backfill stores no cell. A definition keeps each column of the one before it
 /// (the `evolution` of its declaration), so no version before the one that added a column holds a cell of it.
 pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> Option<Expr> {
-    if !compares_with_constants(predicate) { return None; }
-    let columns = predicate.referenced_columns();
-    let id = columns.first()?;
-    let shown = &expressions.iter().find(|named| named.field.id == *id)?.expr;
-    let (stored, value) = backfill_step::goes_beneath(columns.len(), backfill_parts(shown))?;
-    let of = |cell: &Expr| {
-        let mut test = predicate.clone();
-        test.rewrite(&mut |expr| if matches!(expr, Expr::Column { id: column, .. } if *column == *id) { *expr = cell.clone(); });
-        test
-    };
+    let (id, stored, value) = backfill_step::probe_parts(compares_with_constants(predicate), || {
+        let columns = predicate.referenced_columns();
+        let id = *columns.first()?;
+        let shown = &expressions.iter().find(|named| named.field.id == id)?.expr;
+        let (stored, value) = backfill_step::goes_beneath(columns.len(), backfill_parts(shown))?;
+        Some((id, stored, value))
+    })?;
+    let of = |cell: &Expr| substitute_cell(predicate, id, cell);
     let probe = guarded_probe(stored.data_type() != LogicalType::Null);
     let missing = Expr::binary(probe.guard, Expr::unary(UnaryOp::IsNull, stored.clone()), of(value));
     Some(match probe.alternative {
@@ -154,11 +151,7 @@ pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> O
 
 fn compares_with_constants(predicate: &Expr) -> bool {
     match predicate {
-        Expr::Binary { op, left, right } => match backfill_step::predicate(*op) {
-            Predicate::Disjunction => compares_with_constants(left) && compares_with_constants(right),
-            Predicate::Comparison => backfill_step::holds_constant(operand(left), operand(right)),
-            Predicate::Refuse => false,
-        },
+        Expr::Binary { op, left, right } => binary_constant_test(*op, left, right),
         Expr::In { expr, values, negated } => backfill_step::list_test(
             operand(expr), *negated, values.iter().all(|value| backfill_step::is_constant(operand(value))),
         ),
@@ -231,27 +224,11 @@ impl TableBinding {
 impl Relation {
     /// Opens `scan`, whose columns are typed as [`TableBinding::shown_column_type`] says, and shows its table's backfills.
     /// The result has the fields of `scan.columns`. `field` makes the fields of the stored cells.
-    pub fn shown_scan(mut scan: Scan, mut field: impl FnMut(&str, LogicalType) -> Result<Field>) -> Result<Self> {
+    pub fn shown_scan(scan: Scan, field: impl FnMut(&str, LogicalType) -> Result<Field>) -> Result<Self> {
         let shows = scan.columns.iter().any(|column| scan.table.backfilled.contains_key(&column.name));
         let written = SystemColumn::WrittenBasis.name();
-        let existing = scan.columns.iter().find(|column| column.name == written);
-        let (shown, written) = match backfill_step::scan_basis(shows, existing) {
-            ScanBasis::Plain => return Self::scan(scan),
-            ScanBasis::Reuse(column) => (scan.columns.clone(), column.clone()),
-            ScanBasis::Append => {
-                let column = field(written, scan.table.scan_column_type(written).maybe())?;
-                let shown = scan.columns.clone();
-                scan.columns.push(column.clone());
-                (shown, column)
-            }
-        };
-        let dropped = reachable_drop(scan.table.dropped.before, scan.system_time == TemporalFilter::Default);
-        let mut expressions = Vec::with_capacity(shown.len());
-        for output in shown {
-            let expr = shown_expression(&mut scan, &output, &written, dropped, &mut field)?;
-            expressions.push(NamedExpr { field: output, expr });
-        }
-        std::sync::Arc::new(Self::scan(scan)?).project(expressions)
+        let existing = scan.columns.iter().find(|column| column.name == written).cloned();
+        project_shown(scan, backfill_step::scan_basis(shows, existing), field)
     }
 }
 
@@ -524,4 +501,65 @@ mod tests {
         assert!(!shows_backfill(&Expr::Coalesce(vec![divide.clone(), Expr::Literal(Value::I64(1))])));
         assert!(!shows_backfill(&Expr::Case { branches: vec![(divide, Expr::Literal(Value::I64(1)))], otherwise: Box::new(column) }));
     }
+}
+
+fn substitute_cell(predicate: &Expr, output: crate::ColumnId, cell: &Expr) -> Expr {
+    let mut test = predicate.clone();
+    test.rewrite(&mut |expr| {
+        if let Expr::Column { id, .. } = expr {
+            if backfill_step::replace_backfill_column(id.0, output.0) { *expr = cell.clone(); }
+        }
+    });
+    test
+}
+
+fn binary_constant_test(op: BinaryOp, left: &Expr, right: &Expr) -> bool {
+    match backfill_step::predicate(op) {
+        Predicate::Disjunction => compares_with_constants(left) && compares_with_constants(right),
+        Predicate::Comparison => backfill_step::holds_constant(operand(left), operand(right)),
+        Predicate::Refuse => false,
+    }
+}
+
+fn upper_endpoint(right: &Expr) -> Option<[u8; 8]> {
+    let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right else { return None };
+    literal_bytes(added)
+}
+
+fn backfill_branch(branches: &[(Expr, Expr)]) -> Option<(&Expr, &Expr)> {
+    let [(condition, value)] = branches else { return None };
+    let (written, _) = span_of(condition)?;
+    Some((written, value))
+}
+
+fn project_shown(
+    mut scan: Scan, basis: ScanBasis<Field>, mut field: impl FnMut(&str, LogicalType) -> Result<Field>,
+) -> Result<Relation> {
+    let (shown, written) = match basis {
+        ScanBasis::Plain => return Relation::scan(scan),
+        ScanBasis::Reuse(column) => (scan.columns.clone(), column),
+        ScanBasis::Append => {
+            let name = SystemColumn::WrittenBasis.name();
+            let column = field(name, scan.table.scan_column_type(name).maybe())?;
+            let shown = scan.columns.clone();
+            scan.columns.push(column.clone());
+            (shown, column)
+        }
+    };
+    let dropped = reachable_drop(scan.table.dropped.before, scan.system_time == TemporalFilter::Default);
+    let mut expressions = Vec::with_capacity(shown.len());
+    for output in shown {
+        let expr = shown_expression(&mut scan, &output, &written, dropped, &mut field)?;
+        expressions.push(NamedExpr { field: output, expr });
+    }
+    std::sync::Arc::new(Relation::scan(scan)?).project(expressions)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn rejected_predicates_skip_backfill_inspection() {
+    let mut called = false;
+    let result = backfill_step::probe_parts(false, || { called = true; Some(1) });
+    assert_eq!(result, None);
+    assert!(!called);
 }

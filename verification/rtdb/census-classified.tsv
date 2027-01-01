@@ -23685,8 +23685,11 @@ rust/crates/pgwire/src/codec/text/json_input.rs	read_json	shell	drives the bound
 rust/crates/pgwire/src/codec/text/json_input.rs	scalar	shell	maps JSON literals and passes strings and numbers to their decoders
 rust/crates/pgwire/src/codec/text/json_input.rs	visit_map	shell	borrows keys, advances by token_end and collects values in source order
 rust/crates/pgwire/src/codec/text/json_input.rs	visit_seq	shell	collects array children in serde seed order
+rust/crates/plan/src/access.rs	append_cells	shell	Feed decoded cells through the contracted append until refusal.
 rust/crates/plan/src/access.rs	append_points	shell	Appends one, many or parameter keys according to the point_read result, propagating conversion failure
+rust/crates/plan/src/access.rs	array_clause	shell	Read the column and parameter from an ID array call.
 rust/crates/plan/src/access.rs	bounded	shell	Translates access_step::coverage into TableKeys
+rust/crates/plan/src/access.rs	bounded_rows	shell	Borrow the row set only for a row restriction.
 rust/crates/plan/src/access.rs	by_locality	shell	Materializes only the product admitted by locality_product
 rust/crates/plan/src/access.rs	byte_identity	shell	Decodes the ByteKey selected by byte_key using UTF-8 or fixed-width conversion
 rust/crates/plan/src/access.rs	claim_footprint	shell	Renders ClaimScope into row and table regions, returning the default footprint on a foreign database
@@ -23696,12 +23699,16 @@ rust/crates/plan/src/access.rs	equal_ids	shell	Projects scalar legs through byte
 rust/crates/plan/src/access.rs	explicit_points	shell	Projects explicit row key prefixes to places and checks selection_fits before retaining keys
 rust/crates/plan/src/access.rs	for_scan	shell	Projects explicit points and locality through scan_route, evaluates the selected IDs and builds sets under locality_product and coverage.
 rust/crates/plan/src/access.rs	identity_bytes	shell	Borrows the byte representation of noninteger IDs
+rust/crates/plan/src/access.rs	identity_operand	shell	Extract UUID and text payloads for the cast decision.
 rust/crates/plan/src/access.rs	include	shell	Installs or unions a stored table restriction for a repeated scan
+rust/crates/plan/src/access.rs	include_scan	shell	Dispatch stored, system and external scan demands.
 rust/crates/plan/src/access.rs	into_iids	shell	Extracts the row key payload from TableKeys
 rust/crates/plan/src/access.rs	of	shell	Traverses child scans and accumulates reads_ended, TableKeys::union and system_demand per source
+rust/crates/plan/src/access.rs	placed_ids	shell	Collect routed place and IID pairs from selected IDs.
 rust/crates/plan/src/access.rs	places	shell	Projects selected place sets and collects them with the system demand already folded by access_step::system_demand
 rust/crates/plan/src/access.rs	point_clause	shell	Projects equality, list or ID array syntax into a PointClause for point_read
 rust/crates/plan/src/access.rs	point_id	shell	Unwraps one UUID cast and passes the operand to literal or bound parameter lookup.
+rust/crates/plan/src/access.rs	point_operand	shell	Borrow a UUID cast operand or the original point expression.
 rust/crates/plan/src/access.rs	selected_ids	shell	Walks single-column disjunctions, decodes the point_read operands and expands each key through equal_ids only after every disjunct supplied its IDs.
 rust/crates/plan/src/access.rs	union	shell	Unites the sets returned by union_inputs and rechecks the deduplicated sizes through bounded.
 rust/crates/plan/src/access.rs	value_array	shell	Projects NULL to ParameterArray::Null and a list to its length and view, which array_points admits, and refuses every other value
@@ -23723,14 +23730,17 @@ rust/crates/plan/src/allocation.rs	relation_storage	shell	Charges page capacitie
 rust/crates/plan/src/allocation.rs	scan_bound	shell	Charges the temporal filters and predicates before scan storage
 rust/crates/plan/src/allocation.rs	scan_storage	shell	Measures table names, columns, backfill and points with the checked scan bounds
 rust/crates/plan/src/allocation.rs	schema_allocation_bound	shell	Accumulates field bounds over the fixed schema overhead with checked addition
+rust/crates/plan/src/backfill.rs	backfill_branch	shell	Extract the single versioned backfill branch.
 rust/crates/plan/src/backfill.rs	backfill_bytes	shell	Folds retained sizes with retyped_bytes and column_bytes and propagates component errors
 rust/crates/plan/src/backfill.rs	backfill_parts	shell	Destructures the two projection forms and projects their operands and reconstructed span basis into backfill_step::projection.
 rust/crates/plan/src/backfill.rs	beneath_backfill	shell	Substitutes the column and literal admitted by goes_beneath into the comparison and renders the operators from guarded_probe.
+rust/crates/plan/src/backfill.rs	binary_constant_test	shell	Recurse through disjunctions and delegate comparisons to holds_constant.
 rust/crates/plan/src/backfill.rs	compares_with_constants	shell	Walks the disjunctions identified by predicate and forwards leaves to holds_constant and list_test.
 rust/crates/plan/src/backfill.rs	literal_bytes	shell	Projects the binary literal into record_field::fixed for an exact eight-byte read
 rust/crates/plan/src/backfill.rs	lower_endpoint	shell	Extracts the written operand and literal bytes for the span_step decision
 rust/crates/plan/src/backfill.rs	operand	shell	Projects an expression variant to the Operand tag used by projection, holds_constant and list_test.
 rust/crates/plan/src/backfill.rs	passes_rows	shell	Folds backfill_step::never_fails over positional and recognized backfill expressions
+rust/crates/plan/src/backfill.rs	project_shown	shell	Project each visible field over its stored scan expression.
 rust/crates/plan/src/backfill.rs	reads_as	shell	Passes table identities and comparisons of columns and history to backfill_step::reads_alike
 rust/crates/plan/src/backfill.rs	shown	shell	Builds COALESCE or CASE using missing_means_backfill and BackfillSpan::bytes
 rust/crates/plan/src/backfill.rs	shown_column_type	shell	Applies nullable type construction according to reachable_drop and may_lack_column
@@ -23740,6 +23750,8 @@ rust/crates/plan/src/backfill.rs	shown_type	shell	Applies coalesce_type or join_
 rust/crates/plan/src/backfill.rs	shows_backfill	shell	Projects the presence of the pair returned by backfill_parts.
 rust/crates/plan/src/backfill.rs	span_of	shell	Extracts version operands, checks span_form and requires exact expression equality after reconstruction by within.
 rust/crates/plan/src/backfill.rs	stored_type	shell	Looks up the stored type of a named backfilled column.
+rust/crates/plan/src/backfill.rs	substitute_cell	shell	Rewrite columns selected by the backfill ID check.
+rust/crates/plan/src/backfill.rs	upper_endpoint	shell	Read the upper literal of a strict span bound.
 rust/crates/plan/src/backfill.rs	version_of	shell	Builds the substring expression at WRITTEN_VERSION
 rust/crates/plan/src/backfill.rs	with_backfills	shell	Installs definitions and their shown types in the binding and orders the keys when needs_order holds.
 rust/crates/plan/src/backfill.rs	within	shell	Renders the comparisons, byte literals and junction from version_test over the written basis.
@@ -23825,10 +23837,12 @@ rust/crates/plan/src/catalog.rs	parse_system_scalar_type	shell	thin planner cata
 rust/crates/plan/src/catalog.rs	place_demand	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	position	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	qualified_name_bytes	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	qualifier_parts	shell	Collect optional schema and database component comparisons.
 rust/crates/plan/src/catalog.rs	quoted	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	reached_tables	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	reaches_the_same	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	record	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	record_reached	shell	Apply a reached-table action to the recorded path.
 rust/crates/plan/src/catalog.rs	recorded	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	replay	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	resolve	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
@@ -23841,19 +23855,26 @@ rust/crates/plan/src/catalog.rs	schemas	shell	thin planner catalog/schema/lookup
 rust/crates/plan/src/catalog.rs	scope_symbol	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	spec	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	system_catalog_size	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	system_clock	shell	Materialize time fields from static catalog descriptors.
 rust/crates/plan/src/catalog.rs	system_id	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	system_instant_type	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	system_number	shell	Materialize the classified numeric field type.
 rust/crates/plan/src/catalog.rs	system_relation	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	system_tags_type	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	system_temporal_type	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	table	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	table_list_bytes	shell	Fold binding sizes with checked capacity arithmetic.
+rust/crates/plan/src/catalog.rs	table_lookup_bytes	shell	Combine the qualified name and optional binding charges.
 rust/crates/plan/src/catalog.rs	table_not_found	shell	Attaches caller wording to the fixed TABLE_NOT_FOUND anomaly.
 rust/crates/plan/src/catalog.rs	tables	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	three_part_tables	shell	Translate the database verdict to a table or typed anomaly.
 rust/crates/plan/src/catalog.rs	transaction_scoped	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	try_from	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	try_new	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	two_part_tables	shell	Build candidate tables under the two-part database decision.
 rust/crates/plan/src/catalog.rs	unqualified	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	unquoted	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
+rust/crates/plan/src/catalog.rs	validate_schema_field	shell	Report duplicate IDs before validating a field type.
 rust/crates/plan/src/constants.rs	constant	shell	folds row dependencies across nonvolatile expressions
 rust/crates/plan/src/constants.rs	exhausted	shell	constructs the typed parameter exhaustion refusal
 rust/crates/plan/src/constants.rs	expr_has_fallible_constant	shell	Uses inspect to skip parameters and completed searches, then folds reads_row over fallible nonvolatile expressions.

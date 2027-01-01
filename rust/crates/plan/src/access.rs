@@ -53,19 +53,7 @@ impl TableKeys {
                 selected().map(|ids| ids.iter().map(|id| rows.iid(id)).collect()),
                 BTreeSet::from([Place::Home]),
             ),
-            ScanRoute::ById => match selected() {
-                Some(ids) => {
-                    let mut iids = BTreeSet::new();
-                    let mut places = BTreeSet::new();
-                    for id in &ids {
-                        let place = rows.place(id);
-                        iids.insert(rows.iid_at(place, id));
-                        places.insert(place);
-                    }
-                    Self::bounded(Some(iids), places)
-                }
-                None => Self::Unbounded,
-            },
+            ScanRoute::ById => Self::placed_ids(selected(), rows),
             ScanRoute::ByColumn(column) => {
                 let ids = selected();
                 let places = selected_ids(scan, parameters, column).map(|localities| {
@@ -75,6 +63,22 @@ impl TableKeys {
                 Self::by_locality(ids, places, rows)
             }
         }
+    }
+
+    fn bounded_rows(&self) -> Option<&BTreeSet<Iid>> {
+        match self {
+            Self::Rows { iids, .. } => Some(iids),
+            Self::Places(_) | Self::Unbounded => None,
+        }
+    }
+
+    fn placed_ids(ids: Option<Vec<EntityId>>, rows: &dyn RowKeying) -> Self {
+        let Some(ids) = ids else { return Self::Unbounded; };
+        let (iids, places) = ids.iter().map(|id| {
+            let place = rows.place(id);
+            (rows.iid_at(place, id), place)
+        }).unzip();
+        Self::bounded(Some(iids), places)
     }
 
     fn explicit_points(iids: &BTreeSet<Iid>, home: bool) -> Self {
@@ -151,26 +155,34 @@ impl ScanKeys {
         let mut pending = vec![relation];
         while let Some(relation) = pending.pop() {
             if let RelationNode::Scan(scan) = relation.node() {
-                let name = &scan.table.name;
-                match scan.table.source() {
-                    TableSource::Stored => {
-                        if access_step::reads_ended(scan.system_time == TemporalFilter::Default, scan.includes_expired) {
-                            keys.ended.insert(name.clone());
-                        }
-                        let found = TableKeys::for_scan(scan, parameters, keying(name)?.as_ref());
-                        keys.include(name, found);
-                    }
-                    TableSource::System(id) => {
-                        let demand = SystemCatalog::rtdb().place_demand(id);
-                        keys.system_places = Some(access_step::system_demand(keys.system_places, demand));
-                    }
-                    // Another system owns the rows, so no claim of this database covers them.
-                    TableSource::External => {}
-                }
+                keys.include_scan(scan, parameters, &keying)?;
             }
             pending.extend(relation.children().into_iter().map(|child| child.as_ref()));
         }
         Ok(keys)
+    }
+
+    fn include_scan(
+        &mut self, scan: &Scan, parameters: &(impl IdentityParameters + ?Sized),
+        keying: &impl Fn(&QualifiedTable) -> Result<Arc<dyn RowKeying>>,
+    ) -> Result<()> {
+        let name = &scan.table.name;
+        match scan.table.source() {
+            TableSource::Stored => {
+                if access_step::reads_ended(scan.system_time == TemporalFilter::Default, scan.includes_expired) {
+                    self.ended.insert(name.clone());
+                }
+                let found = TableKeys::for_scan(scan, parameters, keying(name)?.as_ref());
+                self.include(name, found);
+            }
+            TableSource::System(id) => {
+                let demand = SystemCatalog::rtdb().place_demand(id);
+                self.system_places = Some(access_step::system_demand(self.system_places, demand));
+            }
+            // Another system owns the rows, so no claim of this database covers them.
+            TableSource::External => {}
+        }
+        Ok(())
     }
 
     fn include(&mut self, name: &QualifiedTable, found: TableKeys) {
@@ -189,10 +201,7 @@ impl ScanKeys {
     pub fn claim_footprint(&self, database: &str, at_cut: bool) -> ClaimFootprint {
         let mut regions = Vec::new();
         for (name, keys) in &self.stored {
-            let rows = match keys {
-                TableKeys::Rows { iids, .. } => Some(iids),
-                TableKeys::Places(_) | TableKeys::Unbounded => None,
-            };
+            let rows = keys.bounded_rows();
             match access_step::claim_scope(name.database == database, rows, at_cut, self.ended.contains(name)) {
                 ClaimScope::ForeignDatabase => return ClaimFootprint::default(),
                 ClaimScope::Table => regions.push(ClaimRegion::Table(name.table.clone())),
@@ -228,19 +237,7 @@ fn selected_ids(
 ) -> Option<Vec<EntityId>> {
     let column = scan.columns.iter().find(|field| field.name == name)?;
     let id = column.id;
-    fn disjuncts<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
-        match expr {
-            Expr::Binary {
-                op: crate::BinaryOp::Or,
-                left,
-                right,
-            } => {
-                disjuncts(left, out);
-                disjuncts(right, out);
-            }
-            other => out.push(other),
-        }
-    }
+
     scan.predicates
         .iter()
         .filter(|predicate| {
@@ -250,11 +247,10 @@ fn selected_ids(
             let mut clauses = Vec::new();
             disjuncts(predicate, &mut clauses);
             let mut ids = Vec::new();
-            for clause in clauses {
-                let shape = point_clause(clause)?;
-                let read = access_step::point_read(id.0, ids.len(), shape)?;
-                append_points(read, parameters, &mut ids)?;
-            }
+            clauses.into_iter().try_for_each(|clause| {
+                let read = access_step::point_read(id.0, ids.len(), point_clause(clause)?)?;
+                append_points(read, parameters, &mut ids)
+            })?;
             Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())
         })
 }
@@ -281,20 +277,12 @@ fn point_clause(clause: &Expr) -> Option<PointClause<'_, Expr>> {
         Expr::In { expr, values, negated } => {
             PointClause::List { column: direct(expr), negated: *negated, values }
         }
-        Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == crate::ScalarId::IdEqAny => {
-            let [Expr::Column { id, .. }, Expr::Parameter { index, .. }] = args.as_slice() else { return None };
-            PointClause::Array { column: id.0, parameter: *index }
-        }
-        _ => return None,
+        _ => return array_clause(clause),
     })
 }
 
 fn point_id(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<EntityId> {
-    let uuid = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Uuid);
-    let (operand, cast) = match expr {
-        Expr::Cast { expr, plan } if *plan.result_type() == uuid => (expr.as_ref(), true),
-        _ => (expr, false),
-    };
+    let (operand, cast) = point_operand(expr);
     match operand {
         Expr::Literal(value) => value_id(value, cast),
         Expr::Parameter { index, .. } => parameters.id(*index, cast),
@@ -303,11 +291,12 @@ fn point_id(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Opt
 }
 
 pub fn value_id(value: &Value, cast_uuid: bool) -> Option<EntityId> {
-    if !cast_uuid { return value.entity_id().ok(); }
-    match value {
-        Value::Uuid(bytes) => Some(EntityId::Uuid(*bytes)),
-        Value::Utf8(text) => EntityId::uuid(text).ok(),
-        _ => None,
+    use access_step::CastIdentity;
+    match identity_operand(value, cast_uuid) {
+        CastIdentity::Native => access_step::decoded_key(value.entity_id()),
+        CastIdentity::Bytes(key) => Some(EntityId::Uuid(key)),
+        CastIdentity::Text(key) => access_step::decoded_key(EntityId::uuid(key)),
+        CastIdentity::Refuse => None,
     }
 }
 
@@ -318,7 +307,7 @@ fn equal_ids(id: EntityId, data_type: &rtdb_storage_encoding::logical::LogicalTy
     let Some(bytes) = identity_bytes(&id) else { return vec![id] };
     let mut ids = Vec::new();
     data_type.any_scalar_leg(|leg| {
-        ids.extend(byte_identity(byte_key(leg, bytes.len()), bytes));
+        ids.extend(byte_key(leg, bytes.len()).and_then(|kind| byte_identity(kind, bytes)));
         false
     });
     let represented = ids.contains(&id);
@@ -335,14 +324,14 @@ fn identity_bytes(id: &EntityId) -> Option<&[u8]> {
     })
 }
 
-fn byte_identity(kind: Option<crate::tests_beneath::ByteKey>, bytes: &[u8]) -> Option<EntityId> {
+fn byte_identity(kind: crate::tests_beneath::ByteKey, bytes: &[u8]) -> Option<EntityId> {
     use crate::tests_beneath::ByteKey;
     use rtdb_storage_encoding::id::Keyword;
-    let text = || std::str::from_utf8(bytes).ok().map(str::to_owned);
-    match kind? {
+    let text = || access_step::decoded_key(std::str::from_utf8(bytes)).map(str::to_owned);
+    match kind {
         ByteKey::String => text().map(EntityId::String),
         ByteKey::Keyword => text().map(|name| EntityId::Keyword(Keyword::from_name(name))),
-        ByteKey::Uuid => bytes.try_into().ok().map(EntityId::Uuid),
+        ByteKey::Uuid => access_step::decoded_key(bytes.try_into()).map(EntityId::Uuid),
         ByteKey::Binary => Some(EntityId::Binary(bytes.to_vec())),
     }
 }
@@ -354,18 +343,13 @@ fn collect_array_ids(
 ) -> Option<()> {
     let input = parameters.array(index)?;
     match access_step::array_points(ids.len(), input)? {
-        ParameterArray::Null => {}
-        ParameterArray::Cells(_, cells) => {
-            for cell in cells { ids.extend(cell?); }
-        }
-        ParameterArray::Values(_, values) => {
-            for value in values.iter() {
-                let null = matches!(value.as_ref(), Value::Null | Value::Undefined);
-                ids.extend(access_step::array_cell_step(null, || value.entity_id().ok())?);
-            }
-        }
+        ParameterArray::Null => Some(()),
+        ParameterArray::Cells(_, cells) => append_cells(ids, cells),
+        ParameterArray::Values(_, values) => append_cells(ids, values.iter().map(|value| {
+            let null = matches!(value.as_ref(), Value::Null | Value::Undefined);
+            access_step::array_cell_step(null, || access_step::decoded_key(value.entity_id()))
+        })),
     }
-    Some(())
 }
 
 pub fn value_array<I>(parameter: &Value) -> Option<IdentityArray<'_, I>> {
@@ -902,5 +886,56 @@ mod tests {
             TableKeys::for_scan(&scan, &[ids][..], &rows),
             TableKeys::Places(places)
         );
+    }
+}
+
+fn array_clause(clause: &Expr) -> Option<PointClause<'_, Expr>> {
+    let Expr::Call { dispatch, args, .. } = clause else { return None };
+    if dispatch.scalar_id() != crate::ScalarId::IdEqAny { return None; }
+    let [Expr::Column { id, .. }, Expr::Parameter { index, .. }] = args.as_slice() else { return None };
+    Some(PointClause::Array { column: id.0, parameter: *index })
+}
+
+fn append_cells(ids: &mut Vec<EntityId>, mut cells: impl Iterator<Item = Option<Option<EntityId>>>) -> Option<()> {
+    cells.all(|cell| access_step::append_array_key(ids, cell)).then_some(())
+}
+
+fn identity_operand(value: &Value, cast: bool) -> access_step::CastIdentity<[u8; 16], &str> {
+    let (bytes, text) = match value {
+        Value::Uuid(bytes) => (Some(*bytes), None),
+        Value::Utf8(text) => (None, Some(text.as_str())),
+        _ => (None, None),
+    };
+    access_step::cast_identity(cast, bytes, text)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_unreadable_array_cell_stops_before_later_keys() {
+    let mut ids = Vec::new();
+    let cells = [Some(None), Some(Some(EntityId::Integer(1))), None, Some(Some(EntityId::Integer(2)))];
+    assert_eq!(append_cells(&mut ids, cells.into_iter()), None);
+    assert_eq!(ids, [EntityId::Integer(1)]);
+}
+
+fn disjuncts<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
+    match expr {
+        Expr::Binary {
+            op: crate::BinaryOp::Or,
+            left,
+            right,
+        } => {
+            disjuncts(left, out);
+            disjuncts(right, out);
+        }
+        other => out.push(other),
+    }
+}
+
+fn point_operand(expr: &Expr) -> (&Expr, bool) {
+    let uuid = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Uuid);
+    match expr {
+        Expr::Cast { expr, plan } if *plan.result_type() == uuid => (expr.as_ref(), true),
+        _ => (expr, false),
     }
 }
