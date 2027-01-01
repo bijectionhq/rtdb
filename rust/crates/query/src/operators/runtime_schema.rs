@@ -347,8 +347,27 @@ fn aggregate_schema<T: EmissionOutput>(
 fn pair_schema(
     rule: SchemaPair<rtdb_plan::JoinKind, &Option<Expr>>, (left, right): (Schema, Schema), declared: &Schema, emitter: &Emitter<'_>,
 ) -> Result<Schema> {
+    use rtdb_plan::JoinKind;
     match rule {
         SchemaPair::Let => Ok(right),
+        SchemaPair::Join(JoinKind::Inner | JoinKind::Cross, condition) => {
+            // Logical equality alone does not establish struct field or union leg order.
+            let flat = |field: &Field| match &field.data_type {
+                L::Nothing | L::Null | L::Scalar(_) => true,
+                L::Maybe(inner) => inner.is_plain_leg(),
+                L::List { .. } | L::Struct(_) | L::Union(_) | L::RunEndEncoded { .. } => false,
+            };
+            let joined = if declared.fields().iter().all(flat) && left.fields().iter().chain(right.fields()).eq(declared.fields()) {
+                declared.clone()
+            } else {
+                left.concat(&right)?
+            };
+            schema_step::join_schema_step(
+                &left, &right, condition.as_ref(),
+                |expr, _, _| expression_type(expr, &joined, emitter).map(drop),
+                |_, _| Ok(joined.clone()),
+            )
+        }
         SchemaPair::Join(kind, condition) => schema_step::join_schema_step(
             &left, &right, condition.as_ref(),
             |expr, a, b| expression_type(expr, &a.concat(b)?, emitter).map(drop),
@@ -743,6 +762,34 @@ mod parameter_tests {
             assert_eq!(compiled.emit_schema(&physical, &invalid, &memory, mode).err(), Some(error));
         }
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn inner_join_predicates_see_retyped_inputs_and_preserve_nested_field_order() {
+        use rtdb_plan::JoinKind;
+        let memory = MemoryBudget::new(1 << 20);
+        let reservation = memory.reserve(4096).unwrap();
+        let emitter = Emitter { parameters: &[], locals: &BTreeMap::new(), mode: EmissionMode::Execution, outer: &[], reservation: &reservation, memory: &memory };
+        let integer = L::Scalar(ScalarType::I64);
+        let left = Schema::new(vec![field(0, integer.clone().maybe())]).unwrap();
+        let right = |ty| Schema::new(vec![field(1, ty)]).unwrap();
+        let declared = left.concat(&right(integer.clone())).unwrap();
+        let predicate = Some(Expr::unary(UnaryOp::IsNotNull, Expr::unary(UnaryOp::BitNot, field(1, integer.clone()).expression())));
+        let join = |kind, condition: &Option<Expr>, ty, output: &Schema| {
+            pair_schema(SchemaPair::Join(kind, condition), (left.clone(), right(ty)), output, &emitter)
+        };
+        let unchanged = join(JoinKind::Inner, &predicate, integer.clone(), &declared).unwrap();
+        assert!(std::ptr::eq(unchanged.fields(), declared.fields()));
+        assert!(join(JoinKind::Inner, &predicate, L::Scalar(ScalarType::Utf8), &declared).is_err());
+        let changed = join(JoinKind::Inner, &predicate, L::Scalar(ScalarType::I32), &declared).unwrap();
+        assert_eq!(changed.fields()[1].data_type, L::Scalar(ScalarType::I32));
+        let outer = join(JoinKind::Left, &predicate, integer.clone(), &declared).unwrap();
+        assert_eq!(outer.fields()[1].data_type, integer.clone().maybe());
+        let nested = |names: [&str; 2]| L::Struct(names.map(|name| (name.to_owned(), integer.clone())).into());
+        let reversed = left.concat(&right(nested(["b", "a"]))).unwrap();
+        let joined = join(JoinKind::Cross, &None, nested(["a", "b"]), &reversed).unwrap();
+        let L::Struct(children) = &joined.fields()[1].data_type else { panic!() };
+        assert_eq!(children.keys().map(String::as_str).collect::<Vec<_>>(), ["a", "b"]);
     }
 
     #[test]
