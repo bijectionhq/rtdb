@@ -88,24 +88,36 @@ impl<T: AxisValue> Node<T> {
          Self::less(right, self.removed).expect("right sample minimum"))
     }
 
-    fn insert(node: &Arc<Self>, at: Version, sample: Sampled<T>) -> Arc<Self> {
+    fn insert(node: &mut Arc<Self>, at: Version, sample: Sampled<T>) {
         let prefix = (node.first.0 ^ node.last.0).leading_zeros();
         if let Some(before) = epochs_step::outside_prefix((node.first.0 ^ at.0).leading_zeros(), prefix, at.0, node.first.0) {
             let added = Self::sample(at, sample);
-            return if before { Self::branch(added, Arc::clone(node)) }
+            *node = if before { Self::branch(added, Arc::clone(node)) }
             else { Self::branch(Arc::clone(node), added) };
+            return;
         }
-        Self::insert_inside(node, at, sample, prefix)
+        Arc::make_mut(node).insert_inside(at, sample, prefix);
     }
 
-    fn insert_inside(node: &Arc<Self>, at: Version, sample: Sampled<T>, prefix: u32) -> Arc<Self> {
-        match &node.contents {
-            Contents::Sample(_) => Self::sample(at, sample),
+    fn insert_inside(&mut self, at: Version, sample: Sampled<T>, prefix: u32) {
+        // A pending subtraction belongs only to the old children, never to the incoming sample.
+        if self.removed != 0 && let Contents::Branch(left, right) = &self.contents {
+            let (left, right) = self.children(left, right);
+            self.contents = Contents::Branch(left, right);
+        }
+        self.removed = 0;
+        match &mut self.contents {
+            Contents::Sample(current) => {
+                *current = sample;
+                self.minimum = sample.value.count();
+            }
             Contents::Branch(left, right) => {
                 let bit = 1u64 << (u64::BITS - prefix - 1);
-                let (left, right) = node.children(left, right);
-                if at.0 & bit == 0 { Self::branch(Self::insert(&left, at, sample), right) }
-                else { Self::branch(left, Self::insert(&right, at, sample)) }
+                if at.0 & bit == 0 { Self::insert(left, at, sample); }
+                else { Self::insert(right, at, sample); }
+                self.first = left.first;
+                self.last = right.last;
+                self.minimum = left.minimum.into_iter().chain(right.minimum).min();
             }
         }
     }
@@ -193,10 +205,10 @@ impl<T: AxisValue> Samples<T> {
     }
 
     pub(super) fn insert(&mut self, at: Version, sample: Sampled<T>) {
-        self.0 = Some(match &self.0 {
+        match &mut self.0 {
             Some(node) => Node::insert(node, at, sample),
-            None => Node::sample(at, sample),
-        });
+            None => self.0 = Some(Node::sample(at, sample)),
+        }
     }
 
     /// Updates covered subtrees lazily, descending across a threshold only to retire newly rare samples.
@@ -266,6 +278,34 @@ impl<T: AxisValue> FromIterator<(Version, Sampled<T>)> for Samples<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn insertion_reuses_private_paths_and_detaches_old_adjustments_from_new_samples() -> Result<()> {
+        let sample = |value: i128| Sampled { clock: None, value };
+        let mut tree: Samples<_> = [(Version(1), sample(20)), (Version(u64::MAX - 1), sample(30))].into_iter().collect();
+        let root = |tree: &Samples<i128>| Arc::as_ptr(tree.0.as_ref().unwrap());
+        let first = root(&tree);
+        for at in (0..256_u64).map(u64::reverse_bits).chain([u64::MAX]) {
+            tree.insert(Version(at), sample(40));
+            assert_eq!(root(&tree), first);
+        }
+        assert_eq!((tree.first(), tree.last()), (Some(Version(0)), Some(Version(u64::MAX))));
+        tree.subtract(Version(0)..=Version(u64::MAX), 10)?;
+        let old = tree.clone();
+        tree.insert(Version(1), sample(55));
+        tree.insert(Version(2), sample(5));
+        assert_ne!(root(&tree), root(&old));
+        assert_eq!(old.at(Version(2)).unwrap().1.value, 10);
+        assert_eq!(tree.at(Version(1)).unwrap().1.value, 55);
+        assert_eq!(tree.at(Version(2)).unwrap().1.value, 5);
+        assert_eq!(tree.at(Version(u64::MAX - 1)).unwrap().1.value, 20);
+        assert!(tree.subtract(Version(0)..=Version(u64::MAX), 6).is_err());
+        tree.subtract(Version(0)..=Version(u64::MAX), 5)?;
+        assert_eq!(tree.at(Version(2)).unwrap().1.value, 0);
+        assert_eq!(tree.at(Version(u64::MAX)).unwrap().1.value, 25);
+        assert_eq!(old.at(Version(u64::MAX)).unwrap().1.value, 30);
+        Ok(())
+    }
 
     #[test]
     fn retired_term_does_not_limit_later_overlapping_erasure() -> Result<()> {
