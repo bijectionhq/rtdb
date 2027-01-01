@@ -88,6 +88,47 @@ pub(super) open spec fn gone(restores: Seq<RestoreLink>, version: u64) -> bool {
 
 } // verus!
 
+/// Seek the first marker at or below `bound` from `start` in newest-first order.
+/// Double the distance already covered until the midpoint is closer, then bisect.
+/// A short nested run costs only its own length, independent of the remaining history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start <= restores@.len(),
+    ensures
+        start <= out <= restores@.len(),
+        nested(restores@) ==> forall|i: int| start <= i < out ==> (#[trigger] restores@[i]).marker.0 > bound,
+        nested(restores@) ==> forall|i: int| out <= i < restores@.len() ==> (#[trigger] restores@[i]).marker.0 <= bound,
+))]
+fn first_not_above(restores: &[RestoreLink], start: usize, bound: u64) -> usize {
+    let mut low = start;
+    let mut high = restores.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            start <= low <= high <= restores@.len(),
+            nested(restores@) ==> forall|i: int| start <= i < low ==> (#[trigger] restores@[i]).marker.0 > bound,
+            nested(restores@) ==> forall|i: int| high <= i < restores@.len() ==> (#[trigger] restores@[i]).marker.0 <= bound,
+        decreases high - low,
+    ))]
+    while low < high {
+        let covered = low - start;
+        let half = (high - low) / 2;
+        let probe = low + if covered < half { covered } else { half };
+        let marker = restores[probe].marker.0;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if nested(restores@) {
+                assert forall|i: int| 0 <= i < restores@.len() implies
+                    (i < probe ==> (#[trigger] restores@[i]).marker.0 > marker)
+                    && (i > probe ==> restores@[i].marker.0 < marker) by {
+                    assert(restores@[probe as int].cap.0 < marker);
+                    assert(restores@[i].cap.0 < restores@[i].marker.0);
+                }
+            }
+        }
+        if marker > bound { low = probe + 1; } else { high = probe; }
+    }
+    low
+}
+
 /// Restores come newest first, and one whose marker lies above the line that is left has undone nothing of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -122,8 +163,24 @@ pub(super) fn surviving_span(
     ))]
     while next < restores.len() {
         let link = restores[next];
+        if link.marker.0 > last.0 {
+            let after = first_not_above(restores, next + 1, last.0);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if chained(restores@) {
+                    assert forall|k: int| next <= k < after && (#[trigger] restores@[k]).marker.0 <= head.0
+                        implies last.0 <= restores@[k].cap.0 by {
+                        assert(restores@[k].marker.0 > last.0);
+                        let p = choose|p: int| 0 <= p < next && last.0 == (#[trigger] restores@[p]).cap.0
+                            && restores@[p].marker.0 <= head.0 && by_cap(restores@[p], asked);
+                        assert(restores@[p].cap.0 < restores@[k].marker.0);
+                    }
+                }
+            }
+            next = after;
+            continue;
+        }
         next += 1;
-        if link.marker.0 > last.0 { continue; }
         let Some(commit) = link.marker_commit else { continue; };
         let same_instant = match search {
             TimeSearch::LastAtOrBefore => true,
@@ -140,7 +197,7 @@ pub(super) fn surviving_span(
 }
 
 /// The first version from `asked` on that no restore undid. Restores come newest first. A later restore can undo the marker of an
-/// earlier one, so the walk starts at the earliest.
+/// earlier one, so the walk starts at the earliest marker strictly above the bound.
 ///
 /// A floor at a bound goes there: every version that it passes over is gone already, so it drops none that can still be read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -151,7 +208,7 @@ pub(super) fn surviving_span(
 ))]
 pub(super) fn first_surviving(asked: Version, restores: &[RestoreLink]) -> Version {
     let mut at = asked.0;
-    let mut left = restores.len();
+    let mut left = first_not_above(restores, 0, asked.0);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             left <= restores@.len(),
@@ -189,6 +246,30 @@ mod tests {
         let restores = [link(9, 90, 30, 300), link(10, 100, 20, 200), link(3, 30, 5, 50)];
         surviving_span(Version(head), Timestamp(asked), &restores, search)
             .map(|span| (span.first.0, span.last.0)).map_err(|link| link.marker.0)
+    }
+
+    #[test]
+    fn marker_seek_agrees_with_a_linear_walk_at_every_nested_endpoint() {
+        let mut restores: Vec<_> = (11..=200).rev().map(|marker| link(10, 100, marker, marker as i64 * 10)).collect();
+        restores.push(link(5, 50, 10, 100));
+        for bound in (0..=201).chain([u64::MAX]) {
+            for start in [0, 1, 7, restores.len() - 1, restores.len()] {
+                let skipped = restores.iter().skip(start).take_while(|r| r.marker.0 > bound).count();
+                assert_eq!(first_not_above(&restores, start, bound), start + skipped);
+            }
+            let expected = restores.iter().rev().fold(bound, |at, r| r.span().advance(at));
+            assert_eq!(first_surviving(Version(bound), &restores), Version(expected));
+        }
+        for search in [TimeSearch::FirstAtOrAfter, TimeSearch::LastAtOrBefore] {
+            let span = |head, asked| surviving_span(Version(head), Timestamp(asked), &restores, search)
+                .map(|s| (s.first.0, s.last.0)).map_err(|r| r.marker.0);
+            assert_eq!(span(202, 101), Err(200));
+            assert_eq!(span(140, 101), Err(140));
+            assert_eq!(span(140, 100), Ok((10, 10)));
+            assert_eq!(span(140, 99), Err(10));
+            assert_eq!(span(140, 50), Ok((0, 5)));
+            assert_eq!(span(9, 99), Ok((0, 9)));
+        }
     }
 
     #[test]
