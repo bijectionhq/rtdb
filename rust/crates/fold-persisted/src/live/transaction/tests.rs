@@ -738,6 +738,29 @@ use arrow_array::Array;
     }
 
     #[test]
+    fn a_batch_walks_prefixes_in_order_and_returns_each_requested_history_in_input_order() {
+        let memory = MemoryBudget::new(1 << 26);
+        let docs = TableRef::new("public", "docs");
+        let mut live = LiveTable::new(docs.clone(), TrieConfig::new(4, 4).unwrap());
+        for id in 0..32 { live = live.append(&put(id, &memory), Timestamp(id)).unwrap(); }
+        assert!(live.trie().leaves().len() > 1);
+        let iid = |id| test_iid(&docs, &EntityId::Integer(id));
+        let mut keys = (0..40).map(iid).collect::<Vec<_>>();
+        keys.sort_unstable();
+        let shuffled = [8, 2, 8, 55, 1, 21, 33].map(iid);
+        for budget in [memory.prepay(1 << 20).unwrap(), Arc::clone(&memory)] {
+            for ids in [&keys[..], &shuffled[..]] {
+                let batch = live.batch_iid_rows(ids, &budget).unwrap();
+                assert_eq!(batch.len(), ids.len());
+                for (&id, (rows, span)) in ids.iter().zip(batch) {
+                    let found = span.map(|at| rows.as_ref().unwrap().headers[at]).collect::<Vec<_>>();
+                    assert_eq!(found, live.iid_headers(id).unwrap().collect::<Vec<_>>());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_snapshot_locates_a_leaf_once_and_a_later_append_relocates_it() {
         let memory = MemoryBudget::new(1 << 26);
         let mut live = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());

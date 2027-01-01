@@ -119,7 +119,8 @@ impl PointRead<'_> {
         let scan = self.gatherer.scan;
         let context = &self.gatherer.execution.context;
         let visibility = rtdb_query_scan::RowVisibility::for_scan(self.gatherer.partition, scan, bounds, context.visibility());
-        let pages = step::keeps_pages(iids.len()).then(|| PointPages::new(visibility.put_columns(scan)));
+        let pages = (step::keeps_pages(iids.len()) && self.gatherer.partition.trie_catalog().has_current_tries(&scan.table.name.table))
+            .then(|| PointPages::new(visibility.put_columns(scan)));
         let Some(rows) = self.resolve(bounds, iids, pages.as_ref()).await? else { return Ok(PointOutcome::Declined); };
         if rows.is_empty() { return Ok(PointOutcome::Empty); }
         let batch = self.select(self.gather(&rows, &visibility, pages.as_ref()).await?)?;

@@ -523,7 +523,13 @@ impl LiveTable {
     fn iid_span(rows: Option<&Arc<LocatedRows>>, iid: Iid) -> Result<std::ops::Range<usize>> {
         let counts = rows.map(|rows| {
             let first = rows.headers.partition_point(|header| header.iid < iid);
-            let equal = rows.headers.split_at(first).1.partition_point(|header| header.iid == iid);
+            let tail = rows.headers.split_at(first).1;
+            let equal = match tail {
+                [] => 0,
+                [head, ..] if head.iid != iid => 0,
+                [_, next, ..] if next.iid == iid => tail.partition_point(|header| header.iid == iid),
+                _ => 1,
+            };
             (rows.headers.len(), first, equal)
         });
         let (first, end) = table_step::iid_span_step(counts).ok_or_else(|| invalid("IID range exceeds the located rows"))?;
@@ -556,57 +562,50 @@ impl LiveTable {
             [iid] => return Ok(vec![self.iid_rows(*iid, prepaid)?]),
             _ => {}
         }
-        if let TrieNode::Leaf(leaf) = self.trie.root().as_ref() {
-            let rows = if let Some(memory) = prepaid {
-                let is_strictly_sorted = iids.windows(2).all(|w| w[0] < w[1]);
-                if is_strictly_sorted {
-                    Some(self.locate_iid_rows(leaf, iids.iter().copied(), Some(memory))?)
-                } else {
-                    let set: std::collections::BTreeSet<Iid> = iids.iter().copied().collect();
-                    Some(self.located_rows_of(leaf, &set, memory)?)
-                }
-            } else if let Some(rows) = self.cached_located_rows(leaf)? {
-                Some(rows)
-            } else {
-                Some(self.located_rows(leaf)?)
+        if iids.is_sorted_by(|left, right| left < right) {
+            return self.sorted_iid_rows(iids, prepaid);
+        }
+        let mut sorted = iids.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        let located = self.sorted_iid_rows(&sorted, prepaid)?;
+        iids.iter().map(|iid| {
+            sorted.binary_search(iid).ok().and_then(|index| located.get(index)).cloned()
+                .ok_or_else(|| invalid("An IID is missing from its sorted batch"))
+        }).collect()
+    }
+
+    /// A trie leaf covers a contiguous prefix range in IID order. Walk one run
+    /// at a time so an ordered request needs only its result vector.
+    fn sorted_iid_rows(
+        &self, mut iids: &[Iid], prepaid: Option<&Arc<MemoryBudget>>,
+    ) -> Result<Vec<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)>> {
+        let mut out = Vec::with_capacity(iids.len());
+        while let Some((&first, rest)) = iids.split_first() {
+            let Some(leaf) = self.leaf_for_iid(first)? else {
+                out.push((None, 0..0));
+                iids = rest;
+                continue;
             };
-            let mut out = Vec::with_capacity(iids.len());
-            for &iid in iids {
-                let span = Self::iid_span(rows.as_ref(), iid)?;
-                out.push((rows.as_ref().map(Arc::clone), span));
-            }
-            return Ok(out);
-        }
-        let mut leaves: Vec<Option<&rtdb_format::trie::Leaf>> = Vec::with_capacity(iids.len());
-        let mut by_leaf: BTreeMap<usize, (&rtdb_format::trie::Leaf, std::collections::BTreeSet<Iid>)> = BTreeMap::new();
-        for &iid in iids {
-            let leaf = self.leaf_for_iid(iid)?;
-            if let Some(leaf) = leaf {
-                let key = leaf as *const rtdb_format::trie::Leaf as usize;
-                by_leaf.entry(key).or_insert_with(|| (leaf, std::collections::BTreeSet::new())).1.insert(iid);
-            }
-            leaves.push(leaf);
-        }
-        let mut located_by_leaf: BTreeMap<usize, Option<Arc<LocatedRows>>> = BTreeMap::new();
-        for (key, (leaf, leaf_iids)) in by_leaf {
+            let path = leaf.path();
+            let following = if path.is_empty() { rest.len() } else {
+                rest.iter().take_while(|iid| rtdb_format::metadata::iid_path::path_contains(path, **iid)).count()
+            };
+            let (group, remaining) = iids.split_at(1 + following);
             let rows = if let Some(memory) = prepaid {
-                Some(self.located_rows_of(leaf, &leaf_iids, memory)?)
+                Some(self.locate_iid_rows(leaf, group.iter().copied(), Some(memory))?)
             } else if let Some(rows) = self.cached_located_rows(leaf)? {
                 Some(rows)
-            } else if let Some(only) = table_step::single_iid(leaf_iids.len(), leaf_iids.first().copied()) {
+            } else if let Some(only) = table_step::single_iid(group.len(), Some(first)) {
                 self.locate_single_iid_rows(leaf, only, self.shared_located_budget())?
             } else {
                 Some(self.located_rows(leaf)?)
             };
-            located_by_leaf.insert(key, rows);
-        }
-        let mut out = Vec::with_capacity(iids.len());
-        for (&iid, leaf) in iids.iter().zip(leaves) {
-            let rows = leaf
-                .and_then(|leaf| located_by_leaf.get(&(leaf as *const rtdb_format::trie::Leaf as usize)))
-                .and_then(|entry| entry.as_ref().map(Arc::clone));
-            let span = Self::iid_span(rows.as_ref(), iid)?;
-            out.push((rows, span));
+            for &iid in group {
+                let span = Self::iid_span(rows.as_ref(), iid)?;
+                out.push((rows.clone(), span));
+            }
+            iids = remaining;
         }
         Ok(out)
     }
