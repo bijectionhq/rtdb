@@ -60790,7 +60790,9 @@
         "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::tail_start": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
         "rtdb_erasure::passes::erasure::images::images_step::current_turn": "rust/crates/erasure/src/passes/erasure/images_step.rs",
         "rtdb_erasure::passes::erasure::images::images_step::resolution_source": "rust/crates/erasure/src/passes/erasure/images_step.rs",
-        "rtdb_erasure::passes::erasure::images::images_step::retirement": "rust/crates/erasure/src/passes/erasure/images_step.rs"
+        "rtdb_erasure::passes::erasure::images::images_step::retirement": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+        "rtdb_erasure::passes::erasure::audit::audit_w50_step::check_emptied": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs",
+        "rtdb_erasure::passes::erasure::audit::audit_w50_step::successor_data": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64031,6 +64033,20 @@
           "find": "else if ended { Retirement::Review }",
           "replace": "else if ended { Retirement::Superseded }",
           "defect": "Skip the retired keys of an ended member."
+        },
+        "erasure_check_emptied_mutant": {
+          "function": "rtdb_erasure::passes::erasure::audit::audit_w50_step::check_emptied",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs",
+          "find": "    sections && units != 0",
+          "replace": "    sections || units != 0",
+          "defect": "Audit emptied versions without a closed unit."
+        },
+        "erasure_successor_data_mutant": {
+          "function": "rtdb_erasure::passes::erasure::audit::audit_w50_step::successor_data",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs",
+          "find": "        None => prior,",
+          "replace": "        None => None,",
+          "defect": "Lose the prior data object on a metadata-only patch."
         }
       },
       "left_out": {

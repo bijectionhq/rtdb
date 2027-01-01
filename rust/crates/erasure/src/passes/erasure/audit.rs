@@ -160,8 +160,7 @@ impl<'a> ContentAudit<'a> {
     /// than pass for punctured.
     async fn opens(&mut self, store: &UnitStore, object: &ObjectKey) -> Result<Read> {
         let name = format!("punctured:{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&rtdb_store::sha256(object.as_str().as_bytes())));
-        if let Some(known) = self.known(&name) { return Ok(known) }
-        if !self.budget.admit() { return Ok(Read::Unread) }
+        if let Some(answer) = self.before_read(&name) { return Ok(answer); }
         match store.read_object(object, ObjectRead::Range(0..1)).await {
             Ok(_) => Ok(self.settle(name, true, 1)),
             Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => Ok(self.settle(name, false, 1)),
@@ -185,11 +184,24 @@ impl<'a> ContentAudit<'a> {
         // A later pass may owe unread rows beyond the local erase order even for the same object and cut.
         let name = source.audit_name(table, &key);
         let name = Self::data_name(role, name);
-        if let Some(known) = self.known(&name) { return Ok(known) }
-        if !self.budget.admit() { return Ok(Read::Unread) }
+        if let Some(answer) = self.before_read(&name) { return Ok(answer); }
         let (holds, unread, pages) = self.read_data(table, slug, file, source, role, &erased).await?;
-        if content_step::leave_open(holds, settles(of_rows(unread.len()))) { return Ok(self.leave_unread(name, table, key, unread, pages)); }
-        Ok(self.settle(name, holds, pages))
+        Ok(self.finish_rows(name, table, key, holds, unread, pages))
+    }
+
+    fn before_read(&mut self, name: &str) -> Option<Read> {
+        if let Some(known) = self.known(name) { return Some(known); }
+        if !self.budget.admit() { return Some(Read::Unread); }
+        None
+    }
+
+    fn finish_rows(
+        &mut self, name: String, table: &TableRef, key: ObjectKey, holds: bool, unread: BTreeSet<UnreadRow>, pages: usize,
+    ) -> Read {
+        if content_step::leave_open(holds, settles(of_rows(unread.len()))) {
+            return self.leave_unread(name, table, key, unread, pages);
+        }
+        self.settle(name, holds, pages)
     }
 
     fn data_name(role: ReadRole, name: String) -> String {
@@ -208,21 +220,34 @@ impl<'a> ContentAudit<'a> {
         let content = FileContent::new(&self.buffers, &self.memory, slug, &trie, table);
         let mut unread = BTreeSet::new();
         let held_pages = if !matches!(role, ReadRole::Subjects) {
-            let mut found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
-            if let ReadRole::Below(below) = role { super::plan::keep_below(&mut found, below); }
+            let found = self.held_in_view(&content, table, source, role).await?;
             if !found.versions.is_empty() {
                 return Ok((true, unread, found.pages));
             }
             // The rows of a file that is searched whole can be of a history that a restore undid, which has an order of its own.
-            let whole = matches!(role, ReadRole::Whole);
-            unread = found.unread;
-            unread.retain(|row| content_step::owes_reading(whole, source.precedes_erase(&row.version),
-                erased.slot(table, row.iid, row.version.time, row.version.version, row.version.ordinal).is_some()));
+            unread = Self::owed_rows(found.unread, role, source, table, erased);
             found.pages
         } else { 0 };
         let found = content.audit(erased).await?;
         let (holds, pages) = (!found.holding.is_empty(), held_pages + found.read + found.sealed_off);
         Ok((holds, unread, pages))
+    }
+
+    async fn held_in_view(
+        &self, content: &FileContent<'_>, table: &TableRef, source: SourceCut, role: ReadRole,
+    ) -> Result<rtdb_fold_persisted::persisted::HeldVersions> {
+        let mut found = self.dependencies.held_versions(content, table, self.closed_units, source).await?;
+        if let ReadRole::Below(below) = role { super::plan::keep_below(&mut found, below); }
+        Ok(found)
+    }
+
+    fn owed_rows(
+        mut unread: BTreeSet<UnreadRow>, role: ReadRole, source: SourceCut, table: &TableRef, erased: &ErasedSubjects,
+    ) -> BTreeSet<UnreadRow> {
+        let whole = matches!(role, ReadRole::Whole);
+        unread.retain(|row| content_step::owes_reading(whole, source.precedes_erase(&row.version),
+            erased.slot(table, row.iid, row.version.time, row.version.version, row.version.ordinal).is_some()));
+        unread
     }
 
     /// Whether `file`, as the root of `head` reads it, holds a row of a closed unit that no entry of `ledgers` names. The
@@ -237,14 +262,12 @@ impl<'a> ContentAudit<'a> {
             format!("{}-{}-{}:", cap.position, cap.system_time.0, content_step::shown_through(cap.valid_time.map(|last| last.0)))
         });
         let name = format!("unnamed:{shown}{}", source.audit_name(table, &key));
-        if let Some(known) = self.known(&name) { return Ok(known) }
-        if !self.budget.admit() { return Ok(Read::Unread) }
+        if let Some(answer) = self.before_read(&name) { return Ok(answer); }
         let trie = CatalogTrie::published(&file.descriptor)?;
         let found = FileContent::new(&self.buffers, &self.memory, slug, &trie, table).shown_versions(self.closed_units, cap).await?;
         let pages = found.pages;
         let (missed, unread) = Self::missed_rows(table, source, head, ledgers, found).await?;
-        if content_step::leave_open(missed, settles(of_rows(unread.len()))) { return Ok(self.leave_unread(name, table, key, unread, pages)); }
-        Ok(self.settle(name, missed, pages))
+        Ok(self.finish_rows(name, table, key, missed, unread, pages))
     }
 
     async fn missed_rows(
@@ -276,6 +299,12 @@ impl<'a> ContentAudit<'a> {
             return Ok(Read::Holds);
         }
         if erased.reach(table).is_none() { return Ok(Read::Clean) }
+        self.read_sections(store, table, file, source, erased).await
+    }
+
+    async fn read_sections(
+        &mut self, store: &UnitStore, table: &TableRef, file: &publication::File, source: SourceCut, erased: &ErasedSubjects,
+    ) -> Result<Read> {
         let mut read = Read::Clean;
         for held in &file.sections {
             let Some((key, _, _)) = super::sealed_object(held.object.as_ref())? else { continue };
@@ -288,8 +317,7 @@ impl<'a> ContentAudit<'a> {
         &mut self, store: &UnitStore, table: &TableRef, key: ObjectKey, source: SourceCut, erased: &ErasedSubjects,
     ) -> Result<Read> {
         let name = format!("section:{}", source.audit_name(table, &key));
-        if let Some(known) = self.known(&name) { return Ok(known) }
-        if !self.budget.admit() { return Ok(Read::Unread) }
+        if let Some(answer) = self.before_read(&name) { return Ok(answer); }
         let holds = match store.read_object(&key, ObjectRead::Whole).await {
             Ok(bytes) => names_subject(&rtdb_index::section::Section::decode(&bytes)?, table, erased),
             Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => false,
@@ -307,17 +335,25 @@ impl<'a> ContentAudit<'a> {
     pub(super) async fn named_without_image(
         &mut self, store: &UnitStore, table: &TableRef, slug: &TableSlug, tries: &TableTries, sources: &SourceCuts,
     ) -> Result<BTreeSet<String>> {
-        if self.closed_units.is_empty() || tries.files().iter().all(|file| section_objects(&file.descriptor).next().is_none()) {
+        let sections = tries.files().iter().any(|file| section_objects(&file.descriptor).next().is_some());
+        if !audit_w50_step::check_emptied(self.closed_units.len(), sections) {
             return Ok(BTreeSet::new());
         }
         let (emptied, read) = self.emptied_versions(table, slug, tries, sources).await?;
+        let naming = Self::naming_sections(store, tries, sources, &emptied).await?;
+        if naming.is_empty() { self.pending.extend(read); }
+        Ok(naming)
+    }
+
+    async fn naming_sections(
+        store: &UnitStore, tries: &TableTries, sources: &SourceCuts, emptied: &ViewVersions<'_>,
+    ) -> Result<BTreeSet<String>> {
         let mut naming = BTreeSet::new();
         for file in tries.files() {
             if emptied.beside(&[]).named_beside(store, &file.descriptor, sources.bind(file.source_catalog)?).await? {
                 naming.insert(file.descriptor.trie_key().to_owned());
             }
         }
-        if naming.is_empty() { self.pending.extend(read); }
         Ok(naming)
     }
 
@@ -329,10 +365,7 @@ impl<'a> ContentAudit<'a> {
         let mut emptied = ViewVersions::over(sources);
         let mut read = Vec::new();
         for file in tries.files() {
-            if data_key(&file.descriptor)?.is_none() || !super::plan::may_hold_emptied(&file.descriptor, self.closed_units)? { continue; }
-            let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
-            let name = format!("emptied:{}:{sections}", source.audit_name(table, &trie.metadata_key()));
-            if self.known(&name) == Some(Read::Clean) { continue; }
+            let Some((source, trie, name)) = self.emptied_candidate(file, table, sources, &sections)? else { continue };
             if !self.budget.admit() { break; }
             let found = FileContent::new(&self.buffers, &self.memory, slug, &trie, table).emptied_versions().await?;
             self.budget.spend(found.pages);
@@ -340,6 +373,16 @@ impl<'a> ContentAudit<'a> {
             read.push(name);
         }
         Ok((emptied, read))
+    }
+
+    fn emptied_candidate(
+        &self, file: &CatalogFile, table: &TableRef, sources: &SourceCuts, sections: &str,
+    ) -> Result<Option<(SourceCut, CatalogTrie, String)>> {
+        if data_key(&file.descriptor)?.is_none() || !super::plan::may_hold_emptied(&file.descriptor, self.closed_units)? { return Ok(None); }
+        let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
+        let name = format!("emptied:{}:{sections}", source.audit_name(table, &trie.metadata_key()));
+        if self.known(&name) == Some(Read::Clean) { return Ok(None); }
+        Ok(Some((source, trie, name)))
     }
 
     /// The files of this view of `table` beside which an index section names a version that no retained root shows. It needs
@@ -350,23 +393,37 @@ impl<'a> ContentAudit<'a> {
     ) -> Result<BTreeSet<String>> {
         let none = ViewVersions::over(sources);
         let mut naming = BTreeSet::new();
-        for file in tries.files() {
-            let shown = unseen.of(table, file.meta.object.name);
-            if shown.is_empty() { continue; }
-            let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
-            let name = format!("unseen:{}:{}:{}", source.audit_name(table, &trie.metadata_key()),
-                sections_digest(std::iter::once(file.descriptor.as_ref()))?, roots_digest(shown));
-            let read = match self.known(&name) {
-                Some(known) => known,
-                None if !self.budget.admit() => break,
-                None => {
-                    let holds = none.beside(shown).named_beside(store, &file.descriptor, source).await?;
-                    self.settle(name, holds, section_objects(&file.descriptor).count())
-                }
-            };
+        let visible = tries.files().iter().map(|file| (file, unseen.of(table, file.meta.object.name)));
+        for (file, shown) in visible.filter(|(_, shown)| !shown.is_empty()) {
+            let Some(read) = self.unseen_sections(store, &none, shown, file, table, sources).await? else { break };
             if read == Read::Holds { naming.insert(file.descriptor.trie_key().to_owned()); }
         }
         Ok(naming)
+    }
+
+    fn unseen_name(
+        file: &CatalogFile, table: &TableRef, shown: &[Shown], sources: &SourceCuts,
+    ) -> Result<(SourceCut, String)> {
+        let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
+        let name = format!("unseen:{}:{}:{}", source.audit_name(table, &trie.metadata_key()),
+            sections_digest(std::iter::once(file.descriptor.as_ref()))?, roots_digest(shown));
+        Ok((source, name))
+    }
+
+    async fn unseen_sections(
+        &mut self, store: &UnitStore, none: &ViewVersions<'_>, shown: &[Shown], file: &CatalogFile, table: &TableRef, sources: &SourceCuts,
+    ) -> Result<Option<Read>> {
+        let (source, name) = Self::unseen_name(file, table, shown, sources)?;
+        let file = &file.descriptor;
+        let read = match self.known(&name) {
+            Some(known) => known,
+            None if !self.budget.admit() => return Ok(None),
+            None => {
+                let holds = none.beside(shown).named_beside(store, file, source).await?;
+                self.settle(name, holds, section_objects(file).count())
+            }
+        };
+        Ok(Some(read))
     }
 
     /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`.
@@ -465,6 +522,18 @@ pub(super) struct Replaced {
     pub(super) publishers: BTreeSet<rtdb_keys::names::KeyringId>,
 }
 
+impl AuditFindings {
+    fn summarize(self, audit: &mut EraseAudit) {
+        let AuditFindings { files, held, sectioned, leftover, bearing, unnamed_files, .. } = self;
+        audit.data_files = files.len();
+        audit.held_artefacts = held.len();
+        audit.index_sections = sectioned.len();
+        audit.replaced_objects = leftover.len();
+        audit.value_bearing_records = bearing.len();
+        audit.unnamed_files = unnamed_files.len();
+    }
+}
+
 impl<'a> ErasureAudit<'a> {
     pub fn over(storage: &'a ErasureStorage) -> Self {
         Self { storage }
@@ -536,22 +605,9 @@ impl<'a> ErasureAudit<'a> {
         let plan = ErasePlan::over(&self.storage);
         let scope = plan.scope(erased.issuer).await?;
         let members = plan.members(erased.issuer, &scope).await?;
-        let sources = SourceCuts::read(self.storage.store().as_ref(), erased.issuer, &members).await?
-            .ordering(&self.storage, erased.issuer, erased.position, &members, family)?;
-        let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
-        let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
-        let visited = erased.tables(&plan, &reading).await?;
-        let routers = super::plan::retired_router_sections(erased.subjects);
-        let scope = plan.outside_reach(erased.issuer, &members, &subtree, &visited.tables).await?;
-        let search = AuditSearch { sources, visited, routers, scope };
+        let (search, reading, subtree) = self.audit_search(erased, &plan, &members, family).await?;
         self.audit_catalogs(erased, &plan, &members, reading, &search, content, &mut findings, &mut audit).await?;
-        let AuditFindings { files, held, sectioned, leftover, bearing, unnamed_files, .. } = findings;
-        audit.data_files = files.len();
-        audit.held_artefacts = held.len();
-        audit.index_sections = sectioned.len();
-        audit.replaced_objects = leftover.len();
-        audit.value_bearing_records = bearing.len();
-        audit.unnamed_files = unnamed_files.len();
+        findings.summarize(&mut audit);
         let audit = content.budget.conclude(audit);
         // The search for readers outside the subtree opened catalogs too, and the audit read none of their files.
         let mut read = plan.into_readings();
@@ -560,25 +616,51 @@ impl<'a> ErasureAudit<'a> {
         Ok((audit, roots))
     }
 
+    async fn audit_search<'m>(
+        &self, erased: &Erased<'_>, plan: &ErasePlan<'_>, members: &'m [Member], family: &BTreeSet<Uuid>,
+    ) -> Result<(AuditSearch, Vec<&'m Member>, BTreeSet<Uuid>)> {
+        let sources = SourceCuts::read(self.storage.store().as_ref(), erased.issuer, members).await?
+            .ordering(&self.storage, erased.issuer, erased.position, members, family)?;
+        let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
+        let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
+        let visited = erased.tables(plan, &reading).await?;
+        let routers = super::plan::retired_router_sections(erased.subjects);
+        let scope = plan.outside_reach(erased.issuer, members, &subtree, &visited.tables).await?;
+        let search = AuditSearch { sources, visited, routers, scope };
+        Ok((search, reading, subtree))
+    }
+
+    fn issuer_ledgers(&self, erased: &Erased<'_>, members: &[Member]) -> ReadLedgers<'_> {
+        let ancestors = members.iter().filter(|member| member.database == erased.issuer).flat_map(|own| own.chain.iter().copied())
+            .filter(|ancestor| *ancestor != erased.issuer);
+        let chain = std::iter::once(erased.issuer).chain(ancestors).collect();
+        ReadLedgers { storage: self.storage, chain, masks: None }
+    }
+
     async fn audit_catalogs(
         &self, erased: &Erased<'_>, plan: &ErasePlan<'_>, members: &[Member], reading: Vec<&Member>, search: &AuditSearch,
         content: &mut ContentAudit<'_>, findings: &mut AuditFindings, audit: &mut EraseAudit,
     ) -> Result<()> {
-        let ancestors = members.iter().filter(|member| member.database == erased.issuer).flat_map(|own| own.chain.iter().copied())
-            .filter(|ancestor| *ancestor != erased.issuer);
-        let chain = std::iter::once(erased.issuer).chain(ancestors).collect();
-        let mut ledgers = ReadLedgers { storage: self.storage, chain, masks: None };
+        let mut ledgers = self.issuer_ledgers(erased, members);
         for member in reading {
             let head = plan.newest_head(member)?;
             for catalog in plan.retained_catalogs(member).await? {
                 self.audit_sketches(erased, &catalog, head.as_ref(), &search.scope, &mut findings.sketches, audit).await?;
-                if member.database == erased.issuer {
-                    findings.unnamed_files.extend(self.unnamed_files(erased, &catalog, &search.sources, content, &mut ledgers).await?);
-                }
-                for table in &search.visited.tables {
-                    self.audit_table(erased, &catalog, table, search, content, findings).await?;
-                }
+                self.audit_catalog_files(erased, member, &catalog, search, content, findings, &mut ledgers).await?;
             }
+        }
+        Ok(())
+    }
+
+    async fn audit_catalog_files(
+        &self, erased: &Erased<'_>, member: &Member, catalog: &BoundedCatalog, search: &AuditSearch,
+        content: &mut ContentAudit<'_>, findings: &mut AuditFindings, ledgers: &mut ReadLedgers<'_>,
+    ) -> Result<()> {
+        if member.database == erased.issuer {
+            findings.unnamed_files.extend(self.unnamed_files(erased, catalog, &search.sources, content, ledgers).await?);
+        }
+        for table in &search.visited.tables {
+            self.audit_table(erased, catalog, table, search, content, findings).await?;
         }
         Ok(())
     }
@@ -590,11 +672,16 @@ impl<'a> ErasureAudit<'a> {
         for page in erased.sketch_pages(catalog, head).await? {
             if !audit_w50_step::read_sketch(scope.may_puncture(&page), sketches.contains(&page)) { continue; }
             sketches.insert(page.clone());
-            match self.storage.store().read_object(&page, ObjectRead::Whole).await {
-                Ok(_) => audit.sketch_pages += 1,
-                Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => {}
-                Err(error) => return Err(error.into()),
-            }
+            self.read_sketch_page(&page, audit).await?;
+        }
+        Ok(())
+    }
+
+    async fn read_sketch_page(&self, page: &ObjectKey, audit: &mut EraseAudit) -> Result<()> {
+        match self.storage.store().read_object(page, ObjectRead::Whole).await {
+            Ok(_) => audit.sketch_pages += 1,
+            Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => {}
+            Err(error) => return Err(error.into()),
         }
         Ok(())
     }
@@ -626,14 +713,21 @@ impl<'a> ErasureAudit<'a> {
         let AuditFindings { held, leftover, .. } = findings;
         if let Some(view) = view {
             for (object, _) in erased.hidden_artefacts(table, descriptor, view)? {
-                if content_step::needs_open(scope.may_puncture(&object), held.contains(&object))
-                    && content.opens(self.storage.store(), &object).await? == Read::Holds
-                {
-                    held.insert(object);
-                }
+                self.check_object(object, scope, content, held).await?;
             }
         }
         self.audit_routers(descriptor, routers, scope, content, leftover).await
+    }
+
+    async fn check_object(
+        &self, object: ObjectKey, scope: &PunctureScope, content: &mut ContentAudit<'_>, held: &mut BTreeSet<ObjectKey>,
+    ) -> Result<()> {
+        if content_step::needs_open(scope.may_puncture(&object), held.contains(&object))
+            && content.opens(self.storage.store(), &object).await? == Read::Holds
+        {
+            held.insert(object);
+        }
+        Ok(())
     }
 
     async fn audit_routers(
@@ -653,22 +747,36 @@ impl<'a> ErasureAudit<'a> {
         &self, erased: &Erased<'_>, table: &TableRef, slug: &TableSlug, file: &CatalogFile, search: &AuditSearch,
         content: &mut ContentAudit<'_>, findings: &mut AuditFindings,
     ) -> Result<()> {
-        let AuditSearch { scope, sources, .. } = search;
-        let unnamed = &search.visited.unnamed;
+        let scope = &search.scope;
         let AuditFindings { files, replaced, leftover, .. } = findings;
         let descriptor = &file.descriptor;
         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { return Ok(()) };
         if scope.may_puncture(&key) {
-            let source = sources.bind(file.source_catalog)?;
-            if content.data_file(table, slug, descriptor, source, unnamed.get(&file.meta.object.name).copied()).await? == Read::Holds {
-                files.insert(key.clone());
-            }
+            Self::audit_base(table, slug, file, search, content, files, &key).await?;
         }
         // The walk of the links is not charged: no pass can skip it, because a later erase adds links.
         if !replaced.insert((key, file.meta.object.name)) { return Ok(()); }
-        for object in self.replaced_by(erased.issuer, descriptor).await?.objects {
-            if !content_step::needs_open(scope.may_puncture(&object), leftover.contains(&object)) { continue; }
-            if content.opens(self.storage.store(), &object).await? == Read::Holds { leftover.insert(object); }
+        self.audit_replaced(erased.issuer, descriptor, scope, content, leftover).await
+    }
+
+    async fn audit_base(
+        table: &TableRef, slug: &TableSlug, file: &CatalogFile, search: &AuditSearch, content: &mut ContentAudit<'_>,
+        files: &mut BTreeSet<ObjectKey>, key: &ObjectKey,
+    ) -> Result<()> {
+        let source = search.sources.bind(file.source_catalog)?;
+        let unnamed = search.visited.unnamed.get(&file.meta.object.name).copied();
+        if content.data_file(table, slug, &file.descriptor, source, unnamed).await? == Read::Holds {
+            files.insert(key.clone());
+        }
+        Ok(())
+    }
+
+    async fn audit_replaced(
+        &self, issuer: Uuid, descriptor: &publication::File, scope: &PunctureScope,
+        content: &mut ContentAudit<'_>, leftover: &mut BTreeSet<ObjectKey>,
+    ) -> Result<()> {
+        for object in self.replaced_by(issuer, descriptor).await?.objects {
+            self.check_object(object, scope, content, leftover).await?;
         }
         Ok(())
     }
@@ -677,28 +785,39 @@ impl<'a> ErasureAudit<'a> {
         &self, erased: &Erased<'_>, table: &TableRef, slug: &TableSlug, tries: &TableTries, search: &AuditSearch,
         content: &mut ContentAudit<'_>, findings: &mut AuditFindings,
     ) -> Result<()> {
-        let sources = &search.sources;
-        let super::plan::Visited { unnamed, unseen, .. } = &search.visited;
-        let AuditFindings { files, held, sectioned, bearing, .. } = findings;
         for file in tries.files() {
-            let descriptor = &file.descriptor;
-            let source = sources.bind(file.source_catalog)?;
-            if content.data_file(table, slug, descriptor, source, unnamed.get(&file.meta.object.name).copied()).await? == Read::Holds {
-                files.extend(data_key(descriptor)?);
-            }
-            held.extend(erased.held_artefacts(table, descriptor).await?);
-            let subjects = source.subjects(erased.subjects);
-            if content.index_sections(self.storage.store().as_ref(), table, descriptor, source, &subjects).await? == Read::Holds {
-                sectioned.insert((table.clone(), descriptor.trie_key().to_owned()));
-            }
-            if value_bearing(descriptor) {
-                bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
-            }
+            self.audit_view(erased, table, slug, file, search, content, findings).await?;
         }
+        let sources = &search.sources;
+        let unseen = &search.visited.unseen;
+        let sectioned = &mut findings.sectioned;
         let naming = content.named_without_image(self.storage.store().as_ref(), table, slug, tries, sources).await?;
         sectioned.extend(naming.into_iter().map(|trie_key| (table.clone(), trie_key)));
         let naming = content.named_unseen(self.storage.store().as_ref(), table, tries, sources, unseen).await?;
         sectioned.extend(naming.into_iter().map(|trie_key| (table.clone(), trie_key)));
+        Ok(())
+    }
+
+    async fn audit_view(
+        &self, erased: &Erased<'_>, table: &TableRef, slug: &TableSlug, file: &CatalogFile, search: &AuditSearch,
+        content: &mut ContentAudit<'_>, findings: &mut AuditFindings,
+    ) -> Result<()> {
+        let sources = &search.sources;
+        let unnamed = &search.visited.unnamed;
+        let AuditFindings { files, held, sectioned, bearing, .. } = findings;
+        let descriptor = &file.descriptor;
+        let source = sources.bind(file.source_catalog)?;
+        if content.data_file(table, slug, descriptor, source, unnamed.get(&file.meta.object.name).copied()).await? == Read::Holds {
+            files.extend(data_key(descriptor)?);
+        }
+        held.extend(erased.held_artefacts(table, descriptor).await?);
+        let subjects = source.subjects(erased.subjects);
+        if content.index_sections(self.storage.store().as_ref(), table, descriptor, source, &subjects).await? == Read::Holds {
+            sectioned.insert((table.clone(), descriptor.trie_key().to_owned()));
+        }
+        if value_bearing(descriptor) {
+            bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
+        }
         Ok(())
     }
 
@@ -736,15 +855,24 @@ impl<'a> ErasureAudit<'a> {
             let posted = rtdb_bounds::client_write::posts_units(table);
             let attached = super::plan::searched_by_attachment(table);
             if !unnamed_step::is_read(posted, attached, true) { continue; }
-            for file in catalog.erasure_tries(table).await?.files() {
-                if !unnamed_step::is_read(posted, attached, super::plan::may_hold_emptied(&file.descriptor, erased.closed_units)?) { continue; }
-                let source = sources.bind(file.source_catalog)?;
-                if content.unnamed_rows(table, &entry.slug, file, source, head, ledgers).await? == Read::Holds {
-                    missed.insert((table.clone(), file.descriptor.trie_key().to_owned()));
-                }
-            }
+            self.unnamed_table(erased, catalog, table, &entry.slug, (posted, attached), head, sources, content, ledgers, &mut missed).await?;
         }
         Ok(missed)
+    }
+
+    async fn unnamed_table(
+        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &TableSlug, (posted, attached): (bool, bool),
+        head: &DbHead, sources: &SourceCuts, content: &mut ContentAudit<'_>, ledgers: &mut ReadLedgers<'_>,
+        missed: &mut BTreeSet<(TableRef, String)>,
+    ) -> Result<()> {
+        for file in catalog.erasure_tries(table).await?.files() {
+            if !unnamed_step::is_read(posted, attached, super::plan::may_hold_emptied(&file.descriptor, erased.closed_units)?) { continue; }
+            let source = sources.bind(file.source_catalog)?;
+            if content.unnamed_rows(table, slug, file, source, head, ledgers).await? == Read::Holds {
+                missed.insert((table.clone(), file.descriptor.trie_key().to_owned()));
+            }
+        }
+        Ok(())
     }
 
     /// Searches the files of `reader` for rows of the closed units that no ledger entry names, as a search of the issuer's own
@@ -779,36 +907,65 @@ impl<'a> ErasureAudit<'a> {
         let mut replaced = Replaced::default();
         let base_data = sealed_object(file.data.as_ref())?.map(|(key, _, _)| key);
         let Some((key, seal, _)) = sealed_object(file.metadata.as_ref())? else { return Ok(replaced) };
-        let base_metadata = key.clone();
-        let mut pending = vec![(key, seal, base_data, SectionKeys::of(file)?)];
+        let first = MetadataView { key, seal, data: base_data, sections: SectionKeys::of(file)? };
+        self.walk_patches(issuer, file, first, &mut replaced).await?;
+        Ok(replaced)
+    }
+
+    async fn walk_patches(&self, issuer: Uuid, file: &publication::File, first: MetadataView, replaced: &mut Replaced) -> Result<()> {
+        let base_metadata = first.key.clone();
+        let mut pending = vec![first];
         let mut seen = BTreeSet::new();
-        while let Some((metadata, seal, data, sections)) = pending.pop() {
-            if !seen.insert(metadata.clone()) { continue; }
+        while let Some(view) = pending.pop() {
+            if !seen.insert(view.key.clone()) { continue; }
             if content_step::walk_exceeded(seen.len(), SUCCESSOR_CHAIN) {
                 return Err(corrupt(format!("{} links more than {} metadata successors", file.trie_key(), SUCCESSOR_CHAIN * SUCCESSOR_CHAIN)));
             }
-            for successor in self.storage.units().keys().primary_keyring(&metadata, seal).await?.successors(0) {
-                let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
-                let next = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
-                let next_sections = SectionKeys::of(&patch.file)?;
-                let author = condemned_by(&successor.patch).map(|(by, _)| by.as_u128());
-                if content_step::own_patch(issuer.as_u128(), author) {
-                    let prior = content_step::prior_data(next.is_some(), data.as_ref())
-                        .map_err(|()| corrupt("A Parquet successor has no prior data"))?;
-                    replaced.publishers.insert(seal.ring());
-                    replaced.objects.extend(sections.removed_by(&next_sections));
-                    replaced.objects.extend(prior.cloned());
-                    replaced.objects.insert(metadata.clone());
-                    replaced.record_derived(file, &base_metadata, &metadata)?;
-                }
-                pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal, next.or_else(|| data.clone()), next_sections)));
+            self.follow_patches(issuer, file, &base_metadata, view, replaced, &mut pending).await?;
+        }
+        Ok(())
+    }
+
+    async fn follow_patches(
+        &self, issuer: Uuid, file: &publication::File, base_metadata: &ObjectKey, view: MetadataView,
+        replaced: &mut Replaced, pending: &mut Vec<MetadataView>,
+    ) -> Result<()> {
+        for successor in self.storage.units().keys().primary_keyring(&view.key, view.seal).await?.successors(0) {
+            let patch = read_metadata_patch(self.storage.store().as_ref(), successor).await?;
+            let next = sealed_object(patch.file.data.as_ref())?.map(|(key, _, _)| key);
+            let next_sections = SectionKeys::of(&patch.file)?;
+            let author = condemned_by(&successor.patch).map(|(by, _)| by.as_u128());
+            if content_step::own_patch(issuer.as_u128(), author) {
+                replaced.record_patch(file, base_metadata, &view, next.is_some(), &next_sections)?;
+            }
+            if let Some((key, seal, _)) = sealed_object(patch.file.metadata.as_ref())? {
+                pending.push(MetadataView { key, seal, data: audit_w50_step::successor_data(next, view.data.clone()), sections: next_sections });
             }
         }
-        Ok(replaced)
+        Ok(())
     }
 }
 
+struct MetadataView {
+    key: ObjectKey,
+    seal: rtdb_keys::names::UnitSeal,
+    data: Option<ObjectKey>,
+    sections: SectionKeys,
+}
+
 impl Replaced {
+    fn record_patch(
+        &mut self, file: &publication::File, base_metadata: &ObjectKey, view: &MetadataView, writes: bool, next_sections: &SectionKeys,
+    ) -> Result<()> {
+        let prior = content_step::prior_data(writes, view.data.as_ref())
+            .map_err(|()| corrupt("A Parquet successor has no prior data"))?;
+        self.publishers.insert(view.seal.ring());
+        self.objects.extend(view.sections.removed_by(next_sections));
+        self.objects.extend(prior.cloned());
+        self.objects.insert(view.key.clone());
+        self.record_derived(file, base_metadata, &view.key)
+    }
+
     fn record_derived(&mut self, file: &publication::File, base_metadata: &ObjectKey, metadata: &ObjectKey) -> Result<()> {
         let replaced_view = if base_metadata == metadata {
             OwnerView::Stored
@@ -816,6 +973,10 @@ impl Replaced {
             OwnerView::Patched { metadata_key: metadata.to_string() }
         };
         if replaced_view == OwnerView::Stored { self.record_stored(file)?; }
+        self.record_artefacts(file, replaced_view)
+    }
+
+    fn record_artefacts(&mut self, file: &publication::File, replaced_view: OwnerView) -> Result<()> {
         for artefact in file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view) {
             if let Some((object, _, _)) = sealed_object(artefact.object.as_ref())? {
                 self.objects.insert(object);

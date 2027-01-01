@@ -12598,6 +12598,28 @@ rust/crates/erasure/src/passes/erasure/audit.rs	record_derived	shell	Collects se
 rust/crates/erasure/src/passes/erasure/audit.rs	missed_rows	shell	Reads source ledgers under needs_ledger and projects decoded and unread rows into any_missed
 rust/crates/erasure/src/passes/erasure/audit.rs	data_name	shell	Formats the cache key for the exact search role and bound returned by read_role
 rust/crates/erasure/src/passes/erasure/audit.rs	read_data	shell	Reads the selected unit range before auditing subjects and retains candidates under owes_reading
+rust/crates/erasure/src/passes/erasure/audit.rs	audit_base	shell	Reads the original file at its bound source and records held data.
+rust/crates/erasure/src/passes/erasure/audit.rs	audit_catalog_files	shell	Searches issuer files for unnamed rows and visits each selected table.
+rust/crates/erasure/src/passes/erasure/audit.rs	audit_replaced	shell	Checks each object named by the replacement traversal.
+rust/crates/erasure/src/passes/erasure/audit.rs	audit_search	shell	Collects ordered cuts, selected readers and outside reach for an audit.
+rust/crates/erasure/src/passes/erasure/audit.rs	audit_view	shell	Reads data and sections for one view and records its held objects.
+rust/crates/erasure/src/passes/erasure/audit.rs	before_read	shell	Looks up remembered results before admitting a new budgeted read.
+rust/crates/erasure/src/passes/erasure/audit.rs	check_object	shell	Applies needs_open and collects objects that still open.
+rust/crates/erasure/src/passes/erasure/audit.rs	emptied_candidate	shell	Checks data and unit reach and consults remembered reads for a published trie.
+rust/crates/erasure/src/passes/erasure/audit.rs	finish_rows	shell	Uses leave_open to retain unread evidence or settle the read.
+rust/crates/erasure/src/passes/erasure/audit.rs	follow_patches	shell	Reads primary successors and records prior_data and successor_data for the next view.
+rust/crates/erasure/src/passes/erasure/audit.rs	held_in_view	shell	Reads dependency versions and restricts a Below view to its source bound.
+rust/crates/erasure/src/passes/erasure/audit.rs	issuer_ledgers	shell	Collects the issuer and its ancestor ledgers for lazy reading.
+rust/crates/erasure/src/passes/erasure/audit.rs	naming_sections	shell	Collects section names that still reference emptied versions.
+rust/crates/erasure/src/passes/erasure/audit.rs	owed_rows	shell	Filters unread versions through owes_reading and the erase slots.
+rust/crates/erasure/src/passes/erasure/audit.rs	read_sections	shell	Reads sealed sections and joins their findings in order.
+rust/crates/erasure/src/passes/erasure/audit.rs	read_sketch_page	shell	Counts open sketches, recognizes punctures and propagates other read errors.
+rust/crates/erasure/src/passes/erasure/audit.rs	record_artefacts	shell	Collects sealed artefacts whose owner view matches the replaced metadata.
+rust/crates/erasure/src/passes/erasure/audit.rs	record_patch	shell	Collects removed section and data dependencies under the prior_data decision.
+rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_table	shell	Uses is_read to select files and accumulates unnamed rows for one table.
+rust/crates/erasure/src/passes/erasure/audit.rs	unseen_name	shell	Binds a source cut and computes the section and shown-root digests.
+rust/crates/erasure/src/passes/erasure/audit.rs	unseen_sections	shell	Reads unseen version references under the content budget and records the result.
+rust/crates/erasure/src/passes/erasure/audit.rs	walk_patches	shell	Visits metadata once under the verified walk_exceeded limit.
 rust/crates/erasure/src/passes/erasure/content.rs	audit	shell	Returns the routed pages or requires the precise routing error to permit a footer read and propagates that reading under page-successors
 rust/crates/erasure/src/passes/erasure/content.rs	emptied_versions	shell	Passes the selected trie to emptied_versions_of and propagates its result under page-successors
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
