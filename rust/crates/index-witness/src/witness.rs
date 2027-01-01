@@ -176,6 +176,15 @@ pub struct TotalTime {
 }
 
 impl<A> Sections<A> {
+    fn contains_section(&self, section: &SectionKey) -> bool {
+        match self {
+            Self::OrderedRanges(key) | Self::ExactVector(key) | Self::Summary(key, _) => key.same(section),
+            Self::Membership(membership) => membership.section.same(section),
+            Self::Partitioned(partitions) => partitions.contains_key(section),
+            Self::Rows { .. } => false,
+        }
+    }
+
     fn keys(&self) -> impl Iterator<Item = &SectionKey> {
         let (single, partitions) = match self {
             Self::OrderedRanges(key) | Self::ExactVector(key) | Self::Summary(key, _) => (Some(key), None),
@@ -499,9 +508,10 @@ impl<A: Clone> DerivedFootprint<A> {
     /// The instant a read of `section` judged expiry at, where it is later than the cut. An entry that expired by then
     /// was never read, so neither its withdrawal nor its expiry changes the answer.
     pub fn live_at(&self, section: &SectionKey) -> Option<Timestamp> {
-        let instants: Vec<_> = self.projections.iter()
-            .filter(|projection| projection.sections.keys().any(|key| key == section)).map(|projection| projection.live_at).collect();
-        earliest(&instants)
+        let mut instants = self.projections.iter()
+            .filter(|projection| projection.sections.contains_section(section)).map(|projection| projection.live_at);
+        let first = instants.next()??;
+        instants.try_fold(first, |held, next| earliest(&[Some(held), next]))
     }
 
     pub fn combine(mut self, other: Self) -> Self {
@@ -618,10 +628,11 @@ impl<A: Clone> DerivedFootprint<A> {
 
     /// What each part of the footprint holds of `place`.
     pub fn parts_at(&self, place: &[u8]) -> Vec<Part> {
-        let range = place_key_range(place);
+        let mut range = None;
         self.projections.iter().map(|part| match part.sections.as_ref() {
             Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) => {
-                Part::Entries(part.keys.ranges_in(&range).next().is_some())
+                let range = range.get_or_insert_with(|| place_key_range(place));
+                Part::Entries(part.keys.ranges_in(range).next().is_some())
             }
             Sections::Membership(_) => Part::Registry,
             Sections::Rows { places, .. } => Part::Rows(places.contains(place)),
@@ -920,6 +931,33 @@ mod tests {
         let footprint = DerivedFootprint::summary(section.clone(), Vec::new(), ()).with_live_at(Timestamp(17));
         assert_eq!(footprint.summary_frame(&section, cut), TotalFrame { live_at: Timestamp(17), moving_valid_time: false });
         assert_eq!(footprint.summary_frame(&other, cut), TotalFrame { live_at: cut.system_time, moving_valid_time: false });
+    }
+
+    #[test]
+    fn section_clocks_fold_only_matching_generations_and_any_untimed_part_wins() {
+        let key = |generation| SectionKey { table: TableRef::new("app", "events"), identity: [7; 32], generation };
+        let partitions = (1..=128).map(|generation| (key(generation), BTreeSet::new())).collect();
+        let footprint = DerivedFootprint::new(partitions, Footprint::keys(Vec::new())).with_live_at(Timestamp(33))
+            .combine(DerivedFootprint::ranges(key(1), Vec::new()).with_live_at(Timestamp(11)))
+            .combine(DerivedFootprint::exact_vector_ranges(key(1), Vec::new()).with_live_at(Timestamp(22)))
+            .combine(DerivedFootprint::summary(key(128), Vec::new(), ()).with_live_at(Timestamp(44)))
+            .combine(DerivedFootprint::rows(BTreeSet::new(), None))
+            .combine(DerivedFootprint::ranges(key(64), Vec::new()))
+            .with_membership(MembershipRange {
+                section: key(63), range: place_key_range(b"registry"), place: b"registry".to_vec(),
+                family: Vec::new(), arity: 1, member_column: 0, valid: None,
+            });
+        for generation in 0..=129 {
+            let section = key(generation);
+            let expected = match generation {
+                0 | 63 | 64 | 129 => None,
+                1 => Some(Timestamp(11)),
+                _ => Some(Timestamp(33)),
+            };
+            assert_eq!(footprint.live_at(&section), expected);
+        }
+        assert_eq!(footprint.live_at(&SectionKey { identity: [8; 32], ..key(1) }), None);
+        assert_eq!(footprint.live_at(&SectionKey { table: TableRef::new("app", "other"), ..key(1) }), None);
     }
 
     #[test]
@@ -1417,6 +1455,22 @@ mod tests {
             (left, prefix_range(ordered_component(b"left"))),
             (right, prefix_range(ordered_component(b"right"))),
         ]));
+    }
+
+    #[test]
+    fn mixed_parts_use_the_same_place_across_rows_partitions_and_ranges() {
+        let section = SectionKey { table: TableRef::new("app", "docs"), identity: [5; 32], generation: 1 };
+        let places = BTreeSet::from([b"a\0".to_vec()]);
+        let footprint = DerivedFootprint::rows(places.clone(), None)
+            .combine(DerivedFootprint::new(BTreeMap::from([(section.clone(), places)]), Footprint::keys(Vec::new())))
+            .combine(DerivedFootprint::ranges(section.clone(), vec![place_key_range(b"a")]))
+            .combine(DerivedFootprint::summary(section, vec![place_key_range(b"a\0")], ()));
+        for place in [b"a".as_slice(), b"a\0", b"a\0\0"] {
+            let here = place == b"a\0";
+            assert_eq!(footprint.parts_at(place), [
+                Part::Rows(here), Part::Entries(here), Part::Entries(place == b"a"), Part::Entries(here),
+            ]);
+        }
     }
 
     #[test]
