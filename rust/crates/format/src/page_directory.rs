@@ -29,6 +29,9 @@ use rtdb_ipc::{arrow_tail::{TAIL_BYTES, TailFault, footer_in, footer_place}, fil
 mod parts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sections;
+mod writer;
+
+pub use writer::PageFileWriter;
 
 use parts::{Misread, Salted, read_head, read_parts};
 use sections::{Format, Sections, encoded_flags, format_of};

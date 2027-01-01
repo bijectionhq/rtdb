@@ -11,8 +11,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures::{StreamExt, stream::FuturesOrdered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{metadata::MetadataBuilder, page_directory::PageDirectory};
-use rtdb_ipc::ArrowFileWriter;
+use rtdb_format::{metadata::MetadataBuilder, page_directory::{PageDirectory, PageFileWriter}};
 use rtdb_format::row_times::{Extremes, RowTimes};
 use rtdb_catalog::{PublishRecord, SegmentUnits, account::Written, proto::publication, recorded_rows};
 use rtdb_format_keys::table_keys::TrieKey;
@@ -323,12 +322,11 @@ pub async fn write_l0(
     };
     let covered = write_nodes(live.trie(), &pages, memory, &mut write, &mut metadata, &mut retained, &cancellation).await?
         .ok_or_else(|| invalid("A nonempty live table produced no summary"))?;
-    let file = writer
+    let (writer, directory) = writer
         .ok_or_else(|| invalid("A nonempty live table produced no pages"))?
-        .finish()?
-        .finish()
-        .map_err(io_error)?;
-    let directory = PageDirectory::capture(&mut file.open().map_err(io_error)?, memory)?;
+        .finish()?;
+    let file = writer.finish().map_err(io_error)?;
+    if file.len() != directory.file_size() { return Err(invalid("The staged file differs from its page directory")); }
     let data = objects.put(store, reserved.data, Output::Arrow(&file)).await?;
     tell_unread(live.table(), reserved.data, &unread)?;
 
@@ -525,14 +523,14 @@ async fn write_nodes(
 }
 
 fn write_file_page(
-    writer: &mut Option<ArrowFileWriter<ScratchWriter>>,
+    writer: &mut Option<PageFileWriter<ScratchWriter>>,
     scratch: &Arc<ScratchRegion>,
     memory: &Arc<MemoryBudget>,
     page: &arrow_array::RecordBatch,
 ) -> Result<()> {
     let writer = match writer {
         Some(writer) => writer,
-        None => writer.insert(ArrowFileWriter::new_reserved_sink(
+        None => writer.insert(PageFileWriter::new(
             scratch.create().map_err(io_error)?,
             page.schema_ref().as_ref(),
             memory,
@@ -581,6 +579,29 @@ mod tests {
     /// The store key a published name resolves to, which is where its producer wrote it.
     fn object_key(name: ObjectName) -> Result<ObjectKey> {
         Ok(ObjectKey::new(published_object_key(name)?)?)
+    }
+
+    #[test]
+    fn a_sealed_flush_has_the_canonical_file_and_its_exact_directory() {
+        use arrow_array::{ArrayRef, Int64Array, RecordBatch};
+
+        let store = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
+        let scratch = ScratchRegion::new(store.keys().entropy().as_ref(), store.scratch_parent(), u64::MAX).unwrap();
+        let memory = MemoryBudget::new(1 << 24);
+        let values = Int64Array::from_iter_values(0..20_000);
+        let batch = RecordBatch::try_from_iter([("v", Arc::new(values) as ArrayRef)]).unwrap();
+        let pages = [batch.slice(8, 3), batch.clone(), batch.slice(15, 103)];
+        let expected = rtdb_ipc::write_file(&batch.schema(), &pages, &memory).unwrap();
+        let mut writer = None;
+        for page in &pages { write_file_page(&mut writer, &scratch, &memory, page).unwrap(); }
+        let (writer, directory) = writer.unwrap().finish().unwrap();
+        let file = writer.finish().unwrap();
+        assert_eq!(file.read_all().unwrap(), expected);
+        let reread = PageDirectory::capture(&mut file.open().unwrap(), &memory).unwrap();
+        let (mut recorded, mut captured) = (Vec::new(), Vec::new());
+        directory.encode_into(&mut recorded).unwrap();
+        reread.encode_into(&mut captured).unwrap();
+        assert_eq!(recorded, captured);
     }
 
     #[test]
