@@ -139,7 +139,7 @@ pub fn parallel_wave_workers(parallel: bool, jobs: usize, max_width: usize) -> u
     requires workers > 0,
     ensures
         jobs == 0 ==> width == 0,
-        jobs > 0 ==> 1 <= width <= jobs && width == (jobs - 1) / workers + 1,
+        jobs > 0 ==> 1 <= width <= jobs && width == (jobs - 1) / (workers as int) + 1,
 ))]
 pub fn wave_chunk_width(jobs: usize, workers: usize) -> usize {
     if jobs == 0 { return 0; }
@@ -161,7 +161,7 @@ pub fn wave_chunk_width(jobs: usize, workers: usize) -> usize {
     ensures match split {
         None => jobs <= width,
         Some(at) => jobs > width && 0 < at < jobs && jobs - at <= width
-            && at == (jobs - 1) - (jobs - 1) % width,
+            && at == (jobs - 1) - (jobs - 1) % (width as int),
     },
 ))]
 pub fn wave_suffix(jobs: usize, width: usize) -> Option<usize> {

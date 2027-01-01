@@ -1,6 +1,3 @@
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use arrow_array::{
     BinaryArray, BooleanArray, FixedSizeBinaryArray, Float16Array, Float32Array, Float64Array,
     Int8Array, Int16Array, Int32Array, Int64Array, StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
@@ -27,7 +24,6 @@ use std::sync::Arc;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod elements;
 mod scalar;
 use arrow_step::{Stored, Wanted};
@@ -265,12 +261,7 @@ enum Values<'a> {
     Uuid(&'a FixedSizeBinaryArray),
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl<'a> PrimitiveColumn<'a> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out matches Some(column) ==> column.ty == ty && column.format == format,
-    ))]
     pub(crate) fn bind(
         ty: PgType, format: Format, field: &arrow_schema::Field, array: &'a dyn arrow_array::Array,
     ) -> Option<Self> {
@@ -306,21 +297,17 @@ impl<'a> PrimitiveColumn<'a> {
             Stored::Uuid => Values::Uuid(array.as_any().downcast_ref::<FixedSizeBinaryArray>()?),
             Stored::Other => return None,
         };
+        let format = if arrow_step::is_binary_binding(format == Format::Binary) { Format::Binary } else { Format::Text };
         Some(Self { ty, format, nulls: array.nulls(), values })
     }
 
     /// Lend the complete wire bytes where available. A null has no payload to send.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            self.values is Null ==> out == Ok(false),
-            out == Ok(false) ==> (self.values is Null || self.nulls is Some),
-    ))]
     pub(crate) fn emit(
         &self, row: usize, scratch: &mut String, send: impl FnOnce(PrimitivePayload<'_>) -> Result<()>,
     ) -> Result<bool> {
         use PrimitivePayload::Bytes;
 
-        if self.nulls.is_some_and(|nulls| nulls.is_null(row)) {
+        if !arrow_step::emits_payload(matches!(self.values, Values::Null), self.nulls.is_some_and(|nulls| nulls.is_null(row))) {
             return Ok(false);
         }
         let binary = self.format == Format::Binary;

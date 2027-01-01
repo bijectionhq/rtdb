@@ -118,3 +118,25 @@ pub(super) fn bounds_stand(bounds: usize, denied: bool) -> bool {
 pub(super) fn may_publish(position: u64, through: u64, settles: bool) -> bool {
     settles && through < position
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WriteKind { Drop, Put, Delete, Erase, EndExpiries, SetGlobal, Other }
+
+/// Every write entry is emitted under Writes field 2 (length-delimited wire tag byte 18).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == 2u32 && ((out << 3u32) | 2u32) == 18u32,
+))]
+pub(super) fn write_entry_field(kind: WriteKind) -> u32 {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(((2u32 << 3u32) | 2u32) == 18u32) by(bit_vector); }
+    match kind {
+        WriteKind::Drop => 2,
+        WriteKind::Put
+        | WriteKind::Delete
+        | WriteKind::Erase
+        | WriteKind::EndExpiries
+        | WriteKind::SetGlobal
+        | WriteKind::Other => 2,
+    }
+}

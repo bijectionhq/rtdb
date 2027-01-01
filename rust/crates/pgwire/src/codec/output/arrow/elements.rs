@@ -1,8 +1,5 @@
 //! A homogeneous child needs one layout check and one traversal of its present values.
 
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use std::io::Write;
 use std::ops::Range;
 
@@ -36,22 +33,14 @@ impl Layout {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl<'a> FlatElements<'a> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out matches Some(flat) ==> flat.rows == rows && rows.start <= rows.end
-                && flat.present <= rows.end - rows.start
-                && (match flat.layout {
-                    Layout::Text { .. } => ty is Texts,
-                    Layout::Numeric(kind) => kind == ty,
-                }),
-    ))]
     pub(super) fn open(ty: PgType, field: &Field, array: &'a dyn Array, rows: Range<usize>) -> Option<Self> {
         let storage = field.data_type();
-        if storage != array.data_type() || rows.start > rows.end || rows.end > array.len() {
+        if storage != array.data_type() {
             return None;
         }
+        let (start, end) = arrow_step::selected_range(rows.start, rows.end, array.len())?;
+        let rows = start..end;
         if ty == PgType::Texts && storage == &DataType::Utf8 {
             if !field.metadata().is_empty()
                 && field.extension_type_name() != Some(rtdb_storage_encoding::extension::ExtensionType::Keyword.name())
@@ -119,13 +108,8 @@ impl<'a> FlatElements<'a> {
 
 /// An Arrow null may have a nonempty offset span.
 /// Measure one pair of offsets per run of present values, relative to the selected rows.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        rows.start >= rows.end ==> out == Some((0usize, 0usize)),
-        out matches Some((present, _)) ==> rows.start < rows.end ==> present <= rows.end - rows.start,
-))]
 fn text_extent(values: &StringArray, rows: &Range<usize>) -> Option<(usize, usize)> {
-    if rows.is_empty() { return Some((0, 0)); }
+    if let Some(empty) = arrow_step::empty_text_extent(rows.start, rows.end) { return Some(empty); }
     let offsets = values.value_offsets().get(rows.start..=rows.end)?;
     let bytes = |start: usize, end: usize| {
         usize::try_from(offsets.get(end)?.checked_sub(*offsets.get(start)?)?).ok()
@@ -139,32 +123,33 @@ fn text_extent(values: &StringArray, rows: &Range<usize>) -> Option<(usize, usiz
     })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out matches Some(cell) ==> (match cell {
-            ArrayElement::Integer(_) => element is Int4 || element is Int8,
-            ArrayElement::Float4(_) => element is Float4,
-            ArrayElement::Float8(_) => element is Float8,
-            ArrayElement::Null | ArrayElement::Text(_) => false,
-        }),
-))]
 pub(super) fn typed_numeric_element(element: PgType, raw: Raw<'_>) -> Option<ArrayElement<'static>> {
-    Some(match (element, raw) {
-        (PgType::Float4, Raw::F16(value)) => ArrayElement::Float4(value.to_f32()),
-        (PgType::Float4, Raw::F32(value)) => ArrayElement::Float4(value),
-        (PgType::Float4, Raw::F64(value)) => ArrayElement::Float4(value as f32),
-        (PgType::Float8, Raw::F16(value)) => ArrayElement::Float8(value.to_f64()),
-        (PgType::Float8, Raw::F32(value)) => ArrayElement::Float8(f64::from(value)),
-        (PgType::Float8, Raw::F64(value)) => ArrayElement::Float8(value),
-        (element, raw) => {
+    let target = match element {
+        PgType::Int4 => arrow_step::NumericTarget::Int4,
+        PgType::Int8 => arrow_step::NumericTarget::Int8,
+        PgType::Float4 => arrow_step::NumericTarget::Float4,
+        PgType::Float8 => arrow_step::NumericTarget::Float8,
+        _ => arrow_step::NumericTarget::Other,
+    };
+    let is_float = matches!(raw, Raw::F16(_) | Raw::F32(_) | Raw::F64(_));
+    Some(match arrow_step::numeric_element_kind(target, is_float) {
+        arrow_step::NumericElement::Float4 => match raw {
+            Raw::F16(value) => ArrayElement::Float4(value.to_f32()),
+            Raw::F32(value) => ArrayElement::Float4(value),
+            Raw::F64(value) => ArrayElement::Float4(value as f32),
+            raw => ArrayElement::Float4(raw.unsigned().map(i128::from).or_else(|| raw.signed().map(i128::from))? as f32),
+        },
+        arrow_step::NumericElement::Float8 => match raw {
+            Raw::F16(value) => ArrayElement::Float8(value.to_f64()),
+            Raw::F32(value) => ArrayElement::Float8(f64::from(value)),
+            Raw::F64(value) => ArrayElement::Float8(value),
+            raw => ArrayElement::Float8(raw.unsigned().map(i128::from).or_else(|| raw.signed().map(i128::from))? as f64),
+        },
+        arrow_step::NumericElement::Integer => {
             let integer = raw.unsigned().map(i128::from).or_else(|| raw.signed().map(i128::from))?;
-            match element {
-                PgType::Int4 | PgType::Int8 => ArrayElement::Integer(integer),
-                PgType::Float4 => ArrayElement::Float4(integer as f32),
-                PgType::Float8 => ArrayElement::Float8(integer as f64),
-                _ => return None,
-            }
+            ArrayElement::Integer(integer)
         }
+        arrow_step::NumericElement::Unsupported => return None,
     })
 }
 

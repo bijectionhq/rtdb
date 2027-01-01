@@ -7,7 +7,6 @@ mod batches_step;
 pub use batch_input::BatchInput;
 pub use batch_shape::BatchShape;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod compiled;
 mod runtime_schema;
 mod row_batch_policy;

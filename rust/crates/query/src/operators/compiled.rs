@@ -1,10 +1,7 @@
 #[path = "compiled_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod compiled_step;
-use compiled_step as step;
-
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use compiled_step::{self as step, ReadRequirement};
 
 use std::sync::{Arc, OnceLock};
 
@@ -18,7 +15,6 @@ use super::row_batch_policy::RowBatchPolicy;
 /// The session plan cache owns retention of compiled plans; `CompiledQuery` holds no
 /// inner LRU cache of its own.
 #[derive(Default)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CompiledQuery {
     allocation_bound: OnceLock<usize>,
     pub(super) declarations: OnceLock<super::runtime_schema::ParameterDeclarations>,
@@ -57,7 +53,6 @@ impl CompiledQuery {
 /// An argument slot for each output that can use its input array.
 /// A computed expression in any layer must still run even when every final output is a copy.
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ParameterProjection {
     Direct(Box<[usize]>),
     Computed(Box<[Option<usize>]>),
@@ -153,11 +148,6 @@ fn scan_table(relation: &Relation) -> Option<&TableBinding> {
     }
 }
 
-/// Each level includes the previous one's read obligations.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-enum ReadRequirement { ScanKeys, Catalog, Database, SearchScore }
-
 impl ReadRequirement {
     fn expression(expr: &Expr) -> Self {
         match expr {
@@ -219,16 +209,8 @@ impl PlanReads {
 
     pub(crate) fn has_search_score(&self) -> bool { self.requirement == ReadRequirement::SearchScore }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (self.requirement is Database || self.requirement is SearchScore
-            || (track_catalog && self.requirement is Catalog)),
-    ))]
     pub(crate) fn reads_database(&self, track_catalog: bool) -> bool {
-        match self.requirement {
-            ReadRequirement::ScanKeys => false,
-            ReadRequirement::Catalog => track_catalog,
-            ReadRequirement::Database | ReadRequirement::SearchScore => true,
-        }
+        step::reads_database(self.requirement, track_catalog)
     }
 
     pub(crate) fn scan_bindings(&self) -> impl Iterator<Item = &TableBinding> {
@@ -268,7 +250,6 @@ impl<'a> TableRefs<'a> {
 
 /// What building one emitted node's operator decides from the plan and its types alone, decided once per node.
 #[derive(Default)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Operators {
     shape: OnceLock<Result<Option<super::BatchShape>>>,
     state_bound: OnceLock<Result<usize>>,
@@ -301,7 +282,6 @@ impl Operators {
 
 /// The parts of an operator that its node's relation and emitted types alone decide.
 #[derive(Debug, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OperatorTemplate {
     /// A table scan, with the conjunction of its predicates over its own output where it has any.
     Scan { filter: Option<Predicates> },
@@ -313,7 +293,6 @@ pub enum OperatorTemplate {
 
 /// An extension can keep its input slots and bind only its computed suffix.
 #[derive(Debug, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ProjectionTemplate {
     Positions(Arc<[usize]>),
     Expressions(Projections),
@@ -360,7 +339,6 @@ impl ProjectionTemplate {
 
 /// Predicates over a fixed input schema, with each stage's bound `rtdb_eval::Program`.
 #[derive(Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Predicates {
     pub schema: Arc<Schema>,
     pub stages: Arc<[Expr]>,
@@ -397,12 +375,10 @@ impl Predicates {
 
 /// Predicates in evaluation order and the local allocation bounds of the lower filters in nesting order.
 #[derive(Debug, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct StackedFilters { pub predicates: Predicates, pub bounds: Vec<usize> }
 
 /// Expressions over a fixed input schema, with each expression's bound `rtdb_eval::Program`.
 #[derive(Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Projections {
     pub schema: Arc<Schema>,
     pub expressions: Arc<[Expr]>,

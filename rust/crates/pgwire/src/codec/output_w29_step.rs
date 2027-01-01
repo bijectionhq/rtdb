@@ -117,3 +117,9 @@ pub(super) fn boolean_byte(binary: bool, value: bool) -> u8 {
 pub(super) fn member_depth(depth: usize) -> Option<usize> {
     if depth <= 128 { Some(depth + 1) } else { None }
 }
+
+/// Both SQL null and undefined array elements are emitted as PostgreSQL NULL elements.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (is_null || is_undefined)))]
+pub(super) fn element_is_null(is_null: bool, is_undefined: bool) -> bool {
+    is_null || is_undefined
+}

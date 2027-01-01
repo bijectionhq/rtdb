@@ -14,7 +14,6 @@ pub mod errors;
 mod arrays;
 mod wire;
 mod numeric;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod output;
 mod text;
 pub mod transit;

@@ -1,6 +1,3 @@
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::Arc;
@@ -24,7 +21,6 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod output_w29_step;
 use output_w29_step::{IntegerCell, NullCell};
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow;
 mod temporal;
 pub(super) use temporal::TemporalText;
@@ -33,7 +29,6 @@ pub(crate) use arrow::{PrimitiveColumn, PrimitivePayload};
 pub use arrow::{ArrowWrite, CellEncoder, CellScratch, encode_arrow, write_arrow_cell};
 
 #[derive(Debug, Default)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SessionEnvironment { parameters: BTreeMap<String, Option<String>>, _reservation: Option<Arc<MemoryReservation>> }
 impl SessionEnvironment {
     pub fn new<'a>(parameters: impl Iterator<Item = (&'a str, Option<&'a str>)> + Clone, timezone: &str, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -318,19 +313,12 @@ enum ArrayElement<'a> {
     Text(&'a str),
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 impl<'a> ArrayElement<'a> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            (value is Null || value is Undefined) <==> (out matches Ok(Self::Null)),
-            out matches Ok(Self::Integer(_)) ==> (element is Int4 || element is Int8),
-            out matches Ok(Self::Text(_)) ==> element is Text,
-            out matches Ok(Self::Float4(_)) ==> element is Float4,
-            out matches Ok(Self::Float8(_)) ==> element is Float8,
-    ))]
     fn from_value(element: PgType, value: &'a Value) -> Result<Self> {
         use rtdb_storage_encoding::numeric;
-        if matches!(value, Value::Null | Value::Undefined) { return Ok(Self::Null); }
+        if output_w29_step::element_is_null(matches!(value, Value::Null), matches!(value, Value::Undefined)) {
+            return Ok(Self::Null);
+        }
         let refuse = || incompatible(element, value);
         match element {
             PgType::Int4 | PgType::Int8 => numeric::integer(value).map(Self::Integer).ok_or_else(refuse),

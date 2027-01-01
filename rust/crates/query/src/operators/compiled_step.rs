@@ -96,3 +96,20 @@ pub(crate) fn has_parameters(width: usize) -> bool {
 pub(crate) fn single_conjunct(count: usize) -> bool {
     count == 1
 }
+
+/// Each level includes the previous one's read obligations.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ReadRequirement { ScanKeys, Catalog, Database, SearchScore }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (requirement is Database || requirement is SearchScore
+        || (track_catalog && requirement is Catalog)),
+))]
+pub(super) fn reads_database(requirement: ReadRequirement, track_catalog: bool) -> bool {
+    match requirement {
+        ReadRequirement::ScanKeys => false,
+        ReadRequirement::Catalog => track_catalog,
+        ReadRequirement::Database | ReadRequirement::SearchScore => true,
+    }
+}

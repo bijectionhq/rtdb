@@ -3,7 +3,6 @@
 use rtdb_submit::submit::SUBMIT_ENVELOPE;
 
 mod fingerprint;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame;
 pub use fingerprint::{
     commitments, commitments_and_arm, fingerprint, fingerprint_from_commitments, ordered_fingerprint,

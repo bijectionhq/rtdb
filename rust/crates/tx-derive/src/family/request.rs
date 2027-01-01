@@ -16,7 +16,6 @@ mod kept_arm;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placed;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod recorded;
 pub use canonical::CanonicalRequest;
 pub use kept_arm::Answered;

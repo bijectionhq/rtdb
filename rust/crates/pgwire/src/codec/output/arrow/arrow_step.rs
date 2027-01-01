@@ -153,7 +153,7 @@ pub(super) fn text_array_payload(elements: usize, visible: usize) -> Option<usiz
 
 /// One length word per element, including nulls. Empty text arrays keep their dimension.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures held(out, (if dimensionless { 12 } else { 20 }) + 4 * count + values),
+    ensures held(out, (if dimensionless { 12int } else { 20int }) + 4 * count + values),
 ))]
 pub(super) fn array_frame_bytes(count: usize, values: usize, dimensionless: bool) -> Option<usize> {
     let Some(lengths) = count.checked_mul(4) else { return None; };
@@ -163,7 +163,7 @@ pub(super) fn array_frame_bytes(count: usize, values: usize, dimensionless: bool
 
 /// One length word per element, then the payload of each present element.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures held(out, (if dimensionless { 12 } else { 20 }) + 4 * count + (if wide { 8 * present } else { 4 * present })),
+    ensures held(out, (if dimensionless { 12int } else { 20int }) + 4 * count + (if wide { 8 * present } else { 4 * present })),
 ))]
 pub(super) fn numeric_array_bytes(count: usize, present: usize, wide: bool, dimensionless: bool) -> Option<usize> {
     let Some(values) = present.checked_mul(if wide { 8 } else { 4 }) else { return None; };
@@ -208,3 +208,63 @@ pub(super) fn tags_set(linked: bool, set: bool) -> bool { linked && set }
     ensures linked ==> !out, !linked ==> out == zoned,
 ))]
 pub(super) fn drops_zone(linked: bool, zoned: bool) -> bool { !linked && zoned }
+
+/// Whether a bound primitive column keeps the requested binary wire format.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> binary))]
+pub(super) fn is_binary_binding(binary: bool) -> bool { binary }
+
+/// Whether a primitive column row emits a payload (neither an all-null column nor a null row).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        is_null_column ==> !out,
+        !out <==> (is_null_column || row_is_null),
+))]
+pub(super) fn emits_payload(is_null_column: bool, row_is_null: bool) -> bool {
+    !is_null_column && !row_is_null
+}
+
+/// Validates and preserves the selected child slice bounds for a flat array element run.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (start <= end && end <= len),
+        out matches Some((lo, hi)) ==> lo == start && hi == end,
+))]
+pub(super) fn selected_range(start: usize, end: usize, len: usize) -> Option<(usize, usize)> {
+    if start > end || end > len { return None; }
+    Some((start, end))
+}
+
+/// An empty text slice carries zero present elements and zero visible bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> start >= end,
+        out matches Some((present, visible)) ==> present == 0usize && visible == 0usize,
+))]
+pub(super) fn empty_text_extent(start: usize, end: usize) -> Option<(usize, usize)> {
+    if start >= end { Some((0, 0)) } else { None }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum NumericTarget { Int4, Int8, Float4, Float8, Other }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum NumericElement { Integer, Float4, Float8, Unsupported }
+
+/// Maps a target PostgreSQL numeric element type to its array element representation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Integer <==> (!is_float && (target is Int4 || target is Int8)),
+        out is Float4 <==> target is Float4,
+        out is Float8 <==> target is Float8,
+        out is Unsupported <==> (target is Other || (is_float && (target is Int4 || target is Int8))),
+))]
+pub(super) fn numeric_element_kind(target: NumericTarget, is_float: bool) -> NumericElement {
+    match (target, is_float) {
+        (NumericTarget::Float4, _) => NumericElement::Float4,
+        (NumericTarget::Float8, _) => NumericElement::Float8,
+        (NumericTarget::Int4 | NumericTarget::Int8, false) => NumericElement::Integer,
+        _ => NumericElement::Unsupported,
+    }
+}

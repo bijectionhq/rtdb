@@ -9712,7 +9712,7 @@
           "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
           "find": "ensures tree is Some, within(by, e.through, tree->0.most),",
           "replace": "ensures tree is Some, !within(by, e.through, tree->0.most),",
-          "defect": "Places a member beyond its tree’s maximum end."
+          "defect": "Places a member beyond its tree\u2019s maximum end."
         },
         "interval_accepts_past_maximum": {
           "function": "rtdb_adapter_services::protocol::interests::interval_tree::a_later_key_is_held_by_none",
@@ -11474,7 +11474,7 @@
           "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
           "find": "let right = node.right.take();\n        return (node, right);",
           "replace": "let right = node.left.take();\n        return (node, right);",
-          "defect": "Discard the minimum node’s right subtree when extracting it."
+          "defect": "Discard the minimum node\u2019s right subtree when extracting it."
         },
         "w12_interval_tree_furthest_ignores_child": {
           "function": "rtdb_adapter_services::protocol::interests::interval_tree::furthest",
@@ -11523,14 +11523,14 @@
           "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
           "find": "low.right = high.left.take();",
           "replace": "low.right = None;",
-          "defect": "Lose the promoted node’s left subtree during a left rotation."
+          "defect": "Lose the promoted node\u2019s left subtree during a left rotation."
         },
         "w12_interval_tree_turned_right_drops_middle": {
           "function": "rtdb_adapter_services::protocol::interests::interval_tree::turned_right",
           "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
           "find": "high.left = low.right.take();",
           "replace": "high.left = None;",
-          "defect": "Lose the promoted node’s right subtree during a right rotation."
+          "defect": "Lose the promoted node\u2019s right subtree during a right rotation."
         },
         "w12_posting_step_concerned_wrong_family": {
           "function": "rtdb_adapter_services::protocol::interests::posting_step::concerned",
@@ -11607,7 +11607,7 @@
           "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
           "find": "tell_named(&shelves[at].1, &values, found);",
           "replace": "tell_named(&shelves[0].1, &values, found);",
-          "defect": "Look up every column group’s values in the first shelf."
+          "defect": "Look up every column group\u2019s values in the first shelf."
         },
         "w12_posting_step_select_misses_residual": {
           "function": "rtdb_adapter_services::protocol::interests::posting_step::select",
@@ -26976,7 +26976,7 @@
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
           "find": "Ok(Some((frame, ends(at, through))))",
           "replace": "Ok(Some((frame, ends(through, through))))",
-          "defect": "A restore covering the caller’s held position goes unchecked."
+          "defect": "A restore covering the caller\u2019s held position goes unchecked."
         },
         "bridge_retires_floor_itself": {
           "function": "rtdb_cell::seal_history::page_step::retired_at",
@@ -27608,7 +27608,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "find": "Some(database) => database == requested,",
           "replace": "Some(database) => database != requested,",
-          "defect": "Treats the plan of another database as the caller’s order."
+          "defect": "Treats the plan of another database as the caller\u2019s order."
         },
         "cell_pool_acts_step_forward_target": {
           "function": "rtdb_cell::agent::pool_acts::pool_acts_step::forward_target",
@@ -33106,7 +33106,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w50_step.rs",
           "find": "    if same_request { outcome } else { None }\n}\n",
           "replace": "    if !same_request { outcome } else { None }\n}\n",
-          "defect": "Accepts another request’s recorded move."
+          "defect": "Accepts another request\u2019s recorded move."
         },
         "cell_unbound_ignores_import": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::owner",
@@ -50805,7 +50805,7 @@
           "file": "rust/crates/crypto/src/sign_step.rs",
           "find": "Self::Keyed(digest) => Some(digest),",
           "replace": "Self::Keyed(_) => Some([0; 32]),",
-          "defect": "Replaces the connection’s actual key digest with zeros."
+          "defect": "Replaces the connection\u2019s actual key digest with zeros."
         },
         "an_anonymous_connection_has_a_key": {
           "function": "rtdb_crypto::sign_step::ConnectionProof::key",
@@ -80494,7 +80494,7 @@
           "file": "rust/crates/fold-persisted/src/history/signers.rs",
           "find": "Some(signer(held, version, cut.1))",
           "replace": "Some(cut.1)",
-          "defect": "Credits the current database for a predecessor’s receipt."
+          "defect": "Credits the current database for a predecessor\u2019s receipt."
         },
         "receipt_outside_line": {
           "function": "rtdb_fold_persisted::history::signers::expected_signer_step",
@@ -93494,7 +93494,7 @@
           "file": "rust/crates/format/src/ipc/file_step.rs",
           "find": "Some(sizes[page])",
           "replace": "Some(sizes[0])",
-          "defect": "Charges every page at the first page’s size."
+          "defect": "Charges every page at the first page\u2019s size."
         },
         "format_ipc_file_step_discard_ranges": {
           "function": "rtdb_format::ipc::file::file_step::discard_ranges",
@@ -100850,7 +100850,7 @@
           "file": "rust/crates/frame-evidence/src/retained_step.rs",
           "find": "self.targets == 0 && cap < self.own",
           "replace": "cap < self.own",
-          "defect": "The database floor displaces the child’s floor before unlink."
+          "defect": "The database floor displaces the child\u2019s floor before unlink."
         },
         "retained_expired_floor": {
           "function": "rtdb_frame_evidence::retained_step::Incarnation::coverage",
@@ -107630,7 +107630,7 @@
           "file": "rust/crates/history/src/identity/birth_image.rs",
           "find": "statement: terms.statement.bytes(), audience: terms.audience.bytes(),\n            }),",
           "replace": "statement: terms.statement.bytes(), audience: terms.statement.bytes(),\n            }),",
-          "defect": "Store the statement digest in the created record’s audience field."
+          "defect": "Store the statement digest in the created record\u2019s audience field."
         },
         "history_created_epoch": {
           "function": "rtdb_history::lineage::birth_image::BirthRecord::birth",
@@ -123352,8 +123352,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
-          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
+          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
+          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -125497,8 +125497,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
-          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
+          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
+          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -129846,7 +129846,7 @@
           "file": "rust/crates/maintenance/src/merge/planner_step.rs",
           "find": "    first_slot == slot",
           "replace": "    first_slot != slot",
-          "defect": "A page starts in another input’s slot."
+          "defect": "A page starts in another input\u2019s slot."
         },
         "c04_x1_domain_reported_state": {
           "function": "rtdb_maintenance::jobs::domain::domain_step::reported_state",
@@ -131635,29 +131635,28 @@
         "rtdb_pgwire::codec::errors::errors_step::size_error": "rust/crates/pgwire/src/codec/errors_step.rs",
         "rtdb_pgwire::codec::errors::errors_step::temporal_class": "rust/crates/pgwire/src/codec/errors_step.rs",
         "rtdb_pgwire::codec::errors::errors_step::temporal_overflow": "rust/crates/pgwire/src/codec/errors_step.rs",
-        "rtdb_pgwire::codec::output::ArrayElement::from_value": "rust/crates/pgwire/src/codec/output.rs",
-        "rtdb_pgwire::codec::output::arrow::PrimitiveColumn::bind": "rust/crates/pgwire/src/codec/output/arrow.rs",
-        "rtdb_pgwire::codec::output::arrow::PrimitiveColumn::emit": "rust/crates/pgwire/src/codec/output/arrow.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::admits_depth": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::array_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::array_frame_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::coefficient_start": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::drops_zone": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+        "rtdb_pgwire::codec::output::arrow::arrow_step::emits_payload": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+        "rtdb_pgwire::codec::output::arrow::arrow_step::empty_text_extent": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::fits": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::fixed_array_payload": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::hex_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::hex_digit": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::is_annotated": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+        "rtdb_pgwire::codec::output::arrow::arrow_step::is_binary_binding": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::is_funded": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::needs_comma": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::numeric_array_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::numeric_bytes": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+        "rtdb_pgwire::codec::output::arrow::arrow_step::numeric_element_kind": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+        "rtdb_pgwire::codec::output::arrow::arrow_step::selected_range": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::sign_byte": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::tags_set": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
         "rtdb_pgwire::codec::output::arrow::arrow_step::text_array_payload": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
-        "rtdb_pgwire::codec::output::arrow::elements::FlatElements::open": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
-        "rtdb_pgwire::codec::output::arrow::elements::text_extent": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
-        "rtdb_pgwire::codec::output::arrow::elements::typed_numeric_element": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
         "rtdb_pgwire::codec::output::arrow::scalar::scalar_step::bounds": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
         "rtdb_pgwire::codec::output::arrow::scalar::scalar_step::interval_nanos": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
         "rtdb_pgwire::codec::output::arrow::scalar::scalar_step::micros": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
@@ -131668,6 +131667,7 @@
         "rtdb_pgwire::codec::output::arrow::scalar::scalar_step::timestamp_tag": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
         "rtdb_pgwire::codec::output::arrow::scalar::scalar_step::whole_micros": "rust/crates/pgwire/src/codec/output/arrow/scalar_step.rs",
         "rtdb_pgwire::codec::output::output_w29_step::boolean_byte": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+        "rtdb_pgwire::codec::output::output_w29_step::element_is_null": "rust/crates/pgwire/src/codec/output_w29_step.rs",
         "rtdb_pgwire::codec::output::output_w29_step::integer_cell": "rust/crates/pgwire/src/codec/output_w29_step.rs",
         "rtdb_pgwire::codec::output::output_w29_step::is_escaped": "rust/crates/pgwire/src/codec/output_w29_step.rs",
         "rtdb_pgwire::codec::output::output_w29_step::is_separated": "rust/crates/pgwire/src/codec/output_w29_step.rs",
@@ -131707,45 +131707,45 @@
       },
       "controls": {
         "pgwire_codec_output_arrow_elements_text_extent_mutant": {
-          "function": "rtdb_pgwire::codec::output::arrow::elements::text_extent",
-          "file": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
-          "find": "if rows.is_empty() { return Some((0, 0)); }",
-          "replace": "if rows.is_empty() { return Some((1, 0)); }",
+          "function": "rtdb_pgwire::codec::output::arrow::arrow_step::empty_text_extent",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+          "find": "if start >= end { Some((0, 0)) } else { None }",
+          "replace": "if start >= end { Some((1, 0)) } else { None }",
           "defect": "Count an element in an empty text range."
         },
         "pgwire_codec_output_ArrayElement_from_value_mutant": {
-          "function": "rtdb_pgwire::codec::output::ArrayElement::from_value",
-          "file": "rust/crates/pgwire/src/codec/output.rs",
-          "find": "if matches!(value, Value::Null | Value::Undefined) { return Ok(Self::Null); }",
-          "replace": "if matches!(value, Value::Null) { return Ok(Self::Null); }",
+          "function": "rtdb_pgwire::codec::output::output_w29_step::element_is_null",
+          "file": "rust/crates/pgwire/src/codec/output_w29_step.rs",
+          "find": "    is_null || is_undefined\n",
+          "replace": "    is_null\n",
           "defect": "Reject undefined elements instead of emitting a null."
         },
         "pgwire_codec_output_arrow_PrimitiveColumn_emit_mutant": {
-          "function": "rtdb_pgwire::codec::output::arrow::PrimitiveColumn::emit",
-          "file": "rust/crates/pgwire/src/codec/output/arrow.rs",
-          "find": "Values::Null => return Ok(false),",
-          "replace": "Values::Null => return Ok(true),",
+          "function": "rtdb_pgwire::codec::output::arrow::arrow_step::emits_payload",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+          "find": "    !is_null_column && !row_is_null\n",
+          "replace": "    !row_is_null\n",
           "defect": "Report a payload for an all-null column."
         },
         "pgwire_codec_output_arrow_elements_FlatElements_open_mutant": {
-          "function": "rtdb_pgwire::codec::output::arrow::elements::FlatElements::open",
-          "file": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
-          "find": "Some(Self { layout: Layout::Numeric(ty), cells, rows, present })",
-          "replace": "Some(Self { layout: Layout::Numeric(ty), cells, rows: 0..rows.end, present })",
+          "function": "rtdb_pgwire::codec::output::arrow::arrow_step::selected_range",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+          "find": "    Some((start, end))\n",
+          "replace": "    Some((0, end))\n",
           "defect": "Reset the selected numeric child range to the start of the array."
         },
         "pgwire_codec_output_arrow_PrimitiveColumn_bind_mutant": {
-          "function": "rtdb_pgwire::codec::output::arrow::PrimitiveColumn::bind",
-          "file": "rust/crates/pgwire/src/codec/output/arrow.rs",
-          "find": "Some(Self { ty, format, nulls: array.nulls(), values })",
-          "replace": "Some(Self { ty, format: Format::Text, nulls: array.nulls(), values })",
+          "function": "rtdb_pgwire::codec::output::arrow::arrow_step::is_binary_binding",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+          "find": "pub(super) fn is_binary_binding(binary: bool) -> bool { binary }",
+          "replace": "pub(super) fn is_binary_binding(binary: bool) -> bool { false }",
           "defect": "Lose binary format when binding a primitive column."
         },
         "pgwire_codec_output_arrow_elements_typed_numeric_element_mutant": {
-          "function": "rtdb_pgwire::codec::output::arrow::elements::typed_numeric_element",
-          "file": "rust/crates/pgwire/src/codec/output/arrow/elements.rs",
-          "find": "(PgType::Float4, Raw::F32(value)) => ArrayElement::Float4(value),",
-          "replace": "(PgType::Float4, Raw::F32(value)) => ArrayElement::Float8(f64::from(value)),",
+          "function": "rtdb_pgwire::codec::output::arrow::arrow_step::numeric_element_kind",
+          "file": "rust/crates/pgwire/src/codec/output/arrow/arrow_step.rs",
+          "find": "(NumericTarget::Float4, _) => NumericElement::Float4,",
+          "replace": "(NumericTarget::Float4, _) => NumericElement::Float8,",
           "defect": "Emit an eight-byte float for a four-byte element."
         },
         "the_binary_code_reads_as_text": {
@@ -138875,12 +138875,12 @@
         "rtdb_query::operators::column_table::column_table_step::reuse_page": "rust/crates/query/src/operators/column_table_step.rs",
         "rtdb_query::operators::column_table::column_table_step::span_rows": "rust/crates/query/src/operators/column_table_step.rs",
         "rtdb_query::operators::column_table::column_table_step::whole_page": "rust/crates/query/src/operators/column_table_step.rs",
-        "rtdb_query::operators::compiled::PlanReads::reads_database": "rust/crates/query/src/operators/compiled.rs",
         "rtdb_query::operators::compiled::compiled_step::cached_or_build": "rust/crates/query/src/operators/compiled_step.rs",
         "rtdb_query::operators::compiled::compiled_step::comparison": "rust/crates/query/src/operators/compiled_step.rs",
         "rtdb_query::operators::compiled::compiled_step::has_expressions": "rust/crates/query/src/operators/compiled_step.rs",
         "rtdb_query::operators::compiled::compiled_step::has_parameters": "rust/crates/query/src/operators/compiled_step.rs",
         "rtdb_query::operators::compiled::compiled_step::optional_binding": "rust/crates/query/src/operators/compiled_step.rs",
+        "rtdb_query::operators::compiled::compiled_step::reads_database": "rust/crates/query/src/operators/compiled_step.rs",
         "rtdb_query::operators::compiled::compiled_step::replay": "rust/crates/query/src/operators/compiled_step.rs",
         "rtdb_query::operators::compiled::compiled_step::same_arity": "rust/crates/query/src/operators/compiled_step.rs",
         "rtdb_query::operators::compiled::compiled_step::single_conjunct": "rust/crates/query/src/operators/compiled_step.rs",
@@ -140177,8 +140177,8 @@
       },
       "controls": {
         "query_operators_compiled_PlanReads_reads_database_mutant": {
-          "function": "rtdb_query::operators::compiled::PlanReads::reads_database",
-          "file": "rust/crates/query/src/operators/compiled.rs",
+          "function": "rtdb_query::operators::compiled::compiled_step::reads_database",
+          "file": "rust/crates/query/src/operators/compiled_step.rs",
           "find": "ReadRequirement::Catalog => track_catalog,",
           "replace": "ReadRequirement::Catalog => !track_catalog,",
           "defect": "Invert catalog tracking for a catalog-only read."
@@ -220162,8 +220162,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
-          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
+          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
+          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
@@ -230337,7 +230337,7 @@
           "file": "rust/crates/tx/src/transact/held.rs",
           "find": "Self { head: keep(self.head, &previous.head) }",
           "replace": "Self { head: self.head }",
-          "defect": "Skip folding the previous head’s bound into its successor."
+          "defect": "Skip folding the previous head\u2019s bound into its successor."
         },
         "stage_marks_fresh_rows_stale": {
           "function": "rtdb_tx::transact::judged::Judged::stage",
@@ -230386,7 +230386,7 @@
           "file": "rust/crates/tx/src/transact/one_step.rs",
           "find": "        Self { records, rows: all, meta, events, owed }",
           "replace": "        Self { records, rows: all, meta, events, owed: None }",
-          "defect": "Drop the first record’s owed notice."
+          "defect": "Drop the first record\u2019s owed notice."
         },
         "group_accepts_prior_notice": {
           "function": "rtdb_tx::transact::one_step::GroupChange::then",
@@ -231647,7 +231647,6 @@
         "rtdb_tx_derive::adapter::fingerprint::fingerprint_step::optional_digest": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
         "rtdb_tx_derive::adapter::fingerprint::fingerprint_step::part_fields": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
         "rtdb_tx_derive::adapter::fingerprint::fingerprint_step::required_field": "rust/crates/tx-derive/src/adapter/fingerprint_step.rs",
-        "rtdb_tx_derive::adapter::frame::encode_write_entry": "rust/crates/tx-derive/src/adapter/frame.rs",
         "rtdb_tx_derive::adapter::frame::frame_step::applied_lists": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
         "rtdb_tx_derive::adapter::frame::frame_step::bounds_stand": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
         "rtdb_tx_derive::adapter::frame::frame_step::companions_stand": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
@@ -231655,6 +231654,7 @@
         "rtdb_tx_derive::adapter::frame::frame_step::may_publish": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
         "rtdb_tx_derive::adapter::frame::frame_step::needs_order": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
         "rtdb_tx_derive::adapter::frame::frame_step::rises": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+        "rtdb_tx_derive::adapter::frame::frame_step::write_entry_field": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
         "rtdb_tx_derive::claim_step::answer_only": "rust/crates/tx-derive/src/claim_step.rs",
         "rtdb_tx_derive::claim_step::covered": "rust/crates/tx-derive/src/claim_step.rs",
         "rtdb_tx_derive::claim_step::crosses_boundary": "rust/crates/tx-derive/src/claim_step.rs",
@@ -231718,11 +231718,11 @@
         "rtdb_tx_derive::family::request::kept_arm::sole": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
         "rtdb_tx_derive::family::request::placed::bind": "rust/crates/tx-derive/src/family/request/placed.rs",
         "rtdb_tx_derive::family::request::placed::split_place": "rust/crates/tx-derive/src/family/request/placed.rs",
-        "rtdb_tx_derive::family::request::recorded::encode_typed_value": "rust/crates/tx-derive/src/family/request/recorded.rs",
         "rtdb_tx_derive::family::request::recorded::recorded_step::arm_fields": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::family::request::recorded::recorded_step::intent_stands": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::family::request::recorded::recorded_step::kept_part": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::family::request::recorded::recorded_step::precomputed_fields": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
+        "rtdb_tx_derive::family::request::recorded::recorded_step::typed_value_field": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::family::request::recorded::recorded_step::written_end": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::family::request::request_step::canonical_bytes": "rust/crates/tx-derive/src/family/request/request_step.rs",
         "rtdb_tx_derive::family::request::request_step::payload_start": "rust/crates/tx-derive/src/family/request/request_step.rs",
@@ -231934,17 +231934,17 @@
       },
       "controls": {
         "tx_derive_family_request_recorded_encode_typed_value_mutant": {
-          "function": "rtdb_tx_derive::family::request::recorded::encode_typed_value",
-          "file": "rust/crates/tx-derive/src/family/request/recorded.rs",
-          "find": "Value::Null => encode_bytes_field(1, &[], out),",
-          "replace": "Value::Null => encode_bytes_field(2, &[], out),",
+          "function": "rtdb_tx_derive::family::request::recorded::recorded_step::typed_value_field",
+          "file": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
+          "find": "TypedValueKind::Null => 1,",
+          "replace": "TypedValueKind::Null => 2,",
           "defect": "Give null the boolean field number."
         },
         "tx_derive_adapter_frame_encode_write_entry_mutant": {
-          "function": "rtdb_tx_derive::adapter::frame::encode_write_entry",
-          "file": "rust/crates/tx-derive/src/adapter/frame.rs",
-          "find": "Write::Drop(table) => write_submessage(2, out",
-          "replace": "Write::Drop(table) => write_submessage(3, out",
+          "function": "rtdb_tx_derive::adapter::frame::frame_step::write_entry_field",
+          "file": "rust/crates/tx-derive/src/adapter/frame/frame_step.rs",
+          "find": "WriteKind::Drop => 2,",
+          "replace": "WriteKind::Drop => 3,",
           "defect": "Emit a drop as field three instead of a write entry."
         },
         "an_unreadable_put_names_a_key": {
@@ -233868,7 +233868,7 @@
           "file": "rust/crates/tx-derive/src/model/submission.rs",
           "find": "Some(adapter) => adapter.publication_live_until,",
           "replace": "Some(_) => None,",
-          "defect": "Hide the adapter’s publication deadline."
+          "defect": "Hide the adapter\u2019s publication deadline."
         },
         "closed_ancestors_left_open": {
           "function": "rtdb_tx_derive::model::submission::GuardedWrite::with_closed_ancestors",
@@ -239588,7 +239588,7 @@
           "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "    !recorded && !(non_successor && empty)\n}",
           "replace": "    !recorded && !empty\n}",
-          "defect": "Skip an empty successor’s origin."
+          "defect": "Skip an empty successor\u2019s origin."
         },
         "unit_store_pin_pending": {
           "function": "rtdb_unit_store::lineage::lineage_step::pin_pending",
@@ -247106,7 +247106,7 @@
           "file": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
           "find": "    asked == own\n}",
           "replace": "    asked != own\n}",
-          "defect": "Accepts a birth of another database as this database’s own."
+          "defect": "Accepts a birth of another database as this database\u2019s own."
         },
         "look_beyond_last_birth": {
           "function": "rtdb_writer::pipeline::cut_evidence::birth_place::birth_at",

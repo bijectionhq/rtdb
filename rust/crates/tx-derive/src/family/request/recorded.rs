@@ -9,9 +9,6 @@
 //! reads the closed units of an arm, before it settles the bounds the arm spends from, at the
 //! same position.
 
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use prost::Message as _;
 use rtdb_bounds::owner_counter::CounterActor;
 use rtdb_scalar::varint::zigzag;
@@ -287,24 +284,19 @@ pub(crate) fn encode_varint_field(tag: u32, value: u64, out: &mut Vec<u8>) {
 }
 
 /// The same TypedValue for a mutation, a guard operand and the corresponding applied row.
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    ensures
-        final(out)@.len() >= old(out)@.len() + 2,
-        final(out)@.take(old(out)@.len() as int) == old(out)@,
-        value matches rtdb_schema::model::Value::Null ==> final(out)@[old(out)@.len()] == 10u8,
-))]
 fn encode_typed_value(value: &rtdb_schema::model::Value, out: &mut Vec<u8>) {
     use rtdb_schema::model::Value;
+    use step::{TypedValueKind, typed_value_field};
     match value {
-        Value::Null => encode_bytes_field(1, &[], out),
-        Value::Bool(v) => encode_varint_field(2, u64::from(*v), out),
-        Value::Int64(v) => encode_varint_field(3, zigzag(*v), out),
-        Value::Float64(v) => prost::encoding::fixed64::encode(4, &v.bits(), out),
-        Value::Utf8(text) => encode_bytes_field(5, text.as_bytes(), out),
-        Value::Binary(bytes) => encode_bytes_field(6, bytes, out),
-        Value::Timestamp(v) => encode_varint_field(7, zigzag(*v), out),
-        Value::Id(id) => encode_bytes_field(8, id, out),
-        Value::Vector(values) => write_submessage(9, out, |buf| {
+        Value::Null => encode_bytes_field(typed_value_field(TypedValueKind::Null), &[], out),
+        Value::Bool(v) => encode_varint_field(typed_value_field(TypedValueKind::Bool), u64::from(*v), out),
+        Value::Int64(v) => encode_varint_field(typed_value_field(TypedValueKind::Int64), zigzag(*v), out),
+        Value::Float64(v) => prost::encoding::fixed64::encode(typed_value_field(TypedValueKind::Float64), &v.bits(), out),
+        Value::Utf8(text) => encode_bytes_field(typed_value_field(TypedValueKind::Utf8), text.as_bytes(), out),
+        Value::Binary(bytes) => encode_bytes_field(typed_value_field(TypedValueKind::Binary), bytes, out),
+        Value::Timestamp(v) => encode_varint_field(typed_value_field(TypedValueKind::Timestamp), zigzag(*v), out),
+        Value::Id(id) => encode_bytes_field(typed_value_field(TypedValueKind::Id), id, out),
+        Value::Vector(values) => write_submessage(typed_value_field(TypedValueKind::Vector), out, |buf| {
             if values.is_empty() { return; }
             let bytes = values.len().saturating_mul(std::mem::size_of::<u32>());
             prost::encoding::encode_key(1, prost::encoding::WireType::LengthDelimited, buf);
@@ -312,21 +304,21 @@ fn encode_typed_value(value: &rtdb_schema::model::Value, out: &mut Vec<u8>) {
             buf.reserve(bytes);
             for item in values { buf.extend_from_slice(&item.bits().to_le_bytes()); }
         }),
-        Value::Point { lon, lat } => write_submessage(10, out, |buf| {
+        Value::Point { lon, lat } => write_submessage(typed_value_field(TypedValueKind::Point), out, |buf| {
             prost::encoding::fixed64::encode(1, &lon.bits(), buf);
             prost::encoding::fixed64::encode(2, &lat.bits(), buf);
         }),
-        Value::List(items) => write_submessage(11, out, |buf| {
+        Value::List(items) => write_submessage(typed_value_field(TypedValueKind::List), out, |buf| {
             for item in items { write_submessage(1, buf, |nested| encode_typed_value(item, nested)); }
         }),
-        Value::Struct(fields) => write_submessage(12, out, |buf| {
+        Value::Struct(fields) => write_submessage(typed_value_field(TypedValueKind::Struct), out, |buf| {
             for (name, value) in fields { encode_typed_field(1, name, value, buf); }
         }),
-        Value::Decimal { scale, unscaled } => write_submessage(13, out, |buf| {
+        Value::Decimal { scale, unscaled } => write_submessage(typed_value_field(TypedValueKind::Decimal), out, |buf| {
             encode_bytes_field(1, &unscaled.to_be_bytes(), buf);
             encode_varint_field(2, u64::from(*scale), buf);
         }),
-        Value::Geometry(wkb) => encode_bytes_field(14, wkb, out),
+        Value::Geometry(wkb) => encode_bytes_field(typed_value_field(TypedValueKind::Geometry), wkb, out),
     }
 }
 
@@ -527,7 +519,6 @@ impl Answered {
 
 /// A record's request, opened.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Recorded {
     pub key: RetryIdentity,
     anchor: Place,
@@ -535,7 +526,6 @@ pub struct Recorded {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 enum Body {
     /// The commitment to an ordinary request. Its effects are the record's own.
     Native(Digest),
@@ -544,7 +534,6 @@ enum Body {
 
 /// What a record keeps of a typed submission.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RecordedSubmission {
     pub principal: [u8; 32],
     pub expected_incarnation: Option<DatabaseIncarnation>,

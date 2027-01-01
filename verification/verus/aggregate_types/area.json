@@ -370,8 +370,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/operators/aggregate_types.rs",
-          "find": "Fold::Max => VectorizedKind::MaxF64,",
-          "replace": "Fold::Max => VectorizedKind::MinF64,"
+          "find": "Fold::Max => Some(VectorizedKind::MaxF64),",
+          "replace": "Fold::Max => Some(VectorizedKind::MinF64),"
         }
       ],
       "expect": [
@@ -421,8 +421,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/operators/aggregate_types.rs",
-          "find": "Fold::SqlSum => VectorizedKind::SqlSumF64,",
-          "replace": "Fold::SqlSum => VectorizedKind::SumF64,"
+          "find": "Fold::SqlSum => Some(VectorizedKind::SqlSumF64),",
+          "replace": "Fold::SqlSum => Some(VectorizedKind::SumF64),"
         }
       ],
       "expect": [

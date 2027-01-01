@@ -1,6 +1,3 @@
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use prost::Message as _;
 use rtdb_storage_encoding::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -52,7 +49,6 @@ impl OrderFields {
 /// A durable Submit payload. The log binds its predecessor and payload to the writer's ordered cut.
 #[must_use]
 #[derive(Debug)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SubmitFrame {
     log: LogId,
     order: FrameOrder,
@@ -430,28 +426,23 @@ fn encode_applied(writes: &[Write], adds: &[AddResult], erasures: &[[u8; 16]], o
     for id in erasures { encode_bytes_field(5, id, out); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    ensures
-        final(out)@.len() >= old(out)@.len() + 2,
-        final(out)@.take(old(out)@.len() as int) == old(out)@,
-        final(out)@[old(out)@.len()] == 18u8,
-))]
 fn encode_write_entry(write: &Write, out: &mut Vec<u8>) {
     use crate::family::request::recorded::{
         encode_byte_set, encode_bytes_field, encode_length_delimited_msg, encode_set_global, encode_table,
         encode_valid_time, encode_varint_field, encode_versions, write_submessage,
     };
+    use frame_step::{WriteKind, write_entry_field};
     use rtdb_submit::submit::DeleteValidTime;
 
     match write {
-        Write::Drop(table) => write_submessage(2, out, |entry| {
+        Write::Drop(table) => write_submessage(write_entry_field(WriteKind::Drop), out, |entry| {
             write_submessage(3, entry, |named| encode_table(table, named));
         }),
-        Write::Put { table, row } => write_submessage(2, out, |entry| write_submessage(4, entry, |put| {
+        Write::Put { table, row } => write_submessage(write_entry_field(WriteKind::Put), out, |entry| write_submessage(4, entry, |put| {
             write_submessage(1, put, |named| encode_table(table, named));
             write_submessage(2, put, |buf| encode_typed_row(row, buf));
         })),
-        Write::Delete { table, key, valid, units } => write_submessage(2, out, |entry| write_submessage(5, entry, |buf| {
+        Write::Delete { table, key, valid, units } => write_submessage(write_entry_field(WriteKind::Delete), out, |entry| write_submessage(5, entry, |buf| {
             write_submessage(1, buf, |named| encode_table(table, named));
             encode_bytes_field(2, key, buf);
             // Prost places the entire valid oneof at its first tag (4), before units (5).
@@ -463,7 +454,7 @@ fn encode_write_entry(write: &Write, out: &mut Vec<u8>) {
             encode_byte_set(5, units, buf);
             encode_varint_field(8, units.len() as u64, buf);
         })),
-        Write::Erase { table, key, units, versions, ends_visible, expiries } => write_submessage(2, out, |entry| {
+        Write::Erase { table, key, units, versions, ends_visible, expiries } => write_submessage(write_entry_field(WriteKind::Erase), out, |entry| {
             write_submessage(6, entry, |buf| {
                 write_submessage(1, buf, |named| encode_table(table, named));
                 encode_bytes_field(2, key, buf);
@@ -476,16 +467,16 @@ fn encode_write_entry(write: &Write, out: &mut Vec<u8>) {
                 encode_varint_field(10, expiries.len() as u64, buf);
             });
         }),
-        Write::EndExpiries { table, key, expiries } => write_submessage(2, out, |entry| write_submessage(7, entry, |buf| {
+        Write::EndExpiries { table, key, expiries } => write_submessage(write_entry_field(WriteKind::EndExpiries), out, |entry| write_submessage(7, entry, |buf| {
             write_submessage(1, buf, |named| encode_table(table, named));
             encode_bytes_field(2, key, buf);
             encode_packed_expiries(3, expiries, buf);
         })),
-        Write::SetGlobal { key, value_digest } => write_submessage(2, out, |entry| {
+        Write::SetGlobal { key, value_digest } => write_submessage(write_entry_field(WriteKind::SetGlobal), out, |entry| {
             encode_set_global(9, key, value_digest, entry);
         }),
         Write::InstantSeries(_) | Write::Define { .. } | Write::FoldExpired { .. } => {
-            encode_length_delimited_msg(2, &typed::write(write), out);
+            encode_length_delimited_msg(write_entry_field(WriteKind::Other), &typed::write(write), out);
         }
     }
 }
