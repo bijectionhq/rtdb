@@ -24,7 +24,7 @@ pub fn fixed_lease_writer() -> Arc<UnitStore> {
 }
 
 #[derive(Clone, Copy)]
-pub enum Pages { Single, Leaves }
+pub enum Pages { Single, Leaves, Indexed }
 
 impl Pages {
     fn write(self, live: &LiveTable, metadata: &mut MetadataBuilder) -> Result<Vec<u8>> {
@@ -76,8 +76,15 @@ pub async fn persist(state: &PartitionState, store: &Arc<UnitStore>, pages: Page
         let mut metadata = MetadataBuilder::new(false, blooms, seed);
         let bytes = pages.write(live, &mut metadata).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let metadata = fixture_metadata(&bytes, metadata);
-        let trie = publish_fixture_trie(store, &key, bytes.into(), metadata, Some(statistics)).await;
+        let (metadata, run_index) = if let Pages::Indexed = pages {
+            let memory = MemoryBudget::new(1 << 30);
+            let directory = rtdb_format::page_directory::PageDirectory::capture_bytes(&bytes, &memory).unwrap();
+            let (encoded, index) = metadata.write_run_index(&directory, Vec::new(), &memory).unwrap();
+            (encoded.into(), Some(index))
+        } else {
+            (fixture_metadata(&bytes, metadata), None)
+        };
+        let trie = publish_fixture_trie(store, &key, bytes.into(), metadata, Some(statistics), run_index).await;
         let live_tries = trie_catalog.iter_tries(table).cloned().chain([trie]);
         trie_catalog = trie_catalog.with_live_tries(table.clone(), live_tries).unwrap();
         table_stats.insert(table.clone(), live.block_metadata(seed).unwrap().0);
@@ -108,26 +115,29 @@ pub fn fixture_metadata(data: &[u8], metadata: rtdb_format::metadata::MetadataFi
 pub async fn publish_fixture_trie(
     store: &UnitStore, key: &TrieKey, data: bytes::Bytes, metadata: bytes::Bytes,
     statistics: Option<rtdb_format::trie::proto::TrieMetadata>,
+    run_index: Option<rtdb_format::run_index::RunIndexRef>,
 ) -> CatalogTrie {
     use rtdb_catalog::proto::publication;
     use rtdb_storage_encoding::object::PhysicalObjectName;
+    use rtdb_storage_encoding::page_layout::{FIXED, Paging};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
     let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
-    let put = |bytes| async {
+    let put = |bytes, paging: &'static dyn Paging| async move {
         let name = PhysicalObjectName { sequence: NEXT_SEQUENCE.fetch_add(1, Ordering::Relaxed), ..producer };
         let key = ObjectKey::new(name.to_string()).unwrap();
-        let stored = rtdb_unit_store::memory::put(store, &key, &ARROW_FILE, bytes).await.unwrap();
+        let stored = rtdb_unit_store::memory::put(store, &key, paging, bytes).await.unwrap();
         Some(publication::PhysicalObject {
             name: Some(name.history_name().into()), length: Some(stored.length),
             sha256: Some(stored.sha256.to_vec()), ..Default::default()
         })
     };
     CatalogTrie::published(&publication::File {
-        data: put(data).await,
-        metadata: put(metadata).await,
+        data: put(data, &ARROW_FILE).await,
+        metadata: put(metadata, if run_index.is_some() { &FIXED } else { &ARROW_FILE }).await,
+        run_index: run_index.map(Into::into),
         trie_key: Some(key.to_string()),
         summary: Some(publication::Summary { metadata: statistics, ..Default::default() }),
         ..Default::default()

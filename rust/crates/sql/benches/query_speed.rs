@@ -4,6 +4,7 @@
 //! Choose 10,000, 100,000 or 1,000,000 rows. The default insert batch holds up to 100,000 rows.
 //! Add `--updates` to replace a tenth of the accounts or `--chunked` to commit every 1,000 inserts.
 //! Use `--persisted` for Arrow files in an in-memory object store. Updates remain live above them.
+//! Use `--indexed` to persist each trie with the native run index and physical IID blocks.
 //! `--cold` opens a fresh buffer pool on those files before each sample, outside the timer.
 //! `--prepare` includes parsing, planning and releasing a new prepared statement in each sample.
 //! `--io` reports total transfers, bytes, page decodes and decoded hits across the timed samples.
@@ -49,13 +50,18 @@ struct Fixture {
     replaced: i64,
 }
 
-async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Result<Fixture> {
+async fn fixture(
+    rows: i64,
+    updates: bool,
+    chunked: bool,
+    pages: Option<rtdb_query::test_storage::Pages>,
+) -> Result<Fixture> {
     let memory = MemoryBudget::new(2 << 30);
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys())?;
     let table = TableRef::new("public", "accounts");
     let replaced = if updates { rows / 10 } else { 0 };
     let chunk = if chunked { 1000 } else { rows.min(100_000) };
-    let store = persisted.then(rtdb_query::test_storage::fixed_lease_writer);
+    let store = pages.map(|_| rtdb_query::test_storage::fixed_lease_writer());
     let inserts = (0..rows).step_by(chunk as usize).map(|start| start..start + chunk);
     let corrections = (replaced > 0).then_some(0..replaced);
     for (commit, ids) in inserts.chain(corrections).enumerate() {
@@ -83,9 +89,9 @@ async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Re
         }
         state.apply(&write.stage()?)?;
         if version == rows / chunk
-            && let Some(store) = &store
+            && let (Some(store), Some(pages)) = (&store, pages)
         {
-            rtdb_query::test_storage::persist(&state, store, rtdb_query::test_storage::Pages::Leaves, false).await;
+            rtdb_query::test_storage::persist(&state, store, pages, false).await;
         }
     }
     Ok(Fixture {
@@ -262,16 +268,19 @@ async fn main() -> Result<()> {
     let cold = args.iter().any(|arg| arg == "--cold");
     let replan = args.iter().any(|arg| arg == "--prepare");
     let measure_io = args.iter().any(|arg| arg == "--io");
-    let persisted = cold || args.iter().any(|arg| arg == "--persisted");
+    let indexed = args.iter().any(|arg| arg == "--indexed");
+    let persisted = cold || indexed || args.iter().any(|arg| arg == "--persisted");
     args.retain(|arg| {
         !matches!(
             arg.as_str(),
-            "--bench" | "--updates" | "--chunked" | "--persisted" | "--cold" | "--prepare" | "--io"
+            "--bench" | "--updates" | "--chunked" | "--persisted" | "--indexed" | "--cold" | "--prepare" | "--io"
         )
     });
     let scale = args.first().map_or(100_000, |arg| arg.parse::<i64>().unwrap());
     assert!(matches!(scale, 10_000 | 100_000 | 1_000_000));
-    let input = fixture(scale, updates, chunked, persisted).await?;
+    use rtdb_query::test_storage::Pages;
+    let pages = persisted.then_some(if indexed { Pages::Indexed } else { Pages::Leaves });
+    let input = fixture(scale, updates, chunked, pages).await?;
     let shared = input.open(measure_io)?;
     let effects = rtdb_effects::system::effects();
     let cpu_now = || effects.cpu().map(|meter| meter.thread_cpu()).transpose();
@@ -411,6 +420,7 @@ async fn main() -> Result<()> {
             .get(samples / 2)
             .map_or_else(|| "n/a".to_string(), |t| format!("{:10.1} us", t.as_secs_f64() * 1e6));
         let mode = if cold { " cold=true" } else { "" };
+        let index = if indexed { " indexed=true" } else { "" };
         let prepare = if replan { " prepare=true" } else { "" };
         let io = if measure_io {
             let [transfers, bytes, decodes, hits] = totals;
@@ -419,7 +429,7 @@ async fn main() -> Result<()> {
             String::new()
         };
         println!(
-            "{scale:6} rows  updates={updates} chunked={chunked} persisted={persisted}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}{mode}{prepare}{io}",
+            "{scale:6} rows  updates={updates} chunked={chunked} persisted={persisted}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}{mode}{index}{prepare}{io}",
             times[samples / 2].as_secs_f64() * 1e6,
             times[(samples * 95).div_ceil(100) - 1].as_secs_f64() * 1e6
         );

@@ -578,7 +578,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
         let compressed_data = compress(&data);
         let metadata_file = rtdb_format::metadata::MetadataFile::read_reader(std::io::Cursor::new(metadata.clone())).unwrap();
         let metadata = fixture_metadata(&compressed_data, metadata_file);
-        let compressed = publish_fixture_trie(&store, &key, compressed_data, compress(&metadata), trie.metadata.clone()).await;
+        let compressed = publish_fixture_trie(&store, &key, compressed_data, compress(&metadata), trie.metadata.clone(), None).await;
         let catalog = snapshot.trie_catalog().with_live_tries(table(), [compressed]).unwrap();
         let snapshot = snapshot.clone().with_trie_catalog(Arc::new(catalog)).with_system_time_cap(None).unwrap();
         for (time, expected) in [(15, "old"), (25, "new")] {
@@ -613,7 +613,7 @@ async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
     let key: TrieKey = "l02-r2800000103-b00".parse().unwrap();
     let data = store.read_object(&original.data_key(), ObjectRead::Whole).await.unwrap();
     let metadata = store.read_object(&original.metadata_key(), ObjectRead::Whole).await.unwrap();
-    let trie = publish_fixture_trie(&store, &key, data, metadata, original.metadata).await;
+    let trie = publish_fixture_trie(&store, &key, data, metadata, original.metadata, None).await;
     let catalog = TrieCatalog::default().with_live_tries(table(), [trie]).unwrap();
     let snapshot = Snapshot::new(Arc::new(catalog), Arc::clone(value.table_catalog()), Arc::clone(value.live()), rtdb_keys::memory::lineage_keys());
     for bypass in [false, true] {
