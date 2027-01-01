@@ -16,6 +16,7 @@ use rtdb_storage_encoding::temporal_text::{
     time_text, timestamp_with_dialect as timestamp_text,
 };
 
+use crate::codec::output::decimal_display;
 use super::codec::TransitCodec;
 use super::refusal::TransitRefusal;
 use super::wire::{MAX_DEPTH, TransitValue as T, invalid, stringable};
@@ -122,7 +123,7 @@ fn text(output: &mut impl Write, value: &str) -> Result<()> {
     }
 }
 
-fn prefixed_text(output: &mut impl Write, prefix: &str, value: &str) -> Result<()> {
+fn prefixed_text(output: &mut impl Write, prefix: &str, value: impl std::fmt::Display) -> Result<()> {
     serde::Serializer::collect_str(
         &mut serde_json::Serializer::new(output),
         &format_args!("{prefix}{value}"),
@@ -370,7 +371,7 @@ fn tagged<W: Write>(
     if matches!(tag, "i8" | "i16" | "i32" | "f32") {
         write!(output, "\"~#{tag}\"").map_err(invalid)?;
     } else {
-        json(output, &format!("~#{tag}"))?;
+        prefixed_text(output, "~#", tag)?;
     }
     bytes(output, b",")?;
     write(output)?;
@@ -397,14 +398,14 @@ fn wire(output: &mut impl Write, value: &T, key: bool, depth: usize) -> Result<(
         T::Float32(value) => {
             let value = rtdb_scalar::float_text::java_f32_text(*value);
             if key {
-                return json(output, &format!("~d{value}"));
+                return prefixed_text(output, "~d", value);
             }
             let number: serde_json::Number = serde_json::from_str(&value).map_err(invalid)?;
             json(output, &number)
         }
         T::String(value) => text(output, value),
-        T::Keyword(value) => json(output, &format!("~:{value}")),
-        T::Symbol(value) => json(output, &format!("~${value}")),
+        T::Keyword(value) => prefixed_text(output, "~:", value),
+        T::Symbol(value) => prefixed_text(output, "~$", value),
         T::Bytes(value) => binary(output, value),
         T::Array(values) => {
             bytes(output, b"[")?;
@@ -436,7 +437,7 @@ fn wire(output: &mut impl Write, value: &T, key: bool, depth: usize) -> Result<(
             if let T::String(value) = representation.as_ref()
                 && tag.chars().count() == 1
             {
-                return json(output, &format!("~{tag}{value}"));
+                return prefixed_text(output, "~", format_args!("{tag}{value}"));
             }
             tagged(output, tag, key, depth, |output| wire(output, representation, false, depth + 1))
         }
@@ -612,7 +613,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>()
                 .ok_or_else(|| invalid("A Transit binary column has another layout"))?;
             let value = uuid::Uuid::from_slice(array.value(row)).map_err(invalid)?;
-            quoted(output, top, |output| json(output, &format!("~u{value}")))?;
+            quoted(output, top, |output| prefixed_text(output, "~u", value))?;
             return Ok(true);
         }
         (DataType::FixedSizeBinary(_), None) => {
@@ -660,17 +661,47 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
         }
         (_, None) => {
             let Some((parameters, coefficient)) = cell.decimal_coefficient()? else { return Ok(false); };
-            let width = usize::from(parameters.bit_width / 8);
-            let coefficient = coefficient.len().checked_sub(width)
-                .and_then(|start| coefficient.get(start..))
-                .map(num_bigint::BigInt::from_signed_bytes_be)
+            let value = decimal_display(parameters, coefficient)
                 .ok_or_else(|| invalid("A Transit decimal is wider than its coefficient"))?;
-            let value = rtdb_storage_encoding::decimal_text::decimal_parts_text(&coefficient, parameters.scale);
-            quoted(output, top, |output| json(output, &format!("~f{value}")))?;
+            quoted(output, top, |output| prefixed_text(output, "~f", value))?;
             return Ok(true);
         }
         _ => return Ok(false),
     };
     tagged(output, tag, key, depth, |output| json(output, &text))?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transit_prefixes_preserve_escaping_across_display_fragments() {
+        let body = "été \"\\\n\0";
+        for (value, prefix) in [
+            (T::Keyword(body.into()), "~:"),
+            (T::Symbol(body.into()), "~$"),
+            (T::Tagged { tag: "\"".into(), representation: Box::new(T::String(body.into())) }, "~\""),
+        ] {
+            let mut out = Vec::new();
+            wire(&mut out, &value, false, 0).unwrap();
+            assert_eq!(out, serde_json::to_vec(&format!("{prefix}{body}")).unwrap());
+        }
+        let tagged = T::Tagged { tag: body.into(), representation: Box::new(T::Bool(true)) };
+        let mut out = Vec::new();
+        wire(&mut out, &tagged, false, 0).unwrap();
+        assert_eq!(out, serde_json::to_vec(&(format!("~#{body}"), true)).unwrap());
+    }
+
+    #[test]
+    fn a_uuid_keeps_its_quote_tag_and_hyphenation() {
+        let value = rtdb_storage_encoding::value::Value::Uuid([0xab; 16]);
+        let logical = value.logical_type();
+        let field = rtdb_columnar::to_field("id", &logical).unwrap();
+        let array = rtdb_columnar::copy_array(&logical, &[value]).unwrap();
+        let mut out = Vec::new();
+        write_arrow_json(&mut out, ArrowCell { field: &field, array: array.as_ref(), row: 0 }).unwrap();
+        assert_eq!(out.as_slice(), br#"["~#'","~uabababab-abab-abab-abab-abababababab"]"#);
+    }
 }

@@ -7,6 +7,7 @@ use arrow_array::{
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, UnionMode};
 use rtdb_columnar::ArrowCell;
+use rtdb_storage_encoding::decimal_arrow::{DecimalParameters, decimal_coefficient_display};
 use rtdb_storage_encoding::logical::{ListKind, LogicalType};
 
 use super::{
@@ -443,10 +444,18 @@ fn write_rendered(
 }
 
 /// The bytes of a coefficient's declared width, at the end of its buffer.
-fn coefficient(buffer: &[u8; 32], parameters: rtdb_storage_encoding::decimal_arrow::DecimalParameters) -> Result<&[u8]> {
+fn coefficient(buffer: &[u8; 32], parameters: DecimalParameters) -> Result<&[u8]> {
     arrow_step::coefficient_start(buffer.len(), parameters.bit_width)
         .and_then(|start| buffer.get(start..))
         .ok_or_else(size_error)
+}
+
+/// Extend the signed physical width before spelling the coefficient into the caller's writer.
+pub(in crate::codec) fn decimal_display(parameters: DecimalParameters, mut buffer: [u8; 32]) -> Option<impl std::fmt::Display> {
+    let start = arrow_step::coefficient_start(buffer.len(), parameters.bit_width)?;
+    let (extension, digits) = buffer.split_at_mut_checked(start)?;
+    extension.fill(arrow_step::sign_byte(digits.first().copied()));
+    Some(decimal_coefficient_display(buffer, parameters.scale))
 }
 
 fn write_arrow_numeric(
@@ -458,7 +467,7 @@ fn write_arrow_numeric(
     if cell.is_null()? {
         return Ok(ArrowWrite::Null);
     }
-    let Some((parameters, mut buffer)) = cell.decimal_coefficient()? else {
+    let Some((parameters, buffer)) = cell.decimal_coefficient()? else {
         return Ok(ArrowWrite::Unsupported);
     };
     match format {
@@ -470,10 +479,7 @@ fn write_arrow_numeric(
         }
         Format::Text => {
             let _scratch = memory.reserve(8192)?;
-            let sign = arrow_step::sign_byte(coefficient(&buffer, parameters)?.first().copied());
-            let extension = arrow_step::coefficient_start(buffer.len(), parameters.bit_width).ok_or_else(size_error)?;
-            buffer.iter_mut().take(extension).for_each(|byte| *byte = sign);
-            let decimal = rtdb_storage_encoding::decimal_arrow::decimal_coefficient_display(buffer, parameters.scale);
+            let decimal = decimal_display(parameters, buffer).ok_or_else(size_error)?;
             write!(output, "{decimal}").map_err(write_error)?;
         }
     }
@@ -493,7 +499,7 @@ pub fn encode_arrow(
     }
     let ty = resolved(ty, environment);
     if ty == PgType::Numeric && let Some((parameters, buffer)) = cell.decimal_coefficient()? {
-        return encode_numeric(format, parameters, &buffer, memory);
+        return encode_numeric(format, parameters, buffer, memory);
     }
     if matches!(ty, PgType::Json | PgType::JsonLd) {
         return encode_json(cell, ty == PgType::JsonLd, memory);
@@ -508,15 +514,19 @@ pub fn encode_arrow(
 
 fn encode_numeric(
     format: Format,
-    parameters: rtdb_storage_encoding::decimal_arrow::DecimalParameters,
-    buffer: &[u8; 32],
+    parameters: DecimalParameters,
+    buffer: [u8; 32],
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<EncodedValue>> {
-    let coefficient = coefficient(buffer, parameters)?;
     if format == Format::Text {
+        let decimal = decimal_display(parameters, buffer).ok_or_else(size_error)?;
         let reservation = memory.reserve(arrow_step::numeric_bytes(0).ok_or_else(size_error)?)?;
-        return settle(decimal_parts_text(coefficient, parameters.scale).into_bytes(), reservation);
+        // 77 coefficient digits and room for both signs, point, exponent marker and ten exponent digits.
+        let mut bytes = Vec::with_capacity(91);
+        write!(&mut bytes, "{decimal}").map_err(write_error)?;
+        return settle(bytes, reservation);
     }
+    let coefficient = coefficient(&buffer, parameters)?;
     let binary = super::super::binary::numeric_allocation_bound(coefficient, parameters.scale)?;
     let reservation = memory.reserve(arrow_step::numeric_bytes(binary).ok_or_else(size_error)?)?;
     settle(super::super::binary::numeric_write(coefficient, parameters.scale)?, reservation)
@@ -664,13 +674,6 @@ fn settle(bytes: Vec<u8>, reservation: Arc<MemoryReservation>) -> Result<Option<
     }))
 }
 
-fn decimal_parts_text(coefficient: &[u8], scale: i32) -> String {
-    rtdb_storage_encoding::decimal_text::decimal_parts_text(
-        &num_bigint::BigInt::from_signed_bytes_be(coefficient),
-        scale,
-    )
-}
-
 fn read_leaf(cell: ArrowCell<'_>) -> Result<Value> {
     rtdb_columnar::read_value(cell.field, cell.array, cell.row)
 }
@@ -704,7 +707,7 @@ fn json_value(
     depth: usize,
 ) -> Result<()> {
     if let Some((parameters, buffer)) = cell.decimal_coefficient()? {
-        return json_decimal(parameters, &buffer, ld, output);
+        return json_decimal(parameters, buffer, ld, output);
     }
     if let Some(children) = cell.structure() {
         return json_object(children, ld, output, memory, depth);
@@ -718,16 +721,16 @@ fn json_value(
 }
 
 fn json_decimal(
-    parameters: rtdb_storage_encoding::decimal_arrow::DecimalParameters,
-    buffer: &[u8; 32],
+    parameters: DecimalParameters,
+    buffer: [u8; 32],
     ld: bool,
     output: &mut impl Write,
 ) -> Result<()> {
-    let text = decimal_parts_text(coefficient(buffer, parameters)?, parameters.scale);
+    let decimal = decimal_display(parameters, buffer).ok_or_else(size_error)?;
     if ld {
-        tagged(output, "xt:decimal", &text)
+        write!(output, r#"{{"@type":"xt:decimal","@value":"{decimal}"}}"#).map_err(write_error)
     } else {
-        write_bytes(output, text.as_bytes())
+        write!(output, "{decimal}").map_err(write_error)
     }
 }
 
@@ -968,6 +971,41 @@ mod tests {
         encode_arrow, encode_value, write_arrow_cell,
     };
     use rtdb_storage_encoding::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
+
+    #[test]
+    fn signed_decimal_widths_and_scales_have_one_spelling_in_each_arrow_writer() {
+        let memory = MemoryBudget::new(1 << 20);
+        let environment = SessionEnvironment::default();
+        for (width, coefficient, scale, text) in [
+            (32u16, -123i128, 2, "-1.23"),
+            (64, 0, 4, "0.0000"),
+            (64, -1, -129, "-1E+129"),
+            (128, 123, 129, "1.23E-127"),
+            (128, 1, i32::MIN, "1E+2147483648"),
+            (256, -7, i32::MAX, "-7E-2147483647"),
+        ] {
+            let bytes = arrow_buffer::i256::from_i128(coefficient).to_be_bytes();
+            let unscaled = bytes[32 - usize::from(width / 8)..].to_vec();
+            let value = Value::Decimal(DecimalValue::new(unscaled, 8, scale, width).unwrap());
+            let logical = value.logical_type();
+            let field = rtdb_columnar::to_field("amount", &logical).unwrap();
+            let array = rtdb_columnar::copy_array(&logical, &[value]).unwrap();
+            let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
+            let linked = format!(r#"{{"@type":"xt:decimal","@value":"{text}"}}"#);
+            for (ty, expected) in [(PgType::Numeric, text), (PgType::Json, text), (PgType::JsonLd, linked.as_str())] {
+                let mut out = Vec::new();
+                let written = write_arrow_cell(ty, Format::Text, cell, &environment, &memory, &mut out).unwrap();
+                assert!(matches!(written, ArrowWrite::Written));
+                assert_eq!(out.as_slice(), expected.as_bytes());
+                let retained = encode_arrow(ty, Format::Text, &logical, cell, &environment, &memory).unwrap().unwrap();
+                assert_eq!(retained.as_slice(), out.as_slice());
+            }
+            let mut transit = Vec::new();
+            crate::codec::transit::write_arrow_json(&mut transit, cell).unwrap();
+            assert_eq!(transit, format!(r#"["~#'","~f{text}"]"#).into_bytes());
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
 
     #[test]
     fn arrow_array_codecs_emit_the_reference_row_bytes() {
