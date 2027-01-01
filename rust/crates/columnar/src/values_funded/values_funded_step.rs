@@ -177,3 +177,20 @@ pub(super) fn has_parts(groups: usize) -> bool {
 pub(super) fn time32(value: i64) -> Option<i32> {
     if value < i32::MIN as i64 || value > i32::MAX as i64 { None } else { Some(value as i32) }
 }
+
+/// A missing value occupies no bytes but requires a validity bitmap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        width is None ==> out == Some((total, true)),
+        width matches Some(n) ==> (out is Some <==> total + n <= i32::MAX),
+        width matches Some(n) ==> (out matches Some(next) ==> next.0 == total + n && next.1 == nullable),
+))]
+pub(super) fn byte_extent(total: usize, nullable: bool, width: Option<usize>) -> Option<(usize, bool)> {
+    match width {
+        None => Some((total, true)),
+        Some(n) => match text_bytes(total, n) {
+            Some(end) => Some((end, nullable)),
+            None => None,
+        },
+    }
+}

@@ -8584,6 +8584,8 @@ rust/crates/columnar/src/interleave.rs	union_leg	shell	Delegates to interleave_s
 rust/crates/columnar/src/interleave.rs	validity	shell	Arrow selection and child copying around interleave_step range checks
 rust/crates/columnar/src/interleave.rs	visible_cells	shell	Arrow selection and child copying around interleave_step range checks
 rust/crates/columnar/src/interleave.rs	visit_visible	shell	Delegates to interleave_step::null_gap
+rust/crates/columnar/src/interleave.rs	copy_valid_picks	shell	Reuses a whole_run slice or delegates visible picks to Arrow.
+rust/crates/columnar/src/interleave.rs	picked_slice	shell	Slices the source identified by picks::run_of when the caller's range predicate accepts it.
 rust/crates/columnar/src/ipc.rs	add_owners	shell	adds the owners that are not there yet
 rust/crates/columnar/src/ipc.rs	allocate_aligned	shell	allocates and fills blocks; ipc_step::request and charge_step decide which
 rust/crates/columnar/src/ipc.rs	assemble_funded_batch	shell	attributes each column of the batch
@@ -8882,6 +8884,9 @@ rust/crates/columnar/src/schema.rs	validate_map_entries	shell	adapts Arrow metad
 rust/crates/columnar/src/schema.rs	with_extension	shell	translates column storage to Arrow types and attaches extension metadata
 rust/crates/columnar/src/schema.rs	build_struct_array_owned	shell	schema_step::struct_build decides; builds the array it names or words the length that it refuses
 rust/crates/columnar/src/schema.rs	extension_layout_error	shell	puts one fixed error code and the name of the extension together; its caller has already refused
+rust/crates/columnar/src/schema.rs	child_needs_data	shell	Projects Arrow child tags and field nullability into needs_array_data.
+rust/crates/columnar/src/schema.rs	struct_from_data	shell	Builds Arrow ArrayData for the ByData route selected by struct_build.
+rust/crates/columnar/src/schema.rs	struct_length_error	shell	Renders the struct_build length fault as an Arrow error.
 rust/crates/columnar/src/selection.rs	build	shell	reserves mask space, invokes the supplied builder, settles its storage and validates the emitted length
 rust/crates/columnar/src/selection.rs	contains	shell	Reads a single bit from the settled Arrow mask.
 rust/crates/columnar/src/selection.rs	contiguous_span	shell	projects the first Arrow run and hands the contiguity decision to single_span
@@ -8981,6 +8986,10 @@ rust/crates/columnar/src/values.rs	union_aliases_agree	shell	thin columnar value
 rust/crates/columnar/src/values.rs	union_child_aliases_agree	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	validate_mixed_scalar_rows	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	wrap_list_value	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
+rust/crates/columnar/src/values.rs	all_scalar_slots	shell	Resolves Arrow cells and applies scalar_slot to each physical leaf.
+rust/crates/columnar/src/values.rs	read_binary_list	shell	Downcasts and copies slices admitted by binary_list.
+rust/crates/columnar/src/values.rs	read_numeric_or_scalar_list	shell	Copies matching Arrow numerics or delegates to child repacking.
+rust/crates/columnar/src/values.rs	scalar_aliases_match	shell	Reads the declared field and its selected numeric aliases before scalar repacking.
 rust/crates/columnar/src/values_funded.rs	align	shell	values_funded_w29_step::keeps_layout keeps an array; another is laid out again under its own reservation
 rust/crates/columnar/src/values_funded.rs	append	shell	carries out the plan of values_funded_w29_step::packed_cell for one row
 rust/crates/columnar/src/values_funded.rs	append_floats	shell	appends a page that fits_width admits, or the padding of an absent list
@@ -9003,13 +9012,13 @@ rust/crates/columnar/src/values_funded.rs	build_funded_slice	shell	asks the admi
 rust/crates/columnar/src/values_funded.rs	build_in	shell	one builder for each logical type
 rust/crates/columnar/src/values_funded.rs	build_interval	shell	one funded builder for each interval layout
 rust/crates/columnar/src/values_funded.rs	build_list	shell	writes the children and the end of each row; list_slots counts them and list_end ends them
-rust/crates/columnar/src/values_funded.rs	build_packed_bytes	shell	text_bytes, shares_slab and slab_words decide the layout; then copies each value and its end offset into one slab.
+rust/crates/columnar/src/values_funded.rs	build_packed_bytes	shell	Measures rows with byte_extent and dispatches on shares_slab.
 rust/crates/columnar/src/values_funded.rs	build_packed_lists	shell	values_funded_w29_step::needs_cells sends a mixed column to the cell writer; adds each row and joins the children
 rust/crates/columnar/src/values_funded.rs	build_ready_lists	shell	tries the float layout, then the packed one where values_funded_w29_step::takes_packed admits a value
 rust/crates/columnar/src/values_funded.rs	build_run_ends	shell	one funded builder for each run-end width; run_ends::run_end16, run_end32 and run_end64 decide the range
 rust/crates/columnar/src/values_funded.rs	build_runs	shell	RunEnds::row decides where a run starts; keeps the first value of each run
 rust/crates/columnar/src/values_funded.rs	build_scalar	shell	one builder for each family of scalar types
-rust/crates/columnar/src/values_funded.rs	build_separate_bytes	shell	Appends each value and its end offset to two buffers, whose total text_bytes has bounded; summed gives the count of offsets.
+rust/crates/columnar/src/values_funded.rs	build_separate_bytes	shell	Reserves byte and offset buffers using the measured extent and summed offset count.
 rust/crates/columnar/src/values_funded.rs	build_signed	shell	one funded builder for each signed width and catalog name
 rust/crates/columnar/src/values_funded.rs	build_struct	shell	takes the cell of each named field and builds one child column for each
 rust/crates/columnar/src/values_funded.rs	build_temporal	shell	one builder for each unit of dates, times and durations
@@ -9051,6 +9060,10 @@ rust/crates/columnar/src/values_funded.rs	take	shell	reads the packed array of a
 rust/crates/columnar/src/values_funded.rs	time_overflow	shell	names the overflow error
 rust/crates/columnar/src/values_funded.rs	unbounded_value_budget	shell	makes a budget of the largest size, for callers that account for the output themselves
 rust/crates/columnar/src/values_funded.rs	viewed	shell	maps each list view to its tag for values_funded_w29_step
+rust/crates/columnar/src/values_funded.rs	build_byte_slab	shell	Allocates slab_words and splits the frozen buffer into offsets and data.
+rust/crates/columnar/src/values_funded.rs	fill_byte_slab	shell	Writes bytes to text_bytes bounds and records each end offset.
+rust/crates/columnar/src/values_funded.rs	finish_byte_array	shell	Freezes the validity bitmap and attaches owners to the Arrow byte array.
+rust/crates/columnar/src/values_funded.rs	write_byte_rows	shell	Streams measured rows and their validity into funded buffers.
 rust/crates/conformance/src/client.rs	answer_guard	shell	Obtains the guard from single_answer, applies the intervening batch, and submits the guarded check.
 rust/crates/conformance/src/client.rs	apply	shell	Submits a setup request and requires setup_applied on its public decision.
 rust/crates/conformance/src/client.rs	changes	shell	While changes_pending, checks change_page and follows, collects the changes returned by row_change for window_events and advances the cursor.

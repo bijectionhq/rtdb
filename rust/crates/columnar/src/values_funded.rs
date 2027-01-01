@@ -508,65 +508,69 @@ fn build_packed_bytes<T: arrow_array::types::ByteArrayType<Offset = i32>>(
     credit: &Credit,
     mut bytes_of: impl FnMut(&Value) -> Option<&[u8]>,
 ) -> Result<FundedColumn> {
-    use arrow_array::GenericByteArray;
-    use arrow_buffer::ScalarBuffer;
-    use zerocopy::IntoBytes as _;
+    let (data_len, has_nulls) = values.iter().map(Borrow::borrow).try_fold((0, false), |(total, nullable), value| {
+        step::byte_extent(total, nullable, bytes_of(value).map(<[u8]>::len))
+            .ok_or_else(crate::funded::builder_overflow)
+    })?;
+    if step::shares_slab(data_len, PACKED_BYTES_SLAB_MAX) {
+        build_byte_slab::<T>(values, credit, data_len, has_nulls, bytes_of)
+    } else {
+        build_separate_bytes::<T>(values, credit, data_len, has_nulls, bytes_of)
+    }
+}
 
-    let len = values.len();
-    let mut data_len = 0usize;
-    let mut has_nulls = false;
+fn write_byte_rows(
+    values: &[impl Borrow<Value>],
+    credit: &Credit,
+    has_nulls: bool,
+    mut bytes_of: impl FnMut(&Value) -> Option<&[u8]>,
+    mut write: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Option<FundedBitmapBuilder>> {
+    let mut validity = has_nulls.then(|| FundedBitmapBuilder::with_capacity(credit, values.len())).transpose()?;
     for value in values.iter().map(Borrow::borrow) {
-        match bytes_of(value) {
-            Some(bytes) => {
-                data_len = step::text_bytes(data_len, bytes.len()).ok_or_else(crate::funded::builder_overflow)?;
-            }
-            None => has_nulls = true,
-        }
+        let bytes = bytes_of(value);
+        write(bytes.unwrap_or_default())?;
+        validity.as_mut().map(|bitmap| bitmap.append(bytes.is_some())).transpose()?;
     }
-    if !step::shares_slab(data_len, PACKED_BYTES_SLAB_MAX) {
-        return build_separate_bytes::<T>(values, credit, data_len, has_nulls, bytes_of);
-    }
-    let (offset_count, total_words) = step::slab_words(len, data_len).ok_or_else(crate::funded::builder_overflow)?;
-    let mut slab: FundedVec<i32> = try_funded_vec_with_capacity(total_words, credit.allocator())?;
-    slab.resize(total_words, 0);
+    Ok(validity)
+}
 
-    let (offsets_slice, data_words_slice) = slab.split_at_mut(offset_count);
-    let data_bytes = data_words_slice.as_mut_bytes();
-    let mut cursor = 0usize;
-    let mut nulls_builder = has_nulls.then(|| FundedBitmapBuilder::with_capacity(credit, len)).transpose()?;
-    for (idx, value) in values.iter().map(Borrow::borrow).enumerate() {
-        if let Some(bytes) = bytes_of(value) {
-            let end = cursor + bytes.len();
-            if let Some(dst) = data_bytes.get_mut(cursor..end) {
-                dst.copy_from_slice(bytes);
-            }
-            cursor = end;
-            if let Some(ref mut nulls) = nulls_builder {
-                nulls.append(true)?;
-            }
-        } else if let Some(ref mut nulls) = nulls_builder {
-            nulls.append(false)?;
-        }
-        if let Some(slot) = offsets_slice.get_mut(idx + 1) {
-            *slot = cursor as i32;
-        }
-    }
+fn build_byte_slab<T: arrow_array::types::ByteArrayType<Offset = i32>>(
+    values: &[impl Borrow<Value>],
+    credit: &Credit,
+    data_len: usize,
+    has_nulls: bool,
+    bytes_of: impl FnMut(&Value) -> Option<&[u8]>,
+) -> Result<FundedColumn> {
+    let (count, words) = step::slab_words(values.len(), data_len).ok_or_else(crate::funded::builder_overflow)?;
+    let mut slab: FundedVec<i32> = try_funded_vec_with_capacity(words, credit.allocator())?;
+    slab.resize(words, 0);
+    let validity = fill_byte_slab(&mut slab, count, values, credit, has_nulls, bytes_of)?;
+    let (buffer, owner) = FundedAllocation::from_vec(slab);
+    let split = count * std::mem::size_of::<i32>();
+    finish_byte_array::<T>(count, buffer.slice_with_length(0, split), buffer.slice_with_length(split, data_len), validity, owner)
+}
 
-    let (slab_buf, slab_owner) = FundedAllocation::from_vec(slab);
-    let offsets_bytes = offset_count * std::mem::size_of::<i32>();
-    let offsets_buf = slab_buf.slice_with_length(0, offsets_bytes);
-    let values_buf = slab_buf.slice_with_length(offsets_bytes, data_len);
-    let offsets = OffsetBuffer::new(ScalarBuffer::new(offsets_buf, 0, offset_count));
-    let (nulls, nulls_owner) = match nulls_builder {
-        Some(builder) => builder.finish_null_buffer(),
-        None => (None, None),
-    };
-    let array = GenericByteArray::<T>::try_new(offsets, values_buf, nulls)
-        .map_err(super::arrow_error)?;
-    Ok(FundedColumn::from_parts(
-        Arc::new(array),
-        slab_owner.into_iter().chain(nulls_owner),
-    ))
+fn fill_byte_slab(
+    slab: &mut [i32],
+    count: usize,
+    values: &[impl Borrow<Value>],
+    credit: &Credit,
+    has_nulls: bool,
+    bytes_of: impl FnMut(&Value) -> Option<&[u8]>,
+) -> Result<Option<FundedBitmapBuilder>> {
+    use zerocopy::IntoBytes as _;
+    let (offsets, words) = slab.split_at_mut(count);
+    let mut slots = offsets.iter_mut().skip(1);
+    let data = words.as_mut_bytes();
+    let mut cursor = 0;
+    write_byte_rows(values, credit, has_nulls, bytes_of, |bytes| {
+        let end = step::text_bytes(cursor, bytes.len()).ok_or_else(crate::funded::builder_overflow)?;
+        data.get_mut(cursor..end).ok_or_else(layout_error)?.copy_from_slice(bytes);
+        *slots.next().ok_or_else(layout_error)? = end as i32;
+        cursor = end;
+        Ok(())
+    })
 }
 
 fn build_separate_bytes<T: arrow_array::types::ByteArrayType<Offset = i32>>(
@@ -574,41 +578,33 @@ fn build_separate_bytes<T: arrow_array::types::ByteArrayType<Offset = i32>>(
     credit: &Credit,
     data_len: usize,
     has_nulls: bool,
-    mut bytes_of: impl FnMut(&Value) -> Option<&[u8]>,
+    bytes_of: impl FnMut(&Value) -> Option<&[u8]>,
 ) -> Result<FundedColumn> {
-    use arrow_array::GenericByteArray;
-    use arrow_buffer::ScalarBuffer;
-
-    let len = values.len();
-    let offset_count = step::summed(len, 1).ok_or_else(crate::funded::builder_overflow)?;
-    let mut offsets: FundedVec<i32> = try_funded_vec_with_capacity(offset_count, credit.allocator())?;
+    let count = step::summed(values.len(), 1).ok_or_else(crate::funded::builder_overflow)?;
+    let mut offsets: FundedVec<i32> = try_funded_vec_with_capacity(count, credit.allocator())?;
     let mut data: FundedVec<u8> = try_funded_vec_with_capacity(data_len, credit.allocator())?;
     offsets.push(0);
-    let mut nulls_builder = has_nulls.then(|| FundedBitmapBuilder::with_capacity(credit, len)).transpose()?;
-    for value in values.iter().map(Borrow::borrow) {
-        if let Some(bytes) = bytes_of(value) {
-            data.extend_from_slice(bytes);
-            if let Some(ref mut nulls) = nulls_builder {
-                nulls.append(true)?;
-            }
-        } else if let Some(ref mut nulls) = nulls_builder {
-            nulls.append(false)?;
-        }
+    let validity = write_byte_rows(values, credit, has_nulls, bytes_of, |bytes| {
+        data.extend_from_slice(bytes);
         offsets.push(data.len() as i32);
-    }
-    let (offsets_buf, offsets_owner) = FundedAllocation::from_vec(offsets);
-    let (values_buf, values_owner) = FundedAllocation::from_vec(data);
-    let offsets = OffsetBuffer::new(ScalarBuffer::new(offsets_buf, 0, offset_count));
-    let (nulls, nulls_owner) = match nulls_builder {
-        Some(builder) => builder.finish_null_buffer(),
-        None => (None, None),
-    };
-    let array = GenericByteArray::<T>::try_new(offsets, values_buf, nulls)
-        .map_err(super::arrow_error)?;
-    Ok(FundedColumn::from_parts(
-        Arc::new(array),
-        offsets_owner.into_iter().chain(values_owner).chain(nulls_owner),
-    ))
+        Ok(())
+    })?;
+    let (offsets, offset_owner) = FundedAllocation::from_vec(offsets);
+    let (data, data_owner) = FundedAllocation::from_vec(data);
+    finish_byte_array::<T>(count, offsets, data, validity, offset_owner.into_iter().chain(data_owner))
+}
+
+fn finish_byte_array<T: arrow_array::types::ByteArrayType<Offset = i32>>(
+    count: usize,
+    offsets: arrow_buffer::Buffer,
+    data: arrow_buffer::Buffer,
+    validity: Option<FundedBitmapBuilder>,
+    owners: impl IntoIterator<Item = Arc<FundedAllocation>>,
+) -> Result<FundedColumn> {
+    let offsets = OffsetBuffer::new(arrow_buffer::ScalarBuffer::new(offsets, 0, count));
+    let (nulls, owner) = validity.map(FundedBitmapBuilder::finish_null_buffer).unwrap_or_default();
+    let array = arrow_array::GenericByteArray::<T>::try_new(offsets, data, nulls).map_err(super::arrow_error)?;
+    Ok(FundedColumn::from_parts(Arc::new(array), owners.into_iter().chain(owner)))
 }
 
 fn build_text(values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
@@ -1199,4 +1195,12 @@ pub(crate) fn build_run_ends(width: RunEndWidth, ends: &[usize], credit: &Credit
             builder.finish()
         }
     }
+}
+
+#[test]
+fn byte_extent_distinguishes_empty_from_null_and_keeps_validity() {
+    assert_eq!(step::byte_extent(4, false, Some(0)), Some((4, false)));
+    assert_eq!(step::byte_extent(4, false, None), Some((4, true)));
+    assert_eq!(step::byte_extent(4, true, Some(3)), Some((7, true)));
+    assert_eq!(step::byte_extent(i32::MAX as usize, false, Some(1)), None);
 }

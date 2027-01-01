@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod schema_step;
 
-use schema_step::StructBuild;
+use schema_step::{StructBuild, StructFault};
 use rtdb_storage_encoding::ordered::{OrderedSet, StructFields};
 use std::sync::Arc;
 
@@ -29,33 +29,46 @@ pub fn build_struct_array_owned(
     length: usize,
     nulls: Option<arrow_buffer::NullBuffer>,
 ) -> Result<arrow_array::ArrayRef> {
-    let by_data = fields.iter().zip(&arrays).any(|(f, a)| {
-        matches!(a.data_type(), DataType::RunEndEncoded(_, _) | DataType::Union(_, _))
-            || (!f.is_nullable() && matches!(a.data_type(), DataType::Null))
-    });
+    let by_data = fields.iter().zip(&arrays).any(|(field, array)| child_needs_data(field, array.data_type()));
     let (first, null_rows) = (arrays.first().map(|array| array.len()), nulls.as_ref().map(|nulls| nulls.len()));
-    match schema_step::struct_build(fields.len(), first, length, null_rows, by_data) {
+    let build = schema_step::struct_build(fields.len(), first, length, null_rows, by_data)
+        .map_err(|fault| struct_length_error(fault, length))?;
+    match build {
         StructBuild::Empty => Ok(Arc::new(arrow_array::StructArray::new_empty_fields(length, nulls))),
-        StructBuild::ByData => {
-            let data = arrow_data::ArrayData::builder(DataType::Struct(fields))
-                .len(length)
-                .nulls(nulls)
-                .child_data(arrays.iter().map(|array| array.to_data()).collect())
-                .build()
-                .map_err(super::arrow_error)?;
-            Ok(arrow_array::make_array(data))
-        }
-        StructBuild::Direct => {
-            let array = arrow_array::StructArray::try_new(fields, arrays, nulls).map_err(super::arrow_error)?;
-            Ok(Arc::new(array))
-        }
-        StructBuild::WrongNulls(found) => Err(super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(
-            format!("Null buffer length {found} does not match struct length {length}"),
-        ))),
-        StructBuild::WrongChild(found) => Err(super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(
-            format!("Struct child length {found} does not match struct length {length}"),
-        ))),
+        StructBuild::ByData => struct_from_data(fields, arrays, length, nulls),
+        StructBuild::Direct => arrow_array::StructArray::try_new(fields, arrays, nulls)
+            .map(|array| Arc::new(array) as arrow_array::ArrayRef).map_err(super::arrow_error),
     }
+}
+
+fn struct_length_error(fault: StructFault, length: usize) -> Anomaly {
+    let message = match fault {
+        StructFault::WrongNulls(found) => format!("Null buffer length {found} does not match struct length {length}"),
+        StructFault::WrongChild(found) => format!("Struct child length {found} does not match struct length {length}"),
+    };
+    super::arrow_error(arrow_schema::ArrowError::InvalidArgumentError(message))
+}
+
+fn child_needs_data(field: &Field, ty: &DataType) -> bool {
+    schema_step::needs_array_data(
+        matches!(ty, DataType::RunEndEncoded(..)), matches!(ty, DataType::Union(..)),
+        matches!(ty, DataType::Null), field.is_nullable(),
+    )
+}
+
+fn struct_from_data(
+    fields: Fields,
+    arrays: Vec<arrow_array::ArrayRef>,
+    length: usize,
+    nulls: Option<arrow_buffer::NullBuffer>,
+) -> Result<arrow_array::ArrayRef> {
+    arrow_data::ArrayData::builder(DataType::Struct(fields))
+        .len(length)
+        .nulls(nulls)
+        .child_data(arrays.iter().map(|array| array.to_data()).collect())
+        .build()
+        .map(arrow_array::make_array)
+        .map_err(super::arrow_error)
 }
 
 /// Encodes XTDB logical nullability, extension metadata, and physical run-end layouts.

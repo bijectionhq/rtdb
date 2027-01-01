@@ -13,10 +13,8 @@ mod interleave_step;
 /// Interleaves cells of arrays sharing one layout; a dense union gathers each leg's children in bulk, where Arrow's
 /// generic path would extend the union one cell at a time.
 pub fn interleave(arrays: &[&dyn Array], cells: &[(usize, usize)]) -> Result<ArrayRef> {
-    if let Some((source, rows)) = crate::picks::run_of(cells)
-        && let Some(array) = arrays.get(source)
-        && interleave_step::slice_fits(rows.end, array.len()) {
-        return Ok(array.slice(rows.start, rows.len()));
+    if let Some(slice) = picked_slice(arrays, cells, |_, end, len| interleave_step::slice_fits(end, len)) {
+        return Ok(slice);
     }
     match arrays.first().map(|array| array.data_type()) {
         Some(DataType::Union(fields, arrow_schema::UnionMode::Dense)) =>
@@ -410,22 +408,30 @@ where C: Copy + From<(usize, usize)> + Into<Cell> {
         .map_err(invalid)?))
 }
 
-fn copy_flat_cells(arrays: &[&dyn Array], cells: Selection<'_>) -> Result<ArrayRef> {
-    if let Selection::Picks(picks) = cells && picks_visible(arrays, picks) {
-        if let Some((&(source, 0), rest)) = picks.split_first()
-            && picks.len() == arrays[source].len()
-            && rest.iter().enumerate().all(|(i, &(src, row))| src == source && row == i + 1)
-        {
-            return Ok(arrays[source].slice(0, picks.len()));
-        }
-        return arrow_select::interleave::interleave(arrays, picks).map_err(invalid);
-    }
-    if let Selection::Ranges(ranges) = cells
-        && let Some(copied) = copy_flat_ranges(arrays, ranges)? {
-        return Ok(copied);
-    }
+fn picked_slice(
+    arrays: &[&dyn Array],
+    picks: &[Pick],
+    accepts: impl FnOnce(usize, usize, usize) -> bool,
+) -> Option<ArrayRef> {
+    let (source, rows) = crate::picks::run_of(picks)?;
+    let array = arrays.get(source)?;
+    accepts(rows.start, rows.end, array.len()).then(|| array.slice(rows.start, rows.len()))
+}
 
-    copy_visible_picks(arrays, cells)
+fn copy_flat_cells(arrays: &[&dyn Array], cells: Selection<'_>) -> Result<ArrayRef> {
+    match cells {
+        Selection::Picks(picks) if picks_visible(arrays, picks) => copy_valid_picks(arrays, picks),
+        Selection::Ranges(ranges) => copy_flat_ranges(arrays, ranges)?
+            .map_or_else(|| copy_visible_picks(arrays, cells), Ok),
+        Selection::Nullable(_) | Selection::Picks(_) => copy_visible_picks(arrays, cells),
+    }
+}
+
+fn copy_valid_picks(arrays: &[&dyn Array], picks: &[Pick]) -> Result<ArrayRef> {
+    if let Some(slice) = picked_slice(arrays, picks, interleave_step::whole_run) {
+        return Ok(slice);
+    }
+    arrow_select::interleave::interleave(arrays, picks).map_err(invalid)
 }
 
 fn copy_visible_picks(arrays: &[&dyn Array], cells: Selection<'_>) -> Result<ArrayRef> {

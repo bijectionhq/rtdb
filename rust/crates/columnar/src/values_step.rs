@@ -144,3 +144,29 @@ pub fn float_nulls_present(nulls: usize) -> bool {
 pub fn map_field_allowed(is_key: bool, is_value: bool, is_nullable: bool) -> bool {
     is_key || is_value || is_nullable
 }
+
+/// Only ordinary, unannotated lists can use the packed binary representation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ordinary && bare && binary && nulls == 0),
+))]
+pub(crate) fn binary_list(ordinary: bool, bare: bool, binary: bool, nulls: usize) -> bool {
+    ordinary && bare && binary && nulls == 0
+}
+
+/// Select the physical float width only for unannotated elements.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 <==> (bare && single),
+        out.1 <==> (bare && double),
+))]
+pub(crate) fn float_widths(bare: bool, single: bool, double: bool) -> (bool, bool) {
+    (bare && single, bare && double)
+}
+
+/// A nested physical leaf is harmless only when the slot is null.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!nested || null),
+))]
+pub(crate) fn scalar_slot(nested: bool, null: bool) -> bool {
+    !nested || null
+}

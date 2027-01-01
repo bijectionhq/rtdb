@@ -516,8 +516,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/schema_step.rs",
-          "find": "Some(found) if found != length => StructBuild::WrongNulls(found),",
-          "replace": "Some(found) if found > length => StructBuild::WrongNulls(found),"
+          "find": "Some(found) if found != length => Err(StructFault::WrongNulls(found)),",
+          "replace": "Some(found) if found > length => Err(StructFault::WrongNulls(found)),"
         }
       ],
       "expect": [
@@ -533,8 +533,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/schema_step.rs",
-          "find": "if found != length { return StructBuild::WrongChild(found); }",
-          "replace": "if found > length { return StructBuild::WrongChild(found); }"
+          "find": "if found != length { return Err(StructFault::WrongChild(found)); }",
+          "replace": "if found > length { return Err(StructFault::WrongChild(found)); }"
         }
       ],
       "expect": [
@@ -567,8 +567,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/schema_step.rs",
-          "find": "    if by_data { StructBuild::ByData } else { StructBuild::Direct }\n",
-          "replace": "    StructBuild::Direct\n"
+          "find": "    Ok(if by_data { StructBuild::ByData } else { StructBuild::Direct })\n",
+          "replace": "    Ok(StructBuild::Direct)\n"
         }
       ],
       "expect": [

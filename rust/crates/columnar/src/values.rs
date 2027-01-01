@@ -443,63 +443,67 @@ fn try_read_packed_list(
     child_field: &Arc<Field>,
     values: &dyn Array,
 ) -> Result<Option<Value>> {
-    if matches!(kind, ListKind::List)
-        && child_field.metadata().is_empty()
-        && matches!(
-            match element { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty },
-            LogicalType::Scalar(ScalarType::Binary)
-        )
-        && let Some(array) = values.as_any().downcast_ref::<BinaryArray>()
-        && array.null_count() == 0
-    {
-        return Ok(Some(Value::List(ListValue::from_binary_slices(
-            (0..array.len()).map(|i| array.value(i)),
-        ))));
+    let ty = match element { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+    let bare = child_field.metadata().is_empty();
+    if let Some(list) = read_binary_list(kind, ty, bare, values) {
+        return Ok(Some(Value::List(list)));
     }
-    if let Some(list) = try_read_float_list(element, child_field, values)? {
+    if let Some(list) = try_read_float_list(ty, bare, values)? {
         return Ok(Some(wrap_list_value(kind, list)));
     }
-    if ListValue::supports_numeric_arrow(child_field) && crate::schema::numeric_field_matches(child_field, element)? {
-        let copied = copy_numeric_components(values)?;
-        let packed = ListValue::from_numeric_arrow(Arc::clone(child_field), copied).ok_or_else(layout_error)?;
-        return Ok(Some(wrap_list_value(kind, packed)));
+    read_numeric_or_scalar_list(element, child_field, values)
+        .map(|packed| packed.map(|list| wrap_list_value(kind, list)))
+}
+
+fn read_binary_list(kind: &ListKind, ty: &LogicalType, bare: bool, values: &dyn Array) -> Option<ListValue> {
+    let array = values.as_any().downcast_ref::<BinaryArray>()?;
+    values_step::binary_list(
+        matches!(kind, ListKind::List), bare, matches!(ty, LogicalType::Scalar(ScalarType::Binary)), array.null_count(),
+    ).then(|| ListValue::from_binary_slices((0..array.len()).map(|i| array.value(i))))
+}
+
+fn try_read_float_list(ty: &LogicalType, bare: bool, values: &dyn Array) -> Result<Option<ListValue>> {
+    let (single, double) = values_step::float_widths(
+        bare, ty == &LogicalType::Scalar(ScalarType::F32), ty == &LogicalType::Scalar(ScalarType::F64),
+    );
+    if single {
+        return values.as_any().downcast_ref::<Float32Array>()
+            .map(|array| copy_float_components(array).map(ListValue::from_f32)).transpose();
     }
-    if packable_list_children(child_field, values) {
-        return try_repack_list_children(kind, element, child_field, values);
+    if double {
+        return values.as_any().downcast_ref::<Float64Array>()
+            .map(|array| copy_float_components(array).map(ListValue::from_f64)).transpose();
     }
     Ok(None)
 }
 
-fn try_read_float_list(element: &LogicalType, child_field: &Field, values: &dyn Array) -> Result<Option<ListValue>> {
-    if !child_field.metadata().is_empty() { return Ok(None); }
-    let ty = match element { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-    if matches!(ty, LogicalType::Scalar(ScalarType::F32)) && let Some(array) = values.as_any().downcast_ref::<Float32Array>() {
-        return Ok(Some(ListValue::from_f32(copy_float_components(array)?)));
+fn read_numeric_or_scalar_list(
+    element: &LogicalType, child_field: &Arc<Field>, values: &dyn Array,
+) -> Result<Option<ListValue>> {
+    if ListValue::supports_numeric_arrow(child_field) && crate::schema::numeric_field_matches(child_field, element)? {
+        let copied = copy_numeric_components(values)?;
+        return ListValue::from_numeric_arrow(Arc::clone(child_field), copied).map(Some).ok_or_else(layout_error);
     }
-    if matches!(ty, LogicalType::Scalar(ScalarType::F64)) && let Some(array) = values.as_any().downcast_ref::<Float64Array>() {
-        return Ok(Some(ListValue::from_f64(copy_float_components(array)?)));
-    }
-    Ok(None)
+    try_repack_list_children(element, child_field, values)
 }
 
 fn try_repack_list_children(
-    kind: &ListKind,
-    element: &LogicalType,
-    child_field: &Field,
-    values: &dyn Array,
-) -> Result<Option<Value>> {
-    if let Some(span) = numeric_list_span(child_field, values, 0..values.len(), element)
-        && let Some(list) = repack_numeric_list(&span, false)
+    element: &LogicalType, child_field: &Field, values: &dyn Array,
+) -> Result<Option<ListValue>> {
+    if !packable_list_children(child_field, values) { return Ok(None); }
+    let numeric = numeric_list_span(child_field, values, 0..values.len(), element)
+        .and_then(|span| repack_numeric_list(&span, false));
+    if numeric.is_some() { return Ok(numeric); }
+    if scalar_aliases_match(child_field, values, element)
     {
-        return Ok(Some(wrap_list_value(kind, list)));
-    }
-    if from_field(child_field).ok().as_ref() == Some(element)
-        && numeric_aliases_agree(child_field, values, 0..values.len(), element) == Some(true)
-        && let Some(list) = repack_scalar_list(child_field, values, 0..values.len(), false, || Ok(()))?
-    {
-        return Ok(Some(wrap_list_value(kind, list)));
+        return repack_scalar_list(child_field, values, 0..values.len(), false, || Ok(()));
     }
     Ok(None)
+}
+
+fn scalar_aliases_match(field: &Field, values: &dyn Array, element: &LogicalType) -> bool {
+    from_field(field).is_ok_and(|actual| &actual == element)
+        && numeric_aliases_agree(field, values, 0..values.len(), element) == Some(true)
 }
 
 fn finish_list_value(kind: &ListKind, values: Vec<Value>) -> Result<Value> {
@@ -534,23 +538,29 @@ fn finish_map_value(values: Vec<Value>, sorted: bool) -> Result<Value> {
 }
 
 // Packing can preserve scalar children and nulls, but never a present nested value.
-fn packable_list_children(field: &Field, array: &dyn Array) -> bool {
-    fn has_nested_leaf(ty: &DataType) -> bool {
-        match ty {
-            DataType::Union(fields, UnionMode::Dense) => fields.iter().any(|(_, field)| has_nested_leaf(field.data_type())),
-            DataType::RunEndEncoded(_, field) => has_nested_leaf(field.data_type()),
-            _ => ty.is_nested(),
-        }
+fn has_nested_leaf(ty: &DataType) -> bool {
+    match ty {
+        DataType::Union(fields, UnionMode::Dense) => fields.iter().any(|(_, field)| has_nested_leaf(field.data_type())),
+        DataType::RunEndEncoded(_, field) => has_nested_leaf(field.data_type()),
+        _ => ty.is_nested(),
     }
+}
 
+fn packable_list_children(field: &Field, array: &dyn Array) -> bool {
     let ty = field.data_type();
     if !has_nested_leaf(ty) { return true; }
-    matches!(ty, DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..))
-        && (0..array.len()).all(|row| {
-            (crate::ArrowCell { field, array, row }).physical().is_ok_and(|cell| {
-                !cell.field.data_type().is_nested() || cell.array.is_null(cell.row)
-            })
+    match ty {
+        DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..) => all_scalar_slots(field, array),
+        _ => false,
+    }
+}
+
+fn all_scalar_slots(field: &Field, array: &dyn Array) -> bool {
+    (0..array.len()).all(|row| {
+        (crate::ArrowCell { field, array, row }).physical().is_ok_and(|cell| {
+            values_step::scalar_slot(cell.field.data_type().is_nested(), cell.array.is_null(cell.row))
         })
+    })
 }
 
 pub(crate) fn numeric_list_span<'a>(
@@ -1230,4 +1240,15 @@ mod tests {
             for value in &values { assert_eq!(admission.accepts(value), joined(&admission.plain, value), "{ty:?} admits {value:?}"); }
         }
     }
+}
+
+#[test]
+fn binary_packing_requires_plain_lists_with_no_missing_values() {
+    let binary = LogicalType::Scalar(ScalarType::Binary);
+    let bytes = BinaryArray::from(vec![Some(b"x".as_slice()), Some(b"".as_slice())]);
+    let missing = BinaryArray::from(vec![Some(b"x".as_slice()), None]);
+    assert!(read_binary_list(&ListKind::List, &binary, true, &bytes).is_some());
+    assert!(read_binary_list(&ListKind::Set, &binary, true, &bytes).is_none());
+    assert!(read_binary_list(&ListKind::List, &binary, false, &bytes).is_none());
+    assert!(read_binary_list(&ListKind::List, &binary, true, &missing).is_none());
 }

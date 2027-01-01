@@ -42240,7 +42240,13 @@
         "rtdb_columnar::values_step::row_out_of_bounds": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::scalar_arrow_is_nullable": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::union_non_null_leg_count_valid": "rust/crates/columnar/src/values_step.rs",
-        "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
+        "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::binary_list": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::byte_extent": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_step::float_widths": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::schema::schema_step::needs_array_data": "rust/crates/columnar/src/schema_step.rs",
+        "rtdb_columnar::values_step::scalar_slot": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::interleave::interleave_step::whole_run": "rust/crates/columnar/src/interleave/interleave_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -45132,15 +45138,15 @@
         "w19_c14_schema_struct_build_nulls": {
           "function": "rtdb_columnar::schema::schema_step::struct_build",
           "file": "rust/crates/columnar/src/schema_step.rs",
-          "find": "Some(found) if found != length => StructBuild::WrongNulls(found),",
-          "replace": "Some(found) if found > length => StructBuild::WrongNulls(found),",
+          "find": "Some(found) if found != length => Err(StructFault::WrongNulls(found)),",
+          "replace": "Some(found) if found > length => Err(StructFault::WrongNulls(found)),",
           "defect": "Keeps a validity shorter than the empty struct."
         },
         "w19_c14_schema_struct_build_child": {
           "function": "rtdb_columnar::schema::schema_step::struct_build",
           "file": "rust/crates/columnar/src/schema_step.rs",
-          "find": "if found != length { return StructBuild::WrongChild(found); }",
-          "replace": "if found > length { return StructBuild::WrongChild(found); }",
+          "find": "if found != length { return Err(StructFault::WrongChild(found)); }",
+          "replace": "if found > length { return Err(StructFault::WrongChild(found)); }",
           "defect": "Takes a first child shorter than the struct."
         },
         "w19_c14_schema_struct_build_empty": {
@@ -45153,8 +45159,8 @@
         "w19_c14_schema_struct_build_layout": {
           "function": "rtdb_columnar::schema::schema_step::struct_build",
           "file": "rust/crates/columnar/src/schema_step.rs",
-          "find": "    if by_data { StructBuild::ByData } else { StructBuild::Direct }\n",
-          "replace": "    StructBuild::Direct\n",
+          "find": "    Ok(if by_data { StructBuild::ByData } else { StructBuild::Direct })\n",
+          "replace": "    Ok(StructBuild::Direct)\n",
           "defect": "Puts a union child straight into the struct array."
         },
         "w19_c14_schema_union_fits": {
@@ -46770,6 +46776,48 @@
           "find": "None => RowCharge::Overflow,",
           "replace": "None => RowCharge::Empty,",
           "defect": "Read a first row whose size overflows as no row."
+        },
+        "columnar_binary_list_mutant": {
+          "function": "rtdb_columnar::values_step::binary_list",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "ordinary && bare && binary && nulls == 0\n",
+          "replace": "ordinary && bare && binary\n",
+          "defect": "Pack null binary children as empty strings."
+        },
+        "columnar_byte_extent_mutant": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::byte_extent",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "None => Some((total, true)),",
+          "replace": "None => Some((total, false)),",
+          "defect": "Drop the validity requirement for a missing byte value."
+        },
+        "columnar_float_widths_mutant": {
+          "function": "rtdb_columnar::values_step::float_widths",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "(bare && single, bare && double)",
+          "replace": "(single, bare && double)",
+          "defect": "Discard float32 metadata."
+        },
+        "columnar_needs_array_data_mutant": {
+          "function": "rtdb_columnar::schema::schema_step::needs_array_data",
+          "file": "rust/crates/columnar/src/schema_step.rs",
+          "find": "run || union_child || (null && !nullable)\n",
+          "replace": "run || union_child\n",
+          "defect": "Send required Null children to the direct constructor."
+        },
+        "columnar_scalar_slot_mutant": {
+          "function": "rtdb_columnar::values_step::scalar_slot",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "!nested || null\n",
+          "replace": "!nested && null\n",
+          "defect": "Reject non-null scalar leaves."
+        },
+        "columnar_whole_run_mutant": {
+          "function": "rtdb_columnar::interleave::interleave_step::whole_run",
+          "file": "rust/crates/columnar/src/interleave/interleave_step.rs",
+          "find": "start == 0 && end == length\n",
+          "replace": "end == length\n",
+          "defect": "Retain a suffix as a whole input."
         }
       },
       "left_out": {

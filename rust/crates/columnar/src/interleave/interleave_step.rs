@@ -86,3 +86,11 @@ pub(crate) fn alignment(native: usize) -> usize {
 pub(crate) fn map_keys_valid(nulls: usize) -> bool {
     nulls == 0
 }
+
+/// A flat copy can retain an input buffer only for a complete run.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (start == 0 && end == length),
+))]
+pub(crate) fn whole_run(start: usize, end: usize, length: usize) -> bool {
+    start == 0 && end == length
+}

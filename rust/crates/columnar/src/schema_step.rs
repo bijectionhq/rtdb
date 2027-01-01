@@ -116,6 +116,11 @@ pub(crate) enum StructBuild {
     ByData,
     /// The children go straight into the struct array.
     Direct,
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StructFault {
     WrongNulls(usize),
     WrongChild(usize),
 }
@@ -125,23 +130,31 @@ pub(crate) enum StructBuild {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         match first {
-            Some(found) => if found != length { out == StructBuild::WrongChild(found) }
-                else { out == (if by_data { StructBuild::ByData } else { StructBuild::Direct }) },
-            None => fields != 0 ==> out == (if by_data { StructBuild::ByData } else { StructBuild::Direct }),
+            Some(found) => if found != length { out == Err(StructFault::WrongChild(found)) }
+                else { out == Ok(if by_data { StructBuild::ByData } else { StructBuild::Direct }) },
+            None => fields != 0 ==> out == Ok(if by_data { StructBuild::ByData } else { StructBuild::Direct }),
         },
         first is None && fields == 0 ==> match nulls {
-            Some(found) => out == (if found == length { StructBuild::Empty } else { StructBuild::WrongNulls(found) }),
-            None => out is Empty,
+            Some(found) => out == (if found == length { Ok(StructBuild::Empty) } else { Err(StructFault::WrongNulls(found)) }),
+            None => out == Ok(StructBuild::Empty),
         },
 ))]
-pub(crate) fn struct_build(fields: usize, first: Option<usize>, length: usize, nulls: Option<usize>, by_data: bool) -> StructBuild {
+pub(crate) fn struct_build(fields: usize, first: Option<usize>, length: usize, nulls: Option<usize>, by_data: bool) -> Result<StructBuild, StructFault> {
     if let Some(found) = first {
-        if found != length { return StructBuild::WrongChild(found); }
+        if found != length { return Err(StructFault::WrongChild(found)); }
     } else if fields == 0 {
         return match nulls {
-            Some(found) if found != length => StructBuild::WrongNulls(found),
-            _ => StructBuild::Empty,
+            Some(found) if found != length => Err(StructFault::WrongNulls(found)),
+            _ => Ok(StructBuild::Empty),
         };
     }
-    if by_data { StructBuild::ByData } else { StructBuild::Direct }
+    Ok(if by_data { StructBuild::ByData } else { StructBuild::Direct })
+}
+
+/// Arrow's direct constructor cannot represent these children under the declared field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (run || union_child || (null && !nullable)),
+))]
+pub(crate) fn needs_array_data(run: bool, union_child: bool, null: bool, nullable: bool) -> bool {
+    run || union_child || (null && !nullable)
 }
