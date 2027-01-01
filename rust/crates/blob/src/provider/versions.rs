@@ -93,15 +93,24 @@ fn cloud_cursor(continuation: Option<&VersionContinuation>, physical: &str) -> R
 }
 
 #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
-fn listed_version(
-    item: ObjectVersion, base: Option<&ObjectKey>, physical: &str, namespace: &ObjectNamespace,
-) -> Result<VersionEntry> {
-    let key = ObjectKey::from_provider_listing(Some(&item.key), base, Some(physical), &ObjectKey::new("inventory")?)?
-        .ok_or_else(|| Error::InvalidInventory { key: item.key.clone() })?;
-    let version = PhysicalObjectVersion { namespace: namespace.clone(), key: item.key, version: item.version };
-    Ok(VersionEntry {
-        key, version, size: item.size, is_latest: item.is_latest, is_delete_marker: item.is_delete_marker,
-    })
+fn listed_versions(
+    mut items: Vec<ObjectVersion>, base: Option<&ObjectKey>, physical: &str, namespace: ObjectNamespace,
+) -> Result<Vec<VersionEntry>> {
+    let mut entries = Vec::with_capacity(items.len());
+    let Some(last) = items.pop() else { return Ok(entries) };
+    let request = ObjectKey::new("inventory")?;
+    let project = |item: ObjectVersion, namespace| {
+        let Some(key) = ObjectKey::from_provider_listing(Some(&item.key), base, Some(physical), &request)? else {
+            return Err(Error::InvalidInventory { key: item.key });
+        };
+        let version = PhysicalObjectVersion { namespace, key: item.key, version: item.version };
+        Ok(VersionEntry {
+            key, version, size: item.size, is_latest: item.is_latest, is_delete_marker: item.is_delete_marker,
+        })
+    };
+    for item in items { entries.push(project(item, namespace.clone())?); }
+    entries.push(project(last, namespace)?);
+    Ok(entries)
 }
 
 #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
@@ -130,8 +139,7 @@ impl VersionInventory for Inventory {
         self.provider.io.run_async(&ReadContext::foreground(), async move {
             let store = source.current().await?;
             let page = store.list_versions(&physical, cursor.as_ref(), limit).await.map_err(|e| failure(&physical, e))?;
-            let entries = page.entries.into_iter()
-                .map(|item| listed_version(item, base.as_ref(), &physical, &namespace)).collect::<Result<_>>()?;
+            let entries = listed_versions(page.entries, base.as_ref(), &physical, namespace)?;
             Ok(VersionPage { entries, next: page.next.map(VersionContinuation::Cloud) })
         }).await
     }
@@ -215,6 +223,39 @@ pub(super) async fn erase(source: &Source, key: &str) -> Result<EraseOutcome> {
 #[cfg(test)]
 mod tests {
     use super::{Error, RetirementTargets, after_deletion, deletion_order, fresh_cursor};
+
+    #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+    #[test]
+    fn version_pages_move_the_last_namespace_and_validate_the_final_name() {
+        use super::{ObjectKey, ObjectNamespace, ObjectVersion, listed_versions};
+
+        let root = ObjectKey::new("cell").unwrap();
+        let prefix = "cell/dir/";
+        let namespace = || ObjectNamespace { bucket: "bucket".into(), endpoint: None, region: Some("region".into()) };
+        let item = |name: &str, version: &str, marker| ObjectVersion {
+            key: name.into(), version: version.into(), size: 3, is_latest: Some(marker), is_delete_marker: marker,
+        };
+        let first = item("cell/dir/a", "v1", false);
+        let last = item("cell/dir/a", "v2", true);
+        for items in [vec![], vec![last.clone()], vec![first.clone(), last.clone()]] {
+            let scope = namespace();
+            let address = scope.bucket.as_ptr();
+            let entries = listed_versions(items.clone(), Some(&root), prefix, scope).unwrap();
+            assert_eq!(entries.len(), items.len());
+            for (entry, expected) in entries.iter().zip(items) {
+                assert_eq!(entry.key.as_str(), "dir/a");
+                assert_eq!(entry.version.namespace, namespace());
+                assert_eq!(entry.version.key, expected.key);
+                assert_eq!(entry.version.version, expected.version);
+                assert_eq!(entry.is_latest, expected.is_latest);
+                assert_eq!(entry.is_delete_marker, expected.is_delete_marker);
+            }
+            if let Some(entry) = entries.last() { assert_eq!(entry.version.namespace.bucket.as_ptr(), address); }
+        }
+        for name in ["cell/dir-other/a", "cell/dir/../b"] {
+            assert!(listed_versions(vec![first.clone(), item(name, "v2", true)], Some(&root), prefix, namespace()).is_err());
+        }
+    }
 
     #[test]
     fn retirement_rejects_repeated_cursors_and_keeps_prior_deletions() {
