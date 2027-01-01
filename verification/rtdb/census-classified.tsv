@@ -29399,6 +29399,7 @@ rust/crates/reclaim-ledger/src/collection.rs	release_claims	shell	thin async I/O
 rust/crates/reclaim-ledger/src/collection.rs	release_disposed_child	shell	thin collection shell; lineage::release_disposing_child decides
 rust/crates/reclaim-ledger/src/collection.rs	require_unit_objects	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	Checks the revision with reservation_revision_step and replaces only the tagged edit released by reservation_write_step after object_names::reserve.
+rust/crates/reclaim-ledger/src/collection.rs	retirable_family	shell	KeyFamily::of delegates parsing to classify. unique_family selects the sole data or evidence constructor. The adapter pairs it with the parsed family or maps absence to RETIREMENT_RECORD.
 rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	Reads the founder on first use and retires only payloads admitted by staged_payload_step.
 rust/crates/reclaim-ledger/src/collection.rs	retire_dropped_log	shell	Uses ending::given_up to retire the ended log or read the existing retirement row.
 rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	Uses unit_store::found for absence and reads the ready deadline only after seeing the seal.
