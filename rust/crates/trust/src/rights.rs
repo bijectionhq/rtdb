@@ -1,4 +1,4 @@
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::{SeqAccess, Visitor}, ser::SerializeSeq};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod set;
@@ -24,15 +24,39 @@ impl FromIterator<Right> for RightSet {
 
 impl Serialize for RightSet {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let rights: Vec<Right> = self.iter().collect();
-        rights.serialize(serializer)
+        let mut sequence = serializer.serialize_seq(Some(self.bits().count_ones() as usize))?;
+        for right in self.iter() {
+            sequence.serialize_element(&right)?;
+        }
+        sequence.end()
+    }
+}
+
+struct WireRights;
+
+impl<'de> Visitor<'de> for WireRights {
+    type Value = Option<RightSet>;
+
+    fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("a sequence")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Self::Value, A::Error> {
+        // A longer list must repeat a right.
+        // Finish reading it so a malformed element still fails before the distinctness check.
+        let mut rights = Right::ALL;
+        let mut count = 0usize;
+        while let Some(right) = sequence.next_element::<Right>()? {
+            if let Some(slot) = rights.get_mut(count) { *slot = right; }
+            count = count.saturating_add(1);
+        }
+        Ok(rights.get(..count).and_then(RightSet::from_distinct))
     }
 }
 
 impl<'de> Deserialize<'de> for RightSet {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let rights = Vec::<Right>::deserialize(deserializer)?;
-        Self::from_distinct(&rights).ok_or_else(|| serde::de::Error::custom("duplicate right in right set"))
+        deserializer.deserialize_seq(WireRights)?.ok_or_else(|| serde::de::Error::custom("duplicate right in right set"))
     }
 }
 
@@ -89,6 +113,32 @@ mod tests {
             serde_json::to_string(&all).unwrap(),
             r#"["read","write","handoff-writer","read-footprint","retire-pool","erase","export"]"#
         );
+    }
+
+    #[test]
+    fn every_subset_uses_the_same_sequence_in_any_input_order() {
+        for mask in 0..(1usize << Right::ALL.len()) {
+            let mut list = Right::ALL.into_iter().enumerate().filter_map(|(i, right)| {
+                (mask & (1usize << i) != 0).then_some(right)
+            }).collect::<Vec<_>>();
+            let set = RightSet::from_distinct(&list).unwrap();
+            assert_eq!(serde_json::to_vec(&set).unwrap(), serde_json::to_vec(&list).unwrap());
+            list.reverse();
+            assert_eq!(serde_json::from_slice::<RightSet>(&serde_json::to_vec(&list).unwrap()).unwrap(), set);
+            if let Some(&first) = list.first() {
+                list.push(first);
+                assert!(serde_json::from_slice::<RightSet>(&serde_json::to_vec(&list).unwrap()).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_duplicate_sequence_still_checks_the_last_name() {
+        let mut names = vec!["read"; 4096];
+        let decode = |names: &[&str]| serde_json::from_slice::<RightSet>(&serde_json::to_vec(names).unwrap()).unwrap_err().to_string();
+        assert!(decode(&names).contains("duplicate right in right set"));
+        names.push("retired");
+        assert_eq!(decode(&names), serde_json::from_slice::<Vec<Right>>(&serde_json::to_vec(&names).unwrap()).unwrap_err().to_string());
     }
 
     #[test]
