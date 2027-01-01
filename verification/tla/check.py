@@ -7,6 +7,7 @@ A configuration that passed on these exact modules is not run again, on any mach
 
 An actor is a directory here with `<actor>.tla`, its configurations and `cases.json`: the crate and the tests that write
 the transitions, the baseline that must hold, and for each control the text of the violation that TLC must report.
+A model of a protocol that no single core carries out exports nothing, and its crate is the one that it is about.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +30,9 @@ JAR_SHA256 = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 
 def export(cases, directory):
+    # Without a name after `--exact` cargo would run every test of the crate.
+    if not cases["export"]:
+        return
     subprocess.run(
         ["cargo", "test", "--locked", "-p", cases["crate"], "--lib", "--", "--exact", *cases["export"]],
         cwd=ROOT, env={**os.environ, "RTDB_TLA_EXPORT": str(directory)}, check=True,
