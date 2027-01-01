@@ -467,3 +467,45 @@ fn a_partial_heap_never_prunes_a_worker_row() {
     assert_eq!(cutoff_step(Some(5), 2, 2), Some(5));
     assert_eq!(cutoff_step::<u8>(None, 0, 0), None);
 }
+
+/// Only inspect a suffix with a valid pivot and a strictly larger prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (limit > 0 && len > 2 * limit),
+        out matches Some(split) ==> split < len && split > limit && split + limit == len,
+))]
+pub(super) fn suffix_pivot(len: usize, limit: usize) -> Option<usize> {
+    if limit == 0 || len <= limit { return None; }
+    let split = len - limit;
+    if split > limit { Some(split) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ((row < split && !after) || (row >= split && after)),
+))]
+pub(super) fn violates_suffix(row: usize, split: usize, after: bool) -> bool {
+    after != (row < split)
+}
+
+#[test]
+fn suffix_pruning_requires_strict_separation_only_on_the_prefix_side() {
+    assert_eq!(suffix_pivot(3, 0), None);
+    assert_eq!(suffix_pivot(4, 2), None);
+    assert_eq!(suffix_pivot(5, 2), Some(3));
+    assert_eq!(suffix_pivot(usize::MAX, usize::MAX), None);
+    assert!(violates_suffix(2, 3, false));
+    assert!(!violates_suffix(2, 3, true));
+    assert!(!violates_suffix(3, 3, false));
+    assert!(violates_suffix(4, 3, true));
+    assert_eq!(pruned_rows(3, None), 3);
+    assert_eq!(pruned_rows(3, Some(0)), 0);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        violation is Some ==> out == 0,
+        violation is None ==> out == split,
+))]
+pub(super) fn pruned_rows(split: usize, violation: Option<usize>) -> usize {
+    match violation { Some(_) => 0, None => split }
+}

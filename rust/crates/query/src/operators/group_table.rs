@@ -443,13 +443,18 @@ impl GroupIndex {
         &mut self, batch: &ColumnBatch, positions: &[usize], schema: &Schema, shape: BatchShape, context: &impl KeyWork,
         mut admit_row: impl FnMut(usize, usize, bool) -> Result<bool>,
     ) -> Result<()> {
-        let prior = match self {
-            Self::Vectorized(table) => {
-                if table.try_admit_batch(batch, positions, context, &mut admit_row)? { return Ok(()); }
+        use group_table_step::Admission;
+        let flat = match self {
+            Self::Vectorized(table) => Some(table.try_admit_batch(batch, positions, context, &mut admit_row)?),
+            Self::General(_) => None,
+        };
+        let prior = match group_table_step::admission(flat) {
+            Admission::Complete => return Ok(()),
+            Admission::Transfer => {
                 let old = std::mem::replace(self, Self::General(BatchKeyIndex::groups(context)?));
                 old.finish(schema, positions.len(), context)?
             }
-            Self::General(_) => None,
+            Admission::General => None,
         };
         let Self::General(index) = self else { return Err(super::broken("Group keys did not switch to general storage")); };
         if let Some(keys) = prior {

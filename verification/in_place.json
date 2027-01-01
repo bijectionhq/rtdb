@@ -137723,6 +137723,12 @@
         "rust/crates/query/src/submit/erase_only.rs"
       ],
       "required": {
+        "rtdb_query::operators::group_table_step::admission": "rust/crates/query/src/operators/group_table_step.rs",
+        "rtdb_query::context::snapshot::snapshot_w39_step::reusable_bindings": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
+        "rtdb_query::operators::sort::top_k::top_k_step::pruned_rows": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
+        "rtdb_query::operators::sort::top_k::top_k_step::violates_suffix": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
+        "rtdb_query::operators::sort::top_k::top_k_step::suffix_pivot": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
+        "rtdb_query::operators::sort::flat_order::flat_order_step::dense_column": "rust/crates/query/src/operators/sort/flat_order_step.rs",
         "rtdb_query::operators::vectorized_agg_step::primitive_charge": "rust/crates/query/src/operators/vectorized_agg_step.rs",
         "rtdb_query::operators::group_table_step::non_null_runs": "rust/crates/query/src/operators/group_table_step.rs",
         "rtdb_query::operators::vectorized_agg_step::full_mask": "rust/crates/query/src/operators/vectorized_agg_step.rs",
@@ -139532,6 +139538,42 @@
         "rtdb_query::operators::sort::flat_order::flat_order_step::variation": "rust/crates/query/src/operators/sort/flat_order_step.rs"
       },
       "controls": {
+        "query_group_index_admission": {
+          "function": "rtdb_query::operators::group_table_step::admission",
+          "file": "rust/crates/query/src/operators/group_table_step.rs",
+          "find": "Some(false) => Admission::Transfer",
+          "replace": "Some(false) => Admission::Complete"
+        },
+        "query_reusable_bindings": {
+          "function": "rtdb_query::context::snapshot::snapshot_w39_step::reusable_bindings",
+          "file": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
+          "find": "captured == current && same_map",
+          "replace": "captured == current || same_map"
+        },
+        "query_pruned_rows": {
+          "function": "rtdb_query::operators::sort::top_k::top_k_step::pruned_rows",
+          "file": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
+          "find": "match violation { Some(_) => 0, None => split }",
+          "replace": "match violation { Some(_) => split, None => 0 }"
+        },
+        "query_violates_suffix": {
+          "function": "rtdb_query::operators::sort::top_k::top_k_step::violates_suffix",
+          "file": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
+          "find": "after != (row < split)",
+          "replace": "after != (row <= split)"
+        },
+        "query_suffix_pivot": {
+          "function": "rtdb_query::operators::sort::top_k::top_k_step::suffix_pivot",
+          "file": "rust/crates/query/src/operators/sort/top_k/top_k_step.rs",
+          "find": "if split > limit { Some(split) }",
+          "replace": "if split >= limit { Some(split) }"
+        },
+        "query_dense_column": {
+          "function": "rtdb_query::operators::sort::flat_order::flat_order_step::dense_column",
+          "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
+          "find": "matches!(nulls, Some(0))",
+          "replace": "matches!(nulls, Some(1))"
+        },
         "query_vectorized_agg_step_primitive_charge": {
           "function": "rtdb_query::operators::vectorized_agg_step::primitive_charge",
           "file": "rust/crates/query/src/operators/vectorized_agg_step.rs",
@@ -139661,8 +139703,8 @@
         "query_byte_order_use_byte_order": {
           "function": "rtdb_query::operators::sort::flat_order::flat_order_step::use_byte_order",
           "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
-          "find": "    rows >= 2048\n",
-          "replace": "    rows > 2048\n"
+          "find": "has_bytes && width > 1",
+          "replace": "has_bytes || width > 1"
         },
         "query_history_page_serves_revoked_lease": {
           "function": "rtdb_query::point_read::entity_history::entity_history_step::serves_page",
@@ -152059,8 +152101,8 @@
         "query_sort_use_radix": {
           "function": "rtdb_query::operators::sort::flat_order::flat_order_step::use_radix",
           "file": "rust/crates/query/src/operators/sort/flat_order_step.rs",
-          "find": "all_words && width <= 2 && rows >= 2048",
-          "replace": "all_words && width <= 2 && rows > 2048"
+          "find": "    rows >= 2048 && width > 0 && width <= 8\n",
+          "replace": "    rows > 2048 && width > 0 && width <= 8\n"
         },
         "query_sort_variation": {
           "function": "rtdb_query::operators::sort::flat_order::flat_order_step::variation",

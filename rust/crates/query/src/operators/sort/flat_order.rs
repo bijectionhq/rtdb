@@ -266,13 +266,13 @@ pub(super) enum FlatLayout { DenseWords, General }
 impl FlatLayout {
     pub(super) fn including(self, column: SortColumn<'_>) -> Self {
         if self == Self::General { return self; }
-        let dense = match column {
+        let word_nulls = match column {
             SortColumn::Key(KeyColumn::I64(_, nulls)) | SortColumn::I32(_, nulls)
-            | SortColumn::F64(_, nulls) | SortColumn::F32(_, nulls) => nulls.is_none_or(|mask| mask.null_count() == 0),
-            SortColumn::Key(KeyColumn::Bool(array)) => array.null_count() == 0,
-            SortColumn::Key(KeyColumn::Nulls | KeyColumn::Utf8(_) | KeyColumn::Binary(_)) | SortColumn::FixedSizeBinary(_) => false,
+            | SortColumn::F64(_, nulls) | SortColumn::F32(_, nulls) => Some(nulls.map_or(0, |mask| mask.null_count())),
+            SortColumn::Key(KeyColumn::Bool(array)) => Some(array.null_count()),
+            SortColumn::Key(KeyColumn::Nulls | KeyColumn::Utf8(_) | KeyColumn::Binary(_)) | SortColumn::FixedSizeBinary(_) => None,
         };
-        if dense { Self::DenseWords } else { Self::General }
+        if flat_order_step::dense_column(word_nulls) { Self::DenseWords } else { Self::General }
     }
 
     pub(super) fn key_bytes(self, rows: usize, width: usize) -> usize {
@@ -349,7 +349,7 @@ fn radix_order(keys: &[FlatKey<'_>], len: usize, check: impl Fn() -> Result<()> 
 
     // Resolve a mixed tuple's leading key first. Only ties need the more
     // expensive secondary passes, which run least significant key first.
-    let split = keys.len() > 1 && keys.iter().any(|key| !key.key.is_word());
+    let split = flat_order_step::use_byte_order(keys.len(), keys.iter().any(|key| !key.key.is_word()));
     let (whole, tail) = keys.split_at(if split { 1 } else { keys.len() });
     for key in whole.iter().rev() {
         match pass(key, &mut order, &mut scratch)? {

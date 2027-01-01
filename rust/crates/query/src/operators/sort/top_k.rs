@@ -157,12 +157,11 @@ fn find_row(
 fn dominated_prefix(
     len: usize, limit: usize, key: SortKey, leading: SortColumn<'_>, work: &impl BatchWork,
 ) -> Result<usize> {
-    let split = len.saturating_sub(limit);
-    if split <= limit || limit == 0 { return Ok(0); }
+    let Some(split) = step::suffix_pivot(len, limit) else { return Ok(0); };
     let violation = find_row(&mut (0..len), work, |row| {
-        key.cells(leading, row, leading, split).is_gt() != (row < split)
+        step::violates_suffix(row, split, key.cells(leading, row, leading, split).is_gt())
     })?;
-    Ok(if violation.is_none() { split } else { 0 })
+    Ok(step::pruned_rows(split, violation))
 }
 
 fn absent_source() -> rtdb_value::error::Anomaly { super::super::broken("A Top-K row has no source page") }

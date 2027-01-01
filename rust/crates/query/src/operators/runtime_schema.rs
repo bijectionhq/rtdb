@@ -323,7 +323,7 @@ fn source_fields(declared: &Schema, mut infer: impl FnMut(usize, &Field) -> Resu
     let mut fields = None;
     for (index, field) in declared.fields().iter().enumerate() {
         let Some(ty) = infer(index, field)? else { continue; };
-        if ty == field.data_type { continue; }
+        let Some(ty) = schema_step::output_type(ty == field.data_type, None, || Some(ty)) else { continue; };
         fields.get_or_insert_with(|| declared.fields().to_vec()).get_mut(index)
             .ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "Source field is absent"))?.data_type = ty;
     }

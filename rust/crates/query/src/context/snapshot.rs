@@ -309,7 +309,7 @@ impl DatabaseSnapshotIdentity {
     /// Stored table types also depend on whether a reader sees only the declared schema.
     /// System and external bindings have different inputs and cannot use this comparison.
     pub(crate) fn matches_stored_bindings(&self, catalog: &CatalogSnapshot) -> bool {
-        self.restricts_schema == catalog.restricts_schema && self.matches(catalog)
+        snapshot_w39_step::reusable_bindings(self.matches(catalog), self.restricts_schema, catalog.restricts_schema)
     }
 }
 

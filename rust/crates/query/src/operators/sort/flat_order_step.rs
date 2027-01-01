@@ -303,3 +303,28 @@ mod radix_tests {
         assert_eq!(radix_bucket(Some(0xff00), 8, true, false), 0);
     }
 }
+
+/// Mixed tuples sort the leading key separately before resolving ties.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (width > 1 && has_bytes),
+))]
+pub(super) fn use_byte_order(width: usize, has_bytes: bool) -> bool {
+    has_bytes && width > 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> nulls == Some(0usize),
+))]
+pub(super) fn dense_column(nulls: Option<usize>) -> bool {
+    matches!(nulls, Some(0))
+}
+
+#[test]
+fn byte_keys_split_tuples_and_never_fit_dense_words() {
+    assert!(!use_byte_order(1, true));
+    assert!(!use_byte_order(2, false));
+    assert!(use_byte_order(2, true));
+    assert!(!dense_column(None));
+    assert!(!dense_column(Some(1)));
+    assert!(dense_column(Some(0)));
+}

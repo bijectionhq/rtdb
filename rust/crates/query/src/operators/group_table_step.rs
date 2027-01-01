@@ -244,3 +244,28 @@ fn non_null_runs_exclude_exactly_the_null_group() {
     assert_eq!(non_null_runs(4, Some(2)), Some((2, 1)));
     assert_eq!(non_null_runs(4, Some(3)), Some((3, 0)));
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub enum Admission { Complete, Transfer, General }
+
+/// Only a failed flat binding needs to replay earlier keys into general storage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Complete <==> flat == Some(true),
+        out is Transfer <==> flat == Some(false),
+        out is General <==> flat is None,
+))]
+pub fn admission(flat: Option<bool>) -> Admission {
+    match flat {
+        Some(true) => Admission::Complete,
+        Some(false) => Admission::Transfer,
+        None => Admission::General,
+    }
+}
+
+#[test]
+fn only_an_unbound_flat_batch_transfers_prior_keys() {
+    assert!(matches!(admission(Some(true)), Admission::Complete));
+    assert!(matches!(admission(Some(false)), Admission::Transfer));
+    assert!(matches!(admission(None), Admission::General));
+}

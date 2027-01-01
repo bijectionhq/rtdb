@@ -22,3 +22,10 @@ pub(super) fn sees_externals(restricted: bool, decides_write: bool) -> bool {
 pub(super) fn names_external(stored: bool, external: bool) -> bool {
     !stored && external
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_map && captured == current),
+))]
+pub(super) fn reusable_bindings(same_map: bool, captured: bool, current: bool) -> bool {
+    captured == current && same_map
+}
