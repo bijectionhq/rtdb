@@ -32,7 +32,7 @@
         "rust/crates/iam/src/register_access.rs"
       ],
       "require": {
-        "cell account records can only be written by Control": "const\\ ACCOUNT:\\ RegisterAccess\\ =\\ cell_family\\(CELL_ACCOUNTS\\);[\\s\\S]*?\\(vec!\\[ACCOUNT\\.resource\\(\\)\\],\\ \"DenyForeignMemberAccountWrites\",\\ None,\\ Some\\(\"DenyMemberAccountDelete\"\\)\\),[\\s\\S]*?Some\\(_\\)\\ =>\\ vec!\\[\"s3:PutObject\"\\],[\\s\\S]*?Statement::deny\\(foreign,\\ foreign_actions,\\ resources\\.clone\\(\\),\\ Condition::OutsideControl\\)"
+        "cell account records can only be written by Control": "const\\ ACCOUNT:\\ RegisterAccess\\ =\\ cell_family\\(CELL_ACCOUNTS\\);[\\s\\S]*?\\(vec!\\[ACCOUNT\\.resource\\(\\)\\],\\ \"DenyForeignMemberAccountWrites\",\\ None,\\ Some\\(\"DenyMemberAccountDelete\"\\)\\),[\\s\\S]*?let\\s+writes:\\s+&\\[&str\\]\\s*=\\s*&\\[\"s3:PutObject\"\\];\\s*let\\s+all:\\s+&\\[&str\\]\\s*=\\s*&\\[\"s3:PutObject\",\\s*\"s3:DeleteObject\",\\s*\"s3:DeleteObjectVersion\"\\];\\s*let\\s+foreign_actions\\s*=\\s*register_access_step::foreign_actions\\(delete\\.is_some\\(\\),\\s*writes,\\s*all\\)\\.to_vec\\(\\);[\\s\\S]*?Statement::deny\\(foreign,\\ foreign_actions,\\ resources\\.clone\\(\\),\\ Condition::OutsideControl\\)"
       }
     },
     {
@@ -56,7 +56,7 @@
         "rust/crates/iam/src/lib.rs"
       ],
       "require": {
-        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::Root\\(Store::Log,\\ \"\\*\"\\)\\],\\ Condition::Unconditional\\)[\\s\\S]*?Statement::deny\\(\"DenyUnconditionalWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::TypedRegisters\\],\\ Condition::Unconditional\\)[\\s\\S]*?Self::TypedRegisters\\ =>\\ vec!\\[typed_registers_path\\(\\)\\],[\\s\\S]*?fn template_path\\(resource: &Resource\\)[\\s\\S]*?Resource::TypedRegisters => typed_registers_path\\(\\),[\\s\\S]*?let Some\\(path\\) = template_path\\(resource\\) else"
+        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::Root\\(Store::Log,\\ \"\\*\"\\)\\],\\ Condition::Unconditional\\)[\\s\\S]*?Statement::deny\\(\"DenyUnconditionalWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::TypedRegisters\\],\\ Condition::Unconditional\\)[\\s\\S]*?fn paths\\(&self, facts: &Facts, pool: Option<&str>\\) -> Vec<String> \\{\\s*self\\.object_path\\(facts\\.domain\\.as_str\\(\\), \\|scope\\| concrete_binding\\(scope, facts, pool\\), str::to_owned\\)\\s*\\.into_iter\\(\\)\\.collect\\(\\)\\s*\\}[\\s\\S]*?fn object_path<'a>\\([\\s\\S]*?Self::TypedRegisters\\ =>\\ Some\\(typed_registers_path\\(\\)\\),[\\s\\S]*?fn template_path\\(resource: &Resource\\) -> Option<String> \\{\\s*resource\\.object_path\\(\"\\$\\{domain\\}\", template_binding, literal\\)\\s*\\}[\\s\\S]*?let Some\\(path\\) = template_path\\(resource\\) else"
       }
     },
     {
@@ -80,7 +80,7 @@
         "rust/crates/iam/src/lib.rs"
       ],
       "require": {
-        "cell policy scopes use the physical register prefix": "RegisterScope::Cell => facts\\.cell\\.as_str\\(\\),[\\s\\S]*?let binding = concrete_binding\\(locator\\.scope, facts, pool\\);\\s*vec!\\[locator\\.path\\(binding, str::to_owned\\)\\][\\s\\S]*?RegisterScope::Cell => \"\\$\\{cell\\}\",[\\s\\S]*?Resource::Register\\(locator\\) => locator\\.path\\(template_binding\\(locator\\.scope\\), literal\\),"
+        "cell policy scopes use the physical register prefix": "RegisterScope::Cell => facts\\.cell\\.as_str\\(\\),[\\s\\S]*?self\\.object_path\\(facts\\.domain\\.as_str\\(\\), \\|scope\\| concrete_binding\\(scope, facts, pool\\), str::to_owned\\)[\\s\\S]*?Self::Register\\(locator\\) => Some\\(locator\\.path\\(binding\\(locator\\.scope\\), encode\\)\\),[\\s\\S]*?RegisterScope::Cell => \"\\$\\{cell\\}\",[\\s\\S]*?fn template_path\\(resource: &Resource\\) -> Option<String> \\{\\s*resource\\.object_path\\(\"\\$\\{domain\\}\", template_binding, literal\\)\\s*\\}"
       }
     },
     {

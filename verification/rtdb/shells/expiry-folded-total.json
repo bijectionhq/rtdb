@@ -47,7 +47,7 @@
         "rust/crates/index/src/derive.rs"
       ],
       "require": {
-        "a folded total keeps its live signed count across elapsed expiry": "let expiry = if folded \\{ i64::MAX \\} else \\{ image\\.expires\\(\\)\\.unwrap_or\\(i64::MAX\\) \\};"
+        "a folded total keeps its live signed count across elapsed expiry": "let folded = holding\\(projection\\) == Holding::Present;\\s*let expiry = derive_w35_step::slice_expiry\\(folded, image\\.expires\\(\\)\\);"
       }
     },
     {

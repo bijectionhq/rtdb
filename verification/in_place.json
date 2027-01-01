@@ -20032,6 +20032,9 @@
       }
     },
     "rust/crates/budget": {
+      "in_part": [
+        "rust/crates/budget/src/memory.rs"
+      ],
       "required": {
         "rtdb_budget::memory::levels::ahead_covers": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::at_rest_covers": "rust/crates/budget/src/memory/levels.rs",
@@ -58748,6 +58751,9 @@
     "rust/crates/effects": {
       "features": [
         "deterministic"
+      ],
+      "in_part": [
+        "rust/crates/effects/src/actor/tla.rs"
       ],
       "left_out": {
         "rust/crates/effects/src/actor/contract.rs": 2,
