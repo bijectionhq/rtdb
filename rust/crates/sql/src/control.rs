@@ -17,7 +17,7 @@ use crate::parse::{StatementSource, parse_error_to_anomaly, sql_error};
 #[path = "control_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_step;
-use control_step::{self as step, Probe, Setting, Shape, Shown, Zone};
+use control_step::{self as step, Probe, Shape, Shown, Zone};
 
 /// A bound control command that retains its parsing and binding allowance until dropped.
 #[derive(Debug)]
@@ -190,7 +190,7 @@ pub(super) fn prepare_name<'t>(input: &str, tokens: &'t [Token]) -> Result<Optio
     let Some(Token { kind: TokenKind::Word { keyword: Some(kw), .. }, span: prepare }) = tokens.first() else {
         return Ok(None);
     };
-    if kw.canonical != "PREPARE" {
+    if !crate::sql_step::starts_prepare(Some(kw.canonical)) {
         return Ok(None);
     }
     let Some(name_tok) = tokens.get(1) else {
@@ -208,17 +208,22 @@ fn prepared_ident(input: &str, name: &Token) -> Result<String> {
     }
 }
 
+fn prepare_error(issue: step::PrepareIssue, input: &str, span: Span) -> Anomaly {
+    let message = match issue {
+        step::PrepareIssue::ExpectedAs => "Expected AS",
+        step::PrepareIssue::Empty => "PREPARE requires a statement",
+    };
+    sql_error(message, input, span)
+}
+
 /// The tokens after `AS`, which follows the name.
 fn prepared_body<'t>(input: &str, name: &Token, tokens: &'t [Token]) -> Result<&'t [Token]> {
     let Some((as_tok, body)) = tokens.get(2..).and_then(<[Token]>::split_first) else {
         return Err(sql_error("Expected AS", input, name.span));
     };
-    if !matches!(&as_tok.kind, TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "AS") {
-        return Err(sql_error("Expected AS", input, as_tok.span));
-    }
-    if body.first().is_none_or(|token| matches!(token.kind, TokenKind::Eof)) {
-        return Err(sql_error("PREPARE requires a statement", input, as_tok.span));
-    }
+    let has_as = matches!(&as_tok.kind, TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "AS");
+    let eof = body.first().map(|token| matches!(token.kind, TokenKind::Eof));
+    step::prepare_admission(has_as, eof).map_err(|issue| prepare_error(issue, input, as_tok.span))?;
     Ok(body)
 }
 
@@ -263,14 +268,9 @@ pub(super) fn lower_control_statement(input: &str, statement: ast::Statement) ->
     use ast::{ControlStatement as C, Statement::Control};
     match statement {
         Control(C::Begin { modes, span }) => Ok(ControlStatement::Begin(lower_tx_options(input, modes, span)?)),
-        Control(C::SetTransaction { modes, span }) => {
-            Ok(ControlStatement::SetTransaction(lower_tx_options(input, modes, span)?))
-        }
+        Control(C::SetTransaction { modes, span }) => lower_tx_options(input, modes, span).map(ControlStatement::SetTransaction),
         Control(C::Commit { mode, .. }) => Ok(ControlStatement::Commit(mode)),
         Control(C::Rollback { .. }) => Ok(ControlStatement::Rollback),
-        Control(C::ShowTransactionIsolationLevel { .. }) => {
-            Ok(ControlStatement::ShowTransactionIsolationLevel)
-        }
         other => lower_session(input, other),
     }
 }
@@ -278,12 +278,20 @@ pub(super) fn lower_control_statement(input: &str, statement: ast::Statement) ->
 fn lower_session(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
     use ast::{ControlStatement as C, Statement::Control};
     match statement {
+        Control(C::ShowTransactionIsolationLevel { .. }) => Ok(ControlStatement::ShowTransactionIsolationLevel),
         Control(C::CloseAll { .. }) => Ok(ControlStatement::CloseAll),
         Control(C::UnlistenAll { .. }) => Ok(ControlStatement::UnlistenAll),
         Control(C::Discard { target, .. }) => Ok(ControlStatement::Discard(target)),
+        other => lower_prepared(input, other),
+    }
+}
+
+fn lower_prepared(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
+    use ast::{ControlStatement as C, Statement::Control};
+    match statement {
         Control(C::Prepare { name, statement, .. }) => {
             let body_span = statement_span(&statement);
-            let source_text = input.get(body_span.start..body_span.end).unwrap_or("");
+            let source_text = step::control_text(input.get(body_span.start..body_span.end));
             Ok(ControlStatement::Prepare { name: name.normalized(), source: source_text.into() })
         }
         Control(C::Execute { name, args, .. }) => {
@@ -293,34 +301,51 @@ fn lower_session(input: &str, statement: ast::Statement) -> Result<ControlStatem
     }
 }
 
+fn lower_reset(target: ast::ResetTarget) -> ResetTarget {
+    let named = match target {
+        ast::ResetTarget::All => None,
+        ast::ResetTarget::Setting(name) => Some(ResetTarget::Setting(name.value.to_lowercase())),
+    };
+    step::reset_target(named, ResetTarget::All)
+}
+
 fn lower_session_setting(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
     use ast::{ControlStatement as C, Statement::Control};
     match statement {
-        Control(C::SetSessionCharacteristics { access, .. }) => {
-            Ok(ControlStatement::SetSessionCharacteristics(access))
-        }
-        Control(C::Reset { target, .. }) => Ok(ControlStatement::Reset(match target {
-            ast::ResetTarget::All => ResetTarget::All,
-            ast::ResetTarget::Setting(name) => ResetTarget::Setting(name.value.to_lowercase()),
-        })),
+        Control(C::SetSessionCharacteristics { access, .. }) => Ok(ControlStatement::SetSessionCharacteristics(access)),
+        Control(C::Reset { target, .. }) => Ok(ControlStatement::Reset(lower_reset(target))),
         Control(C::Show { name, is_time_zone, .. }) => lower_show(input, &name, is_time_zone),
         Control(C::SetGeneric { name, values, is_default, span, .. }) => lower_setting(input, &name, values, is_default, span),
         other => lower_time_or_copy(input, other),
     }
 }
 
+fn lower_clock(value: ast::ClockTimeSetting) -> ControlValue<ast::Expr> {
+    match value {
+        ast::ClockTimeSetting::Default => ControlValue::Default,
+        ast::ClockTimeSetting::Expr(expr) => ControlValue::Expression(expr),
+    }
+}
+
 fn lower_time_or_copy(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
     use ast::{ControlStatement as C, Statement::Control};
     match statement {
-        Control(C::SetClockTime { value, .. }) => Ok(ControlStatement::SetClockTime(match value {
-            ast::ClockTimeSetting::Default => ControlValue::Default,
-            ast::ClockTimeSetting::Expr(expr) => ControlValue::Expression(expr),
-        })),
-        Control(C::SetTimeZone { local, value: ast::TimeZoneSetting::Default | ast::TimeZoneSetting::Local, span }) => {
-            lower_zone_default(input, local, span)
-        }
-        Control(C::SetTimeZone { local, value: ast::TimeZoneSetting::Expr(expr), .. }) => Ok(lower_zone(local, expr)),
+        Control(C::SetClockTime { value, .. }) => Ok(ControlStatement::SetClockTime(lower_clock(value))),
+        Control(C::SetTimeZone { local, value, span }) => lower_zone_setting(input, local, value, span),
         Control(C::SetAwaitToken { value, .. }) => Ok(ControlStatement::SetAwaitToken(value)),
+        other => lower_copy_statement(input, other),
+    }
+}
+
+fn lower_zone_setting(input: &str, local: bool, value: ast::TimeZoneSetting, span: Span) -> Result<ControlStatement<ast::Expr>> {
+    match value {
+        ast::TimeZoneSetting::Default | ast::TimeZoneSetting::Local => lower_zone_default(input, local, span),
+        ast::TimeZoneSetting::Expr(expr) => Ok(lower_zone(local, expr)),
+    }
+}
+
+fn lower_copy_statement(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
+    match statement {
         ast::Statement::Copy(copy) => lower_copy(input, *copy),
         other => Err(sql_error(format!("Unexpected statement in control position: {other:?}"), input, Span::empty(0))),
     }
@@ -343,14 +368,14 @@ fn lower_zone(local: bool, zone: ast::Expr) -> ControlStatement<ast::Expr> {
 }
 
 fn lower_setting(input: &str, name: &ast::ObjectName, values: Vec<ast::Expr>, is_default: bool, span: Span) -> Result<ControlStatement<ast::Expr>> {
-    let name = name.parts.first().map(|p| p.value.to_lowercase()).unwrap_or_default();
+    let name = step::control_text(name.parts.first().map(|p| p.value.as_str())).to_lowercase();
     let setting = step::setting(is_default, values.len(), values.first().is_some_and(is_literal));
     let refused = |at| Err(sql_error("Session parameter requires a literal", input, at));
-    match (setting, values.into_iter().next()) {
-        (Setting::Reset, _) => Ok(ControlStatement::Reset(ResetTarget::Setting(name))),
-        (Setting::Assign, Some(value)) => Ok(ControlStatement::SetParameter { name, value }),
-        (Setting::NotLiteral, Some(value)) => refused(value.span),
-        (Setting::NotOne, _) | (_, None) => refused(span),
+    match step::assignment(setting, values.into_iter().next()) {
+        step::Assignment::Reset => Ok(ControlStatement::Reset(ResetTarget::Setting(name))),
+        step::Assignment::Write(value) => Ok(ControlStatement::SetParameter { name, value }),
+        step::Assignment::Invalid(value) => refused(value.span),
+        step::Assignment::WrongCount => refused(span),
     }
 }
 
@@ -361,7 +386,7 @@ fn lower_show(input: &str, name: &ast::ObjectName, is_time_zone: bool) -> Result
         step::ShowName::Named(ident) => ident,
     };
     let name = ident.value.to_lowercase();
-    Ok(match step::shown(ident.quoted, matches!(name.as_str(), "clock_time" | "snapshot_token" | "timezone")) {
+    Ok(match step::shown(ident.quoted, step::session_parameter(&name)) {
         Shown::Session => ControlStatement::ShowSessionParameter { name },
         Shown::Setting => ControlStatement::Show { name },
     })
@@ -380,10 +405,10 @@ fn copy_format(name: &str) -> Option<CopyFormat> {
 fn lower_copy(input: &str, copy: ast::CopyStatement) -> Result<ControlStatement<ast::Expr>> {
     match (copy.target, copy.direction) {
         (ast::CopyTarget::Query { query_span, .. }, ast::CopyDirection::ToStdout) => {
-            if !step::copies_out(copy.formats.len(), copy.formats.first().is_some_and(|format| format.as_str() == "arrow-stream")) {
+            if !step::copies_out(copy.formats.len(), step::arrow_stream(copy.formats.first().map(String::as_str))) {
                 return Err(sql_error("COPY TO requires the arrow-stream format", input, copy.span));
             }
-            let query_text = input.get(query_span.start..query_span.end).unwrap_or("");
+            let query_text = step::control_text(input.get(query_span.start..query_span.end));
             Ok(ControlStatement::CopyOut { query: query_text.into() })
         }
         (ast::CopyTarget::Table { name, .. }, ast::CopyDirection::FromStdin) => {
@@ -395,21 +420,37 @@ fn lower_copy(input: &str, copy: ast::CopyStatement) -> Result<ControlStatement<
     }
 }
 
+fn transaction_mode(mode: ast::TransactionMode) -> step::Mode<AccessMode, Vec<ast::TransactionOption>, ast::TransactionOption> {
+    match mode {
+        ast::TransactionMode::ReadOnly(group) => step::Mode::Access(AccessMode::ReadOnly, group),
+        ast::TransactionMode::ReadWrite(group) => step::Mode::Access(AccessMode::ReadWrite, group),
+        ast::TransactionMode::IsolationLevel(_) => step::Mode::Isolation,
+        ast::TransactionMode::Option(option) => step::Mode::OptionValue(option),
+    }
+}
+
+fn has_group(mode: &ast::TransactionMode) -> bool {
+    step::uses_groups(
+        matches!(mode, ast::TransactionMode::ReadOnly(Some(_))),
+        matches!(mode, ast::TransactionMode::ReadWrite(Some(_))),
+    )
+}
+
 fn lower_tx_options(input: &str, modes: Vec<ast::TransactionMode>, span: Span) -> Result<TransactionOptions<ast::Expr>> {
-    let has_with_group = modes
-        .iter()
-        .any(|m| matches!(m, ast::TransactionMode::ReadOnly(Some(_)) | ast::TransactionMode::ReadWrite(Some(_))));
-    if has_with_group { return lower_tx_groups(input, modes, span); }
+    if modes.iter().any(has_group) { return lower_tx_groups(input, modes, span); }
+    lower_flat_options(input, modes, span)
+}
+
+fn lower_flat_options(input: &str, modes: Vec<ast::TransactionMode>, span: Span) -> Result<TransactionOptions<ast::Expr>> {
     let once = |held, next| step::only_once(held, next)
         .ok_or_else(|| sql_error("Transaction access mode was specified more than once", input, span));
     let mut access = None;
     let mut values = BTreeMap::new();
     for mode in modes {
-        match mode {
-            ast::TransactionMode::ReadOnly(_) => access = Some(once(access, AccessMode::ReadOnly)?),
-            ast::TransactionMode::ReadWrite(_) => access = Some(once(access, AccessMode::ReadWrite)?),
-            ast::TransactionMode::IsolationLevel(_) => {}
-            ast::TransactionMode::Option(option) => insert_tx_opt(input, &mut values, option)?,
+        match transaction_mode(mode) {
+            step::Mode::Access(next, _) => access = Some(once(access, next)?),
+            step::Mode::Isolation => {}
+            step::Mode::OptionValue(option) => insert_tx_opt(input, &mut values, option)?,
         }
     }
     finish_tx_options(input, access, values, span)
@@ -419,13 +460,9 @@ fn lower_tx_options(input: &str, modes: Vec<ast::TransactionMode>, span: Span) -
 fn lower_tx_groups(input: &str, modes: Vec<ast::TransactionMode>, span: Span) -> Result<TransactionOptions<ast::Expr>> {
     let mut options = TransactionOptions::default();
     for mode in modes {
-        let (access, opts) = match mode {
-            ast::TransactionMode::IsolationLevel(_) => continue,
-            ast::TransactionMode::ReadOnly(Some(opts)) => (AccessMode::ReadOnly, opts),
-            ast::TransactionMode::ReadWrite(Some(opts)) => (AccessMode::ReadWrite, opts),
-            ast::TransactionMode::Option(_) | ast::TransactionMode::ReadOnly(None) | ast::TransactionMode::ReadWrite(None) =>
-                return Err(sql_error("Invalid transaction option group", input, span)),
-        };
+        let grouped = step::grouped(transaction_mode(mode))
+            .map_err(|()| sql_error("Invalid transaction option group", input, span))?;
+        let Some((access, opts)) = grouped else { continue };
         let group = finish_tx_options(input, Some(access), collect_tx_opts(input, opts)?, span)?;
         options = TransactionOptions { access: group.access, timezone: step::latest(options.timezone, group.timezone) };
     }

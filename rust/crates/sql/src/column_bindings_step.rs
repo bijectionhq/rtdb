@@ -114,3 +114,18 @@ pub(crate) fn next_outward(shown: &[bool], before: usize) -> Option<usize> {
 pub(crate) fn settles_wildcard(columns: usize) -> bool {
     columns > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match decision {
+        BehindGroup::Missing => missing,
+        BehindGroup::Ambiguous => ambiguous,
+        BehindGroup::Ungrouped => ungrouped,
+    },
+))]
+pub(crate) fn group_result<T>(decision: BehindGroup, missing: T, ambiguous: T, ungrouped: T) -> T {
+    match decision {
+        BehindGroup::Missing => missing,
+        BehindGroup::Ambiguous => ambiguous,
+        BehindGroup::Ungrouped => ungrouped,
+    }
+}

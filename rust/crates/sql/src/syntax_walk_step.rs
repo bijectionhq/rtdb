@@ -115,3 +115,15 @@ pub(crate) fn case_branch<T>(condition: T, result: T) -> [T; 2] {
 pub(crate) fn walk_stack(red_zone: usize) -> usize {
     red_zone * 8
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == pair(arguments, within_group)))]
+pub(crate) fn call_orders<T>(arguments: T, within_group: T) -> [T; 2] {
+    [arguments, within_group]
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn set_operands_and_aggregate_orders_preserve_source_order() {
+    assert_eq!(binary(1, 2), [1, 2]);
+    assert_eq!(call_orders(3, 4), [3, 4]);
+}

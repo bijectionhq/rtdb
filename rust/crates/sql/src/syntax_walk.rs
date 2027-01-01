@@ -27,20 +27,12 @@ pub(crate) trait SyntaxReader {
 }
 
 pub(crate) fn read_statement<R: SyntaxReader>(reader: &mut R, statement: &ast::Statement) -> Result<(), R::Stop> {
-    use ast::Statement::{
-        AlterUser, Assert, AttachDatabase, Control, Copy, CreateIndex, CreateTable, Delete, DetachDatabase,
-        DropIndex, Erase, Explain, Grant, Insert, Patch, Query, Revoke, Update,
-    };
+    use ast::Statement::*;
     match statement {
         Query(query) => read_query(reader, query),
         Assert(assert) => read_expr(reader, &assert.expr),
         Explain(explain) => read_statement(reader, &explain.statement),
-        Insert(insert) => {
-            read_source(reader, &insert.source)?;
-            read_select_items(reader, &insert.returning)
-        }
-        Update(update) => read_update(reader, update),
-        Delete(_) | Erase(_) | Patch(_) | CreateTable(_) | CreateIndex(_) | DropIndex(_) | Grant(_)
+        Insert(_) | Update(_) | Delete(_) | Erase(_) | Patch(_) | CreateTable(_) | CreateIndex(_) | DropIndex(_) | Grant(_)
         | Revoke(_) | AttachDatabase(_) | DetachDatabase(_) | AlterUser(_) | Control(_) | Copy(_) => {
             read_temporal_change(reader, statement)
         }
@@ -48,6 +40,21 @@ pub(crate) fn read_statement<R: SyntaxReader>(reader: &mut R, statement: &ast::S
 }
 
 fn read_temporal_change<R: SyntaxReader>(reader: &mut R, statement: &ast::Statement) -> Result<(), R::Stop> {
+    match statement {
+        ast::Statement::Insert(insert) => {
+            read_source(reader, &insert.source)?;
+            read_select_items(reader, &insert.returning)
+        }
+        ast::Statement::Update(update) => read_update(reader, update),
+        ast::Statement::Patch(patch) => {
+            read_clauses(reader, &patch.temporal)?;
+            read_source(reader, &patch.source)
+        }
+        other => read_removal(reader, other),
+    }
+}
+
+fn read_removal<R: SyntaxReader>(reader: &mut R, statement: &ast::Statement) -> Result<(), R::Stop> {
     match statement {
         ast::Statement::Delete(delete) => {
             read_clauses(reader, &delete.temporal)?;
@@ -57,10 +64,6 @@ fn read_temporal_change<R: SyntaxReader>(reader: &mut R, statement: &ast::Statem
         ast::Statement::Erase(erase) => {
             read_clauses(reader, &erase.temporal)?;
             read_exprs(reader, &erase.selection)
-        }
-        ast::Statement::Patch(patch) => {
-            read_clauses(reader, &patch.temporal)?;
-            read_source(reader, &patch.source)
         }
         _ => Ok(()),
     }
@@ -92,12 +95,10 @@ fn read_query<R: SyntaxReader>(reader: &mut R, query: &ast::Query) -> Result<(),
             ast::Setting::DefaultTemporal { spec, .. } => read_temporal(reader, spec)?,
         }
     }
-    if let Some(with) = &query.with {
-        for cte in &with.ctes {
-            read_query(reader, &cte.query)?;
-        }
+    for cte in query.with.iter().flat_map(|with| &with.ctes) {
+        read_query(reader, &cte.query)?;
     }
-    read_query_body(reader, &query.body)?;
+    read_query_source(reader, &query.body)?;
     read_exprs(reader, query.order_by.iter().map(|order| &order.expr))?;
     let count = query.fetch.as_ref().and_then(|fetch| fetch.count.as_ref());
     read_slots(reader, walk::pagination(query.limit.as_ref(), query.offset.as_ref(), count))
@@ -119,14 +120,21 @@ fn read_query_body<R: SyntaxReader>(reader: &mut R, body: &ast::QueryBody) -> Re
     match body {
         ast::QueryBody::Select(select) => read_select(reader, select),
         ast::QueryBody::FromPipeline(pipeline) => read_pipeline(reader, pipeline),
+        ast::QueryBody::SetOperation { left, right, .. } => walk::binary(left.as_ref(), right.as_ref())
+            .into_iter().try_for_each(|child| read_query_body(reader, child)),
+        ast::QueryBody::Values(_) | ast::QueryBody::Records(_) | ast::QueryBody::Parenthesized(_)
+        | ast::QueryBody::Xtql(_) => read_query_source(reader, body),
+    }
+}
+
+fn read_query_source<R: SyntaxReader>(reader: &mut R, body: &ast::QueryBody) -> Result<(), R::Stop> {
+    match body {
         ast::QueryBody::Values(values) => values.rows.iter().try_for_each(|row| read_exprs(reader, row.exprs())),
         ast::QueryBody::Records(records) => read_exprs(reader, records),
-        ast::QueryBody::SetOperation { left, right, .. } => {
-            read_query_body(reader, left)?;
-            read_query_body(reader, right)
-        }
         ast::QueryBody::Parenthesized(query) => read_query(reader, query),
         ast::QueryBody::Xtql(_) => reader.xtql(),
+        ast::QueryBody::Select(_) | ast::QueryBody::FromPipeline(_) | ast::QueryBody::SetOperation { .. } =>
+            read_query_body(reader, body),
     }
 }
 
@@ -168,12 +176,18 @@ fn read_table_factor<R: SyntaxReader>(reader: &mut R, factor: &ast::TableFactor)
     match factor {
         ast::TableFactor::Table { temporal, .. } => read_axes(reader, temporal),
         ast::TableFactor::Derived { subquery, .. } => read_query(reader, subquery),
-        ast::TableFactor::Unnest { expr, .. } | ast::TableFactor::ExpressionDerived { expr, .. } => {
-            read_expr(reader, expr)
-        }
-        ast::TableFactor::TableFunction { args, .. } => read_exprs(reader, args),
         ast::TableFactor::NestedJoin { inner, .. } => read_table_with_joins(reader, inner),
+        ast::TableFactor::Xtql { .. } | ast::TableFactor::Unnest { .. } | ast::TableFactor::ExpressionDerived { .. }
+        | ast::TableFactor::TableFunction { .. } => read_table_arguments(reader, factor),
+    }
+}
+
+fn read_table_arguments<R: SyntaxReader>(reader: &mut R, factor: &ast::TableFactor) -> Result<(), R::Stop> {
+    match factor {
+        ast::TableFactor::Unnest { expr, .. } | ast::TableFactor::ExpressionDerived { expr, .. } => read_expr(reader, expr),
+        ast::TableFactor::TableFunction { args, .. } => read_exprs(reader, args),
         ast::TableFactor::Xtql { .. } => reader.xtql(),
+        _ => Ok(()),
     }
 }
 
@@ -196,12 +210,8 @@ fn read_temporal<R: SyntaxReader>(reader: &mut R, spec: &ast::TemporalSpec) -> R
 }
 
 fn read_window<R: SyntaxReader>(reader: &mut R, window: &ast::WindowSpec) -> Result<(), R::Stop> {
-    for expr in &window.partition_by {
-        read_expr(reader, expr)?;
-    }
-    for order in &window.order_by {
-        read_expr(reader, &order.expr)?;
-    }
+    read_exprs(reader, &window.partition_by)?;
+    read_exprs(reader, window.order_by.iter().map(|order| &order.expr))?;
     if let Some(frame) = &window.frame {
         for bound in walk::bounds(&frame.start, frame.end.as_ref()).into_iter().flatten() {
             match bound {
@@ -227,12 +237,7 @@ fn read_slots<R: SyntaxReader, const N: usize>(reader: &mut R, slots: [Option<&a
 }
 
 fn read_expr_parts<R: SyntaxReader>(reader: &mut R, expr: &ast::Expr) -> Result<(), R::Stop> {
-    use ast::ExprKind::{
-        Array, ArraySubquery, AtTimeZone, Between, Binary, BinaryString, Call, Case, Cast, CompoundIdent,
-        Exists, Extract, FieldAccess, Ident, InList, InSubquery, IsDistinctFrom, IsTest, Like, LikeRegex,
-        Literal, NestMany, NestOne, Nested, Niladic, Overlay, Parameter, Period, PeriodPredicate, Position,
-        Quantified, Record, Subquery, Subscript, Substring, Trim, Tuple, Unary,
-    };
+    use ast::ExprKind::*;
     match &expr.kind {
         Literal(literal) => reader.literal(literal),
         Nested(expr) | Unary { expr, .. } | Cast { expr, .. } | IsTest { expr, .. }
@@ -241,9 +246,8 @@ fn read_expr_parts<R: SyntaxReader>(reader: &mut R, expr: &ast::Expr) -> Result<
         | PeriodPredicate { left, right, .. } | AtTimeZone { expr: left, zone: right }
         | Position { needle: left, haystack: right, .. } | Subscript { expr: left, index: right }
         | Period { from: left, to: right } => read_exprs(reader, walk::binary(left.as_ref(), right.as_ref())),
-        Subquery(query) | Exists { subquery: query, .. } | NestOne(query) | NestMany(query)
-        | ArraySubquery(query) => read_query(reader, query),
-        Between { .. } | InList { .. } | InSubquery { .. } | Case { .. } | Call { .. }
+        Subquery(_) | Exists { .. } | NestOne(_) | NestMany(_) | ArraySubquery(_)
+        | Between { .. } | InList { .. } | InSubquery { .. } | Case { .. } | Call { .. }
         | Array(_) | Tuple(_) | Record(_) | Like { .. } | LikeRegex { .. } | Substring { .. }
         | Overlay { .. } | Trim { .. } | BinaryString { .. } | Ident(_) | CompoundIdent(_)
         | Parameter { .. } | Niladic(_) => read_compound(reader, &expr.kind),
@@ -259,6 +263,12 @@ fn read_compound<R: SyntaxReader>(reader: &mut R, kind: &ast::ExprKind) -> Resul
             read_expr(reader, expr)?;
             read_query(reader, subquery)
         }
+        other => read_collection(reader, other),
+    }
+}
+
+fn read_collection<R: SyntaxReader>(reader: &mut R, kind: &ast::ExprKind) -> Result<(), R::Stop> {
+    match kind {
         ast::ExprKind::Case { operand, branches, otherwise } => {
             read_exprs(reader, operand.as_deref())?;
             read_exprs(reader, branches.iter().flat_map(|(condition, result)| walk::case_branch(condition, result)))?;
@@ -279,11 +289,21 @@ fn read_function<R: SyntaxReader>(reader: &mut R, kind: &ast::ExprKind) -> Resul
             read_slots(reader, walk::substring(expr.as_ref(), from.as_deref(), length.as_deref())),
         ast::ExprKind::Overlay { expr, placing, from, length, .. } =>
             read_slots(reader, walk::overlay(expr.as_ref(), placing.as_ref(), from.as_ref(), length.as_deref())),
+        other => read_call(reader, other),
+    }
+}
+
+fn read_call<R: SyntaxReader>(reader: &mut R, kind: &ast::ExprKind) -> Result<(), R::Stop> {
+    match kind {
+        ast::ExprKind::Subquery(query) | ast::ExprKind::Exists { subquery: query, .. }
+        | ast::ExprKind::NestOne(query) | ast::ExprKind::NestMany(query) | ast::ExprKind::ArraySubquery(query) =>
+            read_query(reader, query),
         ast::ExprKind::Trim { chars, expr, .. } => read_slots(reader, walk::trim(chars.as_deref(), expr.as_ref())),
         ast::ExprKind::Call { args, filter, order_by, within_group, over, .. } => {
             read_arguments(reader, args)?;
             read_exprs(reader, filter.as_deref())?;
-            read_exprs(reader, order_by.iter().chain(within_group).map(|order| &order.expr))?;
+            let orders = walk::call_orders(order_by, within_group).into_iter().flatten();
+            read_exprs(reader, orders.map(|order| &order.expr))?;
             read_over(reader, over.as_ref())
         }
         _ => Ok(()),

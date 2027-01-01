@@ -29940,7 +29940,7 @@ rust/crates/sql/src/column_bindings.rs	capture_outer	shell	schema lookups and sc
 rust/crates/sql/src/column_bindings.rs	from	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
 rust/crates/sql/src/column_bindings.rs	hidden	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
 rust/crates/sql/src/column_bindings.rs	lookup	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
-rust/crates/sql/src/column_bindings.rs	lookup_grouped	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
+rust/crates/sql/src/column_bindings.rs	lookup_grouped	shell	Supplies grouped lookup payloads to behind_group and group_result.
 rust/crates/sql/src/column_bindings.rs	named_columns	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
 rust/crates/sql/src/column_bindings.rs	new	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
 rust/crates/sql/src/column_bindings.rs	next_scope	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
@@ -29949,7 +29949,8 @@ rust/crates/sql/src/column_bindings.rs	push_inferred_group	shell	schema lookups 
 rust/crates/sql/src/column_bindings.rs	push_lateral	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
 rust/crates/sql/src/column_bindings.rs	record_column_demand	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
 rust/crates/sql/src/column_bindings.rs	refusal	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
-rust/crates/sql/src/column_bindings.rs	resolve_column	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
+rust/crates/sql/src/column_bindings.rs	resolve_column	shell	Records local demand or captures the first resolved outer field.
+rust/crates/sql/src/column_bindings.rs	resolve_in_scope	shell	Converts resolution refusals into name-specific anomalies.
 rust/crates/sql/src/column_bindings.rs	restore_outer_visibility	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
 rust/crates/sql/src/column_bindings.rs	show_outer_from	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
 rust/crates/sql/src/column_bindings.rs	source_in	shell	schema lookups and scope bookkeeping; column_bindings_step and scoping decide what a name or a wildcard sees
@@ -29965,34 +29966,43 @@ rust/crates/sql/src/control.rs	control_parser_bytes	shell	parser_bytes decides o
 rust/crates/sql/src/control.rs	control_size	shell	puts one fixed error code and its text together
 rust/crates/sql/src/control.rs	copy_format	shell	names each format
 rust/crates/sql/src/control.rs	finish_tx_options	shell	options_belong decides whether an option is left that the access mode does not take
+rust/crates/sql/src/control.rs	has_group	shell	Supplies read and write group presence to uses_groups.
 rust/crates/sql/src/control.rs	insert_tx_opt	shell	Stores the admitted value under its parsed TransactionOptionName.
 rust/crates/sql/src/control.rs	is_control_head	shell	names the first words of the control commands
 rust/crates/sql/src/control.rs	is_literal	shell	literal decides over the shape of the expression
 rust/crates/sql/src/control.rs	literal_shape	shell	names the shape of an expression
-rust/crates/sql/src/control.rs	lower_control_statement	shell	Lowers transaction modes and commit_mode, delegating session controls to lower_session
-rust/crates/sql/src/control.rs	lower_copy	shell	copies_out decides the format of a query; pairs the target with its direction
-rust/crates/sql/src/control.rs	lower_session	shell	Normalizes prepared statement names, slices PREPARE source and forwards discard_target
-rust/crates/sql/src/control.rs	lower_session_setting	shell	Lowers reset names and session_access, handing SHOW, generic and time settings to their binders
-rust/crates/sql/src/control.rs	lower_setting	shell	setting decides over the values
-rust/crates/sql/src/control.rs	lower_show	shell	Uses show_step to choose the canonical zone or the identifier to normalize for shown
-rust/crates/sql/src/control.rs	lower_time_or_copy	shell	Lowers clock and token syntax, delegates zone and COPY binding and refuses non-control statements
-rust/crates/sql/src/control.rs	lower_tx_groups	shell	latest decides the zone; reads each group with finish_tx_options
-rust/crates/sql/src/control.rs	lower_tx_options	shell	only_once decides the access mode; hands every other option to insert_tx_opt
+rust/crates/sql/src/control.rs	lower_clock	shell	Projects a clock default or expression to ControlValue.
+rust/crates/sql/src/control.rs	lower_control_statement	shell	Delegates transaction mode handling to lower_tx_options.
+rust/crates/sql/src/control.rs	lower_copy	shell	Uses arrow_stream and copies_out before copying a query span.
+rust/crates/sql/src/control.rs	lower_copy_statement	shell	Delegates COPY and reports unexpected statements with their syntax.
+rust/crates/sql/src/control.rs	lower_flat_options	shell	Uses only_once for access and routes options to insert_tx_opt.
+rust/crates/sql/src/control.rs	lower_prepared	shell	Normalizes statement names and uses control_text for PREPARE spans.
+rust/crates/sql/src/control.rs	lower_reset	shell	Applies reset_target to the normalized setting name.
+rust/crates/sql/src/control.rs	lower_session	shell	Constructs session operations and forwards prepared statements.
+rust/crates/sql/src/control.rs	lower_session_setting	shell	Projects RESET, SHOW and SET into their setting handlers.
+rust/crates/sql/src/control.rs	lower_setting	shell	Reports the value or statement span selected by assignment.
+rust/crates/sql/src/control.rs	lower_show	shell	Supplies session_parameter membership and quoting to shown.
+rust/crates/sql/src/control.rs	lower_time_or_copy	shell	Projects time control values before COPY lowering.
+rust/crates/sql/src/control.rs	lower_tx_groups	shell	Uses grouped to validate each mode and latest to inherit the last written zone.
+rust/crates/sql/src/control.rs	lower_tx_options	shell	Selects grouped or flat modes with has_group.
 rust/crates/sql/src/control.rs	lower_zone	shell	zone_of decides
 rust/crates/sql/src/control.rs	lower_zone_default	shell	zone_of decides
+rust/crates/sql/src/control.rs	lower_zone_setting	shell	Hands defaults and explicit zone expressions to zone_of consumers.
 rust/crates/sql/src/control.rs	option_value	shell	value_admitted decides
 rust/crates/sql/src/control.rs	parse_admitted_control_syntax_in	shell	The verified lexical_bytes and parser_bytes decide the two allowances, and probe_control whether the source is a command.
 rust/crates/sql/src/control.rs	parse_control_statement	shell	parses the tokens, numbers the parameters and lowers the statement
 rust/crates/sql/src/control.rs	parse_control_syntax_in	shell	probe_control decides whether the source is a command
 rust/crates/sql/src/control.rs	parse_control_tokens	shell	reads PREPARE by its tokens and hands any other command to the parser
+rust/crates/sql/src/control.rs	prepare_error	shell	Locates the prepare_admission refusal at the AS token.
 rust/crates/sql/src/control.rs	prepare_name	shell	reads the parts of a leading PREPARE, each with its own refusal
 rust/crates/sql/src/control.rs	prepare_statement	shell	cuts the text of the statement at its first and last token
-rust/crates/sql/src/control.rs	prepared_body	shell	requires AS and one token after it
+rust/crates/sql/src/control.rs	prepared_body	shell	Passes AS and first-body token evidence to prepare_admission.
 rust/crates/sql/src/control.rs	prepared_ident	shell	takes a quoted name, or a word that is not reserved
 rust/crates/sql/src/control.rs	probe_control	shell	probed decides over the first word and the semicolons
 rust/crates/sql/src/control.rs	source	shell	hands the text of the statement on
 rust/crates/sql/src/control.rs	starts_implicit_transaction	shell	starts_transaction decides; names the commands that stand outside of transactions
 rust/crates/sql/src/control.rs	statement_span	shell	one call of statement_span of the parser
+rust/crates/sql/src/control.rs	transaction_mode	shell	Projects access, isolation and option payloads to Mode.
 rust/crates/sql/src/control.rs	trim_end	shell	takes the end of the source and one semicolon off the tokens
 rust/crates/sql/src/control.rs	typed_shape	shell	names the shape of a typed string
 rust/crates/sql/src/errors.rs	error	shell	Puts the rendered message under the fixed code SQL_ERROR.
@@ -30291,28 +30301,33 @@ rust/crates/sql/src/subquery.rs	written_out	shell	selects among cases and passes
 rust/crates/sql/src/syntax_walk.rs	literal	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/syntax_walk.rs	read_arguments	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
 rust/crates/sql/src/syntax_walk.rs	read_axes	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
+rust/crates/sql/src/syntax_walk.rs	read_call	shell	Visits arguments, filter, call_orders and window in sequence.
 rust/crates/sql/src/syntax_walk.rs	read_clauses	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
-rust/crates/sql/src/syntax_walk.rs	read_compound	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
+rust/crates/sql/src/syntax_walk.rs	read_collection	shell	Visits case_branch pairs and collection members in source order.
+rust/crates/sql/src/syntax_walk.rs	read_compound	shell	Visits between bounds, list members and tested values before their subqueries.
 rust/crates/sql/src/syntax_walk.rs	read_expr	shell	Runs read_expr_parts under the stack growth guard
-rust/crates/sql/src/syntax_walk.rs	read_expr_parts	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
+rust/crates/sql/src/syntax_walk.rs	read_expr_parts	shell	Uses binary for paired operands and delegates compound syntax.
 rust/crates/sql/src/syntax_walk.rs	read_exprs	shell	Forwards each expression in iterator order and propagates the first reader error
-rust/crates/sql/src/syntax_walk.rs	read_function	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
+rust/crates/sql/src/syntax_walk.rs	read_function	shell	Uses pattern, substring and overlay slot plans before call syntax.
 rust/crates/sql/src/syntax_walk.rs	read_over	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
 rust/crates/sql/src/syntax_walk.rs	read_pipeline	shell	Dispatch statement and query nodes to child readers and propagate the first stop
-rust/crates/sql/src/syntax_walk.rs	read_query	shell	Dispatch statement and query nodes to child readers and propagate the first stop
-rust/crates/sql/src/syntax_walk.rs	read_query_body	shell	Dispatch statement and query nodes to child readers and propagate the first stop
+rust/crates/sql/src/syntax_walk.rs	read_query	shell	Visits settings and CTEs before the body, ordering and pagination.
+rust/crates/sql/src/syntax_walk.rs	read_query_body	shell	Visits binary set operands in source order and delegates query leaves.
+rust/crates/sql/src/syntax_walk.rs	read_query_source	shell	Visits VALUES and RECORDS expressions or enters the nested query.
+rust/crates/sql/src/syntax_walk.rs	read_removal	shell	Visits temporal clauses and predicates before DELETE outputs.
 rust/crates/sql/src/syntax_walk.rs	read_select	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
 rust/crates/sql/src/syntax_walk.rs	read_select_items	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
 rust/crates/sql/src/syntax_walk.rs	read_slots	shell	Dispatch expression children and visit the ordered syntax_walk_step slots until the reader stops
 rust/crates/sql/src/syntax_walk.rs	read_source	shell	Dispatch statement and query nodes to child readers and propagate the first stop
-rust/crates/sql/src/syntax_walk.rs	read_statement	shell	Dispatch statement and query nodes to child readers and propagate the first stop
-rust/crates/sql/src/syntax_walk.rs	read_table_factor	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
+rust/crates/sql/src/syntax_walk.rs	read_statement	shell	Visits queries, assertions and explanations before delegating change syntax.
+rust/crates/sql/src/syntax_walk.rs	read_table_arguments	shell	Visits table function arguments and derived expressions in source order.
+rust/crates/sql/src/syntax_walk.rs	read_table_factor	shell	Reports each table before its arguments, axes or nested input.
 rust/crates/sql/src/syntax_walk.rs	read_table_with_joins	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
 rust/crates/sql/src/syntax_walk.rs	read_tables	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
 rust/crates/sql/src/syntax_walk.rs	read_temporal	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
-rust/crates/sql/src/syntax_walk.rs	read_temporal_change	shell	Dispatch statement and query nodes to child readers and propagate the first stop
+rust/crates/sql/src/syntax_walk.rs	read_temporal_change	shell	Visits source or assignment clauses before returning expressions.
 rust/crates/sql/src/syntax_walk.rs	read_update	shell	Dispatch statement and query nodes to child readers and propagate the first stop
-rust/crates/sql/src/syntax_walk.rs	read_window	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
+rust/crates/sql/src/syntax_walk.rs	read_window	shell	Visits partitions and ordering before the ordered frame bounds.
 rust/crates/sql/src/syntax_walk.rs	table	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/types.rs	builtin_scalar	shell	Projects numeric syntax to its storage type and forwards decimal parameters to decimal_type

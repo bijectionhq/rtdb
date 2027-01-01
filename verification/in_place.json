@@ -176185,7 +176185,18 @@
         "rtdb_sql::bind_step::search_defaults": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::column_issue": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::derived_key": "rust/crates/sql/src/bind_step.rs",
-        "rtdb_sql::bind_step::insert_names": "rust/crates/sql/src/bind_step.rs"
+        "rtdb_sql::bind_step::insert_names": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::control::control_step::prepare_admission": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::control_text": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::session_parameter": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::arrow_stream": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::reset_target": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::assignment": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::grouped": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::uses_groups": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::scoping::resolution": "rust/crates/sql/src/scoping.rs",
+        "rtdb_sql::column_bindings::column_bindings_step::group_result": "rust/crates/sql/src/column_bindings_step.rs",
+        "rtdb_sql::syntax_walk::syntax_walk_step::call_orders": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
         "an_excess_precision_reads_as_a_zoned_time": {
@@ -178512,6 +178523,83 @@
           "find": "else if count == 0 { InsertNames::Implicit }",
           "replace": "else if count == 0 { InsertNames::Width }",
           "defect": "Reject implicit column names."
+        },
+        "sql_prepare_admission_mutant": {
+          "function": "rtdb_sql::control::control_step::prepare_admission",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "if !has_as { Err(PrepareIssue::ExpectedAs) }\n    else",
+          "replace": "if !has_as { Err(PrepareIssue::Empty) }\n    else",
+          "defect": "Report missing body before AS."
+        },
+        "sql_control_text_mutant": {
+          "function": "rtdb_sql::control::control_step::control_text",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "None => \"\",",
+          "replace": "None => \" \",",
+          "defect": "Supply a space for absent text."
+        },
+        "sql_session_parameter_mutant": {
+          "function": "rtdb_sql::control::control_step::session_parameter",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "    name == \"clock_time\" || name == \"snapshot_token\" || name == \"timezone\"",
+          "replace": "    name == \"clock_time\" || name == \"snapshot_token\"",
+          "defect": "Exclude the session timezone."
+        },
+        "sql_arrow_stream_mutant": {
+          "function": "rtdb_sql::control::control_step::arrow_stream",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "Some(name) => name == \"arrow-stream\",",
+          "replace": "Some(name) => name != \"arrow-stream\",",
+          "defect": "Accept a non-stream COPY format."
+        },
+        "sql_reset_target_mutant": {
+          "function": "rtdb_sql::control::control_step::reset_target",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "Some(value) => value,\n        None => all,",
+          "replace": "Some(value) => all,\n        None => all,",
+          "defect": "Reset every parameter for a named reset."
+        },
+        "sql_assignment_mutant": {
+          "function": "rtdb_sql::control::control_step::assignment",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "(Setting::NotLiteral, Some(value)) => Assignment::Invalid(value),\n        (Setting::NotOne",
+          "replace": "(Setting::NotLiteral, Some(value)) => Assignment::Write(value),\n        (Setting::NotOne",
+          "defect": "Write a nonliteral session value."
+        },
+        "sql_grouped_mutant": {
+          "function": "rtdb_sql::control::control_step::grouped",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "Mode::Isolation => Ok(None),\n        Mode::Access",
+          "replace": "Mode::Isolation => Err(()),\n        Mode::Access",
+          "defect": "Reject standalone isolation in grouped modes."
+        },
+        "sql_uses_groups_mutant": {
+          "function": "rtdb_sql::control::control_step::uses_groups",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "    read_group || write_group\n}",
+          "replace": "    read_group && write_group\n}",
+          "defect": "Require both read and write groups."
+        },
+        "sql_resolution_mutant": {
+          "function": "rtdb_sql::scoping::resolution",
+          "file": "rust/crates/sql/src/scoping.rs",
+          "find": "Scoping::Refuse(issue) => Err(issue),\n        Scoping::Next",
+          "replace": "Scoping::Refuse(issue) => Ok(None),\n        Scoping::Next",
+          "defect": "Resolve ambiguous names in an outer scope."
+        },
+        "sql_group_result_mutant": {
+          "function": "rtdb_sql::column_bindings::column_bindings_step::group_result",
+          "file": "rust/crates/sql/src/column_bindings_step.rs",
+          "find": "BehindGroup::Ungrouped => ungrouped,\n    }\n}",
+          "replace": "BehindGroup::Ungrouped => missing,\n    }\n}",
+          "defect": "Ignore an ungrouped column."
+        },
+        "sql_call_orders_mutant": {
+          "function": "rtdb_sql::syntax_walk::syntax_walk_step::call_orders",
+          "file": "rust/crates/sql/src/syntax_walk_step.rs",
+          "find": "    [arguments, within_group]",
+          "replace": "    [within_group, arguments]",
+          "defect": "Visit WITHIN GROUP before argument order."
         }
       },
       "in_part": [

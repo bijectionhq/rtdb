@@ -80,3 +80,26 @@ fn a_scope_returns_the_owned_field_or_its_specific_refusal() {
     assert_eq!(scoping(Lookup::<String>::Ambiguous), Scoping::Refuse(ScopeError::Ambiguous));
     assert_eq!(scoping(Lookup::<String>::Ungrouped), Scoping::Refuse(ScopeError::Ungrouped));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match decision {
+        Scoping::Next => Ok(None),
+        Scoping::Resolve(field) => Ok(Some(field)),
+        Scoping::Refuse(issue) => Err(issue),
+    },
+))]
+pub(crate) fn resolution<T>(decision: Scoping<T>) -> Result<Option<T>, ScopeError> {
+    match decision {
+        Scoping::Resolve(field) => Ok(Some(field)),
+        Scoping::Refuse(issue) => Err(issue),
+        Scoping::Next => Ok(None),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_missing_names_continue_outward() {
+    assert_eq!(resolution(scoping(Lookup::Found(2))), Ok(Some(2)));
+    assert_eq!(resolution(scoping(Lookup::<u8>::Ambiguous)), Err(ScopeError::Ambiguous));
+    assert_eq!(resolution(scoping(Lookup::<u8>::Missing)), Ok(None));
+}

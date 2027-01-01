@@ -5,7 +5,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::errors::error;
 use crate::plan_ids::PlanIds;
-use crate::scoping::{Lookup, ScopeError, Scoping, scoping};
+use crate::scoping::{Lookup, ScopeError, scoping};
 
 #[path = "column_bindings_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -99,24 +99,23 @@ impl ColumnBindings {
     /// Scopes are searched from `schema` outward, and the first that has the name settles it (`scoping`):
     /// an inner column shadows every outer one, and an ambiguous or ungrouped name is an error.
     pub(crate) fn resolve_column(&mut self, names: &[Identifier], schema: &Schema, group_input: Option<&Schema>, ids: &mut PlanIds) -> Result<Option<Expr>> {
-        match scoping(self.lookup(names, schema, group_input)?) {
-            Scoping::Resolve(field) => {
-                self.record_column_demand(field.id);
-                return Ok(Some(field.expression()));
-            }
-            Scoping::Refuse(reason) => return Err(refusal(reason, names)),
-            Scoping::Next => {}
+        if let Some(field) = self.resolve_in_scope(names, schema, group_input)? {
+            self.record_column_demand(field.id);
+            return Ok(Some(field.expression()));
         }
         let mut before = self.outer_scopes.len();
         while let Some((scope, outer)) = self.next_scope(before) {
             before = scope;
-            match scoping(self.lookup(names, &outer.schema, outer.group_input.as_ref())?) {
-                Scoping::Resolve(field) => return self.capture_outer(scope, &field, ids).map(Some),
-                Scoping::Refuse(reason) => return Err(refusal(reason, names)),
-                Scoping::Next => {}
+            if let Some(field) = self.resolve_in_scope(names, &outer.schema, outer.group_input.as_ref())? {
+                return self.capture_outer(scope, &field, ids).map(Some);
             }
         }
         Ok(None)
+    }
+
+    fn resolve_in_scope(&self, names: &[Identifier], schema: &Schema, grouped: Option<&Schema>) -> Result<Option<Field>> {
+        crate::scoping::resolution(scoping(self.lookup(names, schema, grouped)?))
+            .map_err(|reason| refusal(reason, names))
     }
 
     /// What one scope says about `names`: `schema` holds its visible columns and `group_input` the input it groups.
@@ -137,11 +136,9 @@ impl ColumnBindings {
             Some(Err(Unresolved::Ambiguous)) => GroupedInput::Ambiguous,
             Some(Err(Unresolved::Missing)) | None => GroupedInput::Lacks,
         };
-        match column_bindings_step::behind_group(input) {
-            BehindGroup::Missing => Lookup::Missing,
-            BehindGroup::Ambiguous => Lookup::Ambiguous,
-            BehindGroup::Ungrouped => Lookup::Ungrouped,
-        }
+        column_bindings_step::group_result(
+            column_bindings_step::behind_group(input), Lookup::Missing, Lookup::Ambiguous, Lookup::Ungrouped,
+        )
     }
 
     /// The columns of `schema` that a name can find.

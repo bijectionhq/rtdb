@@ -222,3 +222,120 @@ fn show_time_zone_precedes_identifier_validation() {
     assert!(matches!(show_step(false, Some(7)), ShowName::Named(7)));
     assert!(matches!(show_step(false, None::<u8>), ShowName::Missing));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum PrepareIssue { ExpectedAs, Empty }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !has_as { Err(PrepareIssue::ExpectedAs) }
+        else if eof != Some(false) { Err(PrepareIssue::Empty) } else { Ok(()) },
+))]
+pub(super) fn prepare_admission(has_as: bool, eof: Option<bool>) -> Result<(), PrepareIssue> {
+    if !has_as { Err(PrepareIssue::ExpectedAs) }
+    else if matches!(eof, Some(false)) { Ok(()) }
+    else { Err(PrepareIssue::Empty) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match text { None => ""@, Some(value) => value@ },
+))]
+pub(super) fn control_text(text: Option<&str>) -> &str {
+    match text {
+        Some(value) => value,
+        None => "",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (name@ == "clock_time"@ || name@ == "snapshot_token"@ || name@ == "timezone"@),
+))]
+pub(super) fn session_parameter(name: &str) -> bool {
+    name == "clock_time" || name == "snapshot_token" || name == "timezone"
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (format matches Some(name) && name@ == "arrow-stream"@),
+))]
+pub(super) fn arrow_stream(format: Option<&str>) -> bool {
+    match format {
+        Some(name) => name == "arrow-stream",
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match target { Some(value) => value, None => all },
+))]
+pub(super) fn reset_target<T>(target: Option<T>, all: T) -> T {
+    match target {
+        Some(value) => value,
+        None => all,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Assignment<T> { Reset, Write(T), Invalid(T), WrongCount }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (action, first) {
+        (Setting::Reset, _) => Assignment::Reset,
+        (Setting::Assign, Some(value)) => Assignment::Write(value),
+        (Setting::NotLiteral, Some(value)) => Assignment::Invalid(value),
+        _ => Assignment::WrongCount,
+    },
+))]
+pub(super) fn assignment<T>(action: Setting, first: Option<T>) -> Assignment<T> {
+    match (action, first) {
+        (Setting::Reset, _) => Assignment::Reset,
+        (Setting::Assign, Some(value)) => Assignment::Write(value),
+        (Setting::NotLiteral, Some(value)) => Assignment::Invalid(value),
+        (Setting::NotOne, _) | (_, None) => Assignment::WrongCount,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Mode<A, G, O> { Access(A, Option<G>), OptionValue(O), Isolation }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match mode {
+        Mode::Access(access, Some(group)) => Ok(Some((access, group))),
+        Mode::Isolation => Ok(None),
+        _ => Err(()),
+    },
+))]
+pub(super) fn grouped<A, G, O>(mode: Mode<A, G, O>) -> Result<Option<(A, G)>, ()> {
+    match mode {
+        Mode::Isolation => Ok(None),
+        Mode::Access(access, Some(group)) => Ok(Some((access, group))),
+        Mode::OptionValue(_) | Mode::Access(_, None) => Err(()),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (read_group || write_group),
+))]
+pub(super) fn uses_groups(read_group: bool, write_group: bool) -> bool {
+    read_group || write_group
+}
+
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn transaction_groups_and_control_payloads_preserve_refusals() {
+    assert_eq!(grouped(Mode::<u8, u8, u8>::Access(1, Some(2))), Ok(Some((1, 2))));
+    assert_eq!(grouped(Mode::<u8, u8, u8>::Access(1, None)), Err(()));
+    assert_eq!(grouped(Mode::<u8, u8, u8>::Isolation), Ok(None));
+    assert!(uses_groups(false, true));
+    assert_eq!(assignment(Setting::NotLiteral, Some(4)), Assignment::Invalid(4));
+    assert_eq!(assignment(Setting::Reset, Some(4)), Assignment::Reset);
+    assert_eq!(reset_target(Some(2), 1), 2);
+    assert_eq!(prepare_admission(false, None), Err(PrepareIssue::ExpectedAs));
+    assert_eq!(prepare_admission(true, Some(true)), Err(PrepareIssue::Empty));
+    assert_eq!(prepare_admission(true, Some(false)), Ok(()));
+    assert!(session_parameter("timezone"));
+    assert!(!arrow_stream(Some("arrow-file")));
+    assert_eq!(control_text(None), "");
+}
