@@ -45049,3 +45049,5 @@ rust/crates/xtql/src/edn.rs	skip_comment	shell	Consumes through the terminator s
 rust/crates/xtql/src/edn.rs	text_or_number_key	shell	Preserves the text variant and delegates numeric normalization to number_key.
 rust/crates/xtql/src/edn.rs	unsuffixed_number	shell	Propagates the exact digit limit before trying ratio or float syntax.
 rust/crates/xtql/src/lib.rs	error	shell	Formats the supplied wording and constructs the typed XTQL anomaly.
+rust/crates/columnar/src/batch.rs	request_prefix	shell	The default BatchCursor ignores the optional prefix hint and leaves limit enforcement to the caller.
+rust/crates/columnar/src/gather.rs	retain_spans	shell	Reserve lent_metadata and gather_step::charge, then pair Arrow views with their owners using the compaction decision from pins_excess and propagate refusals.
