@@ -2,11 +2,12 @@
 //! A cold run's erasure is the erase job's lineage successors; its settlement is the maintenance producer's
 //! (`rtdb_erase_ledger::coverage::ErasureCoverage`, `spec/erasure.allium` `SettleColdErasure`).
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_blob::{Dated, Listing};
 use rtdb_unit_contract::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_catalog::ColdManifestSummary;
 use rtdb_fold_contract::domain_reclaim::DisposalProgress;
 use rtdb_fold_persisted::{domain_reclaim::EndedDatabase, history::DbHead};
 use rtdb_log::RtdbLog;
@@ -89,22 +90,31 @@ pub async fn load_cold_manifest_inventory(
     birth_heads: &[(CatalogRoot, &DbHead)],
 ) -> Result<ColdManifestInventory> {
     let mut inventory = ColdManifestInventory::default();
-    register_manifests(&mut inventory, store, memory, root_heads, ColdManifestInventory::register_root_manifest).await?;
-    register_manifests(&mut inventory, store, memory, birth_heads, ColdManifestInventory::register_birth_manifest).await?;
+    let mut verified = BTreeMap::new();
+    register_manifests(&mut inventory, &mut verified, store, memory, root_heads, ColdManifestInventory::register_root_manifest).await?;
+    register_manifests(&mut inventory, &mut verified, store, memory, birth_heads, ColdManifestInventory::register_birth_manifest).await?;
     Ok(inventory)
 }
 
-/// Reads every manifest that `heads` name and hands each one to `register`. The first that cannot be read ends the pass.
-async fn register_manifests(
+/// Each root contributes its own edge.
+/// The inventory unions the objects under their manifest key, so an identical verified summary adds no new objects.
+async fn register_manifests<'head>(
     inventory: &mut ColdManifestInventory,
+    verified: &mut BTreeMap<&'head ObjectKey, &'head ColdManifestSummary>,
     store: &UnitStore,
     memory: &Arc<MemoryBudget>,
-    heads: &[(CatalogRoot, &DbHead)],
+    heads: &[(CatalogRoot, &'head DbHead)],
     register: fn(&mut ColdManifestInventory, CatalogRoot, ObjectKey, BTreeSet<ObjectKey>),
 ) -> Result<()> {
     for &(root, head) in heads {
         for summary in head.archived_manifests() {
-            let objects = summary.open(store, memory).await?.referenced_objects()?;
+            let objects = if verified.get(&summary.manifest_key).copied() == Some(summary) {
+                BTreeSet::new()
+            } else {
+                let objects = summary.open(store, memory).await?.referenced_objects()?;
+                verified.insert(&summary.manifest_key, summary);
+                objects
+            };
             register(inventory, root, summary.manifest_key.clone(), objects);
         }
     }
@@ -220,7 +230,7 @@ mod tests {
 
     #[tokio::test]
     async fn cold_gc_pass_protects_cold_manifests_parquet_and_meta_across_forks_and_fails_closed() {
-        let store = rtdb_unit_store::memory::writer();
+        let units = rtdb_unit_store::memory::MemoryUnits::new();
         let memory = MemoryBudget::new(16 * 1024 * 1024);
         let table = TableRef::new("public", "orders");
         let parent_bytes = [1u8; 16];
@@ -253,7 +263,7 @@ mod tests {
             iids: None,
         };
         let manifest = ColdManifest::new(vec![entry]).unwrap();
-        let summary = put_cold_manifest(&store, manifest_key.clone(), &manifest).await.unwrap();
+        let summary = put_cold_manifest(units.writer(), manifest_key.clone(), &manifest).await.unwrap();
         let mut archive = ColdArchiveRoot::default();
         archive.push_summary(summary).unwrap();
 
@@ -289,6 +299,8 @@ mod tests {
         let parent_root: CatalogRoot = (parent_id, 8, [8; 32]);
         let child_root: CatalogRoot = (child_id, 9, [9; 32]);
 
+        let probe = rtdb_blob::probe::Probe::new();
+        let store = units.reader(|leaf| probe.decorate(leaf));
         let cold_inventory = load_cold_manifest_inventory(
             &store,
             &memory,
@@ -297,6 +309,20 @@ mod tests {
         )
         .await
         .unwrap();
+        let physical = rtdb_unit_contract::unit_name::stored_key(&manifest_key).unwrap();
+        assert_eq!(probe.ranges_of(&physical), [None]);
+        assert!(cold_inventory.root_manifests[&child_root].contains(&manifest_key));
+        assert!(cold_inventory.birth_manifests[&birth_root].contains(&manifest_key));
+        assert_eq!(cold_inventory.manifest_objects[&manifest_key], manifest.referenced_objects().unwrap());
+
+        let mut conflicting = manifest.summary(manifest_key.clone()).unwrap();
+        conflicting.byte_len += 1;
+        let changed = parent_birth_head.replace_cold_manifest(&table, &manifest_key, conflicting).unwrap();
+        let error = load_cold_manifest_inventory(
+            &store, &memory, &[(child_root, &child_head)], &[(birth_root, &changed)],
+        ).await.unwrap_err();
+        assert_eq!(error.code, rtdb_catalog::errors::COLD_MANIFEST);
+        assert_eq!(probe.ranges_of(&physical), [None, None, None]);
 
         let mut base = ReachEvidence::default();
         base.member_roots.insert(parent_id, dated(BTreeSet::from([parent_root])));
