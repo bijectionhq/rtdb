@@ -10232,6 +10232,7 @@ rust/crates/crypto/src/row_iid.rs	row_digest	shell	Passes the binary handle part
 rust/crates/crypto/src/row_iid.rs	same_key	shell	constant-time key equality check via subtle::ConstantTimeEq
 rust/crates/crypto/src/row_iid.rs	seal_snapshot	shell	seals the subkey under the root with the snapshot key
 rust/crates/crypto/src/row_iid.rs	snapshot_key	shell	derives the snapshot cipher from the token under its own HKDF label
+rust/crates/crypto/src/sign.rs	refused	shell	Builds the typed signature anomaly from a diagnostic.
 rust/crates/crypto/src/sign.rs	der_signature	shell	returns static aws-lc-rs VerificationAlgorithm for SignatureAlgorithm
 rust/crates/crypto/src/sign.rs	deserialize	shell	serde Deserialize adapter delegating to PublicKey::from_raw
 rust/crates/crypto/src/sign.rs	digest	shell	computes SHA-256 digest of SPKI bytes
