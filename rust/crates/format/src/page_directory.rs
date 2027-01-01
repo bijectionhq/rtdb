@@ -84,17 +84,6 @@ impl ArrowFile {
 
 impl PageDirectory {
     pub fn capture(reader: &mut (impl Read + Seek), memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::capture_with(reader, memory, |reader, length, buffer| {
-            let mut digest = Sha256::new();
-            read_frame(reader, length, buffer, |bytes| digest.update(bytes))?;
-            Ok(digest.finalize().into())
-        })
-    }
-
-    fn capture_with<R: Read + Seek>(
-        reader: &mut R, memory: &Arc<MemoryBudget>,
-        mut digest: impl FnMut(&mut R, u64, &mut [u8]) -> Result<[u8; DIGEST_LEN]>,
-    ) -> Result<Self> {
         let file_size = reader.seek(SeekFrom::End(0)).map_err(invalid)?;
         let trailer_start = file_size.checked_sub(TAIL_BYTES as u64).ok_or_else(|| invalid(TailFault::Short))?;
         reader.seek(SeekFrom::Start(trailer_start)).map_err(invalid)?;
@@ -106,11 +95,9 @@ impl PageDirectory {
         let mut footer = vec![0; footer_length];
         reader.seek(SeekFrom::Start(footer_start)).map_err(invalid)?;
         reader.read_exact(&mut footer).map_err(invalid)?;
-        let mut buffer = [0; 8192];
-        Self::from_footer(footer_start, footer, charge, |range| {
-            reader.seek(SeekFrom::Start(range.start)).map_err(invalid)?;
-            digest(reader, range.end - range.start, &mut buffer)
-        })
+        let decoder = decoder(&footer, footer_start, invalid)?;
+        let digests = read_frames(reader, decoder.page_count(), |page| decoder.page_range(page))?;
+        Ok(Self { footer_start, footer, digests, audit: None, zone_maps: None, charge })
     }
 
     /// Captures the exact page directory of a finished Arrow file held in memory.
@@ -404,15 +391,45 @@ impl PageDirectory {
     pub fn reservation(&self) -> &Arc<MemoryReservation> { &self.charge }
 }
 
-fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut feed: impl FnMut(&[u8])) -> Result<()> {
-    while remaining != 0 {
-        let length = page_directory_step::frame_chunk(remaining, buffer.len());
-        let (chunk, _) = buffer.split_at_mut(length);
-        reader.read_exact(chunk).map_err(invalid)?;
-        feed(chunk);
-        remaining -= length as u64;
+/// The decoder has checked every range is nonempty and ordered.
+/// A read may span page boundaries, but neither a gap nor the end of the last frame.
+fn read_frames(
+    reader: &mut (impl Read + Seek), pages: usize, range: impl Fn(usize) -> Result<Range<u64>>,
+) -> Result<Vec<[u8; DIGEST_LEN]>> {
+    let mut buffer = [0; 8192];
+    let mut digests = Vec::with_capacity(pages);
+    let mut through = 0;
+    let mut ready = 0..0;
+    for page in 0..pages {
+        let frame = range(page)?;
+        if frame.start >= through {
+            reader.seek(SeekFrom::Start(frame.start)).map_err(invalid)?;
+            through = frame.end;
+            for following in page + 1..pages {
+                let next = range(following)?;
+                if next.start != through { break; }
+                through = next.end;
+            }
+        }
+        let mut hash = Sha256::new();
+        let mut position = frame.start;
+        while position < frame.end {
+            if ready.is_empty() {
+                let length = page_directory_step::frame_chunk(through - position, buffer.len());
+                let (chunk, _) = buffer.split_at_mut(length);
+                reader.read_exact(chunk).map_err(invalid)?;
+                ready = 0..length;
+            }
+            let count = page_directory_step::frame_chunk(frame.end - position, ready.len());
+            let (_, unread) = buffer.split_at(ready.start);
+            let (part, _) = unread.split_at(count);
+            hash.update(part);
+            ready.start += count;
+            position += count as u64;
+        }
+        digests.push(hash.finalize().into());
     }
-    Ok(())
+    Ok(digests)
 }
 
 /// The pages of a footer. `refuse` tells a stored footer from that of a file that is being written.
@@ -499,6 +516,44 @@ mod tests {
 
         let shorter = write_file(&first.schema(), &[first], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(open(&shorter).hold_to(&directory, &published, &memory).unwrap_err().code, crate::errors::CORRUPT_PAGE_DIRECTORY.code());
+    }
+
+    #[test]
+    fn adjacent_frames_share_reads_but_never_a_digest_or_a_gap() {
+        use std::io::{self, Read, Seek, SeekFrom};
+        use rtdb_columnar::frame_digest::frame_digest;
+
+        struct Counted<'a> {
+            source: Cursor<&'a [u8]>,
+            seeks: Vec<u64>,
+            reads: Vec<usize>,
+        }
+        impl Seek for Counted<'_> {
+            fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+                let at = self.source.seek(to)?;
+                self.seeks.push(at);
+                Ok(at)
+            }
+        }
+        impl Read for Counted<'_> {
+            fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+                self.reads.push(bytes.len());
+                self.source.read(bytes)
+            }
+        }
+
+        let data: Vec<u8> = (0..17_000).map(|i| (i % 251) as u8).collect();
+        let frames = [4u64..100, 100..8196, 8196..8200, 8200..16_400, 16_500..16_502, 16_502..16_514];
+        let range = |page: usize| Ok(frames[page].clone());
+        let mut reader = Counted { source: Cursor::new(data.as_slice()), seeks: Vec::new(), reads: Vec::new() };
+        let digests = super::read_frames(&mut reader, frames.len(), range).unwrap();
+        assert_eq!(reader.seeks, [4, 16_500]);
+        assert_eq!(reader.reads, [8192, 8192, 12, 14]);
+        assert_eq!(digests.len(), frames.len());
+        for (frame, digest) in frames.iter().zip(digests) {
+            assert_eq!(digest, frame_digest([&data[frame.start as usize..frame.end as usize]]));
+        }
+        assert!(super::read_frames(&mut Cursor::new(&data[..16_513]), frames.len(), range).is_err());
     }
 
     #[test]
