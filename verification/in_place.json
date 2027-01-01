@@ -60985,7 +60985,9 @@
         "rtdb_erasure::passes::erasure::plan::plan_step::check_disposal": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::known_readers": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::publication_wins": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
-        "rtdb_erasure::passes::erasure::swap::swap_step::charge_retry": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs"
+        "rtdb_erasure::passes::erasure::swap::swap_step::charge_retry": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+        "rtdb_erasure::passes::erasure::swap::swap_step::original_known": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+        "rtdb_erasure::passes::erasure::swap::swap_step::repair_allowed": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64303,6 +64305,20 @@
           "find": "    used + 1",
           "replace": "    used",
           "defect": "Leave a spent retry available."
+        },
+        "erasure_original_known_mutant": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::original_known",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "    if !allowed { Some(false) } else if edited",
+          "replace": "    if !allowed { Some(true) } else if edited",
+          "defect": "Count a protected original as retired."
+        },
+        "erasure_repair_allowed_mutant": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::repair_allowed",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "    pages != 0 && allowed",
+          "replace": "    pages != 0 || allowed",
+          "defect": "Repair a protected nonempty overlay."
         }
       },
       "left_out": {

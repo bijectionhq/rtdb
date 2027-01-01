@@ -245,3 +245,28 @@ fn retry_consumes_the_last_slot() {
     assert_eq!(used, 3);
     assert!(!retry_moved(true, false, used, 3));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if !allowed { Some(false) } else if edited { Some(true) } else { None }),
+))]
+pub fn original_known(allowed: bool, edited: bool) -> Option<bool> {
+    if !allowed { Some(false) } else if edited { Some(true) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (pages > 0 && allowed),
+))]
+pub fn repair_allowed(pages: usize, allowed: bool) -> bool {
+    pages != 0 && allowed
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn outside_reads_prevent_repair_and_retirement() {
+    assert_eq!(original_known(false, true), Some(false));
+    assert_eq!(original_known(true, false), None);
+    assert_eq!(original_known(true, true), Some(true));
+    assert!(!repair_allowed(1, false));
+    assert!(!repair_allowed(0, true));
+    assert!(repair_allowed(1, true));
+}

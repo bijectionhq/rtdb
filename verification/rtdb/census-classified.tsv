@@ -13166,6 +13166,17 @@ rust/crates/erasure/src/passes/erasure/swap.rs	retry_closed	shell	Charge the clo
 rust/crates/erasure/src/passes/erasure/swap.rs	retry_moved	shell	Propagate refused retries and charge the moved counter after admission.
 rust/crates/erasure/src/passes/erasure/swap.rs	run_attempt	shell	Open one swap, attempt edits and discard unused uploads before retry classification.
 rust/crates/erasure/src/passes/erasure/swap.rs	unsettled_region	shell	Construct the typed busy error for pending recovery.
+rust/crates/erasure/src/passes/erasure/swap.rs	begin_patches	shell	Open member lineage, sealing context and statistics seed.
+rust/crates/erasure/src/passes/erasure/swap.rs	extend_subjects	shell	Read held versions for the source and combine them with table subjects.
+rust/crates/erasure/src/passes/erasure/swap.rs	merge_derived	shell	Queue eligible derived punctures and defer rings distinct from metadata.
+rust/crates/erasure/src/passes/erasure/swap.rs	merge_published	shell	Advance through published patches while the attempt holds its margin.
+rust/crates/erasure/src/passes/erasure/swap.rs	overlay_pages	shell	Decode the view into a page map.
+rust/crates/erasure/src/passes/erasure/swap.rs	patch_due	shell	Visit due members in order and send only after all patches finish.
+rust/crates/erasure/src/passes/erasure/swap.rs	patch_pieces	shell	Traverse retained files with the held cursor and check the margin before patching.
+rust/crates/erasure/src/passes/erasure/swap.rs	reached_pages	shell	Materialize a reach selection using the header page count.
+rust/crates/erasure/src/passes/erasure/swap.rs	repair_page	shell	Resolve the replacement link and enqueue its page successor and puncture.
+rust/crates/erasure/src/passes/erasure/swap.rs	retire_replaced	shell	Read replaced objects and retain publishers of selected originals.
+rust/crates/erasure/src/passes/erasure/swap.rs	still_readable	shell	Probe one byte, distinguishing punctured keys from other failures.
 rust/crates/erasure/src/passes/erasure/walks.rs	answered	shell	Rereads progress at the same erase and extends to_answer only with this pass when wrote says so. The answer-guard shell pins both the observation and insertion.
 rust/crates/erasure/src/passes/erasure/walks.rs	answers_for	shell	maps the two sets to their answers
 rust/crates/erasure/src/passes/erasure/walks.rs	clean	shell	projects the exact held root and each debt of the same owner into joins::proves_birth
