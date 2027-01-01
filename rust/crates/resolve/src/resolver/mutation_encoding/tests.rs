@@ -15,6 +15,45 @@ use super::super::{OpenTransaction, ResolveContext};
 enum MutationKind { Put, Delete }
 
 #[test]
+fn derived_key_moves_into_the_reserved_slot_and_updates_preserve_field_order() -> Result<()> {
+    use arrow_array::{Int64Array, StructArray};
+    use arrow_schema::Field;
+    use rtdb_storage_encoding::id::PlacementClass;
+
+    let doc = StructArray::new(
+        ["a", "b", "c"].map(|name| Field::new(name, DataType::Int64, false)).into_iter().collect(),
+        [1_i64, 2, 3].map(|n| Arc::new(Int64Array::from(vec![n])) as ArrayRef).into(),
+        None,
+    );
+    let field = Field::new("doc", doc.data_type().clone(), false);
+    let mut cells = keyed_cells(&doc, 0, 1)?;
+    assert_eq!(OutputColumn::new(&field, &doc)?.read(0)?, Value::Struct(cells.clone()));
+    assert!(cells.capacity() >= 4);
+    let capacity = cells.capacity();
+    let columns = ["b".to_owned(), "a".to_owned()];
+    let id = rtdb_format_keys::ordered_index_key::primary_key(&columns, &cells)?;
+    let EntityId::String(text) = &id else { panic!() };
+    let address = text.as_ptr();
+    let table = TableRef::new("public", "items");
+    let rows = RowIids::new(rtdb_keys::memory::lineage_keys().table(&table), PlacementClass::Home);
+    assert_eq!(keyed_iid(&rows, &table, &id, &cells, false)?, rows.of(&id, None).unwrap());
+    install_derived_id(&mut cells, id);
+    assert_eq!(cells.capacity(), capacity);
+    let Some(Value::Utf8(text)) = cells.get("_id") else { panic!() };
+    assert_eq!(text.as_ptr(), address);
+    cells.insert("d".into(), Value::Null);
+    let key = cells.get_key_value("_id").unwrap().0.as_ptr();
+    let replacement = EntityId::String("new".into());
+    assert!(keyed_iid(&rows, &table, &replacement, &cells, false).is_err());
+    assert_eq!(keyed_iid(&rows, &table, &replacement, &cells, true)?, rows.of(&replacement, None).unwrap());
+    install_derived_id(&mut cells, replacement);
+    assert_eq!(cells.keys().map(String::as_str).collect::<Vec<_>>(), ["a", "b", "c", "_id", "d"]);
+    assert_eq!(cells.get_key_value("_id").unwrap().0.as_ptr(), key);
+    assert_eq!(cells.get("_id"), Some(&Value::Utf8("new".into())));
+    Ok(())
+}
+
+#[test]
 fn put_keys_follow_the_selected_struct_and_offset_in_each_placement() -> Result<()> {
     use arrow_array::{FixedSizeBinaryArray, Int32Array, StringArray, StructArray, UnionArray};
     use arrow_schema::{Field, UnionFields};

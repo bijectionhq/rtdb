@@ -39,9 +39,9 @@ pub(super) fn stage_put(
     stage_put_with_iids(buffer, table, &page, memory)
 }
 
-fn keyed_cells(documents: &dyn Array, row: usize) -> Result<StructFields<Value>> {
+fn keyed_cells(documents: &dyn Array, row: usize, extra: usize) -> Result<StructFields<Value>> {
     let (document, offset) = mutation_document(documents, row).ok_or_else(no_document)?;
-    let mut cells = StructFields::new();
+    let mut cells = StructFields::with_capacity(document.num_columns().saturating_add(extra));
     for (field, array) in document.fields().iter().zip(document.columns()) {
         let value = rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, array.as_ref(), offset)?;
         cells.insert(field.name().clone(), value);
@@ -59,6 +59,22 @@ fn keyed_iid(rows: &RowIids, table: &TableRef, id: &rtdb_storage_encoding::id::E
     rows.of(id, locality.as_ref()).ok_or_else(|| Anomaly::invalid_entity_id("Missing key locality"))
 }
 
+fn install_derived_id(cells: &mut StructFields<Value>, id: rtdb_storage_encoding::id::EntityId) {
+    use rtdb_storage_encoding::id::EntityId;
+    let value = match id {
+        EntityId::String(text) => Value::Utf8(text),
+        EntityId::Keyword(keyword) => Value::Keyword(keyword),
+        EntityId::Binary(bytes) => Value::Binary(bytes),
+        EntityId::Integer(number) => Value::I64(number),
+        EntityId::Uuid(uuid) => Value::Uuid(uuid),
+    };
+    if let Some(slot) = cells.get_mut("_id") {
+        *slot = value;
+    } else {
+        cells.insert("_id".into(), value);
+    }
+}
+
 /// Materialize the derived ID before indexing or exposing the private write.
 fn stage_keyed_put(
     buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, batch: &RecordBatch, read_at: Option<usize>,
@@ -68,8 +84,9 @@ fn stage_keyed_put(
     let previous = read_at.map(|at| OutputColumn::new(batch.schema_ref().field(at), batch.column(at).as_ref())).transpose()?;
     let documents = batch.column_by_name("doc").ok_or_else(no_document)?;
     let system_from = buffer.tx_key().system_time;
+    let extra = usize::from(previous.is_none());
     for row in 0..batch.num_rows() {
-        let mut cells = keyed_cells(documents.as_ref(), row)?;
+        let mut cells = keyed_cells(documents.as_ref(), row, extra)?;
         let id = rtdb_format_keys::ordered_index_key::primary_key(buffer.primary_key(table), &cells)?;
         let iid = keyed_iid(rows, table, &id, &cells, previous.is_some())?;
         let valid_time = interval(from.time(row, system_from)?, to.time(row, Timestamp::MAX)?)?;
@@ -80,7 +97,7 @@ fn stage_keyed_put(
         if let Some(prior) = step::moved_from(prior, prior == Some(iid)) {
             buffer.append_to(table, event(prior, StoredOperation::DELETE))?;
         }
-        cells.insert("_id".into(), id.as_value());
+        install_derived_id(&mut cells, id);
         buffer.append_to(table, event(iid, StoredOperation::Put(cells)))?;
     }
     Ok(())
@@ -730,7 +747,7 @@ fn struct_children<'a>(fields: &'a arrow_schema::Fields, types: &StructFields<Lo
 fn read_struct(array: &arrow_array::StructArray, children: &Children<'_>, row: usize) -> Result<Value> {
     if row >= array.len() { return Err(Anomaly::from_code(rtdb_columnar::errors::ROW_INDEX, "Cell index exceeds array length")); }
     if array.is_null(row) { return Ok(Value::Null); }
-    let mut values = StructFields::new();
+    let mut values = StructFields::with_capacity(children.len());
     for (index, (name, child)) in children.iter().enumerate() {
         let value = match child { None => Value::Undefined, Some((logical, field)) => rtdb_columnar::read_value_as(logical, field, array.column(index).as_ref(), row)? };
         values.insert((*name).clone(), value);
