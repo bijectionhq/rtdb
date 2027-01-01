@@ -818,8 +818,16 @@ mod decoding {
             let lease = bytes.decoded_lease().cloned();
             let base = reader.page_bound(page, bytes.as_slice())?;
             let charged = memory.reserve(layout.with_builder_bound(base, include_builder_bound)?)?;
-            let owned = own_or_borrow_page(reader, page, bytes, reader_step::cache_owns_buffer(reusable, lease.is_some()))?;
-            let batch = decode_with_projection(reader, page, owned, prepared.projection)?;
+            let own = reader_step::cache_owns_buffer(reusable, lease.is_some());
+            let batch = if own && let DataProjection::PutColumns(columns) = prepared.projection
+                && let Some(batch) = reader.decode_owned_projected_page(page, bytes.as_slice(), PageProjection::PutColumns(columns))?
+            {
+                drop(bytes);
+                batch
+            } else {
+                let owned = own_or_borrow_page(reader, page, bytes, own)?;
+                decode_with_projection(reader, page, owned, prepared.projection)?
+            };
             self.storage.record_page_decode();
             let rows_only = rtdb_columnar::page_holds_only_rows(&batch)?;
             refuse_uncleared(rows_only, memory)?;
@@ -989,33 +997,33 @@ mod decoding {
 
             let wire = match wire { Some(bytes) => bytes, None => self.read_page(page, memory).await? };
             let reader = &layout.decoder;
-            let bound = layout.page_decode_bound(page, &wire, true)?;
             let selection = PageProjection::PutColumns(scan.columns());
             // A cache entry cannot retain the caller's wire lease or a column
-            // rebound to its budget. Decode over an independently funded block
-            // only when it fits. The query still pays the selected decode bound.
-            let copy = wire.decoded_lease().filter(|_| reusable)
-                .and_then(|lease| self.reserve_scan_copy(wire.as_slice().len()).map(|credit| (lease.clone(), credit)));
-            let projected = if let Some((lease, credit)) = copy {
-                let block = reader.own_page(page, wire.as_slice())?;
-                if let Some((batch, charged)) = reader.decode_projected_page_reserved(page, block, selection, |bytes| memory.reserve(bytes))? {
-                    let padding = credit.bytes().saturating_sub(wire.as_slice().len());
-                    drop(wire);
-                    self.storage.record_page_decode();
-                    let rows_only = rtdb_columnar::page_holds_only_rows(&batch)?;
-                    refuse_uncleared(rows_only, memory)?;
-                    let entry = build_cached_event_page(batch, rows_only);
-                    let size = decoded_page_size_bytes(&entry.batch).saturating_add(padding);
-                    self.publish_cached_page(page, prepared, digest, charged.bytes(), size, &entry, lease);
-                    return IndexBatch::from_page(&entry, charged, memory, Some(credit));
-                }
-                None
-            } else {
-                decode_projected_page(reader, page, &wire, selection, memory)?
-            };
+            // rebound to its budget. Pack only the kept buffers into an
+            // independently funded block when it fits. The query still pays the
+            // selected decode bound.
+            let lease = wire.decoded_lease().filter(|_| reusable).cloned();
+            if let Some(lease) = lease
+                && let Some((batch, charged, credit)) = reader.decode_owned_projected_page_reserved(
+                    page, wire.as_slice(), selection,
+                    |packed| self.reserve_scan_copy(packed),
+                    |bytes| memory.reserve(bytes),
+                )?
+            {
+                drop(wire);
+                self.storage.record_page_decode();
+                let rows_only = rtdb_columnar::page_holds_only_rows(&batch)?;
+                refuse_uncleared(rows_only, memory)?;
+                let entry = build_cached_event_page(batch, rows_only);
+                let size = decoded_page_size_bytes(&entry.batch);
+                self.publish_cached_page(page, prepared, digest, charged.bytes(), size, &entry, lease);
+                return IndexBatch::from_page(&entry, charged, memory, Some(credit));
+            }
+            let projected = decode_projected_page(reader, page, &wire, selection, memory)?;
             let (batch, charged) = if let Some(projected) = projected {
                 projected
             } else {
+                let bound = layout.page_decode_bound(page, &wire, true)?;
                 let charged = memory.reserve(bound)?;
                 (reader.decode_page(page, page_buffer(reader, page, wire)?)?, charged)
             };
@@ -1025,7 +1033,7 @@ mod decoding {
         }
 
         fn reserve_scan_copy(&self, length: usize) -> Option<Arc<MemoryReservation>> {
-            let bytes = rtdb_ipc::allocation::BlockCopies::of(length)?.total(0, false)?;
+            let bytes = rtdb_ipc::allocation::buffer_allocation(length)?.max(1);
             let cache = self.storage.budget();
             if !reader_step::scan_copy_fits(bytes, cache.decoded_cache().max_bytes()) { return None; }
             cache.memory().try_reserve(bytes)

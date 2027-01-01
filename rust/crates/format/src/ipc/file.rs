@@ -522,6 +522,41 @@ impl PageDecoder {
         })
     }
 
+    /// Decodes a projected page by packing only its kept wire buffers into a fresh 64-byte-aligned
+    /// allocation funded by `reserve_copy`. Returns `None` if projection declines or `reserve_copy` declines.
+    pub fn decode_owned_projected_page_reserved<G, C>(
+        &self, page: usize, wire: &[u8], selection: PageProjection<'_>,
+        reserve_copy: impl FnOnce(usize) -> Option<C>,
+        mut reserve: impl FnMut(usize) -> Result<G>,
+    ) -> Result<Option<(RecordBatch, G, C)>> {
+        let (batch, version, body_start) = self.pages.record_block(page, wire)?;
+        let body = within(wire, body_start..wire.len())?;
+        let Some(plan) = projection::prepare_slice(body, batch, self.decoded_schema(), version,
+            |_, field| selection.field(field), projection::Preparation::MeasurePacked, &mut reserve)?
+            .filter(|plan| !plan.declines(self.native(version))) else {
+            return Ok(None);
+        };
+        let Some(copy_grant) = reserve_copy(plan.packed_body) else { return Ok(None); };
+        let charge = reserve(plan.bound)?;
+        let _workspace = (plan.workspace != 0).then(|| reserve(plan.workspace)).transpose()?;
+        let batch = plan.decode_owned(self.native(version), |nested| selection.output_schema(self.decoded_schema(), nested))?;
+        Ok(Some((batch, charge, copy_grant)))
+    }
+
+    /// Decodes a projected page into a compact owned allocation without retaining `wire`.
+    pub fn decode_owned_projected_page(
+        &self, page: usize, wire: &[u8], selection: PageProjection<'_>,
+    ) -> Result<Option<RecordBatch>> {
+        let (batch, version, body_start) = self.pages.record_block(page, wire)?;
+        let body = within(wire, body_start..wire.len())?;
+        let Some(plan) = projection::prepare_slice(body, batch, self.decoded_schema(), version,
+            |_, field| selection.field(field), projection::Preparation::ReadPacked, |_| Ok(()))?
+            .filter(|plan| !plan.declines(self.native(version))) else {
+            return Ok(None);
+        };
+        plan.decode_owned(self.native(version), |nested| selection.output_schema(self.decoded_schema(), nested)).map(Some)
+    }
+
     pub(super) fn decode_projected_buffer_reserved<G>(
         &self, page: usize, bytes: &Buffer, selection: PageProjection<'_>,
         mut reserve: impl FnMut(usize) -> Result<G>,

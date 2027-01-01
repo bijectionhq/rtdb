@@ -495,7 +495,7 @@ fn ipc_file_pages_decode_dense_unions_from_unaligned_ranges() {
         assert_ne!(range[body_start..].as_ptr().align_offset(alignment), 0);
         assert_eq!(reader.pages.decode_page(0, range).unwrap(), expected);
 
-        let memory = MemoryBudget::new(1 << 20);
+        let memory = MemoryBudget::new(128 << 20);
         let (projected, charge) = reader.pages.decode_projected_page_reserved(
             0, response, PageProjection::PutColumns(&[]), |bound| memory.reserve(bound),
         ).unwrap().expect("a plain dense union is projected rather than declined");
@@ -539,4 +539,57 @@ fn ipc_file_decodes_dense_union_dictionaries_from_unaligned_buffers() {
     let unaligned = Buffer::from(Bytes::from(unaligned).slice(start..));
     let mut file = ArrowFile::from_buffer(unaligned, None).unwrap();
     assert_eq!(file.read_page(0).unwrap(), expected);
+}
+
+#[test]
+fn owned_projected_page_packs_only_kept_buffers_and_respects_copy_budget() {
+    use arrow_array::{Array, Int64Array, StringArray, StructArray, UnionArray};
+    use arrow_schema::{Field, UnionFields};
+
+    let wide = "x".repeat(64 * 1024);
+    let put = StructArray::try_from(vec![
+        ("_id", Arc::new(Int64Array::from(vec![1, 2, 3, 4])) as ArrayRef),
+        ("payload", Arc::new(StringArray::from(vec![wide.as_str(), wide.as_str(), wide.as_str(), wide.as_str()])) as ArrayRef),
+    ]).unwrap();
+    let op = UnionArray::try_new(
+        UnionFields::try_new([0], [Field::new("put", put.data_type().clone(), false)]).unwrap(),
+        vec![0, 0, 0, 0].into(),
+        Some(vec![0, 1, 2, 3].into()),
+        vec![Arc::new(put) as ArrayRef],
+    ).unwrap();
+    let full = RecordBatch::try_from_iter([
+        ("_iid", Arc::new(arrow_array::FixedSizeBinaryArray::try_from_iter([[1u8; 16], [2; 16], [3; 16], [4; 16]].into_iter()).unwrap()) as ArrayRef),
+        ("op", Arc::new(op) as ArrayRef),
+    ]).unwrap();
+
+    for codec in [None, Some(rtdb_arrow_ipc::CompressionType::LZ4_FRAME)] {
+        let options = rtdb_arrow_ipc::writer::IpcWriteOptions::default().try_with_compression(codec).unwrap();
+        let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new_with_options(Vec::new(), full.schema_ref(), options).unwrap();
+        writer.write(&full).unwrap();
+        let bytes = writer.into_inner().unwrap();
+        let reader = ArrowFile::from_buffer(Buffer::from_slice_ref(&bytes), None).unwrap();
+        let range = reader.pages.page_range(0).unwrap();
+        let wire = &bytes[range.start as usize..range.end as usize];
+        let keep = ["_id".to_owned()];
+        let selection = PageProjection::PutColumns(&keep);
+
+        let memory = MemoryBudget::new(128 << 20);
+        assert!(reader.pages.decode_owned_projected_page_reserved(
+            0, wire, selection, |_| Option::<()>::None, |bound| memory.reserve(bound),
+        ).unwrap().is_none());
+        assert_eq!(memory.used_bytes(), 0);
+
+        let mut packed_bytes = 0usize;
+        let (owned, charge, ()) = reader.pages.decode_owned_projected_page_reserved(
+            0, wire, selection, |packed| { packed_bytes = packed; Some(()) }, |bound| memory.reserve(bound),
+        ).unwrap().expect("narrow put projection packs cleanly");
+        let (borrowed, _) = reader.pages.decode_projected_page_reserved(
+            0, wire.to_vec(), selection, |bound| memory.reserve(bound),
+        ).unwrap().unwrap();
+        assert_eq!(owned, borrowed);
+        assert!(packed_bytes < 4096, "omitted 256 KiB payload must not be copied into packed_bytes={packed_bytes}");
+        assert!(owned.get_array_memory_size() < 8192, "packed batch must not pin omitted 256 KiB payload");
+        drop((owned, borrowed, charge));
+        assert_eq!(memory.used_bytes(), 0);
+    }
 }

@@ -4,7 +4,7 @@ use std::{
 };
 
 use arrow_array::RecordBatch;
-use arrow_buffer::{Buffer, bit_util::round_upto_multiple_of_64};
+use arrow_buffer::{Buffer, MutableBuffer, bit_util::round_upto_multiple_of_64};
 use rtdb_arrow_ipc::{FieldNode, MetadataVersion};
 use arrow_schema::{DataType, FieldRef, Fields, Schema, SchemaRef, UnionFields};
 use flatbuffers::FlatBufferBuilder;
@@ -16,7 +16,7 @@ use rtdb_ipc::{
         validate_lz4_frame,
     },
     align_ipc_body,
-    allocation::{BLOCK_ALIGNMENT, arrow_descriptors, kept_buffer_bound},
+    allocation::{BLOCK_ALIGNMENT, arrow_descriptors, buffer_allocation, kept_buffer_bound},
     column_shape::ColumnShape,
     invalid, ipc_body_aligned, nulls, within,
 };
@@ -118,7 +118,9 @@ fn is_put_struct(field: &FieldRef) -> bool { matches!(leg_of(field), LegKind::Pu
 #[derive(Clone, Copy)]
 pub(super) enum Preparation {
     Measure,
+    MeasurePacked,
     ReadPage,
+    ReadPacked,
     ReadPreparedFile,
 }
 
@@ -158,8 +160,47 @@ fn scratch_bytes(batch: rtdb_arrow_ipc::RecordBatch<'_>, lz4: bool) -> Result<us
     allocation_add(spans, allocation_mul(frames, 3 * size_of::<Lz4Frame<'_>>())?)
 }
 
+#[derive(Clone, Copy)]
+enum PlanBody<'a> {
+    Buffer(&'a Buffer),
+    Slice(&'a [u8]),
+}
+
+impl<'a> PlanBody<'a> {
+    fn as_slice(self) -> &'a [u8] {
+        match self {
+            Self::Buffer(buffer) => buffer.as_slice(),
+            Self::Slice(slice) => slice,
+        }
+    }
+}
+
 pub(super) fn prepare<'a, 'selection, G>(
     body: &'a Buffer,
+    batch: rtdb_arrow_ipc::RecordBatch<'a>,
+    schema: &Schema,
+    version: MetadataVersion,
+    project_field: impl FnMut(usize, &FieldRef) -> Selection<'selection>,
+    preparation: Preparation,
+    reserve_scratch: impl FnOnce(usize) -> Result<G>,
+) -> Result<Option<Plan<'a, G>>> {
+    prepare_body(PlanBody::Buffer(body), batch, schema, version, project_field, preparation, reserve_scratch)
+}
+
+pub(super) fn prepare_slice<'a, 'selection, G>(
+    body: &'a [u8],
+    batch: rtdb_arrow_ipc::RecordBatch<'a>,
+    schema: &Schema,
+    version: MetadataVersion,
+    project_field: impl FnMut(usize, &FieldRef) -> Selection<'selection>,
+    preparation: Preparation,
+    reserve_scratch: impl FnOnce(usize) -> Result<G>,
+) -> Result<Option<Plan<'a, G>>> {
+    prepare_body(PlanBody::Slice(body), batch, schema, version, project_field, preparation, reserve_scratch)
+}
+
+fn prepare_body<'a, 'selection, G>(
+    body: PlanBody<'a>,
     batch: rtdb_arrow_ipc::RecordBatch<'a>,
     schema: &Schema,
     version: MetadataVersion,
@@ -167,7 +208,8 @@ pub(super) fn prepare<'a, 'selection, G>(
     preparation: Preparation,
     reserve_scratch: impl FnOnce(usize) -> Result<G>,
 ) -> Result<Option<Plan<'a, G>>> {
-    let measure = matches!(preparation, Preparation::Measure);
+    let measure = matches!(preparation, Preparation::Measure | Preparation::MeasurePacked);
+    let packed = matches!(preparation, Preparation::MeasurePacked | Preparation::ReadPacked);
     let workspace = codec_workspace(batch)?;
     let invalid_null_count = check_nodes(batch)?;
     let lz4 = preparation.tracks_frames(batch);
@@ -179,7 +221,7 @@ pub(super) fn prepare<'a, 'selection, G>(
         }
         scratch.as_ref().is_some_and(|grant| grant.is_ok())
     };
-    let mut layout = Layout::new(body, batch, version, measure, lz4, &mut allow_growth);
+    let mut layout = Layout::new(body.as_slice(), batch, version, measure, packed, lz4, &mut allow_growth);
     let base = if measure {
         schema_metadata_bound(schema.metadata()).and_then(|bytes| allocation_add(8192, bytes))
     } else {
@@ -187,9 +229,10 @@ pub(super) fn prepare<'a, 'selection, G>(
     };
     let projects = layout.walk(schema, &mut project_field, invalid_null_count)?;
     let Some(bound) = layout.bound(base?, projects) else { return Ok(None); };
+    let packed_body = layout.retained.packed_body;
     let inventory = layout.retained;
     let workspace = step::codec_room(layout.decompresses, workspace);
-    Ok(Some(Plan { body, batch, version, inventory, bound, workspace, _scratch: scratch.transpose()? }))
+    Ok(Some(Plan { body, batch, version, inventory, bound, packed_body, workspace, _scratch: scratch.transpose()? }))
 }
 
 const INLINE_SPANS: usize = 8;
@@ -239,11 +282,12 @@ struct Lz4Frame<'a> {
 }
 
 pub(super) struct Plan<'a, G> {
-    body: &'a Buffer,
+    body: PlanBody<'a>,
     batch: rtdb_arrow_ipc::RecordBatch<'a>,
     version: MetadataVersion,
     inventory: Inventory<'a>,
     pub(super) bound: usize,
+    pub(super) packed_body: usize,
     pub(super) workspace: usize,
     _scratch: Option<G>,
 }
@@ -261,6 +305,7 @@ struct Inventory<'a> {
     /// A selected dictionary requires the full file decoder.
     requires_full_decoder: bool,
     bound: usize,
+    packed_body: usize,
 }
 
 impl<G> Plan<'_, G> {
@@ -283,12 +328,34 @@ impl<G> Plan<'_, G> {
         for frame in self.inventory.frames.iter() {
             validate_lz4_frame(frame.bytes, frame.expected)?;
         }
-        let aligned = self.inventory.dense_union.then(|| align_ipc_body(self.body.clone()));
-        let body = aligned.as_ref().unwrap_or(self.body);
+        let PlanBody::Buffer(source_body) = self.body else {
+            return Err(invalid("Borrowed projection requires a retained Arrow body"));
+        };
+        let aligned = self.inventory.dense_union.then(|| align_ipc_body(source_body.clone()));
+        let body = aligned.as_ref().unwrap_or(source_body);
         if self.arrow_reads(native_version, indices.map_or(source.fields().len(), <[usize]>::len)) {
             return self.read(body, self.batch, Arc::clone(source), indices);
         }
         self.rewrite(body, output_schema(self.inventory.nested)?, scratch)
+    }
+
+    /// Packs only the kept buffers into one 64-byte-aligned owned allocation before decoding,
+    /// so cached projected pages neither copy nor retain unprojected columns from the wire block.
+    pub(super) fn decode_owned(
+        &self,
+        native_version: bool,
+        output_schema: impl FnOnce(bool) -> Result<SchemaRef>,
+    ) -> Result<RecordBatch> {
+        if self.declines(native_version) {
+            return Err(invalid("Arrow page and footer metadata versions differ"));
+        }
+        for frame in self.inventory.frames.iter() {
+            validate_lz4_frame(frame.bytes, frame.expected)?;
+        }
+        let mut descriptors = Descriptors::with_capacity(self.inventory.selected);
+        self.collect_descriptors(&mut descriptors)?;
+        let packed = pack_buffers(self.body.as_slice(), &mut descriptors.buffers)?;
+        self.decode_descriptors(&packed, output_schema(self.inventory.nested)?, &descriptors)
     }
 
     /// Whether Arrow's own reader takes the page as it is, for a projection to `columns` columns.
@@ -313,7 +380,7 @@ impl<G> Plan<'_, G> {
         self.decode_rewritten(body, schema, &mut descriptors)
     }
 
-    fn decode_rewritten(&self, body: &Buffer, schema: SchemaRef, descriptors: &mut Descriptors) -> Result<RecordBatch> {
+    fn collect_descriptors(&self, descriptors: &mut Descriptors) -> Result<()> {
         let batch = self.batch;
         descriptors.nodes.clear();
         descriptors.buffers.clear();
@@ -327,6 +394,16 @@ impl<G> Plan<'_, G> {
             append(&mut descriptors.buffers, buffers, start.buffer..end.buffer, |buffers, i| *buffers.get(i))?;
             append(&mut descriptors.counts, counts, start.variadic..end.variadic, |counts, i| counts.get(i))?;
         }
+        Ok(())
+    }
+
+    fn decode_rewritten(&self, body: &Buffer, schema: SchemaRef, descriptors: &mut Descriptors) -> Result<RecordBatch> {
+        self.collect_descriptors(descriptors)?;
+        self.decode_descriptors(body, schema, descriptors)
+    }
+
+    fn decode_descriptors(&self, body: &Buffer, schema: SchemaRef, descriptors: &Descriptors) -> Result<RecordBatch> {
+        let batch = self.batch;
 
         let mut builder = FlatBufferBuilder::new();
         let nodes = rtdb_arrow_ipc::create_struct_vector(&mut builder, &descriptors.nodes);
@@ -401,11 +478,41 @@ impl Descriptors {
     }
 }
 
+fn pack_buffers(body: &[u8], buffers: &mut [rtdb_arrow_ipc::Buffer]) -> Result<Buffer> {
+    let mut total = 0usize;
+    for buf in buffers.iter() {
+        let len = usize::try_from(buf.length()).map_err(invalid)?;
+        if len != 0 {
+            let padded = buffer_allocation(len).ok_or_else(|| invalid("Arrow buffer exceeds addressable memory"))?;
+            total = allocation_add(total, padded)?;
+        }
+    }
+    let mut out = MutableBuffer::with_capacity(total);
+    for buf in buffers.iter_mut() {
+        let start = usize::try_from(buf.offset()).map_err(invalid)?;
+        let len = usize::try_from(buf.length()).map_err(invalid)?;
+        if len == 0 {
+            *buf = rtdb_arrow_ipc::Buffer::new(0, 0);
+            continue;
+        }
+        let offset = out.len();
+        let end = start.checked_add(len).ok_or_else(|| invalid("Arrow buffer exceeds its page"))?;
+        out.extend_from_slice(within(body, start..end)?);
+        let padded = buffer_allocation(len).ok_or_else(|| invalid("Arrow buffer exceeds addressable memory"))?;
+        if padded > len {
+            out.extend_zeros(padded - len);
+        }
+        *buf = rtdb_arrow_ipc::Buffer::new(i64::try_from(offset).map_err(invalid)?, i64::try_from(len).map_err(invalid)?);
+    }
+    Ok(out.into())
+}
+
 struct Layout<'a, 'b> {
     body: &'a [u8],
     batch: rtdb_arrow_ipc::RecordBatch<'a>,
     version: MetadataVersion,
     measure: bool,
+    packed: bool,
     compressed: bool,
     lz4: bool,
     allow_growth: &'b mut dyn FnMut() -> bool,
@@ -433,6 +540,7 @@ impl<'a, 'b> Layout<'a, 'b> {
         batch: rtdb_arrow_ipc::RecordBatch<'a>,
         version: MetadataVersion,
         measure: bool,
+        packed: bool,
         lz4: bool,
         allow_growth: &'b mut dyn FnMut() -> bool,
     ) -> Self {
@@ -441,6 +549,7 @@ impl<'a, 'b> Layout<'a, 'b> {
             batch,
             version,
             measure,
+            packed,
             compressed: batch.compression().is_some(),
             lz4,
             allow_growth,
@@ -473,7 +582,9 @@ impl<'a, 'b> Layout<'a, 'b> {
 
     fn bound(&self, base: usize, projects: bool) -> Option<usize> {
         if !projects { return None; }
-        let alignment_copy = if step::copies_body(self.measure, self.retained.dense_union, ipc_body_aligned(self.body)) {
+        let alignment_copy = if step::copies_body(
+            self.measure, self.retained.dense_union, self.packed || ipc_body_aligned(self.body),
+        ) {
             round_upto_multiple_of_64(self.body.len()) + BLOCK_ALIGNMENT
         } else {
             0
@@ -514,6 +625,10 @@ impl<'a, 'b> Layout<'a, 'b> {
 
     fn keep_buffer(&mut self, span: Range<usize>, decoded: usize, decompresses: bool) -> Result<()> {
         self.decompresses |= decompresses;
+        if !span.is_empty() {
+            let padded = buffer_allocation(span.len()).ok_or_else(|| invalid("Arrow buffer exceeds addressable memory"))?;
+            self.retained.packed_body = allocation_add(self.retained.packed_body, padded)?;
+        }
         if self.measure {
             self.retained.bound = allocation_add(self.retained.bound, addressable(kept_buffer_bound(decoded, decompresses))?)?;
         }
