@@ -110,15 +110,6 @@ fn take_conditions_apart(query: &Arc<Relation>) -> Result<Rewrite> {
     Rewrite::from_the_leaves(query, (), &|_, _, ()| Some(()), &mut |query, ()| Ok(or_same(query, rules::condition_by_conjuncts(query)?)))
 }
 
-/// A slice observes probe order even through a stable sort whose keys can tie.
-fn observes_join_order(node: &RelationNode) -> bool {
-    match node {
-        RelationNode::Limit { offset, fetch, .. } | RelationNode::SortLimit { offset, fetch, .. } =>
-            offset.is_some() || fetch.is_some(),
-        _ => false,
-    }
-}
-
 /// Push selections and bounds even under a slice, but only reorder a whole, unobserved join run.
 fn push(query: &Arc<Relation>) -> Result<Rewrite> {
     #[derive(Clone, Copy)]
@@ -126,7 +117,7 @@ fn push(query: &Arc<Relation>) -> Result<Rewrite> {
 
     let below = |query: &Arc<Relation>, input: &Arc<Relation>, position: Position| {
         if query.node().pushdown_barrier() { return None; }
-        if matches!(position, Position::Observed) || observes_join_order(query.node()) { return Some(Position::Observed); }
+        if matches!(position, Position::Observed) || query.node().observes_join_order() { return Some(Position::Observed); }
         let parent = reorderable_join(query);
         Some(if step::outer_join_run(parent, parent && reorderable_join(input)) { Position::Root } else { Position::Member })
     };
@@ -484,7 +475,7 @@ fn order_joins(
     outermost: bool,
 ) -> Result<Arc<PhysicalNode>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
-        if observes_join_order(relation.node()) {
+        if relation.node().observes_join_order() {
             return Ok(PhysicalNode::lower_with_scan_paths(relation, scan_path));
         }
         let run = reorderable_join(&relation);

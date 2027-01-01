@@ -25741,9 +25741,9 @@ rust/crates/plan/src/optimize.rs	join_distinct	shell	Looks up the keys from orde
 rust/crates/plan/src/optimize.rs	join_inputs	shell	extracts join children or ranks candidate leaves
 rust/crates/plan/src/optimize.rs	key_type	shell	Borrows the null or scalar leaf under one optional wrapper for direct_join_key and is_i64_key.
 rust/crates/plan/src/optimize.rs	linked_origin	shell	Follow the selected join input or binding to the original table.
+rust/crates/plan/src/optimize.rs	literal_bound	shell	Extracts an Expr literal and decodes its NumericCell integer for fetch_count, which checks the signed row-count range.
 rust/crates/plan/src/optimize.rs	literal_column	shell	Projects each requested cell to an integer, null or other for literal_keys.
 rust/crates/plan/src/optimize.rs	literal_equijoin_rows	shell	Uses order_pair to read the two literal key columns and forwards them to literal_pairs.
-rust/crates/plan/src/optimize.rs	literal_fetch	shell	converts a literal numeric fetch to an unsigned row bound
 rust/crates/plan/src/optimize.rs	literal_i64_keys	shell	Follows projected or renamed columns admitted by is_i64_key and copied_key to the underlying values.
 rust/crates/plan/src/optimize.rs	literal_source	shell	Passes the projected column ID and both schema comparisons to copied_key.
 rust/crates/plan/src/optimize.rs	move_selection	shell	dispatches selection movement by input operator

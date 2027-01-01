@@ -132053,6 +132053,7 @@
         "rtdb_plan::relation::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::empty_values": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::observes_join_order": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::pushdown_barrier": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::rewrite_inputs_step": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs",
@@ -134825,6 +134826,13 @@
           "file": "rust/crates/plan/src/statement_step.rs",
           "find": "parameter_bound(setting_width(clock), snapshot_width(token, time))",
           "replace": "snapshot_width(token, time)"
+        },
+        "plan_slice_ignores_offset": {
+          "function": "rtdb_plan::relation::relation_node::RelationNode::observes_join_order",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "offset.is_some() || fetch.is_some()",
+          "replace": "fetch.is_some()",
+          "defect": "Allow reordering under an offset-only slice."
         },
         "pushdown_crosses_effect": {
           "function": "rtdb_plan::relation::relation_node::RelationNode::pushdown_barrier",

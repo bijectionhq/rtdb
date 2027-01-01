@@ -236,6 +236,28 @@ impl<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
         matches!(self, Self::PatchGaps { .. } | Self::Effect { .. })
     }
 
+    /// A slice observes probe order even through a stable sort whose keys can tie.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match *self {
+            Self::Limit { offset, fetch, .. } | Self::SortLimit { offset, fetch, .. } =>
+                offset is Some || fetch is Some,
+            _ => false,
+        },
+    ))]
+    pub(crate) fn observes_join_order(&self) -> bool {
+        match self {
+            Self::Limit { offset, fetch, .. } | Self::SortLimit { offset, fetch, .. } =>
+                offset.is_some() || fetch.is_some(),
+            Self::Values { .. } | Self::LiteralPages { .. } | Self::ArrowLiteralPages { .. }
+            | Self::List { .. } | Self::ColumnTable { .. } | Self::Ordinality { .. } | Self::Scan(_)
+            | Self::Project { .. } | Self::Extend { .. } | Self::Rename { .. } | Self::Let { .. }
+            | Self::Reference { .. } | Self::Filter { .. } | Self::Join { .. } | Self::Apply { .. }
+            | Self::Mark { .. } | Self::Aggregate { .. } | Self::Window { .. } | Self::Sort { .. }
+            | Self::Distinct { .. } | Self::Set { .. } | Self::Unnest { .. } | Self::PatchGaps { .. }
+            | Self::Effect { .. } => false,
+        }
+    }
+
     /// A rewrite changes a lexical body without reopening its shared definition.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         projected(out) == match *self {
