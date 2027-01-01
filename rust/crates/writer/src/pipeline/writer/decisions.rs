@@ -2556,7 +2556,10 @@ pub(super) mod tests {
         for clients in [1, 16, 64, 256] {
             let cell = Cell::new();
             cell.create(DATABASE).await;
-            let mut database = cell.writer(DATABASE, 1).await;
+            // This fixture has no compactor. Use the placed writer's age limit so
+            // a zero-age test flush does not publish an L0 file after every turn.
+            let opener = cell.logs.opener(1).with_flush_max_age(std::time::Duration::from_secs(60));
+            let mut database = cell.logs.writer_of(opener, DATABASE).await.unwrap();
             cell.at(10_000);
             let epoch = database.writes().adapter_writer().await.unwrap().epoch;
             let id = database.database_id();
@@ -2593,6 +2596,7 @@ pub(super) mod tests {
             let samples = bijection_effects::join_all(tasks).await;
             let elapsed = start.elapsed();
             for sample in samples { times.extend(sample.unwrap()); }
+            writer.end().await.unwrap();
             times.sort_unstable();
             assert_eq!(times.len(), TOTAL);
             println!("clients={clients} tx/s={:.2} p50_ns={} p99_ns={}", TOTAL as f64 / elapsed.as_secs_f64(),
