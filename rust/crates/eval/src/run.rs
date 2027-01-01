@@ -425,7 +425,8 @@ impl<'a> ProgramRun<'a> {
             }
             LoweredNode::Unary { op, kernel, input, .. } => self.eval_unary_node(*op, kernel.as_ref(), input, source, mask, ctx)?,
             LoweredNode::Binary { op, kernel, left, right, .. } => self.eval_binary_node(*op, kernel, left, right, source, mask, ctx)?,
-            LoweredNode::Field { input, name, .. } => self.eval_field(input, name, source, mask, ctx)?.pop().ok_or_else(row_missing)?,
+            LoweredNode::Field { input, name, .. } => return Ok(self.eval_row_member(input, name, row, mask, ctx)?
+                .unwrap_or(Cow::Owned(Value::Null))),
             LoweredNode::Subscript { input, index, base, .. } => self.eval_subscript_node(input, index, *base, source, mask, ctx)?,
             LoweredNode::List { items, .. } => {
                 let mut values = Vec::with_capacity(items.len());
@@ -549,26 +550,40 @@ impl<'a> ProgramRun<'a> {
         }
     }
 
-    fn eval_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
-        Ok(self.eval_named_field(node, name, input, mask, ctx)?.into_iter().map(|value| value.map_or(Value::Null, |v| v)).collect())
+    fn eval_row_member<'v>(
+        &mut self, node: &'v ProgramNode, name: &str, row: ExpressionRow<'v>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Option<Cow<'v, Value>>> {
+        if Self::scalar_without_payload(node) { return Ok(None); }
+        let input = EvalInput::Row(row);
+        if let Some(records) = patch_fields_args(node)? {
+            let member = self.eval_patched_field(records, name, input, mask, ctx)?.pop().ok_or_else(row_missing)?;
+            return Ok(member.map(Cow::Owned));
+        }
+        Ok(projected_member(self.eval_operand(node, input, mask, ctx)?, name))
     }
 
     fn eval_named_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Option<Value>>> {
+        if let EvalInput::Row(row) = input {
+            return Ok(vec![self.eval_row_member(node, name, row, mask, ctx)?.map(Cow::into_owned)]);
+        }
         if Self::scalar_without_payload(node) {
             return Ok(vec![None; mask.len()]);
         }
-        if let Some([base, updates]) = patch_fields_args(node)? {
-            let base = self.eval_patch_field(base, name, input, mask, ctx)?;
-            let updates = self.eval_patch_field(updates, name, input, mask, ctx)?;
-            return Ok(base.into_iter().zip(updates).map(|(old, new)| new.or(old)).collect());
+        if let Some(records) = patch_fields_args(node)? {
+            return self.eval_patched_field(records, name, input, mask, ctx);
         }
-        Ok(self.eval_node_masked(node, input, mask, ctx)?.into_iter().map(|record| match record {
-            Value::Struct(fields) => fields.get(name).cloned(),
-            _ => None,
-        }).collect())
+        Ok(self.eval_node_masked(node, input, mask, ctx)?.into_iter()
+            .map(|record| projected_member(Cow::Owned(record), name).map(Cow::into_owned)).collect())
     }
 
-    /// The field of a record that a PATCH reads, or `None` where the record does not name it: a null that it names is one.
+    fn eval_patched_field(
+        &mut self, [base, updates]: [&ProgramNode; 2], name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Option<Value>>> {
+        let base = self.eval_patch_field(base, name, input, mask, ctx)?;
+        let updates = self.eval_patch_field(updates, name, input, mask, ctx)?;
+        Ok(base.into_iter().zip(updates).map(|(old, new)| new.or(old)).collect())
+    }
+
     fn scalar_without_payload(node: &ProgramNode) -> bool {
         matches!(node.data_type(), LogicalType::Scalar(_)) && !selects_payload(node)
     }
@@ -1004,6 +1019,16 @@ fn regex_literal_flags(flag: &ProgramNode) -> &str {
     }
 }
 
+/// A named null overrides a prior field in PATCH. Only a missing field gives `None`.
+fn projected_member<'v>(record: Cow<'v, Value>, name: &str) -> Option<Cow<'v, Value>> {
+    match record {
+        Cow::Borrowed(Value::Struct(fields)) => fields.get(name).map(Cow::Borrowed),
+        Cow::Owned(Value::Struct(mut fields)) => fields.get_mut(name)
+            .map(|value| Cow::Owned(std::mem::replace(value, Value::Undefined))),
+        _ => None,
+    }
+}
+
 fn patch_fields_args(node: &ProgramNode) -> Result<Option<[&ProgramNode; 2]>> {
     let (dispatch, args) = match unwrap_run_const(node) {
         ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
@@ -1053,6 +1078,26 @@ fn skipped_literal_null_index(policy: LiteralNull, args: &[ProgramNode]) -> Opti
     };
     let first = args.iter().take(limit).position(is_null_literal)?;
     Some(run_step::payload_limit(policy == LiteralNull::SkipAll, first))
+}
+
+#[cfg(test)]
+#[test]
+fn field_projection_lends_a_borrowed_member_and_moves_an_owned_payload() {
+    let text = "field".repeat(1024);
+    let start = text.as_ptr();
+    let record = Value::Struct(StructFields::from([
+        ("name".to_owned(), Value::Utf8(text)),
+        ("empty".to_owned(), Value::Null),
+        ("other".to_owned(), Value::Binary(vec![1; 32_768])),
+    ]));
+    let Value::Struct(fields) = &record else { panic!() };
+    let member = projected_member(Cow::Borrowed(&record), "name").unwrap();
+    assert!(std::ptr::eq(member.as_ref(), fields.get("name").unwrap()));
+    assert!(matches!(projected_member(Cow::Borrowed(&record), "empty"), Some(Cow::Borrowed(Value::Null))));
+    assert!(projected_member(Cow::Borrowed(&record), "missing").is_none());
+    assert!(projected_member(Cow::Owned(Value::I64(1)), "name").is_none());
+    let Some(Cow::Owned(Value::Utf8(text))) = projected_member(Cow::Owned(record), "name") else { panic!() };
+    assert_eq!(text.as_ptr(), start);
 }
 
 #[cfg(test)]

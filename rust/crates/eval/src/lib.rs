@@ -158,6 +158,31 @@ mod tests {
     }
 
     #[test]
+    fn row_patch_keeps_an_omitted_member_and_accepts_an_explicit_null() {
+        let effects = DeterministicEffects::new(Seed(31), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let record = Value::Struct([("a".to_owned(), Value::I64(7)), ("b".to_owned(), Value::I64(8))].into());
+        let field = Field { data_type: record.logical_type(), ..int_field(0, "record") };
+        let base = Expr::column(field.id, field.data_type.clone());
+        let schema = Schema::new(vec![field]).unwrap();
+        let params = BoundParameters::empty();
+        let read = |input| {
+            let expr = Expr::Field {
+                expr: Box::new(input), name: "a".into(), data_type: LogicalType::Scalar(ScalarType::I64).maybe(),
+            };
+            evaluate(&expr, &schema, std::slice::from_ref(&record), &params, &ctx).unwrap()
+        };
+        assert_eq!(read(base.clone()), Value::I64(7));
+        for (name, expected) in [("a", Value::Null), ("b", Value::I64(7))] {
+            let updates = Expr::Struct([(name.to_owned(), Expr::Literal(Value::Null))].into_iter().collect());
+            let patch = Expr::call(rtdb_lang::ScalarId::Patch, vec![base.clone(), updates]).unwrap();
+            assert_eq!(read(patch), expected);
+        }
+    }
+
+    #[test]
     fn row_membership_reads_the_subject_once_and_skips_a_missing_parameter_after_a_hit() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         struct Source(AtomicUsize);

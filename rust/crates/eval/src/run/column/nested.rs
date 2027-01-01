@@ -78,7 +78,8 @@ impl ProgramRun<'_> {
             return Ok(BatchValue::Scalar(Value::Null));
         }
         if patches_fields(input) {
-            let values = self.eval_field(input, name, EvalInput::Batch(batch), mask, ctx)?;
+            let members = self.eval_named_field(input, name, EvalInput::Batch(batch), mask, ctx)?;
+            let values = members.into_iter().map(|value| value.unwrap_or(Value::Null)).collect::<Vec<_>>();
             return build_values(ty, &values, ctx).map(BatchValue::Array);
         }
         let input = self.eval_vector(input, batch, mask, ctx)?;
@@ -90,10 +91,7 @@ impl ProgramRun<'_> {
             return Ok(child);
         }
         evaluate_rows(ty, len, ctx, |row| {
-            Ok(match input.read(row)? {
-                Value::Struct(fields) => fields.get(name).map_or(Value::Null, Clone::clone),
-                _ => Value::Null,
-            })
+            Ok(projected_member(input.read_ref(row)?, name).map_or(Value::Null, Cow::into_owned))
         })
     }
 }
