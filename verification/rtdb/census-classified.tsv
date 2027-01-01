@@ -10459,7 +10459,8 @@ rust/crates/cow-tree/src/cow_page.rs	schema	shell	selects the Arrow schema for t
 rust/crates/cow-tree/src/cow_page.rs	try_from	shell	assembles or validates a page reference using the reference limits
 rust/crates/cow-tree/src/cow_page.rs	validate	shell	assembles or validates a page reference using the reference limits
 rust/crates/cow-tree/src/cow_page.rs	validate_reference	shell	maps reference bounds failure to a typed anomaly
-rust/crates/cow-tree/src/cow_page.rs	edges	shell	Dispatches fence searches to below and children_in and materializes the selected Arrow child references.
+rust/crates/cow-tree/src/cow_page.rs	links	shell	Dispatches branch bounds to below and children_in, pairing each selected root with its borrowed Arrow fences.
+rust/crates/cow-tree/src/cow_page.rs	edges	shell	Copies the borrowed fences from links into owned edges alongside their roots.
 rust/crates/cow-tree/src/cow_page.rs	root	shell	Assembles a decoded child reference from its address, digest, height and Arrow cells.
 rust/crates/cow-tree/src/cow_page.rs	row	shell	Borrows the key and value cells at the same decoded Arrow row.
 rust/crates/cow-tree/src/cow_page.rs	rows	shell	Maps selected leaf indices to borrowed rows with bounded prefetch.
