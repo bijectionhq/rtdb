@@ -368,3 +368,106 @@ pub fn columnar_filter_needed(set_bits: usize, output_end: usize) -> bool {
 pub fn columnar_batch_part_kept(parts_empty: bool, num_rows: usize) -> bool {
     parts_empty || num_rows > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && head_pos <= pos && head_time <= time),
+))]
+pub fn can_publish_definitions(same_database: bool, pos: u64, head_pos: u64, time: i64, head_time: i64) -> bool {
+    same_database && pos >= head_pos && time >= head_time
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (resident && !archived),
+))]
+pub fn memoizable_source(resident: bool, archived: bool) -> bool {
+    resident && !archived
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (metadata && data),
+))]
+pub fn same_trie_keys(metadata: bool, data: bool) -> bool {
+    metadata && data
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (count == 1 || first_covers_all),
+))]
+pub fn single_history(count: usize, first_covers_all: bool) -> bool {
+    count == 1 || first_covers_all
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> from < to,
+))]
+pub fn nonempty_slice(from: i64, to: i64) -> bool {
+    from < to
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> tx >= 0,
+        out matches Some(pos) ==> pos as int == tx as int,
+))]
+pub fn transaction_position(tx: i64) -> Option<u64> {
+    if tx < 0 { None } else { Some(tx as u64) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (if enabled { stored } else { None }),
+))]
+pub fn entry_expiry(enabled: bool, stored: Option<i64>) -> Option<i64> {
+    if enabled { stored } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        from is None ==> out == i64::MIN,
+        from matches Some(bound) ==> out == bound,
+))]
+pub fn wire_lower_bound(from: Option<i64>) -> i64 {
+    match from { Some(bound) => bound, None => i64::MIN }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod read_decision_tests {
+    use super::*;
+
+    #[test]
+    fn shared_definitions_require_both_head_coordinates_and_both_keys() {
+        assert!(can_publish_definitions(true, 4, 4, 7, 7));
+        assert!(!can_publish_definitions(false, 4, 4, 7, 7));
+        assert!(!can_publish_definitions(true, 3, 4, 8, 7));
+        assert!(!can_publish_definitions(true, 5, 4, 6, 7));
+        assert!(!memoizable_source(true, true));
+        assert!(!memoizable_source(false, false));
+        assert!(memoizable_source(true, false));
+        assert!(!same_trie_keys(true, false));
+        assert!(!same_trie_keys(false, true));
+        assert!(same_trie_keys(true, true));
+    }
+
+    #[test]
+    fn partial_histories_need_a_timeline_and_empty_slices_are_hidden() {
+        assert!(single_history(1, false));
+        assert!(single_history(2, true));
+        assert!(!single_history(2, false));
+        assert!(!nonempty_slice(3, 3));
+        assert!(nonempty_slice(3, 4));
+    }
+
+    #[test]
+    fn stored_coordinates_preserve_zero_and_distinguish_absence() {
+        assert_eq!(transaction_position(-1), None);
+        assert_eq!(transaction_position(0), Some(0));
+        assert_eq!(wire_lower_bound(None), i64::MIN);
+        assert_eq!(wire_lower_bound(Some(0)), 0);
+        assert_eq!(entry_expiry(false, Some(0)), None);
+        assert_eq!(entry_expiry(true, Some(0)), Some(0));
+    }
+}

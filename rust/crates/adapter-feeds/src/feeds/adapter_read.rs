@@ -516,11 +516,15 @@ fn lookup_cached_definitions(
     }
     let memo = snap.memo(TypedDefinitionsMemo::default);
     let hit = memo.by_cut.lock().get(&cut_key).cloned();
-    hit.filter(|entry| {
-        let leases_valid = pool.budget().fill_generation() == entry.fill_generation
-                    && entry.leases.iter().all(|(key, lease)| lease.admits(pool, key));
-        adapter_read_step::cached_defs_entry_valid(tries_empty, entry.leases.is_empty(), leases_valid, leases_valid)
-    })
+    hit.filter(|entry| leases_admit_cut(pool, entry, tries_empty))
+}
+
+fn leases_admit_cut(
+    pool: &rtdb_unit_store::cache::BufferPool, entry: &CachedTypedDefinitions, tries_empty: bool,
+) -> bool {
+    let current = pool.budget().fill_generation() == entry.fill_generation;
+    let admits = current && entry.leases.iter().all(|(key, lease)| lease.admits(pool, key));
+    adapter_read_step::cached_defs_entry_valid(tries_empty, entry.leases.is_empty(), current, admits)
 }
 
 #[derive(Clone)]
@@ -562,35 +566,27 @@ fn lookup_cross_commit_definitions(
     }
     let memo = pool.budget().memo(CrossCommitDefinitionsMemo::default);
     let entries = memo.entries.lock();
-    let hit = entries.iter().find(|entry| {
-        let covers = adapter_read_step::cross_commit_defs_cover(
-            entry.database_id == cut.basis.database_id(),
-            cut.basis.position(),
-            entry.min_position,
-            cut.system_time.0,
-            entry.valid_floor.0,
-            entry.valid_ceil.0,
-            entry.trie_keys.len() == defs_tries.len(),
-        );
-        if !covers || !entry.identity.matches(snap, defs_table) {
-            return false;
-        }
-        let tries_match = entry.trie_keys.iter().zip(defs_tries.iter()).all(|((meta, data), trie)| {
-            *meta == trie.metadata_key() && *data == trie.data_key()
-        });
-        if !tries_match {
-            return false;
-        }
-        let leases_valid = pool.budget().fill_generation() == entry.cached.fill_generation
-            && entry.cached.leases.iter().all(|(key, lease)| lease.admits(pool, key));
-        adapter_read_step::cached_defs_entry_valid(
-            defs_tries.is_empty(),
-            entry.cached.leases.is_empty(),
-            leases_valid,
-            leases_valid,
-        )
-    })?;
-    Some(hit.cached.clone())
+    entries.iter().find(|entry| {
+        matches_definition_source(entry, snap, defs_table, cut, defs_tries)
+            && leases_admit_cut(pool, &entry.cached, defs_tries.is_empty())
+    }).map(|hit| hit.cached.clone())
+}
+
+fn matches_definition_source(
+    entry: &CrossCommitDefinitionsEntry, snap: &rtdb_fold_persisted::snapshot::Snapshot,
+    table: &TableRef, cut: Cut, tries: &[&rtdb_catalog::CatalogTrie],
+) -> bool {
+    let covers = adapter_read_step::cross_commit_defs_cover(
+        entry.database_id == cut.basis.database_id(), cut.basis.position(), entry.min_position,
+        cut.system_time.0, entry.valid_floor.0, entry.valid_ceil.0, entry.trie_keys.len() == tries.len(),
+    );
+    covers && entry.identity.matches(snap, table) && matches_definition_keys(entry, tries)
+}
+
+fn matches_definition_keys(entry: &CrossCommitDefinitionsEntry, tries: &[&rtdb_catalog::CatalogTrie]) -> bool {
+    entry.trie_keys.iter().zip(tries).all(|((meta, data), trie)| {
+        adapter_read_step::same_trie_keys(*meta == trie.metadata_key(), *data == trie.data_key())
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -639,29 +635,85 @@ fn store_cached_definitions(
     } else {
         rtdb_fold_persisted::persisted::resident_trie_leases(pool, &defs_tries)
     };
-    let (has_resident, leases_empty) = match &lease_state {
-        Some((_, leases)) => (true, leases.is_empty()),
-        None => (false, true),
-    };
-    if !adapter_read_step::memo_leases_admitted(defs_tries.is_empty(), has_resident, leases_empty) {
+    let Some((fill_generation, leases)) = lease_state else { return Ok(None) };
+    if !adapter_read_step::memo_leases_admitted(defs_tries.is_empty(), true, leases.is_empty()) {
         return Ok(None);
     }
-    if let Some((fill_generation, leases)) = lease_state {
-        let entry = CachedTypedDefinitions {
-            definitions: Arc::clone(definitions),
-            table_defs: Arc::clone(table_defs),
-            charge_bytes,
-            fill_generation,
-            leases,
-        };
-        let memo = snap.memo(TypedDefinitionsMemo::default);
-        let mut map = memo.by_cut.lock();
-        if adapter_read_step::definitions_memo_has_room(map.len(), map.contains_key(&cut_key), 8) {
-            map.insert(cut_key, entry.clone());
-        }
-        return Ok(Some(entry));
+    let entry = CachedTypedDefinitions {
+        definitions: Arc::clone(definitions), table_defs: Arc::clone(table_defs),
+        charge_bytes, fill_generation, leases,
+    };
+    cache_at_cut(snap, cut_key, &entry);
+    Ok(Some(entry))
+}
+
+fn cache_at_cut(
+    snap: &rtdb_fold_persisted::snapshot::Snapshot, cut_key: ([u8; 16], u64, i64), entry: &CachedTypedDefinitions,
+) {
+    let memo = snap.memo(TypedDefinitionsMemo::default);
+    let mut map = memo.by_cut.lock();
+    if adapter_read_step::definitions_memo_has_room(map.len(), map.contains_key(&cut_key), 8) {
+        map.insert(cut_key, entry.clone());
     }
-    Ok(None)
+}
+
+fn definition_key(cut: Cut) -> ([u8; 16], u64, i64) {
+    (cut.basis.database_id(), cut.basis.position(), cut.system_time.0)
+}
+
+fn cached_at_cut(
+    snap: &rtdb_fold_persisted::snapshot::Snapshot, pool: &rtdb_unit_store::cache::BufferPool,
+    defs_table: &TableRef, tries: &[&rtdb_catalog::CatalogTrie], cut: Cut, admitted: bool,
+) -> Option<CachedTypedDefinitions> {
+    let cut_key = definition_key(cut);
+    lookup_cached_definitions(snap, pool, cut_key, tries.is_empty(), admitted)
+        .or_else(|| lookup_cross_commit_definitions(snap, pool, defs_table, tries, cut, admitted)
+            .inspect(|hit| cache_at_cut(snap, cut_key, hit)))
+}
+
+async fn definitions_at_cut(
+    head: &HeadAt<'_>, storage: &DatabaseFiles, captured: &OrderedRanges<'_>, defs_table: &TableRef,
+    admission: &mut ReadBudget,
+) -> Result<(Arc<BTreeMap<TableName, Defined>>, Arc<BTreeMap<TableName, Arc<rtdb_schema::model::TableDef>>>)> {
+    let cut = head.selected();
+    let snap = head.fold().snapshot();
+    let pool = storage.engine_files();
+    let cut_key = definition_key(cut);
+    let tries = snap.trie_entries(defs_table)?;
+    let admitted = adapter_read_step::memoizable_source(
+        head.fold().unresident([defs_table]).is_empty(), snap.cold_archive(defs_table).is_some(),
+    );
+    let cached = cached_at_cut(snap, pool, defs_table, &tries, cut, admitted);
+    if let Some(entry) = cached {
+        admission.charge(entry.charge_bytes)?;
+        return Ok((entry.definitions, entry.table_defs));
+    }
+    let before = rtdb_budget::admission::Admission::charged(admission);
+    let (defs, min_position, floor, ceil) = registered_with_bounds(captured, admission).await?;
+    let table_defs = shared_table_defs(&defs);
+    let definitions = Arc::new(defs);
+    if !admitted { return Ok((definitions, table_defs)); }
+    let delta = rtdb_budget::admission::Admission::charged(admission).saturating_sub(before);
+    let cached = store_cached_definitions(snap, pool, defs_table, cut_key, &definitions, &table_defs, delta)?;
+    publish_definitions(head, storage, defs_table, &tries, (min_position, floor, ceil), cached);
+    Ok((definitions, table_defs))
+}
+
+fn publish_definitions(
+    head: &HeadAt<'_>, storage: &DatabaseFiles, table: &TableRef, tries: &[&rtdb_catalog::CatalogTrie],
+    (min_position, floor, ceil): (u64, Timestamp, Timestamp), cached: Option<CachedTypedDefinitions>,
+) {
+    let Some(entry) = cached else { return };
+    let (database, position, time) = definition_key(head.selected());
+    let (tip_database, tip_position, tip_time) = definition_key(head.fold().cut());
+    if adapter_read_step::can_publish_definitions(
+        database == tip_database, position, tip_position, time, tip_time,
+    ) {
+        store_cross_commit_definitions(
+            head.fold().snapshot(), storage.engine_files(), table, tries, database,
+            min_position, floor, ceil, entry,
+        );
+    }
 }
 
 async fn open_typed_sections<'a>(
@@ -669,54 +721,13 @@ async fn open_typed_sections<'a>(
     names: &BTreeSet<TableName>, expiry_at: Timestamp, admission: &mut ReadBudget,
 ) -> Result<(DurableSections<'a>, Arc<BTreeMap<TableName, Defined>>)> {
     let cut = head.selected();
-    let visible_table = |name: &TableName| {
-        scope.access() != RowAccess::Hidden
-    };
-    let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
+    let mut opened: BTreeSet<TableRef> = names.iter()
+        .filter(|_| scope.access() != RowAccess::Hidden).map(TableName::table_ref).collect();
     let defs_table = cells::definitions();
     // Every read opens the definitions, so a memoized answer passes the same pending-erasure check as a decoded one.
     opened.insert(defs_table.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
-    let snap = head.fold().snapshot();
-    let pool = storage.engine_files();
-    let cut_key = (cut.basis.database_id(), cut.basis.position(), cut.system_time.0);
-    let defs_tries = snap.trie_entries(&defs_table)?;
-    let memoizable_defs = head.fold().unresident([&defs_table]).is_empty() && snap.cold_archive(&defs_table).is_none();
-    let cached = lookup_cached_definitions(snap, pool, cut_key, defs_tries.is_empty(), memoizable_defs)
-        .or_else(|| {
-            let hit = lookup_cross_commit_definitions(snap, pool, &defs_table, &defs_tries, cut, memoizable_defs)?;
-            let memo = snap.memo(TypedDefinitionsMemo::default);
-            let mut map = memo.by_cut.lock();
-            if adapter_read_step::definitions_memo_has_room(map.len(), map.contains_key(&cut_key), 8) {
-                map.insert(cut_key, hit.clone());
-            }
-            Some(hit)
-        });
-    let (definitions, table_defs) = if let Some(entry) = cached {
-        admission.charge(entry.charge_bytes)?;
-        (entry.definitions, entry.table_defs)
-    } else {
-        let charged_before = rtdb_budget::admission::Admission::charged(admission);
-        let (defs, min_position, valid_floor, valid_ceil) = registered_with_bounds(&captured, admission).await?;
-        let table_defs = shared_table_defs(&defs);
-        let definitions = Arc::new(defs);
-        if memoizable_defs {
-            let charged_delta = rtdb_budget::admission::Admission::charged(admission).saturating_sub(charged_before);
-            if let Some(entry) = store_cached_definitions(snap, pool, &defs_table, cut_key, &definitions, &table_defs, charged_delta)? {
-                let head_cut = head.fold().cut();
-                if cut.basis.database_id() == head_cut.basis.database_id()
-                    && cut.basis.position() >= head_cut.basis.position()
-                    && cut.system_time >= head_cut.system_time
-                {
-                    store_cross_commit_definitions(
-                        snap, pool, &defs_table, &defs_tries, cut.basis.database_id(),
-                        min_position, valid_floor, valid_ceil, entry,
-                    );
-                }
-            }
-        }
-        (definitions, table_defs)
-    };
+    let (definitions, table_defs) = definitions_at_cut(head, storage, &captured, &defs_table, admission).await?;
     let source = DurableSections {
         series_purpose: read::series::Purpose::Record,
         head, storage, cut, expiry_at, scope, range: captured, units: None,
@@ -1330,23 +1341,32 @@ impl DurableSections<'_> {
             let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
             let (held, counted) = (window.len(), primary_counts(&events, live_at));
             let visited = visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time(), events, budget,
-                |version, row| {
-                    if row.0.key() != *key {
-                        return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Row history belongs to another key"));
-                    }
-                    window.push(version, row)
-                }).await;
-            match visited {
-                // The slices of this key do not fit beside those of the keys before it, so the next window starts here.
-                Err(error) if is_unbounded(&error) && walk.end_before(key) => {
-                    window.truncate(held);
-                    return Ok(false);
-                }
-                visited => visited?,
+                |version, row| push_primary_row(window, key, version, row)).await;
+            if defer_primary_key(walk, key, counted, visited)? {
+                window.truncate(held);
+                return Ok(false);
             }
-            walk.observe(key, counted)?;
         }
         Ok(true)
+    }
+}
+
+fn push_primary_row(window: &mut RowWindow, key: &[u8], version: VersionId, row: AdapterRow) -> Result<()> {
+    if row.0.key() != key {
+        return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Row history belongs to another key"));
+    }
+    window.push(version, row)
+}
+
+/// Only a page limit may defer a whole key. A deferred key must not advance the walk.
+fn defer_primary_key(walk: &mut PrimaryWalk<'_>, key: &[u8], counted: bool, visited: Result<()>) -> Result<bool> {
+    match visited {
+        Err(error) if is_unbounded(&error) && walk.end_before(key) => Ok(true),
+        Err(error) => Err(error),
+        Ok(()) => {
+            walk.observe(key, counted)?;
+            Ok(false)
+        }
     }
 }
 
@@ -1437,38 +1457,58 @@ async fn visit_row_versions(
     events: Vec<ProjectedEvent<TypedPut>>, budget: &mut ReadBudget, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
 ) -> Result<()> {
     let own = cut.basis.database_id();
-    if events.len() == 1
-        || events.first().is_some_and(|first| first.header.valid_time == rtdb_value::time::Interval::ALL)
-    {
-        let Some(ProjectedEvent { header, put }) = events.into_iter().next() else { return Ok(()); };
-        let Some((mut row, written)) = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0))) else {
-            return Ok(());
-        };
-        let (from, to) = (header.valid_time.lower().0, header.valid_time.upper().0);
-        if from >= to { return Ok(()); }
-        row.valid = slice_valid(valid_time, row.valid, from, to);
-        let origin = row_origin(captured, own, written, header).await?;
-        visit(header.version().into(), (row, origin))?;
+    let all = events.first().is_some_and(|first| first.header.valid_time == rtdb_value::time::Interval::ALL);
+    if adapter_read_step::single_history(events.len(), all) {
+        if let Some(first) = events.into_iter().next() {
+            visit_first_row(captured, own, live_at, valid_time, first, visit).await?;
+        }
         return Ok(());
     }
+    visit_row_timeline(captured, own, live_at, valid_time, events, budget, &mut visit).await
+}
+
+async fn visit_first_row(
+    captured: &OrderedRanges<'_>, own: [u8; 16], live_at: Option<Timestamp>, valid_time: bool,
+    ProjectedEvent { header, put }: ProjectedEvent<TypedPut>, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
+) -> Result<()> {
+    let Some((mut row, written)) = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0))) else {
+        return Ok(());
+    };
+    let (from, to) = (header.valid_time.lower().0, header.valid_time.upper().0);
+    if !adapter_read_step::nonempty_slice(from, to) { return Ok(()); }
+    row.valid = slice_valid(valid_time, row.valid, from, to);
+    let origin = row_origin(captured, own, written, header).await?;
+    visit(header.version().into(), (row, origin))
+}
+
+async fn visit_row_timeline(
+    captured: &OrderedRanges<'_>, own: [u8; 16], live_at: Option<Timestamp>, valid_time: bool,
+    events: Vec<ProjectedEvent<TypedPut>>, budget: &mut ReadBudget, visit: &mut impl FnMut(VersionId, AdapterRow) -> Result<()>,
+) -> Result<()> {
     let mut timeline = Timeline::new();
     for ProjectedEvent { header, put } in events {
         let put = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0)));
-        let mut shown = timeline.take(timeline_edit(header, put.is_some())).into_iter().peekable();
-        let Some((mut row, written)) = put else { continue; };
-        if shown.peek().is_none() { continue; }
+        let shown = timeline.take(timeline_edit(header, put.is_some()));
+        let (Some((row, written)), Some((last, copies))) = (put, shown.split_last()) else { continue };
         let origin = row_origin(captured, own, written, header).await?;
-        while let Some((from, to)) = shown.next() {
-            row.valid = slice_valid(valid_time, row.valid, from, to);
-            if shown.peek().is_none() {
-                visit(header.version().into(), (row, origin))?;
-                break;
-            }
-            budget.charge(row.held_bytes() as u64)?;
-            visit(header.version().into(), (row.clone(), origin))?;
-        }
+        emit_row_slices(row, origin, header.version().into(), valid_time, copies, *last, budget, visit)?;
     }
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_row_slices(
+    mut row: Row, origin: AdapterOrigin, version: VersionId, valid_time: bool,
+    copies: &[(i64, i64)], last: (i64, i64), budget: &mut ReadBudget,
+    visit: &mut impl FnMut(VersionId, AdapterRow) -> Result<()>,
+) -> Result<()> {
+    for &(from, to) in copies {
+        row.valid = slice_valid(valid_time, row.valid, from, to);
+        budget.charge(row.held_bytes() as u64)?;
+        visit(version, (row.clone(), origin))?;
+    }
+    row.valid = slice_valid(valid_time, row.valid, last.0, last.1);
+    visit(version, (row, origin))
 }
 
 /// The valid time that a slice of a row states. A table without valid time keeps what the row holds.
@@ -1502,21 +1542,28 @@ async fn registered_with_bounds(
     let mut valid_floor = Timestamp::MIN;
     let mut valid_ceil = Timestamp::MAX;
     let seek = captured.seek(&registry, &[OrderedSeek { range: &all, reverse: false, wanted: None }], admission).await?;
-    for (_, events) in seek.into_iter().next().unwrap_or_default() {
+    for (_, events) in seek.into_iter().take(1).flatten() {
         for event in &events {
-            let stated = event.position.and_then(|p| u64::try_from(p.transaction.0).ok());
+            let stated = event.position.and_then(|p| adapter_read_step::transaction_position(p.transaction.0));
             min_position = adapter_read_step::covering_position(min_position, stated, u64::from(event.commit_position));
             let (floor, ceil) = adapter_read_step::narrowed_window(
                 valid_floor.0, valid_ceil.0, event.system_from.0, event.valid_time.lower().0, event.valid_time.upper().0,
             );
             (valid_floor, valid_ceil) = (Timestamp(floor), Timestamp(ceil));
         }
-        let Some(version) = captured.visible(&registry, &events) else { continue };
-        let StoredOperation::Put(stored) = &version.operation else { continue };
+        register_visible_definition(&mut definitions, captured.visible(&registry, &events))?;
+    }
+    Ok((definitions, min_position, valid_floor, valid_ceil))
+}
+
+fn register_visible_definition(
+    definitions: &mut BTreeMap<TableName, Defined>, visible: Option<&StoredEvent>,
+) -> Result<()> {
+    if let Some(StoredEvent { operation: StoredOperation::Put(stored), .. }) = visible {
         let defined = cells::decode_definition(stored)?;
         definitions.insert(defined.def.table.clone(), defined);
     }
-    Ok((definitions, min_position, valid_floor, valid_ceil))
+    Ok(())
 }
 
 async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, Defined>> {
@@ -1545,7 +1592,7 @@ fn recorded_origin(own: [u8; 16], written: Option<Basis>, header: EventHeader) -
             database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position(),
         });
     }
-    let position = u64::try_from(header.position?.transaction.0).ok()?;
+    let position = adapter_read_step::transaction_position(header.position?.transaction.0)?;
     Some(AdapterOrigin::Committed { database: None, position })
 }
 
@@ -1872,12 +1919,8 @@ fn struct_value(
 ) -> Result<rtdb_schema::model::Value> {
     let mut map = BTreeMap::new();
     for child in cell.structure().ok_or_else(|| cell_mismatch(ty))? {
-        if let Some(f) = fields.iter().find(|f| f.name == *child.field.name()) {
-            let v = cell_to_typed_value(&f.ty, child)?;
-            if !v.is_null() {
-                map.insert(f.name.clone(), v);
-            }
-        }
+        let Some(f) = fields.iter().find(|f| f.name == *child.field.name()) else { continue };
+        insert_present(&mut map, &f.name, cell_to_typed_value(&f.ty, child)?);
     }
     Ok(rtdb_schema::model::Value::Struct(map))
 }
@@ -2221,18 +2264,21 @@ async fn visit_columnar_versions(
     let own = cut.basis.database_id();
     let mut timeline = Timeline::new();
     for ProjectedEvent { header, put } in events {
-        let put = put.filter(|put| put.live_at(live_at.0));
+        let put = live_columnar_put(put, live_at);
         let shown = timeline.take(timeline_edit(header, put.is_some()));
-        let Some(put) = put else { continue; };
-        if shown.is_empty() { continue; }
+        let (Some(put), false) = (put, shown.is_empty()) else { continue };
         let origin = resolve_columnar_origin(captured, own, put.written, header).await?;
         let put = Arc::new(put);
         for (from, to) in shown {
-            let valid = if valid_time { ValidTime::stored(from, to) } else { ValidTime::ALWAYS };
+            let valid = slice_valid(valid_time, ValidTime::ALWAYS, from, to);
             visit(header.version().into(), Arc::clone(&put), valid, origin)?;
         }
     }
     Ok(())
+}
+
+fn live_columnar_put(put: Option<ColumnarPut>, at: Timestamp) -> Option<ColumnarPut> {
+    put.filter(|put| put.live_at(at.0))
 }
 
 fn push_columnar_slice(
@@ -2273,21 +2319,16 @@ async fn collect_columnar_entries(
     let live_at = source.expiry_at.0;
     for (id, events) in entries {
         let EntityId::Binary(key) = &id else { return Err(not_typed(&defined.def.table)); };
-        let counted = events.iter().any(|e| e.put.as_ref().is_some_and(|p| p.live_at(live_at)));
+        let counted = holds_live_put(&events, live_at);
         let held = slices.len();
         let visited = visit_columnar_versions(
             &source.range, source.cut, source.expiry_at, defined.def.valid_time(), events,
             |version, put, valid, origin| push_columnar_slice(key, version, put, valid, origin, remaining_slices, slices, budget),
         ).await;
-        match visited {
-            // The slices of this key do not fit beside those of the keys before it, so the next window starts here.
-            Err(error) if is_unbounded(&error) && walk.end_before(key) => {
-                slices.truncate(held);
-                return Ok(true);
-            }
-            visited => visited?,
+        if defer_primary_key(walk, key, counted, visited)? {
+            slices.truncate(held);
+            return Ok(true);
         }
-        walk.observe(key, counted)?;
     }
     Ok(false)
 }
@@ -2560,7 +2601,7 @@ fn decode_wire_valid_time(
     let bad = || Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Invalid wire columnar batch");
     match ((!vfrom.is_null(row_idx)).then(|| vfrom.value(row_idx)), (!vto.is_null(row_idx)).then(|| vto.value(row_idx))) {
         (None, None) => Ok(ValidTime::ALWAYS),
-        (from, to) => ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or_else(bad),
+        (from, to) => ValidTime::new(adapter_read_step::wire_lower_bound(from), to).ok_or_else(bad),
     }
 }
 
@@ -2685,6 +2726,30 @@ fn ordered_field_to_typed_value(field: rtdb_storage_encoding::index_key::Ordered
     }
 }
 
+fn insert_present(
+    columns: &mut BTreeMap<String, rtdb_schema::model::Value>, name: &str, value: rtdb_schema::model::Value,
+) {
+    if !value.is_null() {
+        columns.insert(name.to_owned(), value);
+    }
+}
+
+fn projected_backfill(
+    defined: &Defined, column: &rtdb_schema::model::ColumnDef, added: bool, written: Option<u64>,
+) -> bool {
+    added && defined.predates(&column.name, written)
+}
+
+fn insert_event_column(
+    columns: &mut BTreeMap<String, rtdb_schema::model::Value>, column: &rtdb_schema::model::ColumnDef, event: &EventRef<'_>,
+) -> Result<()> {
+    if let Some((field, array, row)) = event.put_column(&column.name) {
+        let value = cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array, row })?;
+        insert_present(columns, &column.name, value);
+    }
+    Ok(())
+}
+
 fn decode_projected_columns(
     defined: &Defined,
     event: &EventRef<'_>,
@@ -2693,15 +2758,11 @@ fn decode_projected_columns(
 ) -> Result<BTreeMap<String, rtdb_schema::model::Value>> {
     let mut columns = BTreeMap::new();
     for &(column, has_backfill) in needed_columns {
-        let value = if has_backfill && defined.predates(&column.name, written_pos) {
-            column.backfill.clone().unwrap_or(rtdb_schema::model::Value::Null)
-        } else if let Some((field, array, row)) = event.put_column(&column.name) {
-            cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array, row })?
+        if projected_backfill(defined, column, has_backfill, written_pos) {
+            let Some(value) = &column.backfill else { continue };
+            insert_present(&mut columns, &column.name, value.clone());
         } else {
-            rtdb_schema::model::Value::Null
-        };
-        if !value.is_null() {
-            columns.insert(column.name.clone(), value);
+            insert_event_column(&mut columns, column, event)?;
         }
     }
     Ok(columns)
@@ -2753,29 +2814,27 @@ fn projected_typed_put<'a>(
     }
 }
 
+fn entry_times(defined: &Defined, decoded: &rtdb_index::encoding::DecodedOrderedEntry) -> (ValidTime, Option<i64>) {
+    let valid = match decoded.valid {
+        Some(slice) => slice_valid(defined.def.valid_time(), ValidTime::ALWAYS, slice.from, slice.to),
+        None => ValidTime::ALWAYS,
+    };
+    (valid, adapter_read_step::entry_expiry(defined.def.expires, decoded.expires))
+}
+
 fn decoded_entry_into_row(
     defined: &Defined,
     planned: &TypedCoveringPlan,
     decoded: rtdb_index::encoding::DecodedOrderedEntry,
 ) -> (VersionId, Row) {
-    let valid = if defined.def.valid_time() {
-        match decoded.valid {
-            Some(slice) => ValidTime::stored(slice.from, slice.to),
-            None => ValidTime::ALWAYS,
-        }
-    } else {
-        ValidTime::ALWAYS
-    };
-    let expires = if defined.def.expires { decoded.expires } else { None };
+    let (valid, expires) = entry_times(defined, &decoded);
     let mut columns = BTreeMap::new();
     let measures = planned.descriptor.filter_columns.iter().map(|column| &column.name);
     for (name, field) in planned.index_columns.iter().zip(decoded.key_values)
         .chain(measures.zip(decoded.filter_values))
     {
         let val = ordered_field_to_typed_value(field);
-        if !val.is_null() {
-            columns.insert(name.clone(), val);
-        }
+        insert_present(&mut columns, name, val);
     }
     (
         decoded.version,
@@ -2794,24 +2853,14 @@ fn decoded_entry_to_row(
     planned: &TypedCoveringPlan,
     decoded: &rtdb_index::encoding::DecodedOrderedEntry,
 ) -> Row {
-    let valid = if defined.def.valid_time() {
-        match decoded.valid {
-            Some(slice) => ValidTime::stored(slice.from, slice.to),
-            None => ValidTime::ALWAYS,
-        }
-    } else {
-        ValidTime::ALWAYS
-    };
-    let expires = if defined.def.expires { decoded.expires } else { None };
+    let (valid, expires) = entry_times(defined, decoded);
     let mut columns = BTreeMap::new();
     let measures = planned.descriptor.filter_columns.iter().map(|column| &column.name);
     for (name, field) in planned.index_columns.iter().zip(&decoded.key_values)
         .chain(measures.zip(&decoded.filter_values))
     {
         let val = ordered_field_to_typed_value(field.clone());
-        if !val.is_null() {
-            columns.insert(name.clone(), val);
-        }
+        insert_present(&mut columns, name, val);
     }
     Row {
         key: rtdb_schema::model::PrimaryKey { prefix: decoded.place.clone(), suffix: decoded.id.clone() },

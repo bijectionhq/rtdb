@@ -5988,7 +5988,15 @@
         "rtdb_adapter_feeds::retained_batches::batch_step::reads_batch_time": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
         "rtdb_adapter_feeds::retained_batches::batch_step::retain_id": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
         "rtdb_adapter_feeds::retained_batches::batch_step::starts_at_birth": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
-        "rtdb_adapter_feeds::retained_batches::batch_step::told_restore": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs"
+        "rtdb_adapter_feeds::retained_batches::batch_step::told_restore": "rust/crates/adapter-feeds/src/retained_batches/batch_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::can_publish_definitions": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::entry_expiry": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::memoizable_source": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::nonempty_slice": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::same_trie_keys": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::single_history": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::transaction_position": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read_step::wire_lower_bound": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs"
       },
       "controls": {
         "definitions_answer_below_their_events": {
@@ -8042,6 +8050,62 @@
           "find": "_ => after,",
           "replace": "_ => 0,",
           "defect": "Compare from the first version when no root moves the start."
+        },
+        "feeds_can_publish_definitions": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::can_publish_definitions",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    same_database && pos >= head_pos && time >= head_time\n}",
+          "replace": "    same_database && pos >= head_pos\n}",
+          "defect": "Publishes definitions from before the head time."
+        },
+        "feeds_entry_expiry": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::entry_expiry",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    if enabled { stored } else { None }\n}",
+          "replace": "    stored\n}",
+          "defect": "Retains expiry on a table without expiry."
+        },
+        "feeds_memoizable_source": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::memoizable_source",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    resident && !archived\n}",
+          "replace": "    resident\n}",
+          "defect": "Caches archived definitions."
+        },
+        "feeds_nonempty_slice": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::nonempty_slice",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    from < to\n}",
+          "replace": "    from <= to\n}",
+          "defect": "Emits an empty valid interval."
+        },
+        "feeds_same_trie_keys": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::same_trie_keys",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    metadata && data\n}",
+          "replace": "    metadata || data\n}",
+          "defect": "Accepts a trie with only one matching object."
+        },
+        "feeds_single_history": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::single_history",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    count == 1 || first_covers_all\n}",
+          "replace": "    count <= 2 || first_covers_all\n}",
+          "defect": "Skips the older of two partial edits."
+        },
+        "feeds_transaction_position": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::transaction_position",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    if tx < 0 { None } else { Some(tx as u64) }\n}",
+          "replace": "    if tx <= 0 { None } else { Some(tx as u64) }\n}",
+          "defect": "Drops the zero transaction position."
+        },
+        "feeds_wire_lower_bound": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::wire_lower_bound",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    match from { Some(bound) => bound, None => i64::MIN }\n}",
+          "replace": "    match from { Some(bound) => bound, None => 0 }\n}",
+          "defect": "Moves an unbounded interval start to the epoch."
         }
       }
     },
