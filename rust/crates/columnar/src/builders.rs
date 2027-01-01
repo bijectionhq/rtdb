@@ -681,14 +681,37 @@ impl FundedColumnBuilder for FundedFixedSizeBinaryBuilder {
     }
 
     fn finish(self) -> Result<FundedColumn> {
+        let rows = self.len();
         let (values_buf, values_owner) = FundedAllocation::from_vec(self.values);
         let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
-        let array = FixedSizeBinaryArray::try_new(self.byte_width, values_buf, nulls)
+        let array = FixedSizeBinaryArray::try_new_with_len(self.byte_width, values_buf, nulls, rows)
             .map_err(super::arrow_error)?;
         Ok(FundedColumn::from_parts(
             Arc::new(array),
             values_owner.into_iter().chain(nulls_owner),
         ))
+    }
+}
+
+#[test]
+fn zero_width_binary_keeps_rows_with_and_without_a_validity_buffer() {
+    use arrow_array::Array;
+
+    let memory = rtdb_budget::memory::MemoryBudget::new(1024);
+    let credit = Credit::with_chunk(&memory, 0);
+    for valid in [&[][..], &[true, true], &[true, false, true]] {
+        let mut builder = FundedFixedSizeBinaryBuilder::with_capacity(&credit, valid.len(), 0).unwrap();
+        for &present in valid {
+            if present { builder.append_value(&[]).unwrap(); } else { builder.append_null().unwrap(); }
+        }
+        let column = builder.finish().unwrap();
+        let array = column.array().as_any().downcast_ref::<FixedSizeBinaryArray>().unwrap();
+        assert_eq!(array.len(), valid.len());
+        assert_eq!(array.nulls().is_none(), valid.iter().all(|&bit| bit));
+        for (row, &present) in valid.iter().enumerate() {
+            assert_eq!(array.is_valid(row), present);
+            assert!(array.value(row).is_empty());
+        }
     }
 }
 
