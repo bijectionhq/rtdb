@@ -539,3 +539,100 @@ mod tests {
         assert_eq!(gather_header(usize::MAX), usize::MAX);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_field && same_type && physical && rows == page_rows),
+))]
+pub(crate) fn list_page_layout(same_field: bool, same_type: bool, physical: bool, rows: usize, page_rows: usize) -> bool {
+    same_field && same_type && physical && rows == page_rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_scalar && execution && same_type && same_metadata),
+))]
+pub(crate) fn active_scalar_matches(same_scalar: bool, execution: bool, same_type: bool, same_metadata: bool) -> bool {
+    same_scalar && execution && same_type && same_metadata
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (copyable && !unsigned),
+))]
+pub(crate) fn plain_result_scalar(copyable: bool, unsigned: bool) -> bool {
+    copyable && !unsigned
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_name && same_type && same_metadata),
+))]
+pub(crate) fn exact_leg_field(same_name: bool, same_type: bool, same_metadata: bool) -> bool {
+    same_name && same_type && same_metadata
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (stable && same_legs && same_layout),
+))]
+pub(crate) fn union_reusable(stable: bool, same_legs: bool, same_layout: bool) -> bool {
+    stable && same_legs && same_layout
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (nullable || !null),
+))]
+pub(crate) fn visible_exact_cell(nullable: bool, null: bool) -> bool {
+    nullable || !null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (selected && !explicit_picks),
+))]
+pub(crate) fn filter_needs_picks(selected: bool, explicit_picks: bool) -> bool {
+    selected && !explicit_picks
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (magnitude < limit),
+))]
+pub(crate) fn decimal_magnitude_fits(magnitude: u128, limit: u128) -> bool {
+    magnitude < limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (supported && !nothing),
+))]
+pub(crate) fn stable_list_child(supported: bool, nothing: bool) -> bool {
+    supported && !nothing
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (copyable && stable),
+))]
+pub(crate) fn scalar_widen_candidate(copyable: bool, stable: bool) -> bool {
+    copyable && stable
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bare && supported),
+))]
+pub(crate) fn borrowable_field(bare: bool, supported: bool) -> bool {
+    bare && supported
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (stable && execution),
+))]
+pub(crate) fn nested_result_stable(stable: bool, execution: bool) -> bool {
+    stable && execution
+}
+
+#[test]
+fn retained_pages_require_both_layout_and_extent() {
+    assert!(list_page_layout(true, true, true, 3, 3));
+    assert!(!list_page_layout(true, false, true, 3, 3));
+    assert!(!list_page_layout(true, true, true, 2, 3));
+}
+
+#[test]
+fn decimal_precision_excludes_the_first_power_outside_it() {
+    assert!(decimal_magnitude_fits(999, 1000));
+    assert!(!decimal_magnitude_fits(1000, 1000));
+}

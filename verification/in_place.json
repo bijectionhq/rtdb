@@ -42246,7 +42246,19 @@
         "rtdb_columnar::values_step::float_widths": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::schema::schema_step::needs_array_data": "rust/crates/columnar/src/schema_step.rs",
         "rtdb_columnar::values_step::scalar_slot": "rust/crates/columnar/src/values_step.rs",
-        "rtdb_columnar::interleave::interleave_step::whole_run": "rust/crates/columnar/src/interleave/interleave_step.rs"
+        "rtdb_columnar::interleave::interleave_step::whole_run": "rust/crates/columnar/src/interleave/interleave_step.rs",
+        "rtdb_columnar::batch_step::active_scalar_matches": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::borrowable_field": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::decimal_magnitude_fits": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::exact_leg_field": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::filter_needs_picks": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::list_page_layout": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::nested_result_stable": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::plain_result_scalar": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::scalar_widen_candidate": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::stable_list_child": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::union_reusable": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::visible_exact_cell": "rust/crates/columnar/src/batch_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -46818,6 +46830,90 @@
           "find": "start == 0 && end == length\n",
           "replace": "end == length\n",
           "defect": "Retain a suffix as a whole input."
+        },
+        "columnar_active_scalar_matches_mutant": {
+          "function": "rtdb_columnar::batch_step::active_scalar_matches",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    same_scalar && execution && same_type && same_metadata\n",
+          "replace": "    same_scalar && execution && same_type\n",
+          "defect": "Ignore a scalar extension mismatch."
+        },
+        "columnar_borrowable_field_mutant": {
+          "function": "rtdb_columnar::batch_step::borrowable_field",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    bare && supported\n",
+          "replace": "    supported\n",
+          "defect": "Borrow an annotated field as plain."
+        },
+        "columnar_decimal_magnitude_fits_mutant": {
+          "function": "rtdb_columnar::batch_step::decimal_magnitude_fits",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    magnitude < limit\n",
+          "replace": "    magnitude <= limit\n",
+          "defect": "Pack a coefficient exactly at the exclusive precision limit."
+        },
+        "columnar_exact_leg_field_mutant": {
+          "function": "rtdb_columnar::batch_step::exact_leg_field",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    same_name && same_type && same_metadata\n",
+          "replace": "    same_type && same_metadata\n",
+          "defect": "Select the wrong union leg with matching storage."
+        },
+        "columnar_filter_needs_picks_mutant": {
+          "function": "rtdb_columnar::batch_step::filter_needs_picks",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    selected && !explicit_picks\n",
+          "replace": "    selected\n",
+          "defect": "Charge compact picks twice for explicit selections."
+        },
+        "columnar_list_page_layout_mutant": {
+          "function": "rtdb_columnar::batch_step::list_page_layout",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    same_field && same_type && physical && rows == page_rows\n",
+          "replace": "    same_field && physical && rows == page_rows\n",
+          "defect": "Retain a page with a different logical type."
+        },
+        "columnar_nested_result_stable_mutant": {
+          "function": "rtdb_columnar::batch_step::nested_result_stable",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    stable && execution\n",
+          "replace": "    stable\n",
+          "defect": "Accept a leg whose execution type changes."
+        },
+        "columnar_plain_result_scalar_mutant": {
+          "function": "rtdb_columnar::batch_step::plain_result_scalar",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    copyable && !unsigned\n",
+          "replace": "    copyable\n",
+          "defect": "Allow unsigned children in a plain result."
+        },
+        "columnar_scalar_widen_candidate_mutant": {
+          "function": "rtdb_columnar::batch_step::scalar_widen_candidate",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    copyable && stable\n",
+          "replace": "    copyable || stable\n",
+          "defect": "Widen an unstable scalar source."
+        },
+        "columnar_stable_list_child_mutant": {
+          "function": "rtdb_columnar::batch_step::stable_list_child",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    supported && !nothing\n",
+          "replace": "    supported\n",
+          "defect": "Treat a bottom-typed list element as stable."
+        },
+        "columnar_union_reusable_mutant": {
+          "function": "rtdb_columnar::batch_step::union_reusable",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    stable && same_legs && same_layout\n",
+          "replace": "    stable && same_layout\n",
+          "defect": "Reuse a union with different logical legs."
+        },
+        "columnar_visible_exact_cell_mutant": {
+          "function": "rtdb_columnar::batch_step::visible_exact_cell",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    nullable || !null\n",
+          "replace": "    !null\n",
+          "defect": "Reject a null cell in a nullable target."
         }
       },
       "left_out": {

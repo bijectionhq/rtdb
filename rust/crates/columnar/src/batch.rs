@@ -555,10 +555,7 @@ impl SelectedColumn {
             return None;
         }
         self.arrow_cells().map(|cell| {
-            let null = match cell {
-                Some((array, field, _, row)) => arrow_cell_is_null(field, array, row)?,
-                None => true,
-            };
+            let null = cell.map_or(Some(true), |(array, field, _, row)| arrow_cell_is_null(field, array, row))?;
             Some(Some(null == is_null))
         }).collect()
     }
@@ -568,8 +565,7 @@ pub fn arrow_cell_is_null(field: &ArrowField, array: &dyn Array, row: usize) -> 
     match field.data_type() {
         DataType::Null => field.is_nullable().then_some(true),
         DataType::Union(fields, arrow_schema::UnionMode::Dense) => {
-            let leg = crate::parts::leg(fields, array, row).ok()?;
-            arrow_cell_is_null(leg.field, leg.array, leg.row)
+            crate::parts::leg(fields, array, row).map_or(None, |leg| arrow_cell_is_null(leg.field, leg.array, leg.row))
         }
         _ => Some(array.is_null(row)),
     }
@@ -589,15 +585,20 @@ fn arrow_value_bound(array: &dyn Array, field: &ArrowField, logical: Option<&Log
 }
 
 impl Column {
+    fn needs_filter_picks(&self) -> bool {
+        batch_step::filter_needs_picks(
+            matches!(self, Self::Selected(_)),
+            matches!(self, Self::Selected(SelectedColumn { cells: SelectedRows::Picks(_), .. })),
+        )
+    }
+
     pub fn borrow_plain_arrow(array: &ArrayRef, field: &Arc<ArrowField>) -> Self {
-        let logical = match field.data_type() {
+        let supported = matches!(field.data_type(),
             DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
             | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary
-            | DataType::Date32 | DataType::Timestamp(_, _) | DataType::Null if field.metadata().is_empty() => {
-                crate::from_field(field).ok().filter(|ty| *ty != LogicalType::Nothing)
-            }
-            _ => None,
-        };
+            | DataType::Date32 | DataType::Timestamp(_, _) | DataType::Null);
+        let logical = batch_step::borrowable_field(field.metadata().is_empty(), supported)
+            .then(|| resolved_field_type(field, None)).flatten().filter(|ty| *ty != LogicalType::Nothing);
         Self::Arrow { array: Arc::clone(array), field: Arc::clone(field), logical }
     }
 
@@ -1063,7 +1064,9 @@ fn list_page_matches_layout(
     page: &ColumnBatch, field: &Arc<ArrowField>, logical: &Option<LogicalType>,
 ) -> Option<Option<StoredVector>> {
     let [Column::Arrow { array, field: other, logical: other_type }] = page.columns.as_slice() else { return None; };
-    if other != field || other_type != logical || array.data_type() != field.data_type() || array.len() != page.len {
+    if !batch_step::list_page_layout(
+        other == field, other_type == logical, array.data_type() == field.data_type(), array.len(), page.len,
+    ) {
         return None;
     }
     Some(expansion_source(array, other, other_type, page.column_reservation(0)))
@@ -1212,22 +1215,30 @@ fn materialize_taken_rows(
     sources: Vec<Option<StoredVector>>, cells: Arc<Vec<(usize, usize)>>,
     keep_selection: bool, name: &str, mut scratch: Arc<MemoryReservation>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    let has_none = sources.iter().any(Option::is_none);
-    let has_fixed_binary = sources.iter().flatten().any(|(array, ..)| matches!(array.data_type(), DataType::FixedSizeBinary(_)));
-    if batch_step::take_arrow_output_mode(keep_selection, has_none, has_fixed_binary) {
+    if retain_taken_rows(&sources, keep_selection) {
         return Ok((Column::Selected(SelectedColumn::new(sources, cells)), scratch));
     }
     let lease = sole_charge(&mut scratch)?;
     let base = cells.len().checked_mul(64).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(size_error)?;
-    let bound = cells.iter().try_fold(base, |bound, &(source, row)| {
-        let Some((array, field, ..)) = sources.get(source).ok_or_else(row_error)? else { return Ok(bound) };
-        let cell = flat_copy_bytes(field, array.as_ref(), row)?;
-        batch_step::cell_copy_bound_step(bound, cell).ok_or_else(size_error)
-    })?;
+    let bound = taken_rows_bound(&sources, &cells, base)?;
     lease.cover(bound)?;
     let column = gather_cells(sources, &cells, name)?;
     if let Column::Arrow { array, .. } = &column { cover_built(&mut scratch, base, array.as_ref(), &[])?; }
     Ok((column, scratch))
+}
+
+fn retain_taken_rows(sources: &[Option<StoredVector>], keep_selection: bool) -> bool {
+    let has_none = sources.iter().any(Option::is_none);
+    let has_fixed_binary = sources.iter().flatten().any(|(array, ..)| matches!(array.data_type(), DataType::FixedSizeBinary(_)));
+    batch_step::take_arrow_output_mode(keep_selection, has_none, has_fixed_binary)
+}
+
+fn taken_rows_bound(sources: &[Option<StoredVector>], cells: &[(usize, usize)], base: usize) -> Result<usize> {
+    cells.iter().try_fold(base, |bound, &(source, row)| {
+        let Some((array, field, ..)) = sources.get(source).ok_or_else(row_error)? else { return Ok(bound) };
+        let cell = flat_copy_bytes(field, array.as_ref(), row)?;
+        batch_step::cell_copy_bound_step(bound, cell).ok_or_else(size_error)
+    })
 }
 
 pub fn take_arrow_rows<'a>(
@@ -1258,18 +1269,21 @@ pub fn take_arrow_rows<'a>(
 }
 
 pub fn flat_copy_bytes(field: &ArrowField, array: &dyn Array, row: usize) -> Result<usize> {
-    Ok(match array.data_type() {
-        DataType::Boolean => 1,
-        DataType::Utf8 => crate::parts::bytes::<arrow_array::types::Utf8Type>(array, row)?.len(),
-        DataType::Binary => crate::parts::bytes::<arrow_array::types::BinaryType>(array, row)?.len(),
-        DataType::LargeUtf8 => crate::parts::long_bytes::<arrow_array::types::LargeUtf8Type>(array, row)?.len(),
-        DataType::LargeBinary => crate::parts::long_bytes::<arrow_array::types::LargeBinaryType>(array, row)?.len(),
-        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| size_error())?,
-        ty => match ty.primitive_width() {
-            Some(width) => width,
-            None => crate::estimate_copy_cell_bytes(field, array, row)?,
-        },
-    })
+    match array.data_type() {
+        DataType::Boolean => Ok(1),
+        DataType::Utf8 => Ok(crate::parts::bytes::<arrow_array::types::Utf8Type>(array, row)?.len()),
+        DataType::Binary => Ok(crate::parts::bytes::<arrow_array::types::BinaryType>(array, row)?.len()),
+        _ => wide_copy_bytes(field, array, row),
+    }
+}
+
+fn wide_copy_bytes(field: &ArrowField, array: &dyn Array, row: usize) -> Result<usize> {
+    match array.data_type() {
+        DataType::LargeUtf8 => Ok(crate::parts::long_bytes::<arrow_array::types::LargeUtf8Type>(array, row)?.len()),
+        DataType::LargeBinary => Ok(crate::parts::long_bytes::<arrow_array::types::LargeBinaryType>(array, row)?.len()),
+        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| size_error()),
+        ty => ty.primitive_width().map_or_else(|| crate::estimate_copy_cell_bytes(field, array, row), Ok),
+    }
 }
 
 /// A temporal column as microsecond UTC timestamps; an upper bound at the end of time reads as null.
@@ -1559,8 +1573,12 @@ fn can_widen_mixed_source(
 ) -> bool {
     if !matches!(target, LogicalType::Union(_)) { return false; }
     let Some((_, source, Some(logical), _)) = vector else { return false; };
-    (plain_scalar(logical).is_some_and(copyable) && stable_read_layout(logical, source) && logical.join(target) == *target)
-        || exact_nested_result_leg(logical, source, target, field)
+    scalar_widens_to(logical, source, target) || exact_nested_result_leg(logical, source, target, field)
+}
+
+fn scalar_widens_to(logical: &LogicalType, source: &ArrowField, target: &LogicalType) -> bool {
+    let Some(scalar) = plain_scalar(logical) else { return false; };
+    batch_step::scalar_widen_candidate(copyable(scalar), stable_read_layout(logical, source)) && logical.join(target) == *target
 }
 
 fn accumulate_array_copy_bytes(field: &ArrowField, array: &dyn Array, mut bytes: usize) -> Result<usize> {
@@ -1827,9 +1845,10 @@ fn classify_scalar_active_array<'a>(
     if batch_step::is_absent_null_source(active.field.data_type() == &DataType::Null, active.field.is_nullable(), *actual != LogicalType::Null) {
         return Some(None);
     }
-    if plain_scalar(actual) == Some(scalar) && crate::execution_type(actual) == *actual
-        && active.field.data_type() == field.data_type() && active.field.metadata() == field.metadata()
-    {
+    if batch_step::active_scalar_matches(
+        plain_scalar(actual) == Some(scalar), crate::execution_type(actual) == *actual,
+        active.field.data_type() == field.data_type(), active.field.metadata() == field.metadata(),
+    ) {
         let index = arrays.len();
         arrays.push(active.array);
         return Some(Some(index));
@@ -1891,52 +1910,66 @@ fn exact_result_cell<'a>(cell: crate::ArrowCell<'a>, logical: Option<&LogicalTyp
     field: &ArrowField, memory: &Arc<MemoryBudget>) -> Option<crate::ArrowCell<'a>> {
     let scalar = plain_scalar(target).is_some_and(copyable);
     let (selected, actual) = resolve_exact_cell_type(cell, logical, scalar)?;
+    if !exact_layout(selected, &actual, target, field) { return None; }
+    if !scalar && admit_cell_read(selected.field, selected.array, Some(&actual), selected.row, memory).is_err() { return None; }
+    Some(selected)
+}
+
+fn exact_layout(selected: crate::ArrowCell<'_>, actual: &LogicalType, target: &LogicalType, field: &ArrowField) -> bool {
     let exact = batch_step::exact_cell_layout_matches(
         selected.field.data_type() == field.data_type(),
         selected.field.metadata() == field.metadata(),
         selected.array.data_type() == field.data_type(),
         selected.row, selected.array.len(),
-        actual == LogicalType::Nothing,
-        stable_read_layout(&actual, selected.field),
-        exact_logical_compatible(&actual, target),
+        *actual == LogicalType::Nothing,
+        stable_read_layout(actual, selected.field),
+        exact_logical_compatible(actual, target),
     );
-    if !exact || (!target.nullable() && selected.array.is_null(selected.row)) { return None; }
-    if !scalar && admit_cell_read(selected.field, selected.array, Some(&actual), selected.row, memory).is_err() { return None; }
-    Some(selected)
+    exact && batch_step::visible_exact_cell(target.nullable(), selected.array.is_null(selected.row))
 }
 
 fn resolve_exact_cell_type<'a>(
     cell: crate::ArrowCell<'a>, logical: Option<&LogicalType>, scalar: bool,
 ) -> Option<(crate::ArrowCell<'a>, LogicalType)> {
-    if scalar {
-        cell.logical_position(logical).ok()
-    } else {
-        let actual = match logical { Some(ty) => ty.clone(), None => crate::from_field(cell.field).ok()? };
-        Some((cell, actual))
-    }
+    if scalar { return cell.logical_position(logical).ok(); }
+    resolved_field_type(cell.field, logical).map(|actual| (cell, actual))
+}
+
+fn resolved_field_type(field: &ArrowField, logical: Option<&LogicalType>) -> Option<LogicalType> {
+    logical.cloned().or_else(|| crate::from_field(field).ok())
 }
 
 fn exact_nested_result_leg(logical: &LogicalType, source: &ArrowField, target: &LogicalType, field: &ArrowField) -> bool {
     let (LogicalType::Union(legs), DataType::Union(layouts, arrow_schema::UnionMode::Dense)) = (target, field.data_type())
         else { return false; };
-    let is_nested = matches!(logical, LogicalType::Struct(_) | LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), .. });
-    if !batch_step::exact_nested_leg_precheck(is_nested, legs.contains(logical), plain_result_children(logical), source.is_nullable()) {
-        return false;
-    }
+    if !nested_leg_candidate(logical, legs.contains(logical), source) { return false; }
     crate::leg_name(logical).is_ok_and(|name| layouts.iter().any(|(_, leg)| {
-        *leg.name() == name && leg.data_type() == source.data_type() && leg.metadata() == source.metadata()
+        batch_step::exact_leg_field(*leg.name() == name, leg.data_type() == source.data_type(), leg.metadata() == source.metadata())
     }))
+}
+
+fn nested_leg_candidate(logical: &LogicalType, member: bool, source: &ArrowField) -> bool {
+    let nested = matches!(logical, LogicalType::Struct(_) | LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), .. });
+    batch_step::exact_nested_leg_precheck(nested, member, plain_result_children(logical), source.is_nullable())
 }
 
 fn plain_result_children(logical: &LogicalType) -> bool {
     match logical {
-        LogicalType::Scalar(scalar) => copyable(scalar) && !matches!(scalar,
-            rtdb_storage_encoding::logical::ScalarType::U8 | rtdb_storage_encoding::logical::ScalarType::U16 | rtdb_storage_encoding::logical::ScalarType::U32 | rtdb_storage_encoding::logical::ScalarType::U64),
+        LogicalType::Scalar(scalar) => batch_step::plain_result_scalar(
+            copyable(scalar), matches!(scalar, ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64),
+        ),
         LogicalType::Null => true,
+        ty => plain_result_container(ty),
+    }
+}
+
+fn plain_result_container(logical: &LogicalType) -> bool {
+    match logical {
         LogicalType::Maybe(inner) => plain_result_children(inner),
         LogicalType::Struct(fields) => fields.values().all(plain_result_children),
         LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => plain_result_children(element),
-        _ => false,
+        LogicalType::List { .. } | LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_)
+        | LogicalType::Union(_) | LogicalType::RunEndEncoded { .. } => false,
     }
 }
 
@@ -1993,16 +2026,26 @@ fn stable_values(logical: &LogicalType) -> bool {
         LogicalType::Null | LogicalType::Nothing => true,
         LogicalType::Scalar(scalar) => stable_scalar(scalar),
         LogicalType::Maybe(ty) => stable_values(ty),
-        LogicalType::Struct(fields) => fields.values().all(stable_values),
-        LogicalType::List { kind, element } => stable_list_values(kind, element),
-        LogicalType::Union(legs) => legs.iter().all(stable_values),
-        _ => false,
+        ty => stable_container(ty),
     }
 }
 
+fn stable_container(logical: &LogicalType) -> bool {
+    match logical {
+        LogicalType::Struct(fields) => stable_children(fields.values()),
+        LogicalType::List { kind, element } => stable_list_values(kind, element),
+        LogicalType::Union(legs) => stable_children(legs.iter()),
+        LogicalType::RunEndEncoded { .. } | LogicalType::Maybe(_) | LogicalType::Scalar(_) | LogicalType::Nothing | LogicalType::Null => false,
+    }
+}
+
+fn stable_children<'a>(mut children: impl Iterator<Item = &'a LogicalType>) -> bool {
+    children.all(stable_values)
+}
+
 fn stable_list_values(kind: &ListKind, element: &LogicalType) -> bool {
-    matches!(kind, ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set | ListKind::Map { .. })
-        && *element != LogicalType::Nothing && stable_values(element)
+    let supported = matches!(kind, ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set | ListKind::Map { .. });
+    batch_step::stable_list_child(supported, *element == LogicalType::Nothing) && stable_values(element)
 }
 
 fn strip_maybe(logical: &LogicalType) -> &LogicalType {
@@ -2014,6 +2057,12 @@ fn conform_array(array: &ArrayRef, logical: &LogicalType, target: &LogicalType, 
     match (strip_maybe(logical), strip_maybe(target)) {
         (LogicalType::Null | LogicalType::Nothing, LogicalType::Null | LogicalType::Nothing) => conform_null_array(array, field),
         (LogicalType::Scalar(scalar), LogicalType::Scalar(expected)) => conform_scalar_array(array, scalar, expected, field),
+        (source, target) => conform_container(array, source, target, field),
+    }
+}
+
+fn conform_container(array: &ArrayRef, logical: &LogicalType, target: &LogicalType, field: &ArrowField) -> Option<ArrayRef> {
+    match (logical, target) {
         (LogicalType::Union(legs), LogicalType::Union(expected)) => conform_union_array(array, legs, expected, field),
         (LogicalType::Struct(children), LogicalType::Struct(expected)) => conform_struct_array(array, children, expected, field),
         (LogicalType::List { kind, element }, LogicalType::List { kind: expected_kind, element: expected }) => {
@@ -2038,12 +2087,16 @@ fn conform_union_array(
     expected: &rtdb_storage_encoding::ordered::OrderedSet<LogicalType>,
     field: &ArrowField,
 ) -> Option<ArrayRef> {
-    let kept = legs.iter().all(|leg| match leg {
+    let stable = legs.iter().all(stable_union_leg);
+    batch_step::union_reusable(stable, legs == expected, array.data_type() == field.data_type()).then(|| Arc::clone(array))
+}
+
+fn stable_union_leg(leg: &LogicalType) -> bool {
+    match leg {
         LogicalType::Scalar(scalar) => stable_scalar(scalar),
         LogicalType::Null => true,
-        _ => stable_values(leg) && crate::execution_type(leg) == *leg,
-    });
-    (kept && legs == expected && array.data_type() == field.data_type()).then(|| Arc::clone(array))
+        ty => batch_step::nested_result_stable(stable_values(ty), crate::execution_type(ty) == *ty),
+    }
 }
 
 fn conform_struct_array(
@@ -2052,12 +2105,16 @@ fn conform_struct_array(
 ) -> Option<ArrayRef> {
     let (DataType::Struct(fields), Some(structs)) = (field.data_type(), array.as_any().downcast_ref::<StructArray>()) else { return None };
     if !batch_step::conform_struct_widths_match(structs.num_columns(), fields.len(), children.len(), expected.len()) { return None; }
-    let mut columns = Vec::with_capacity(fields.len());
-    for target_field in fields.iter() {
-        let index = only_one(structs.num_columns(), |at| structs.fields().get(at).is_some_and(|source| source.name() == target_field.name()))?;
-        columns.push(conform_array(structs.column(index), children.get(target_field.name())?, expected.get(target_field.name())?, target_field)?);
-    }
-    StructArray::try_new_with_length(fields.clone(), columns, structs.nulls().cloned(), structs.len())
+    let columns = fields.iter().map(|target| {
+        let name = target.name();
+        let index = only_one(structs.num_columns(), |at| structs.fields().get(at).is_some_and(|source| source.name() == name))?;
+        conform_array(structs.column(index), children.get(name)?, expected.get(name)?, target)
+    }).collect::<Option<Vec<_>>>()?;
+    rebuilt_struct(structs, fields, columns)
+}
+
+fn rebuilt_struct(source: &StructArray, fields: &arrow_schema::Fields, columns: Vec<ArrayRef>) -> Option<ArrayRef> {
+    StructArray::try_new_with_length(fields.clone(), columns, source.nulls().cloned(), source.len())
         .ok().map(|array| Arc::new(array) as ArrayRef)
 }
 
@@ -2156,7 +2213,7 @@ impl ColumnBatch {
 
     fn reserve_filter_output(&self, selected: usize, has_span: bool, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
         let compact = if has_span { 0 } else {
-            self.columns.iter().filter(|column| matches!(column, Column::Selected(selected) if !matches!(selected.cells, SelectedRows::Picks(_)))).count()
+            self.columns.iter().filter(|column| column.needs_filter_picks()).count()
         };
         let picks = compact.checked_mul(selected).and_then(|cells| cells.checked_mul(size_of::<(usize, usize)>())).ok_or_else(size_error)?;
         let bytes = distinct_charges(self.page_charges(), memory)?;
@@ -2518,12 +2575,10 @@ fn packable_decimal(value: &Value) -> bool {
     if !batch_step::decimal128_precision_valid(decimal.bit_width.into(), decimal.unscaled.len(), decimal.precision) {
         return false;
     }
-    if let Ok(coefficient) = <[u8; 16]>::try_from(decimal.unscaled.as_slice())
-        && let Ok(precision) = u32::try_from(decimal.precision)
-    {
-        return i128::from_be_bytes(coefficient).unsigned_abs() < 10u128.pow(precision);
-    }
-    false
+    let coefficient = <[u8; 16]>::try_from(decimal.unscaled.as_slice());
+    let precision = u32::try_from(decimal.precision);
+    let (Ok(bytes), Ok(digits)) = (coefficient, precision) else { return false; };
+    batch_step::decimal_magnitude_fits(i128::from_be_bytes(bytes).unsigned_abs(), 10u128.pow(digits))
 }
 
 /// Column-at-a-time projection for input columns, scalar constants, `+ - *` over 64-bit integers and floats, records of

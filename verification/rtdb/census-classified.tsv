@@ -7950,6 +7950,20 @@ rust/crates/columnar/src/batch.rs	vector	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	window	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	with_column_capacity	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	working_set_bytes	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	conform_container	shell	Dispatches matching container pairs to the corresponding Arrow builders.
+rust/crates/columnar/src/batch.rs	exact_layout	shell	Projects Arrow layouts and row visibility into exact cell checks.
+rust/crates/columnar/src/batch.rs	needs_filter_picks	shell	Projects selection storage into filter_needs_picks.
+rust/crates/columnar/src/batch.rs	nested_leg_candidate	shell	Projects the logical container shape into exact_nested_leg_precheck.
+rust/crates/columnar/src/batch.rs	plain_result_container	shell	Walks list and struct children through plain_result_children.
+rust/crates/columnar/src/batch.rs	rebuilt_struct	shell	Reassembles conformed Arrow fields with source validity and length.
+rust/crates/columnar/src/batch.rs	resolved_field_type	shell	Clones the known logical type or decodes the Arrow field.
+rust/crates/columnar/src/batch.rs	retain_taken_rows	shell	Collects source presence and binary layout for take_arrow_output_mode.
+rust/crates/columnar/src/batch.rs	scalar_widens_to	shell	Checks the logical join for a scalar_widen_candidate.
+rust/crates/columnar/src/batch.rs	stable_children	shell	Applies stable_values to every struct field or union leg.
+rust/crates/columnar/src/batch.rs	stable_container	shell	Walks container children through stable_values and stable_list_child.
+rust/crates/columnar/src/batch.rs	stable_union_leg	shell	Reads scalar stability or compares nested execution layout using nested_result_stable.
+rust/crates/columnar/src/batch.rs	taken_rows_bound	shell	Folds Arrow byte estimates through cell_copy_bound_step.
+rust/crates/columnar/src/batch.rs	wide_copy_bytes	shell	Reads large offsets, fixed widths or the Arrow cell estimate.
 rust/crates/columnar/src/builders.rs	append	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
 rust/crates/columnar/src/builders.rs	append_dense	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
 rust/crates/columnar/src/builders.rs	append_n	shell	thin Arrow funded-builder wrapper delegating pure length, bitmap, and capacity decisions to builder_step/bit_run/row_ends
