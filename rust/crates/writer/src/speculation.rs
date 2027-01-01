@@ -221,24 +221,29 @@ impl DecisionSnapshot {
         let valid_from = rtdb_tx::decide::read_valid_from(&self.head, &kernel);
         let mut keys = dispatch_read_keys(&self.head, &kernel, authority)?;
         let mut reads = self.first_reads(&keys, usable_repair(repair, valid_from), valid_from, buffers, admission).await?;
-        let (mut replay_admission, replays) = (Admission::read(&self.memory)?, self.answer_replays(request));
+        let mut replays = self.answer_replays(request)?;
         let prepared = loop {
-            let more = match self.dispatch_prefetch_round(&kernel, &reads, cut, features, claims, authority, visibility, epoch, replays.as_ref())? {
+            let answers = replays.as_ref().map(|(answers, _)| answers);
+            let more = match self.dispatch_prefetch_round(&kernel, &reads, cut, features, claims, authority, visibility, epoch, answers)? {
                 Some(Dispatched::NeedReads(more)) => more,
                 Some(Dispatched::Decided(prepared)) => break prepared,
                 None | Some(Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Publication(_)) => return Ok((reads, None)),
             };
-            keys.extend(more.iter().cloned());
-            read_replays(replays.as_ref(), buffers, &mut replay_admission).await?;
+            if let Some((answers, replay_admission)) = &mut replays {
+                answers.read_pending(buffers, replay_admission).await?;
+            }
             reads = prefetch_from(&self.head, buffers, &more, reads, valid_from, admission).await?;
+            retain_round_keys(&mut keys, more);
         };
         let resolved = self.build_preresolved(prepared, request, &reads, keys, features, authority, visibility, epoch)?;
         Ok((reads, resolved))
     }
 
-    /// Where the answers that the decision replays are kept. Only an adapter's write replays any.
-    fn answer_replays(&self, request: &GuardedWrite) -> Option<rtdb_tx::transact::answer_replay::AnswerReplays> {
-        request.adapter.as_ref().map(|_| rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.memory))
+    /// Only an adapter's write needs an answer cache and its admission across rounds.
+    fn answer_replays(&self, request: &GuardedWrite) -> Result<Option<(rtdb_tx::transact::answer_replay::AnswerReplays, Admission)>> {
+        if request.adapter.is_none() { return Ok(None); }
+        let admission = Admission::read(&self.memory)?;
+        Ok(Some((rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.memory), admission)))
     }
 
     /// Reads the first round of `keys`. An earlier preparation leaves only the keys that it misses, or that changed since.
@@ -286,12 +291,9 @@ fn prepared_or_answer(dispatched: Dispatched) -> Result<ControlFlow<SpeculationD
     })
 }
 
-/// Reads what the replayed answers of a round still miss.
-async fn read_replays(
-    replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>, buffers: &Arc<BufferPool>, admission: &mut Admission,
-) -> Result<()> {
-    if let Some(replays) = replays { replays.read_pending(buffers, admission).await?; }
-    Ok(())
+/// Keep the entire first non-empty round, then move later keys into it.
+fn retain_round_keys(keys: &mut BTreeSet<ReadKey>, more: BTreeSet<ReadKey>) {
+    if keys.is_empty() { *keys = more; } else { keys.extend(more); }
 }
 
 type PendingQueue = order::Queue<StagedBatch, Arc<DbHead>>;
@@ -593,8 +595,8 @@ impl SpeculativeHead {
     }
 
     fn parallel_receipt_iid(resolved: &PreResolved) -> Option<rtdb_storage_encoding::id::Iid> {
-        let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
-        resolved.append.write().tables().get(&receipts_table)
+        let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table_ref();
+        resolved.append.write().tables().get(receipts_table)
             .and_then(|w| w.batch())
             .and_then(|b| b.header(0).ok())
             .map(|h| h.iid)
@@ -989,6 +991,39 @@ mod tests {
     use rtdb_storage_encoding::id::{EntityId, TableRef};
 
     use super::*;
+
+    #[test]
+    fn later_prefetch_rounds_transfer_their_key_buffers_and_keep_the_whole_plan() {
+        let mut keys = BTreeSet::new();
+        let mut expected = BTreeSet::new();
+        for n in 1..=4 {
+            let receipt = TransactState::receipt_read_key(&delete(&[n; 16]).key, Some([n; 32]));
+            let range = ReadKey::Range { table: TableRef::new("public", "docs"), lo: vec![n; 512], hi: vec![n + 1; 512] };
+            let ReadKey::Range { lo, hi, .. } = &range else { unreachable!() };
+            let buffers = (lo.as_ptr() as usize, hi.as_ptr() as usize);
+            expected.extend([receipt.clone(), range.clone()]);
+            let lookup = range.clone();
+            retain_round_keys(&mut keys, BTreeSet::from([receipt, range]));
+            let ReadKey::Range { lo, hi, .. } = keys.get(&lookup).unwrap() else { unreachable!() };
+            assert_eq!((lo.as_ptr() as usize, hi.as_ptr() as usize), buffers);
+            retain_round_keys(&mut keys, BTreeSet::from([lookup]));
+            retain_round_keys(&mut keys, BTreeSet::new());
+            assert_eq!(keys, expected);
+        }
+    }
+
+    #[test]
+    fn replay_admission_belongs_only_to_adapter_prefetch() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let pipeline = speculative(&store);
+        let snapshot = pipeline.decision_snapshot()?;
+        assert!(snapshot.answer_replays(&delete(&[1; 16]))?.is_none());
+        let adapter = adapter_write(2, vec![], vec![adapter_put_other(b"p", b"k", "value")], None);
+        let (_, admission) = snapshot.answer_replays(&adapter)?.unwrap();
+        assert_eq!(admission.charged(), 0);
+        assert!(Arc::ptr_eq(admission.reservation().budget(), pipeline.durable().memory()));
+        Ok(())
+    }
 
     #[test]
     fn adapter_rebinding_rejects_each_lower_bound_and_an_explicit_upper_bound() {
@@ -2196,6 +2231,9 @@ mod tests {
             None,
         ).await?;
         let resolved = resolved.expect("standard typed adapter submit must pre-resolve");
+        let expected = pipeline.durable().anchored_receipt_iid(&request.key, None, request.anchor);
+        assert_eq!(SpeculativeHead::parallel_receipt_iid(&resolved), Some(expected));
+        assert!(resolved.keys.iter().all(|key| reads.contains(key)));
         let original = Arc::downgrade(&request);
         drop(request);
         let request = original.upgrade().expect("the prepared append retains the same immutable submission");
