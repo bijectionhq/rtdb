@@ -9,6 +9,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_step;
 
+use rtdb_storage_encoding::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use rtdb_storage_encoding::valid_coverage::separate;
 #[cfg(verus_keep_ghost)]
@@ -86,27 +87,42 @@ impl Ended {
 ))]
 pub fn ended(slices: &[(i64, i64)], lo: i64, hi: i64) -> Option<Ended> {
     if lo >= hi { return None; }
-    let mut start = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            start <= slices@.len(),
-            forall|i: int| 0 <= i < start ==> (#[trigger] slices@[i]).1 <= lo,
-        decreases slices@.len() - start,
-    ))]
-    while start < slices.len() && slices[start].1 <= lo { start += 1; }
-    let mut end = start;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            start <= end <= slices@.len(),
-            forall|i: int| start <= i < end ==> (#[trigger] slices@[i]).0 < hi,
-        decreases slices@.len() - end,
-    ))]
-    while end < slices.len() && slices[end].0 < hi { end += 1; }
+    // Both endpoints increase along the disjoint slices. Touching the edit alone never ends a slice.
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = |slice: (i64, i64)| slice.1 <= lo; }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost reached = |slice: (i64, i64)| slice.0 < hi; }
+    let ends_before = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (slice.1 <= lo)))]
+        |slice: &(i64, i64)| -> bool { slice.1 <= lo }
+    };
+    let starts_before = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (slice.0 < hi)))]
+        |slice: &(i64, i64)| -> bool { slice.0 < hi }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(before) }
+    let start = cut::partition_point(slices, ends_before);
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(reached) }
+    let end = cut::partition_within(slices, start, slices.len(), starts_before);
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert forall|i: int, j: int| 0 <= i < j < slices@.len() && before(#[trigger] slices@[j])
+            implies before(#[trigger] slices@[i]) by { assert(slices@[i].1 < slices@[j].0 && slices@[j].0 < slices@[j].1); }
+        assert forall|i: int, j: int| start <= i < j < slices@.len() && reached(#[trigger] slices@[j])
+            implies reached(#[trigger] slices@[i]) by { assert(slices@[i].0 < slices@[i].1 && slices@[i].1 < slices@[j].0); }
+        assert(cut::descends(slices@, before, 0, slices@.len() as int));
+        assert(cut::descends(slices@, reached, start as int, slices@.len() as int));
+        assert(cut::cut(slices@, before, 0, start as int, slices@.len() as int));
+        assert(cut::cut(slices@, reached, start as int, end as int, slices@.len() as int));
         assert forall|i: int| 0 <= i < slices@.len() implies met(#[trigger] slices@[i], lo, hi) == (start <= i < end) by {
-            if start < i { assert(slices@[start as int].1 < slices@[i].0 && slices@[i].0 < slices@[i].1); }
-            if end < i { assert(slices@[end as int].1 < slices@[i].0 && slices@[end as int].0 < slices@[end as int].1); }
+            if i < start {
+                assert(before(slices@[i]));
+            } else {
+                assert(!before(slices@[i]));
+                if i < end { assert(reached(slices@[i])); } else { assert(!reached(slices@[i])); }
+            }
         }
     }
     if start == end { return None; }
@@ -125,6 +141,35 @@ mod tests {
     use super::*;
 
     fn held(slices: &[(i64, i64)], at: i64) -> i64 { slices.iter().filter(|(lo, hi)| *lo <= at && at < *hi).count() as i64 }
+
+    #[test]
+    fn both_cuts_of_a_fragmented_version_match_intersection_including_touching_edges() {
+        let mut spans = vec![(i64::MIN, i64::MIN + 5)];
+        spans.extend((-512i64..=512).map(|i| (i * 5, i * 5 + 3)));
+        spans.push((i64::MAX - 5, i64::MAX));
+        let bounds = [
+            i64::MIN, i64::MIN + 5, -2561, -2560, -2559, -2557, -4, -2, -1, 0, 1, 2, 3, 5,
+            2558, 2559, 2560, 2562, 2563, 2564, i64::MAX - 5, i64::MAX - 1, i64::MAX,
+        ];
+        for n in [0, 1, 2, 16, 511, 512, 513, spans.len()] {
+            let slices = &spans[..n];
+            for lo in bounds {
+                for hi in bounds {
+                    let meets = |&(a, b): &(i64, i64)| a.max(lo) < b.min(hi);
+                    let expected = slices.iter().position(meets).map(|first| {
+                        let last = slices.iter().rposition(meets).unwrap();
+                        Ended {
+                            start: first,
+                            end: last + 1,
+                            left: (slices[first].0 < lo).then_some((slices[first].0, lo)),
+                            right: (hi < slices[last].1).then_some((hi, slices[last].1)),
+                        }
+                    });
+                    assert_eq!(ended(slices, lo, hi), expected, "{lo}..{hi} over {n} slices");
+                }
+            }
+        }
+    }
 
     #[test]
     fn what_ends_and_what_survives_add_up_to_what_is_left() {
