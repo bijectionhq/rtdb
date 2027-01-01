@@ -1068,14 +1068,18 @@ impl<'a> JsonParser<'a> {
         while !self.consume_if('}') {
             let key = self.parse_string()?;
             self.expect_char(':')?;
-            match key.as_str() {
-                "version" => version = self.parse_u64()? as u32,
-                "records" => records = self.parse_records()?,
-                _ => self.skip_value()?,
-            }
+            self.apply_corpus_field(&key, &mut version, &mut records)?;
             self.consume_comma();
         }
         Ok(FrontierCorpus { version, records })
+    }
+
+    fn apply_corpus_field(&mut self, key: &str, version: &mut u32, records: &mut Vec<FrontierRecord>) -> Result<(), String> {
+        match key {
+            "version" => self.parse_u64().map(|value| *version = value as u32),
+            "records" => self.parse_records().map(|value| *records = value),
+            _ => self.skip_value(),
+        }
     }
 
     fn parse_records(&mut self) -> Result<Vec<FrontierRecord>, String> {
@@ -1100,13 +1104,12 @@ impl<'a> JsonParser<'a> {
 
     fn apply_step_field(&mut self, key: &str, step: &mut BranchStep) -> Result<(), String> {
         match key {
-            "depth" => step.depth = self.parse_u64()? as u32,
-            "step_offset" => step.step_offset = self.parse_u64()? as u32,
-            "mutation" => step.mutation = FaultMutation::from_str(&self.parse_string()?)?,
-            "child_seed" => step.child_seed = self.parse_u64()?,
-            _ => self.skip_value()?,
+            "depth" => self.parse_u64().map(|value| step.depth = value as u32),
+            "step_offset" => self.parse_u64().map(|value| step.step_offset = value as u32),
+            "mutation" => self.parse_string().and_then(|name| FaultMutation::from_str(&name)).map(|value| step.mutation = value),
+            "child_seed" => self.parse_u64().map(|value| step.child_seed = value),
+            _ => self.skip_value(),
         }
-        Ok(())
     }
 
     fn parse_step(&mut self) -> Result<BranchStep, String> {

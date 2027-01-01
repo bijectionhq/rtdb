@@ -156,6 +156,10 @@ impl Writer<'_> {
             rtdb_effects::yield_now().await;
         }
         let address = self.store.put_allocated(descriptor, bytes).await?;
+        Self::published_edge(&page, address, descriptor)
+    }
+
+    fn published_edge(page: &Page, address: PhysicalObjectName, descriptor: PageDescriptor) -> Result<Edge> {
         let root = RootRef::at(address, descriptor)?;
         let (first, last) = page.fences()?;
         Ok(Edge {

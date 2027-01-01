@@ -279,6 +279,10 @@ pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(|error| invalid(error.to_string()))?;
     // The columns were built here and have no null, so nothing has to be copied.
     if !rtdb_columnar::page_holds_only_rows(&batch)? { return Err(invalid("A page holds more than its rows")); }
+    encode_batch(batch, schema, height)
+}
+
+fn encode_batch(batch: RecordBatch, schema: SchemaRef, height: u8) -> Result<(PageDescriptor, Bytes)> {
     let mut bytes = Vec::new();
     {
         let mut writer = FileWriter::try_new(&mut bytes, &schema).map_err(|error| invalid(error.to_string()))?;
@@ -420,18 +424,33 @@ fn page_layout<'a>(footer: rtdb_arrow_ipc::Footer<'a>, height: u8) -> Result<(Sc
     Ok((actual, blocks.get(0)))
 }
 
-fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
-    let place = footer_in(&bytes).map_err(|error| invalid(error.to_string()))?;
+fn page_footer(bytes: &Buffer) -> Result<(rtdb_arrow_ipc::Footer<'_>, usize)> {
+    let place = footer_in(bytes).map_err(|error| invalid(error.to_string()))?;
     let footer_start = place.start;
-    let footer = rtdb_arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?).map_err(|error| invalid(error.to_string()))?;
-    let (actual, block) = page_layout(footer, height)?;
-    let (metadata, body) = file_block(block, 8..footer_start as u64)
-        .map_err(|error| invalid(error.to_string()))?
-        .within(bytes.len())
-        .ok_or_else(|| invalid("Arrow block passes its file"))?;
+    let data = bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?;
+    let footer = rtdb_arrow_ipc::root_as_footer(data).map_err(|error| invalid(error.to_string()))?;
+    Ok((footer, footer_start))
+}
+
+fn page_message(bytes: &Buffer, metadata: Range<usize>) -> Result<rtdb_arrow_ipc::Message<'_>> {
     let metadata = bytes.get(metadata).ok_or_else(|| invalid("Arrow block passes its file"))?;
-    let header = metadata.get(block_header(metadata).map_err(|error| invalid(error.to_string()))?).ok_or_else(|| invalid("Arrow block passes its file"))?;
-    let message = rtdb_arrow_ipc::root_as_message(header).map_err(|error| invalid(error.to_string()))?;
+    let range = block_header(metadata).map_err(|error| invalid(error.to_string()))?;
+    let header = metadata.get(range).ok_or_else(|| invalid("Arrow block passes its file"))?;
+    rtdb_arrow_ipc::root_as_message(header).map_err(|error| invalid(error.to_string()))
+}
+
+fn page_spans(block: &rtdb_arrow_ipc::Block, footer_start: usize, total: usize) -> Result<(Range<usize>, Range<usize>)> {
+    file_block(block, 8..footer_start as u64)
+        .map_err(|error| invalid(error.to_string()))?
+        .within(total)
+        .ok_or_else(|| invalid("Arrow block passes its file"))
+}
+
+fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
+    let (footer, footer_start) = page_footer(&bytes)?;
+    let (actual, block) = page_layout(footer, height)?;
+    let (metadata, body) = page_spans(block, footer_start, bytes.len())?;
+    let message = page_message(&bytes, metadata)?;
     if !cow_page_step::block_matches(
         footer.version() == MetadataVersion::V1, message.version() == footer.version(), message.bodyLength(), body.len(),
     ) {
@@ -501,20 +520,25 @@ fn branch_digests(batch: &RecordBatch) -> Result<Vec<PageDigest>> {
         .ok_or_else(|| invalid("Unexpected Arrow page layout"))
 }
 
-fn decode_branch(batch: &RecordBatch, height: u8) -> Result<DecodedPage> {
-    let count = batch.num_rows();
-    let binary = |i| binary_column(batch, i);
-    let (firsts, lasts, summaries) = (binary(0)?, binary(1)?, binary(4)?);
-    let digests = branch_digests(batch)?;
-    let lengths = batch
-        .column(3)
-        .as_any()
-        .downcast_ref::<UInt64Array>()
+fn branch_cells(batch: &RecordBatch) -> Result<(&BinaryArray, &BinaryArray, &BinaryArray)> {
+    Ok((binary_column(batch, 0)?, binary_column(batch, 1)?, binary_column(batch, 4)?))
+}
+
+fn branch_references(batch: &RecordBatch) -> Result<(&UInt64Array, Vec<PhysicalObjectName>)> {
+    let lengths = batch.column(3).as_any().downcast_ref::<UInt64Array>()
         .ok_or_else(|| invalid("Unexpected Arrow page layout"))?;
-    let allocations = binary(5)?;
-    let addresses = (0..count)
+    let allocations = binary_column(batch, 5)?;
+    let addresses = (0..batch.num_rows())
         .map(|row| decode_allocation(allocations.value(row)))
         .collect::<Result<Vec<_>>>()?;
+    Ok((lengths, addresses))
+}
+
+fn decode_branch(batch: &RecordBatch, height: u8) -> Result<DecodedPage> {
+    let count = batch.num_rows();
+    let (firsts, lasts, summaries) = branch_cells(batch)?;
+    let digests = branch_digests(batch)?;
+    let (lengths, addresses) = branch_references(batch)?;
     let child_height = cow_page_step::child_height(height);
     if !in_order(count, |row| (firsts.value(row), lasts.value(row))) { return Err(branch_order()); }
     for row in 0..count { validate_reference(child_height, lengths.value(row))?; }

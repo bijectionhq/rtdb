@@ -50,7 +50,14 @@ pub struct ViewPage {
 pub(crate) async fn read(database: &(impl Database + ?Sized), request: &ViewRequest) -> Result<ViewPage, Anomaly> {
     let view = &request.view;
     let query = view.query(request.selected.clone(), &request.scope)?;
-    let mut page = database.read(&request.asking(request.at, query.clone().into())).await?;
+    let page = database.read(&request.asking(request.at, query.clone().into())).await?;
+    finish_view(database, request, query, page).await
+}
+
+async fn finish_view(
+    database: &(impl Database + ?Sized), request: &ViewRequest, query: Query, mut page: crate::ReadPage,
+) -> Result<ViewPage, Anomaly> {
+    let view = &request.view;
     let Answered { def, answer, .. } = page.answers.pop().ok_or_else(broken)?;
     // The rows alone would answer as well, and take a scan of the whole scope for it.
     if !view.is_kept_by(&def) {

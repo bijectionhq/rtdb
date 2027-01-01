@@ -7866,6 +7866,7 @@ rust/crates/client-api/src/schema.rs	step	shell	Delegates pending builds to buil
 rust/crates/client-api/src/schema.rs	submit	shell	submits one step under a key of its own and settles one in doubt
 rust/crates/client-api/src/schema.rs	take	shell	notes what one step of a table came to
 rust/crates/client-api/src/schema.rs	with_views	shell	adds the index of each view and refuses a name that is taken
+rust/crates/client-api/src/view.rs	finish_view	shell	Checks view ownership and finishes the first page at its observed cut.
 rust/crates/client-api/src/view.rs	append_view_rows	shell	Collects view rows and separates query and section continuations.
 rust/crates/client-api/src/view.rs	set_rows_cursor	shell	Installs a primary cursor only on a rows query.
 rust/crates/client-api/src/view.rs	broken	shell	names one fault
@@ -10143,6 +10144,12 @@ rust/crates/conformance/src/vectors.rs	uniqueness	shell	Lists unique holder edit
 rust/crates/conformance/src/vectors.rs	vectors	shell	Concatenates the fixed scenario roster at the supplied epoch.
 rust/crates/conformance/src/vectors.rs	visibility_declarations	shell	Wires labelled and unlabelled rows to fixed declaration, drop and edit steps.
 rust/crates/conformance/src/vectors.rs	visibility_table	shell	Supplies the nullable label and counter columns for a visibility declaration.
+rust/crates/cow-tree/src/cow_page.rs	branch_cells	shell	Reads binary fence and summary columns in wire order.
+rust/crates/cow-tree/src/cow_page.rs	branch_references	shell	Decodes lengths and allocation names from the branch columns.
+rust/crates/cow-tree/src/cow_page.rs	encode_batch	shell	Writes a checked Arrow batch and describes the resulting bytes.
+rust/crates/cow-tree/src/cow_page.rs	page_footer	shell	Borrows the footer at the checked file offset.
+rust/crates/cow-tree/src/cow_page.rs	page_message	shell	Opens the Arrow message inside the selected metadata span.
+rust/crates/cow-tree/src/cow_page.rs	page_spans	shell	Resolves the checked block spans in the file.
 rust/crates/cow-tree/src/cow_page.rs	branch_digests	shell	Decodes fixed-width digest cells and rejects invalid widths.
 rust/crates/cow-tree/src/cow_page.rs	check_cells	shell	Checks each decoded column against the dense cell rule.
 rust/crates/cow-tree/src/cow_page.rs	check_height	shell	Checks the encoded height using leaf and child height rules.
@@ -10178,6 +10185,7 @@ rust/crates/cow-tree/src/cow_page.rs	schema	shell	selects the Arrow schema for t
 rust/crates/cow-tree/src/cow_page.rs	try_from	shell	assembles or validates a page reference using the reference limits
 rust/crates/cow-tree/src/cow_page.rs	validate	shell	assembles or validates a page reference using the reference limits
 rust/crates/cow-tree/src/cow_page.rs	validate_reference	shell	maps reference bounds failure to a typed anomaly
+rust/crates/cow-tree/src/lib.rs	published_edge	shell	Pairs the checked allocation reference with the published page fences.
 rust/crates/cow-tree/src/lib.rs	after_row	shell	Compares the other lower fence with the row key.
 rust/crates/cow-tree/src/lib.rs	diff_rows	shell	Executes the row action emitted by diff_step_action.
 rust/crates/cow-tree/src/lib.rs	emit_difference	shell	Passes emitted differences to the visitor.
@@ -20208,6 +20216,7 @@ rust/crates/grpc/src/status.rs	unsupported	shell	adds the rejected feature to th
 rust/crates/grpc/src/status.rs	with_write	shell	applies the selected mapping and attaches the write state
 rust/crates/grpc/src/status.rs	write_end	shell	encodes the anomaly of the write ending
 rust/crates/grpc/src/traffic_lane.rs	parse	shell	reads the first two metadata values and passes presence and decoding separately to lane_named for selection or refusal
+rust/crates/guidance/src/lib.rs	apply_corpus_field	shell	Decodes a corpus version or list of records and propagates parse errors.
 rust/crates/guidance/src/lib.rs	apply_record_metrics	shell	Decodes numeric frontier fields and skips unknown JSON values.
 rust/crates/guidance/src/lib.rs	initial_max_score	shell	Computes the initial logarithmic score for a maximum.
 rust/crates/guidance/src/lib.rs	merge_record	shell	Combines metrics only for matching suite and lineage.
