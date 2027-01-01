@@ -173,22 +173,24 @@ impl Writer<'_> {
     /// edges' height for edges. An empty run publishes nothing. Only the root and its lift publish this way; every
     /// page below the root goes through `cut`.
     async fn publish(&mut self, run: Run) -> Result<Vec<Edge>> {
-        let mut published = Vec::new();
         match run.items {
             Items::Rows(rows) => {
-                for page in split_step::cut_balanced(rows, MAX_LEAF_ROWS) {
+                let pages = split_step::cut_balanced(rows, MAX_LEAF_ROWS);
+                let mut published = Vec::with_capacity(pages.len());
+                for page in pages {
                     published.push(self.write(Page::Leaf(page), 0).await?);
                 }
+                Ok(published)
             }
-            Items::Edges(edges) => return self.publish_edges(edges).await,
+            Items::Edges(edges) => self.publish_edges(edges).await,
         }
-        Ok(published)
     }
 
     async fn publish_edges(&mut self, edges: Vec<Edge>) -> Result<Vec<Edge>> {
-        let mut published = Vec::new();
-        let Some(height) = edges.first().map(|edge| edge.root.height + 1) else { return Ok(published) };
-        for page in split_step::cut_balanced(edges, MAX_FANOUT) {
+        let Some(height) = edges.first().map(|edge| edge.root.height + 1) else { return Ok(Vec::new()) };
+        let pages = split_step::cut_balanced(edges, MAX_FANOUT);
+        let mut published = Vec::with_capacity(pages.len());
+        for page in pages {
             published.push(self.write(Page::Branch(page), height).await?);
         }
         Ok(published)
@@ -1378,6 +1380,21 @@ mod tests {
     fn a_balanced_cut_never_leaves_a_lone_tail() {
         let pages = split_step::cut_balanced((0..4033).collect::<Vec<_>>(), MAX_FANOUT);
         assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [64].into_iter().chain([63; 63]).collect::<Vec<_>>());
+        assert!(pages.iter().all(|page| page.capacity() <= MAX_FANOUT));
+        assert!(pages.into_iter().flatten().eq(0..4033));
+    }
+
+    #[test]
+    fn a_single_page_keeps_its_buffer_and_an_empty_run_publishes_nothing() {
+        assert!(split_step::cut_balanced(Vec::<Row>::new(), MAX_LEAF_ROWS).is_empty());
+        for count in [1, MAX_LEAF_ROWS / 2, MAX_LEAF_ROWS] {
+            let rows = (0..count).collect::<Vec<_>>();
+            let buffer = rows.as_ptr();
+            let pages = split_step::cut_balanced(rows, MAX_LEAF_ROWS);
+            assert_eq!(pages.len(), 1);
+            assert_eq!(pages[0].as_ptr(), buffer);
+            assert!(pages[0].iter().copied().eq(0..count));
+        }
     }
 
     #[tokio::test]

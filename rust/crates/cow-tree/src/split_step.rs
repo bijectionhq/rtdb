@@ -26,7 +26,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -195,11 +195,23 @@ pub(crate) fn cut_balanced<T>(items: Vec<T>, max: usize) -> Vec<Vec<T>> {
         assert(len == base * pages + extra && extra < pages) by (nonlinear_arith)
             requires pages > 0, base == len / pages, extra == len % pages;
         assert(original.subrange(0, 0) =~= Seq::<T>::empty());
+        assert(original.subrange(0, len as int) =~= original);
     }
     let mut cut: Vec<Vec<T>> = Vec::with_capacity(pages);
     #[cfg(verus_keep_ghost)]
     proof! { assert(joined(cut@) =~= Seq::<T>::empty()) by { reveal(joined); } }
-    let mut rest = items;
+    if pages == 1 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            joined_push(cut@, items);
+            assert(joined(cut@) + original =~= original);
+            assert(base == len && extra == 0);
+        }
+        cut.push(items);
+        return cut;
+    }
+    // Taking a prefix by splitting off the tail would move every later page again at each cut.
+    let mut rest = items.into_iter();
     let mut page = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -213,7 +225,8 @@ pub(crate) fn cut_balanced<T>(items: Vec<T>, max: usize) -> Vec<Vec<T>> {
             page <= pages,
             cut@.len() == page,
             0 <= consumed(page as int, base as int, extra as int) <= len,
-            rest@ == original.subrange(consumed(page as int, base as int, extra as int), len as int),
+            IteratorSpec::obeys_prophetic_iter_laws(&rest),
+            IteratorSpec::remaining(&rest) == original.subrange(consumed(page as int, base as int, extra as int), len as int),
             joined(cut@) == original.subrange(0, consumed(page as int, base as int, extra as int)),
             forall|done: int| 0 <= done < page
                 ==> (#[trigger] cut@[done])@.len() == base + if done < extra { 1int } else { 0int },
@@ -232,15 +245,43 @@ pub(crate) fn cut_balanced<T>(items: Vec<T>, max: usize) -> Vec<Vec<T>> {
             assert(consumed(page + 1, base as int, extra as int)
                 == consumed(page as int, base as int, extra as int) + take);
         }
-        let tail = rest.split_off(take);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = IteratorSpec::remaining(&rest); }
+        let mut part = Vec::with_capacity(take);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(part@ + before =~= before); }
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                part@.len() <= take <= before.len(),
+                IteratorSpec::obeys_prophetic_iter_laws(&rest),
+                part@ + IteratorSpec::remaining(&rest) == before,
+            ensures
+                part@.len() == take,
+                part@ + IteratorSpec::remaining(&rest) == before,
+            decreases take - part@.len(),
+        ))]
+        while part.len() < take {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost source = IteratorSpec::remaining(&rest); }
+            let Some(item) = rest.next() else { break };
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(source =~= seq![item] + IteratorSpec::remaining(&rest));
+                assert(part@.push(item) + IteratorSpec::remaining(&rest) =~= before);
+            }
+            part.push(item);
+        }
         #[cfg(verus_keep_ghost)]
         proof! {
-            joined_push(cut@, rest);
-            assert(original.subrange(0, consumed(page as int, base as int, extra as int)) + rest@
-                =~= original.subrange(0, consumed(page + 1, base as int, extra as int)));
+            let start = consumed(page as int, base as int, extra as int);
+            let end = consumed(page + 1, base as int, extra as int);
+            assert(part@ =~= before.take(take as int));
+            assert(IteratorSpec::remaining(&rest) =~= before.skip(take as int));
+            assert(IteratorSpec::remaining(&rest) =~= original.subrange(end, len as int));
+            joined_push(cut@, part);
+            assert(original.subrange(0, start) + part@ =~= original.subrange(0, end));
         }
-        cut.push(rest);
-        rest = tail;
+        cut.push(part);
         page += 1;
     }
     #[cfg(verus_keep_ghost)]
