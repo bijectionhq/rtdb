@@ -67087,7 +67087,11 @@
         "rtdb_file_rewrite::unit_search::held_step::candidate": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
         "rtdb_file_rewrite::unit_search::held_step::earliest_due": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
         "rtdb_file_rewrite::unit_search::held_step::has_hit": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
-        "rtdb_file_rewrite::unit_search::held_step::receipt_probe": "rust/crates/file-rewrite/src/unit_search/held_step.rs"
+        "rtdb_file_rewrite::unit_search::held_step::receipt_probe": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+        "rtdb_file_rewrite::page_values::page_step::directory": "rust/crates/file-rewrite/src/page_values/page_step.rs",
+        "rtdb_file_rewrite::page_values::page_step::leaf_patch": "rust/crates/file-rewrite/src/page_values/page_step.rs",
+        "rtdb_file_rewrite::page_values::slot_step::rewrite_required": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+        "rtdb_file_rewrite::page_values::slot_step::payload_free_leg": "rust/crates/file-rewrite/src/page_values/slot_step.rs"
       },
       "controls": {
         "a_delete_of_an_erased_row_stays": {
@@ -67345,6 +67349,34 @@
           "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
           "find": "    deadline.is_some()",
           "replace": "    matches!(deadline, Some(by) if by != 0)"
+        },
+        "file-rewrite-directory": {
+          "function": "rtdb_file_rewrite::page_values::page_step::directory",
+          "file": "rust/crates/file-rewrite/src/page_values/page_step.rs",
+          "find": "Some(directory) => Ok(Some(directory)),",
+          "replace": "Some(directory) => Ok(None),",
+          "defect": "Lose an indexed directory."
+        },
+        "file-rewrite-leaf-patch": {
+          "function": "rtdb_file_rewrite::page_values::page_step::leaf_patch",
+          "file": "rust/crates/file-rewrite/src/page_values/page_step.rs",
+          "find": "Some(index) => lookup(index),",
+          "replace": "Some(index) => None,",
+          "defect": "Skip the requested leaf lookup."
+        },
+        "file-rewrite-rewrite-required": {
+          "function": "rtdb_file_rewrite::page_values::slot_step::rewrite_required",
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "count != 0",
+          "replace": "count == 0",
+          "defect": "Rewrite only untouched pages."
+        },
+        "file-rewrite-payload-free-leg": {
+          "function": "rtdb_file_rewrite::page_values::slot_step::payload_free_leg",
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "Some((id, true)) => Some(id),",
+          "replace": "Some((id, true)) => None,",
+          "defect": "Refuse a null operation leg."
         }
       }
     },

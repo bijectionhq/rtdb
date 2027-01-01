@@ -20,7 +20,7 @@ use {
     rtdb_columnar::frame_digest::frame_digest,
 };
 
-use rtdb_format::{LeafTimes, event::{ENTITY_KEY_FIELD, EVIDENCE_FIELDS}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, page_directory::PageDirectory, run_index::RunIndexRef};
+use rtdb_format::{LeafTimes, event::{ENTITY_KEY_FIELD, EVIDENCE_FIELDS}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode, OpenedMetadata}, page_directory::PageDirectory, run_index::RunIndexRef};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
@@ -66,7 +66,7 @@ pub fn slot_event_page(
 ) -> Result<Option<PageRedaction>> {
     let events = EventBatch::new(batch.clone())?;
     let (slots, kinds) = named_slots(batch.num_rows(), &events, slot)?;
-    if slots.is_empty() { return Ok(None); }
+    if !slot_step::rewrite_required(slots.len()) { return Ok(None); }
     let (slotted, erased): (Vec<bool>, Vec<bool>) = kinds.iter().copied().map(slot_step::slot_masks).unzip();
 
     let schema = batch.schema();
@@ -75,18 +75,23 @@ pub fn slot_event_page(
     replace(&mut columns, index("op")?, |column| slotted_operations(column, &kinds, memory))?;
     replace(&mut columns, index("_valid_from")?, |column| with_slot_time(column, &erased, Interval::ALL.lower()))?;
     replace(&mut columns, index("_valid_to")?, |column| with_slot_time(column, &erased, Interval::ALL.upper()))?;
-    if let Ok(entity_keys) = schema.index_of(ENTITY_KEY_FIELD) {
-        replace(&mut columns, entity_keys, |column| without_entity_keys(column, &slotted))?;
-    }
-    for evidence in EVIDENCE_FIELDS {
-        if let Ok(index) = schema.index_of(evidence) {
-            replace(&mut columns, index, |column| without_evidence(column, &slotted))?;
-        }
-    }
+    clear_slot_evidence(&schema, &mut columns, &slotted)?;
     let batch = same_rows(batch, RecordBatch::try_new(schema, columns).map_err(invalid)?)?;
     EventBatch::new(batch.clone())?;
     let leaf = rtdb_format::columns_for_event_page(&batch, calculate_blooms, seed)?;
     Ok(Some(PageRedaction { batch, slots, leaf }))
+}
+
+fn clear_slot_evidence(schema: &SchemaRef, columns: &mut [ArrayRef], slotted: &[bool]) -> Result<()> {
+    if let Ok(entity_keys) = schema.index_of(ENTITY_KEY_FIELD) {
+        replace(columns, entity_keys, |column| without_entity_keys(column, slotted))?;
+    }
+    for evidence in EVIDENCE_FIELDS {
+        if let Ok(index) = schema.index_of(evidence) {
+            replace(columns, index, |column| without_evidence(column, slotted))?;
+        }
+    }
+    Ok(())
 }
 
 /// The rows of an event page that become slots, and for each row the slot that it becomes.
@@ -136,16 +141,19 @@ fn same_rows(original: &RecordBatch, patched: RecordBatch) -> Result<RecordBatch
 fn slotted_operations(op: &dyn Array, slotted: &[Option<Slot>], memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     let op = op.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operations must be a union"))?;
     let DataType::Union(fields, UnionMode::Dense) = op.data_type() else { return Err(invalid("Event operations must be a dense union")) };
-    let leg = |name: &str| fields.iter().find(|(_, field)| field.name() == name)
-        .filter(|(_, field)| field.data_type() == &DataType::Null)
-        .map(|(id, _)| id).ok_or_else(|| invalid(format!("Event operations lack a payload-free {name} leg")));
-    let erase = leg("erase")?;
-    let delete = if slot_step::needs_delete_leg(slotted) { Some(leg("delete")?) } else { None };
+    let erase = null_leg(fields, "erase")?;
+    let delete = if slot_step::needs_delete_leg(slotted) { Some(null_leg(fields, "delete")?) } else { None };
     let Placed { type_ids, leg_offsets, kept } = placed_rows(op, fields, slotted, erase, delete)?;
     let children = kept_children(op, fields, kept, memory)?;
     let union = UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(leg_offsets)), children)
         .map_err(invalid)?;
     Ok(Arc::new(union))
+}
+
+fn null_leg(fields: &UnionFields, name: &str) -> Result<i8> {
+    let field = fields.iter().find(|(_, field)| field.name() == name)
+        .map(|(id, field)| (id, field.data_type() == &DataType::Null));
+    slot_step::payload_free_leg(field).ok_or_else(|| invalid(format!("Event operations lack a payload-free {name} leg")))
 }
 
 /// The rows of a dense union after some of them became slots.
@@ -279,12 +287,16 @@ pub fn patch_basis(bytes: Bytes, run_index: Option<&RunIndexRef>, memory: &Arc<M
         if statistics.has_blooms() { blooming.insert(*data_page_index); }
         times.insert(*data_page_index, statistics.times());
     }
-    let pages = match &opened.point {
-        Some(point) => Some((Arc::clone(&point.directory.pages), Arc::clone(&point.directory.decoder))),
-        None => opened.file.page_directory(|bytes| memory.reserve(bytes))?
-            .map(|(directory, decoder)| (Arc::new(directory), Arc::new(decoder))),
-    };
+    let pages = patch_directory(&opened, memory)?;
     Ok(PatchBasis { blooming, times, pages })
+}
+
+fn patch_directory(opened: &OpenedMetadata, memory: &Arc<MemoryBudget>) -> Result<Option<(Arc<PageDirectory>, Arc<PageDecoder>)>> {
+    let indexed = opened.point.as_ref().map(|point| (Arc::clone(&point.directory.pages), Arc::clone(&point.directory.decoder)));
+    page_step::directory(indexed, || {
+        Ok(opened.file.page_directory(|bytes| memory.reserve(bytes))?
+            .map(|(directory, decoder)| (Arc::new(directory), Arc::new(decoder))))
+    })
 }
 
 /// A trie's metadata rebuilt over its patched blocks, in the form it was stored in: its run index where it had one.
@@ -356,30 +368,28 @@ pub fn patch_metadata(
     let opened = MetadataFile::read_reserved(Cursor::new(bytes.clone()), run_index.map(|index| (index, length)), memory)?;
     let mut sink = rtdb_ipc::ArrowFileBuffer::new(memory)?;
     let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));
-    let directory = match &opened.point {
-        Some(point) => point.directory.pages.patched(digests)?,
-        None => opened.file.page_directory(|bytes| memory.reserve(bytes))?
-            .ok_or_else(|| invalid("A patched file's metadata records no page directory"))?.0.patched(digests)?,
-    };
-    let mut rebuilt = 0;
-    let nodes = opened.file.nodes().iter().map(|node| match node {
-        MetadataNode::Leaf { data_page_index, .. } => match blocks.get(data_page_index) {
-            Some((leaf, _)) => {
-                rebuilt += 1;
-                MetadataNode::Leaf { data_page_index: *data_page_index, columns: LeafColumns::new(leaf.clone()) }
-            }
-            None => node.clone(),
-        },
-        node => node.clone(),
-    }).collect();
-    if page_step::lacks_leaf(rebuilt, blocks.len()) { return Err(invalid("A patched block has no leaf in its file's metadata")) }
-    let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
+    let directory = patch_directory(&opened, memory)?
+        .ok_or_else(|| invalid("A patched file's metadata records no page directory"))?.0.patched(digests)?;
+    let file = patched_leaves(&opened.file, blocks)?;
     let written = match opened.point {
         Some(point) => file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink, memory).map(|(_, index)| Some(index)),
         None => file.with_page_directory(&directory)?.write_to(&mut sink, memory).map(|_| None),
     };
     let (bytes, run_index) = sink.finish(written)?;
     Ok(PatchedMetadata { bytes, run_index })
+}
+
+fn patched_leaves(original: &MetadataFile, blocks: &BTreeMap<usize, (Vec<Value>, [u8; 32])>) -> Result<MetadataFile> {
+    let mut rebuilt = 0;
+    let nodes = original.nodes().iter().map(|node| {
+        let page = if let MetadataNode::Leaf { data_page_index, .. } = node { Some(*data_page_index) } else { None };
+        let replacement = page_step::leaf_patch(page, |index| blocks.get(&index).map(|block| (index, block)));
+        let Some((data_page_index, (leaf, _))) = replacement else { return node.clone() };
+        rebuilt += 1;
+        MetadataNode::Leaf { data_page_index, columns: LeafColumns::new(leaf.clone()) }
+    }).collect();
+    if page_step::lacks_leaf(rebuilt, blocks.len()) { return Err(invalid("A patched block has no leaf in its file's metadata")) }
+    MetadataFile::from_nodes(nodes, original.recency_branches())
 }
 
 fn with_slot_time(column: &dyn Array, slotted: &[bool], slot: Timestamp) -> Result<ArrayRef> {

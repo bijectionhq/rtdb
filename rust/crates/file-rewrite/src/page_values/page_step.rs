@@ -115,3 +115,31 @@ pub(super) fn columns_charge(stored: usize, rebuilt: usize) -> usize {
     let once = charge_with(stored, rebuilt);
     charge_with(once, once)
 }
+
+/// Resolve the embedded directory only when no point index supplies one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires indexed is None ==> call_requires(embedded, ()),
+    ensures
+        indexed matches Some(directory) ==> out == Ok(Some(directory)),
+        indexed is None ==> call_ensures(embedded, (), out),
+))]
+pub(super) fn directory<T, E, F: FnOnce() -> Result<Option<T>, E>>(indexed: Option<T>, embedded: F) -> Result<Option<T>, E> {
+    match indexed {
+        Some(directory) => Ok(Some(directory)),
+        None => embedded(),
+    }
+}
+
+/// Only a leaf has a page whose replacement can be requested.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires page matches Some(index) ==> call_requires(lookup, (index,)),
+    ensures
+        page is None ==> out is None,
+        page matches Some(index) ==> call_ensures(lookup, (index,), out),
+))]
+pub(super) fn leaf_patch<T, F: FnOnce(usize) -> Option<T>>(page: Option<usize>, lookup: F) -> Option<T> {
+    match page {
+        Some(index) => lookup(index),
+        None => None,
+    }
+}

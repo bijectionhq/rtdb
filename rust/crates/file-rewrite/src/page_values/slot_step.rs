@@ -95,6 +95,25 @@ pub(super) fn operation_offset<E, F: FnOnce() -> Result<u32, E>>(kind: Option<Sl
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count > 0,
+))]
+pub(super) fn rewrite_required(count: usize) -> bool {
+    count != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (field matches Some((_, true))),
+        field matches Some((id, true)) ==> out == Some(id),
+))]
+pub(super) fn payload_free_leg(field: Option<(i8, bool)>) -> Option<i8> {
+    match field {
+        Some((id, true)) => Some(id),
+        Some((_, false)) | None => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
