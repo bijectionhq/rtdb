@@ -408,7 +408,7 @@ impl<'a> PagePuts<'a> {
         state: &mut Option<PutBoundsAccum>, index: usize, header: EventHeader,
     ) {
         let Some(accum) = state.as_mut() else {
-            if header.op != EventOp::Put { return; }
+            if index != 0 || header.op != EventOp::Put { return; }
             let position = header.position.and_then(|p| u64::try_from(p.transaction.0).ok()).unwrap_or(0);
             let span = table_step::initial_put_span(header.system_from.0);
             let Some(span) = table_step::extend_put_span(span, (index, header.system_from.0), position, true, std::cmp::Ordering::Equal) else { return; };
@@ -462,6 +462,32 @@ impl<'a> PagePuts<'a> {
             previous = header;
         }
         Some(PutBounds { oldest: span.oldest.0, newest: span.newest.0, through: span.through, iid_count: span.iid_count, overlap, strict_times })
+    }
+}
+
+#[test]
+fn cached_put_bounds_require_the_entire_page_to_be_puts() {
+    let rows = [1u8, 2, 3].map(|id| EventHeader {
+        position: None, iid: Iid([id; 16]), system_from: Timestamp(i64::from(id)),
+        commit_position: 0, valid_time: Interval::ALL, op: EventOp::Put,
+    });
+    let cached = |page: &[EventHeader]| {
+        let mut state = None;
+        for (index, &header) in page.iter().enumerate() {
+            PagePuts::summarize_put(&mut state, index, header);
+        }
+        state.and_then(PutBoundsAccum::finish)
+    };
+    assert!(cached(&[]).is_none());
+    let bounds = cached(&rows).unwrap();
+    assert_eq!((bounds.oldest, bounds.newest, bounds.iid_count), (rows[0], rows[2], 3));
+    for op in [EventOp::Delete, EventOp::Erase, EventOp::Redacted] {
+        for index in 0..rows.len() {
+            let mut mixed = rows;
+            mixed[index].op = op;
+            assert!(PagePuts::bounds(&mixed).is_none());
+            assert!(cached(&mixed).is_none());
+        }
     }
 }
 

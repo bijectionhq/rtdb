@@ -111,6 +111,7 @@
 -- Read-ahead and decode may share the projection decision for that identity and file opening.
 -- A cache hint never replaces verification of the page, its lease or the reader's memory admission.
 -- At one valid and system instant, overlapping pages of admitted puts may merge by IID when every page passes the cut.
+-- A cached page qualifies only if every operation is a put, including the first one.
 -- When the puts have different valid intervals, every interval must contain that instant. Each winner keeps its own
 -- valid interval unless the request clamps it to the instant. A history range resolves the versions individually.
 -- Each shared IID contributes only its first version in full temporal and source order, including for a count without columns.
