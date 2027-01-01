@@ -473,12 +473,12 @@ impl ErasureStorage {
         let mut active = self.told_of_ledger(issuer, read)?;
         let swept = active.short.is_some() && crate::storage::ledger_sweep_begun(self.store().as_ref(), issuer).await?;
         active.short = crate::storage::storage_step::unexplained(active.short, swept);
-        if let Some(refused) = &active.short {
-            ErasureIncident::LedgerShort {
-                issuer, code: refused.code.name.to_owned(), refusal: refused.message.clone().unwrap_or_default(),
-            }.raise(self.incidents());
-        }
+        if let Some(refused) = &active.short { self.report_short_ledger(issuer, refused); }
         Ok(active)
+    }
+
+    fn report_short_ledger(&self, issuer: Uuid, refused: &Anomaly) {
+        self.raise_ledger_short(issuer, refused, refused.message.clone().unwrap_or_default());
     }
 
     /// Answers a `read` of the ledger of `issuer`, and raises [`ErasureIncident::LedgerShort`] where it met damage, or an object
@@ -1088,6 +1088,12 @@ impl Collector {
         } else {
             self.erase_positions(issuer, &mut pass).await
         };
+        self.finish_pass(issuer, pass, prepared, result).await
+    }
+
+    async fn finish_pass(
+        &self, issuer: Uuid, mut pass: BTreeMap<u64, PassState>, prepared: bool, result: Result<BTreeMap<u64, EraseOutcome>>,
+    ) -> Result<BTreeMap<u64, EraseOutcome>> {
         match result {
             Ok(_) if prepared => Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 "The masking mark has not published the prepared erase suffix")),
@@ -1133,11 +1139,7 @@ impl Collector {
     async fn page_failed_position(
         &self, issuer: Uuid, position: u64, erase_by: Option<Timestamp>, reason: Option<&str>, error: &Anomaly,
     ) {
-        let near = match erase_by {
-            Some(by) => Some(within_margin(&self.time, by).await),
-            None => None,
-        };
-        if !erasure_w29_step::pages(near) { return; }
+        if !self.pages_deadline(erase_by).await { return; }
         let incident = if erasure_step::pass_contended(reason.is_some(), error.has_detail(public::SUCCESSOR_MOVED)) {
             ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
         } else {
@@ -1161,21 +1163,25 @@ impl Collector {
     /// answered `code`, within [`DEADLINE_MARGIN`] of its deadline or where that deadline cannot be read. A retired erase
     /// owes nothing.
     pub async fn page_outstanding(&self, issuer: Uuid, position: u64, code: &str) -> bool {
-        let erase_by = match erase_ledger::written_entry(self.storage.store().as_ref(), self.storage.domain_name(), issuer, position).await {
-            Ok(Some(entry)) => Some(entry.erase_by),
-            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return false,
-            Ok(None) | Err(_) => None,
-        };
-        let near = match erase_by {
-            Some(erase_by) => Some(within_margin(&self.time, erase_by).await),
-            None => None,
-        };
-        let paged = erasure_w29_step::pages(near);
+        let read = erase_ledger::written_entry(self.storage.store().as_ref(), self.storage.domain_name(), issuer, position).await
+            .map(|entry| entry.map(|entry| entry.erase_by.0))
+            .map_err(|error| error.code == rtdb_erase_ledger::errors::ERASE_RETIRED);
+        let Some(deadline) = erasure_w51_step::outstanding_deadline(read) else { return false };
+        let erase_by = deadline.map(Timestamp);
+        let paged = self.pages_deadline(erase_by).await;
         if paged {
             ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: code.to_owned() }
                 .raise(self.storage.incidents());
         }
         paged
+    }
+
+    async fn pages_deadline(&self, erase_by: Option<Timestamp>) -> bool {
+        let near = match erase_by {
+            Some(by) => Some(within_margin(&self.time, by).await),
+            None => None,
+        };
+        erasure_w29_step::pages(near)
     }
 
     /// Passes `result` on, and [`Self::page_outstanding`] where it is a refusal.
@@ -1189,10 +1195,7 @@ impl Collector {
     async fn resume_unread(&self, issuer: Uuid, position: u64, state: &mut PassState) -> Result<()> {
         let store = self.storage.store().as_ref();
         let entry = erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?;
-        *state = PassState::Loaded(entry.erase_by);
-        if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
-            return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND, "The erase recovery medium is unavailable"));
-        }
+        self.load_position(state, &entry)?;
         if let Some(archive) = self.storage.purge_archive()
             && let Some(receipt) = archive.read(issuer, position).await?
         {
@@ -1201,6 +1204,14 @@ impl Collector {
             }
         } else {
             self.settle_recovery(issuer, position).await?;
+        }
+        Ok(())
+    }
+
+    fn load_position(&self, state: &mut PassState, entry: &erase_ledger::Entry) -> Result<()> {
+        *state = PassState::Loaded(entry.erase_by);
+        if entry.recovery_bucket.as_deref() != self.storage.store().recovery_bucket() {
+            return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND, "The erase recovery medium is unavailable"));
         }
         Ok(())
     }
@@ -1217,19 +1228,7 @@ impl Collector {
             None => None,
         };
         let Some((own, own_meta)) = resolved else {
-            // Its error must not hide what the next line says of the issuer.
-            if let Err(error) = self.end_searches(issuer, inventory.keys().copied()).await {
-                tracing::warn!(%issuer, code = error.code.name, "Whether anything is left to search for the erases of an ended issuer is not known yet");
-            }
-            // Nor must an error of the pass over its relatives.
-            let relatives = self.erase_among_relatives(issuer, inventory.keys().copied(), scope, members).await;
-            if let Err(error) = &relatives {
-                tracing::warn!(%issuer, code = error.code.name, "The relatives of an ended issuer were not all taken over by its erases");
-            }
-            plan.unresolved_issuer(issuer, inventory.keys().copied().collect(), &self.time).await?;
-            relatives?;
-            self.discharge_issuer(issuer, inventory.keys().copied()).await?;
-            return Ok(BTreeMap::new());
+            return self.erase_without_head(&plan, issuer, inventory, scope, members).await;
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
@@ -1239,6 +1238,24 @@ impl Collector {
         let lost = own.losses(self.storage.store().as_ref()).await?;
         let family = family(issuer, &lost);
         self.erase_over(issuer, inventory, Reach { scope, members, family, marks, marking, issuer_ended: false }).await
+    }
+
+    async fn erase_without_head(
+        &self, plan: &ErasePlan<'_>, issuer: Uuid, inventory: &BTreeMap<u64, PassState>, scope: Vec<Uuid>, members: Vec<plan::Member>,
+    ) -> Result<BTreeMap<u64, EraseOutcome>> {
+        // Its error must not hide what the next line says of the issuer.
+        if let Err(error) = self.end_searches(issuer, inventory.keys().copied()).await {
+            tracing::warn!(%issuer, code = error.code.name, "Whether anything is left to search for the erases of an ended issuer is not known yet");
+        }
+        // Nor must an error of the pass over its relatives.
+        let relatives = self.erase_among_relatives(issuer, inventory.keys().copied(), scope, members).await;
+        if let Err(error) = &relatives {
+            tracing::warn!(%issuer, code = error.code.name, "The relatives of an ended issuer were not all taken over by its erases");
+        }
+        plan.unresolved_issuer(issuer, inventory.keys().copied().collect(), &self.time).await?;
+        relatives?;
+        self.discharge_issuer(issuer, inventory.keys().copied()).await?;
+        Ok(BTreeMap::new())
     }
 
     /// Takes each erase of `inventory`, in ledger order, over the databases of `reach`.
@@ -1254,12 +1271,20 @@ impl Collector {
         let mut settled_one = false;
         for (&position, state) in inventory.iter_mut() {
             if !self.erase_position(&mut run, &mut report, position, state).await? { continue; }
-            settled_one = erasure_w51_step::made_progress(
-                settled_one, *state == PassState::Complete, report.outcomes.get(&position).is_some_and(|done| !done.reached.is_empty()),
-            );
-            if settled_one && rtdb_effects::act::stops() { break; }
+            settled_one = Self::pass_progress(settled_one, *state, &report, position);
+            if Self::yield_after_progress(settled_one) { break; }
         }
         Self::pass_result(issuer, report)
+    }
+
+    fn yield_after_progress(settled_one: bool) -> bool {
+        settled_one && rtdb_effects::act::stops()
+    }
+
+    fn pass_progress(settled_one: bool, state: PassState, report: &PassReport, position: u64) -> bool {
+        erasure_w51_step::made_progress(
+            settled_one, state == PassState::Complete, report.outcomes.get(&position).is_some_and(|done| !done.reached.is_empty()),
+        )
     }
 
     /// Returns whether the pass should check for a stop after this position.
@@ -1269,10 +1294,7 @@ impl Collector {
         let issuer = run.issuer;
         let domain = self.storage.domain_name();
         let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
-        *state = PassState::Loaded(entry.erase_by);
-        if entry.recovery_bucket.as_deref() != self.storage.store().recovery_bucket() {
-            return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND, "The erase recovery medium is unavailable"));
-        }
+        self.load_position(state, &entry)?;
         let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain);
         let mut prior = progress.evidence(issuer, position).await?;
         if self.resume_archived(issuer, position, state, &entry, &prior, report).await? { return Ok(false); }
@@ -1293,14 +1315,22 @@ impl Collector {
         };
         let mut rewrite = self.begin_rewrite(&run.reach, erased, &entry, prior, audited_mask, family_mask_digest).await?;
         let has_claim = self.publish_window(&run.reach, &mut rewrite, report, state).await?;
-        let mut outcome = self.land_work(&mut run.swap, &run.plan, run.writer_epoch, &run.reach, &rewrite, &wait, &covered, has_claim, &mut content, report).await?;
-        if !self.recover_work(&run.reach, &rewrite, report, state).await? {
+        let outcome = self.land_work(&mut run.swap, &run.plan, run.writer_epoch, &run.reach, &rewrite, &wait, &covered, has_claim, &mut content, report).await?;
+        self.finish_position(run, &mut rewrite, report, state, &mut content, outcome, awaited).await
+    }
+
+    async fn finish_position(
+        &self, run: &EraseRun<'_>, rewrite: &mut Rewrite<'_>, report: &mut PassReport, state: &mut PassState,
+        content: &mut audit::ContentAudit<'_>, mut outcome: EraseOutcome, awaited: BTreeSet<Uuid>,
+    ) -> Result<bool> {
+        let position = rewrite.erased.position;
+        if !self.recover_work(&run.reach, rewrite, report, state).await? {
             report.outcomes.insert(position, outcome);
             return Ok(false);
         }
-        let audited = self.audit_work(&run.reach, &rewrite, &mut content, &mut outcome, state, report).await?;
-        self.record_search(&run.reach, &rewrite, &content, audited.is_some(), &mut outcome, state).await?;
-        self.cover_work(run, &mut rewrite, &mut outcome, awaited, audited, state, report).await?;
+        let audited = self.audit_work(&run.reach, rewrite, content, &mut outcome, state, report).await?;
+        self.record_search(&run.reach, rewrite, content, audited.is_some(), &mut outcome, state).await?;
+        self.cover_work(run, rewrite, &mut outcome, awaited, audited, state, report).await?;
         run.reach.marks.publish().await?;
         state.finish();
         report.outcomes.insert(position, outcome);
@@ -1313,10 +1343,7 @@ impl Collector {
     ) -> Result<bool> {
         let PassReport { behind, outcomes, .. } = report;
         // An audit that failed after publication still owes its rewrite, although the answer stays.
-        if let Some(archive) = self.storage.purge_archive()
-            && let Some(receipt) = archive.read(issuer, position).await?
-            && !prior.audits.still_reached()
-        {
+        if let Some(receipt) = self.resume_receipt(issuer, position, prior).await? {
             if !self.settle_archived(&receipt, 0).await? {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_RECOVERY_BEHIND.name);
                 behind.push(position);
@@ -1325,11 +1352,25 @@ impl Collector {
             outcomes.insert(position, EraseOutcome::default());
             return Ok(true);
         }
+        self.withdraw_stale_archive(issuer, position, entry, prior).await?;
+        Ok(false)
+    }
+
+    async fn resume_receipt(
+        &self, issuer: Uuid, position: u64, prior: &crate::progress::EraseEvidence,
+    ) -> Result<Option<rtdb_erase_ledger::purge_archive::ArchivedPurge>> {
+        let Some(archive) = self.storage.purge_archive() else { return Ok(None) };
+        Ok(archive.read(issuer, position).await?.filter(|_| !prior.audits.still_reached()))
+    }
+
+    async fn withdraw_stale_archive(
+        &self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, prior: &crate::progress::EraseEvidence,
+    ) -> Result<()> {
         if prior.audit_owed() && let Some(archive) = self.storage.purge_archive() {
             // A pass that stopped may have left a proposal that its writes or its audit made untrue.
             archive.withdraw(issuer, position, entry).await?;
         }
-        Ok(false)
+        Ok(())
     }
 
     async fn begin_rewrite<'a>(
@@ -1364,6 +1405,10 @@ impl Collector {
         earlier
     }
 
+    fn window_needed(issuer: Uuid, members: &[plan::Member], earlier: usize) -> bool {
+        erasure_w51_step::needs_window(earlier, members.iter().any(|member| member.database != issuer))
+    }
+
     async fn publish_window(
         &self, reach: &Reach, rewrite: &mut Rewrite<'_>, report: &mut PassReport, state: &mut PassState,
     ) -> Result<bool> {
@@ -1373,7 +1418,7 @@ impl Collector {
         let (entry, pass) = (rewrite.entry, rewrite.pass);
         let (window_retired, staged_pending) = (&mut rewrite.window_retired, &mut report.staged_pending);
         let domain = self.storage.domain_name();
-        let has_claim = !earlier.is_empty() || members.iter().any(|member| member.database != issuer);
+        let has_claim = Self::window_needed(issuer, members, earlier.len());
         if has_claim {
             let window = self.claim_window(issuer, members, &earlier, closed_units).await?;
             window_retired.extend(window.retired.iter().map(|database| Uuid::from_bytes(*database)));
@@ -1409,6 +1454,16 @@ impl Collector {
             }
         };
         self.arm_reviews(plan, members, rewrite, &outcome).await?;
+        self.record_landed_work(reach, rewrite, &outcome, has_claim).await?;
+        content.checkpoint().await?;
+        swap.judge_punctures(marking.as_ref(), domain, issuer, position, entry.erase_by, &mut outcome).await?;
+        self.report_punctures(issuer, position, entry, &outcome, &mut report.incidents);
+        Ok(outcome)
+    }
+
+    async fn record_landed_work(&self, reach: &Reach, rewrite: &Rewrite<'_>, outcome: &EraseOutcome, has_claim: bool) -> Result<()> {
+        let (issuer, position, pass) = (rewrite.erased.issuer, rewrite.erased.position, rewrite.pass);
+        let (marking, marks, domain) = (&reach.marking, &reach.marks, self.storage.domain_name());
         if outcome.punctured > 0 {
             erase_ledger::record_punctured(marking.as_ref(), domain, issuer, position).await?;
         }
@@ -1418,10 +1473,7 @@ impl Collector {
                 .write(issuer, position, &swept).await?;
             marks.publish().await?;
         }
-        content.checkpoint().await?;
-        swap.judge_punctures(marking.as_ref(), domain, issuer, position, entry.erase_by, &mut outcome).await?;
-        self.report_punctures(issuer, position, entry, &outcome, &mut report.incidents);
-        Ok(outcome)
+        Ok(())
     }
 
     fn review_members(outcome: &EraseOutcome, prior: &crate::progress::EraseEvidence) -> BTreeSet<Uuid> {
@@ -1439,19 +1491,33 @@ impl Collector {
         let (issuer, position, entry, prior) = (rewrite.erased.issuer, rewrite.erased.position, rewrite.entry, &rewrite.prior);
         if let Some(follow_ups) = &self.follow_ups {
             let due = rewrite_due(entry.erase_by);
-            // Armed before coverage is recorded, so no covered member lacks the review of its frames and images.
-            let reviews = Self::review_members(outcome, prior);
-            if !reviews.is_empty() {
-                let lost = frames::lost_databases(self.storage.store().as_ref(), issuer, reviews.iter().copied()).await?;
-                for &member in reviews.union(&lost) {
-                    let review = frame_review_due(entry, member);
-                    follow_ups.arm_frames(DestroyFrames { issuer, position, member, due: review }).await?;
-                }
+            self.arm_frame_reviews(follow_ups.as_ref(), issuer, position, entry, Self::review_members(outcome, prior)).await?;
+            self.arm_condemned(plan, members, outcome, follow_ups.as_ref(), issuer, position, due).await?;
+        }
+        Ok(())
+    }
+
+    async fn arm_condemned(
+        &self, plan: &ErasePlan<'_>, members: &[plan::Member], outcome: &EraseOutcome, follow_ups: &dyn EraseFollowUpDues,
+        issuer: Uuid, position: u64, due: Timestamp,
+    ) -> Result<()> {
+        for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
+            if plan.reads_condemned(member, issuer, position).await? {
+                follow_ups.arm_rewrite(RewriteCondemned { issuer, position, reader: member.database, due }).await?;
             }
-            for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
-                if plan.reads_condemned(member, issuer, position).await? {
-                    follow_ups.arm_rewrite(RewriteCondemned { issuer, position, reader: member.database, due }).await?;
-                }
+        }
+        Ok(())
+    }
+
+    async fn arm_frame_reviews(
+        &self, follow_ups: &dyn EraseFollowUpDues, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, reviews: BTreeSet<Uuid>,
+    ) -> Result<()> {
+        // Armed before coverage is recorded, so no covered member lacks the review of its frames and images.
+        if !reviews.is_empty() {
+            let lost = frames::lost_databases(self.storage.store().as_ref(), issuer, reviews.iter().copied()).await?;
+            for &member in reviews.union(&lost) {
+                let review = frame_review_due(entry, member);
+                follow_ups.arm_frames(DestroyFrames { issuer, position, member, due: review }).await?;
             }
         }
         Ok(())
@@ -1657,48 +1723,53 @@ impl Collector {
         if passed { prior.answered_by(pass) } else { BTreeSet::new() }
     }
 
+    // Coverage stays unrecorded on failure, so the armed timer walks these positions again.
     fn pass_result(issuer: Uuid, report: PassReport) -> Result<BTreeMap<u64, EraseOutcome>> {
-        let PassReport { failed, unfinished, behind, incidents, .. } = &report;
-        if !incidents.is_empty() {
-            return Err(ErasureIncident::failure(incidents));
+        let PassReport { failed, incidents, .. } = &report;
+        use erasure_w51_step::First;
+        match erasure_w51_step::first(incidents.len(), failed.len()) {
+            First::Primary => Err(ErasureIncident::failure(incidents)),
+            First::Secondary => Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_FAILED,
+                format!("The audit after {issuer}'s erase job found erased iids still reachable for the erases at {failed:?}"))),
+            First::Remaining => Self::audit_result(issuer, report),
         }
-        // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
-        if !failed.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_FAILED,
-                format!("The audit after {issuer}'s erase job found erased iids still reachable for the erases at {failed:?}")));
-        }
-        if !unfinished.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
-                format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {unfinished:?}")));
-        }
-        if !behind.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,
-                format!("Outstanding sends, recovery copies or archived image reviews still hold {issuer}'s erases at {behind:?}")));
-        }
-        Self::pending_result(issuer, report)
     }
 
+    fn audit_result(issuer: Uuid, report: PassReport) -> Result<BTreeMap<u64, EraseOutcome>> {
+        let PassReport { unfinished, behind, .. } = &report;
+        use erasure_w51_step::First;
+        match erasure_w51_step::first(unfinished.len(), behind.len()) {
+            First::Primary => Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
+                format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {unfinished:?}"))),
+            First::Secondary => Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,
+                format!("Outstanding sends, recovery copies or archived image reviews still hold {issuer}'s erases at {behind:?}"))),
+            First::Remaining => Self::pending_result(issuer, report),
+        }
+    }
+
+    // SHARD-v2 R53, R37. Staging and payload keys awaiting retirement in either region hold the receipt.
     fn pending_result(issuer: Uuid, report: PassReport) -> Result<BTreeMap<u64, EraseOutcome>> {
-        let PassReport { staged_pending, retired_pending, unresolved, joined_pending, outcomes, .. } = report;
-        // SHARD-v2 R53, R37: a staged part carrying an erased unit, or a protected payload whose key is not yet retired in both
-        // regions, holds the receipt; the timer that ran this pass stays armed and runs it again, and pages near the deadline.
-        if !staged_pending.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,
-                format!("Staging of {issuer}'s family still holds an erased unit or an unretired payload key for the erases at {staged_pending:?}")));
+        let PassReport { staged_pending, retired_pending, .. } = &report;
+        use erasure_w51_step::First;
+        match erasure_w51_step::first(staged_pending.len(), retired_pending.len()) {
+            First::Primary => Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,
+                format!("Staging of {issuer}'s family still holds an erased unit or an unretired payload key for the erases at {staged_pending:?}"))),
+            First::Secondary => Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                format!("Disposal of a previously claimed family member for {issuer}'s erases at {retired_pending:?} has not settled"))),
+            First::Remaining => Self::posting_result(issuer, report),
         }
-        if !retired_pending.is_empty() {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
-                format!("Disposal of a previously claimed family member for {issuer}'s erases at {retired_pending:?} has not settled")));
+    }
+
+    fn posting_result(issuer: Uuid, report: PassReport) -> Result<BTreeMap<u64, EraseOutcome>> {
+        let PassReport { unresolved, joined_pending, .. } = &report;
+        use erasure_w51_step::First;
+        match erasure_w51_step::first(unresolved.len(), joined_pending.len()) {
+            First::Primary => Err(Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED,
+                format!("The unit postings of {issuer}'s erases wait for databases that have not resolved them, so many for each position: {unresolved:?}"))),
+            First::Secondary => Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
+                format!("A database joined {issuer}'s family during the pass for the erases at {joined_pending:?} on a root no pass has walked"))),
+            First::Remaining => Ok(report.outcomes),
         }
-        if !unresolved.is_empty() {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_MEMBER_UNRESOLVED,
-                format!("The unit postings of {issuer}'s erases wait for databases that have not resolved them, so many for each position: {unresolved:?}")));
-        }
-        if !joined_pending.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
-                format!("A database joined {issuer}'s family during the pass for the erases at {joined_pending:?} on a root no pass has walked")));
-        }
-        Ok(outcomes)
     }
 
     /// Classifies the registered roots of each member and carries forward earlier members until disposal settles.
@@ -1728,14 +1799,18 @@ impl Collector {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         for database in retired {
             let member = Uuid::from_bytes(*database);
-            let admitted = records.disposal_admitted(member).await? || records.has_final_retirement(member).await?;
-            let settled = !admitted && records.disposal_settled(member).await?.is_some();
-            if !erasure_step::can_retire(admitted, settled) {
+            if !Self::departure_admitted(&records, member).await? {
                 return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS,
                     format!("Custody member {member} has neither an image nor disposal admission")));
             }
         }
         Ok(())
+    }
+
+    async fn departure_admitted(records: &CollectionRecords<'_>, member: Uuid) -> Result<bool> {
+        let admitted = records.disposal_admitted(member).await? || records.has_final_retirement(member).await?;
+        let settled = !admitted && records.disposal_settled(member).await?.is_some();
+        Ok(erasure_step::can_retire(admitted, settled))
     }
 
     /// Checks each member's staging root and its protected payload keys, plus any unretired hot-epoch
@@ -1751,16 +1826,11 @@ impl Collector {
         for member in members {
             member_ids.insert(member.database);
             let root = member.catalog.staging_image()?;
-            if root.carries_units(&reader, &self.storage.options().memory, &closed).await? {
-                staged.insert(*member.database.as_bytes());
-            }
+            let carries = root.carries_units(&reader, &self.storage.options().memory, &closed).await?;
             let held = root.protected_payloads(&reader).await?;
-            let mut walk = rtdb_blob::ListingWalk::begin();
-            while let Some(page) = records.staged_payload_page(member.database, &mut walk).await? {
-                if page.iter().any(|payload| erasure_step::staging_hit(held.contains(&payload.address), payload.units.intersects(&closed))) {
-                    staged.insert(*member.database.as_bytes());
-                    break;
-                }
+            let hit = Self::staged_payload_hit(&records, member.database, &closed, &held).await?;
+            if erasure_w51_step::staging_blocks(carries, hit) {
+                staged.insert(*member.database.as_bytes());
             }
         }
         self.lost_staging(issuer, &member_ids, closed, staged).await
@@ -1775,15 +1845,24 @@ impl Collector {
         let records = CollectionRecords::new(store);
         for lost in frames::lost_databases(store, issuer, member_ids.iter().copied()).await? {
             if member_ids.contains(&lost) { continue; }
-            let mut walk = rtdb_blob::ListingWalk::begin();
-            while let Some(page) = records.staged_payload_page(lost, &mut walk).await? {
-                if page.iter().any(|payload| erasure_step::staging_hit(false, payload.units.intersects(&closed))) {
-                    staged.insert(*lost.as_bytes());
-                    break;
-                }
+            if Self::staged_payload_hit(&records, lost, &closed, &BTreeSet::new()).await? {
+                staged.insert(*lost.as_bytes());
             }
         }
         Ok(staged)
+    }
+
+    async fn staged_payload_hit(
+        records: &CollectionRecords<'_>, database: Uuid, closed: &BTreeSet<rtdb_storage_encoding::key_id::KeyId>,
+        held: &BTreeSet<rtdb_storage_encoding::object::PhysicalObjectName>,
+    ) -> Result<bool> {
+        let mut walk = rtdb_blob::ListingWalk::begin();
+        while let Some(page) = records.staged_payload_page(database, &mut walk).await? {
+            if page.iter().any(|payload| erasure_step::staging_hit(held.contains(&payload.address), payload.units.intersects(closed))) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// A negative claim covers the same retained roots the rewrite and audit read.
@@ -1800,13 +1879,17 @@ impl Collector {
         for table in catalog.tables() {
             let tries = catalog.tries(table).await?;
             for file in tries.files().iter().map(|entry| &entry.descriptor) {
-                if units.is_empty() || rtdb_file_rewrite::unit_search::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
-                {
+                if self.file_may_hold_units(file, units).await? {
                     return Ok(true);
                 }
             }
         }
         Ok(false)
+    }
+
+    async fn file_may_hold_units(&self, file: &publication::File, units: &[[u8; 32]]) -> Result<bool> {
+        if units.is_empty() { return Ok(true); }
+        rtdb_file_rewrite::unit_search::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await
     }
 
     async fn issuer_lineage_resolved(&self, issuer: Uuid) -> Result<bool> {
@@ -1816,11 +1899,7 @@ impl Collector {
         }
     }
 
-    /// Records the settled disposal of `issuer` for each erase of `positions` that waits for a root of it, to be judged or to be
-    /// searched by unit: no pass opens that root any more, and a receipt that relatives read would wait for it for good. A
-    /// family without a birth record has lost the key that its records are sealed under, so nothing asks for them.
-    async fn discharge_issuer(&self, issuer: Uuid, positions: impl Iterator<Item = u64>) -> Result<()> {
-        if !self.issuer_lineage_resolved(issuer).await? { return Ok(()); }
+    async fn owing_positions(&self, issuer: Uuid, positions: impl Iterator<Item = u64>) -> Result<Vec<u64>> {
         let store = self.storage.store().as_ref();
         let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
         let mut owing = Vec::new();
@@ -1831,6 +1910,15 @@ impl Collector {
                 && evidence.owes_search(issuer, position, &erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?);
             if erasure_step::owes_discharge(evidence.database_owes_a_root(issuer), unsearched) { owing.push(position); }
         }
+        Ok(owing)
+    }
+
+    /// Records the settled disposal of `issuer` for each erase of `positions` that waits for a root of it, to be judged or to be
+    /// searched by unit: no pass opens that root any more, and a receipt that relatives read would wait for it for good. A
+    /// family without a birth record has lost the key that its records are sealed under, so nothing asks for them.
+    async fn discharge_issuer(&self, issuer: Uuid, positions: impl Iterator<Item = u64>) -> Result<()> {
+        if !self.issuer_lineage_resolved(issuer).await? { return Ok(()); }
+        let owing = self.owing_positions(issuer, positions).await?;
         if owing.is_empty() { return Ok(()); }
         let settled = self.settled_family_disposals(&BTreeSet::from([issuer])).await?;
         let Some(&end) = settled.as_ref().and_then(|settled| settled.get(&issuer)) else {
@@ -1855,6 +1943,12 @@ impl Collector {
             let Some(end) = Self::retired_loss_end(&records, database).await? else { return Ok(None) };
             covered.insert(database, end);
         }
+        self.credit_disposals(receipts, covered).await
+    }
+
+    async fn credit_disposals(
+        &self, receipts: Vec<(Uuid, rtdb_reclaim_ledger::collection::DisposalSettled)>, covered: BTreeMap<Uuid, u64>,
+    ) -> Result<Option<BTreeMap<Uuid, u64>>> {
         if receipts.is_empty() { return Ok(Some(covered)) }
         let now = self.time.observe().await?;
         if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == Verdict::Past) { return Ok(None); }

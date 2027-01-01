@@ -59939,7 +59939,11 @@
         "rtdb_erasure::passes::collection::collection_w50_step::publication_check": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::unread_point": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::covers_position": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::prefix": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs"
+        "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::prefix": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_w51_step::first": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_w51_step::needs_window": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_w51_step::outstanding_deadline": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_w51_step::staging_blocks": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -62991,6 +62995,34 @@
           "find": "Progress::OutOfOrder => Prefix { previous, advance: false, pending: false, deleted: false },",
           "replace": "Progress::OutOfOrder => Prefix { previous, advance: true, pending: false, deleted: false },",
           "defect": "Continue an ordered review after encountering an out-of-order entry."
+        },
+        "erasure_first_mutant": {
+          "function": "rtdb_erasure::passes::erasure::erasure_w51_step::first",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "find": "if primary > 0 { First::Primary }",
+          "replace": "if primary > 1 { First::Primary }",
+          "defect": "Ignore a single primary failure."
+        },
+        "erasure_needs_window_mutant": {
+          "function": "rtdb_erasure::passes::erasure::erasure_w51_step::needs_window",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "find": "    earlier > 0 || relative",
+          "replace": "    earlier > 0 && relative",
+          "defect": "Drop an earlier claimant after the last relative disappears."
+        },
+        "erasure_outstanding_deadline_mutant": {
+          "function": "rtdb_erasure::passes::erasure::erasure_w51_step::outstanding_deadline",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "find": "        Err(true) => None,",
+          "replace": "        Err(true) => Some(None),",
+          "defect": "Page a retired erase as an unread deadline."
+        },
+        "erasure_staging_blocks_mutant": {
+          "function": "rtdb_erasure::passes::erasure::erasure_w51_step::staging_blocks",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "find": "    carries || payload",
+          "replace": "    carries && payload",
+          "defect": "Require two independent staging hazards to block a receipt."
         }
       },
       "left_out": {

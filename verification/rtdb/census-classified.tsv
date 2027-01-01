@@ -12258,6 +12258,27 @@ rust/crates/erasure/src/passes/erasure.rs	unsealed	shell	thin erasure pass wrapp
 rust/crates/erasure/src/passes/erasure.rs	wait_on_postings	shell	Reports late waits, preserves existing blockers and records the waiting members and their count.
 rust/crates/erasure/src/passes/erasure.rs	wake_instant	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	within_margin	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	arm_condemned	shell	Arm rewrites for reached members still reading condemned content.
+rust/crates/erasure/src/passes/erasure.rs	arm_frame_reviews	shell	Arm member and predecessor reviews using frame_review_due.
+rust/crates/erasure/src/passes/erasure.rs	audit_result	shell	Render the unfinished audit or recovery refusal selected by first.
+rust/crates/erasure/src/passes/erasure.rs	credit_disposals	shell	Check the receipt leases before clearing late writes and merging declared losses.
+rust/crates/erasure/src/passes/erasure.rs	departure_admitted	shell	Gather disposal admission and settlement for can_retire.
+rust/crates/erasure/src/passes/erasure.rs	erase_without_head	shell	Review relatives and preserve the unresolved issuer refusal before discharge.
+rust/crates/erasure/src/passes/erasure.rs	file_may_hold_units	shell	Delegate unit-bearing file searches to the rewrite index.
+rust/crates/erasure/src/passes/erasure.rs	finish_pass	shell	Page unsearched outcomes or resume and page the failed pass.
+rust/crates/erasure/src/passes/erasure.rs	finish_position	shell	Record recovery, audit, search and coverage before publishing the marks.
+rust/crates/erasure/src/passes/erasure.rs	load_position	shell	Record the deadline before checking the configured recovery bucket.
+rust/crates/erasure/src/passes/erasure.rs	owing_positions	shell	Read the ledger only for covered positions and apply owes_discharge.
+rust/crates/erasure/src/passes/erasure.rs	pages_deadline	shell	Observe the margin for a known deadline and apply pages.
+rust/crates/erasure/src/passes/erasure.rs	pass_progress	shell	Apply made_progress to completion and reach of the current position.
+rust/crates/erasure/src/passes/erasure.rs	posting_result	shell	Render the unresolved posting or new member refusal selected by first.
+rust/crates/erasure/src/passes/erasure.rs	record_landed_work	shell	Record punctures and publish the sweep selected by record_sweep.
+rust/crates/erasure/src/passes/erasure.rs	report_short_ledger	shell	Forward the ledger refusal message to raise_ledger_short.
+rust/crates/erasure/src/passes/erasure.rs	resume_receipt	shell	Read the archive and keep a receipt only when audit evidence permits resumption.
+rust/crates/erasure/src/passes/erasure.rs	staged_payload_hit	shell	Walk staged payloads until staging_hit identifies an unprotected intersecting address.
+rust/crates/erasure/src/passes/erasure.rs	window_needed	shell	Apply needs_window to earlier claims and current relatives.
+rust/crates/erasure/src/passes/erasure.rs	withdraw_stale_archive	shell	Withdraw a stale proposal for an owed audit.
+rust/crates/erasure/src/passes/erasure.rs	yield_after_progress	shell	Poll for a stop only after made_progress authorizes yielding.
 rust/crates/erasure/src/passes/erasure/answers.rs	close_scope	shell	dispatches retirement decisions to disposal and held custody, then records joins before testing completion
 rust/crates/erasure/src/passes/erasure/answers.rs	readable_evidence	shell	decodes the recorded answer and logs failures, with retirement::addressed checking the cut
 rust/crates/erasure/src/passes/erasure/audit.rs	after_swap	shell	opens fresh buffers and forgets the held names
