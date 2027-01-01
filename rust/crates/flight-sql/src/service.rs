@@ -673,7 +673,34 @@ fn session_error(bearer: bool, message: impl Into<String>) -> Status {
         SessionErrorKind::NotFound => Status::not_found(message),
     }
 }
-pub(crate) fn command(bytes: &[u8]) -> Result<Command, Status> { Command::try_from(Any::decode(bytes).map_err(arrow)?).map_err(arrow) }
+
+/// Keep both layers of byte-bearing SQL commands on the caller's funded buffer.
+/// Arrow's general conversion decodes the inner message through a slice and copies each handle.
+pub(crate) fn command(bytes: Bytes) -> Result<Command, Status> {
+    use arrow_flight::sql::{CommandPreparedStatementQuery, CommandPreparedStatementUpdate, CommandStatementIngest, CommandStatementUpdate};
+
+    let envelope = Any::decode(bytes).map_err(arrow)?;
+    if envelope.is::<TicketStatementQuery>() {
+        decode_value(envelope.value).map(Command::TicketStatementQuery)
+    } else if envelope.is::<CommandStatementQuery>() {
+        decode_value(envelope.value).map(Command::CommandStatementQuery)
+    } else if envelope.is::<CommandPreparedStatementQuery>() {
+        decode_value(envelope.value).map(Command::CommandPreparedStatementQuery)
+    } else if envelope.is::<CommandStatementUpdate>() {
+        decode_value(envelope.value).map(Command::CommandStatementUpdate)
+    } else if envelope.is::<CommandPreparedStatementUpdate>() {
+        decode_value(envelope.value).map(Command::CommandPreparedStatementUpdate)
+    } else if envelope.is::<CommandStatementIngest>() {
+        decode_value(envelope.value).map(Command::CommandStatementIngest)
+    } else {
+        Command::try_from(envelope).map_err(arrow)
+    }
+}
+
+pub(crate) fn decode_value<M: ProstMessageExt>(bytes: Bytes) -> Result<M, Status> {
+    M::decode(bytes).map_err(|error| arrow(arrow_schema::ArrowError::ParseError(format!("Unable to decode Any value: {error}"))))
+}
+
 pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T, Status>>) -> Result<Response<Output<T>>, Status> {
     let headers = call.response(())?.metadata().clone();
     let stream: Output<T> = Box::pin(async_stream::stream! { let _call = call; for value in values { yield value; } });
@@ -726,7 +753,8 @@ impl FlightService for Service {
     async fn get_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::FlightInfo>, Status> {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
         let hints = FlightReadHints::from_metadata(request.metadata()).map_err(|error| call.error(error))?;
-        let descriptor = request.into_inner(); let cmd = command(&descriptor.cmd).map_err(|error| call.error(error))?;
+        let descriptor = request.into_inner();
+        let cmd = command(descriptor.cmd.clone()).map_err(|error| call.error(error))?;
         let work = async {
             let (schema, endpoints) = match cmd {
                 Command::CommandStatementQuery(command) => self.statement_endpoints(&call, &command, &hints).await?,
@@ -741,7 +769,7 @@ impl FlightService for Service {
     async fn get_schema(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::SchemaResult>, Status> {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
         let hints = FlightReadHints::from_metadata(request.metadata()).map_err(|error| call.error(error))?;
-        let command = command(&request.into_inner().cmd).map_err(|error| call.error(error))?;
+        let command = command(request.into_inner().cmd).map_err(|error| call.error(error))?;
         let work = async {
             let schema = match command {
                 Command::CommandStatementQuery(command) => self.statement_schema(&call, &command, &hints).await?,
@@ -754,7 +782,7 @@ impl FlightService for Service {
     }
     async fn do_get(&self, request: Request<flight::Ticket>) -> Result<Response<Self::DoGetStream>, Status> {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
-        let command = command(&request.into_inner().ticket).map_err(|error| call.error(error))?;
+        let command = command(request.into_inner().ticket).map_err(|error| call.error(error))?;
         match command {
             Command::TicketStatementQuery(ticket) => rtdb_budget::future::boxed(|| self.query_stream(call, ticket.statement_handle)).await,
             command => Ok(self.metadata_stream(call, command).await?
@@ -800,12 +828,58 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, Calls, MemoryBudget, ServerStatus, TicketStatementQuery, query_ticket, wire};
-    use arrow_flight::sql::ProstMessageExt;
+    use super::{Any, Calls, Command, MemoryBudget, ServerStatus, TicketStatementQuery, command, query_ticket, wire};
+    use arrow_flight::sql::{CommandGetCatalogs, CommandPreparedStatementQuery, CommandPreparedStatementUpdate, CommandStatementIngest,
+        CommandStatementQuery, CommandStatementUpdate, ProstMessageExt};
     use bytes::Bytes;
     use futures::FutureExt;
     use prost::Message;
     use tokio::sync::watch;
+
+    #[test]
+    fn command_handles_borrow_each_envelope_and_keep_its_charge() {
+        let id = Bytes::from_static(b"0123456789abcdef");
+        let memory = MemoryBudget::new(1 << 20);
+        for any in [
+            TicketStatementQuery { statement_handle: id.clone() }.as_any(),
+            CommandStatementQuery { query: "select 1".into(), transaction_id: Some(id.clone()) }.as_any(),
+            CommandPreparedStatementQuery { prepared_statement_handle: id.clone() }.as_any(),
+            CommandStatementUpdate { query: "delete from docs".into(), transaction_id: Some(id.clone()) }.as_any(),
+            CommandPreparedStatementUpdate { prepared_statement_handle: id.clone() }.as_any(),
+            CommandStatementIngest { transaction_id: Some(id.clone()), ..Default::default() }.as_any(),
+        ] {
+            let size = any.encoded_len();
+            let bytes = wire::retain(any.encode_to_vec(), memory.reserve(size).unwrap());
+            let range = bytes.as_ptr_range();
+            let decoded = command(bytes).unwrap();
+            assert_eq!(decoded, Command::try_from(any).unwrap());
+            let handle = match decoded {
+                Command::TicketStatementQuery(query) => query.statement_handle,
+                Command::CommandStatementQuery(query) => query.transaction_id.unwrap(),
+                Command::CommandPreparedStatementQuery(query) => query.prepared_statement_handle,
+                Command::CommandStatementUpdate(update) => update.transaction_id.unwrap(),
+                Command::CommandPreparedStatementUpdate(update) => update.prepared_statement_handle,
+                Command::CommandStatementIngest(ingest) => ingest.transaction_id.unwrap(),
+                _ => panic!("missing handle"),
+            };
+            assert_eq!(handle, id);
+            assert!(range.contains(&handle.as_ptr()));
+            assert_eq!(memory.used_bytes(), size);
+            drop(handle);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+
+    #[test]
+    fn command_metadata_unknown_types_and_malformed_payloads_keep_arrows_semantics() {
+        for envelope in [CommandGetCatalogs::default().as_any(), Any { type_url: "other".into(), value: Bytes::from_static(b"opaque") }] {
+            assert_eq!(command(envelope.encode_to_vec().into()).unwrap(), Command::try_from(envelope).unwrap());
+        }
+        let bad = Any { type_url: TicketStatementQuery::type_url().into(), value: Bytes::from_static(&[10, 4, 1]) };
+        let error = command(bad.encode_to_vec().into()).unwrap_err();
+        assert_eq!(error.code(), tonic::Code::InvalidArgument);
+        assert_eq!(error.message(), Command::try_from(bad).unwrap_err().to_string().as_str());
+    }
 
     /// A call that logged in while the service stopped was once counted after the service had reported that it stopped.
     #[test]

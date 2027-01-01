@@ -49,7 +49,7 @@ impl Service {
         }
     }
 
-    async fn begin_transaction(&self, call: &Call, body: &[u8]) -> Result<Replies, Status> {
+    async fn begin_transaction(&self, call: &Call, body: &Bytes) -> Result<Replies, Status> {
         self.require_writable()?;
         let _: ActionBeginTransactionRequest = unpack(body)?;
         let place = self.lease_place(&call.session.caller.principal)?;
@@ -66,7 +66,7 @@ impl Service {
         Ok(vec![Ok(packed(&ActionBeginTransactionResult { transaction_id: handle }, self)?)])
     }
 
-    async fn end_transaction(&self, call: &Call, body: &[u8]) -> Result<Replies, Status> {
+    async fn end_transaction(&self, call: &Call, body: &Bytes) -> Result<Replies, Status> {
         let request: ActionEndTransactionRequest = unpack(body)?;
         let end = flight_step::end_transaction_action(request.action)
             .ok_or_else(|| invalid("EndTransaction requires Commit or Rollback"))?;
@@ -93,11 +93,11 @@ impl Service {
         }
     }
 
-    async fn create_prepared(&self, call: &Call, body: &[u8]) -> Result<Replies, Status> {
+    async fn create_prepared(&self, call: &Call, body: &Bytes) -> Result<Replies, Status> {
         let request: ActionCreatePreparedStatementRequest = unpack(body)?;
         let shape = self.statement_shape(call, &request).await?;
-        let scope = request.transaction_id.map_or_else(|| PreparedScope::Session(call.database.clone()), PreparedScope::Transaction);
         let charge = self.memory().reserve(allocation(action_step::prepared_charge(request.query.capacity(), call.database.len()))?).map_err(status)?;
+        let scope = prepared_scope(&call.database, request.transaction_id);
         let prepared = Arc::new(Prepared::new(call.session.owner(), request.query, shape.plan, scope, self.lease_place(&call.session.caller.principal)?, charge));
         let handle = Bytes::copy_from_slice(self.0.auth.unguessable()?.as_bytes());
         let reply = self.prepared_reply(&handle, shape.schema.as_ref(), shape.parameters)?;
@@ -128,7 +128,7 @@ impl Service {
         pack_as("type.googleapis.com/arrow.flight.protocol.sql.ActionCreatePreparedStatementResult", &result, self)
     }
 
-    fn close_prepared(&self, call: &Call, body: &[u8]) -> Result<Replies, Status> {
+    fn close_prepared(&self, call: &Call, body: &Bytes) -> Result<Replies, Status> {
         let request: ActionClosePreparedStatementRequest = unpack(body)?;
         let handle = &request.prepared_statement_handle;
         let owned = match self.0.prepared.lookup(handle, false) {
@@ -206,7 +206,36 @@ fn option_error(name: &str, value: &protocol::SessionOption, database: &str, sch
 }
 
 fn allocation(bytes: Option<usize>) -> Result<usize, Status> { bytes.ok_or_else(|| invalid("Flight allocation size overflow")) }
-fn unpack<M: ProstMessageExt>(bytes: &[u8]) -> Result<M, Status> { Any::decode(bytes).map_err(arrow)?.unpack::<M>().map_err(arrow)?.ok_or_else(|| invalid("Action body has the wrong protobuf type")) }
+
+fn unpack<M: ProstMessageExt>(bytes: &Bytes) -> Result<M, Status> {
+    let envelope = Any::decode(bytes.clone()).map_err(arrow)?;
+    if !envelope.is::<M>() { return Err(invalid("Action body has the wrong protobuf type")); }
+    crate::service::decode_value(envelope.value)
+}
+
+/// A prepared statement outlives the request, so detach the validated handle from the SQL text and its transport grant.
+fn prepared_scope(database: &str, transaction: Option<Bytes>) -> PreparedScope {
+    match transaction {
+        Some(handle) => PreparedScope::Transaction(Bytes::copy_from_slice(&handle)),
+        None => PreparedScope::Session(database.to_owned()),
+    }
+}
+
+#[test]
+fn an_action_shares_its_input_only_until_the_prepared_scope_takes_its_handle() {
+    let transaction = Bytes::from_static(b"0123456789abcdef");
+    let request = ActionCreatePreparedStatementRequest { query: "x".repeat(4096), transaction_id: Some(transaction.clone()) };
+    let bytes = Bytes::from(request.as_any().encode_to_vec());
+    let decoded: ActionCreatePreparedStatementRequest = unpack(&bytes).unwrap();
+    assert_eq!(decoded, request);
+    let handle = decoded.transaction_id.unwrap();
+    assert!(bytes.as_ptr_range().contains(&handle.as_ptr()));
+    let PreparedScope::Transaction(kept) = prepared_scope("db", Some(handle)) else { panic!("missing transaction") };
+    assert_eq!(kept, transaction);
+    assert!(!bytes.as_ptr_range().contains(&kept.as_ptr()));
+    assert!(unpack::<ActionClosePreparedStatementRequest>(&bytes).is_err());
+}
+
 fn packed<M: ProstMessageExt>(value: &M, service: &Service) -> Result<ActionResult, Status> { pack_as(M::type_url(), value, service) }
 fn pack_as<M: Message>(type_url: &str, value: &M, service: &Service) -> Result<ActionResult, Status> {
     let charge = service.memory().reserve(allocation(action_step::envelope_charge(value.encoded_len(), type_url.len()))?).map_err(status)?;

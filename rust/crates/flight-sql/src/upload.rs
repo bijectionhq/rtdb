@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use arrow_flight::{FlightData, PutResult, sql::{Command, CommandPreparedStatementQuery, CommandPreparedStatementUpdate, CommandStatementIngest, CommandStatementUpdate, DoPutUpdateResult}};
+use bytes::Bytes;
 use prost::Message;
 use rtdb_columnar::{FundedBatch, arguments::{ARGUMENT_ROWS, require_one_row}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -28,22 +29,23 @@ fn allocation(bytes: Option<usize>) -> Result<usize, Status> {
 
 struct UploadFrame {
     data: FlightData,
-    _transport: Arc<MemoryReservation>,
+    transport: Arc<MemoryReservation>,
 }
 
 impl UploadFrame {
     fn admit(data: FlightData, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
         let transport = memory.reserve(allocation(transport_charge(data.encoded_len()))?).map_err(status)?;
-        Ok(Self { data, _transport: transport })
+        Ok(Self { data, transport })
     }
 
-    fn command_bytes(&self) -> Result<&[u8], Status> {
-        let descriptor = self.data.flight_descriptor.as_ref().ok_or_else(|| invalid("Flight upload has no descriptor"))?;
-        Ok(&descriptor.cmd)
+    fn take_command(&mut self) -> Result<Bytes, Status> {
+        let descriptor = self.data.flight_descriptor.take().ok_or_else(|| invalid("Flight upload has no descriptor"))?;
+        // A transaction ID can outlive the rest of the first frame and still point into its allocation.
+        Ok(wire::retain(descriptor.cmd, Arc::clone(&self.transport)))
     }
 }
 
-fn decode_upload_command(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, Command), Status> {
+fn decode_upload_command(bytes: Bytes, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, Command), Status> {
     let charge = memory.reserve(allocation(command_charge(bytes.len()))?).map_err(status)?;
     Ok((charge, command(bytes)?))
 }
@@ -55,7 +57,7 @@ fn owned(grant: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation, S
 struct Upload { input: Streaming<FlightData>, first: Option<UploadFrame>, decoder: wire::Decoder, service: Service }
 impl Upload {
     async fn next(&mut self) -> Result<Option<FundedBatch>, Status> {
-        while let Some(UploadFrame { data, _transport }) = self.next_frame().await? {
+        while let Some(UploadFrame { data, transport: _transport }) = self.next_frame().await? {
             if let Some(batch) = self.decoder.decode(data)? { return Ok(Some(batch)); }
         }
         Ok(None)
@@ -144,8 +146,8 @@ impl Service {
         &self, call: &Call, hints: FlightReadHints, mut input: Streaming<FlightData>, committed: &mut Option<u64>,
     ) -> Result<Acknowledgement, Status> {
         let first = input.message().await?.ok_or_else(|| invalid("Flight upload has no command"))?;
-        let first = UploadFrame::admit(first, self.memory())?;
-        let bytes = first.command_bytes()?;
+        let mut first = UploadFrame::admit(first, self.memory())?;
+        let bytes = first.take_command()?;
         let command_bytes = bytes.len();
         let (charge, command) = decode_upload_command(bytes, call.memory())?;
         // The hints of a query have no effect on a write. A query that only uploads its arguments may carry them.
@@ -255,9 +257,34 @@ impl Service {
 }
 
 #[test]
+fn an_upload_transaction_holds_the_shared_frame_until_its_last_slice_drops() {
+    use arrow_flight::{FlightDescriptor, sql::ProstMessageExt};
+
+    let update = CommandStatementUpdate { query: "delete from docs".into(), transaction_id: Some(Bytes::from_static(b"transaction")) };
+    let data = FlightData {
+        flight_descriptor: Some(FlightDescriptor::new_cmd(update.as_any().encode_to_vec())),
+        data_body: vec![0; 128 << 10].into(),
+        ..Default::default()
+    };
+    let input = Bytes::from(data.encode_to_vec());
+    let range = input.as_ptr_range();
+    let held = input.len() + 8192;
+    let memory = MemoryBudget::new(1 << 20);
+    let mut frame = UploadFrame::admit(FlightData::decode(input).unwrap(), &memory).unwrap();
+    let (charge, command) = decode_upload_command(frame.take_command().unwrap(), &memory).unwrap();
+    assert!(frame.take_command().is_err());
+    let Command::CommandStatementUpdate(command) = command else { panic!("expected update") };
+    let transaction = command.transaction_id.unwrap();
+    assert!(range.contains(&transaction.as_ptr()));
+    drop((command.query, charge, frame));
+    assert_eq!(memory.used_bytes(), held);
+    drop(transaction);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn a_large_upload_header_uses_transport_bytes_without_inflating_the_command_grant() {
     use arrow_flight::{FlightDescriptor, sql::ProstMessageExt};
-    use bytes::Bytes;
 
     let handle = Bytes::from_static(b"prepared");
     let bytes = CommandPreparedStatementQuery { prepared_statement_handle: handle.clone() }.as_any().encode_to_vec();
@@ -269,8 +296,8 @@ fn a_large_upload_header_uses_transport_bytes_without_inflating_the_command_gran
     };
     let frame_bound = 8192 + data.encoded_len();
     let memory = MemoryBudget::new(frame_bound + command_bound);
-    let frame = UploadFrame::admit(data, &memory).unwrap();
-    let (charge, command) = decode_upload_command(frame.command_bytes().unwrap(), &memory).unwrap();
+    let mut frame = UploadFrame::admit(data, &memory).unwrap();
+    let (charge, command) = decode_upload_command(frame.take_command().unwrap(), &memory).unwrap();
     let Command::CommandPreparedStatementQuery(command) = command else { panic!("expected prepared query") };
     assert_eq!(command.prepared_statement_handle, handle);
     assert_eq!(memory.used_bytes(), frame_bound + command_bound);

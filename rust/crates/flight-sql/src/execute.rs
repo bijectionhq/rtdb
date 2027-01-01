@@ -1414,7 +1414,7 @@ mod tests {
         let mut ranges = Vec::new();
         for (idx, endpoint) in endpoints.iter().enumerate() {
             assert_eq!(endpoint.location[0].uri, pool_uris[idx]);
-            let cmd = crate::service::command(&endpoint.ticket.as_ref().unwrap().ticket).unwrap();
+            let cmd = crate::service::command(endpoint.ticket.as_ref().unwrap().ticket.clone()).unwrap();
             let arrow_flight::sql::Command::TicketStatementQuery(stmt_ticket) = cmd else {
                 panic!("expected TicketStatementQuery");
             };
