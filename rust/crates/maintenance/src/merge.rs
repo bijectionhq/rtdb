@@ -395,9 +395,26 @@ impl IndexSurvivors {
     }
 }
 
+/// The immutable row rules a ranged read takes off the caller's task.
+/// The input descriptors and their section inventories stay with the caller.
+struct ReadJob {
+    table: rtdb_storage_encoding::id::TableRef,
+    dropped_below: Option<DroppedBelow>,
+    retry_floor: Option<rtdb_catalog::RetryFloor>,
+    mask: Option<Arc<rtdb_fold_core::erasure::LineageErasures>>,
+}
+
+impl ReadJob {
+    fn of(job: &CompactionJob) -> Self {
+        Self { table: job.table.clone(), dropped_below: job.dropped_below, retry_floor: job.retry_floor, mask: job.mask.clone() }
+    }
+}
+
 /// What a merge carries from one task to the next.
-struct MergeRun {
-    job: Arc<CompactionJob>,
+struct MergeRun<'a> {
+    job: &'a CompactionJob,
+    read_job: Arc<ReadJob>,
+    executor: Arc<SegmentCompactor>,
     positions: EventPositionLayout,
     /// The date that no kept date of a historical output may pass.
     historical_ceiling: Option<Timestamp>,
@@ -609,7 +626,7 @@ fn rows_under_cap(input: &InputSegment, mut events: Vec<PageEvent>, tally: &mut 
 }
 
 /// Leaves out the rows that a drop of the table hides.
-fn undropped_rows(job: &CompactionJob, mut events: Vec<PageEvent>, tally: &mut Tally) -> Vec<PageEvent> {
+fn undropped_rows(job: &ReadJob, mut events: Vec<PageEvent>, tally: &mut Tally) -> Vec<PageEvent> {
     // A row without a recorded transaction has no version to judge it by.
     if let Some(DroppedBelow(below)) = job.dropped_below {
         events.retain(|event| {
@@ -628,7 +645,7 @@ fn judge_receipt(event: &mut PageEvent, floor: Option<Timestamp>, tally: &mut Ta
 }
 
 /// Leaves out the receipts whose retry horizon has passed, and records that of each other one.
-fn unexpired_rows(job: &CompactionJob, mut events: Vec<PageEvent>, tally: &mut Tally) -> Result<Vec<PageEvent>> {
+fn unexpired_rows(job: &ReadJob, mut events: Vec<PageEvent>, tally: &mut Tally) -> Result<Vec<PageEvent>> {
     if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) {
         let floor = job.retry_floor.map(|floor| floor.0);
         for event in &mut events { judge_receipt(event, floor, tally)?; }
@@ -927,7 +944,7 @@ impl SegmentCompactor {
 
     /// The rows of one page that the task of `path` takes.
     fn read_rows(
-        &self, job: &CompactionJob, input: &mut InputSegment, place: &planner::Page, path: &TaskPath,
+        &self, job: &ReadJob, input: &mut InputSegment, place: &planner::Page, path: &TaskPath,
         charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let page = place.page;
@@ -948,7 +965,7 @@ impl SegmentCompactor {
 
     /// An erase searches the files whose filter and set name its unit. The output gets both from its own rows, so the rewrite
     /// repairs them too, and the mask judges each row later by its own units.
-    fn note_units(&self, job: &CompactionJob, input: &mut InputSegment, page: usize, events: &[PageEvent]) -> Result<()> {
+    fn note_units(&self, job: &ReadJob, input: &mut InputSegment, page: usize, events: &[PageEvent]) -> Result<()> {
         for event in events {
             let Some(units) = rtdb_catalog::readable(rtdb_catalog::erasure_units_of(&job.table, event, &self.memory))? else {
                 // No mask can judge the row. The file is refused by name, so that the table's other files are merged without it.
@@ -961,7 +978,7 @@ impl SegmentCompactor {
 
     /// What the newer rows of one time leave of a level-0 file, after the rows that a drop of the table hides.
     fn living_rows(
-        &self, job: &CompactionJob, input: &InputSegment, events: Vec<PageEvent>,
+        &self, job: &ReadJob, input: &InputSegment, events: Vec<PageEvent>,
         charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let mut events = undropped_rows(job, events, tally);
@@ -976,7 +993,7 @@ impl SegmentCompactor {
 
     /// Whether the mask leaves `event`, which it redacts as it says, and the index that holds it still names a row.
     fn mask_leaves(
-        &self, job: &CompactionJob, mask: &rtdb_fold_core::erasure::LineageErasures, input: &InputSegment, page: usize, event: &mut PageEvent,
+        &self, job: &ReadJob, mask: &rtdb_fold_core::erasure::LineageErasures, input: &InputSegment, page: usize, event: &mut PageEvent,
         survivors: Option<&IndexSurvivors>,
     ) -> Result<bool> {
         Ok(rtdb_fold_persisted::erasure::mask_page_for_compaction(mask, &job.table, event, input.data_digest, page, |event| {
@@ -987,7 +1004,7 @@ impl SegmentCompactor {
     /// The rows that the mask of the job leaves, each redacted as it says, and what the read of each one's cells gave where that
     /// is not the whole row. A row that the mask took is gone by then, so its erase makes the file whole again.
     fn unmasked_rows(
-        &self, job: &CompactionJob, input: &InputSegment, page: usize, mut events: Vec<PageEvent>,
+        &self, job: &ReadJob, input: &InputSegment, page: usize, mut events: Vec<PageEvent>,
         survivors: Option<&IndexSurvivors>, tally: &mut Tally,
     ) -> Result<(Vec<PageEvent>, Vec<UnreadRow>)> {
         let mut stays = |found: Found| row_stays(tally, &found);
@@ -1022,7 +1039,7 @@ impl SegmentCompactor {
     }
 
     /// Tells the observer of the first cell of a file that no reader decodes.
-    fn tell_unread(&self, job: &CompactionJob, input: &mut InputSegment, row: UnjudgedRow) -> Result<()> {
+    fn tell_unread(&self, job: &ReadJob, input: &mut InputSegment, row: UnjudgedRow) -> Result<()> {
         let file = UnaccountedFile::holding(input.name, &input.key, input.rows, row)?;
         self.observer.unread_cell(&crate::RefusedFile { database: self.database.uuid(), table: job.table.clone(), file: file.clone() });
         input.unread = Some(file);
@@ -1030,7 +1047,7 @@ impl SegmentCompactor {
     }
 
     /// Goes on over a cell that no reader decodes, or refuses its file by the row that holds it.
-    fn judge_unread(&self, job: &CompactionJob, input: &mut InputSegment, page: usize, (iid, read): UnreadRow, indexed: bool) -> Result<()> {
+    fn judge_unread(&self, job: &ReadJob, input: &mut InputSegment, page: usize, (iid, read): UnreadRow, indexed: bool) -> Result<()> {
         let Some(column) = undecoded_column(read)? else { return Ok(()) };
         let row = UnjudgedRow::new(page, iid, Some(column));
         match merge_w35_step::met_cell(indexed, input.unread.is_some()) {
@@ -1045,7 +1062,7 @@ impl SegmentCompactor {
 
     #[expect(clippy::too_many_arguments, reason = "one page of one input, and what the merge asks of its rows")]
     fn masked_page(
-        &self, job: &CompactionJob, input: &mut InputSegment, place: planner::Page, path: &TaskPath,
+        &self, job: &ReadJob, input: &mut InputSegment, place: planner::Page, path: &TaskPath,
         positions: EventPositionLayout, indexed: bool, survivors: Option<&IndexSurvivors>,
         charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
@@ -1075,7 +1092,8 @@ impl SegmentCompactor {
         let positions = initial.schema.positions;
         let recording = self.recording_for(job);
         let mut run = MergeRun {
-            job: Arc::new(job.clone()), positions, historical_ceiling, outputs: vec![initial], recording,
+            job, read_job: Arc::new(ReadJob::of(job)), executor: Arc::new(self.clone()),
+            positions, historical_ceiling, outputs: vec![initial], recording,
             last_by_date: BTreeMap::new(), tallies: vec![Tally::default(); inputs.len()], marker: false,
             survivors: survivors.cloned(),
         };
@@ -1095,13 +1113,13 @@ impl SegmentCompactor {
     /// Reads the pages of a task, each with its input and its place there.
     /// The synchronous reader can wait for a ranged fetch. Move it off the executor,
     /// then return every cursor even on a budget refusal so the spill retry can reuse it.
-    async fn read_pages(&self, inputs: &mut Vec<InputSegment>, (path, requests): (&[u8], Vec<planner::Page>), run: &mut MergeRun, indexed: bool,
+    async fn read_pages(&self, inputs: &mut Vec<InputSegment>, (path, requests): (&[u8], Vec<planner::Page>), run: &mut MergeRun<'_>, indexed: bool,
         cancellation: &CancellationToken) -> Result<(Vec<PageOfRows>, Vec<Arc<MemoryReservation>>)> {
         let path = TaskPath::of(if merge_w35_step::job_path_leads(run.job.part.len(), path.len()) { &run.job.part } else { path })?;
         let mut readers = std::mem::take(inputs);
         let mut tallies = std::mem::take(&mut run.tallies);
-        let executor = self.clone();
-        let read_job = Arc::clone(&run.job);
+        let executor = Arc::clone(&run.executor);
+        let read_job = Arc::clone(&run.read_job);
         let survivors = run.survivors.clone();
         let positions = run.positions;
         let token = cancellation.clone();
@@ -1166,7 +1184,7 @@ impl SegmentCompactor {
 
     /// Deals each row that the merge keeps to one output, charging the task before copying each row.
     fn deal_rows(&self, inputs: &[InputSegment], taken: &TaskRows, outside: Option<&OutsideRows>,
-        run: &mut MergeRun, cancellation: &CancellationToken) -> Result<(Dealt<PageEvent>, Arc<MemoryReservation>)> {
+        run: &mut MergeRun<'_>, cancellation: &CancellationToken) -> Result<(Dealt<PageEvent>, Arc<MemoryReservation>)> {
         let mut heap = planner::RowHeap::new(&taken.rows, taken.erase_times)?;
         let mut step = MergeStep::new(run.job.horizon);
         let mut whole = MergeStep::new(None);
@@ -1189,7 +1207,7 @@ impl SegmentCompactor {
     }
 
     /// The place of a kept row, and the row as the output there holds it.
-    fn place_row(&self, event: &PageEvent, recency: Timestamp, source: (&[InputSegment], usize), run: &mut MergeRun,
+    fn place_row(&self, event: &PageEvent, recency: Timestamp, source: (&[InputSegment], usize), run: &mut MergeRun<'_>,
         charge: &mut MemoryReservation, cancellation: &CancellationToken) -> Result<(usize, PageEvent)> {
         let target = self.output_of(run, recency, cancellation)?;
         charge.extend(KEPT_ROW_BYTES)?;
@@ -1213,8 +1231,8 @@ impl SegmentCompactor {
     }
 
     /// The output for a row that stays current until `recency`, opened if no output of its date takes another task.
-    fn output_of(&self, run: &mut MergeRun, recency: Timestamp, cancellation: &CancellationToken) -> Result<usize> {
-        let Some(date) = self.dealt_date(&run.job, recency)? else { return Ok(0) };
+    fn output_of(&self, run: &mut MergeRun<'_>, recency: Timestamp, cancellation: &CancellationToken) -> Result<usize> {
+        let Some(date) = self.dealt_date(run.job, recency)? else { return Ok(0) };
         // An output grows only at the end of a task, so the rows that a task has for one date go to one output, and no
         // row's history is cut in two.
         let outputs = &mut run.outputs;
@@ -1223,7 +1241,7 @@ impl SegmentCompactor {
         let nth = end_output(last.and_then(|index| outputs.get_mut(index)))?;
         let index = outputs.len();
         let first = outputs.first_mut().ok_or_else(unplaced)?;
-        let output = self.dated_output(&run.job, first, date, nth, cancellation)?;
+        let output = self.dated_output(run.job, first, date, nth, cancellation)?;
         outputs.push(output);
         run.last_by_date.insert(date, index);
         Ok(index)
@@ -1244,12 +1262,12 @@ impl SegmentCompactor {
     }
 
     /// Merges the pages of one path into the outputs of the run. Its rows stay charged until they are written.
-    async fn merge_task(&self, inputs: &mut Vec<InputSegment>, plan: &MergePlan, (path, requests): (&[u8], Vec<planner::Page>), run: &mut MergeRun,
+    async fn merge_task(&self, inputs: &mut Vec<InputSegment>, plan: &MergePlan, (path, requests): (&[u8], Vec<planner::Page>), run: &mut MergeRun<'_>,
         rebuild: Option<&OutputProjections<'_>>, cancellation: &CancellationToken) -> Result<()> {
-        let job = Arc::clone(&run.job);
+        let job = run.job;
         let (pages, _charges) = self.read_pages(inputs, (path, requests), run, rebuild.is_some(), cancellation).await?;
-        let taken = self.take_rows(&job, plan, pages, &mut run.marker)?;
-        let mut outside = self.rows_outside(&job, rebuild, &taken, cancellation).await
+        let taken = self.take_rows(job, plan, pages, &mut run.marker)?;
+        let mut outside = self.rows_outside(job, rebuild, &taken, cancellation).await
             .map_err(|error| names_its_input(error, inputs, &taken.rows, &taken.sources))?;
         let (dealt, _row_charge) = self.deal_rows(inputs, &taken, outside.as_ref(), run, cancellation)?;
         match rebuild {

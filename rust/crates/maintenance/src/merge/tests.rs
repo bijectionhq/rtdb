@@ -112,29 +112,53 @@ fn layout_keeps_an_unrepresentable_historical_partition_current() {
 /// The database whose files these tests rewrite.
 const OWNER: rtdb_storage_encoding::coord::DatabaseId = rtdb_storage_encoding::coord::DatabaseId([1; 16]);
 
-fn task_run(memory: Arc<MemoryBudget>, recency_mode: RecencyMode) -> Result<(SegmentCompactor, MergeRun)> {
+fn task_job(recency_mode: RecencyMode) -> Result<CompactionJob> {
     use rtdb_storage_encoding::coord::Version;
 
+    Ok(CompactionJob {
+        table: TableRef::new("public", "docs"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&TrieKey::l0(Version(3))?])?, recency_mode,
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
+    })
+}
+
+fn task_run(memory: Arc<MemoryBudget>, job: &CompactionJob) -> Result<(SegmentCompactor, MergeRun<'_>)> {
     let compactor = SegmentCompactor::new(
         OWNER, rtdb_unit_store::memory::writer(),
         Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
         memory, MergeConfig::new(std::env::temp_dir()), rtdb_effects::system::monotonic(),
     )?;
-    let job = Arc::new(CompactionJob {
-        table: TableRef::new("public", "docs"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
-        output: TrieKey::compacted(1, None, Vec::new(), [&TrieKey::l0(Version(3))?])?, recency_mode,
-        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
-    });
     let positions = EventPositionLayout::Unpositioned;
     let schema = OutputSchema {
         put: None, iid_encoding: None, recency: false, include_origins: false, include_units: false,
         include_retry_horizons: false, positions, redacted_leg: false,
     };
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+    let executor = Arc::new(compactor.clone());
     Ok((compactor, MergeRun {
-        job, positions, historical_ceiling: None, outputs: vec![initial], recording: None,
+        job, read_job: Arc::new(ReadJob::of(job)), executor, positions, historical_ceiling: None, outputs: vec![initial], recording: None,
         last_by_date: BTreeMap::new(), tallies: vec![Tally::default()], marker: false, survivors: None,
     }))
+}
+
+#[test]
+fn a_ranged_read_owns_the_row_rules_and_shares_the_captured_mask() -> Result<()> {
+    use rtdb_storage_encoding::coord::Version;
+
+    fn off_task<T: Send + Sync + 'static>(_: &T) {}
+    let mut job = task_job(RecencyMode::Partition)?;
+    let mask = Arc::new(rtdb_fold_core::erasure::LineageErasures::default());
+    job.dropped_below = Some(DroppedBelow(Version(2)));
+    job.retry_floor = Some(RetryFloor(Timestamp(17)));
+    job.mask = Some(Arc::clone(&mask));
+    let settings = ReadJob::of(&job);
+    drop(job);
+    off_task(&settings);
+    assert_eq!(settings.table, TableRef::new("public", "docs"));
+    assert_eq!(settings.dropped_below, Some(DroppedBelow(Version(2))));
+    assert_eq!(settings.retry_floor, Some(RetryFloor(Timestamp(17))));
+    assert!(Arc::ptr_eq(settings.mask.as_ref().unwrap(), &mask));
+    Ok(())
 }
 
 #[test]
@@ -214,7 +238,8 @@ fn source_ranks_keep_input_order_for_equal_scan_keys() -> Result<()> {
 
 #[tokio::test]
 async fn a_full_date_rolls_over_independently_of_interleaved_outputs() -> Result<()> {
-    let (compactor, mut run) = task_run(MemoryBudget::new(32 << 20), RecencyMode::Partition)?;
+    let job = task_job(RecencyMode::Partition)?;
+    let (compactor, mut run) = task_run(MemoryBudget::new(32 << 20), &job)?;
     let token = CancellationToken::new();
     let first = Timestamp(1);
     let second = Timestamp(8 * 86_400_000_000);
@@ -243,21 +268,22 @@ async fn erase_markers_survive_filtering_to_times_shared_across_pages() -> Resul
         Ok(std::iter::from_fn(|| heap.next().map(|_| heap.shared_erase())).collect())
     };
     for mode in [RecencyMode::Partition, RecencyMode::Preserve] {
-        let (compactor, mut run) = task_run(MemoryBudget::new(1), mode)?;
-        let lone = compactor.take_rows(&run.job, &plan, vec![(0, 0, erases())], &mut run.marker)?;
+        let job = task_job(mode)?;
+        let (compactor, mut run) = task_run(MemoryBudget::new(1), &job)?;
+        let lone = compactor.take_rows(run.job, &plan, vec![(0, 0, erases())], &mut run.marker)?;
         assert!(run.marker);
         assert_eq!(shared(&lone)?, [false, false]);
-        let plain = compactor.take_rows(&run.job, &plan, vec![(0, 1, deletes())], &mut run.marker)?;
+        let plain = compactor.take_rows(run.job, &plan, vec![(0, 1, deletes())], &mut run.marker)?;
         assert!(run.marker && matches!(plain.erase_times, EraseTimes::Ignore));
         run.marker = false;
-        let both = compactor.take_rows(&run.job, &plan, vec![(0, 2, deletes()), (1, 0, erases())], &mut run.marker)?;
+        let both = compactor.take_rows(run.job, &plan, vec![(0, 2, deletes()), (1, 0, erases())], &mut run.marker)?;
         assert!(run.marker);
         assert_eq!(both.sources, [(0, 2), (1, 0)]);
         assert_eq!(both.rows[0].source_precedence, 1);
         let dated = mode == RecencyMode::Partition;
         assert_eq!(shared(&both)?, [dated, dated, false]);
-        Arc::make_mut(&mut run.job).horizon = Some(Timestamp(30));
-        let pruning = compactor.take_rows(&run.job, &plan, vec![(1, 0, deletes()), (0, 0, erases())], &mut run.marker)?;
+        let pruning_job = CompactionJob { horizon: Some(Timestamp(30)), ..task_job(mode)? };
+        let pruning = compactor.take_rows(&pruning_job, &plan, vec![(1, 0, deletes()), (0, 0, erases())], &mut run.marker)?;
         assert_eq!(shared(&pruning)?, [true, true, false]);
         assert_eq!(compactor.memory.used_bytes(), 0);
     }
@@ -318,7 +344,8 @@ async fn dealing_charges_each_kept_row_until_the_task_releases_them() -> Result<
     };
     let bytes = 2 * KEPT_ROW_BYTES;
     let memory = MemoryBudget::new(bytes);
-    let (compactor, mut run) = task_run(Arc::clone(&memory), RecencyMode::Preserve)?;
+    let job = task_job(RecencyMode::Preserve)?;
+    let (compactor, mut run) = task_run(Arc::clone(&memory), &job)?;
     let token = CancellationToken::new();
     let (dealt, charge) = compactor.deal_rows(&[], &taken, None, &mut run, &token)?;
     assert_eq!(dealt.into_outputs()[0].1.len(), 2);
@@ -328,7 +355,7 @@ async fn dealing_charges_each_kept_row_until_the_task_releases_them() -> Result<
     assert_eq!(memory.used_bytes(), 0);
 
     let limited = MemoryBudget::new(bytes - 1);
-    let (compactor, mut run) = task_run(Arc::clone(&limited), RecencyMode::Preserve)?;
+    let (compactor, mut run) = task_run(Arc::clone(&limited), &job)?;
     let error = compactor.deal_rows(&[], &taken, None, &mut run, &token).err().unwrap();
     assert!(error.is_memory_exhausted());
     assert_eq!(limited.used_bytes(), 0);
@@ -3070,7 +3097,8 @@ async fn snapshot_derivation_funds_one_output_at_a_time_and_keeps_all_its_predec
     }
 
     let memory = MemoryBudget::new(8 << 20);
-    let (mut compactor, mut run) = task_run(Arc::clone(&memory), RecencyMode::Partition)?;
+    let job = task_job(RecencyMode::Partition)?;
+    let (mut compactor, mut run) = task_run(Arc::clone(&memory), &job)?;
     let table = run.job.table.clone();
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0098);
     compactor.store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
@@ -3086,7 +3114,7 @@ async fn snapshot_derivation_funds_one_output_at_a_time_and_keeps_all_its_predec
     let derivation = Box::new(Observe { times: Arc::clone(&seen), history: history.clone() });
     let pool = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&compactor.store), 4 << 20, rtdb_effects::system::monotonic()));
     let compactor = compactor.with_projections(Maintained { keys: vec![key], derivation, declarations: Vec::new() }, pool);
-    let projections = compactor.output_projections(&run.job, &basis).unwrap();
+    let projections = compactor.output_projections(run.job, &basis).unwrap();
     assert!(projections.retained.is_some());
     run.outputs[0].sections = Some(compactor.empty_sections(&projections)?);
     let mut dealt = Dealt::none();
@@ -3256,8 +3284,8 @@ async fn only_a_section_that_can_be_carried_needs_the_event_index() -> Result<()
     use rtdb_index::section::SectionKey;
     use rtdb_storage_encoding::{coord::Version, key_id::KeyId};
 
-    let (compactor, run) = task_run(MemoryBudget::new(1 << 20), RecencyMode::Partition)?;
-    let mut job = (*run.job).clone();
+    let mut job = task_job(RecencyMode::Partition)?;
+    let (compactor, _) = task_run(MemoryBudget::new(1 << 20), &job)?;
     let input = |sequence: u64, last: Option<u64>, generations: &[u64]| -> Result<crate::CompactionInput> {
         let object = |n| Some(publication::PhysicalObject {
             name: Some(input_name(n).into()), length: Some(64), sha256: Some(vec![1; 32]), ..Default::default()
