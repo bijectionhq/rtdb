@@ -1440,6 +1440,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read/ordered_rows.rs	typed_page	shel
 rust/crates/adapter-feeds/src/feeds/adapter_read/ordered_rows.rs	unfetched	shell	Constructs the typed anomaly for a missing fetched row.
 rust/crates/adapter-feeds/src/feeds/adapter_read/ordered_rows.rs	work	shell	Reports the selected executor and admitted slice counts through the optional read clock.
 rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	independent	shell	Projects query fields and shape into independent_predicate and independent_rows, distinguishing explicit primary windows from non-row plans.
+rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	len	shell	Delegates the count of the held row to point_len.
 rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	prefetch_point	shell	Uses point_candidate, the primary planner and key bounds to seek one key, checks point_settled and point_complete, then charges and projects the admitted row.
 rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	prefetch_rows	shell	Opens admitted sections, validates schemas, checks backfills for may_share_defaults, evaluates batches or point reads and records requested witnesses.
 rust/crates/adapter-feeds/src/feeds/adapter_read/prefetch.rs	push	shell	Maps push_point rejection to the corrupt-section anomaly.

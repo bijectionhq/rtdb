@@ -124,7 +124,7 @@ async fn prefetch_rows<'q>(
 struct Point(Option<(VersionId, AdapterRow)>);
 
 impl PrimaryOutput for Point {
-    fn len(&self) -> usize { usize::from(self.0.is_some()) }
+    fn len(&self) -> usize { read_policy::point_len(&self.0) }
 
     fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()> {
         if !read_policy::push_point(&mut self.0, (version, row)) {

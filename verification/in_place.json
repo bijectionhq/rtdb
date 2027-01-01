@@ -5729,6 +5729,7 @@
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::may_share_defaults": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_candidate": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_complete": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_len": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_settled": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::push_point": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::truncate_point": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -6080,6 +6081,13 @@
           "find": "drained && !more",
           "replace": "drained",
           "defect": "Ignore a remaining point range"
+        },
+        "prefetch_point_len_mutant": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_len",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "if slot.is_some() { 1 } else { 0 }",
+          "replace": "if slot.is_some() { 1 } else { 1 }",
+          "defect": "Count an empty point as a held row"
         },
         "prefetch_point_settled_mutant": {
           "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::point_settled",

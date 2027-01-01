@@ -220,6 +220,13 @@ pub(super) fn push_point<T>(slot: &mut Option<T>, row: T) -> bool {
     true
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if *slot is Some { 1 as int } else { 0 as int },
+))]
+pub(super) fn point_len<T>(slot: &Option<T>) -> usize {
+    if slot.is_some() { 1 } else { 0 }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures *final(slot) == if held == 0 { None } else { *old(slot) },
 ))]
@@ -255,10 +262,12 @@ pub(super) fn point_complete(drained: bool, more: bool) -> bool {
 #[test]
 fn point_rollback_preserves_the_first_row_until_the_key_is_deferred() {
     let mut slot = None;
+    assert_eq!(point_len(&slot), 0);
     assert!(push_point(&mut slot, 7));
     assert!(!push_point(&mut slot, 8));
     truncate_point(&mut slot, 1);
     assert_eq!(slot, Some(7));
+    assert_eq!(point_len(&slot), 1);
     truncate_point(&mut slot, 0);
     assert_eq!(slot, None);
 }
