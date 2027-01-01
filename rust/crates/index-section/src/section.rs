@@ -332,9 +332,43 @@ impl SectionSummary {
         self.values.add_stored(&delta.entry.summary, delta.entry.sign);
         self.contributors = self.contributors.combine(delta.digest);
     }
+}
+
+/// The range walk admits the same entries and cached prefixes for every requested result.
+trait SummarySink {
+    fn add_entry(&mut self, entry: &SignedEntry);
+    fn add_prefix(&mut self, prefix: &SectionSummary);
+}
+
+impl SummarySink for SectionSummary {
+    fn add_entry(&mut self, entry: &SignedEntry) { self.add(Contribution::of(entry)); }
 
     fn add_prefix(&mut self, prefix: &Self) {
         self.values += &prefix.values;
+        self.contributors = self.contributors.combine(prefix.contributors);
+    }
+}
+
+impl SummarySink for WideSummary {
+    fn add_entry(&mut self, entry: &SignedEntry) { self.add_stored(&entry.summary, entry.sign); }
+
+    fn add_prefix(&mut self, prefix: &SectionSummary) { *self += &prefix.values; }
+}
+
+#[derive(Default)]
+struct CountEvidence {
+    rows: i128,
+    contributors: ContributorDigest,
+}
+
+impl SummarySink for CountEvidence {
+    fn add_entry(&mut self, entry: &SignedEntry) {
+        self.rows = add_count(self.rows, signed_count(entry.summary.rows, entry.sign));
+        self.contributors = self.contributors.combine(ContributorDigest::signed(entry));
+    }
+
+    fn add_prefix(&mut self, prefix: &SectionSummary) {
+        self.rows = add_count(self.rows, prefix.values.rows);
         self.contributors = self.contributors.combine(prefix.contributors);
     }
 }
@@ -858,7 +892,7 @@ impl Section {
         })
     }
 
-    fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
+    fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut impl SummarySink) {
         let range = self.indexes_in_range(range);
         let selection = selection::summary_selection(window.map(|(slice, now)| (slice.into(), now)));
         let (from, to) = blocks::covering(range.start, range.end);
@@ -924,7 +958,7 @@ impl CutSummary {
         }).collect())
     }
 
-    fn add_at(&self, cut: u64, total: &mut SectionSummary) {
+    fn add_at(&self, cut: u64, total: &mut impl SummarySink) {
         let end = blocks::standing(&self.0, cut);
         if let Some((_, standing)) = end.checked_sub(1).and_then(|last| self.0.get(last)) {
             total.add_prefix(standing);
@@ -995,7 +1029,7 @@ impl SummaryBlock {
         Self { all: CutSummary::from_deltas(all), temporal }
     }
 
-    fn add_at(&self, cut: u64, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
+    fn add_at(&self, cut: u64, window: Option<(ValidSlice, i64)>, total: &mut impl SummarySink) {
         let Some((window, now)) = window else { return self.all.add_at(cut, total); };
         match &self.temporal {
             TemporalPrefixes::Uniform(slice, expiry) => {
@@ -1604,10 +1638,10 @@ impl<'a> IndexRead<'a> {
         }
     }
 
-    fn add_selected(&self, selection: Selection, entries: &[SignedEntry], total: &mut SectionSummary) {
+    fn add_selected(&self, selection: Selection, entries: &[SignedEntry], total: &mut impl SummarySink) {
         for entry in entries {
             if weight(selection, self.cut, entry) > 0 && self.admits_version(entry) {
-                total.add(Contribution::of(entry));
+                total.add_entry(entry);
             }
         }
     }
@@ -1763,13 +1797,13 @@ impl<'a> IndexRead<'a> {
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
     /// contribution, with no netting needed.
     pub fn summary(&self, range: &KeyRange, sums: usize) -> WideSummary {
-        self.summary_evidence(range, None, sums).0
+        self.summarize_into(range, None, WideSummary::zero(sums))
     }
 
     /// Exact signed totals for ranked entries at the same system cut and valid instant as `scan_valid`.
     pub fn summary_valid(&self, range: &KeyRange, window: ValidSlice, now: i64) -> WideSummary {
         if section_w35_step::sums_answer(window.width()) {
-            return self.summary_evidence(range, Some((window, now)), 0).0;
+            return self.summary_slices(range, window, now, 0);
         }
         let mut total = WideSummary::default();
         for entry in self.scan_valid(range, window, now) { total.add_stored(&entry.summary, Sign::Plus); }
@@ -1779,13 +1813,18 @@ impl<'a> IndexRead<'a> {
     /// Totals whose retractions name the whole asserted slice.
     /// At any valid window a retraction removes exactly the contribution of the slice it names.
     pub fn summary_slices(&self, range: &KeyRange, window: ValidSlice, now: i64, sums: usize) -> WideSummary {
-        self.summary_evidence(range, Some((window, now)), sums).0
+        self.summarize_into(range, Some((window, now)), WideSummary::zero(sums))
+    }
+
+    /// Fold the signed slices of all requested ranges into one value at this cut.
+    pub fn summary_slice_ranges(&self, ranges: &[KeyRange], window: ValidSlice, now: i64, sums: usize) -> WideSummary {
+        ranges.iter().fold(WideSummary::zero(sums), |total, range| self.summarize_into(range, Some((window, now)), total))
     }
 
     /// Count and contributor evidence use the same cut, validity and erase admission.
     pub fn count(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>) -> (i128, ContributorDigest) {
-        let (values, contributors) = self.summary_evidence(range, window, 0);
-        (values.rows, contributors)
+        let total = self.summarize_into(range, window, CountEvidence::default());
+        (total.rows, total.contributors)
     }
 
     /// The value and occurrences from a single admitted signed fold.
@@ -1797,11 +1836,15 @@ impl<'a> IndexRead<'a> {
     pub fn add_summary_evidence(
         &self, range: &KeyRange, window: Option<(ValidSlice, i64)>, (values, contributors): (WideSummary, ContributorDigest),
     ) -> (WideSummary, ContributorDigest) {
-        let mut total = SectionSummary { values, contributors };
+        let total = self.summarize_into(range, window, SectionSummary { values, contributors });
+        (total.values, total.contributors)
+    }
+
+    fn summarize_into<T: SummarySink>(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>, mut total: T) -> T {
         for section in self.active_sections() {
             section.summarize(range, self, window, &mut total);
         }
-        (total.values, total.contributors)
+        total
     }
 }
 
@@ -2208,6 +2251,42 @@ mod tests {
                             assert_eq!(read(&sections, cut, mask).summary_slices(range, window, now, 1), expected);
                             assert_eq!(read(&sections, cut, mask).count(range, Some((window, now))), (expected.rows, contributors));
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn count_and_value_reads_share_full_prefixes_and_project_the_same_clipped_entries() {
+        let entries = (0..=u8::MAX).map(|key| {
+            let sign = if key % 3 == 0 { Sign::Minus } else { Sign::Plus };
+            let mut item = entry(&[key], key, u64::from(key % 4) + 1, sign, i128::MIN);
+            item.summary.sums.extend([i128::MAX, i128::from(key)]);
+            item.summary.rows = if key % 7 == 0 { i64::MIN } else { 1 };
+            item.summary.length = i64::MAX;
+            item
+        }).collect();
+        let sections = [Section::new(entries)];
+        let erased = EraseMask::new([sections[0].entries()[9].version]);
+        let allowed: BTreeSet<_> = sections[0].entries().iter().step_by(2).map(|item| item.version).collect();
+        let empty = EraseMask::default();
+        let all = (vec![], vec![]);
+        let clipped = (vec![3], vec![251]);
+        let full = read(&sections, 4, &empty);
+        let count = full.count(&all, None);
+        assert!(sections[0].data.blocks.iter().all(|block| block.summary.get().is_some()));
+        let values = full.summary(&all, 4);
+        assert_eq!(count.0, values.rows);
+        assert_eq!(full.summary_evidence(&all, None, 4), (values, count.1));
+        for cut in 0..=4 {
+            for mask in [&empty, &erased] {
+                for admission in [None, Some(&allowed)] {
+                    let selected = read(&sections, cut, mask).with_admitted_versions(admission);
+                    for range in [&clipped, &all] {
+                        let (values, digest) = selected.summary_evidence(range, None, 4);
+                        assert_eq!(selected.summary(range, 4), values);
+                        assert_eq!(selected.count(range, None), (values.rows, digest));
                     }
                 }
             }

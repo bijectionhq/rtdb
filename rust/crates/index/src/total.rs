@@ -72,7 +72,7 @@ pub fn add_kept(count: u64, kept: u64) -> Result<u64> {
 /// One owner's wide contribution to a total over `ranges`: counts and signed sums before any overflow policy. Nothing
 /// here refuses or clamps, so a partial that passes the i128 boundary is still exact (SHARD-v2 R35).
 pub fn partial(read: &IndexRead<'_>, ranges: &[KeyRange], window: ValidSlice, now: i64, sums: usize) -> WideSummary {
-    partial_with_contributors(read, ranges, window, now, sums).0
+    read.summary_slice_ranges(ranges, window, now, sums)
 }
 
 pub fn partial_with_contributors(
@@ -163,6 +163,8 @@ mod tests {
                     assert_eq!(held, expected);
                 }
                 assert_eq!(partial_with_contributors(&read, &ranges, window, now, 2), expected);
+                assert_eq!(partial(&read, &ranges, window, now, 2), expected.0);
+                assert_eq!(partial(&read, &[], window, now, 2), WideSummary::zero(2));
                 assert_eq!(held.0.rows, if now == 9 { 0 } else if cut == 1 { 2 } else { 1 });
                 if now == 8 && cut == 2 { assert_eq!(held.1, ContributorDigest::signed(&first)); }
             }
