@@ -155,8 +155,7 @@ async fn strict_window(
     visibility: Option<&ScopeTagColumn>, run: CellRange, limit: usize, budget: &mut ReadBudget,
 ) -> Result<(Option<u64>, Option<u64>, usize, Vec<AdapterRow>)> {
     let cut = head.selected();
-    let tables = BTreeSet::from([table.clone()]);
-    let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
+    let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &[table]).await?;
     let page = captured.seek_iid_window(
         table, super::shown_from(defined, rtdb_read::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, budget,
         typed_put(defined, visibility, RowAccess::All), put_bytes,

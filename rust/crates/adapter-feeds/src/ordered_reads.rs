@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold_core::erasure::{LeftInLedger, LineageErasures, RowBoundaries, Slot};
 use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance, ZoneMapPruningStats}};
@@ -41,8 +41,11 @@ pub struct OrderedRanges<'a> {
 }
 
 impl<'a> OrderedRanges<'a> {
-    pub async fn open(head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
-        for table in tables {
+    pub async fn open(
+        head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, tables: &[impl std::borrow::Borrow<TableRef> + Sync],
+    ) -> Result<Self> {
+        let tables = tables.iter().map(std::borrow::Borrow::<TableRef>::borrow);
+        for table in tables.clone() {
             let table_list = std::slice::from_ref(table);
             rtdb_fold_persisted::read::check_erasure_pending(head.fold(), cut.basis, &table_list).await?;
         }
@@ -462,7 +465,7 @@ mod tests {
         )));
         let table = TableRef::new("app", "records");
         let cut = Cut { system_time: Timestamp(35), ..head.cut() };
-        let ordered = OrderedRanges::open(&head, &files, cut, &BTreeSet::from([table.clone()])).await?;
+        let ordered = OrderedRanges::open(&head, &files, cut, &[&table]).await?;
         let redacted = StoredEvent { valid_time: Interval::from_micros(20, 30)?, ..event(20, StoredOperation::Redacted) };
         let older = event(10, StoredOperation::Put(Default::default()));
         let history = [redacted.clone(), older.clone()];

@@ -158,9 +158,9 @@ impl HeadAt<'_> {
     pub(crate) fn selected(&self) -> Cut { self.cut }
 
     /// The same read with the files of `tables` open.
-    pub(crate) async fn resident(self, tables: &BTreeSet<TableRef>) -> Result<Self> {
-        if !needs_residency_load(self.fold().unresident(tables).len()) { return Ok(self); }
-        let tables: Vec<_> = tables.iter().cloned().collect();
+    pub(crate) async fn resident<'t>(self, tables: impl Iterator<Item = &'t TableRef> + Clone) -> Result<Self> {
+        if !needs_residency_load(self.fold().unresident(tables.clone()).len()) { return Ok(self); }
+        let tables: Vec<_> = tables.cloned().collect();
         let head = CapturedHead(self.fold().make_resident(&tables).await?);
         Ok(Self { head: std::borrow::Cow::Owned(head), cut: self.cut })
     }

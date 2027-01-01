@@ -776,18 +776,74 @@ async fn definitions_at_cut(
     Ok(shared)
 }
 
+/// Open one table and the registry without allocating another ordered set.
+enum OpenTables {
+    Registry(std::borrow::Cow<'static, TableRef>),
+    Single([std::borrow::Cow<'static, TableRef>; 2]),
+    Many(Vec<std::borrow::Cow<'static, TableRef>>),
+}
+
+impl OpenTables {
+    /// Preserve the order in which the pending-erasure checks can refuse an opening.
+    fn for_read(names: &BTreeSet<impl std::borrow::Borrow<TableName>>, access: RowAccess) -> Self {
+        use std::{borrow::Cow, cmp::Ordering};
+        let registry = Cow::Borrowed(cells::definitions_table_ref());
+        if access == RowAccess::Hidden { return Self::Registry(registry); }
+        let mut users = names.iter().map(|name| TableName::table_ref(std::borrow::Borrow::borrow(name)));
+        let Some(first) = users.next() else { return Self::Registry(registry) };
+        if users.len() == 0 {
+            return match first.cmp(registry.as_ref()) {
+                Ordering::Less => Self::Single([Cow::Owned(first), registry]),
+                Ordering::Greater => Self::Single([registry, Cow::Owned(first)]),
+                Ordering::Equal => Self::Registry(registry),
+            };
+        }
+        let mut tables = Vec::with_capacity(names.len() + 1);
+        tables.push(Cow::Owned(first));
+        tables.extend(users.map(Cow::Owned));
+        if let Err(index) = tables.binary_search(&registry) { tables.insert(index, registry); }
+        Self::Many(tables)
+    }
+
+    fn tables(&self) -> &[std::borrow::Cow<'static, TableRef>] {
+        match self {
+            Self::Registry(table) => std::slice::from_ref(table),
+            Self::Single(tables) => tables,
+            Self::Many(tables) => tables,
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn typed_openings_borrow_the_registry_and_preserve_pending_erasure_order() {
+    let registry = cells::definitions_table_ref();
+    let before = TableName::new("app", "records").unwrap();
+    let after = TableName::new("zoo", "records").unwrap();
+    for names in [
+        BTreeSet::new(), BTreeSet::from([&before]), BTreeSet::from([&after]), BTreeSet::from([&after, &before]),
+    ] {
+        let opened = OpenTables::for_read(&names, RowAccess::All);
+        assert_eq!(matches!(opened, OpenTables::Single(_)), names.len() == 1);
+        let mut expected = BTreeSet::from([registry.clone()]);
+        expected.extend(names.iter().map(|name| name.table_ref()));
+        assert!(opened.tables().iter().map(|table| table.as_ref()).eq(expected.iter()));
+        assert!(opened.tables().iter().any(|table| std::ptr::eq(table.as_ref(), registry)));
+        let hidden = OpenTables::for_read(&names, RowAccess::Hidden);
+        assert!(matches!(hidden, OpenTables::Registry(_)));
+        assert!(std::ptr::eq(hidden.tables()[0].as_ref(), registry));
+    }
+}
+
 async fn open_typed_sections<'a>(
     head: &'a HeadAt<'a>, storage: &'a DatabaseFiles, scope: &'a ScopeFilter,
     names: &BTreeSet<impl std::borrow::Borrow<TableName> + Sync>, expiry_at: Timestamp, admission: &mut ReadBudget,
 ) -> Result<(DurableSections<'a>, Arc<BTreeMap<TableName, Defined>>)> {
     let cut = head.selected();
-    let mut opened: BTreeSet<TableRef> = names.iter()
-        .filter(|_| scope.access() != RowAccess::Hidden)
-        .map(|name| TableName::table_ref(std::borrow::Borrow::borrow(name))).collect();
     let defs_table = cells::definitions_table_ref();
     // Every read opens the definitions, so a memoized answer passes the same pending-erasure check as a decoded one.
-    opened.insert(defs_table.clone());
-    let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
+    let opened = OpenTables::for_read(names, scope.access());
+    let captured = OrderedRanges::open(head, storage, cut, opened.tables()).await?;
     let registry = definitions_at_cut(head, storage, &captured, defs_table, admission).await?;
     let definitions = Arc::clone(&registry.definitions);
     let source = DurableSections {
@@ -1266,8 +1322,14 @@ impl SectionSource for DurableSections<'_> {
     }
 
     async fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> Result<()> {
-        self.units = if tables.is_empty() { None }
-            else { Some(OrderedRanges::open(self.head, self.storage, self.cut, tables).await?) };
+        self.units = match tables.first() {
+            None => None,
+            Some(table) if tables.len() == 1 => Some(OrderedRanges::open(self.head, self.storage, self.cut, &[table]).await?),
+            Some(_) => {
+                let tables: Vec<_> = tables.iter().collect();
+                Some(OrderedRanges::open(self.head, self.storage, self.cut, &tables).await?)
+            }
+        };
         Ok(())
     }
 
@@ -1299,7 +1361,7 @@ impl SectionSource for DurableSections<'_> {
         let place_range;
         let captured = match index {
             KeyIndex::Places => {
-                place_range = OrderedRanges::open(self.head, self.storage, self.cut, &BTreeSet::from([table.clone()])).await?;
+                place_range = OrderedRanges::open(self.head, self.storage, self.cut, &[&table]).await?;
                 &place_range
             }
             KeyIndex::Units => self.units.as_ref().ok_or_else(|| broken_read("The typed reader opens the unit indexes it seeks"))?,
@@ -1685,7 +1747,7 @@ async fn registry_at(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, budget: &mut ReadBudget,
 ) -> Result<Arc<TypedDefinitions>> {
     let table = cells::definitions_table_ref();
-    let captured = OrderedRanges::open(head, storage, cut, &BTreeSet::from([table.clone()])).await?;
+    let captured = OrderedRanges::open(head, storage, cut, &[table]).await?;
     definitions_at_cut(&head.read_at(cut), storage, &captured, table, budget).await
 }
 
@@ -4689,7 +4751,7 @@ mod covering_scan_tests {
         let absent = held.clone().with_snapshot(held.snapshot().clone().with_trie_catalog(Arc::default()));
         assert!(rtdb_fold_persisted::index::section_snapshot(&absent, &table).is_err());
         let captured = CapturedHead::from(absent);
-        let opened = OrderedRanges::open(&captured, &files, head.cut(), &BTreeSet::from([table.clone()])).await.unwrap();
+        let opened = OrderedRanges::open(&captured, &files, head.cut(), &[&table]).await.unwrap();
         let restored = rtdb_fold_persisted::index::section_snapshot(opened.head(), &table).unwrap();
         assert!(!restored.trie_entries(&table).unwrap().is_empty());
     }
