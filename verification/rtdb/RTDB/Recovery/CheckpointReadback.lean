@@ -6,18 +6,26 @@ set_option linter.unusedSimpArgs false
 /-!
 # Checkpoint readback correspondence
 
-`Committed::open` decodes the retained frames, projects each singleton
-`RootPublish` beacon to an announcement and runs `checkpoint::prepare`,
-which selects an image before clipping the vector to the target.
-`catalog::roots::open` then reads the selected object and accepts it only through
-`readback::names_publication`, `readback::same_image` and `readback::covered_head`.
-The warm reader continues from the installed cut with `replay_order::resume` and,
-when a record is held, compares the first reread frame through `anchor::readback`.
+`rust/crates/tx/src/replay.rs#Committed::open` reads the installed root, checks its cut with
+`rust/crates/tx/src/replay/replay_order.rs#admits_checkpoint` and requires the opened head to equal that cut.
+The announcement scan in `native_scan` and `opening` is a model of selection only.
+Warm replay uses `rust/crates/tx/src/replay/replay_order.rs#resume` and
+`rust/crates/tx/src/replay/anchor.rs#readback` for a held record.
 
-This module states those native checks over the values the caller actually
-compares, composes them with `Cover.Opening` and `Tail.resume`, and separates
-the stale catalog, wrong file, gap and time-mismatch histories.
-The `checkpoint_readback` link area relates each scalar check to its Rust contract.
+The nine `checkpoint_readback` links relate these checks to their Rust contracts:
+
+* `rust/crates/fold-persisted/src/catalog/roots.rs#open` checks `rust/crates/catalog/src/page_names/readback.rs#names_publication`,
+  then `rust/crates/catalog/src/page_names/readback.rs#same_image` via
+  `rust/crates/fold-persisted/src/catalog_image/pages/root.rs#BoundedCatalog::matches_publication`,
+  then `rust/crates/catalog/src/page_names/readback.rs#covered_head`.
+* `rust/crates/catalog/src/page_names/readback.rs#top_in_space` checks the top page's name.
+* `rust/crates/fold-persisted/src/durable_roots.rs#ColdImage::check_reference` checks
+  `rust/crates/catalog/src/page_names/readback.rs#admits_masking`.
+* `rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs#sparse_frontier` and
+  `rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs#read_frontier` encode and recover the frontier.
+* `rust/crates/fold-persisted/src/catalog_image/pages/codec/codec_step.rs#has_tail` detects remaining bytes.
+* `rust/crates/tx/src/replay/anchor.rs#digest_match` compares the held and observed digests.
+
 The theorems quantify over the projected announcements, not over a particular
 decoder callback, so no identity of the callback with a reference decoder is assumed.
 -/
@@ -27,7 +35,7 @@ namespace RTDB.Recovery.CheckpointReadback
 open RTDB.Recovery.Cover
 open _root_.Datum.Recovery (Resumable cut_parts)
 
-/-- `page_names::readback::TOP_PAGE_SEQ`: the two high tag bits of the top-page subspace. -/
+/-- `rust/crates/catalog/src/page_names/readback.rs#TOP_PAGE_SEQ` sets the two high tag bits of the top-page subspace. -/
 def topPage : Nat := 0xc000000000000000
 
 /-- The object name and digest of a fetched root name the published cut and root. -/
@@ -101,16 +109,15 @@ def admitsMasking (own named through : Nat) : Bool :=
 def digestMatch [DecidableEq H] (held : Option H) (observed : H) : Option Bool :=
   held.map fun previous => decide (previous = observed)
 
-/-- Why `checkpoint::opening` refuses a prepared scan: a gap answer has no basis
+/-- Why the model refuses a prepared scan: a gap answer has no basis
 to admit an image, and a gap extent lacks frames the target still owes. -/
 inductive Refusal where
   | noBasis
   | unavailable
   deriving DecidableEq
 
-/-- `checkpoint::opening`, the decision `Committed::open` takes on a prepared
-scan and its extent: a gap answer refuses before a gap extent. Otherwise it
-installs the selected image with its anchor and future flag, the admission
+/-- The model decides on a prepared scan and its extent: a gap answer refuses before a gap extent.
+Otherwise it installs the selected image with its anchor and future flag, the admission
 basis a later image carries (an exact image admits itself), and whether replay
 stops at an unsupported frame still owed. -/
 def opening {D K : Type} (s : Opening.Scan D K) (x : Tail.Extent) :
@@ -181,7 +188,7 @@ theorem accepts_iff [DecidableEq D] (i : Installed D) (p : Published D) :
 def toBase (target : Nat) (a : Announced D) : AnnouncedBase (Published D) Unit :=
   ⟨a.position, ⟨a.published, a.published.through, target, []⟩⟩
 
-/-- `checkpoint::select` on a total projection: one placement per announcement. -/
+/-- Model selection on a total projection: one placement per announcement. -/
 def nativeStep (p t : Nat) (s : Opening.Scan (Published D) Unit) (a : Announced D) :
     Opening.Scan (Published D) Unit :=
   (Opening.place p t a.published.through a.position).apply p t s ⟨a.published, a.published.through, t, []⟩
@@ -221,7 +228,7 @@ theorem image_selected {K : Type} {p t anchor : Nat} {future : Bool}
         of_decide_eq_true bound, member, rfl, rfl⟩
     · cases found
 
-/-- **Readback correspondence.** If the native scan answers an image and the
+/-- **Readback correspondence.** If the model scan answers an image and the
 native open accepts the object it read, the installed object is the one named
 for that exact cut, its visited pages reconstruct the published root and fold,
 its metadata is covered at the published time, the cut lies between the physical
@@ -368,7 +375,7 @@ the journal through its cut. `published_of_reads` derives it from how a writer o
 
 /-- How an engine holds `image` at `cut` of `log`. It is the birth image, or an earlier image with the records up to the
 cut folded into it, or an image opened because it has the digest of one so held (`readback::same_image`). `digest` is
-`BoundedCatalog::fold_digest`, and `view` is the state that an image stores. -/
+`rust/crates/fold-persisted/src/catalog_image/pages/root.rs#BoundedCatalog::fold_digest`, and `view` is the state that an image stores. -/
 inductive Reads {E M I : Type} (F : Fold E M) (digest : Nat → I → D) (view : I → M) (log : List E) : Nat → I → Prop
   | birth {image : I} (empty : view image = F.unit) : Reads F digest view log 0 image
   | applied {cut later : Nat} {before image : I} (held : Reads F digest view log cut before) (le : cut ≤ later)
@@ -390,8 +397,10 @@ theorem Reads.view_eq {E M I : Type} {F : Fold E M} {digest : Nat → I → D} {
     rw [← reads cut image, same, reads cut before, ih]
 
 /-- The `published` premise of `selected_replay`. Every publication was admitted by an engine that held an image at its
-cut with the digest it names. `Committed::admit_publication` is that admission: `roots::on_stream` puts the cut below the
-record, and `same_image` compares the digest of the image it holds. -/
+cut with the digest it names.
+`rust/crates/tx/src/replay.rs#Committed::admit_publication` checks the preceding cut via
+`rust/crates/tx/src/replay/roots.rs#on_stream`.
+For a new image, `rust/crates/tx/src/replay.rs#Committed::publication_image` checks the reconstructed digests. -/
 theorem published_of_reads {E M I : Type} [DecidableEq D] (F : Fold E M) (digest : Nat → I → D) (view : I → M)
     (decode : E → Option (Published D)) (interpret : D → M) (log : List E) (rows : List (Tail.Read E))
     (reads : ∀ cut image, interpret (digest cut image) = view image)
@@ -451,8 +460,9 @@ theorem Reads.of_steps {E M I : Type} {F : Fold E M} {digest : Nat → I → D} 
   rw [steps.run started, started, ← F.run_append, cut_parts log steps.le]
 
 /-- How the log grows. A publication enters it only from an engine whose prefix holds the image it names:
-`append_root_record` takes the record from the `AdmittedRoot` that `Committed::admit_publication` made of the applied
-prefix for that position (`RecordSections::root`), and every other append refuses a root record (`RecordSections::plain`). -/
+`rust/crates/writer/src/pipeline/writer.rs#Writes::append_root_record` uses the admitted root for that position
+(`rust/crates/writer/src/pipeline/writer/record_sections.rs#RecordSections::root`).
+`rust/crates/writer/src/pipeline/writer/record_sections.rs#RecordSections::plain` refuses a root record. -/
 inductive Journal {E M I : Type} [DecidableEq D] (F : Fold E M) (digest : Nat → I → D) (view : I → M)
     (decode : E → Option (Published D)) : List E → Prop
   | empty : Journal F digest view decode []
@@ -644,7 +654,8 @@ theorem selected_covers {E S : Type} [DecidableEq D] (machine : Resumable E S) (
   exact held
 
 /-- Recovery from a fresh checkpoint answers as if uninterrupted. The production status
-inquiry (`inquiry::answer`, Verus `segment_boundary` `laws::recovered_inquiry`) answers from the
+inquiry (`rust/crates/writer/src/pipeline/writer/inquiry.rs#answer`, Verus
+`verification/verus/segment_boundary/laws.rs#recovered_inquiry`) answers from the
 durable summary, the principal and the query alone. The writer recovered through
 `selected_replay` holds the fold of the log through the target, and so does the writer that
 never stopped, having applied the same log through the same target. So every answer computed

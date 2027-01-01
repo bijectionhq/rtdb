@@ -18,10 +18,12 @@ execution make it one, so that nobody has to exhibit the `Act` of each step.
 
 1. **`Step`.** Each change of the log is one step of the ideal Logkeeper system, from a database born
    cold. Owner: Logkeeper, whose keeper, writer, seal and key-home code refines `Ideal.Step`.
-2. **`Framed`.** A record written to the head's segment carries a frame. Owner: RTDB, whose seat
-   appends only frames it encoded.
-3. **The floor.** RTDB's released floor starts at zero, never falls, and rises only to a position a
-   checkpoint covers. Owner: RTDB's trim basis.
+2. **`Framed`.** `rust/crates/log/src/frame.rs#AppendBatch::new` encodes each frame at the position checked by
+   `rust/crates/log/src/adapter_step.rs#member_position`.
+   `rust/crates/log/src/writer.rs#Writer::append_on` submits the batch to Logkeeper.
+3. **The floor.** RTDB's released floor starts at zero, never falls, and rises only to a position a checkpoint covers.
+   `rust/crates/writer/src/pipeline/flush.rs#FlushWriter::trim_prepared` checks the publication and drop limit before
+   `rust/crates/writer/src/pipeline/flush.rs#FlushWriter::trim_log` calls `rust/crates/log/src/admin.rs#Admin::trim`.
 
 `realizes` derives the trace: every keeper step is then a request the backend serves or a quiet step.
 In particular a claim needs no separate evidence that its segment is fresh or its epoch current, and an

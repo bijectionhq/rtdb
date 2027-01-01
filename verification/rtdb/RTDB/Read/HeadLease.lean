@@ -15,16 +15,22 @@ committed is time. An acknowledged append restarted the quiet window of a quorum
 quorum, and the member in both does not admit it before its window has passed. The lease ends earlier than that, by the
 rates of the two clocks (`Logkeeper.ProtocolBasis.headLeaseHoldsNs_excludes_silent_fence`).
 
-Instants are true time in nanoseconds. The premises are named where they enter:
+`rust/crates/writer/src/pipeline/fresh.rs#SeatLifecycle::confirm_leased` asks
+`rust/crates/writer/src/home_log.rs#LogSeat::led` for evidence before reading the applied position.
+`rust/crates/writer/src/home_log_step.rs#leased` requires an open seat and the verdict of
+`rust/crates/log/src/writer.rs#Writer::leads`, which delegates to Logkeeper.
+`rust/crates/writer/src/pipeline/fresh/confirm_step.rs#leased` checks the database and returns the applied cut (Verus `fresh_cut`).
+
+Instants are true time in nanoseconds.
+The timing and fencing premises below belong to Logkeeper:
 
 * `Held.clock` and `keeper`: X-5, the holder's clock and each acknowledging member's clock run within their rates, to
   within one tick (`coarsestTickNs`) at each of their two readings, and count suspension. It
   is accepted and not proved.
-* `after`: the lease starts at a reading taken before the append is sent (`LeaseClock::start`). The append takes the
-  reading by value, and only `Pending::take_lease` gives it back, so a later reading supports no lease.
-* `still`: a fenced member stores no append (`law::may_store`).
-* `quiet` and `broken`: a member admits a fence of a live segment after its quiet window (`law::fence_wait`), or for the
-  holder itself, which signs one only after it broke its own writer. `Seat::has_head_lease` reads `needs_reseal` last.
+* `after`: the lease starts at a reading taken before the append is sent.
+* `still`: a fenced member stores no append.
+* `quiet` and `broken`: a member admits a fence of a live segment after its quiet window, or for the
+  holder itself, which signs one only after it broke its own writer.
 * `silenced` and `waited`: a declared loss names members that took no append after its evidence (X-4), and its End
   waits one quiet window after it (Logkeeper `TenureWait`).
 -/
@@ -44,7 +50,7 @@ structure Lease where
   holder : Nat
   keeper : Nat
 
-/-- `LeaseClock::holds` answered true at `judged`. -/
+/-- The holder's elapsed time meets the lease bound at `judged`. -/
 structure Held (lease : Lease) : Prop where
   clock : (lease.judged - lease.sent) * (rateScale - lease.holder) ≤
     (lease.elapsed + 2 * coarsestTickNs) * rateScale

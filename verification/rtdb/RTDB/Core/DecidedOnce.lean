@@ -5,10 +5,13 @@ reached the key's horizon. Everything else that happens to a head replaces it: c
 an in-place restore, a reopened root, a successor's takeover. Such a replacement may drop a receipt only where some
 root it was planned at had reached the key's horizon, and it may not lower the bound.
 
-Production states these premises where they are decided. `ledger::expired_horizon` and `retained::above_floor` judge
-the horizon before the row is read. `ledger::retain_unexpired` drops only rows its planning root has reached.
-`HeadWitness::owes` makes a head installed over another keep its bound (`receipt_lifetime`, `replaced_head_refuses`).
-The Verus area `decided_once` runs these functions and shows each result to be a step below.
+`rust/crates/domain/src/retry_identity/ledger.rs#RetryIdentity::expired_horizon` and
+`rust/crates/tx/src/transact/receipts/retained.rs#above_floor` judge the horizon before the row is read.
+`rust/crates/domain/src/retry_identity/ledger.rs#retain_unexpired` drops only rows its planning root has reached.
+`rust/crates/fold-persisted/src/witness.rs#HeadWitness::owes` gives the bound owed on replacement
+(`verification/verus/decided_once/proof.rs#replace`).
+`rust/crates/tx/src/transact/held.rs#Held::replaced` checks the cut.
+`Run.judged` states the per-write check of `verification/verus/decided_once/proof.rs#decides_at_its_own_head`.
 
 A state here is the head of one branch of the log. A crash that loses an unacknowledged suffix resumes from the state at
 the surviving prefix, which is itself the end of a run. The theorem therefore holds of the journal and of each writer's
@@ -18,11 +21,12 @@ set_option autoImplicit false
 
 namespace RTDB.Core.DecidedOnce
 
-/-- Whether a folded bound has reached a horizon (`ledger::reached`). A perpetual key has no horizon. -/
+/-- Whether a folded bound has reached a horizon (`rust/crates/domain/src/retry_identity/ledger.rs#reached`).
+A perpetual key has no horizon. -/
 def Reached (horizon floor : Option Int) : Prop :=
   ∃ h lo, horizon = some h ∧ floor = some lo ∧ h ≤ lo
 
-/-- Whether `next` refuses every key that `held` refuses (`witness::covering`). -/
+/-- Whether `next` refuses every key that `held` refuses (`rust/crates/fold-persisted/src/witness.rs#covering`). -/
 def Covers (next held : Option Int) : Prop :=
   ∀ h, held = some h → ∃ n, next = some n ∧ h ≤ n
 

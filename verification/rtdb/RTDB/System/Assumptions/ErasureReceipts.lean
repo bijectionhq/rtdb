@@ -106,7 +106,9 @@ theorem terminal_disposal_precludes_replica_recovery
 
 A root has two records in the log. `RootPublish` names it, and `RootCovered` follows once its erase jobs ran or were recorded
 as owed. The register keeps the root pending from before the first record until the second. So a published root whose jobs
-still run is pending, and a receipt asks for it by that (`rtdb_erasure::joins::ask_first`, `AskedRoots::finish`).
+still run is pending, and a receipt asks for it by that.
+Verus area `erase_joins` checks the two readings in `rust/crates/erasure/src/joins.rs#ask_first` and
+`rust/crates/erasure/src/joins.rs#AskedRoots::finish`.
 
 `RTDB.Erase.PendingRoot` has the register alone. `RootLog` adds the log, with the two records as two steps.
 

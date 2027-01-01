@@ -8,12 +8,14 @@ See spec/writer.allium.
 What a fold compares before a checkpoint may name its image. Logkeeper drops a segment on the strength of that image (its
 IMAGES premise).
 
-* `Consumed`: the fold that made the image took `seen`, and the packets that carried `seen` end on the digest that the
-  checkpoint carries (`log/src/segment_log/consumed.rs` `ImageEnd::admits`, asked by `certify_root`,
-  `writerless_boundary` and `park_cold`). `Consumed.packet` is one packet further (`ConsumedTo::extends`), and
-  `Consumed.acknowledged` is a whole group of the writer's own, packet by packet.
-* `continues` and `names` are the two comparisons in the code (`image_end.rs`, link area `image_end`). `next_opens` and
-  `Consumed.named` say what each gives the fold.
+`Consumed` relates the records folded into an image to the chain ending at its checkpoint.
+`rust/crates/tx/src/replay.rs#Committed::stand_on_acknowledged` selects applied cursors with
+`rust/crates/tx/src/replay/packet.rs#turn`.
+`rust/crates/tx/src/replay.rs#Committed::stand_on` checks the database and uses
+`rust/crates/tx/src/replay/packet.rs#admits` for the head and nonretreat checks (Verus `packet_turn`).
+`rust/crates/writer/src/pipeline/flush.rs#FlushWriter::trim_log` passes the cursor and published digest to
+`rust/crates/log/src/admin.rs#Admin::trim`.
+The predecessor and digest checks in `followEmpty`, `continues` and `names` are model premises at this opaque cursor boundary.
 
 That the records of such an image are those of the log is `RecoveredState.Made.exact`. It needs a chain step with no
 collision among the inputs that one execution hashed (`ChainInjective`). A step with no collision on any input does not
@@ -21,14 +23,12 @@ exist at a fixed width.
 
 `Control.position_is_not_enough` is a checkpoint chosen by position alone.
 
-A packet comes from a verified page or from a quorum's acknowledgement to the writer that sent it. In the second case
-the fold takes the records the writer prepared and never reads them back. `Group` is what the seat checked before the
-writer applied them: `prepared::bind` (Verus `binds`) gives `whole`, that the packets carry exactly those records in
-order, and Logkeeper's `VerifiedPacket` gives `signed`, the chain step each packet was signed over. The writer asks
-`continues` itself (`Committed::stand_on_acknowledged`). An acknowledgement that is lost settles through a read of the
-keepers, so its records come from a page. A group that is held or cut at a segment's end has more packets, each with
-its own chain, and `acknowledged` takes them one at a time. `base` is the state's own segment, so the law applies on
-each side of the cut. A state that took a record which no packet names certifies nothing (`ImageEnd::Unnamed`).
+For `Consumed.acknowledged`, `rust/crates/writer/src/pipeline/writer/append.rs#Prepared::acknowledge`
+binds the prepared batch to the settled records with `rust/crates/writer/src/submitted.rs#bind_settled`
+(Verus `retained_watch_ack`) and passes those frames in order to `rust/crates/log/src/packet.rs#CommittedPacket::acknowledged`.
+The latter checks `rust/crates/log/src/adapter_step.rs#packet_cursor` (Verus `log_adapter_steps`).
+Its contract uses `rust/crates/log/src/adapter_step.rs#packet_confirmed`, linked to `RTDB.Log.Adapter.packetCursor`.
+The identity of the sent records supplies `whole`, while `Group.next` requires the signed chain step from Logkeeper.
 
 By reading: the entry a writer applies from memory is the one its record's bytes decode to, and the chain a segment
 opens on is the one its predecessor ended on.
@@ -145,13 +145,13 @@ structure Start (C : Type) where
 section
 variable [DecidableEq C]
 
-/-- `continues` of `image_end.rs`. -/
+/-- A packet advancing within a segment must open on the prior chain at a shared boundary. -/
 def continues (last : End C) (start : Start C) (prior : End C) : Bool :=
   decide (prior.last < last.last) && (decide (start.last ≠ prior.last) || match start.opens with
     | none => true
     | some (segment, chain) => decide (segment ≠ prior.segment) || decide (chain = prior.chain))
 
-/-- `names` of `image_end.rs`. -/
+/-- A checkpoint in the same segment must name the chain at the consumed position. -/
 def names (last : End C) (segment base through : Nat) (chain : C) : Bool :=
   decide (through = last.last) &&
     if segment = last.segment then decide (chain = last.chain) else decide (through < base)

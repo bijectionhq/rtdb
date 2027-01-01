@@ -5,9 +5,11 @@ See spec/writer.allium.
 
 Every position that a writer appends at is below `2 ^ 64`, and so is the position after it.
 
-The writer keeps the position of its next append as a `u64`. It sends a group only where `after` gives the position behind
-the group, and takes that position as its next one (`Authority::prepare_inner`). Each frame of the group carries the
-position it is written at (`stamped::carries`).
+`rust/crates/writer/src/pipeline/writer/append.rs#Authority::prepare_inner` advances the next position with
+`rust/crates/writer/src/pipeline/writer/append/stamped.rs#after`.
+`rust/crates/writer/src/pipeline/writer/append.rs#sealed_tail` checks each frame's position with
+`rust/crates/writer/src/pipeline/writer/append/stamped.rs#carries`.
+Verus lifts the frame check to the group in `verification/verus/segment_boundary/laws.rs#a_group_is_stamped`.
 
 * `fits`: along any sequence of such groups, the next position and the one after each written frame stay below `2 ^ 64`.
 * `Control.the_last_position_takes_no_frame`: a group at the last position is refused.
