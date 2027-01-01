@@ -369,7 +369,7 @@ fn list_nests(items: ListView<'_>, room: nesting::Room) -> bool {
         ListView::F32(_) | ListView::F64(_) | ListView::Union(_) | ListView::Numeric(_) | ListView::Scalars(_) => true,
         ListView::Values(_) | ListView::TimeBins(_) => false,
     };
-    (packed && room.below(levels(Shape::Leaf)).is_some()) || items.iter().all(|value| nests_within(&value, room))
+    room.fits_packed(packed, levels(Shape::Leaf)) || items.iter().all(|value| nests_within(&value, room))
 }
 
 /// Whether each of `values` nests within what a message of `shape` leaves of `room`.
@@ -467,6 +467,16 @@ mod tests {
             assert_eq!(list_value_message(Cow::Borrowed(&item)), expected);
             assert_eq!(list_value_message(Cow::Owned(item)), expected);
         }
+    }
+
+    #[test]
+    fn only_a_packed_list_with_room_for_its_levels_fits_unread() {
+        let last = nesting::Room::at(nesting::DEEPEST - 1).unwrap();
+        let full = nesting::Room::at(nesting::DEEPEST).unwrap();
+        assert!(last.fits_packed(true, 1));
+        assert!(!last.fits_packed(true, 2));
+        assert!(!last.fits_packed(false, 1));
+        assert!(!full.fits_packed(true, 1));
     }
 
     #[test]

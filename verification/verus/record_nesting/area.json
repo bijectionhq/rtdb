@@ -10,7 +10,8 @@
   ],
   "required_functions": {
     "proof::nesting::Room::at": "rust/crates/tx-derive/src/family/nesting.rs",
-    "proof::nesting::Room::below": "rust/crates/tx-derive/src/family/nesting.rs"
+    "proof::nesting::Room::below": "rust/crates/tx-derive/src/family/nesting.rs",
+    "proof::nesting::Room::fits_packed": "rust/crates/tx-derive/src/family/nesting.rs"
   },
   "controls": {
     "the_deepest_level_is_refused": {
@@ -94,6 +95,23 @@
         {
           "file": "rust/crates/tx-derive/src/family/nesting.rs",
           "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unpacked_list_fits_unread": {
+      "defect": "A list whose items may nest at any depth is admitted without a look at them.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/nesting.rs",
+          "find": "packed && levels <= self.left",
+          "replace": "packed || levels <= self.left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/nesting.rs",
+          "function": "fits_packed",
           "category": "postcondition not satisfied"
         }
       ]

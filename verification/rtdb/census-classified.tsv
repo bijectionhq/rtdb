@@ -44558,6 +44558,7 @@ rust/crates/tx-derive/src/adapter/frame.rs	time_refusal	shell	Pairs each refusal
 rust/crates/tx-derive/src/adapter/frame.rs	stating_order	shell	Refuses a frame that states_order does not admit.
 rust/crates/tx-derive/src/family.rs	array	shell	record_field::fixed decides over the length; words the refusal
 rust/crates/tx-derive/src/family.rs	bounds	shell	family_step::bounds decides; names the missing bound
+rust/crates/tx-derive/src/family.rs	check_count	shell	family_step::named_once decides over the counts; words the refusal.
 rust/crates/tx-derive/src/family.rs	cut	shell	puts each value in its field
 rust/crates/tx-derive/src/family.rs	cut_of	shell	requires each field of a basis; array decides over the length of the database
 rust/crates/tx-derive/src/family.rs	date_message	shell	Passes the epoch day and the family_step date unit code to the stored date.
@@ -44571,12 +44572,15 @@ rust/crates/tx-derive/src/family.rs	entity_id	shell	exhaustive table of the id k
 rust/crates/tx-derive/src/family.rs	entity_id_of	shell	exhaustive table of the id kinds
 rust/crates/tx-derive/src/family.rs	fields	shell	passes each field to value_of
 rust/crates/tx-derive/src/family.rs	fields_of	shell	passes each field to value; each_once refuses a repeated name
+rust/crates/tx-derive/src/family.rs	fields_once	shell	Inserts each read field in order; check_count compares the listed and held counts.
 rust/crates/tx-derive/src/family.rs	iid_of	shell	requires the bytes; array decides over their length
 rust/crates/tx-derive/src/family.rs	index	shell	family_step::index_of decides over the range; words the refusal
 rust/crates/tx-derive/src/family.rs	interval	shell	puts each bound in its field
 rust/crates/tx-derive/src/family.rs	interval_of	shell	bounds requires both and Interval::new decides over their order
 rust/crates/tx-derive/src/family.rs	invalid	shell	gives the wording the code of an invalid family record
 rust/crates/tx-derive/src/family.rs	known	shell	gives what the word says or refuses it with the wording of the caller
+rust/crates/tx-derive/src/family.rs	list_nests	shell	Names the packed list views; family_step::levels counts, Room::below and Room::fits_packed decide, and nests_within judges the items of any other list.
+rust/crates/tx-derive/src/family.rs	list_value_message	shell	Moves each owned scalar payload into the tag that value_of writes and passes every other value to value_of.
 rust/crates/tx-derive/src/family.rs	left_out	shell	words the refusal of a field that the record leaves out
 rust/crates/tx-derive/src/family.rs	listed	shell	needed::whole decides whether the list has its recorded count; words the refusal
 rust/crates/tx-derive/src/family.rs	month_day_message	shell	Packages months, days and nanoseconds for either stored month-day interval tag.

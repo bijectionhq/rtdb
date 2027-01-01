@@ -50,4 +50,13 @@ impl Room {
     pub(crate) const fn below(&self, levels: u32) -> Option<Self> {
         if levels <= self.left { Some(Self { left: self.left - levels }) } else { None }
     }
+
+    /// Whether the items of a list fit in this room without a look at each. Only a packed list bounds the levels that
+    /// its items take.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> packed && self.level() + levels <= DEEPEST,
+    ))]
+    pub(crate) const fn fits_packed(&self, packed: bool, levels: u32) -> bool {
+        packed && levels <= self.left
+    }
 }
