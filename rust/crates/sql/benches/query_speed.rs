@@ -40,6 +40,8 @@ struct Fixture {
     snapshot: Snapshot,
     store: Option<Arc<UnitStore>>,
     memory: Arc<MemoryBudget>,
+    inserted_at: Timestamp,
+    replaced: i64,
 }
 
 async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Result<Fixture> {
@@ -85,6 +87,8 @@ async fn fixture(rows: i64, updates: bool, chunked: bool, persisted: bool) -> Re
         snapshot: state.value().snapshot(),
         store,
         memory,
+        inserted_at: Timestamp(1000 + rows / chunk),
+        replaced,
     })
 }
 
@@ -115,7 +119,7 @@ impl Fixture {
         let context = QueryContext::new(
             catalog,
             Arc::clone(&self.memory),
-            Timestamp(2000),
+            Timestamp(self.inserted_at.0 + 2),
             "UTC",
             ScopeFilter::Database,
             QueryOptions::default(),
@@ -167,7 +171,7 @@ async fn run(
 }
 
 // Check values during warmup, outside the measured samples. Balances permute the IDs.
-fn validate(name: &str, rows: &[Vec<Value>], scale: i64, lookup: i64) {
+fn validate(name: &str, rows: &[Vec<Value>], scale: i64, lookup: i64, replaced: i64) {
     use Value::I64;
     let mut seen = std::collections::BTreeSet::new();
     for (index, row) in rows.iter().enumerate() {
@@ -178,7 +182,18 @@ fn validate(name: &str, rows: &[Vec<Value>], scale: i64, lookup: i64) {
                 assert_eq!(*label, region(lookup));
             }
             ("count" | "join", [I64(n)]) => assert_eq!(*n, scale),
-            ("sum" | "join_sum", [I64(n)]) => assert_eq!(*n, scale * (scale - 1) / 2),
+            ("sum" | "valid" | "join_sum", [I64(n)]) => assert_eq!(*n, scale * (scale - 1) / 2),
+            ("asof", [I64(n), I64(sum)]) => {
+                assert_eq!(*n, scale);
+                assert_eq!(
+                    *sum,
+                    (replaced..scale).map(|id| balance(id, scale)).sum::<i64>() - replaced
+                );
+            }
+            ("history", [I64(n), I64(sum)]) => {
+                assert_eq!(*n, scale + replaced);
+                assert_eq!(*sum, scale * (scale - 1) / 2 - replaced);
+            }
             ("join_ids", [I64(n)]) => assert_eq!(
                 *n,
                 (0..128).map(|k| balance(balance(k * 73, scale), scale)).sum::<i64>()
@@ -246,6 +261,10 @@ async fn main() -> Result<()> {
     let points = format!("SELECT _id, balance FROM accounts WHERE _id IN ({ids})");
     let join_ids =
         format!("SELECT SUM(b.balance) FROM accounts a JOIN accounts b ON a.balance = b._id WHERE a._id IN ({ids})");
+    let asof = format!(
+        "SELECT COUNT(*), SUM(balance) FROM accounts FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.{:06}Z'",
+        input.inserted_at.0
+    );
     let cases = [
         ("point", "SELECT _id, region, balance FROM accounts WHERE _id = $1", 1),
         ("miss", "SELECT _id, balance FROM accounts WHERE _id = $1", 0),
@@ -300,6 +319,13 @@ async fn main() -> Result<()> {
             "SELECT COUNT(*) FROM accounts a JOIN accounts b ON a.region = b.region WHERE a._id < 20",
             1,
         ),
+        ("valid", "SELECT SUM(balance) FROM accounts FOR ALL VALID_TIME", 1),
+        ("asof", &asof, 1),
+        (
+            "history",
+            "SELECT COUNT(*), SUM(balance) FROM accounts FOR ALL SYSTEM_TIME",
+            1,
+        ),
     ];
     let mut measured = 0;
     for (name, sql, expected) in cases {
@@ -346,7 +372,7 @@ async fn main() -> Result<()> {
             let cpu_end = cpu_now()?;
             assert_eq!(rows, expected, "{sql}");
             if capture {
-                validate(name, &captured, scale, lookup);
+                validate(name, &captured, scale, lookup, input.replaced);
             }
             if i >= 4 {
                 for ((total, start), end) in totals.iter_mut().zip(before).zip(reader.counts()) {
