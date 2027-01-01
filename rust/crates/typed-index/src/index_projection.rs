@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod projection_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod total_step;
 
 use rtdb_schema::model::IndexValue;
 use std::collections::BTreeSet;
@@ -70,19 +72,20 @@ fn ordered_measures<'a>(
 }
 
 fn total_order(group_by: Vec<String>, on_expire: &OnExpire, keeps_erased: &bool) -> Ordered {
-    match (on_expire, keeps_erased) {
-        (OnExpire::Fold, keeps_erased) => Ordered::ExpiryFoldedTotal { group_by, keeps_erased: *keeps_erased },
-        (OnExpire::Drop, true) => Ordered::KeptTotal { group_by },
-        (OnExpire::Drop, false) => Ordered::Total { group_by },
+    use total_step::TotalOrder;
+    match total_step::total_order(*on_expire, *keeps_erased) {
+        TotalOrder::Folded(keeps_erased) => Ordered::ExpiryFoldedTotal { group_by, keeps_erased },
+        TotalOrder::Kept => Ordered::KeptTotal { group_by },
+        TotalOrder::Ordinary => Ordered::Total { group_by },
     }
 }
 
 fn total_sums<'a>(sums: &[String], field: impl Fn(&str) -> Option<&'a ColumnDef>) -> Option<Vec<SumColumn>> {
-    sums.iter().map(|column| match field(column)?.ty {
-        ColumnType::Int64 => Some(SumColumn::Int64(column.clone())),
-        ColumnType::Decimal { precision, scale } => Some(SumColumn::Decimal { column: column.clone(), precision, scale }),
-        _ => None,
-    }).collect()
+    use total_step::SumType;
+    sums.iter().map(|column| Some(match total_step::sum_type(&field(column)?.ty)? {
+        SumType::Int64 => SumColumn::Int64(column.clone()),
+        SumType::Decimal { precision, scale } => SumColumn::Decimal { column: column.clone(), precision, scale },
+    })).collect()
 }
 
 fn typed_recipe<'a>(
@@ -152,7 +155,7 @@ pub fn reads_erased_field(def: &TableDef, uncovered: &BTreeSet<String>) -> bool 
     def.indexes.iter().any(|index| {
         let IndexKind::Total { group_by, sums, keeps_erased, on_expire, .. } = &index.kind else { return false };
         erased.covers_declaration(*keeps_erased, *on_expire == OnExpire::Fold, group_by, sums)
-            && sums.iter().all(|name| def.column(name).is_some_and(|c| matches!(c.ty, ColumnType::Int64 | ColumnType::Decimal { .. })))
+            && sums.iter().all(|name| def.column(name).is_some_and(|c| total_step::sum_type(&c.ty).is_some()))
     })
 }
 

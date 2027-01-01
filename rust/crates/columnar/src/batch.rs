@@ -1528,10 +1528,11 @@ fn collect_flat_logicals(children: &[Option<StoredVector>]) -> Option<Vec<&Logic
     Some(logicals)
 }
 
-#[allow(clippy::indexing_slicing, reason = "only_one guarantees index is in bounds of ids.")]
 fn find_target_leg(ids: &[(i8, &Arc<ArrowField>)], field: &ArrowField) -> Option<i8> {
-    let one = only_one(ids.len(), |at| ids[at].1.data_type() == field.data_type() && ids[at].1.metadata() == field.metadata())?;
-    Some(ids[one].0)
+    let one = only_one(ids.len(), |at| ids.get(at).is_some_and(|(_, leg)| {
+        batch_step::union_leg_matches(leg.data_type() == field.data_type(), leg.metadata() == field.metadata())
+    }))?;
+    ids.get(one).map(|(id, _)| *id)
 }
 
 fn map_union_source_layouts<'a>(
@@ -1582,8 +1583,10 @@ fn collect_union_leg_picks(
 
 fn resolve_union_cell_pick(layout: &UnionSourceLayout<'_>, row: usize, null_leg: Option<i8>) -> Result<Option<(i8, usize)>> {
     match layout {
-        UnionSourceLayout::Scalar(leg, array) if !array.is_null(row) => Ok(Some((*leg, row))),
-        UnionSourceLayout::Missing | UnionSourceLayout::Scalar(..) => Ok(null_leg.map(|leg| (leg, row))),
+        UnionSourceLayout::Scalar(leg, array) => {
+            Ok(batch_step::scalar_union_leg(*leg, array.is_null(row), null_leg).map(|id| (id, row)))
+        }
+        UnionSourceLayout::Missing => Ok(null_leg.map(|leg| (leg, row))),
         UnionSourceLayout::Union(union, map) => {
             let (id, offset) = crate::parts::union_row(union, row)?;
             Ok(Some((map.there(id).ok_or_else(|| invalid(crate::errors::COLUMN_GATHER, "A union cell names no leg"))?, offset)))

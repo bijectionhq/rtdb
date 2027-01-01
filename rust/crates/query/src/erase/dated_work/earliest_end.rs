@@ -100,3 +100,35 @@ pub(super) fn earliest_end(first: i64, ends: &[i64], lower: i64) -> Option<i64> 
     }
     if until > lower { Some(until) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (same_request && same_founder && founder_present && database_present
+        && same_database && position > 0 && within_window),
+    out matches Some(previous) ==> previous as int + 1 == position as int,
+))]
+pub(super) fn request_predecessor(
+    same_request: bool, same_founder: bool, founder_present: bool, database_present: bool,
+    same_database: bool, position: u64, within_window: bool,
+) -> Option<u64> {
+    if same_request && same_founder && founder_present && database_present && same_database && within_window {
+        position.checked_sub(1)
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_unit && same_founder && origin_present && ordered),
+))]
+pub(super) fn committed_evidence(same_unit: bool, same_founder: bool, origin_present: bool, ordered: bool) -> bool {
+    same_unit && same_founder && origin_present && ordered
+}
+
+#[test]
+fn only_bound_evidence_at_a_positive_position_has_a_predecessor() {
+    assert_eq!(request_predecessor(true, true, true, true, true, 1, true), Some(0));
+    assert_eq!(request_predecessor(true, true, true, true, true, 0, true), None);
+    assert_eq!(request_predecessor(true, true, true, true, false, 1, true), None);
+    assert_eq!(request_predecessor(true, true, true, true, true, 1, false), None);
+    assert!(!committed_evidence(true, false, true, true));
+}

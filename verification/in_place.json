@@ -43106,7 +43106,9 @@
         "rtdb_columnar::hash::vector_step::null_hash_cell": "rust/crates/columnar/src/hash/vector_step.rs",
         "rtdb_columnar::rows_only::rows_only_step::parent_extent_valid": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
         "rtdb_columnar::interleave::interleave_step::span_held": "rust/crates/columnar/src/interleave/interleave_step.rs",
-        "rtdb_columnar::hash::vector_step::unknown_extension": "rust/crates/columnar/src/hash/vector_step.rs"
+        "rtdb_columnar::hash::vector_step::unknown_extension": "rust/crates/columnar/src/hash/vector_step.rs",
+        "rtdb_columnar::batch_step::union_leg_matches": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::scalar_union_leg": "rust/crates/columnar/src/batch_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -48378,6 +48380,20 @@
           "find": "    named && !recognized\n",
           "replace": "    !recognized\n",
           "defect": "Force decoding even without extension metadata."
+        },
+        "columnar_union_leg_matches_mutant": {
+          "function": "rtdb_columnar::batch_step::union_leg_matches",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    same_type && same_metadata\n}",
+          "replace": "    same_type\n}",
+          "defect": "Matches a union leg with different metadata."
+        },
+        "columnar_scalar_union_leg_mutant": {
+          "function": "rtdb_columnar::batch_step::scalar_union_leg",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "if is_null { null_leg } else { Some(source) }",
+          "replace": "if is_null { Some(source) } else { null_leg }",
+          "defect": "Reverses the null and scalar legs."
         }
       },
       "left_out": {
@@ -109978,7 +109994,10 @@
         "rtdb_index::total::total_step::observe": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total::total_step::row_count": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total_rule::counts_ended": "rust/crates/index/src/total_rule.rs",
-        "rtdb_index::total_rule::counts_erased": "rust/crates/index/src/total_rule.rs"
+        "rtdb_index::total_rule::counts_erased": "rust/crates/index/src/total_rule.rs",
+        "rtdb_index::router_step::node_header": "rust/crates/index/src/router_step.rs",
+        "rtdb_index::router_step::leaf_admitted": "rust/crates/index/src/router_step.rs",
+        "rtdb_index::router_step::split_admitted": "rust/crates/index/src/router_step.rs"
       },
       "controls": {
         "column_order_by_length": {
@@ -111223,6 +111242,27 @@
           "find": "(Some(at), _, _) => Some(Held::Partition(at)),",
           "replace": "(Some(at), _, _) => Some(Held::Key(at)),",
           "defect": "Name a held partition as a key."
+        },
+        "index_node_header_mutant": {
+          "function": "rtdb_index::router_step::node_header",
+          "file": "rust/crates/index/src/router_step.rs",
+          "find": "NodeHeader::Branch(depth - 1)",
+          "replace": "NodeHeader::Branch(depth)",
+          "defect": "Decodes a branch without consuming depth."
+        },
+        "index_leaf_admitted_mutant": {
+          "function": "rtdb_index::router_step::leaf_admitted",
+          "file": "rust/crates/index/src/router_step.rs",
+          "find": "    count >= minimum\n}",
+          "replace": "    count > minimum\n}",
+          "defect": "Rejects a minimum-size leaf."
+        },
+        "index_split_admitted_mutant": {
+          "function": "rtdb_index::router_step::split_admitted",
+          "file": "rust/crates/index/src/router_step.rs",
+          "find": "!(zero_norm || excess_norm || outside)",
+          "replace": "!(zero_norm || excess_norm)",
+          "defect": "Allows a split outside its direction bound."
         }
       }
     },
@@ -133228,7 +133268,9 @@
         "rtdb_query::operators::window::window_step::storage": "rust/crates/query/src/operators/window/window_step.rs",
         "rtdb_query::operators::window::window_step::storage_with_next": "rust/crates/query/src/operators/window/window_step.rs",
         "rtdb_query::operators::window::window_step::target_rows": "rust/crates/query/src/operators/window/window_step.rs",
-        "rtdb_query::operators::window::window_step::text_cell": "rust/crates/query/src/operators/window/window_step.rs"
+        "rtdb_query::operators::window::window_step::text_cell": "rust/crates/query/src/operators/window/window_step.rs",
+        "rtdb_query::erase::dated_work::earliest_end::request_predecessor": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+        "rtdb_query::erase::dated_work::earliest_end::committed_evidence": "rust/crates/query/src/erase/dated_work/earliest_end.rs"
       },
       "controls": {
         "query_history_page_serves_revoked_lease": {
@@ -145533,6 +145575,20 @@
           "find": "None => Held::Lapsed,",
           "replace": "None => Held::Live,",
           "defect": "Keep a feed live although its start is unknown."
+        },
+        "query_request_predecessor_mutant": {
+          "function": "rtdb_query::erase::dated_work::earliest_end::request_predecessor",
+          "file": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+          "find": "position.checked_sub(1)",
+          "replace": "position.checked_sub(0)",
+          "defect": "Uses the decision itself as its predecessor."
+        },
+        "query_committed_evidence_mutant": {
+          "function": "rtdb_query::erase::dated_work::earliest_end::committed_evidence",
+          "file": "rust/crates/query/src/erase/dated_work/earliest_end.rs",
+          "find": "    same_unit && same_founder && origin_present && ordered\n}",
+          "replace": "    same_unit && origin_present && ordered\n}",
+          "defect": "Accepts a committed unit from another founder."
         }
       },
       "left_out": {
@@ -222328,7 +222384,9 @@
         "rtdb_typed_index::seek::keys::row_point": "rust/crates/typed-index/src/seek/keys.rs",
         "rtdb_typed_index::seek::keys::split_expires_key": "rust/crates/typed-index/src/seek/keys.rs",
         "rtdb_typed_index::seek::keys::unit_row": "rust/crates/typed-index/src/seek/keys.rs",
-        "rtdb_typed_index::seek::keys::whole_range": "rust/crates/typed-index/src/seek/keys.rs"
+        "rtdb_typed_index::seek::keys::whole_range": "rust/crates/typed-index/src/seek/keys.rs",
+        "rtdb_typed_index::index_projection::total_step::total_order": "rust/crates/typed-index/src/index_projection/total_step.rs",
+        "rtdb_typed_index::index_projection::total_step::sum_type": "rust/crates/typed-index/src/index_projection/total_step.rs"
       },
       "controls": {
         "places_key_drops_escaping": {
@@ -222447,6 +222505,20 @@
           "find": "    Some(row)\n}",
           "replace": "    if id.is_empty() { None } else { Some(row) }\n}",
           "defect": "Rejects an entry ending immediately after the stamp."
+        },
+        "typed_index_total_order_mutant": {
+          "function": "rtdb_typed_index::index_projection::total_step::total_order",
+          "file": "rust/crates/typed-index/src/index_projection/total_step.rs",
+          "find": "OnExpire::Fold => TotalOrder::Folded(keeps_erased)",
+          "replace": "OnExpire::Fold => TotalOrder::Folded(false)",
+          "defect": "Loses erased contributions in folded totals."
+        },
+        "typed_index_sum_type_mutant": {
+          "function": "rtdb_typed_index::index_projection::total_step::sum_type",
+          "file": "rust/crates/typed-index/src/index_projection/total_step.rs",
+          "find": "precision: *precision, scale: *scale",
+          "replace": "precision: *scale, scale: *precision",
+          "defect": "Exchanges the decimal precision and scale."
         }
       }
     },

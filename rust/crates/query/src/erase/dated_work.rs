@@ -88,29 +88,29 @@ impl AdmittedWork {
     }
 }
 
-/// Whether the evidence of the request speaks for exactly this request, at this decision.
+/// Returns the immediate predecessor only for evidence bound to this request and decision.
 fn check_request(
     request: RequestIdentity<'_>, founder: DatabaseId, decision: TimedCut, expiry: &RequestExpiry<'_>,
-) -> Result<(), Refusal> {
-    if expiry.identity != request || expiry.founder != founder || founder.0 == [0; 16]
-        || request.database.0 == [0; 16] || request.database.0 != decision.basis.database_id()
-        || decision.basis.position() == 0
-        || !request_window(
-            decision.system_time.0, expiry.issued_at.0, expiry.expires_at.0, expiry.lifetime_at_issuance_micros.get(),
-        )
-    { return Err(Refusal::Malformed); }
-    Ok(())
+) -> Result<Cut, Refusal> {
+    let within_window = request_window(
+        decision.system_time.0, expiry.issued_at.0, expiry.expires_at.0, expiry.lifetime_at_issuance_micros.get(),
+    );
+    let position = earliest_end::request_predecessor(
+        expiry.identity == request, expiry.founder == founder, founder.0 != [0; 16],
+        request.database.0 != [0; 16], request.database.0 == decision.basis.database_id(),
+        decision.basis.position(), within_window,
+    ).ok_or(Refusal::Malformed)?;
+    Ok(Cut::new(request.database.0, position))
 }
 
 /// Whether the evidence names only written units, and holds for each of them. The request has passed `check_request`.
 fn check_units(
-    request: RequestIdentity<'_>, founder: DatabaseId, decision: TimedCut, written: &BTreeSet<KeyId>,
+    predecessor: Cut, founder: DatabaseId, decision: TimedCut, written: &BTreeSet<KeyId>,
     units: &BTreeMap<KeyId, UnitEvidence>,
 ) -> Result<(), Refusal> {
     if units.keys().any(|unit| !written.contains(unit)) {
         return Err(Refusal::Malformed);
     }
-    let predecessor = Cut::new(request.database.0, decision.basis.position() - 1);
     for (unit, proof) in units {
         if !is_evidenced(unit, proof, founder, predecessor, decision) {
             return Err(Refusal::Malformed);
@@ -123,15 +123,14 @@ fn check_units(
 fn is_evidenced(unit: &KeyId, proof: &UnitEvidence, founder: DatabaseId, predecessor: Cut, decision: TimedCut) -> bool {
     match proof {
         UnitEvidence::FirstMint { predecessor: witnessed } => *witnessed == predecessor,
-        UnitEvidence::Committed(admission) => {
-            admission.unit == *unit && admission.founder == founder
-                && admission.origin.basis.database_id() != [0; 16]
-                && committed_origin(
-                    admission.origin.basis.database_id() == predecessor.database_id(),
-                    admission.origin.basis.position(), predecessor.position(),
-                    admission.origin.system_time.0, decision.system_time.0, admission.expires_at.0,
-                )
-        }
+        UnitEvidence::Committed(admission) => earliest_end::committed_evidence(
+            admission.unit == *unit, admission.founder == founder, admission.origin.basis.database_id() != [0; 16],
+            committed_origin(
+                admission.origin.basis.database_id() == predecessor.database_id(),
+                admission.origin.basis.position(), predecessor.position(),
+                admission.origin.system_time.0, decision.system_time.0, admission.expires_at.0,
+            ),
+        ),
     }
 }
 
@@ -142,8 +141,8 @@ pub fn admit(
     evidence: OpenedDatedWork<'_>,
 ) -> Result<AdmittedWork, Refusal> {
     let OpenedDatedWork { request: expiry, witnessed_lower, mint_window_micros, units } = evidence;
-    check_request(request, founder, decision, &expiry)?;
-    check_units(request, founder, decision, written, &units)?;
+    let predecessor = check_request(request, founder, decision, &expiry)?;
+    check_units(predecessor, founder, decision, written, &units)?;
     let lower = witnessed_lower.filter(|time| finite(time.0)).ok_or(Refusal::AuthorityUnavailable)?;
     let committed: Vec<_> = units.values().filter_map(|proof| match proof {
         UnitEvidence::Committed(admission) => Some(admission.expires_at.0),

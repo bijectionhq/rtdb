@@ -7947,7 +7947,7 @@ rust/crates/columnar/src/batch.rs	expression_cell	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	fill_unmatched_until	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	filter_one_column	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	filter_slice_fits	shell	batch_step decides
-rust/crates/columnar/src/batch.rs	find_target_leg	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	find_target_leg	shell	Uses only_one and union_leg_matches to resolve an Arrow field to a unique target id.
 rust/crates/columnar/src/batch.rs	finish_arrow_relayout	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	finish_expression_page	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	finish_relayout_copy	shell	batch_step decides
@@ -8031,7 +8031,7 @@ rust/crates/columnar/src/batch.rs	reserve_filter_output	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	resolve_exact_cell_type	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	resolve_scalar_cell	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	resolve_take_cell	shell	batch_step decides
-rust/crates/columnar/src/batch.rs	resolve_union_cell_pick	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	resolve_union_cell_pick	shell	Reads Arrow validity for scalar_union_leg and maps source union offsets through the leg map.
 rust/crates/columnar/src/batch.rs	retain_list_spans	shell	Reserves list_span_reservation, splits off the row spans and calls the pause port at batch_work_step::check_due boundaries.
 rust/crates/columnar/src/batch.rs	retained_bytes	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	retype_relayout_source	shell	batch_step decides
@@ -20417,7 +20417,9 @@ rust/crates/index/src/coverage.rs	held_time	shell	holds_time decides
 rust/crates/index/src/coverage.rs	is_index_only	shell	names the three plans that read no row
 rust/crates/index/src/coverage.rs	keyed_columns	shell	names the kinds with one entry a row and their key columns
 rust/crates/index/src/coverage.rs	late_materialize	shell	splits the residual columns by set operations and copies the rest
+rust/crates/index/src/coverage.rs	lossless	shell	Formats the supplied name and constructs a descriptor with fixed Lossless fidelity.
 rust/crates/index/src/coverage.rs	lossless_column_names	shell	keeps the names that resolve_covered answers
+rust/crates/index/src/coverage.rs	lossy	shell	Formats the supplied name and constructs a descriptor with fixed Lossy fidelity.
 rust/crates/index/src/coverage.rs	name	shell	names each covered column
 rust/crates/index/src/coverage.rs	needs	shell	is_timed and lacks_origin decide; copies the rest of the request and the descriptor
 rust/crates/index/src/coverage.rs	plan_index_coverage	shell	entries_answer and route decide; builds the plan of each route
@@ -20504,6 +20506,7 @@ rust/crates/index/src/projection.rs	hash_kind	shell	thin index projection deriva
 rust/crates/index/src/projection.rs	hash_ordered_kind	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/projection.rs	identity	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/projection.rs	identity_by	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
+rust/crates/index/src/projection.rs	invalid_projection	shell	Constructs an INVALID_PROJECTION anomaly from the caller’s static message.
 rust/crates/index/src/projection.rs	is_expiry_folded_count	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/projection.rs	key_form	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/projection.rs	keyed	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
@@ -20537,7 +20540,7 @@ rust/crates/index/src/router.rs	certifies	shell	thin learned vector router wrapp
 rust/crates/index/src/router.rs	compare_vector	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	cosine_distance	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	cosine_from_products	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
-rust/crates/index/src/router.rs	decode	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
+rust/crates/index/src/router.rs	decode	shell	Reads router bytes and constructs nodes using router_step header, leaf, split, population and count checks.
 rust/crates/index/src/router.rs	decode_trials	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/vector_check.rs	direction_of	shell	Converts each component to its bits for direction::direction.
 rust/crates/index/src/router.rs	distance	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
@@ -33269,9 +33272,9 @@ rust/crates/query/src/sections/count_contributors.rs	window	shell	fetches one pr
 rust/crates/query/src/sections/count_contributors.rs	primary	shell	Projects the prefix, suffix and valid start of the row; primary_key puts them in order.
 rust/crates/query/src/erase.rs	check_units	shell	collect the borrowed units for open_in_ledger and translate its closed and unread failures under erased-units
 rust/crates/query/src/erase/dated_work.rs	admit	shell	Checks the request and its units, then uses finite, earliest_end and fixed_expiry to bound the work and date each first mint.
-rust/crates/query/src/erase/dated_work.rs	check_request	shell	compares the evidence of a request with the request; request_window decides its times
+rust/crates/query/src/erase/dated_work.rs	check_request	shell	Projects identity and clock facts into request_window and request_predecessor and constructs the admitted cut.
 rust/crates/query/src/erase/dated_work.rs	check_units	shell	Rejects evidence for unwritten units and passes each proof to is_evidenced with the immediate predecessor.
-rust/crates/query/src/erase/dated_work.rs	is_evidenced	shell	compares the evidence of one unit with its decision; committed_origin decides the order
+rust/crates/query/src/erase/dated_work.rs	is_evidenced	shell	Compares first-mint cuts or supplies committed_origin and committed_evidence with admission facts.
 rust/crates/query/src/erase/parts.rs	bytes	shell	dispatches erase costs and serialized sizes for the batch budget
 rust/crates/query/src/erase/parts.rs	changed	shell	collects the row keys of non-erase writes
 rust/crates/query/src/erase/parts.rs	contains	shell	looks up a canonical table and row key among deferred rows
@@ -34528,7 +34531,7 @@ rust/crates/read/src/aggregate/aggregate_prefix.rs	ordered_value	shell	typed ima
 rust/crates/typed-index/src/index_projection.rs	project	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	projection	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	projections	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-index/src/index_projection.rs	reads_erased_field	shell	typed total adapter over projection_step, total_rule and admitted kept totals
+rust/crates/typed-index/src/index_projection.rs	reads_erased_field	shell	Checks declaration coverage and resolves each sum through the same total_step::sum_type as projection construction.
 rust/crates/typed-index/src/index_projection.rs	router_target	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	row_order	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-index/src/index_projection.rs	section_key	shell	typed index declaration adapter over projection_step and index encodings
@@ -34538,8 +34541,8 @@ rust/crates/typed-index/src/index_projection.rs	staged_projections	shell	typed i
 rust/crates/typed-index/src/index_projection.rs	staged_slices	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-index/src/index_projection.rs	summary_slice	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-index/src/index_projection.rs	total_group_range	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-index/src/index_projection.rs	total_order	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-index/src/index_projection.rs	total_sums	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed-index/src/index_projection.rs	total_order	shell	Builds the ordered projection selected by total_step::total_order.
+rust/crates/typed-index/src/index_projection.rs	total_sums	shell	Attaches column names to the sum types admitted by total_step::sum_type.
 rust/crates/typed-index/src/index_projection.rs	typed_recipe	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/read/src/aggregate/aggregate_prefix.rs	typed_value	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-index/src/index_projection.rs	unmaintained	shell	typed index declaration adapter over projection_step and index encodings

@@ -165,3 +165,52 @@ pub fn calibrated_by_owner(
 ) -> bool {
     has_calibration && (!has_measured_in || owner_matches)
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeHeader {
+    Leaf,
+    Branch(usize),
+    Invalid,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Leaf <==> tag == 0,
+        out is Branch <==> (tag == 1 && depth > 0),
+        out matches NodeHeader::Branch(child) ==> child as int + 1 == depth as int,
+        out is Invalid <==> (tag > 1 || (tag == 1 && depth == 0)),
+))]
+pub fn node_header(tag: u8, depth: usize) -> NodeHeader {
+    match tag {
+        0 => NodeHeader::Leaf,
+        1 if depth > 0 => NodeHeader::Branch(depth - 1),
+        _ => NodeHeader::Invalid,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count >= minimum,
+))]
+pub fn leaf_admitted(count: u64, minimum: u64) -> bool {
+    count >= minimum
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!zero_norm && !excess_norm && !outside),
+))]
+pub fn split_admitted(zero_norm: bool, excess_norm: bool, outside: bool) -> bool {
+    !(zero_norm || excess_norm || outside)
+}
+
+#[test]
+fn decoding_spends_depth_only_on_branches_and_accepts_the_minimum_leaf() {
+    assert_eq!(node_header(0, 0), NodeHeader::Leaf);
+    assert_eq!(node_header(1, 0), NodeHeader::Invalid);
+    assert_eq!(node_header(1, 1), NodeHeader::Branch(0));
+    assert_eq!(node_header(2, 1), NodeHeader::Invalid);
+    assert!(leaf_admitted(64, 64));
+    assert!(!leaf_admitted(63, 64));
+    assert!(split_admitted(false, false, false));
+    assert!(!split_admitted(false, false, true));
+}

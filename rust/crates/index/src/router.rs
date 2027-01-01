@@ -330,23 +330,26 @@ impl Node {
     }
 
     fn decode(bytes: &mut &[u8], dimensions: usize, depth: usize) -> Option<(Self, u64)> {
+        use router_step::NodeHeader;
         let [tag] = take(bytes)?;
-        match tag {
-            0 => {
+        match router_step::node_header(tag, depth) {
+            NodeHeader::Leaf => {
                 let count = u64::from_be_bytes(take(bytes)?);
-                (count >= MIN_LEAF as u64).then_some((Self::Leaf { count }, count))
+                router_step::leaf_admitted(count, MIN_LEAF as u64).then_some((Self::Leaf { count }, count))
             }
-            1 if depth > 0 => {
+            NodeHeader::Branch(child_depth) => {
                 let boundary = finite(bytes)?;
                 let direction = (0..dimensions).map(|_| finite(bytes)).collect::<Option<Vec<_>>>()?;
                 let norm = dot(&direction, &direction).sqrt();
-                if norm == 0.0 || norm > 2.0 + BOUND_SLACK || boundary.abs() > norm + BOUND_SLACK { return None; }
-                let (left, left_count) = Self::decode(bytes, dimensions, depth - 1)?;
-                let (right, right_count) = Self::decode(bytes, dimensions, depth - 1)?;
+                if !router_step::split_admitted(
+                    norm == 0.0, norm > 2.0 + BOUND_SLACK, boundary.abs() > norm + BOUND_SLACK,
+                ) { return None; }
+                let (left, left_count) = Self::decode(bytes, dimensions, child_depth)?;
+                let (right, right_count) = Self::decode(bytes, dimensions, child_depth)?;
                 let count = router_step::branch_count_sum(left_count, right_count)?;
                 Some((Self::Branch { direction, boundary, left: Box::new(left), right: Box::new(right) }, count))
             }
-            _ => None,
+            NodeHeader::Invalid => None,
         }
     }
 }

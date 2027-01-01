@@ -749,3 +749,28 @@ fn projection_ownership_and_compaction_boundaries() {
     assert!(compact_part(false, true, 2, 2));
     assert!(!compact_part(true, true, 1, 2));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_type && same_metadata),
+))]
+pub(crate) fn union_leg_matches(same_type: bool, same_metadata: bool) -> bool {
+    same_type && same_metadata
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !is_null ==> out == Some(source),
+        is_null ==> out == null_leg,
+))]
+pub(crate) fn scalar_union_leg(source: i8, is_null: bool, null_leg: Option<i8>) -> Option<i8> {
+    if is_null { null_leg } else { Some(source) }
+}
+
+#[test]
+fn union_routing_requires_metadata_and_never_substitutes_a_scalar_for_null() {
+    assert!(union_leg_matches(true, true));
+    assert!(!union_leg_matches(true, false));
+    assert_eq!(scalar_union_leg(3, false, Some(7)), Some(3));
+    assert_eq!(scalar_union_leg(3, true, Some(7)), Some(7));
+    assert_eq!(scalar_union_leg(3, true, None), None);
+}
