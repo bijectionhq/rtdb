@@ -996,6 +996,13 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/grpc-transport/src/request_body.rs::a_call_whose_first_message_never_starts_is_refused"
     },
+    "rust/crates/grpc/src/flight/reply.rs::poll_next": {
+      "model": "NetAndGrpcConcurrency"
+    },
+    "rust/crates/grpc/src/flight/reply.rs::poll_frame": {
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/grpc/src/flight/reply.rs::backpressure_keeps_the_ipc_grant_and_never_pulls_ahead_of_its_body"
+    },
     "rust/crates/grpc/src/router.rs::poll_ready": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/grpc/src/router.rs::every_flight_method_reaches_the_registered_service"
@@ -1437,6 +1444,10 @@
     "rust/crates/outbound/src/refresh.rs::get_or_refresh": {
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/outbound/src/refresh.rs::concurrent_callers_share_the_first_unfinished_refresh"
+    },
+    "rust/crates/pool-feed/src/commits/pending.rs::join": {
+      "model": "DatabaseAndSessionConcurrency",
+      "test": "rust/crates/pool-feed/src/commits/tests.rs::cancellation_releases_a_read_only_after_its_last_subscriber_leaves"
     },
     "rust/crates/pool-feed/src/commits.rs::poll_keepers": {
       "model": "DatabaseAndSessionConcurrency",

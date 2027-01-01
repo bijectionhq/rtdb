@@ -1,4 +1,5 @@
 path	area	tool	verdict	owner	target	basis	state
+verification/lean/RTDB/ReplyAndReadSchedule.lean	-	lean	keep	astra-a-rtd-01	RTDB.ReplyAndReadSchedule (FlightAnswer::poll_next, FlightBody::poll_frame, Pending::join) [NetAndGrpcConcurrency, DatabaseAndSessionConcurrency]	design	active
 verification/rtdb/RTDB/Log/Contract.lean	-	lean	keep	r-w1-log-link	RTDB.Log.Contract (Run, Observation, recover_verified, committed_after_erasure, fenced_commit, witnessed_expiry, admits_iff, Replay.replay_iff) [spec/log.allium, rtdb-log]	design	active
 verification/rtdb/RTDB/Recovery/ForkLineage.lean	-	lean	retire	history	Removed fork record contract	design	retired
 verification/rtdb/link/areas/logkeeper_law/Equivalences.lean	logkeeper_law	lean	retire	r-w1-log-link	Retired private Rust equivalences at the public log boundary	design	retired
