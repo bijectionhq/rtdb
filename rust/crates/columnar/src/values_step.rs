@@ -170,3 +170,98 @@ pub(crate) fn float_widths(bare: bool, single: bool, double: bool) -> (bool, boo
 pub(crate) fn scalar_slot(nested: bool, null: bool) -> bool {
     !nested || null
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (inner_matches || null),
+))]
+pub(crate) fn maybe_accepts(inner_matches: bool, null: bool) -> bool {
+    inner_matches || null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (present || nullable),
+))]
+pub(crate) fn struct_field_present(present: bool, nullable: bool) -> bool {
+    present || nullable
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (array_null || logical_null),
+))]
+pub(crate) fn slot_is_null(array_null: bool, logical_null: bool) -> bool {
+    array_null || logical_null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_layout && (same_metadata || same_scalar)),
+))]
+pub(crate) fn representative_matches(same_layout: bool, same_metadata: bool, same_scalar: bool) -> bool {
+    same_layout && (same_metadata || same_scalar)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (different_name_binding || nested),
+))]
+pub(crate) fn inspect_union_rows(different_name_binding: bool, nested: bool) -> bool {
+    different_name_binding || nested
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (scalar || dense || run),
+))]
+pub(crate) fn repackable_root(scalar: bool, dense: bool, run: bool) -> bool {
+    scalar || dense || run
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReadFault { Row, Layout, Bottom }
+
+/// Bounds take precedence over a layout mismatch, which takes precedence over bottom.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        row >= len ==> out == Some(ReadFault::Row),
+        row < len && !layout ==> out == Some(ReadFault::Layout),
+        row < len && layout && bottom ==> out == Some(ReadFault::Bottom),
+        out is None <==> (row < len && layout && !bottom),
+))]
+pub(crate) fn read_fault(row: usize, len: usize, layout: bool, bottom: bool) -> Option<ReadFault> {
+    if row_out_of_bounds(row, len) { return Some(ReadFault::Row); }
+    if !layout { return Some(ReadFault::Layout); }
+    if bottom { return Some(ReadFault::Bottom); }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RepresentativeStep { Skip, Install, Mixed, Unsupported }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Unsupported <==> undefined,
+        out is Skip <==> (!undefined && (null || (seen && accepted))),
+        out is Install <==> (!undefined && !null && !seen && accepted),
+        out is Mixed <==> (!undefined && !null && !accepted),
+))]
+pub(crate) fn representative_step(undefined: bool, null: bool, seen: bool, accepted: bool) -> RepresentativeStep {
+    if undefined { return RepresentativeStep::Unsupported; }
+    if null { return RepresentativeStep::Skip; }
+    if !accepted { return RepresentativeStep::Mixed; }
+    if seen { RepresentativeStep::Skip } else { RepresentativeStep::Install }
+}
+
+#[test]
+fn read_fault_checks_bounds_before_layout_and_bottom() {
+    assert_eq!(read_fault(1, 1, false, true), Some(ReadFault::Row));
+    assert_eq!(read_fault(0, 1, false, true), Some(ReadFault::Layout));
+    assert_eq!(read_fault(0, 1, true, true), Some(ReadFault::Bottom));
+    assert_eq!(read_fault(0, 1, true, false), None);
+}
+
+#[test]
+fn scalar_representative_skips_nulls_and_stops_on_incompatibility() {
+    assert_eq!(representative_step(false, true, false, false), RepresentativeStep::Skip);
+    assert_eq!(representative_step(false, false, false, true), RepresentativeStep::Install);
+    assert_eq!(representative_step(false, false, true, false), RepresentativeStep::Mixed);
+    assert_eq!(representative_step(true, false, true, true), RepresentativeStep::Unsupported);
+}

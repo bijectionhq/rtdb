@@ -42362,7 +42362,15 @@
         "rtdb_columnar::batch_step::scalar_widen_candidate": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::stable_list_child": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::union_reusable": "rust/crates/columnar/src/batch_step.rs",
-        "rtdb_columnar::batch_step::visible_exact_cell": "rust/crates/columnar/src/batch_step.rs"
+        "rtdb_columnar::batch_step::visible_exact_cell": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::values_step::inspect_union_rows": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::maybe_accepts": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::read_fault": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::repackable_root": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::representative_matches": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::representative_step": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::slot_is_null": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::values_step::struct_field_present": "rust/crates/columnar/src/values_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47018,6 +47026,62 @@
           "find": "    nullable || !null\n",
           "replace": "    !null\n",
           "defect": "Reject a null cell in a nullable target."
+        },
+        "columnar_inspect_union_rows_mutant": {
+          "function": "rtdb_columnar::values_step::inspect_union_rows",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "    different_name_binding || nested\n",
+          "replace": "    different_name_binding\n",
+          "defect": "Skip nested child aliases."
+        },
+        "columnar_maybe_accepts_mutant": {
+          "function": "rtdb_columnar::values_step::maybe_accepts",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "    inner_matches || null\n",
+          "replace": "    inner_matches\n",
+          "defect": "Reject null for a nullable leg."
+        },
+        "columnar_read_fault_mutant": {
+          "function": "rtdb_columnar::values_step::read_fault",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "if !layout { return Some(ReadFault::Layout); }",
+          "replace": "if !layout { return Some(ReadFault::Bottom); }",
+          "defect": "Report a layout mismatch as a bottom read."
+        },
+        "columnar_repackable_root_mutant": {
+          "function": "rtdb_columnar::values_step::repackable_root",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "    scalar || dense || run\n",
+          "replace": "    scalar || run\n",
+          "defect": "Exclude dense union children."
+        },
+        "columnar_representative_matches_mutant": {
+          "function": "rtdb_columnar::values_step::representative_matches",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "    same_layout && (same_metadata || same_scalar)\n",
+          "replace": "    same_layout || same_metadata || same_scalar\n",
+          "defect": "Permit different physical layouts with the same metadata."
+        },
+        "columnar_representative_step_mutant": {
+          "function": "rtdb_columnar::values_step::representative_step",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "if null { return RepresentativeStep::Skip; }",
+          "replace": "if null { return RepresentativeStep::Mixed; }",
+          "defect": "Treat a null as evidence of mixed types."
+        },
+        "columnar_slot_is_null_mutant": {
+          "function": "rtdb_columnar::values_step::slot_is_null",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "    array_null || logical_null\n",
+          "replace": "    array_null\n",
+          "defect": "Ignore a logical null when the physical slot is valid."
+        },
+        "columnar_struct_field_present_mutant": {
+          "function": "rtdb_columnar::values_step::struct_field_present",
+          "file": "rust/crates/columnar/src/values_step.rs",
+          "find": "    present || nullable\n",
+          "replace": "    present\n",
+          "defect": "Require missing nullable struct fields."
         }
       },
       "left_out": {

@@ -9064,6 +9064,33 @@ rust/crates/columnar/src/values.rs	all_scalar_slots	shell	Resolves Arrow cells a
 rust/crates/columnar/src/values.rs	read_binary_list	shell	Downcasts and copies slices admitted by binary_list.
 rust/crates/columnar/src/values.rs	read_numeric_or_scalar_list	shell	Copies matching Arrow numerics or delegates to child repacking.
 rust/crates/columnar/src/values.rs	scalar_aliases_match	shell	Reads the declared field and its selected numeric aliases before scalar repacking.
+rust/crates/columnar/src/values.rs	admits_type	shell	Projects logical equality and join closure into admission_fast_match and maybe_accepts.
+rust/crates/columnar/src/values.rs	apply_representative	shell	Installs the field or returns the outcome selected by representative_step.
+rust/crates/columnar/src/values.rs	check_read_position	shell	Projects Arrow length and type into read_fault.
+rust/crates/columnar/src/values.rs	classify_representative	shell	Projects physical cell facts into representative_step.
+rust/crates/columnar/src/values.rs	covers_list_items	shell	Walks owned children or checks the packed list join.
+rust/crates/columnar/src/values.rs	covers_non_list_leg	shell	Dispatches set, map, struct and scalar value coverage.
+rust/crates/columnar/src/values.rs	covers_present	shell	Selects the non-null logical leg for value coverage.
+rust/crates/columnar/src/values.rs	decode_binary	shell	Copies byte slices and validates UUID width.
+rust/crates/columnar/src/values.rs	decode_catalog_id	shell	Wraps Arrow i32 payloads in the declared catalog value.
+rust/crates/columnar/src/values.rs	decode_local_time	shell	Wraps date and time counts with the declared units.
+rust/crates/columnar/src/values.rs	decode_month_day	shell	Wraps interval components with their declared precision.
+rust/crates/columnar/src/values.rs	decode_scalar	shell	Dispatches a validated raw scalar to its typed decoder.
+rust/crates/columnar/src/values.rs	decode_text	shell	Constructs text values and parses URI payloads.
+rust/crates/columnar/src/values.rs	finish_mixed_list	shell	Builds the joined Arrow output from classified legs and picks.
+rust/crates/columnar/src/values.rs	map_fields_allowed	shell	Applies map_field_allowed to each declared field.
+rust/crates/columnar/src/values.rs	normal_container	shell	Visits list elements, struct fields and union legs to check join normalization.
+rust/crates/columnar/src/values.rs	read_container	shell	Dispatches list and struct reads after read_fault validation.
+rust/crates/columnar/src/values.rs	read_error	shell	Renders read_fault with the corresponding typed anomaly.
+rust/crates/columnar/src/values.rs	reject_id	shell	Validates binary layout or decodes the non-ID value before refusal.
+rust/crates/columnar/src/values.rs	run_aliases_agree	shell	Resolves run positions before checking selected union aliases.
+rust/crates/columnar/src/values.rs	scalar_input	shell	Interns Arrow array references for nullable picks.
+rust/crates/columnar/src/values.rs	scalar_inputs	shell	Borrows converted arrays where present for each leg.
+rust/crates/columnar/src/values.rs	scalar_leg_tag	shell	Interns each encountered scalar type before mixed_leg_tag_i8 checks the tag.
+rust/crates/columnar/src/values.rs	scalar_pick	shell	Resolves checked tag and offset pairs into nullable Arrow picks.
+rust/crates/columnar/src/values.rs	scalar_root	shell	Projects scalar and encoding tags into repackable_root.
+rust/crates/columnar/src/values.rs	struct_members_fit	shell	Checks each supplied struct field against its declared type.
+rust/crates/columnar/src/values.rs	unique_container	shell	Tracks list kinds and applies union_struct_count_valid to the struct count.
 rust/crates/columnar/src/values_funded.rs	align	shell	values_funded_w29_step::keeps_layout keeps an array; another is laid out again under its own reservation
 rust/crates/columnar/src/values_funded.rs	append	shell	carries out the plan of values_funded_w29_step::packed_cell for one row
 rust/crates/columnar/src/values_funded.rs	append_floats	shell	appends a page that fits_width admits, or the padding of an absent list
