@@ -53,33 +53,46 @@ enum SlotPlan {
 impl SlotPlan {
     fn for_build(
         kind: KeyKind, size: usize, batches: &[ColumnBatch], key: usize, work: &dyn BatchWork,
-    ) -> Result<Self> {
-        if matches!(kind, KeyKind::Utf8 | KeyKind::Binary) { return Ok(Self::Bytes(size)); }
+    ) -> Result<Option<Self>> {
+        if matches!(kind, KeyKind::Utf8 | KeyKind::Binary) { return Ok(Some(Self::Bytes(size))); }
         let (mut low, mut high) = (i64::MAX, i64::MIN);
         let mut consecutive = true;
         for batch in batches.iter().filter(|batch| batch.len != 0) {
-            let column = batch.columns.get(key).and_then(|column| KeyColumn::bind(column, batch.len));
-            let Some((_, KeyColumn::I64(values, nulls))) = column else {
-                return Err(super::broken("A flat word join lost its key column"));
-            };
-            for (row, &value) in values.iter().enumerate() {
-                work.check_cancelled_at(row)?;
-                if nulls.is_some_and(|bits| bits.is_null(row)) {
+            let Some(mut sources) = SourceReaders::for_keys(batch, &[key], KeyColumn::Nulls, work.memory()) else { return Ok(None) };
+            let Some(column) = bind_join_key(batch, key, kind, &mut sources, work)? else { return Ok(None) };
+            let mut include = |value: Option<i64>| {
+                let Some(value) = value else {
                     consecutive = false;
-                    continue;
-                }
+                    return true;
+                };
                 (low, high, consecutive) = vectorized_join_step::extend_span(low, high, consecutive, value);
-                if vectorized_join_step::span_slots(low, high, size).is_none() {
-                    return Ok(Self::Words(size));
+                vectorized_join_step::span_slots(low, high, size).is_some()
+            };
+            if let Some((values, nulls)) = column.integer_span() {
+                for (row, &value) in values.iter().enumerate() {
+                    work.check_cancelled_at(row)?;
+                    if !include(nulls.is_none_or(|bits| bits.present(row)).then_some(value)) {
+                        return Ok(Some(Self::Words(size)));
+                    }
+                }
+            } else {
+                for row in 0..batch.len {
+                    work.check_cancelled_at(row)?;
+                    let value = match column.cell(row) {
+                        KeyCell::I64(value) => Some(value),
+                        KeyCell::Null => None,
+                        KeyCell::Bytes(_) | KeyCell::Bool(_) => return Err(super::broken("A flat word join lost its key column")),
+                    };
+                    if !include(value) { return Ok(Some(Self::Words(size))); }
                 }
             }
         }
-        Ok(match vectorized_join_step::span_slots(low, high, size) {
+        Ok(Some(match vectorized_join_step::span_slots(low, high, size) {
             None => Self::Words(size),
             Some(0) => Self::Dense { base: 0, len: 0 },
             Some(len) if consecutive => Self::Consecutive { base: low, len },
             Some(len) => Self::Dense { base: low, len },
-        })
+        }))
     }
 
     fn reservation_bytes(&self, rows: usize, positions: &BuildPositions) -> Option<usize> {
@@ -192,15 +205,32 @@ impl DuplicateRuns {
     }
 }
 
-fn build_layout(batches: &[ColumnBatch], key: usize, rows: usize) -> Option<(KeyKind, usize)> {
-    let mut kinds = batches.iter().filter(|batch| vectorized_join_step::nonempty(batch.len)).map(|batch| {
-        KeyColumn::bind(batch.columns.get(key)?, batch.len)?.0
-    });
-    let kind = kinds.next()??;
-    let boolean = kind == KeyKind::Bool;
-    let uniform = boolean || kinds.all(|other| other == Some(kind));
-    let count = vectorized_join_step::build_rows(boolean, uniform, rows)?;
-    Some((kind, size_for(count)?))
+fn build_layout(batches: &[ColumnBatch], key: usize, rows: usize, work: &dyn BatchWork) -> Result<Option<(KeyKind, usize)>> {
+    let mut kind = None;
+    let mut accepts = |column: Option<(Option<KeyKind>, KeyColumn<'_>)>| match column {
+        Some((Some(next), _)) => *kind.get_or_insert(next) == next,
+        Some((None, _)) => true,
+        None => false,
+    };
+    let mut uniform = true;
+    for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| vectorized_join_step::nonempty(batch.len)) {
+        work.check_cancelled_at(page)?;
+        uniform = match batch.columns.get(key) {
+            Some(column @ Column::Arrow { .. }) => accepts(KeyColumn::bind(column, batch.len)),
+            Some(Column::Selected(column)) => {
+                for (at, source) in column.sources.iter().enumerate() {
+                    work.check_cancelled_at(at)?;
+                    if !accepts(KeyColumn::bind_source(source.as_ref())) { return Ok(None); }
+                }
+                column.cells.len() == batch.len
+            }
+            None => false,
+        };
+        if !uniform { break; }
+    }
+    let Some(kind) = kind else { return Ok(None) };
+    let count = vectorized_join_step::build_rows(kind == KeyKind::Bool, uniform, rows);
+    Ok(count.and_then(size_for).map(|size| (kind, size)))
 }
 
 fn append_row(runs: &mut Runs<u32>, first: Option<usize>, ordinal: usize) -> Result<()> {
@@ -220,9 +250,9 @@ impl FlatJoinIndex {
     /// `None` when there is no build row, when the build key is not one flat column of one kind, or when the budget does
     /// not hold the index. The caller then takes the general one.
     pub(crate) fn try_build(batches: &[ColumnBatch], key: usize, rows: usize, work: &dyn BatchWork) -> Result<Option<Self>> {
-        let Some((kind, size)) = build_layout(batches, key, rows) else { return Ok(None) };
+        let Some((kind, size)) = build_layout(batches, key, rows, work)? else { return Ok(None) };
         let Some(mut positions) = BuildPositions::layout(batches) else { return Ok(None) };
-        let plan = SlotPlan::for_build(kind, size, batches, key, work)?;
+        let Some(plan) = SlotPlan::for_build(kind, size, batches, key, work)? else { return Ok(None) };
         let Some(bytes) = plan.reservation_bytes(rows, &positions) else { return Ok(None) };
         let Some(reservation) = work.memory().try_reserve(bytes) else { return Ok(None) };
         if let BuildPositions::Explicit(entries) = &mut positions { entries.reserve_exact(rows); }
@@ -246,9 +276,8 @@ impl FlatJoinIndex {
         let mut duplicates = None;
         let mut ordinal = 0;
         for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| vectorized_join_step::nonempty(batch.len)) {
-            let Some((_, column)) = batch.columns.get(self.key).and_then(|column| KeyColumn::bind(column, batch.len)) else {
-                return Ok(None);
-            };
+            let Some(mut sources) = SourceReaders::for_keys(batch, &[self.key], KeyColumn::Nulls, work.memory()) else { return Ok(None) };
+            let Some(column) = bind_join_key(batch, self.key, self.kind, &mut sources, work)? else { return Ok(None) };
             for row in 0..batch.len {
                 work.check_cancelled_at(ordinal)?;
                 if let BuildPositions::Explicit(entries) = &mut self.positions {
@@ -328,7 +357,9 @@ impl FlatJoinIndex {
     #[allow(clippy::indexing_slicing, clippy::unreachable, reason = "`try_build` bound the Arrow key column of each page that `position` names.")]
     fn held_bytes<'b>(&self, batches: &'b [ColumnBatch], ordinal: Place) -> &'b [u8] {
         let (page, row) = self.positions.position(ordinal.number());
-        let Column::Arrow { array, .. } = &batches[page].columns[self.key] else { unreachable!("verified build key") };
+        let Some(Some((array, _, _, row))) = batches[page].columns[self.key].arrow_cell(row) else {
+            unreachable!("only a present byte key has a slot")
+        };
         if self.kind == KeyKind::Binary { array.as_binary::<i32>().value(row) } else { array.as_string::<i32>().value(row).as_bytes() }
     }
 

@@ -344,6 +344,8 @@
 -- A hash collision still requires equality of the keys, including across numeric widths and build pages.
 -- An equi-join can probe a flat index with selected key cells after validating every source and offset.
 -- It reads absent sources as NULL and applies each source's validity at the physical row.
+-- A flat join can also index selected build keys, measuring integer spans over their selected values and linking duplicates in selection order.
+-- A text or binary collision compares the complete bytes at the selected source offset.
 -- An exact validity bitmap contributes the presence of NULL only within the selected rows of a nonempty key page.
 -- A candidate with a NULL condition key cannot satisfy ordinary equality and can be omitted from that key's hash table.
 -- A scalar subquery supplies its nullable column and raises a cardinality error if it returns more than one row.

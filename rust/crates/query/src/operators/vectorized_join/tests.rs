@@ -66,6 +66,80 @@ fn selected_probes_bind_all_sources_and_keep_array_offsets_and_missing_cells() {
 }
 
 #[test]
+fn selected_build_keys_compare_the_held_bytes_and_chain_selection_ordinals() {
+    use arrow_array::{BinaryArray, NullArray};
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let before = memory.used_bytes();
+    for binary in [true, false] {
+        let array = |words: Vec<Option<&str>>| -> ArrayRef {
+            if binary {
+                Arc::new(BinaryArray::from_iter(words.into_iter().map(|word| word.map(str::as_bytes))))
+            } else {
+                Arc::new(StringArray::from(words))
+            }
+        };
+        let left = array(vec![Some("skip"), None, Some("same"), Some("other"), Some("same")]);
+        let right = array(vec![Some("second"), Some("same")]);
+        let picks = [(0, 3), (2, 0), (1, 0), (0, 0), (0, 2), (2, 1), (0, 1)];
+        let build = [
+            page(Arc::new(NullArray::new(1)), memory),
+            selected_page(vec![Some(left.slice(1, 4)), None, Some(right)], SelectedRows::Picks(Arc::new(picks.to_vec())), memory),
+            page(array(vec![Some("other"), Some("same")]), memory),
+        ];
+        let probe = selected_page(
+            vec![Some(array(vec![Some("skip"), Some("same"), Some("other"), None, Some("second"), Some("skip")]))],
+            SelectedRows::Span(1..6), memory,
+        );
+        let index = FlatJoinIndex::try_build(&build, 0, 10, &exec).unwrap().unwrap();
+        let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+        let bound = index.bind(&build, &probe, 0, &mut sources, &exec).unwrap().unwrap();
+        for (row, matches) in [
+            vec![(1, (1, 0)), (6, (1, 5)), (7, (1, 6)), (9, (2, 1))],
+            vec![(5, (1, 4)), (8, (2, 0))], vec![], vec![(2, (1, 1))], vec![],
+        ].into_iter().enumerate() {
+            assert_eq!(bound.find(row).into_iter().flat_map(EqualRows::rows).collect::<Vec<_>>(), matches);
+        }
+    }
+    assert_eq!(memory.used_bytes(), before);
+}
+
+#[test]
+fn selected_build_words_measure_only_reachable_integers_and_decline_unbound_pages() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let before = memory.used_bytes();
+    let keys: ArrayRef = Arc::new(Int64Array::from(vec![Some(i64::MAX), Some(7), Some(8), Some(9), None, Some(i64::MIN)]));
+    for (positions, consecutive) in [
+        (vec![(0, 1), (0, 2), (0, 3)], true),
+        (vec![(0, 3), (0, 2), (0, 1), (0, 4), (0, 1), (1, 7)], false),
+    ] {
+        let rows = positions.len();
+        let build = [selected_page(vec![Some(keys.clone()), None], SelectedRows::Picks(Arc::new(positions)), memory)];
+        let index = FlatJoinIndex::try_build(&build, 0, rows, &exec).unwrap().unwrap();
+        assert_eq!(matches!(index.firsts, FirstRows::Consecutive { base: 7, len: 3 }), consecutive);
+        if !consecutive { assert!(matches!(index.firsts, FirstRows::Dense { base: 7, .. })); }
+        let probe = page(Arc::new(Int64Array::from(vec![7, i64::MIN, 9])), memory);
+        let mut sources = SourceReaders::for_keys(&probe, &[0], KeyColumn::Nulls, memory).unwrap();
+        let bound = index.bind(&build, &probe, 0, &mut sources, &exec).unwrap().unwrap();
+        let positions = |row| bound.find(row).into_iter().flat_map(EqualRows::rows).map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!(positions(0), if consecutive { vec![0] } else { vec![2, 4] });
+        assert!(positions(1).is_empty());
+        assert_eq!(positions(2), [if consecutive { 2 } else { 0 }]);
+    }
+    let other: ArrayRef = Arc::new(StringArray::from(vec!["7"]));
+    for (last, offset, exhaust) in [(other, 0, false), (keys.clone(), 6, false), (keys.clone(), 2, true)] {
+        let cells = SelectedRows::Picks(Arc::new(vec![(0, 1), (4, offset)]));
+        let build = [selected_page(vec![Some(keys.clone()), None, None, None, Some(last)], cells, memory)];
+        let _full = exhaust.then(|| memory.reserve(memory.available_bytes()).unwrap());
+        let held = memory.used_bytes();
+        assert!(FlatJoinIndex::try_build(&build, 0, 2, &exec).unwrap().is_none());
+        assert_eq!(memory.used_bytes(), held);
+    }
+    assert_eq!(memory.used_bytes(), before);
+}
+
+#[test]
 fn join_locations_respect_empty_pages_short_tails_and_duplicate_byte_keys() {
     let exec = TestExecution::new(TestOptions::default(), 1 << 20);
     let memory = &exec.context.memory;
