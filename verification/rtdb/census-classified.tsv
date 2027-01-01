@@ -43976,6 +43976,7 @@ rust/crates/writer/src/speculation.rs	order_error	shell	puts one fixed error cod
 rust/crates/writer/src/speculation.rs	parallel_preresolved_eligible	shell	Supplies the effective and explicit bounds to adapter_bounds_step and checks placement only after the context gate accepts.
 rust/crates/writer/src/speculation.rs	parallel_receipt_iid	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	pending_error	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
+rust/crates/writer/src/speculation.rs	positioned_writes_since	shell	Projects each position and write from retained_range, which validates the mark and contiguous history through the predecessor.
 rust/crates/writer/src/speculation.rs	predecessor	shell	projects the place of what came before
 rust/crates/writer/src/speculation.rs	predecessor_meta	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	prefetch	shell	reads what the kernel asks for until a round decides or needs no more; each round is dispatched and answered elsewhere
@@ -43993,6 +43994,7 @@ rust/crates/writer/src/speculation.rs	request_identity	shell	reads the key that 
 rust/crates/writer/src/speculation.rs	require_after_decided	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	require_append_room	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	require_resident	shell	compares the cut of the caller with the last one and leaves the decision to resident_stands
+rust/crates/writer/src/speculation.rs	retain_round_keys	shell	Supplies BTreeSet emptiness to install_round and extends the set with any round returned for merging.
 rust/crates/writer/src/speculation.rs	root	shell	builds the value from its own arguments; open callees: with_lineage_erasures (fold-persisted/src/snapshot/snapshot.rs)
 rust/crates/writer/src/speculation.rs	serial_preresolved_eligible	shell	Projects the effective and requested bounds into rebind_window and checks rebind_snapshot before the shared placement and room gate.
 rust/crates/writer/src/speculation.rs	set_lineage_erasures	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion

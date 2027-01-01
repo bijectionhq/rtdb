@@ -243490,6 +243490,7 @@
         "rtdb_writer::speculation::order::withdraw_from": "rust/crates/writer/src/speculation/order.rs",
         "rtdb_writer::speculation::promotion::pair": "rust/crates/writer/src/speculation/promotion.rs",
         "rtdb_writer::speculation::speculation_step::append_room_available": "rust/crates/writer/src/speculation/speculation_step.rs",
+        "rtdb_writer::speculation::speculation_step::install_round": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::effective_max_in_flight": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::lineage_erasures_changed": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::parallel_placement_and_room_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -247709,6 +247710,13 @@
           "find": "pub fn append_room_available(in_flight: usize, max_in_flight: usize) -> bool {\n    in_flight < max_in_flight\n}",
           "replace": "pub fn append_room_available(in_flight: usize, max_in_flight: usize) -> bool {\n    in_flight <= max_in_flight\n}",
           "defect": "append_room_available admits in_flight == max_in_flight."
+        },
+        "writer_install_round_discards_pending": {
+          "function": "rtdb_writer::speculation::speculation_step::install_round",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "    } else {\n        Some(more)\n    }",
+          "replace": "    } else {\n        None\n    }",
+          "defect": "Drops later read keys instead of returning them for merging."
         },
         "w11_speculation_step_effective_max_in_flight_allows_zero": {
           "function": "rtdb_writer::speculation::speculation_step::effective_max_in_flight",

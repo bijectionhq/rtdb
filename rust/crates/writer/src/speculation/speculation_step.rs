@@ -8,6 +8,21 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Install a whole round into an empty accumulator, returning only rounds that still need merging.
+#[cfg_attr(verus_keep_ghost, verus_spec(pending =>
+    ensures
+        empty ==> *final(keys) == more && pending.is_none(),
+        !empty ==> *final(keys) == *old(keys) && pending == Some(more),
+))]
+pub(super) fn install_round<T>(empty: bool, keys: &mut T, more: T) -> Option<T> {
+    if empty {
+        *keys = more;
+        None
+    } else {
+        Some(more)
+    }
+}
+
 /// Clamps `max_in_flight` to at least 1 so a writer can always stage one transaction.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

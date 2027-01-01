@@ -293,7 +293,9 @@ fn prepared_or_answer(dispatched: Dispatched) -> Result<ControlFlow<SpeculationD
 
 /// Keep the entire first non-empty round, then move later keys into it.
 fn retain_round_keys(keys: &mut BTreeSet<ReadKey>, more: BTreeSet<ReadKey>) {
-    if keys.is_empty() { *keys = more; } else { keys.extend(more); }
+    if let Some(pending) = speculation_step::install_round(keys.is_empty(), keys, more) {
+        keys.extend(pending);
+    }
 }
 
 type PendingQueue = order::Queue<StagedBatch, Arc<DbHead>>;
