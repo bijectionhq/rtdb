@@ -219,7 +219,7 @@ fn live_locations(
 /// The rows of one read: their ids, in order, and what is held of each.
 struct Rows<'i> {
     iids: &'i [Iid],
-    histories: Vec<BelievedHistory>,
+    histories: &'i mut [BelievedHistory],
     opening: Opening<'i>,
 }
 
@@ -234,7 +234,7 @@ impl Rows<'_> {
 
     /// Whether a page of rows within `bounds` whose newest version has the system time `newest` may still add to one.
     fn takes_page(&self, bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>) -> bool {
-        page_fetch::any_takes(&self.histories, page_ids::selected_on(self.iids, bounds), |history| history.takes_page(newest))
+        page_fetch::any_takes(self.histories, page_ids::selected_on(self.iids, bounds), |history| history.takes_page(newest))
     }
 
     /// The least settling position, or zero while any row is open.
@@ -256,7 +256,7 @@ impl Reader<'_> {
             ids.push(iid);
             histories.push(BelievedHistory::over(Window::standing(from)));
         }
-        let histories = self.windowed_histories_parts(table, &ids, histories, Opening::default(), charge).await?;
+        self.windowed_histories_parts(table, &ids, &mut histories, Opening::default(), charge).await?;
         Ok(histories.into_iter().map(BelievedHistory::into_events).collect())
     }
 
@@ -264,15 +264,23 @@ impl Reader<'_> {
     /// come the columns of such cells, for whoever may not go on without them.
     pub(super) async fn standing_histories(
         &self, table: &TableRef, asked: &[(Iid, Timestamp)], charge: &mut ChargeEvent<'_>,
-    ) -> Result<Vec<(Vec<StoredEvent>, visible::Aside)>> {
-        let mut ids = Vec::with_capacity(asked.len());
-        let mut histories = Vec::with_capacity(asked.len());
-        for &(iid, from) in asked {
-            ids.push(iid);
-            histories.push(BelievedHistory::over(Window::standing(from)));
-        }
-        let histories = self.windowed_histories_parts(table, &ids, histories, Opening { aside: true, ..Opening::default() }, charge).await?;
-        Ok(histories.into_iter().map(BelievedHistory::into_parts).collect())
+    ) -> Result<impl Iterator<Item = (Vec<StoredEvent>, visible::Aside)> + use<>> {
+        let opening = Opening { aside: true, ..Opening::default() };
+        let (single, many) = if let &[(iid, from)] = asked {
+            let mut history = BelievedHistory::over(Window::standing(from));
+            self.windowed_histories_parts(table, &[iid], std::slice::from_mut(&mut history), opening, charge).await?;
+            (Some(history), Vec::new())
+        } else {
+            let mut ids = Vec::with_capacity(asked.len());
+            let mut histories = Vec::with_capacity(asked.len());
+            for &(iid, from) in asked {
+                ids.push(iid);
+                histories.push(BelievedHistory::over(Window::standing(from)));
+            }
+            self.windowed_histories_parts(table, &ids, &mut histories, opening, charge).await?;
+            (None, histories)
+        };
+        Ok(single.into_iter().chain(many).map(BelievedHistory::into_parts))
     }
 
     /// The versions of each row of `asked` written after the position of its basis, or without a position, and those that stood
@@ -286,7 +294,7 @@ impl Reader<'_> {
             ids.push(iid);
             histories.push(BelievedHistory::over(Window::since(basis)));
         }
-        let histories = self.windowed_histories_parts(table, &ids, histories, Opening::default(), charge).await?;
+        self.windowed_histories_parts(table, &ids, &mut histories, Opening::default(), charge).await?;
         Ok(histories.into_iter().map(BelievedHistory::into_events).collect())
     }
 
@@ -296,16 +304,22 @@ impl Reader<'_> {
         &self, table: &TableRef, iids: &[Iid], window: FeedWindow, columns: Option<&[String]>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<BelievedHistory>> {
         let window = Window::told(window.since, window.through);
-        let histories: Vec<_> = iids.iter().map(|_| BelievedHistory::over(window)).collect();
-        self.windowed_histories_parts(table, iids, histories, Opening { columns, page: true, aside: false }, charge).await
+        let mut histories: Vec<_> = iids.iter().map(|_| BelievedHistory::over(window)).collect();
+        self.windowed_histories_parts(table, iids, &mut histories, Opening { columns, page: true, aside: false }, charge).await?;
+        Ok(histories)
     }
 
     fn take_live_rows(&self, table: &TableRef, rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>) -> Result<()> {
         let iids = rows.iids;
         let opening = rows.opening;
         for segment in self.snapshot.iter_segments(table) {
-            let located_iids = segment.batch_iid_rows(iids, &self.memory)?;
-            for ((leaf, range), history) in located_iids.into_iter().zip(&mut rows.histories) {
+            let (single, many) = if let &[iid] = iids {
+                let prepaid = self.memory.is_prepaid().then_some(&self.memory);
+                (Some(segment.iid_rows(iid, prepaid)?), Vec::new())
+            } else {
+                (None, segment.batch_iid_rows(iids, &self.memory)?)
+            };
+            for ((leaf, range), history) in single.into_iter().chain(many).zip(rows.histories.iter_mut()) {
                 let Some(leaf) = leaf else { continue; };
                 let headers = leaf.headers.get(range.clone()).ok_or_else(miss)?;
                 let locations = leaf.located.get(range).ok_or_else(miss)?;
@@ -322,8 +336,8 @@ impl Reader<'_> {
     }
 
     async fn windowed_histories_parts(
-        &self, table: &TableRef, iids: &[Iid], histories: Vec<BelievedHistory>, opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
-    ) -> Result<Vec<BelievedHistory>> {
+        &self, table: &TableRef, iids: &[Iid], histories: &mut [BelievedHistory], opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<()> {
         let stride = believed_step::history_stride(size_of::<Iid>(), size_of::<BelievedHistory>());
         let _scratch = self.memory.reserve(believed_step::scratch_bytes(iids.len(), stride))?;
         let mut rows = Rows { iids, histories, opening };
@@ -347,7 +361,7 @@ impl Reader<'_> {
                 self.take_file(table, &entry.slug, file, &mut rows, charge).await?;
             }
         }
-        Ok(rows.histories)
+        Ok(())
     }
 
     fn check_history_read(&self) -> Result<()> {
@@ -431,7 +445,7 @@ impl Reader<'_> {
         for one in held.chunk_by(|(left, ..), (right, ..)| left == right) {
             let Some((index, ..)) = one.first() else { continue };
             let located = LocatedRun::Heap(one.iter().map(|(_, row, header)| (*header, *row)).collect());
-            let history = numbered_mut(&mut rows.histories, *index)?;
+            let history = numbered_mut(rows.histories, *index)?;
             let read = |row| {
                 let (event, unread, lease) = self.open_version(events, row, opening)?;
                 Ok::<_, Anomaly>((file.clip_event(event), unread, lease))
@@ -674,6 +688,46 @@ pub(super) mod tests {
         assert!(alone.iter().all(|history| history.len() == 3));
         for count in [2, 8, 9] {
             assert_eq!(histories(&rows[..count]).await, (alone[..count].to_vec(), 1));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_single_standing_read_keeps_the_same_versions_as_its_place_in_a_batch() {
+        use crate::live::{IndexBatch, StagedWrite, TableWrite};
+        use rtdb_storage_encoding::position::TransactionKey;
+
+        let store = Store::new();
+        let ids = [1, 2, 3, 4].map(|n| Iid([n; 16]));
+        let page = ids[..2].iter().map(|&iid| StoredEvent { iid, ..version(1, Interval::ALL, put(1)) }).collect();
+        let file = store.file(1, current(1), vec![page]).await;
+        let live = [ids[0], ids[2]].map(|iid| StoredEvent { iid, position: None, ..version(2, Interval::ALL, put(2)) });
+        let batch = IndexBatch::copy_events(&live, &StructFields::new(), &store.memory).unwrap();
+        let write = TableWrite::new(StructFields::new(), Some(batch));
+        let tx = TransactionKey { tx_id: TxId(2), system_time: Timestamp(2) };
+        let staged = StagedWrite::new(tx, None, BTreeMap::from([(store.table.clone(), write)])).unwrap();
+        let snapshot = store.snapshot(vec![file]).with_applied_group(&[&staged]).unwrap();
+        let reader = Reader::whole(snapshot, &store.storage, Arc::clone(&store.memory));
+        let asked = ids.map(|iid| (iid, Timestamp::MIN));
+        let mut charged = 0;
+        let rows: Vec<_> = reader.standing_histories(&store.table, &asked, &mut |_| {
+            charged += 1;
+            Ok(())
+        }).await.unwrap().collect();
+        assert_eq!(rows.len(), asked.len());
+        assert_eq!(charged, 3);
+        for ((key, (events, aside)), at) in asked.iter().zip(&rows).zip([Some(2), Some(1), Some(2), None]) {
+            assert!(aside.is_empty());
+            assert_eq!(events.len(), usize::from(at.is_some()));
+            assert_eq!(events.first().map(|event| (event.iid, event.system_from.0)), at.map(|t| (key.0, t)));
+            let mut billed = 0;
+            let alone: Vec<_> = reader.standing_histories(&store.table, std::slice::from_ref(key), &mut |_| {
+                billed += 1;
+                Ok(())
+            }).await.unwrap().collect();
+            assert_eq!(billed, events.len());
+            assert_eq!(alone.len(), 1);
+            assert_eq!(&alone[0].0, events);
+            assert!(alone[0].1.is_empty());
         }
     }
 
