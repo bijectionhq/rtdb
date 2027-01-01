@@ -1885,7 +1885,7 @@ pub(super) mod tests {
         let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
         let request = put(1, 1, "scoped");
         let namespace = [7; 32];
-        let work = Work {
+        let work = QueuedWrite {
             request, claims: VerifiedClaims::default(), origin: Origin::Admitted { visibility: DecisionScope::unrestricted(), namespace: Some([7; 32]), reply: oneshot::channel().0 },
             prefetched: None, timing: None, preparation: Preparation::Initial,
         };

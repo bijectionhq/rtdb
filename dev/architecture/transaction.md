@@ -277,6 +277,7 @@ A dropped pending future leaves that doubt with the surviving caller.
 The session cannot observe the exact enqueue point inside the writer.
 The first poll can stop in claim verification, queue reservation or prefetch.
 Only `send_boxed_work` transfers ownership.
+Each queued write stays in its original allocation as it moves through the FIFO, refresh queues and append waiters.
 For a fresh decision `admit` or `admit_prepared` reserves unpublished room and `Sequencer::grant` assigns the aligned version and time from the batch floor and predecessor.
 The original decision records its admission sample separately from its assigned time.
 `Prepared::acknowledge` checks packet coverage and settlement before `LoggedGroup::confirm` binds the FIFO interval.

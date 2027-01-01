@@ -99,7 +99,7 @@ impl WriterCore {
     /// that another writer extends. So what does not serve needs a log that still ends where the prefix does.
     ///
     /// The rows a serving writer has not applied are those of its open burst. A burst admits no erase and no restore
-    /// (`Work::batchable`), so they neither redact nor undo a recorded receipt. They can raise the retry floor past the
+    /// (`QueuedWrite::batchable`), so they neither redact nor undo a recorded receipt. They can raise the retry floor past the
     /// key's horizon: the answer is then the one the log gave before that row, and a later retry gets an unknown.
     pub(crate) async fn current_receipts(&self) -> Result<ReceiptsNow> {
         async {

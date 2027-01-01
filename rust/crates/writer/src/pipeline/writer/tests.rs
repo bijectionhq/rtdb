@@ -12,10 +12,10 @@ impl WriterHandle {
     pub(in crate::pipeline) fn enqueue_pinned_writes(&self, writes: impl IntoIterator<Item = (GuardedWrite, Origin)>) {
         for (request, origin) in writes {
             assert!(request.claims().next().is_none());
-            let work = Work {
+            let work = Box::new(QueuedWrite {
                 request, origin, claims: VerifiedClaims::default(), prefetched: None,
                 timing: Some(submission_time::WriteTime::Queued(self.monotonic.now())), preparation: Preparation::Pinned,
-            };
+            });
             assert!(self.input.try_send(Submission::Write(work)).is_ok(), "the fixture writes fit in the actor's queue");
         }
     }
@@ -1634,7 +1634,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, timing: None, preparation: Preparation::Pinned }, answer)
+        (Box::new(QueuedWrite { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, timing: None, preparation: Preparation::Pinned }), answer)
     };
     let (original, mut original_answer) = work(put(1, 1, "original"));
     let (retry, mut retry_answer) = work(put(1, 1, "original"));

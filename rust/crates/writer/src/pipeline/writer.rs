@@ -345,7 +345,11 @@ impl<'a> TransactionOrder<'a> {
     }
 }
 
-struct Work {
+/// The caller allocates each write once. The FIFO, refresh queues, stages and
+/// append waiters transfer ownership of this allocation until the reply.
+type Work = Box<QueuedWrite>;
+
+struct QueuedWrite {
     preparation: Preparation,
     request: GuardedWrite,
     claims: VerifiedClaims,
@@ -388,7 +392,7 @@ impl StandingReads {
     }
 }
 
-impl Work {
+impl QueuedWrite {
     async fn prepare(
         &self, snapshot: &DecisionSnapshot, epoch: Option<WriterEpoch>,
         features: &'static [&'static str],
@@ -1038,7 +1042,7 @@ impl WriterHandle {
         let slot = self.input.reserve().await.map_err(|_| self.unsent(asked::Asked::Write))?;
         let preparing = self.monotonic.now();
         let (reply, result) = oneshot::channel();
-        let mut work = Box::new(Work {
+        let mut work = Box::new(QueuedWrite {
             request, claims, origin: origin(reply), prefetched: None, timing: None, preparation: Preparation::Initial,
         });
         work = Box::pin(self.prepare_batchable(work)).await.map_err(uncompared)?;
@@ -1139,14 +1143,14 @@ impl WriterHandle {
     }
 
     /// Prepares a write that can join a burst. Any other reads in its own turn.
-    async fn prepare_batchable(&self, work: Box<Work>) -> Result<Box<Work>> {
+    async fn prepare_batchable(&self, work: Work) -> Result<Work> {
         if !work.batchable() { return Ok(work); }
         Box::pin(self.prepare_work(work)).await
     }
 
     /// Every read a decision of `work` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
-    async fn prepare_work(&self, mut work: Box<Work>) -> Result<Box<Work>> {
+    async fn prepare_work(&self, mut work: Work) -> Result<Work> {
         let permit = Arc::clone(&self.prepare_slots).acquire_owned().await.map_err(|_| pipeline_closed())?;
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(work) };
         let features = self.write_features;
@@ -1297,9 +1301,9 @@ impl WriterHandle {
         let mut ready = Vec::new();
         for (request, origin) in writes {
             let claims = self.verify_claims(&request).await;
-            let mut work = Work { request, claims, origin, prefetched: None, timing: None, preparation: Preparation::Initial };
+            let mut work = Box::new(QueuedWrite { request, claims, origin, prefetched: None, timing: None, preparation: Preparation::Initial });
             assert!(work.batchable());
-            work = *self.prepare_work(Box::new(work)).await.unwrap();
+            work = self.prepare_work(work).await.unwrap();
             assert!(work.prefetched.is_some());
             work.timing = Some(submission_time::WriteTime::Queued(self.monotonic.now()));
             ready.push(work);
@@ -1524,9 +1528,8 @@ impl rtdb_catalog::derived::DerivedPublisher for PlannedPublisher<'_> {
     }
 }
 
-#[inline(never)]
-fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Box<Work>) {
-    slot.send(Submission::Write(*work));
+fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Work) {
+    slot.send(Submission::Write(work));
 }
 
 mod append;
@@ -2059,7 +2062,7 @@ impl WriterDesk {
 
     async fn run_serial(&mut self, mut work: Work) {
         work.observe_queue(self.database.monotonic().now());
-        let Work { request, mut origin, .. } = work;
+        let QueuedWrite { request, mut origin, .. } = *work;
         let resolved = Box::pin(self.resolve_serial(&request, origin.transaction(), origin.premises())).await;
         let Self { database, status, .. } = self;
         status.publish(database);

@@ -1340,7 +1340,7 @@ The same control entry rewrites inherited samples even when the child accepts no
 
 ## Writer admission and recovery
 
-`Work::batchable` and grant timing share `GuardedWrite::uses_erasure`.
+`QueuedWrite::batchable` and grant timing share `GuardedWrite::uses_erasure`.
 Native Erase and ErasePlaced in either arm and typed Erase in ops exclude foreground bursts, pre-publication bursts, concurrent intake and fill.
 A mixed request can have Write admission while still requiring serial resolution.
 An exact retry must match the retained body, while a redacted key stays occupied and cannot supply an outcome.

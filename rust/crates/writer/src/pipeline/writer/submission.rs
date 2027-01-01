@@ -35,7 +35,7 @@ use submission_w29_step::{Seal, first_window, gives_way, spent};
 
 pub(super) type Staged = queue::Staged<Work, Append>;
 
-impl Work {
+impl QueuedWrite {
     pub(super) fn batchable(&self) -> bool {
         intake_step::joins_burst(
             self.request.uses_erasure(), self.request.validates_only(), self.request.ticket().is_some(),
@@ -173,7 +173,7 @@ impl GroupBudget {
         budget
     }
 
-    fn admit(&mut self, work: &Work) {
+    fn admit(&mut self, work: &QueuedWrite) {
         let count = mutations(&work.request);
         let canonical = work.prefetched.as_ref().and_then(|p| p.resolved.as_ref())
             .and_then(|resolved| resolved.admission_bytes(&work.request));
@@ -208,7 +208,7 @@ pub(super) async fn burst(
     let started = clock.now();
     let mut time = BurstTime::default();
     let before = database.write_state.unpublished.unpublished();
-    drive(database, status, input, barrier, controls, pending, revocations, Box::new(first), turn, pipeline_depth, &mut time).await;
+    drive(database, status, input, barrier, controls, pending, revocations, first, turn, pipeline_depth, &mut time).await;
     // Every write of the burst returned. Control work goes first, and a successor resolves what this writer leaves.
     if pending.is_none() && Box::pin(database.erasure_work().resolve_after_burst()).await {
         status.publish(database);
@@ -236,7 +236,7 @@ async fn drive(
     controls: &mut mpsc::Receiver<Control>,
     pending: &mut Option<Control>,
     revocations: &mut RevocationPoll,
-    first: Box<Work>,
+    first: Work,
     turn: Turn<'_>,
     pipeline_depth: usize,
     time: &mut BurstTime,
@@ -254,7 +254,7 @@ async fn drive(
     let mut joined = JoinedRetries::default();
     let mut side = SideRefresh::default();
     let mut admitted = 0usize;
-    let mut pending_first: Option<(Box<Work>, usize, Tick)> = Some((first, intake.limit(0), deciding));
+    let mut pending_first: Option<(Work, usize, Tick)> = Some((first, intake.limit(0), deciding));
     let mut stage: BurstStage<Authority, Preparing, Work, AttemptError> = BurstStage::Idle;
     // Batches prepared and not claimed yet, in position order: refused behind others, or sent again after a failure.
     let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
@@ -538,7 +538,7 @@ async fn drive(
         for work in waiters {
             let key = work.key();
             let result = answers.answer(&key.key).ok_or_else(missing_receipt);
-            let Work { origin, timing, .. } = work;
+            let QueuedWrite { origin, timing, .. } = *work;
             joined.answer_parts(database, key, origin, timing, result).await;
         }
         joined.release(database).await;
@@ -571,7 +571,7 @@ fn classify_submission(
     submission: Option<Submission>,
     side: &SideRefresh,
     barrier: &mut Option<Submission>,
-    pending_first: &mut Option<(Box<Work>, usize, Tick)>,
+    pending_first: &mut Option<(Work, usize, Tick)>,
     limit: usize,
     deciding: Tick,
     input_open: &mut bool,
@@ -581,13 +581,13 @@ fn classify_submission(
         return;
     };
     match submission {
-        Submission::Write(work) if begins_batch(side, &work) => *pending_first = Some((Box::new(work), limit, deciding)),
+        Submission::Write(work) if begins_batch(side, &work) => *pending_first = Some((work, limit, deciding)),
         submission => *barrier = Some(submission),
     }
 }
 
 /// Whether a batch may begin with `work`. While a refresh runs, only a write that may pass it does.
-fn begins_batch(side: &SideRefresh, work: &Work) -> bool { (side.is_empty() || can_bypass(work)) && work.batchable() }
+fn begins_batch(side: &SideRefresh, work: &QueuedWrite) -> bool { (side.is_empty() || can_bypass(work)) && work.batchable() }
 
 /// Waits for what the log says of one batch in flight, and answers the failure where it did not land.
 async fn quorum_failure(
@@ -818,13 +818,13 @@ async fn stage_ready(
     input: &mut mpsc::Receiver<Submission>,
     barrier: &mut Option<Submission>,
     controls: &mpsc::Receiver<Control>,
-    first: Box<Work>,
+    first: Work,
     limit: usize,
     side: &mut SideRefresh,
 ) -> usize {
     let mut budget = GroupBudget::open(database, staged);
     budget.admit(&first);
-    let mut queued = vec![*first];
+    let mut queued = vec![first];
     fill(input, barrier, &mut queued, first_window(decision_window(database, limit)), side, &mut budget);
     let mut admitted = queued.len();
     let seal = loop {
@@ -870,7 +870,7 @@ fn seal_name(seal: Seal) -> &'static str {
     }
 }
 
-fn joins_intake(side: &SideRefresh, work: &Work) -> bool {
+fn joins_intake(side: &SideRefresh, work: &QueuedWrite) -> bool {
     use submission_step::Arrival;
     match submission_step::arrival(work.batchable(), side.is_empty()) {
         Arrival::Queue => true,
@@ -996,7 +996,7 @@ fn route_work(
 
 /// Where the key of `work` stands among the writes before it. A staged key already passed retained-receipt lookup and
 /// stays reserved through settlement.
-fn standing(database: &WriterCore, side: &SideRefresh, deferred: &Deferred, key: &TxKey, work: &Work) -> Standing {
+fn standing(database: &WriterCore, side: &SideRefresh, deferred: &Deferred, key: &TxKey, work: &QueuedWrite) -> Standing {
     Standing {
         deciding: database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(key)),
         held: !deferred.held.is_empty(),
@@ -1007,7 +1007,7 @@ fn standing(database: &WriterCore, side: &SideRefresh, deferred: &Deferred, key:
     }
 }
 
-fn can_bypass(work: &Work) -> bool {
+fn can_bypass(work: &QueuedWrite) -> bool {
     let individual = work.request.publication_live_until().is_some();
     intake_step::bypasses_refresh(work.preparation == Preparation::Pinned, individual, work.batchable())
 }
@@ -1277,7 +1277,7 @@ fn collect_receipt_positions(pipeline: &SpeculativeHead, queued: &[Work]) -> Vec
 }
 
 fn rebase_untouched_receipt(
-    work: &mut Work,
+    work: &mut QueuedWrite,
     durable_cut: rtdb_storage_encoding::coord::TimedCut,
     untouched: bool,
     generation: SpeculativeGeneration,
@@ -1315,7 +1315,7 @@ fn install_advanced(prepared: &mut Prefetched, advanced: Result<Option<ReadSet>>
 
 fn indexed_advance_one(
     pipeline: &SpeculativeHead,
-    work: &mut Work,
+    work: &mut QueuedWrite,
     durable_cut: rtdb_storage_encoding::coord::TimedCut,
     generation: SpeculativeGeneration,
     examined: Examined,
@@ -1411,7 +1411,7 @@ fn record_receipt_headers(
 
 fn try_summary_receipt_advance(
     pipeline: &SpeculativeHead,
-    work: &mut Work,
+    work: &mut QueuedWrite,
     summary: &(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>),
 ) -> bool {
     let (examined, receipt_pos) = summary;
@@ -1425,7 +1425,7 @@ fn try_summary_receipt_advance(
 
 fn advance_single_receipt(
     pipeline: &SpeculativeHead,
-    work: &mut Work,
+    work: &mut QueuedWrite,
     summary: Option<&(Examined, std::collections::BTreeMap<rtdb_storage_encoding::id::Iid, u64>)>,
 ) {
     if let Some(summary) = summary && try_summary_receipt_advance(pipeline, work, summary) { return; }
@@ -1478,7 +1478,7 @@ fn stage_sync(
             None
         }
         Ok(Planned::Answer(unsent)) => {
-            let Work { origin, timing, .. } = work;
+            let QueuedWrite { origin, timing, .. } = *work;
             Some(Held { origin, timing, unsent })
         }
         Err(error) => {
@@ -1527,7 +1527,7 @@ impl JoinedRetries {
     #[cfg(test)]
     pub(super) async fn answer(&mut self, database: &WriterCore, work: Work, result: Result<Receipt>) {
         let key = work.key();
-        let Work { origin, timing, .. } = work;
+        let QueuedWrite { origin, timing, .. } = *work;
         self.answer_parts(database, key, origin, timing, result.map(Answer::fixture)).await;
     }
 
@@ -1640,7 +1640,7 @@ impl JoinedRetries {
 
     /// What a write that joined hears. Joining reserves a turn, not an outcome. The committed row at the anchor of the
     /// write decides even when a later member of the acknowledged group redacted the body.
-    async fn replayed(database: &WriterCore, work: &Work, current: &Result<crate::pipeline::receipt_evidence::ReceiptsNow>) -> Result<Answer> {
+    async fn replayed(database: &WriterCore, work: &QueuedWrite, current: &Result<crate::pipeline::receipt_evidence::ReceiptsNow>) -> Result<Answer> {
         let view = database.write_view();
         let scope = work.origin.transaction().authority();
         let current = current.as_ref().map_err(Clone::clone)?;
@@ -1710,7 +1710,7 @@ mod tests {
             options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };
-        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, timing: None, preparation: Preparation::Pinned }, result)
+        (Box::new(QueuedWrite { request, claims: VerifiedClaims::default(), origin, prefetched: None, timing: None, preparation: Preparation::Pinned }), result)
     }
 
     #[tokio::test]
@@ -1735,7 +1735,8 @@ mod tests {
         let (second, _) = work(typed(2, adds(100).map(Mutation::AtomicAdd).collect()), epoch, basis);
         let (third, _) = work(put(3, 3, "next"), epoch, basis);
         let (send, mut input) = mpsc::channel(3);
-        send.try_send(Submission::Write(second)).unwrap();
+        let address = std::ptr::from_ref(second.as_ref());
+        send_boxed_work(send.try_reserve().unwrap(), second);
         send.try_send(Submission::Write(third)).unwrap();
         send.try_send(Submission::Flush(oneshot::channel().0)).unwrap();
         let side = SideRefresh::default();
@@ -1746,6 +1747,7 @@ mod tests {
         let mut arrivals = Vec::new();
         fill(&mut input, &mut barrier, &mut arrivals, 3, &side, &mut budget);
         assert_eq!(arrivals.len(), 1);
+        assert_eq!(std::ptr::from_ref(arrivals[0].as_ref()), address);
         assert_eq!(mutations(&arrivals[0].request), 100);
         assert_eq!(budget.bytes, MAX_GROUP_BYTES - 2 * 1024 - 150 * 512);
         assert!(budget.full());
@@ -1790,10 +1792,10 @@ mod tests {
         let mut displaced = cell.writer(DATABASE, 1).await;
         let local = |request| {
             let (reply, result) = oneshot::channel();
-            (Work {
+            (Box::new(QueuedWrite {
                 request, claims: VerifiedClaims::default(), origin: Origin::Local(reply),
                 prefetched: None, timing: None, preparation: Preparation::Pinned,
-            }, result)
+            }), result)
         };
         let mut successor = cell.writer(DATABASE, 2).await;
         successor.apply_transaction(&put(1, 1, "applied by the successor")).await.unwrap();
@@ -1923,7 +1925,7 @@ mod tests {
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
         let mut side = SideRefresh::default();
-        stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut barrier, &controls, Box::new(first), 4, &mut side).await;
+        stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut barrier, &controls, first, 4, &mut side).await;
         assert_eq!(staged.len(), 1);
         assert_eq!(side.blocked_keys.len(), 1);
         assert_eq!(side.blocked_keys.values().next().unwrap().len(), 1);
@@ -2146,7 +2148,7 @@ mod tests {
         input.try_send(Submission::Write(third)).unwrap();
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
-        let admitted = stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut None, &controls, Box::new(first), 2, &mut SideRefresh::default()).await;
+        let admitted = stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut None, &controls, first, 2, &mut SideRefresh::default()).await;
         assert_eq!(admitted, 2);
         assert!(staged.is_empty());
         assert_eq!(receive.len(), 1);
@@ -3367,7 +3369,7 @@ mod tests {
 
         let cut = database.durable_transactions().unwrap().cut();
         advance_prepared_receipts(&database.seat.phase.serving().unwrap().pipeline, &mut batch);
-        let known = |work: &Work, request: &GuardedWrite| {
+        let known = |work: &QueuedWrite, request: &GuardedWrite| {
             let reads = &work.prefetched.as_ref().unwrap().durable;
             assert_eq!(reads.cut(), cut);
             reads.receipt(request.anchor, None, request.key.as_bytes()).unwrap().is_some()

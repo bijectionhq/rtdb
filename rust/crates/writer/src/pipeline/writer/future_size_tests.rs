@@ -33,6 +33,12 @@ fn check_future_budget<A, F: Future>(
 }
 
 #[test]
+fn queued_writes_move_one_pointer_through_the_fifo_and_waiter_lists() {
+    assert_eq!(std::mem::size_of::<Work>(), std::mem::size_of::<usize>());
+    assert!(std::mem::size_of::<Submission>() < std::mem::size_of::<super::QueuedWrite>());
+}
+
+#[test]
 fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
     let mut violations = Vec::new();
     check_future_budget(
