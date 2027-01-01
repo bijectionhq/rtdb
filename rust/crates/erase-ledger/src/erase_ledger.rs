@@ -3168,6 +3168,33 @@ mod tests {
     }
 
     #[test]
+    fn the_ledger_inventory_keeps_the_whole_walk_and_refuses_a_malformed_last_page() -> Result<()> {
+        crate::run(async {
+            let (raw, store) = sealed_store().await;
+            let issuer = Uuid::from_u128(53);
+            let count = rtdb_blob::DEFAULT_LIST_PAGE_LIMIT as u64 + 3;
+            for position in (0..count).rev() {
+                raw.plant(&entry_key("test", issuer, position)?, Bytes::new()).await;
+            }
+            raw.plant(&page_key("test", issuer, 0, 0, 0, 0)?, Bytes::new()).await;
+            let before = rtdb_blob::Observed::now();
+            let listed = stored_listing(&store, "test", issuer).await?;
+            assert!(listed.since().follows(before));
+            assert!(!listed.since().follows(rtdb_blob::Observed::now()));
+            assert_eq!(listed.into_value(), (0..count).collect::<Vec<_>>());
+            assert!(stored_positions(&store, "test", Uuid::from_u128(54)).await?.is_empty());
+            for name in ["ffffffffffffffff/extra", "zzzzzzzzzzzzzzzz"] {
+                let key = entries("test", issuer)?.object(name)?;
+                raw.plant(&key, Bytes::new()).await;
+                let refused = stored_listing(&store, "test", issuer).await.unwrap_err();
+                assert_eq!(refused.code, crate::errors::ERASE_LEDGER);
+                raw.remove(&key).await;
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
     fn unlogged_punctures_rejects_a_plaintext_plant_at_the_asking_databases_sibling() {
         crate::run(async {
             let (raw, units) = sealed_store().await;

@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_unit_contract::key::ObjectKey;
 use rtdb_fold_core::erasure::{EraseInflight, EraseMark, ErasedSubjects};
 use rtdb_storage_encoding::{id::{Iid, TableRef}, ordered_hex, page_layout::FIXED};
-use rtdb_unit_contract::{scoped_path::ScopedObjectPath, unit_name::UnitName};
+use rtdb_unit_contract::{scoped_path::ScopedObjectPath, unit_name::{KeyFamily, UnitName}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -184,21 +184,43 @@ pub async fn stored_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> 
     Ok(stored_listing(store, domain, issuer).await?.into_value())
 }
 
+/// Retain the projection of one ledger directory with the span of the whole provider walk.
+/// A later listing failure takes precedence over an earlier malformed name.
+pub(super) async fn fold_ledger_names<T>(
+    store: &UnitStore, directory: &ScopedObjectPath, initial: T, mut take: impl FnMut(&mut T, ObjectKey) -> Result<()>,
+) -> Result<rtdb_blob::Listing<T>> {
+    let prefix = directory.key();
+    if KeyFamily::directory_space(prefix).is_none() || KeyFamily::archive_manifest_in(prefix)?.is_some() {
+        return Err(rtdb_unit_contract::error::Error::InvalidInventory { key: prefix.to_string() }.into());
+    }
+    let mut pages = rtdb_blob::Gathering::begin(initial);
+    let mut parsed = Ok(());
+    while let Some(after) = pages.asks() {
+        let answer = store.list_page(prefix, after, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await;
+        let page = pages.take(answer, Some(prefix))?;
+        parsed = parsed.and_then(|()| page.entries.into_iter().try_for_each(|object| take(pages.held(), object.key)));
+    }
+    let whole = pages.finish(Some(prefix))?;
+    parsed?;
+    Ok(whole)
+}
+
 pub(super) async fn stored_listing(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<rtdb_blob::Listing<Vec<u64>>> {
     let directory = entries(domain, issuer)?;
-    let mut listed = Vec::new();
-    let listing = store.listing(directory.key()).await?;
-    for object in listing.iter() {
-        let Some(tail) = directory.name(object.key.as_str()) else {
-            return Err(corrupt(format!("Unexpected erase-ledger key {}", object.key.as_str())));
+    let listing = fold_ledger_names(store, &directory, Vec::new(), |positions, key| {
+        let Some(tail) = directory.name(key.as_str()) else {
+            return Err(corrupt(format!("Unexpected erase-ledger key {}", key.as_str())));
         };
         if tail.contains('/') {
-            return Err(corrupt(format!("Unexpected extra segment in erase-ledger key {}", object.key.as_str())));
+            return Err(corrupt(format!("Unexpected extra segment in erase-ledger key {}", key.as_str())));
         }
-        listed.push(parse_hex_position(tail, &object.key)?);
-    }
-    listed.sort_unstable();
-    Ok(listing.with(listed))
+        positions.push(parse_hex_position(tail, &key)?);
+        Ok(())
+    }).await?;
+    Ok(listing.map(|mut positions| {
+        positions.sort_unstable();
+        positions
+    }))
 }
 
 pub(super) fn decode_entry(bytes: &[u8]) -> Result<Entry> {
