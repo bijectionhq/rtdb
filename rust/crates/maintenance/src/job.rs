@@ -343,16 +343,34 @@ fn cap_rewrite_outputs_compatible(files: &[&CatalogFile], outputs: &[publication
     if let [file] = files {
         return Ok(!outputs.first().is_some_and(|output| output.trie_key == file.descriptor.trie_key));
     }
-    let keys = files.iter().map(|file| &file.descriptor.trie_key).chain(outputs.iter().map(|output| &output.trie_key))
-        .map(|key| key.as_deref().ok_or_else(|| crate::invalid("A published file has no trie key"))?.parse::<TrieKey>())
-        .collect::<Result<Vec<_>>>()?;
-    Ok(keys.split_first().is_none_or(|(first, others)| others.iter().all(|key| same_slot(key, first))))
+    let mut keys = files.iter().map(|file| &file.descriptor.trie_key).chain(outputs.iter().map(|output| &output.trie_key))
+        .map(|key| key.as_deref().ok_or_else(|| crate::invalid("A published file has no trie key"))?.parse::<TrieKey>());
+    let Some(first) = keys.next().transpose()? else { return Ok(true) };
+    let mut compatible = true;
+    for key in keys { compatible &= same_slot(&first, &key?); }
+    Ok(compatible)
+}
+
+fn can_have_caps(meta: &DbHead) -> bool { meta.fork_edge().is_some() || !meta.fork_caps().is_empty() }
+
+/// Return live inputs in catalog order. Repeated names cannot make up for a missing file.
+fn live_inputs<'a>(tries: &'a TableTries, inputs: &[ObjectName]) -> Option<Vec<&'a CatalogFile>> {
+    if inputs.len() > tries.files().len() { return None; }
+    let mut files = Vec::with_capacity(inputs.len());
+    if inputs.is_sorted() {
+        files.extend(tries.files().iter().filter(|file| inputs.binary_search(&file.meta.object.name).is_ok()));
+    } else {
+        let mut names: Vec<_> = inputs.iter().collect();
+        names.sort_unstable();
+        files.extend(tries.files().iter().filter(|file| names.binary_search(&&file.meta.object.name).is_ok()));
+    }
+    (files.len() == inputs.len()).then_some(files)
 }
 
 /// The live files that `inputs` names, if every one is live and a cap covers at least one of them.
 fn capped_inputs<'a>(tries: &'a TableTries, meta: &DbHead, inputs: &[ObjectName]) -> Option<Vec<&'a CatalogFile>> {
-    let files: Vec<_> = tries.files().iter().filter(|file| inputs.contains(&file.meta.object.name)).collect();
-    if files.len() != inputs.len() { return None; }
+    if !can_have_caps(meta) { return None; }
+    let files = live_inputs(tries, inputs)?;
     let capped = files.iter().any(|file| job_plan_step::file_is_inherited_capped(
         meta.inherited_cap(file.capped_at).is_some(),
         meta.fork_edge().is_some(),
@@ -1002,7 +1020,7 @@ pub const FORK_CAP_REWRITES_PER_PLAN: usize = 16;
 pub fn plan_fork_cap_jobs(
     tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
-    let Some(fold) = fold.filter(|fold| fold.fork_edge().is_some() || !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
+    let Some(fold) = fold.filter(|fold| can_have_caps(fold)) else { return Ok(Vec::new()) };
     let capped = |file: &CatalogFile| job_plan_step::file_is_inherited_capped(
         fold.inherited_cap(file.capped_at).is_some(),
         fold.fork_edge().is_some(),
@@ -1531,6 +1549,31 @@ pub(crate) mod tests {
             output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
             absorbs_erase, horizon, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
         }
+    }
+
+    #[tokio::test]
+    async fn publication_input_order_preserves_catalog_slots_and_validates_keys_after_a_mismatch() {
+        let table = TableRef::new("public", "logs");
+        let key = TrieKey::new(1, None, vec![2], Version(8)).unwrap();
+        let descriptors = (1..=12).map(|seq| test_descriptor(seq, key.clone().at_ordinal(seq))).collect();
+        let tries = test_tries(&table, descriptors, false).await;
+        let names: Vec<_> = tries.files().iter().map(|file| file.meta.object.name).collect();
+        let mut subset: Vec<_> = names.iter().copied().step_by(2).collect();
+        subset.sort_unstable();
+        let ordered = live_inputs(&tries, &subset).unwrap();
+        subset.reverse();
+        let reversed = live_inputs(&tries, &subset).unwrap();
+        assert!(ordered.iter().zip(&reversed).all(|(a, b)| std::ptr::eq(*a, *b)));
+        assert_eq!(ordered.iter().map(|file| file.meta.object.name).collect::<Vec<_>>(), names.iter().copied().step_by(2).collect::<Vec<_>>());
+        assert!(live_inputs(&tries, &[names[0], names[0]]).is_none());
+        assert!(live_inputs(&tries, &[names[1], input(99, FileClass::Current, None).name()]).is_none());
+        assert!(capped_inputs(&tries, &DbHead::genesis([1; 16]), &subset).is_none());
+
+        assert!(cap_rewrite_outputs_compatible(&ordered, &[test_descriptor(23, key.renewed().unwrap())]).unwrap());
+        assert!(!cap_rewrite_outputs_compatible(&ordered[..1], std::slice::from_ref(ordered[0].descriptor.as_ref())).unwrap());
+        let other = test_descriptor(24, TrieKey::new(1, None, vec![3], Version(8)).unwrap());
+        assert!(!cap_rewrite_outputs_compatible(&ordered, std::slice::from_ref(&other)).unwrap());
+        assert!(cap_rewrite_outputs_compatible(&ordered, &[other, publication::File::default()]).is_err());
     }
 
     #[tokio::test]
