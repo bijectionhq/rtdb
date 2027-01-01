@@ -406,14 +406,21 @@ impl<'a, W: Write> ArrayWriter<'a, W> {
 
 fn write_array_header(ty: PgType, element: PgType, count: usize, has_nulls: bool, output: &mut impl Write) -> Result<()> {
     let (floats, oid) = (holds_floats(ty), element.descriptor().oid);
-    if output_w29_step::omits_dimension(floats, count) { return write_words(output, &[0, 0, oid]); }
+    if output_w29_step::omits_dimension(floats, count) { return write_words(output, [0, 0, oid]); }
     let count = i32::try_from(count).map_err(invalid)?;
-    write_words(output, &[1, output_w29_step::null_flag(has_nulls), oid, count, 1])
+    write_words(output, [1, output_w29_step::null_flag(has_nulls), oid, count, 1])
 }
 
-fn write_words(output: &mut impl Write, words: &[i32]) -> Result<()> {
-    for word in words { write_bytes(output, &word.to_be_bytes())?; }
-    Ok(())
+fn write_words<const N: usize>(output: &mut impl Write, words: [i32; N]) -> Result<()> {
+    write_bytes(output, words.map(i32::to_be_bytes).as_flattened())
+}
+
+fn write_array_number<const N: usize>(output: &mut impl Write, bytes: [u8; N]) -> Result<()> {
+    let mut frame = [0; 12];
+    let (length, value) = frame.split_at_mut(4);
+    *value.first_chunk_mut::<N>().ok_or_else(size_error)? = bytes;
+    length.copy_from_slice(&(N as i32).to_be_bytes());
+    write_bytes(output, frame.split_at(4 + N).0)
 }
 
 /// Writes one element of a binary array and answers whether it is null.
@@ -421,9 +428,12 @@ fn write_binary_cell(element: PgType, cell: ArrayElement<'_>, output: &mut impl 
     match cell {
         ArrayElement::Null => { write_null_cell(true, output)?; return Ok(true); }
         ArrayElement::Integer(value) => write_integer_cell(element, true, value, output)?,
-        ArrayElement::Float4(value) => write_binary_array_element(output, &value.to_be_bytes())?,
-        ArrayElement::Float8(value) => write_binary_array_element(output, &value.to_be_bytes())?,
-        ArrayElement::Text(text) => write_binary_array_element(output, text.as_bytes())?,
+        ArrayElement::Float4(value) => write_array_number(output, value.to_be_bytes())?,
+        ArrayElement::Float8(value) => write_array_number(output, value.to_be_bytes())?,
+        ArrayElement::Text(text) => {
+            write_bytes(output, &i32::try_from(text.len()).map_err(invalid)?.to_be_bytes())?;
+            write_bytes(output, text.as_bytes())?;
+        }
     }
     Ok(false)
 }
@@ -448,8 +458,8 @@ fn write_null_cell(binary: bool, output: &mut impl Write) -> Result<()> {
 fn write_integer_cell(element: PgType, binary: bool, value: i128, output: &mut impl Write) -> Result<()> {
     integer_in_range(element, value)?;
     match output_w29_step::integer_cell(binary, element == PgType::Int4) {
-        IntegerCell::Four => write_binary_array_element(output, &(value as i32).to_be_bytes()),
-        IntegerCell::Eight => write_binary_array_element(output, &(value as i64).to_be_bytes()),
+        IntegerCell::Four => write_array_number(output, (value as i32).to_be_bytes()),
+        IntegerCell::Eight => write_array_number(output, (value as i64).to_be_bytes()),
         IntegerCell::Digits => write!(output, "{value}").map_err(write_error),
     }
 }
@@ -458,11 +468,6 @@ fn write_float_cell(value: f64, single: Option<f32>, scratch: &mut String, outpu
     scratch.clear();
     rtdb_scalar::float_text::write_java_float(scratch, value, single);
     write_bytes(output, scratch.as_bytes())
-}
-
-fn write_binary_array_element(output: &mut impl Write, bytes: &[u8]) -> Result<()> {
-    write_bytes(output, &i32::try_from(bytes.len()).map_err(invalid)?.to_be_bytes())?;
-    write_bytes(output, bytes)
 }
 
 fn write_quoted_array_text(output: &mut impl Write, text: &str) -> Result<()> {
@@ -596,6 +601,36 @@ pub fn encode_error(error: &Anomaly, format: PgType) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binary_arrays_offer_a_whole_header_and_a_whole_fixed_element_per_write() {
+        #[derive(Default)]
+        struct Writes(Vec<Vec<u8>>);
+        impl Write for Writes {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.push(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+
+        let mut scratch = String::new();
+        let mut writes = Writes::default();
+        let mut writer = ArrayWriter::begin(PgType::Int4s, Format::Binary, 2, true, &mut scratch, &mut writes).unwrap();
+        writer.value(&Value::I32(-4)).unwrap();
+        writer.value(&Value::Null).unwrap();
+        assert!(writer.finish().unwrap());
+        let mut writer = ArrayWriter::begin(PgType::Float8s, Format::Binary, 1, false, &mut scratch, &mut writes).unwrap();
+        writer.value(&Value::F64(-0.0)).unwrap();
+        assert!(!writer.finish().unwrap());
+        let writer = ArrayWriter::begin(PgType::Float4s, Format::Binary, 0, false, &mut scratch, &mut writes).unwrap();
+        assert!(!writer.finish().unwrap());
+        let words = |words: &[i32]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<_>>();
+        assert_eq!(writes.0, vec![
+            words(&[1, 1, 23, 2, 1]), words(&[4, -4]), words(&[-1]),
+            words(&[1, 0, 701, 1, 1]), words(&[8, i32::MIN, 0]), words(&[0, 0, 700]),
+        ]);
+    }
 
     #[test]
     fn retained_arrays_borrow_text_and_use_scalar_numeric_conversions() {
