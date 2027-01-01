@@ -33705,7 +33705,8 @@ rust/crates/store/src/register.rs	read_if_changed	shell	preserves Missing and Un
 rust/crates/store/src/register.rs	read_if_changed_identified	shell	checks the tag key through check_named, calls read_tagged and decodes changed bytes with decode_envelope_with_id
 rust/crates/store/src/register.rs	read_record	shell	reads tagged bytes and decodes Identified record
 rust/crates/store/src/register.rs	read_tagged	shell	Reads conditional provider data or passes a full read to revalidated.
-rust/crates/store/src/register.rs	register_object_key	shell	checks bounds via key_step::fits and component validity before building ObjectKey
+rust/crates/store/src/register.rs	register_object_key	shell	Calls validate_register_path before constructing ObjectKey and maps construction errors to the register key anomaly.
+rust/crates/store/src/register.rs	validate_register_path	shell	Delegates length to check_key_bounds and each slash-separated word to valid_component (key_step::fits and key_step::is_component), mapping invalid words to the register key anomaly.
 rust/crates/store/src/register.rs	removable_key	shell	checks family membership or verified key_step::has_proper_prefix before granting RemovableKey
 rust/crates/store/src/register.rs	removable_tag	shell	validates tag key via removable_key before granting RemovableTag
 rust/crates/store/src/register.rs	remove	shell	reads current tag and executes one tagged delete
