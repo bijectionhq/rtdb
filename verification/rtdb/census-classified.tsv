@@ -12977,6 +12977,7 @@ rust/crates/erasure/src/passes/collection.rs	outgoing_page	shell	passes the call
 rust/crates/erasure/src/passes/collection.rs	outstanding_send	shell	Wait on unresolved claims that require closing.
 rust/crates/erasure/src/passes/collection.rs	owes_beside_loss	shell	thin collection shell; lineage::read_beside_loss decides
 rust/crates/erasure/src/passes/collection.rs	owner_answers_for_leaf	shell	Completes the evidence with the answer of the owner; BirthReleaseCheck::ready decides.
+rust/crates/erasure/src/passes/collection.rs	owns	shell	Look up the first candidate in the sorted discard index with slice partition_point and pass all four identity comparisons to ring_step::swap_claim_matches_owned.
 rust/crates/erasure/src/passes/collection.rs	page_kept_suspension	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes the call to the collector; open callees: page_unfinished_drop (erasure/src/passes/collector.rs)
 rust/crates/erasure/src/passes/collection.rs	page_unneeded	shell	asks the reach kernel about one unclaimed page
