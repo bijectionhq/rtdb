@@ -2,8 +2,8 @@ use std::io::Write;
 use std::mem::size_of;
 use std::sync::Arc;
 
-use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types::*};
-use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
+use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types::*};
+use arrow_schema::{DataType, Field, Fields, TimeUnit as ArrowTimeUnit};
 use base64::engine::general_purpose::STANDARD;
 use base64::write::EncoderWriter;
 use rtdb_budget::memory::MemoryBudget;
@@ -28,13 +28,21 @@ pub fn write_arrow_json(output: &mut impl Write, cell: ArrowCell<'_>) -> Result<
 
 /// Appends an existing batch row in the embedded client's typed Transit JSON representation.
 pub fn write_arrow_row_json(output: &mut impl Write, batch: &RecordBatch, row: usize) -> Result<()> {
-    let cells = batch
-        .schema_ref()
-        .fields()
-        .iter()
-        .zip(batch.columns())
+    let cells = batch_columns(batch)
         .map(|(field, array)| ArrowCell { field, array: array.as_ref(), row });
-    write_struct(output, cells, true, 0)
+    write_struct(output, batch.schema_ref().fields(), cells, true, 0)
+}
+
+fn batch_columns(batch: &RecordBatch) -> impl Iterator<Item = (&Field, &ArrayRef)> + Clone {
+    batch.schema_ref().fields().iter().map(|field| field.as_ref()).zip(batch.columns())
+}
+
+/// Cheap proofs of uniqueness for sorted schemas and short rows in projection order.
+fn distinct_names(fields: &Fields) -> bool {
+    fields.iter().is_sorted_by(|before, after| before.name() < after.name())
+        || (fields.len() <= 8 && fields.iter().enumerate().all(|(index, field)| {
+            fields.iter().take(index).all(|previous| previous.name() != field.name())
+        }))
 }
 
 /// Writes a batch as an array of embedded typed Transit rows.
@@ -49,14 +57,11 @@ pub fn write_arrow_batch_json(
     }
     let fields = batch.schema_ref().fields();
     let count = fields.len();
-    if fields.iter().is_sorted_by(|before, after| before.name() < after.name())
-        || (count <= 8
-            && fields
-                .iter()
-                .enumerate()
-                .all(|(index, field)| fields.iter().take(index).all(|previous| previous.name() != field.name())))
-    {
-        return write_rows(output, batch, 0..count);
+    if batch.num_columns() != count {
+        return Err(invalid("A Transit column is missing"));
+    }
+    if distinct_names(fields) {
+        return write_rows(output, batch.num_rows(), batch_columns(batch));
     }
 
     let scratch = count
@@ -81,28 +86,26 @@ pub fn write_arrow_batch_json(
     if routes.len() == count {
         drop(routes);
         drop(reservation);
-        return write_rows(output, batch, 0..count);
+        return write_rows(output, batch.num_rows(), batch_columns(batch));
     }
     routes.sort_unstable_by_key(|&(first, _)| first);
-    write_rows(output, batch, routes.iter().map(|&(_, last)| last))
+    // Both indices came from 0..count and the two slices have the same length.
+    let columns = routes.iter().map(|&(_, last)| (batch.schema_ref().field(last), batch.column(last)));
+    write_rows(output, batch.num_rows(), columns)
 }
 
-fn write_rows(
+fn write_rows<'a>(
     output: &mut impl Write,
-    batch: &RecordBatch,
-    indices: impl Iterator<Item = usize>,
+    rows: usize,
+    columns: impl Iterator<Item = (&'a Field, &'a ArrayRef)> + Clone,
 ) -> Result<()> {
-    let fields = batch.schema_ref().fields();
-    let columns = indices
-        .map(|index| fields.get(index).zip(batch.columns().get(index)).ok_or_else(|| invalid("A Transit column is missing")))
-        .collect::<Result<Vec<_>>>()?;
     bytes(output, b"[")?;
-    for row in 0..batch.num_rows() {
+    for row in 0..rows {
         if row > 0 {
             bytes(output, b",")?;
         }
-        let cells = columns.iter().map(|&(field, array)| ArrowCell {
-            field: field.as_ref(),
+        let cells = columns.clone().map(|(field, array)| ArrowCell {
+            field,
             array: array.as_ref(),
             row,
         });
@@ -133,12 +136,13 @@ fn prefixed_text(output: &mut impl Write, prefix: &str, value: impl std::fmt::Di
 
 fn write_struct<'a>(
     output: &mut impl Write,
+    fields: &Fields,
     cells: impl Iterator<Item = ArrowCell<'a>>,
     typed_structs: bool,
     depth: usize,
 ) -> Result<()> {
-    if !typed_structs {
-        return write_struct_fields(output, cells, false, depth);
+    if !typed_structs || distinct_names(fields) {
+        return write_struct_fields(output, cells, typed_structs, depth);
     }
     let mut positions = std::collections::BTreeMap::new();
     let mut unique = Vec::new();
@@ -183,7 +187,13 @@ fn map_cells(entry: ArrowCell<'_>) -> Result<(ArrowCell<'_>, ArrowCell<'_>)> {
 
 fn cell_stringable(cell: ArrowCell<'_>, typed_structs: bool) -> Result<bool> {
     let cell = cell.physical()?;
-    if cell.is_null()? || cell.utf8().is_some() || cell.binary().is_some() {
+    if cell.is_null()? {
+        return Ok(true);
+    }
+    if let Some(value) = primitive(cell, typed_structs) {
+        return Ok(value.stringable());
+    }
+    if cell.utf8().is_some() || cell.binary().is_some() {
         return Ok(true);
     }
     if cell.structure().is_some() || cell.sequence_kind().is_some() {
@@ -218,10 +228,7 @@ fn cell_stringable(cell: ArrowCell<'_>, typed_structs: bool) -> Result<bool> {
         }
         _ => {}
     }
-    Ok(match primitive(cell, typed_structs) {
-        Some(value) => value.stringable(),
-        None => stringable(&read_leaf(cell)?),
-    })
+    Ok(stringable(&read_leaf(cell)?))
 }
 
 fn write_cell(
@@ -239,6 +246,9 @@ fn write_cell(
     if cell.is_null()? {
         return scalar(output, if key { br#""~_""# } else { b"null" }, top);
     }
+    if let Some(value) = primitive(cell, typed_structs) {
+        return value.write(output, key, depth, top);
+    }
     if let Some(value) = cell.utf8() {
         if top {
             bytes(output, br#"["~#'","#)?;
@@ -253,8 +263,8 @@ fn write_cell(
         quoted(output, top, |output| binary(output, value))?;
         return Ok(());
     }
-    if let Some(fields) = cell.structure() {
-        return write_struct(output, fields, typed_structs, depth);
+    if let DataType::Struct(fields) = cell.field.data_type() && let Some(children) = cell.structure() {
+        return write_struct(output, fields, children, typed_structs, depth);
     }
     match cell.sequence_kind() {
         Some(ListKind::Map { .. }) => {
@@ -297,11 +307,8 @@ fn write_cell(
             }
             bytes(output, if set { b"]]" } else { b"]" })
         }
-        _ => match primitive(cell, typed_structs) {
-            Some(value) => value.write(output, key, depth, top),
-            None if write_typed_leaf(output, cell, key, depth, top)? => Ok(()),
-            None => write_leaf(output, &read_leaf(cell)?, key, depth, top),
-        },
+        _ if write_typed_leaf(output, cell, key, depth, top)? => Ok(()),
+        _ => write_leaf(output, &read_leaf(cell)?, key, depth, top),
     }
 }
 
@@ -675,6 +682,44 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transit_columns_repeat_in_projection_order_without_a_route_table() {
+        let a: ArrayRef = Arc::new(arrow_array::Int32Array::from(vec![7, -9]));
+        let b: ArrayRef = Arc::new(arrow_array::BooleanArray::from(vec![Some(true), None]));
+        let batch = RecordBatch::try_from_iter([("z", a), ("a", b)]).unwrap();
+        let mut output = Vec::new();
+        write_arrow_batch_json(&mut output, &batch, &MemoryBudget::new(0)).unwrap();
+        assert_eq!(output.as_slice(), br#"[["~#rtdb/struct",["^ ","z",["~#i32",7],"a",true]],["~#rtdb/struct",["^ ","z",["~#i32",-9]]]]"#);
+        let mut row = Vec::new();
+        write_arrow_row_json(&mut row, &batch, 1).unwrap();
+        assert_eq!(row.as_slice(), br#"["~#rtdb/struct",["^ ","z",["~#i32",-9]]]"#);
+        let cell = ArrowCell::named(&batch, "z", 1).unwrap();
+        assert!(cell_stringable(cell, false).unwrap());
+        assert!(!cell_stringable(cell, true).unwrap());
+        let mut scalar = Vec::new();
+        write_arrow_json(&mut scalar, cell).unwrap();
+        assert_eq!(scalar.as_slice(), br#"["~#'",-9]"#);
+    }
+
+    #[test]
+    fn transit_duplicates_keep_the_first_position_and_the_last_column_including_nulls() {
+        let first: ArrayRef = Arc::new(arrow_array::Int32Array::from(vec![1, 2]));
+        let middle: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![11, 12]));
+        let last: ArrayRef = Arc::new(arrow_array::StringArray::from(vec![Some("kept"), None]));
+        let batch = RecordBatch::try_from_iter([("z", first), ("a", middle), ("z", last)]).unwrap();
+        let mut output = Vec::new();
+        let scratch = 3 * size_of::<(usize, usize)>();
+        assert!(write_arrow_batch_json(&mut output, &batch, &MemoryBudget::new(scratch - 1)).is_err());
+        assert!(output.is_empty());
+        let memory = MemoryBudget::new(scratch);
+        write_arrow_batch_json(&mut output, &batch, &memory).unwrap();
+        assert_eq!(output.as_slice(), br#"[["~#rtdb/struct",["^ ","z","kept","a",11]],["~#rtdb/struct",["^ ","a",12]]]"#);
+        let mut row = Vec::new();
+        write_arrow_row_json(&mut row, &batch, 0).unwrap();
+        assert_eq!(row.as_slice(), br#"["~#rtdb/struct",["^ ","z","kept","a",11]]"#);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn transit_prefixes_preserve_escaping_across_display_fragments() {
