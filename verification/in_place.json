@@ -183758,7 +183758,14 @@
         "rtdb_sql_syntax::parser_step::substring_from": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::using_units": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::window_clause": "rust/crates/sql-syntax/src/parser_step.rs",
-        "rtdb_sql_syntax::parser_step::zone_tail": "rust/crates/sql-syntax/src/parser_step.rs"
+        "rtdb_sql_syntax::parser_step::zone_tail": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::pipeline_select": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::portion_error": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::projection": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::query_head": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::scalar_candidate": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::table_suffix": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::wildcard_modifier": "rust/crates/sql-syntax/src/parser_step.rs"
       },
       "controls": {
         "quoted_ident_leaves_delimiter": {
@@ -184676,6 +184683,55 @@
           "find": "    binds && at && time && zone\n}",
           "replace": "    at && time && zone\n}",
           "defect": "Ignores the Pratt binding floor for AT TIME ZONE."
+        },
+        "sql_pipeline_select_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::pipeline_select",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    select || group || having\n}",
+          "replace": "    select || group\n}",
+          "defect": "Stops before HAVING in a FROM pipeline."
+        },
+        "sql_portion_error_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::portion_error",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "else if system { Some(false) } else { None }\n}",
+          "replace": "else if system { Some(true) } else { None }\n}",
+          "defect": "Misreports a system-time portion as FOR ALL."
+        },
+        "sql_projection_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::projection",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if pipeline && select { Projection::Pipeline }",
+          "replace": "if pipeline || select { Projection::Pipeline }",
+          "defect": "Speculates on SELECT outside a pipeline."
+        },
+        "sql_query_head_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::query_head",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    select || from || values || records || with || setting || xtql\n}",
+          "replace": "    select || from || values || records || with || setting\n}",
+          "defect": "Omits XTQL from query starters."
+        },
+        "sql_scalar_candidate_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::scalar_candidate",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    !lateral && !ordinary\n}",
+          "replace": "    !lateral\n}",
+          "defect": "Intercepts a name or unwrapped call as a scalar table."
+        },
+        "sql_table_suffix_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::table_suffix",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    explicit || implicit || ordinality\n}",
+          "replace": "    explicit || implicit\n}",
+          "defect": "Ignores WITH ORDINALITY after a table."
+        },
+        "sql_wildcard_modifier_mutant": {
+          "function": "rtdb_sql_syntax::parser_step::wildcard_modifier",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    exclude || rename\n}",
+          "replace": "    exclude\n}",
+          "defect": "Accepts a repeated RENAME modifier."
         }
       }
     },

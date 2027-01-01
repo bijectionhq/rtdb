@@ -43910,3 +43910,13 @@ rust/crates/sql-syntax/src/parser.rs	single_expression	shell	projects single-ope
 rust/crates/sql-syntax/src/parser.rs	starts_frame	shell	projects the frame keyword class for window_base_ident_admitted
 rust/crates/sql-syntax/src/parser.rs	try_parse_brace_or_paren	shell	reads a brace record or a parenthesized expression
 rust/crates/sql-syntax/src/parser.rs	window_order	shell	reads an optional window ordering list
+rust/crates/sql-syntax/src/parser/query.rs	check_temporal_range	shell	formats the first temporal range refusal selected by range_refused
+rust/crates/sql-syntax/src/parser/query.rs	next_projection	shell	reads the item or empty slot chosen by projection
+rust/crates/sql-syntax/src/parser/query.rs	parse_external_table	shell	reads the table form selected by keyword_pair
+rust/crates/sql-syntax/src/parser/query.rs	parse_other_operand	shell	reads RECORDS, XTQL or a delimited query after first_rule
+rust/crates/sql-syntax/src/parser/query.rs	table_alias_columns	shell	reads the optional column aliases with SELECT admitted as a name
+rust/crates/sql-syntax/src/parser/query.rs	temporal_range	shell	reads the optional upper endpoint of a FROM range
+rust/crates/sql-syntax/src/parser/query.rs	try_scalar_table	shell	speculatively reads an expression before scalar_candidate admission
+rust/crates/sql-syntax/src/parser/query.rs	wildcard_exclusions	shell	reads either the single excluded name or a parenthesized list
+rust/crates/sql-syntax/src/parser/query.rs	wildcard_head	shell	restores the expression cursor when a wildcard probe misses
+rust/crates/sql-syntax/src/parser/query.rs	wildcard_rename	shell	reads one renaming subject to rename_source_refused

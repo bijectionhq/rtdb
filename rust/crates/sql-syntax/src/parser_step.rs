@@ -737,3 +737,68 @@ pub(crate) fn niladic_blocked(open: bool, dot: bool) -> bool {
 pub(crate) fn array_brackets(left: bool, right: bool) -> bool {
     left && right
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (select || from || values || records || with || setting || xtql),
+))]
+pub(crate) fn query_head(select: bool, from: bool, values: bool, records: bool, with: bool, setting: bool, xtql: bool) -> bool {
+    select || from || values || records || with || setting || xtql
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (select || group || having),
+))]
+pub(crate) fn pipeline_select(select: bool, group: bool, having: bool) -> bool {
+    select || group || having
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Projection {
+    Pipeline,
+    Stop,
+    Skip,
+    Item,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Pipeline) <==> pipeline && select,
+    (out is Stop) <==> !(pipeline && select) && end,
+    (out is Skip) <==> !(pipeline && select) && !end && comma,
+    (out is Item) <==> !(pipeline && select) && !end && !comma,
+))]
+pub(crate) fn projection(pipeline: bool, select: bool, end: bool, comma: bool) -> Projection {
+    if pipeline && select { Projection::Pipeline }
+    else if end { Projection::Stop }
+    else if comma { Projection::Skip }
+    else { Projection::Item }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (exclude || rename),
+))]
+pub(crate) fn wildcard_modifier(exclude: bool, rename: bool) -> bool {
+    exclude || rename
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!lateral && !ordinary),
+))]
+pub(crate) fn scalar_candidate(lateral: bool, ordinary: bool) -> bool {
+    !lateral && !ordinary
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (explicit || implicit || ordinality),
+))]
+pub(crate) fn table_suffix(explicit: bool, implicit: bool, ordinality: bool) -> bool {
+    explicit || implicit || ordinality
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if !portion { None } else if all { Some(true) } else if system { Some(false) } else { None }),
+))]
+pub(crate) fn portion_error(all: bool, portion: bool, system: bool) -> Option<bool> {
+    if !portion { None } else if all { Some(true) }
+    else if system { Some(false) } else { None }
+}

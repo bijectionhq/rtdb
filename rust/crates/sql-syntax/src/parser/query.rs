@@ -43,13 +43,10 @@ impl Parser<'_> {
     }
 
     pub(super) fn starts_query_body(&self) -> bool {
-        self.is_kw("SELECT")
-            || self.is_kw("FROM")
-            || self.is_kw("VALUES")
-            || self.is_kw("RECORDS")
-            || self.is_kw("WITH")
-            || self.is_kw("SETTING")
-            || self.is_kw("XTQL")
+        step::query_head(
+            self.is_kw("SELECT"), self.is_kw("FROM"), self.is_kw("VALUES"), self.is_kw("RECORDS"),
+            self.is_kw("WITH"), self.is_kw("SETTING"), self.is_kw("XTQL"),
+        )
     }
 
     pub(super) fn parse_query_body(&mut self, min_prec: u8) -> Result<QueryBody, ParseError> {
@@ -63,10 +60,7 @@ impl Parser<'_> {
                 break;
             }
             self.advance();
-            let all = self.eat_kw("ALL");
-            if !all {
-                self.eat_kw("DISTINCT");
-            }
+            let all = self.take_pair(("ALL", true), ("DISTINCT", false)) == Some(true);
             // The right side stands beside the chain, so it is a tree of its own and adds no level to it.
             let right = self.nested(|parser| parser.parse_query_body(prec + 1))?;
             left = QueryBody::SetOperation {
@@ -82,15 +76,18 @@ impl Parser<'_> {
 
     /// One query of a chain of set operators.
     fn parse_query_operand(&mut self) -> Result<QueryBody, ParseError> {
-        if self.is_kw("SELECT") {
-            return Ok(QueryBody::Select(Box::new(self.parse_select()?)));
-        }
-        if self.is_kw("FROM") {
-            return Ok(QueryBody::FromPipeline(Box::new(self.parse_from_pipeline()?)));
-        }
-        if self.is_kw("VALUES") {
-            return Ok(QueryBody::Values(self.parse_values()?));
-        }
+        type Read<P> = fn(&mut P) -> Result<QueryBody, ParseError>;
+        let read = step::first_rule::<Option<Read<Self>>>(
+            (self.is_kw("SELECT"), Some(|p| p.parse_select().map(|s| QueryBody::Select(Box::new(s))))),
+            (self.is_kw("FROM"), Some(|p| p.parse_from_pipeline().map(|s| QueryBody::FromPipeline(Box::new(s))))),
+            (self.is_kw("VALUES"), Some(|p| p.parse_values().map(QueryBody::Values))),
+            None,
+        );
+        if let Some(read) = read { return read(self); }
+        self.parse_other_operand()
+    }
+
+    fn parse_other_operand(&mut self) -> Result<QueryBody, ParseError> {
         if self.eat_kw("RECORDS") {
             return Ok(QueryBody::Records(self.parse_operands()?));
         }
@@ -130,7 +127,7 @@ impl Parser<'_> {
             self.budget.grow_tree()?;
             if self.eat_kw("WHERE") {
                 tails.push(FromPipelineTail::Where(self.parse_expr_bp(0)?));
-            } else if self.is_kw("SELECT") || self.is_kw("GROUP") || self.is_kw("HAVING") {
+            } else if step::pipeline_select(self.is_kw("SELECT"), self.is_kw("GROUP"), self.is_kw("HAVING")) {
                 tails.push(FromPipelineTail::Select(Box::new(self.parse_select_tail()?)));
             } else {
                 break;
@@ -311,20 +308,25 @@ impl Parser<'_> {
         let mut projection = Vec::new();
         let mut first = true;
         loop {
-            if from_pipeline && self.is_kw("SELECT") {
-                let Some(item) = self.try_parse_pipeline_item() else { break };
-                projection.push(item);
-            } else if self.at_projection_end() {
-                break;
-            } else if !self.is_punct(Punct::Comma) {
-                projection.push(self.parse_projection_item(first)?);
-            }
+            let Some(item) = self.next_projection(from_pipeline, first)? else { break };
+            projection.extend(item);
             if !self.eat_punct(Punct::Comma) {
                 break;
             }
             first = false;
         }
         Ok(projection)
+    }
+
+    fn next_projection(&mut self, pipeline: bool, first: bool) -> Result<Option<Option<SelectItem>>, ParseError> {
+        use step::Projection;
+        let action = step::projection(pipeline, self.is_kw("SELECT"), self.at_projection_end(), self.is_punct(Punct::Comma));
+        match action {
+            Projection::Stop => Ok(None),
+            Projection::Pipeline => Ok(self.try_parse_pipeline_item().map(Some)),
+            Projection::Skip => Ok(Some(None)),
+            Projection::Item => self.parse_projection_item(first).map(|item| Some(Some(item))),
+        }
     }
 
     /// An item that begins with SELECT. It is one only where the projection goes on or ends behind it, else no token is read.
@@ -361,25 +363,10 @@ impl Parser<'_> {
 
     fn parse_select_item(&mut self) -> Result<SelectItem, ParseError> {
         let start = self.current().span;
-        if self.eat_punct(Punct::Asterisk) {
-            let modifiers = self.parse_wildcard_modifiers(false)?;
-            return Ok(SelectItem::Wildcard {
-                qualifier: None,
-                modifiers,
-                span: start.merge(self.prev_span()),
-            });
+        if let Some(qualifier) = self.wildcard_head() {
+            let modifiers = self.parse_wildcard_modifiers(qualifier.is_some())?;
+            return Ok(SelectItem::Wildcard { qualifier, modifiers, span: start.merge(self.prev_span()) });
         }
-        // Check qualified wildcard `a.b.*`
-        let save = self.reader.place();
-        if let Some(qualifier) = self.try_parse_qualified_wildcard() {
-            let modifiers = self.parse_wildcard_modifiers(true)?;
-            return Ok(SelectItem::Wildcard {
-                qualifier: Some(qualifier),
-                modifiers,
-                span: start.merge(self.prev_span()),
-            });
-        }
-        self.reader.go_to(save);
 
         let expr = self.parse_expr_bp(0)?;
         let alias = if self.eat_kw("AS") {
@@ -396,59 +383,63 @@ impl Parser<'_> {
         })
     }
 
+    fn wildcard_head(&mut self) -> Option<Option<ObjectName>> {
+        if self.eat_punct(Punct::Asterisk) { return Some(None); }
+        let save = self.reader.place();
+        let name = self.try_parse_qualified_wildcard();
+        if name.is_none() { self.reader.go_to(save); }
+        name.map(Some)
+    }
+
     fn try_parse_qualified_wildcard(&mut self) -> Option<ObjectName> {
         let start = self.current().span;
         let mut parts = Vec::new();
-        parts.push(self.parse_ident().ok()?);
-        while self.eat_punct(Punct::Dot) {
-            if self.eat_punct(Punct::Asterisk) {
-                return Some(ObjectName {
-                    span: start.merge(self.prev_span()),
-                    parts,
-                });
-            }
+        loop {
             parts.push(self.parse_ident().ok()?);
+            if !self.eat_punct(Punct::Dot) { return None; }
+            if self.eat_punct(Punct::Asterisk) {
+                return Some(ObjectName { span: start.merge(self.prev_span()), parts });
+            }
         }
-        None
     }
 
     fn parse_wildcard_modifiers(&mut self, qualified: bool) -> Result<WildcardModifiers, ParseError> {
         let mut modifiers = WildcardModifiers::default();
         if self.eat_kw("EXCLUDE") {
-            if self.eat_punct(Punct::LParen) {
-                modifiers.exclude = self.parse_ident_list()?;
-                self.expect_punct(Punct::RParen)?;
-            } else {
-                modifiers.exclude.push(self.parse_ident()?);
-            }
+            modifiers.exclude = self.wildcard_exclusions()?;
         }
         if self.eat_kw("RENAME") {
             modifiers.rename = self.parse_wildcard_renames(qualified)?;
         }
-        if self.is_kw("EXCLUDE") || self.is_kw("RENAME") {
+        if step::wildcard_modifier(self.is_kw("EXCLUDE"), self.is_kw("RENAME")) {
             return Err(self.detail_error(self.current().span, "Wildcard modifiers allow one EXCLUDE followed by one RENAME"));
         }
         Ok(modifiers)
     }
 
+    fn wildcard_exclusions(&mut self) -> Result<Vec<Ident>, ParseError> {
+        if !self.eat_punct(Punct::LParen) { return Ok(vec![self.parse_ident()?]); }
+        let names = self.parse_ident_list()?;
+        self.expect_punct(Punct::RParen)?;
+        Ok(names)
+    }
+
     fn parse_wildcard_renames(&mut self, qualified: bool) -> Result<Vec<(ObjectName, Ident)>, ParseError> {
-        let mut renames = Vec::new();
-        let grouped = self.eat_punct(Punct::LParen);
-        loop {
-            let old = self.parse_object_name()?;
-            if clause::rename_source_refused(qualified, old.parts.len()) {
-                return Err(self.detail_error(old.span, "A qualified wildcard requires an unqualified RENAME source"));
-            }
-            self.eat_kw("AS");
-            renames.push((old, self.parse_ident()?));
-            if !grouped || !self.eat_punct(Punct::Comma) {
-                break;
-            }
+        if !self.eat_punct(Punct::LParen) {
+            return Ok(vec![self.wildcard_rename(qualified)?]);
         }
-        if grouped {
-            self.expect_punct(Punct::RParen)?;
-        }
+        let renames = self.comma_list(false, |p| p.wildcard_rename(qualified))?;
+        self.expect_punct(Punct::RParen)?;
         Ok(renames)
+    }
+
+    fn wildcard_rename(&mut self, qualified: bool) -> Result<(ObjectName, Ident), ParseError> {
+        let old = self.parse_object_name()?;
+        if clause::rename_source_refused(qualified, old.parts.len()) {
+            return Err(self.detail_error(old.span, "A qualified wildcard requires an unqualified RENAME source"));
+        }
+        self.eat_kw("AS");
+        Ok((old, self.parse_ident()?))
     }
 
     fn can_start_implicit_alias(&self) -> bool {
@@ -514,18 +505,14 @@ impl Parser<'_> {
 
     /// The words of a join up to its table, or none where no join begins.
     fn parse_join_kind(&mut self) -> Result<Option<JoinKind>, ParseError> {
-        for (word, kind) in [("LEFT", JoinKind::Left), ("RIGHT", JoinKind::Right), ("FULL", JoinKind::Full)] {
-            if self.eat_kw(word) {
-                self.eat_kw("OUTER");
-                self.expect_kw("JOIN")?;
-                return Ok(Some(kind));
-            }
+        if let Some(kind) = self.take_three(("LEFT", JoinKind::Left), ("RIGHT", JoinKind::Right), ("FULL", JoinKind::Full)) {
+            self.eat_kw("OUTER");
+            self.expect_kw("JOIN")?;
+            return Ok(Some(kind));
         }
-        for (word, kind) in [("INNER", JoinKind::Inner), ("CROSS", JoinKind::Cross)] {
-            if self.eat_kw(word) {
-                self.expect_kw("JOIN")?;
-                return Ok(Some(kind));
-            }
+        if let Some(kind) = self.take_pair(("INNER", JoinKind::Inner), ("CROSS", JoinKind::Cross)) {
+            self.expect_kw("JOIN")?;
+            return Ok(Some(kind));
         }
         Ok(self.eat_kw("JOIN").then_some(JoinKind::Inner))
     }
@@ -549,25 +536,33 @@ impl Parser<'_> {
     fn parse_table_factor(&mut self) -> Result<TableFactor, ParseError> {
         let start = self.current().span;
         let lateral = self.eat_kw("LATERAL");
-        if self.is_kw("XTQL") {
-            return self.parse_xtql_table(start);
-        }
-        if self.eat_kw("UNNEST") {
-            return self.parse_unnest(start);
+        if let Some(unnest) = step::keyword_pair((self.is_kw("XTQL"), false), (self.is_kw("UNNEST"), true)) {
+            return self.parse_external_table(start, unnest);
         }
         let expression_start = self.reader.place();
         if self.eat_punct(Punct::LParen) {
             return self.parse_bracketed_table(lateral, start, expression_start);
         }
-
-        // Ordinary names and unwrapped calls retain their own table syntax.
-        if !lateral && let Ok(expr) = self.parse_expr_bp(0)
-            && !matches!(expr.kind, ExprKind::Ident(_) | ExprKind::CompoundIdent(_) | ExprKind::Call { .. })
-        {
+        if let Some(expr) = self.try_scalar_table(lateral) {
             return self.expression_table(expr, start);
         }
         self.reader.go_to(expression_start);
         self.parse_named_table(start)
+    }
+
+    fn parse_external_table(&mut self, start: Span, unnest: bool) -> Result<TableFactor, ParseError> {
+        if unnest {
+            self.advance();
+            self.parse_unnest(start)
+        } else {
+            self.parse_xtql_table(start)
+        }
+    }
+    fn try_scalar_table(&mut self, lateral: bool) -> Option<Expr> {
+        if lateral { return None; }
+        let Ok(expr) = self.parse_expr_bp(0) else { return None };
+        let ordinary = matches!(expr.kind, ExprKind::Ident(_) | ExprKind::CompoundIdent(_) | ExprKind::Call { .. });
+        step::scalar_candidate(lateral, ordinary).then_some(expr)
     }
 
     fn parse_xtql_table(&mut self, start: Span) -> Result<TableFactor, ParseError> {
@@ -625,7 +620,7 @@ impl Parser<'_> {
 
     /// Whether what stood in brackets, up to the current token, is an expression.
     fn reads_as_scalar(&self, inner: &TableWithJoins) -> bool {
-        let alias = self.is_kw("AS") || self.can_start_table_alias() || self.at_with_ordinality();
+        let alias = step::table_suffix(self.is_kw("AS"), self.can_start_table_alias(), self.at_with_ordinality());
         let name = matches!(&inner.relation, TableFactor::Table { alias: None, temporal, .. } if temporal.is_empty());
         let scalar = matches!(&inner.relation,
             TableFactor::TableFunction { alias: None, with_ordinality: false, .. }
@@ -703,13 +698,22 @@ impl Parser<'_> {
             return Err(self.detail_error(start, "ONLY only applies to FOR VALID_TIME FROM ... TO ..."));
         }
         let spec = if all { TemporalSpec::All } else { self.parse_temporal_spec()? };
-        if clause::range_refused(clamp, matches!(spec, TemporalSpec::FromTo { to: Some(_), .. })) {
+        self.check_temporal_range(start, &spec, clamp, portion)?;
+        Ok(TemporalClause { axis, spec, clamp, portion, span: start.merge(self.prev_span()) })
+    }
+
+    fn check_temporal_range(&mut self, start: Span, spec: &TemporalSpec, clamp: bool, portion: bool) -> Result<(), ParseError> {
+        let (range, closed) = match spec {
+            TemporalSpec::FromTo { to, .. } => (true, to.is_some()),
+            TemporalSpec::All | TemporalSpec::AsOf(_) | TemporalSpec::Between { .. } => (false, false),
+        };
+        if clause::range_refused(clamp, closed) {
             return Err(self.detail_error(start, "FOR VALID_TIME ONLY requires FROM ... TO ..."));
         }
-        if clause::range_refused(portion, matches!(spec, TemporalSpec::FromTo { .. })) {
+        if clause::range_refused(portion, range) {
             return Err(self.detail_error(start, "FOR PORTION OF VALID_TIME requires FROM ... [TO ...]"));
         }
-        Ok(TemporalClause { axis, spec, clamp, portion, span: start.merge(self.prev_span()) })
+        Ok(())
     }
 
     /// `FOR` up to its axis: whether it is `FOR ALL`, whether it is `FOR PORTION OF`, and the axis.
@@ -721,11 +725,10 @@ impl Parser<'_> {
             self.expect_kw("OF")?;
         }
         let axis = self.parse_temporal_axis()?;
-        if all && portion {
-            return Err(self.detail_error(start, "FOR ALL cannot be combined with PORTION OF"));
-        }
-        if portion && axis == TemporalAxis::SystemTime {
-            return Err(self.detail_error(start, "FOR PORTION OF only applies to VALID_TIME"));
+        match step::portion_error(all, portion, axis == TemporalAxis::SystemTime) {
+            Some(true) => return Err(self.detail_error(start, "FOR ALL cannot be combined with PORTION OF")),
+            Some(false) => return Err(self.detail_error(start, "FOR PORTION OF only applies to VALID_TIME")),
+            None => {}
         }
         Ok((all, portion, axis))
     }
@@ -741,17 +744,9 @@ impl Parser<'_> {
     }
 
     fn parse_temporal_spec(&mut self) -> Result<TemporalSpec, ParseError> {
-        if self.eat_kw("ALL") {
-            return Ok(TemporalSpec::All);
-        }
-        if self.eat_kw("AS") {
-            self.expect_kw("OF")?;
-            return Ok(TemporalSpec::AsOf(self.parse_expr_bp(0)?));
-        }
+        if let Some(spec) = self.try_temporal_point()? { return Ok(spec); }
         if self.eat_kw("FROM") {
-            let from = self.parse_expr_bp(0)?;
-            let to = if self.eat_kw("TO") { Some(self.parse_expr_bp(0)?) } else { None };
-            return Ok(TemporalSpec::FromTo { from, to });
+            return self.temporal_range();
         }
         if self.eat_kw("BETWEEN") {
             let start = self.parse_expr_bp(right(Level::And))?;
@@ -760,6 +755,12 @@ impl Parser<'_> {
             return Ok(TemporalSpec::Between { start, end });
         }
         Err(self.unexpected(Expected::Rule("temporal specification (AS OF, FROM..TO, BETWEEN..AND, ALL)")))
+    }
+
+    fn temporal_range(&mut self) -> Result<TemporalSpec, ParseError> {
+        let from = self.parse_expr_bp(0)?;
+        let to = if self.eat_kw("TO") { Some(self.parse_expr_bp(0)?) } else { None };
+        Ok(TemporalSpec::FromTo { from, to })
     }
 
     fn parse_optional_table_alias(&mut self) -> Result<Option<TableAlias>, ParseError> {
@@ -774,19 +775,7 @@ impl Parser<'_> {
             return Ok(None);
         }
         let name = self.parse_ident()?;
-        let columns = if self.eat_punct(Punct::LParen) {
-            let cols = self.parse_identifier_list(|parser| {
-                if parser.is_kw("SELECT") {
-                    parser.parse_any_ident()
-                } else {
-                    parser.parse_ident()
-                }
-            })?;
-            self.expect_punct(Punct::RParen)?;
-            cols
-        } else {
-            Vec::new()
-        };
+        let columns = self.table_alias_columns()?;
         Ok(Some(TableAlias {
             name,
             columns,
@@ -794,10 +783,18 @@ impl Parser<'_> {
         }))
     }
 
+    fn table_alias_columns(&mut self) -> Result<Vec<Ident>, ParseError> {
+        if !self.eat_punct(Punct::LParen) { return Ok(Vec::new()); }
+        let columns = self.parse_identifier_list(|p| {
+            if p.is_kw("SELECT") { p.parse_any_ident() } else { p.parse_ident() }
+        })?;
+        self.expect_punct(Punct::RParen)?;
+        Ok(columns)
+    }
+
     pub(super) fn can_start_table_alias(&self) -> bool {
         match &self.current().kind {
-            TokenKind::QuotedIdent(_) => true,
-            TokenKind::Word { keyword: None, .. } => true,
+            TokenKind::QuotedIdent(_) | TokenKind::Word { keyword: None, .. } => true,
             TokenKind::Word { keyword: Some(kw), .. } => {
                 let head = matches!(kw.canonical, "RETURNING" | "SETTING" | "SET" | "VALUES" | "RECORDS");
                 clause::alias_word(matches!(kw.class, KeywordClass::Unreserved | KeywordClass::TypeName), head)
