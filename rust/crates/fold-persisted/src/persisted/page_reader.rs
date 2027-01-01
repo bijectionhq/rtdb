@@ -274,7 +274,7 @@ impl AdmittedPage {
     pub fn into_index_batch(self) -> Result<Arc<IndexBatch>> {
         let budget = Arc::clone(self.charge.budget());
         if let Some(page) = self.page.upgrade() {
-            return IndexBatch::from_page(&page, self.charge, &budget);
+            return IndexBatch::from_page(&page, self.charge, &budget, None);
         }
         IndexBatch::from_funded(FundedBatch::admit_transport(self.events.arrow().clone(), self.charge, None)?, &budget)
     }
@@ -293,6 +293,14 @@ impl<'a> PreparedProjection<'a> {
         let identity = data_projection_fingerprint(projection);
         let (fp, _) = digest_words(&identity);
         Self { projection, identity, fp }
+    }
+
+    /// The selected decode bound excludes the separately funded wire bytes.
+    /// Keep it distinct from the full decode bound used by point visitors.
+    fn narrow_scan(columns: &'a [String]) -> Self {
+        let identity = projection_fingerprint(0x03, Some(columns));
+        let (fp, _) = digest_words(&identity);
+        Self { projection: DataProjection::PutColumns(columns), identity, fp }
     }
 }
 
@@ -743,17 +751,22 @@ mod decoding {
             &self, layout: &CachedLayout, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
             digest: Option<[u8; 32]>, include_builder_bound: bool,
         ) -> Result<Option<(Arc<CachedEventPage>, Arc<MemoryReservation>)>> {
-            let Some(cached) = self.storage.get_decoded::<ResidentPage>(&self.key, page, prepared.fp, |cached| {
-                cached.lease.admits(&self.storage, &self.key)
-                    && cached.projection == prepared.identity && cached.digest == digest
-                    && cached.object == self.published_digest()
-            }) else {
-                return Ok(None);
-            };
-            self.storage.record_decoded_hit();
+            let Some((cached, _held)) = self.resident_page(page, prepared, digest) else { return Ok(None); };
             refuse_uncleared(cached.entry.rows_only, memory)?;
             let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
             Ok(Some((Arc::clone(&cached.entry), memory.reserve(bound)?)))
+        }
+
+        fn resident_page(
+            &self, page: usize, prepared: PreparedProjection<'_>, digest: Option<[u8; 32]>,
+        ) -> Option<(Arc<ResidentPage>, Arc<MemoryReservation>)> {
+            let held = self.storage.get_decoded_held::<ResidentPage>(&self.key, page, prepared.fp, |cached| {
+                cached.lease.admits(&self.storage, &self.key)
+                    && cached.projection == prepared.identity && cached.digest == digest
+                    && cached.object == self.published_digest()
+            })?;
+            self.storage.record_decoded_hit();
+            Some(held)
         }
 
         #[allow(clippy::too_many_arguments)]
@@ -897,39 +910,69 @@ mod decoding {
             }
             self.open(memory).await?;
             let narrow = self.open_layout_held()?.layout.decoder.narrow_put_projection(put_columns);
-            let Some(projection) = narrow else {
+            let Some(PageProjection::PutColumns(columns)) = narrow else {
                 let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire).await?;
-                return IndexBatch::from_page(&entry, charged, memory);
+                return IndexBatch::from_page(&entry, charged, memory, None);
             };
-            self.decode_narrow_scan_page(page, memory, wire, projection).await
+            self.decode_narrow_scan_page(page, memory, wire, columns).await
         }
 
         async fn decode_narrow_scan_page(
-            &self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, projection: PageProjection<'_>,
+            &self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, columns: &[String],
         ) -> Result<Arc<IndexBatch>> {
-            let opened = self.open_layout_held()?;
-            let wire = match wire {
-                Some(wire) => { opened.layout.verify_page(page, &wire)?; wire }
-                None => self.read_page(page, memory).await?,
-            };
-            let (batch, charged) = self.decode_or_fallback_projected(opened, page, wire, projection, memory)?;
-            refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;
-            IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
-        }
+            let layout = &self.open_layout_held()?.layout;
+            let digest = layout.directory.as_ref().map(|directory| directory.digest(page)).transpose()?;
+            if let Some(bytes) = &wire { layout.verify_page(page, bytes)?; }
+            let reusable = reader_step::page_cache_reusable(digest.is_some(), self.published_digest().is_some());
+            let prepared = PreparedProjection::narrow_scan(columns);
+            if reusable && let Some((cached, backing)) = self.resident_page(page, prepared, digest) {
+                refuse_uncleared(cached.entry.rows_only, memory)?;
+                let charge = memory.reserve(cached.bound)?;
+                return IndexBatch::from_page(&cached.entry, charge, memory, Some(backing));
+            }
 
-        fn decode_or_fallback_projected(
-            &self, opened: &OpenedLayout, page: usize, wire: CacheLease, projection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
-        ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-            let reader = &opened.layout.decoder;
-            let bound = opened.layout.page_decode_bound(page, &wire, true)?;
-            let decoded = if let Some(projected) = decode_projected_page(reader, page, &wire, projection, memory)? {
+            let wire = match wire { Some(bytes) => bytes, None => self.read_page(page, memory).await? };
+            let reader = &layout.decoder;
+            let bound = layout.page_decode_bound(page, &wire, true)?;
+            let selection = PageProjection::PutColumns(columns);
+            // A cache entry cannot retain the caller's wire lease or a column
+            // rebound to its budget. Decode over an independently funded block
+            // only when it fits. The query still pays the selected decode bound.
+            let copy = wire.decoded_lease().filter(|_| reusable)
+                .and_then(|lease| self.reserve_scan_copy(wire.as_slice().len()).map(|credit| (lease.clone(), credit)));
+            let projected = if let Some((lease, credit)) = copy {
+                let block = reader.own_page(page, wire.as_slice())?;
+                if let Some((batch, charged)) = reader.decode_projected_page_reserved(page, block, selection, |bytes| memory.reserve(bytes))? {
+                    let padding = credit.bytes().saturating_sub(wire.as_slice().len());
+                    drop(wire);
+                    self.storage.record_page_decode();
+                    let rows_only = rtdb_columnar::page_holds_only_rows(&batch)?;
+                    refuse_uncleared(rows_only, memory)?;
+                    let entry = build_cached_event_page(batch, rows_only);
+                    let size = decoded_page_size_bytes(&entry.batch).saturating_add(padding);
+                    self.publish_cached_page(page, prepared, digest, charged.bytes(), size, &entry, lease);
+                    return IndexBatch::from_page(&entry, charged, memory, Some(credit));
+                }
+                None
+            } else {
+                decode_projected_page(reader, page, &wire, selection, memory)?
+            };
+            let (batch, charged) = if let Some(projected) = projected {
                 projected
             } else {
                 let charged = memory.reserve(bound)?;
                 (reader.decode_page(page, page_buffer(reader, page, wire)?)?, charged)
             };
             self.storage.record_page_decode();
-            Ok(decoded)
+            refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;
+            IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
+        }
+
+        fn reserve_scan_copy(&self, length: usize) -> Option<Arc<MemoryReservation>> {
+            let bytes = rtdb_ipc::allocation::BlockCopies::of(length)?.total(0, false)?;
+            let cache = self.storage.budget();
+            if bytes > cache.decoded_cache().max_bytes() { return None; }
+            cache.memory().try_reserve(bytes)
         }
 
         pub async fn decode_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {

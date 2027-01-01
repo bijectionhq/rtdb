@@ -222,9 +222,10 @@ impl IndexBatch {
     /// a grant or a visibility decision, are shared across queries.
     pub(crate) fn from_page(
         page: &CachedEventPage, charge: Arc<MemoryReservation>, budget: &Arc<MemoryBudget>,
+        backing: Option<Arc<dyn rtdb_columnar::FundedCustody>>,
     ) -> Result<Arc<Self>> {
         use rtdb_storage_encoding::time::row_rank::precedes;
-        let funded = FundedBatch::admit_transport(page.batch.as_ref().clone(), charge, None)?;
+        let funded = FundedBatch::admit_transport(page.batch.as_ref().clone(), charge, backing)?;
         let Some(original) = &page.events else { return Self::from_funded(funded, budget); };
         let header_reservation = budget.reserve(Self::header_bytes(funded.num_rows())?)?;
         let events = original.with_same_schema(funded.as_record_batch().clone())?;

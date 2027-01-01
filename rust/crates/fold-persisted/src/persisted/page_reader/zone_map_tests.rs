@@ -21,6 +21,7 @@ use super::*;
         let full = PreparedProjection::new(DataProjection::Full);
         assert_eq!(full.identity, projection_fingerprint(0x01, None));
         assert_ne!(full.identity, PreparedProjection::new(DataProjection::PutColumns(&[])).identity);
+        assert_ne!(PreparedProjection::narrow_scan(&[]).identity, PreparedProjection::new(DataProjection::PutColumns(&[])).identity);
     }
 
     #[test]
@@ -724,13 +725,30 @@ use super::*;
         }
         assert_eq!(memory.used_bytes(), 0);
 
-        // Cryptographic erasure invalidation immediately purges BOTH full and projected cached entries and releases MemoryBudget.
+        // The narrow scan's selected decode charge is separate from the page backing.
+        {
+            let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
+            let first = file.decode_scan_page(0, &memory, None, &id_only).await.unwrap();
+            let reads = data_reads.load(Ordering::SeqCst);
+            let other = MemoryBudget::new(1 << 20);
+            let second = file.decode_scan_page(0, &other, None, &id_only).await.unwrap();
+            assert!(std::ptr::eq(first.headers(), second.headers()));
+            assert_eq!(first.arrow(), second.arrow());
+            assert_eq!(PageReader::page_decodes(&storage), 3);
+            assert_eq!(data_reads.load(Ordering::SeqCst), reads);
+            assert!(file.decode_scan_page(0, &MemoryBudget::new(1), None, &id_only).await.is_err());
+            drop(second);
+            assert_eq!(other.used_bytes(), 0);
+        }
+        assert_eq!(memory.used_bytes(), 0);
+
+        // Invalidation purges the full, point and narrow scan entries.
         let purged = PageReader::invalidate_decoded_unit(&storage, &trie.data_key());
-        assert_eq!(purged, 2);
+        assert_eq!(purged, 3);
         let after_erase = storage.budget().decoded_cache_stats();
         assert_eq!(after_erase.resident_bytes, 0);
         assert_eq!(after_erase.entry_count, 0);
-        assert_eq!(after_erase.erasure_invalidations, 2);
+        assert_eq!(after_erase.erasure_invalidations, 3);
         assert_eq!(storage.retained_bytes(), 0);
 
         // A subsequent scan must miss and re-decode because no erased rows survive in the hot cache.
@@ -740,7 +758,7 @@ use super::*;
             None,
             |_| Ok(()),
         ).await.unwrap();
-        assert_eq!(PageReader::page_decodes(&storage), 3);
+        assert_eq!(PageReader::page_decodes(&storage), 4);
 
         let file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
         let wire = file.read_page(0, &memory).await.unwrap();
