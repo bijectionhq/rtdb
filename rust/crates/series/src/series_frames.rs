@@ -35,6 +35,13 @@ fn incorrect(detail: &str) -> Anomaly {
     Anomaly::from_code(public::INVALID_PREDICATE.code(), detail)
 }
 
+fn placement_error(why: Misplaced) -> Anomaly {
+    incorrect(match why {
+        Misplaced::Uneven => "A series frame's samples ascend strictly from its start",
+        Misplaced::OffAxis => "A series frame ends on the axis",
+    })
+}
+
 /// One stored frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
@@ -54,10 +61,7 @@ impl Frame {
         if columns.values().any(|column| !series_axis::column_aligned(column.len(), samples)) {
             return Err(incorrect("Every column of a series frame holds one number per sample"));
         }
-        series_axis::place(at, samples, &spacing).map_err(|why| incorrect(match why {
-            Misplaced::Uneven => "A series frame's samples ascend strictly from its start",
-            Misplaced::OffAxis => "A series frame ends on the axis",
-        }))?;
+        series_axis::place(at, samples, &spacing).map_err(placement_error)?;
         Ok(Self { at, samples, spacing, columns })
     }
 
@@ -136,18 +140,12 @@ impl FrameWalk {
         let new_bytes = frame.checked_held_bytes()?;
         memory.charge(new_bytes)?;
         let end = step::frame_end(Some(frame.at));
-        match self.held.replace(frame) {
-            Some(held) => {
-                if let Err(error) = self.emit(held, end, memory, emit) {
-                    if let Some(dropped) = self.held.take() {
-                        memory.release(dropped.held_bytes());
-                    }
-                    return Err(error);
-                }
-                Ok(())
-            }
+        let emitted = match self.held.take() {
+            Some(held) => self.emit(held, end, memory, emit),
             None => Ok(()),
-        }
+        };
+        self.held = Some(step::retain_frame(frame, emitted).inspect_err(|_| memory.release(new_bytes))?);
+        Ok(())
     }
 
     /// The bytes charged for the buffered frame.

@@ -82,9 +82,13 @@ impl Reduction {
         if !series_query_w40_step::takes_span(self.max_frame_span, self.input == Input::Frames) {
             return Err(invalid_predicate("Only frame reductions take a nonnegative frame span"));
         }
-        if [self.max_records, self.max_samples, self.max_bytes].contains(&Some(0)) {
+        if !series_query_w40_step::positive_limits(self.max_records, self.max_samples, self.max_bytes) {
             return Err(invalid_predicate("Series record, sample and byte limits must be positive"));
         }
+        self.operator_support()
+    }
+
+    fn operator_support(&self) -> Result<(i64, i64)> {
         match &self.operator {
             Operator::Buckets { edges, span, measures } => {
                 if !series_query_w40_step::is_measured(measures.len(), MAX_MEASURES) {
@@ -115,25 +119,35 @@ impl Reduction {
             Operator::Resample { instants, .. } => Some(instants.len()),
             Operator::Buckets { .. } => None,
         };
-        if self.support().is_err() || !series_query_w40_step::answers_every(asked, groups.len()) { return false; }
+        if !series_query_w40_step::group_count(self.support().is_ok(), asked, groups.len()) { return false; }
         let mut last = None;
-        groups.enumerate().all(|(index, (key, measures))| match key {
-            [Value::Timestamp(at)] =>
-                series_query_w40_step::follows(last.replace(*at), *at) && self.admits_cells(index, *at, measures),
-            _ => false,
-        })
+        groups.enumerate().all(|(index, (key, measures))| self.admits_group(&mut last, index, key, measures))
+    }
+
+    fn admits_group(&self, last: &mut Option<i64>, index: usize, key: &[Value], measures: &[Value]) -> bool {
+        let [Value::Timestamp(at)] = key else { return false };
+        series_query_w40_step::follows(last.replace(*at), *at) && self.admits_cells(index, *at, measures)
     }
 
     /// Whether the group number `index`, which is at `at`, can hold these measures.
     fn admits_cells(&self, index: usize, at: i64, cells: &[Value]) -> bool {
         match &self.operator {
             Operator::Buckets { edges, span, measures } => {
-                edges.binary_search(&at).is_ok_and(|start| series_query_w40_step::ends_inside(start, *span as usize, edges.len()))
-                    && cells.len() == measures.len()
-                    && measures.iter().zip(cells).all(|(measure, cell)| series_query_w40_step::fits(wants(measure), held(cell)))
+                series_query_w40_step::pane_shape(
+                    edges.binary_search(&at), *span as usize, edges.len(), cells.len(), measures.len(),
+                ) && measures.iter().zip(cells).all(|(measure, cell)| series_query_w40_step::fits(wants(measure), held(cell)))
             }
             Operator::Resample { instants, method, max_gap, .. } =>
-                instants.get(index) == Some(&at) && admits_reading(at, *method, *max_gap, cells),
+                series_query_w40_step::grid_cell(instants.get(index).copied(), at) && admits_reading(at, *method, *max_gap, cells),
+        }
+    }
+
+    #[cfg(feature = "execution")]
+    fn fold_bytes(&self) -> u64 {
+        match &self.operator {
+            Operator::Buckets { edges, measures, .. } =>
+                (size_of_val(edges.as_slice()) + measures.len() * (size_of::<Option<bool>>() + size_of::<Option<crate::series_buckets::Number>>())) as u64,
+            Operator::Resample { instants, .. } => size_of_val(instants.as_slice()) as u64,
         }
     }
 
@@ -143,13 +157,8 @@ impl Reduction {
         &'a self, grid: &'a mut Option<Instants>, support: (i64, i64), memory: &mut impl Admission,
     ) -> Result<Accumulator<'a>> {
         let frames = (self.input == Input::Frames).then(|| FrameWalk::new(support.0, support.1));
-        let held = match &self.operator {
-            Operator::Buckets { edges, measures, .. } =>
-                (size_of_val(edges.as_slice()) + measures.len() * (size_of::<Option<bool>>() + size_of::<Option<crate::series_buckets::Number>>())) as u64,
-            Operator::Resample { instants, .. } => size_of_val(instants.as_slice()) as u64,
-        };
         let mut pending = Pending::new(memory);
-        pending.charge(held)?;
+        pending.charge(self.fold_bytes())?;
         let fold = match &self.operator {
             Operator::Buckets { edges, span, measures } =>
                 Fold::Buckets(BucketFold::new(panes(edges, *span)?, measures)),
@@ -171,10 +180,16 @@ fn held(value: &Value) -> Cell {
     match value {
         Value::Null => Cell::Null,
         Value::Int64(number) => Cell::Int(*number),
+        Value::Timestamp(at) => Cell::At(*at),
+        other => held_kind(other),
+    }
+}
+
+fn held_kind(value: &Value) -> Cell {
+    match value {
         Value::Float64(_) => Cell::Float,
         Value::Decimal { .. } => Cell::Decimal,
         Value::Utf8(_) => Cell::Text,
-        Value::Timestamp(at) => Cell::At(*at),
         _ => Cell::Other,
     }
 }
@@ -280,9 +295,7 @@ const GROUP_BYTES: u64 = (size_of::<SeriesGroup>() + size_of::<Value>()) as u64;
 
 #[cfg(feature = "execution")]
 fn reading(row: Reading, out: &mut Vec<SeriesGroup>, memory: &mut impl Admission) -> Result<()> {
-    let basis = match row.basis {
-        Basis::Missing => 0, Basis::Observed => 1, Basis::Previous => 2, Basis::Next => 3, Basis::Linear => 4,
-    };
+    let basis = crate::series_axis::basis_code(row.basis);
     memory.charge(READING_BYTES)?;
     out.push(SeriesGroup {
         key: vec![Value::Timestamp(row.at)],

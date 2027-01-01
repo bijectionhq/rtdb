@@ -594,3 +594,18 @@ pub(crate) fn support(method: Method, gap: i64, first: i64, last: i64) -> (i64, 
     };
     (from, to)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match basis {
+        Basis::Missing => 0, Basis::Observed => 1, Basis::Previous => 2, Basis::Next => 3, Basis::Linear => 4,
+    },
+))]
+pub(crate) fn basis_code(basis: Basis) -> i64 {
+    match basis {
+        Basis::Missing => 0,
+        Basis::Observed => 1,
+        Basis::Previous => 2,
+        Basis::Next => 3,
+        Basis::Linear => 4,
+    }
+}

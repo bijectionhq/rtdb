@@ -111,3 +111,10 @@ pub(super) fn put_stands(same_label: bool, after: Option<i64>, by: Option<i64>) 
 pub(super) fn kept_extent(first: i64, last: i64) -> Kept {
     if first == last { Kept::Instant(first) } else { Kept::Span(first, sample_end(last)) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> place && series && label,
+))]
+pub(super) fn edit_keys(place: bool, series: bool, label: bool) -> bool {
+    place && series && label
+}

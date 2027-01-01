@@ -96,3 +96,16 @@ pub(crate) fn frame_end(next: Option<i64>) -> i64 {
 pub(crate) fn present<T>(number: Option<T>, nan: bool) -> Option<T> {
     if nan { None } else { number }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match emitted {
+        Ok(()) => out == Ok(frame),
+        Err(error) => out == Err(error),
+    },
+))]
+pub(super) fn retain_frame<T, E>(frame: T, emitted: Result<(), E>) -> Result<T, E> {
+    match emitted {
+        Ok(()) => Ok(frame),
+        Err(error) => Err(error),
+    }
+}

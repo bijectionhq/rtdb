@@ -111,7 +111,7 @@ impl Edit {
     pub fn forget_series(&mut self) { *self = Self::erased(self.table.clone()); }
 
     pub fn valid(&self) -> bool {
-        has_key(&self.place) && has_key(&self.series_id) && has_key(&self.label) && match &self.op {
+        instant_step::edit_keys(has_key(&self.place), has_key(&self.series_id), has_key(&self.label)) && match &self.op {
             Op::Put(row) => self.admits_put(row),
             Op::Point(_) => true,
             Op::Span { from, to } => instant_step::span_stands(*from, *to),
@@ -185,6 +185,10 @@ impl<R> Reduction<R> {
             self.append.remove(&at);
         }
         if let Op::Put(row) = op { self.append.insert(edit.0, keep(row)); }
+        self.coalesce(edit);
+    }
+
+    fn coalesce(&mut self, edit: (i64, i64)) {
         let mut whole = edit;
         loop {
             let nearest = self.begun_by(whole.1);

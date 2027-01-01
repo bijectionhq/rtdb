@@ -157,21 +157,28 @@ impl<'a> Resampler<'a> {
 
     /// The reading at `at`, after the latest sample and at or before `next`, its nearest samples.
     fn reading(&self, at: i64, next: Option<Sample>) -> Reading {
-        let held = |basis, sample: Sample| Reading {
-            at, value: sample.number.map_or(Value::Null, Number::value), basis,
-            before: step::before(at, sample.at), after: step::after(at, sample.at),
-        };
         // `push` leaves no instant at or before the latest sample pending.
         let basis = series_axis::basis(self.method, self.max_gap, at, self.latest.map(|sample| sample.at), next.map(|sample| sample.at));
         match (basis, self.latest, next) {
-            (Basis::Observed | Basis::Next, _, Some(next)) => held(basis, next),
-            (Basis::Previous, Some(previous), _) => held(basis, previous),
-            (Basis::Linear, Some(previous), Some(next)) => Reading {
-                at, value: line(at, previous, next).map_or(Value::Null, |x| Value::Float64(F64(x))), basis,
-                before: Some(previous.at), after: Some(next.at),
-            },
+            (Basis::Observed | Basis::Next, _, Some(next)) => held_reading(at, basis, next),
+            (Basis::Previous, Some(previous), _) => held_reading(at, basis, previous),
+            (Basis::Linear, Some(previous), Some(next)) => linear_reading(at, previous, next),
             _ => Reading { at, value: Value::Null, basis: Basis::Missing, before: None, after: None },
         }
+    }
+}
+
+fn held_reading(at: i64, basis: Basis, sample: Sample) -> Reading {
+    Reading {
+        at, value: sample.number.map_or(Value::Null, Number::value), basis,
+        before: step::before(at, sample.at), after: step::after(at, sample.at),
+    }
+}
+
+fn linear_reading(at: i64, previous: Sample, next: Sample) -> Reading {
+    Reading {
+        at, value: line(at, previous, next).map_or(Value::Null, |x| Value::Float64(F64(x))), basis: Basis::Linear,
+        before: Some(previous.at), after: Some(next.at),
     }
 }
 

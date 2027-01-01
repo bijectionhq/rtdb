@@ -191,3 +191,34 @@ pub(super) fn is_reading(method: Method, at: i64, gap: u64, value: Cell, basis: 
         _ => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> supported && (asked matches Some(n) ==> n == groups),
+))]
+pub(super) fn group_count(supported: bool, asked: Option<usize>, groups: usize) -> bool {
+    supported && answers_every(asked, groups)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (start matches Ok(i) && i + span < edges && cells == measures),
+))]
+pub(super) fn pane_shape(start: Result<usize, usize>, span: usize, edges: usize, cells: usize, measures: usize) -> bool {
+    match start {
+        Ok(i) => ends_inside(i, span, edges) && cells == measures,
+        Err(_) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> expected == Some(at),
+))]
+pub(super) fn grid_cell(expected: Option<i64>, at: i64) -> bool {
+    match expected { Some(t) => t == at, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> records != Some(0u64) && samples != Some(0u64) && bytes != Some(0u64),
+))]
+pub(super) fn positive_limits(records: Option<u64>, samples: Option<u64>, bytes: Option<u64>) -> bool {
+    !matches!(records, Some(0)) && !matches!(samples, Some(0)) && !matches!(bytes, Some(0))
+}

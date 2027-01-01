@@ -35807,6 +35807,7 @@ rust/crates/typed-index/src/index_projection.rs	vector_dimensions	shell	typed in
 rust/crates/series/src/instant.rs	admits_put	shell	Passes label and expiry facts to instant_step::put_stands, the unit set to admitted_row_units and each unit length through has_key to instant_step::key_fits.
 rust/crates/series/src/instant.rs	at_commit	shell	sets the times of the sample; instant_step::committed_expiry gives the expiry
 rust/crates/series/src/instant.rs	begun_by	shell	one lookup of the last displaced interval that begins by an instant
+rust/crates/series/src/instant.rs	coalesce	shell	Applies the interval returned by masks::taken_in until no neighboring mask overlaps.
 rust/crates/series/src/instant.rs	covers	shell	passes the extent to instant_step::reaches
 rust/crates/series/src/instant.rs	deciding	shell	finds the last edit at the address whose extent covers the instant
 rust/crates/series/src/instant.rs	displaces_other_label	shell	looks for a staged sample of another label in the extent of the edit
@@ -35820,11 +35821,11 @@ rust/crates/series/src/instant.rs	next_gap	shell	follows masks::judge past the d
 rust/crates/series/src/instant.rs	overlay	shell	drops the masked samples and adds the staged ones
 rust/crates/series/src/instant.rs	push	shell	delegates to push_with and retains an owned sample
 rust/crates/series/src/instant.rs	push_borrowed	shell	delegates to push_with and borrows the query's sample
-rust/crates/series/src/instant.rs	push_with	shell	replaces the staged samples in the extent and joins the intervals that masks::taken_in takes in
+rust/crates/series/src/instant.rs	push_with	shell	Replaces staged entries within the edit extent and delegates mask updates to coalesce.
 rust/crates/series/src/instant.rs	row_key	shell	Delegates the place and series identifier to the schema row key encoder.
 rust/crates/series/src/instant.rs	units	shell	reads the units of a put
 rust/crates/series/src/instant.rs	unmasked	shell	iterates over the samples that masks::judge shows
-rust/crates/series/src/instant.rs	valid	shell	asks has_key about the names and the step or admits_put about the operation
+rust/crates/series/src/instant.rs	valid	shell	Checks the three key projections with edit_keys before validating the operation.
 rust/crates/series/src/lib.rs	exact_sum	shell	renames each kind of an exact total to the kind that shown_sum::fresh judges, a double by its bits
 rust/crates/series/src/lib.rs	fresh_sum	shell	renders the verdict of shown_sum::fresh over the projected total as a value
 rust/crates/series/src/pending.rs	admit	shell	checked_add_bytes counts the bytes before the parent admits them; keeps the count once it has
@@ -36546,28 +36547,33 @@ rust/crates/series/src/series_frames.rs	emit	shell	walks the indices selected by
 rust/crates/series/src/series_frames.rs	finish	shell	flushes the held frame using the exclusive axis end if present
 rust/crates/series/src/series_frames.rs	held_bytes	shell	held_or_most decides over counted_bytes
 rust/crates/series/src/series_frames.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
-rust/crates/series/src/series_frames.rs	new	shell	delegates cardinality, column alignment and placement to series_axis and maps refusals
+rust/crates/series/src/series_frames.rs	new	shell	Delegates size, alignment and placement to series_axis and renders placement_error.
 rust/crates/series/src/series_frames.rs	number	shell	looks the column up; series_frames_step::present drops a NaN
-rust/crates/series/src/series_frames.rs	push	shell	follows decides the order; charges the frame before it emits the one before, and releases both on a failed emit
+rust/crates/series/src/series_frames.rs	placement_error	shell	Renders each Misplaced refusal as an invalid predicate.
+rust/crates/series/src/series_frames.rs	push	shell	Charges the incoming frame and uses retain_frame to release its reservation on emission failure.
 rust/crates/series/src/series_frames.rs	release	shell	returns the held frame charge to Admission if present
-rust/crates/series/src/series_query.rs	admits_cells	shell	ends_inside and fits decide the cells of a pane; admits_reading those of a reading
-rust/crates/series/src/series_query.rs	admits_groups	shell	answers_every decides the count of the groups and follows their order; passes the cells of each to admits_cells
+rust/crates/series/src/series_query.rs	admits_cells	shell	Checks pane_shape and fits for buckets or grid_cell and admits_reading for resampling.
+rust/crates/series/src/series_query.rs	admits_group	shell	Projects the singleton timestamp and checks follows before admitting cells.
+rust/crates/series/src/series_query.rs	admits_groups	shell	Applies group_count before walking the ordered answer with admits_group.
 rust/crates/series/src/series_query.rs	admits_reading	shell	is_reading decides; projects the four cells
 rust/crates/series/src/series_query.rs	begin	shell	charges the memory of a fold and assembles it
 rust/crates/series/src/series_query.rs	check_selection	shell	selects_support decides over the ids, places and window of a selection; refuses one without complete ids
 rust/crates/series/src/series_query.rs	fields	shell	passes the fields of one record to its fold
 rust/crates/series/src/series_query.rs	finish	shell	ends the walk and the fold and releases their memory; rows_bytes counts the groups and the buckets that they replace
+rust/crates/series/src/series_query.rs	fold_bytes	shell	Projects storage for the selected grid and its per-measure scratch space.
 rust/crates/series/src/series_query.rs	held	shell	projects a value to what a reduction asks of it
 rust/crates/series/src/series_query.rs	held_bytes	shell	asks the panes of a bucket fold; rows_bytes counts the readings of a resampler; adds the setup, the fold and the buffered frame of a reduction
+rust/crates/series/src/series_query.rs	held_kind	shell	Projects the remaining numeric and text kinds for fits and is_reading.
 rust/crates/series/src/series_query.rs	invalid_predicate	shell	Wraps the supplied wording in the typed invalid predicate anomaly.
+rust/crates/series/src/series_query.rs	operator_support	shell	Checks is_measured for panes and obtains the selected operator range.
 rust/crates/series/src/series_query.rs	panes	shell	cuts the edges into panes and rolls them
 rust/crates/series/src/series_query.rs	prior_lo	shell	subtracts the frame span from the start, down to the first instant
 rust/crates/series/src/series_query.rs	push	shell	decodes one record into samples and gives them to the walk or the fold
-rust/crates/series/src/series_query.rs	reading	shell	charges and stores one group with the number of its basis
+rust/crates/series/src/series_query.rs	reading	shell	Charges and materializes a group with the basis_code of its reading.
 rust/crates/series/src/series_query.rs	release	shell	returns to Admission what held_bytes counts
 rust/crates/series/src/series_query.rs	sample	shell	passes one sample of a frame to its fold
 rust/crates/series/src/series_query.rs	spend	shell	takes an amount from a budget and names the limit that it passed
-rust/crates/series/src/series_query.rs	support	shell	takes_span and is_measured decide; asks the panes or the resampler for its range
+rust/crates/series/src/series_query.rs	support	shell	Validates frame span and positive_limits before operator_support.
 rust/crates/series/src/series_query.rs	visit	shell	spends one record and its bytes
 rust/crates/series/src/series_query.rs	wants	shell	projects a measure to what it answers
 rust/crates/series/src/series_query/numeric.rs	attach	shell	numeric_w40_step::payload_extent gives the length; writes it and the attachment
@@ -36596,8 +36602,10 @@ rust/crates/series/src/series_query/numeric.rs	write_value	shell	numeric_w40_ste
 rust/crates/series/src/series_resample.rs	every	shell	maps grid_plan refusals and wraps the grid_times output unchanged
 rust/crates/series/src/series_resample.rs	finish	shell	passes each remaining instant to reading with no next sample and propagates callback failure
 rust/crates/series/src/series_resample.rs	held_bytes	shell	passes the inline and variable sizes to the reading and grid charge steps
+rust/crates/series/src/series_resample.rs	held_reading	shell	Projects the chosen sample with before and after bounds.
 rust/crates/series/src/series_resample.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
 rust/crates/series/src/series_resample.rs	line	shell	converts the exact fraction to floating point and clamps the finite interpolation to its endpoints
+rust/crates/series/src/series_resample.rs	linear_reading	shell	Renders the interpolated value or null with both endpoint times.
 rust/crates/series/src/series_resample.rs	listed	shell	maps each listed_grid verdict to the corresponding refusal or wraps the unchanged grid
 rust/crates/series/src/series_resample.rs	new	shell	checks the gap and reads the grid endpoints for series_axis support
 rust/crates/series/src/series_resample.rs	push	shell	advances pending readings up to the accepted sample and forwards callback errors

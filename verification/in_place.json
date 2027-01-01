@@ -166707,6 +166707,13 @@
         "execution"
       ],
       "required": {
+        "rtdb_series::series_query::series_query_w40_step::grid_cell": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+        "rtdb_series::series_query::series_query_w40_step::pane_shape": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+        "rtdb_series::series_query::series_query_w40_step::positive_limits": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+        "rtdb_series::series_query::series_query_w40_step::group_count": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+        "rtdb_series::series_frames::series_frames_step::retain_frame": "rust/crates/series/src/series_frames_step.rs",
+        "rtdb_series::instant::instant_step::edit_keys": "rust/crates/series/src/instant/instant_step.rs",
+        "rtdb_series::series_axis::basis_code": "rust/crates/series/src/series_axis.rs",
         "rtdb_series::instant::displaced::extent": "rust/crates/series/src/instant/displaced.rs",
         "rtdb_series::instant::displaced::joined": "rust/crates/series/src/instant/displaced.rs",
         "rtdb_series::instant::displaced::past": "rust/crates/series/src/instant/displaced.rs",
@@ -166800,6 +166807,55 @@
         "rtdb_series::series_resample::series_resample_step::valid_gap": "rust/crates/series/src/series_resample_step.rs"
       },
       "controls": {
+        "series_grid_cell_step": {
+          "function": "rtdb_series::series_query::series_query_w40_step::grid_cell",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "Some(t) => t == at",
+          "replace": "Some(t) => t != at",
+          "defect": "Reverse the grid equality."
+        },
+        "series_pane_shape_step": {
+          "function": "rtdb_series::series_query::series_query_w40_step::pane_shape",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "Ok(i) => ends_inside(i, span, edges) && cells == measures",
+          "replace": "Ok(i) => ends_inside(i, span, edges) || cells == measures",
+          "defect": "Allow incomplete panes."
+        },
+        "series_positive_limits_step": {
+          "function": "rtdb_series::series_query::series_query_w40_step::positive_limits",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": " && !matches!(bytes, Some(0))",
+          "replace": " && matches!(bytes, Some(0))",
+          "defect": "Require a zero byte limit."
+        },
+        "series_group_count_step": {
+          "function": "rtdb_series::series_query::series_query_w40_step::group_count",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "supported && answers_every",
+          "replace": "supported || answers_every",
+          "defect": "Accept a partial grid."
+        },
+        "series_retain_frame_step": {
+          "function": "rtdb_series::series_frames::series_frames_step::retain_frame",
+          "file": "rust/crates/series/src/series_frames_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => Ok(frame),",
+          "defect": "Retain the next frame after a failed emit."
+        },
+        "series_edit_keys_step": {
+          "function": "rtdb_series::instant::instant_step::edit_keys",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
+          "find": "    place && series && label\n}",
+          "replace": "    place && series\n}",
+          "defect": "Allow an invalid edit label."
+        },
+        "series_basis_code_step": {
+          "function": "rtdb_series::series_axis::basis_code",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "        Basis::Linear => 4,\n    }\n}",
+          "replace": "        Basis::Linear => 3,\n    }\n}",
+          "defect": "Report a linear reading as next."
+        },
         "a_reading_holds_a_text": {
           "function": "rtdb_series::series_query::series_query_w40_step::is_reading",
           "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
