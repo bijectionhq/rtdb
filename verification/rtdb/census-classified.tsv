@@ -10578,6 +10578,7 @@ rust/crates/crypto/src/symmetric.rs	len	shell	const KeyType length adapter for a
 rust/crates/crypto/src/symmetric_primitives.rs	new	shell	Wraps the provider HMAC key constructor.
 rust/crates/crypto/src/symmetric.rs	new	shell	thin FFI constructor wrapping aws-lc-rs or aes-siv cipher
 rust/crates/crypto/src/symmetric.rs	open	shell	thin FFI wrapper over aws-lc-rs AES-256-GCM or aes-siv open
+rust/crates/crypto/src/symmetric.rs	open_detached	shell	Aes256Gcm forwards the nonce, AAD, borrowed tag and mutable body to aws-lc-rs, which authenticates and decrypts in place; the returned slice is dropped and the provider error passes through. The simulation arm delegates directly.
 rust/crates/crypto/src/symmetric_primitives.rs	same_secret	shell	Delegates secret comparison to subtle's constant-time slice comparison.
 rust/crates/crypto/src/symmetric.rs	seal	shell	thin FFI wrapper over aes-siv encrypt
 rust/crates/crypto/src/symmetric.rs	seal_detached	shell	Aes256Siv forwards the ordered AAD components and mutable body to aes-siv, converts the detached tag to a fixed array and maps provider errors to Unspecified. The simulation arm delegates directly.
