@@ -309,7 +309,7 @@ impl HostedTelemetry {
                 Arc::clone(effects.wall()),
                 Arc::clone(effects.entropy()),
                 export,
-            )) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!(code = %error.code.name, "Failed to create tracer; tracing is disabled"); None } }
+            )) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!(code = error.code.name, "Failed to create tracer; tracing is disabled"); None } }
         } else { None };
         Ok(Self { metrics, tracing, metric_export })
     }

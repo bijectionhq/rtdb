@@ -43,7 +43,7 @@ fn unseen(peer: &Certified, why: jobs_step::Refused<Anomaly>) -> Anomaly {
             Anomaly::from_code(WRITER_UNSEEN, "The pool's membership holds no live entry of the writer that sent this job")
         }
         jobs_step::Refused::Unread(error) => {
-            tracing::warn!(node = %peer.node, code = %error.code, "The entry of a writer could not be read, so its job was refused");
+            tracing::warn!(node = %peer.node, code = error.code.name, "The entry of a writer could not be read, so its job was refused");
             Anomaly::from_code(WRITER_UNSEEN, "The entry of the writer that sent this job cannot be read")
         }
     }
@@ -84,7 +84,7 @@ pub(crate) fn route(
         let cancel = cancel.clone();
         async move {
             if let Err(error) = serve_connection(&mut channel, |channel| channel.check_live(), &builder, &cancel).await {
-                tracing::warn!(peer = %channel.peer_addr(), code = %error.code.name, "A job connection ended in error");
+                tracing::warn!(peer = %channel.peer_addr(), code = error.code.name, "A job connection ended in error");
             }
         }
     })

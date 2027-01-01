@@ -306,7 +306,7 @@ impl HostDriver {
     /// Stops every component and joins it, for as long as they may take. One that has not stopped by then is named and aborted, and
     /// the process ends without it. Then it runs the cleanup.
     async fn stop_components(&mut self) -> Option<Anomaly> {
-        let told = tokio::time::Instant::now();
+        let told = tokio::time::Instant::from_std(rtdb_effects::system::monotonic().now().into_std());
         self.cancellation.cancel();
         if let Some(stop) = self.stop.take() {
             stop();

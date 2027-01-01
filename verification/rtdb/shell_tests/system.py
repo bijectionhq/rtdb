@@ -1421,7 +1421,7 @@ class SystemShellTests(ShellCase):
             self.check_rejected_replacements("plaintext-egress", law, original, (mutant,))
         for law, original, mutant in (
             ("a crate that reads rows logs a refusal by its code, never by its text",
-             'kind = ?error.kind(), "Local ciphertext cache unavailable"', '%error, "Local ciphertext cache unavailable"'),
+             '?kind, "Local ciphertext cache unavailable"', '%error, "Local ciphertext cache unavailable"'),
             ("a crate that reads rows logs a refusal by its code, never by its text",
              'code = error.code.name, "An erased answer', '%error, "An erased answer'),
             ("a crate that reads rows logs a refusal by its code, never by its text",

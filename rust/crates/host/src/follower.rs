@@ -317,7 +317,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
 async fn keep_time(time: &KeeperTime, monotonic: &dyn bijection_effects::Monotonic, cancellation: tokio_util::sync::CancellationToken) {
     run_job(Spaced::from_now(monotonic, KEEPER_TIME_EVERY, || async move {
         if let Err(error) = time.time_window().await {
-            tracing::warn!(code = %error.code.name, "The follower could not read the keepers' time; its clock stays at the last answer");
+            tracing::warn!(code = error.code.name, "The follower could not read the keepers' time; its clock stays at the last answer");
         }
     }), cancellation.cancelled()).await;
 }

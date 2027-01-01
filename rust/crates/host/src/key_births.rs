@@ -202,7 +202,7 @@ fn answered(asked: std::result::Result<KeyOrigin, Unserved>) -> Result<KeyOrigin
         Ok(origin) => Ok(origin),
         Err(Unserved::Refused(error)) => Err(error),
         Err(Unserved::Unanswered(error)) => {
-            tracing::debug!(code = %error.code.name, "Control does not say where a key is bound");
+            tracing::debug!(code = error.code.name, "Control does not say where a key is bound");
             Ok(KeyOrigin::Unanswered)
         }
     }

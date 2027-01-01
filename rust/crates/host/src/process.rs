@@ -392,7 +392,8 @@ fn node_nvme(settings: &Arc<crate::config::NvmeCacheSettings>) -> Option<Arc<rtd
             Some(cache)
         }
         Err(error) => {
-            tracing::warn!(kind = ?error.kind(), "Local ciphertext cache unavailable");
+            let kind = error.kind();
+            tracing::warn!(?kind, "Local ciphertext cache unavailable");
             None
         }
     }
@@ -829,7 +830,7 @@ async fn admit_store(
     admission: &rtdb_cell::store_admission::StoreAdmission, time: &KeeperTime, stateless_analytical: bool,
 ) -> Result<watch::Receiver<bool>> {
     if let Err(error) = admission.observe(time).await {
-        tracing::warn!(code = %error.code.name, "The store admission could not be observed at startup; the node writes nothing until it is");
+        tracing::warn!(code = error.code.name, "The store admission could not be observed at startup; the node writes nothing until it is");
     }
     let store_admitted = admission.admitted();
     // A stateless reader writes nothing, so its build needs no admission.
