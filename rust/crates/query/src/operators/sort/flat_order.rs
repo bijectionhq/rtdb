@@ -320,45 +320,79 @@ fn ordered_run<T: Copy, E>(
 fn radix_order(keys: &[FlatKey<'_>], len: usize, work: &dyn SortWork) -> Result<Vec<usize>> {
     let mut order: Vec<_> = (0..len).collect();
     let mut scratch = vec![0; len];
+    let check = || work.check_cancelled();
     for key in keys.iter().rev() {
         match &key.cells {
-            FlatCells::Dense(words) => radix_key(words, key.key, &mut order, &mut scratch, work)?,
-            FlatCells::Words(words) => radix_key(words, key.key, &mut order, &mut scratch, work)?,
+            FlatCells::Dense(words) => radix_key(words, key.key, &mut order, &mut scratch, check)?,
+            FlatCells::Words(words) => radix_key(words, key.key, &mut order, &mut scratch, check)?,
             FlatCells::Bytes(_) => return Err(super::super::broken("A radix sort key has no ordering words")),
         }
     }
     Ok(order)
 }
 
+/// A small range crossing zero or a byte boundary can differ in many
+/// high digits. Subtracting the minimum preserves the order. The range
+/// bounds the high bits and all identical low bits become zero. Keep the
+/// original words when skipping their constant digits costs fewer passes.
+fn radix_digits(varying: u64, min: u64, max: u64) -> (u64, u64) {
+    let span = max.saturating_sub(min);
+    let high = u64::MAX.checked_shr(span.leading_zeros()).unwrap_or_default();
+    let low = u64::MAX.checked_shl(varying.trailing_zeros()).unwrap_or_default();
+    let shifted = high & low;
+    let passes = |mask| (0..64).step_by(8).filter(|&shift| flat_order_step::needs_pass(mask, shift, false)).count();
+    if passes(shifted) < passes(varying) { (min, shifted) } else { (0, varying) }
+}
+
 fn radix_key<Word: Copy + Into<Option<u64>>>(
-    words: &[Word], key: SortKey, order: &mut Vec<usize>, scratch: &mut Vec<usize>, work: &dyn SortWork,
+    words: &[Word], key: SortKey, order: &mut Vec<usize>, scratch: &mut Vec<usize>, check: impl Fn() -> Result<()>,
 ) -> Result<()> {
     let missing = || super::super::broken("A radix sort position is outside its storage");
     let mut varying = 0u64;
     let mut first = None;
+    let mut min = u64::MAX;
+    let mut max = 0u64;
     let mut has_null = false;
     for chunk in words.chunks(1024) {
-        work.check_cancelled()?;
+        check()?;
         for &word in chunk {
             match word.into() {
-                Some(word) => varying = flat_order_step::variation(varying, *first.get_or_insert(word), word),
+                Some(word) => {
+                    min = min.min(word);
+                    max = max.max(word);
+                    varying = flat_order_step::variation(varying, *first.get_or_insert(word), word);
+                },
                 None => has_null = true,
             }
         }
     }
     if first.is_none() { return Ok(()); }
-    for shift in (0..64).step_by(8) {
-        // A single pass suffices to separate nulls from identical present words.
-        if !flat_order_step::needs_pass(varying, shift, has_null) { continue; }
-        let bucket = |word| flat_order_step::radix_bucket(word, shift, key.descending, key.nulls_first);
-        let mut offsets = [0usize; 257];
-        for chunk in words.chunks(1024) {
-            work.check_cancelled()?;
-            for &word in chunk {
-                let count = offsets.get_mut(bucket(word.into())).ok_or_else(missing)?;
-                *count = sort_step::retained_bytes(*count, 1).ok_or_else(sort_size_error)?;
-            }
+    // One stable scatter separates all NULLs, even when the most
+    // significant byte is constant among present words.
+    let (base, digits) = radix_digits(varying, min, max);
+    let mut shifts = (0..64).step_by(8).filter(|&shift| flat_order_step::needs_pass(digits, shift, has_null && digits == 0));
+    let Some(mut shift) = shifts.next() else { return Ok(()) };
+    let bucket = |word: Option<u64>, shift| {
+        let rank = word.map(|value| value.saturating_sub(base));
+        flat_order_step::radix_bucket(rank, shift, key.descending, key.nulls_first)
+    };
+    let mut offsets = [0usize; 257];
+    let increment = |counts: &mut [usize; 257], slot: usize| -> Result<()> {
+        let count = counts.get_mut(slot).ok_or_else(missing)?;
+        *count = sort_step::retained_bytes(*count, 1).ok_or_else(sort_size_error)?;
+        Ok(())
+    };
+    for chunk in words.chunks(1024) {
+        check()?;
+        for &word in chunk {
+            increment(&mut offsets, bucket(word.into(), shift))?;
         }
+    }
+    // Each scatter sees every word exactly once. Count the following
+    // digit while its word is hot, avoiding another walk over the keys.
+    loop {
+        let next = shifts.next();
+        let mut counts = [0usize; 257];
         let mut start = 0;
         for offset in &mut offsets {
             let count = *offset;
@@ -366,15 +400,19 @@ fn radix_key<Word: Copy + Into<Option<u64>>>(
             start = sort_step::retained_bytes(start, count).ok_or_else(sort_size_error)?;
         }
         for chunk in order.chunks(1024) {
-            work.check_cancelled()?;
+            check()?;
             for &row in chunk {
                 let word = *words.get(row).ok_or_else(missing)?;
-                let dest = offsets.get_mut(bucket(word.into())).ok_or_else(missing)?;
+                if let Some(next) = next { increment(&mut counts, bucket(word.into(), next))?; }
+                let dest = offsets.get_mut(bucket(word.into(), shift)).ok_or_else(missing)?;
                 *scratch.get_mut(*dest).ok_or_else(missing)? = row;
                 *dest = sort_step::retained_bytes(*dest, 1).ok_or_else(sort_size_error)?;
             }
         }
         std::mem::swap(order, scratch);
+        let Some(next) = next else { break };
+        shift = next;
+        offsets = counts;
     }
     Ok(())
 }
@@ -383,6 +421,45 @@ fn radix_key<Word: Copy + Into<Option<u64>>>(
 mod tests {
     use super::*;
     use rtdb_storage_encoding::logical::{ScalarType, TimeUnit};
+
+    #[test]
+    fn radix_digits_choose_a_short_dense_span_or_sparse_original_words() {
+        let middle = 1u64 << 63;
+        assert_eq!(radix_digits(u64::MAX, middle - 1, middle), (middle - 1, 1));
+        assert_eq!(radix_digits(0xffff_ff00, 0x7fff_ff00, 0x8000_0000), (0x7fff_ff00, 0x100));
+        assert_eq!(radix_digits(middle | 1, 0, middle | 1), (0, middle | 1));
+        assert_eq!(radix_digits(u64::MAX, 0, u64::MAX), (0, u64::MAX));
+        assert_eq!(radix_digits(0, 3, 3), (0, 0));
+    }
+
+    #[test]
+    fn translated_and_sparse_radix_passes_preserve_nulls_and_prior_ties() {
+        for row_set in 0..6 {
+            let words: Vec<_> = (0..4096u64).map(|i| {
+                if i % 17 == 0 { return None; }
+                let mix = i.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                Some(match row_set {
+                    0 => (1 << 63) - 48 + mix % 101,
+                    1 => (1 << 32) - 512 + (mix % 5) * 256,
+                    2 => mix & 0x8000_0000_0000_001f,
+                    3 => mix,
+                    4 => 7,
+                    _ => return None,
+                })
+            }).collect();
+            for descending in [false, true] {
+                for nulls_first in [false, true] {
+                    let key = SortKey { kind: SortKind::Key(KeyKind::I64), descending, nulls_first };
+                    let mut order: Vec<_> = (0..words.len()).rev().collect();
+                    let mut expected = order.clone();
+                    expected.sort_by(|&a, &b| key.words(words[a], words[b]));
+                    let mut scratch = vec![0; order.len()];
+                    radix_key(&words, key, &mut order, &mut scratch, || Ok(())).unwrap();
+                    assert_eq!(order, expected, "case {row_set}, descending {descending}, nulls first {nulls_first}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn dense_words_use_one_word_per_row_until_a_key_can_be_missing() {
