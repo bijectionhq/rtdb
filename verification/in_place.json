@@ -242279,6 +242279,8 @@
         "rust/crates/writer/src/pipeline/writer/stages/answer.rs"
       ],
       "required": {
+        "rtdb_writer::pipeline::writer::decisions::decision_step::wave_chunk_width": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decision_step::wave_suffix": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::append::append_step::accumulate_markers": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::pipeline::writer::append::append_step::both_markers": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::restore_plan::admit_step::awaits_register": "rust/crates/writer/src/restore_plan/admit_step.rs",
@@ -243400,6 +243402,20 @@
         "rtdb_writer::pipeline::writer::beacon_step::has_rested": "rust/crates/writer/src/pipeline/writer/beacon_step.rs"
       },
       "controls": {
+        "writer_wave_chunk_width_short": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::wave_chunk_width",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    rows + 1\n",
+          "replace": "    rows\n",
+          "defect": "Drop the row containing the final job."
+        },
+        "writer_wave_suffix_short": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::wave_suffix",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "Some(last - last % width)",
+          "replace": "Some(last)",
+          "defect": "Split off only the last job even when it shares its chunk."
+        },
         "show_unregistered_head": {
           "function": "rtdb_writer::restore_plan::expose_run::ExposeRun::shows_only_a_registered_head",
           "file": "rust/crates/writer/src/restore_plan/expose_run.rs",

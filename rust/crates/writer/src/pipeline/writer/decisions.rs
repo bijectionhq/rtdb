@@ -286,11 +286,10 @@ struct ParallelJob {
 
 /// Split from the end so each suffix moves once and the first worker keeps the wave's allocation.
 fn wave_chunks<T>(mut jobs: Vec<T>, workers: usize) -> impl Iterator<Item = Vec<T>> {
-    let width = jobs.len().div_ceil(workers);
+    let width = decision_step::wave_chunk_width(jobs.len(), workers);
     let mut chunks = Vec::with_capacity(workers);
-    while jobs.len() > width {
-        let last = (jobs.len() - 1) / width;
-        chunks.push(jobs.split_off(last * width));
+    while let Some(at) = decision_step::wave_suffix(jobs.len(), width) {
+        chunks.push(jobs.split_off(at));
     }
     if !jobs.is_empty() { chunks.push(jobs); }
     chunks.into_iter().rev()

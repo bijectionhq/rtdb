@@ -42392,6 +42392,7 @@ rust/crates/writer/src/pipeline/flush.rs	prepared_publication	shell	constructs t
 rust/crates/writer/src/pipeline/flush.rs	preview_tables	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	publication	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	publication_basis	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	publication_keys	shell	Collects catalog-projected output and derivation names, offload references and successor keys in record order, propagating key and manifest errors.
 rust/crates/writer/src/pipeline/flush.rs	publication_order	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	publications	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	publications_at_head	shell	thin shell; verified plan_step::projected_head_version decides
@@ -43346,6 +43347,7 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	plan_group_member	shell	Chec
 rust/crates/writer/src/pipeline/writer/decisions.rs	plan_serial_transaction	shell	Verifies claims, retries after lags_an_erase via successor and ledger refresh and sends the result to answer_decided.
 rust/crates/writer/src/pipeline/writer/decisions.rs	prepare_reads	shell	Runs rebase_locally and read_action, returns deferred evidence intact or joins the read task for replay and prefetch.
 rust/crates/writer/src/pipeline/writer/decisions.rs	prepare_serial_erase	shell	Checks predecessor delivery and ledger room through erasure before advancing generation and routes either refusal to recovery.
+rust/crates/writer/src/pipeline/writer/decisions.rs	rebind_chunk	shell	Maps each job through RebindableAppend::rebind_adapter_parallel and collects all results in input order without interpreting them.
 rust/crates/writer/src/pipeline/writer/decisions.rs	rebind_jobs	shell	Splits jobs across parallel_wave_workers, offloads rebind_adapter_parallel and joins chunks in submission order.
 rust/crates/writer/src/pipeline/writer/decisions.rs	recorded_verdict	shell	Reads the receipt of the key and judges it against the current receipts.
 rust/crates/writer/src/pipeline/writer/decisions.rs	recover_or_answer	shell	decisions_w31_step::after_failure decides
@@ -43389,6 +43391,7 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	validation_frame	shell	puts 
 rust/crates/writer/src/pipeline/writer/decisions.rs	validation_time	shell	decision_step::validation_time_step decides which clock is read.
 rust/crates/writer/src/pipeline/writer/decisions.rs	waits_for_reserve	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_basis	shell	Checks wave eligibility and captures authority, stream, durable cut and serving generation on a locally clear unplaced head.
+rust/crates/writer/src/pipeline/writer/decisions.rs	wave_chunks	shell	Moves Vec suffixes at wave_suffix boundaries using wave_chunk_width, reversing the collected buffers into submission order.
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_eligible	shell	Supplies the presence of a prepared witness and the resolved adapter’s eligibility to fits_wave.
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_evidence	shell	Checks shares_basis, the anchored receipt key and joins_wave. Leaves requests needing erasure admission for serial resolution.
 rust/crates/writer/src/pipeline/writer/decisions.rs	wave_grants	shell	Projects member_moment and the witness lower bound to the batch sequencer for the admitted count.

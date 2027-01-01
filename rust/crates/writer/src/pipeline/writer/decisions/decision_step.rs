@@ -134,6 +134,46 @@ pub fn parallel_wave_workers(parallel: bool, jobs: usize, max_width: usize) -> u
     }
 }
 
+/// Round up the jobs per worker without adding to a potentially full wave.
+#[cfg_attr(verus_keep_ghost, verus_spec(width =>
+    requires workers > 0,
+    ensures
+        jobs == 0 ==> width == 0,
+        jobs > 0 ==> 1 <= width <= jobs && width == (jobs - 1) / workers + 1,
+))]
+pub fn wave_chunk_width(jobs: usize, workers: usize) -> usize {
+    if jobs == 0 { return 0; }
+    let last = jobs - 1;
+    let rows = last / workers;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(last as int, workers as int);
+        vstd::arithmetic::div_mod::lemma_mod_pos_bound(last as int, workers as int);
+        vstd::arithmetic::mul::lemma_mul_inequality(1, workers as int, rows as int);
+        assert(rows <= workers * rows <= last);
+    }
+    rows + 1
+}
+
+/// Start of the chunk containing the last job, unless only the original buffer remains.
+#[cfg_attr(verus_keep_ghost, verus_spec(split =>
+    requires jobs == 0 || width > 0,
+    ensures match split {
+        None => jobs <= width,
+        Some(at) => jobs > width && 0 < at < jobs && jobs - at <= width
+            && at == (jobs - 1) - (jobs - 1) % width,
+    },
+))]
+pub fn wave_suffix(jobs: usize, width: usize) -> Option<usize> {
+    if jobs <= width { return None; }
+    let last = jobs - 1;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        vstd::arithmetic::div_mod::lemma_mod_pos_bound(last as int, width as int);
+    }
+    Some(last - last % width)
+}
+
 /// Whether a serial transaction answer was already recorded (either newly positioned or replayed).
 #[cfg_attr(verus_keep_ghost, verus_spec(recorded =>
     ensures
