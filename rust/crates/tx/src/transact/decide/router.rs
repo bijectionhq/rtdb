@@ -15,7 +15,7 @@ use rtdb_fold_persisted::router_rows::{
     decode_calibrated_in, decode_calibration, decode_generation, decode_model, generation_bounds, generation_cells, model_id, router_row_id,
     training_units,
 };
-use rtdb_index::generation::{router_generations_table, router_models_table};
+use rtdb_index::generation::{router_generations_table, router_models_table, router_models_table_ref};
 use rtdb_index::router::invalid_record as invalid_router_record;
 
 use super::*;
@@ -439,8 +439,8 @@ fn found<T>(reads: impl Iterator<Item = Result<T>>) -> Result<Vec<T>> {
 }
 
 fn has_models(view: &View<'_>) -> bool {
-    let table = router_models_table();
-    view.head.snapshot().contains_table(&table) || view.head.catalog().tables().any(|known| *known == table)
+    let table = router_models_table_ref();
+    view.head.snapshot().contains_table(table) || view.head.catalog().contains_table(table)
 }
 
 /// Include each affected learned model in the same version-exact erase and taint its lifecycle row.

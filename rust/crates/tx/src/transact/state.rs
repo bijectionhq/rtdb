@@ -3038,7 +3038,7 @@ pub(super) fn read_keys<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
     let head_time = meta.head().system_time;
-    let learned = snapshot.contains_table(&rtdb_index::generation::router_models_table());
+    let learned = snapshot.contains_table(rtdb_index::generation::router_models_table_ref());
     let mut keys = BTreeSet::new();
     let namespace = authority.map(|authority| authority.receipt_namespace);
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));

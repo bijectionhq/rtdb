@@ -404,6 +404,7 @@ impl PublicationPages {
 
 impl BoundedCatalog {
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
+    pub fn contains_table(&self, table: &TableRef) -> bool { self.tables.get(table).is_some() }
     pub fn flushed(&self, table: &TableRef) -> Option<Version> { self.tables.get(table).map(|slot| slot.scalars.flushed) }
     pub fn last_erase(&self, table: &TableRef) -> Option<Version> { self.tables.get(table)?.scalars.last_erase }
 

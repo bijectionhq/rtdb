@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 fn stage_registry(head: &rtdb_fold_persisted::HeadState) -> Option<rtdb_storage_encoding::id::TableRef> {
     let registry = rtdb_tx_derive::typed::cells::definitions();
-    let catalog = head.catalog().tables().any(|table| *table == registry);
-    let live = !catalog && head.live().table_names().any(|table| *table == registry);
+    let catalog = head.catalog().contains_table(&registry);
+    let live = !catalog && head.live().latest_table(&registry).is_some();
     registry_step::registry_needed(catalog, live).then_some(registry)
 }
 

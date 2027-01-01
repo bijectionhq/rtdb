@@ -25,7 +25,7 @@ use crate::{
     index_derive::{self, UncountedRows}, record_effect::Effect, typed::derive::{self as typed_derive, RowHistories, TextPublication},
 };
 use rtdb_fold_persisted::router_rows::committed_routers;
-use rtdb_index::generation::{router_generations_table, router_models_table};
+use rtdb_index::generation::{router_generations_table_ref, router_models_table_ref};
 
 #[path = "index_settlement_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -50,10 +50,10 @@ pub(crate) fn needs_epoch_rows(
 
 /// The committed vector routers that the index entries of `write` need.
 fn write_routers(write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead) -> Result<Vec<CommittedRouter>> {
-    let (generations, models) = (router_generations_table(), router_models_table());
+    let generations = router_generations_table_ref();
     let snapshot = base.snapshot();
-    if !reads_routers(write, snapshot.contains_table(&generations), meta) { return Ok(Vec::new()); }
-    committed_routers(&histories.catalog_rows(&generations)?, &histories.catalog_rows(&models)?, snapshot)
+    if !reads_routers(write, snapshot.contains_table(generations), meta) { return Ok(Vec::new()); }
+    committed_routers(&histories.catalog_rows(generations)?, &histories.catalog_rows(router_models_table_ref())?, snapshot)
 }
 
 fn reads_routers(write: &StagedWrite, stored: bool, meta: &DbHead) -> bool {

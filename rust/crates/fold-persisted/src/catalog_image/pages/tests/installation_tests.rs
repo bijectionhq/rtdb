@@ -57,8 +57,11 @@ fn largest_l0_count_follows_its_own_catalog_across_changes() {
     let empty = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
         PageCache::new(MemoryBudget::new(1 << 20)));
     let other = TableRef::new("public", "other");
+    assert!(!empty.contains_table(&other));
     assert_eq!(empty.max_l0_count(), None);
     let bare = empty.step(Version(1), &erase_of(other.clone(), 1)).unwrap();
+    assert!(bare.contains_table(&other));
+    assert!(!bare.contains_table(&table()));
     assert_eq!(bare.max_l0_count(), Some(0));
     let first = bare.step(Version(2), &flush(0, 1, 100)).unwrap();
     assert_eq!(first.max_l0_count(), Some(1));
@@ -134,6 +137,7 @@ async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_change
     assert_eq!(installed.top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(), first.top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(), "PR-1: the image round-trips");
     assert_eq!(installed.l0_count(&table()), 1);
     assert_eq!(installed.max_l0_count(), Some(1));
+    assert!(installed.contains_table(&table()));
     let CatalogEvent::Publish(next) = flush(1, 2, 101) else { unreachable!() };
     assert_eq!(installed.decide(Version(3), &next), BoundedCatalogDecision::NotResident(table()));
     let head = DbHead::genesis([1; 16]);

@@ -24,6 +24,16 @@ const ROUTER_MODELS: &str = "index_router_models";
 pub fn router_generations_table() -> TableRef { TableRef::new(ROUTER_SCHEMA, ROUTER_GENERATIONS) }
 pub fn router_models_table() -> TableRef { TableRef::new(ROUTER_SCHEMA, ROUTER_MODELS) }
 
+pub fn router_generations_table_ref() -> &'static TableRef {
+    static TABLE: std::sync::OnceLock<TableRef> = std::sync::OnceLock::new();
+    TABLE.get_or_init(router_generations_table)
+}
+
+pub fn router_models_table_ref() -> &'static TableRef {
+    static TABLE: std::sync::OnceLock<TableRef> = std::sync::OnceLock::new();
+    TABLE.get_or_init(router_models_table)
+}
+
 /// Router rows carry internal lifecycle and training information outside the SQL relation catalog.
 pub fn is_router_table(table: &TableRef) -> bool {
     generation_step::holds_routers(
@@ -146,6 +156,12 @@ mod tests {
     fn only_a_vector_index_keeps_a_router_surface() {
         assert!(IndexSurface::of(&Kind::Vector { column: "v".to_owned(), dimensions: 2, encoding: VectorEncoding::Typed { model: None }, router: crate::projection::RouterScheme::LearnedPerPartition }).contains(&IndexSurface::Router));
         assert!(!IndexSurface::of(&Kind::Spatial { column: "at".to_owned(), encoding: SpatialEncoding::TypedPoint }).contains(&IndexSurface::Router));
+    }
+
+    #[test]
+    fn router_lookups_borrow_the_tables_that_effects_name() {
+        assert_eq!(router_models_table_ref(), &router_models_table());
+        assert_eq!(router_generations_table_ref(), &router_generations_table());
     }
 
     #[test]
