@@ -366,6 +366,12 @@ impl HeadState {
     /// cut freezes.
     pub fn seal_live_merged(&self) -> Result<Self> { Ok(self.over_live(self.live().seal_merged()?)) }
 
+    /// This head over `live`, preserving snapshot floor, label columns, drops, and masks.
+    pub fn with_live(&self, live: LiveIndex) -> Self {
+        let snapshot = self.snapshot().clone().with_durable_live(Arc::new(live));
+        self.clone().with_snapshot(snapshot)
+    }
+
     /// This head over `live`, which holds the same rows.
     fn over_live(&self, live: LiveIndex) -> Self {
         let held = self.snapshot();

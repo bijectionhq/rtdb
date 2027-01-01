@@ -46,8 +46,153 @@ fn live_run(opening: Opening<'_>, headers: &[EventHeader]) -> LiveRun {
     }
 }
 
-fn reserve_location(located: &mut Vec<(EventHeader, usize)>, scratch: &mut Arc<MemoryReservation>) -> Result<()> {
-    let stride = size_of::<(EventHeader, usize)>();
+const INLINE_LOCATED: usize = 4;
+
+enum LocatedRun<R> {
+    Inline { len: usize, buf: [Option<(EventHeader, R)>; INLINE_LOCATED] },
+    Heap(Vec<(EventHeader, R)>),
+}
+
+impl<R> LocatedRun<R> {
+    fn new() -> Self {
+        Self::Inline { len: 0, buf: [const { None }; INLINE_LOCATED] }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Inline { len, .. } => *len,
+            Self::Heap(v) => v.len(),
+        }
+    }
+
+    fn is_empty(&self) -> bool { self.len() == 0 }
+
+    #[cfg(test)]
+    fn first(&self) -> Option<&(EventHeader, R)> {
+        match self {
+            Self::Inline { len, buf } => (*len > 0).then(|| buf[0].as_ref()).flatten(),
+            Self::Heap(v) => v.first(),
+        }
+    }
+
+    fn push_live(&mut self, item: (EventHeader, R), scratch: &mut Option<Arc<MemoryReservation>>, memory: &Arc<MemoryBudget>) -> Result<()> {
+        match self {
+            Self::Inline { len, buf } if *len < INLINE_LOCATED => {
+                buf[*len] = Some(item);
+                *len += 1;
+                Ok(())
+            }
+            Self::Inline { len, buf } => {
+                let mut vec = Vec::new();
+                let mut res = memory.reserve(0)?;
+                for slot in &mut buf[..*len] {
+                    reserve_location(&mut vec, &mut res)?;
+                    if let Some(entry) = slot.take() {
+                        vec.push(entry);
+                    }
+                }
+                reserve_location(&mut vec, &mut res)?;
+                vec.push(item);
+                *scratch = Some(res);
+                *self = Self::Heap(vec);
+                Ok(())
+            }
+            Self::Heap(vec) => {
+                let res = match scratch {
+                    Some(res) => res,
+                    None => scratch.insert(memory.reserve(0)?),
+                };
+                reserve_location(vec, res)?;
+                vec.push(item);
+                Ok(())
+            }
+        }
+    }
+
+    fn retain(&mut self, mut keep: impl FnMut(&(EventHeader, R)) -> bool) {
+        match self {
+            Self::Inline { len, buf } => {
+                let mut write = 0usize;
+                for read in 0..*len {
+                    if let Some(entry) = buf[read].take() {
+                        if keep(&entry) {
+                            buf[write] = Some(entry);
+                            write += 1;
+                        }
+                    }
+                }
+                *len = write;
+            }
+            Self::Heap(vec) => vec.retain(keep),
+        }
+    }
+
+    fn sort_by_precedence_desc(&mut self) {
+        match self {
+            Self::Inline { len, buf } => {
+                buf[..*len].sort_by_key(|entry| std::cmp::Reverse(entry.as_ref().expect("within len").0.precedence()));
+            }
+            Self::Heap(vec) => vec.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence())),
+        }
+    }
+
+    fn with_headers<T>(&self, f: impl FnOnce(&[EventHeader]) -> T) -> T {
+        let len = self.len();
+        if len <= 8 {
+            let mut stack = [EventHeader {
+                position: None,
+                commit_position: 0,
+                iid: Iid::MIN,
+                system_from: Timestamp::MIN,
+                valid_time: rtdb_value::time::Interval::ALL,
+                op: EventOp::Put,
+            }; 8];
+            match self {
+                Self::Inline { len, buf } => {
+                    for (dst, src) in stack.iter_mut().zip(&buf[..*len]) {
+                        *dst = src.as_ref().expect("within len").0;
+                    }
+                }
+                Self::Heap(vec) => {
+                    for (dst, (header, _)) in stack.iter_mut().zip(vec.iter()) {
+                        *dst = *header;
+                    }
+                }
+            }
+            f(&stack[..len])
+        } else {
+            let Self::Heap(vec) = self else { unreachable!("inline len <= 4 <= 8") };
+            let headers: Vec<EventHeader> = vec.iter().map(|(header, _)| *header).collect();
+            f(&headers)
+        }
+    }
+
+    fn take_first(&mut self, wanted: usize, mut f: impl FnMut(EventHeader, R) -> Result<bool>) -> Result<()> {
+        match self {
+            Self::Inline { len, buf } => {
+                let count = wanted.min(*len);
+                for slot in &mut buf[..count] {
+                    if let Some((header, row)) = slot.take()
+                        && !f(header, row)?
+                    {
+                        break;
+                    }
+                }
+            }
+            Self::Heap(vec) => {
+                for (header, row) in vec.drain(..wanted.min(vec.len())) {
+                    if !f(header, row)? {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn reserve_location<R>(located: &mut Vec<(EventHeader, R)>, scratch: &mut Arc<MemoryReservation>) -> Result<()> {
+    let stride = size_of::<(EventHeader, R)>();
     if let Some((more, bytes)) = believed_step::location_growth(located.len(), located.capacity(), stride) {
         Arc::get_mut(scratch).ok_or_else(miss)?.extend(bytes)?;
         located.reserve_exact(more);
@@ -63,21 +208,20 @@ fn reserve_location(located: &mut Vec<(EventHeader, usize)>, scratch: &mut Arc<M
 fn live_locations(
     history: &BelievedHistory, headers: &[EventHeader], opening: Opening<'_>, admits: impl Fn(EventHeader) -> bool,
     memory: &Arc<MemoryBudget>,
-) -> Result<(Vec<(EventHeader, usize)>, Arc<MemoryReservation>)> {
+) -> Result<(LocatedRun<usize>, Option<Arc<MemoryReservation>>)> {
     let mut plan = believed_step::first_check(live_run(opening, headers));
-    let mut located = Vec::new();
-    let mut scratch = memory.reserve(0)?;
+    let mut located = LocatedRun::new();
+    let mut scratch = None;
     for (offset, header) in headers.iter().copied().enumerate() {
         if !admits(header) { continue; }
-        reserve_location(&mut located, &mut scratch)?;
-        located.push((header, offset));
+        located.push_live((header, offset), &mut scratch, memory)?;
         if believed_step::checks_prefix(plan, located.len()) {
-            let prefix: Vec<_> = located.iter().map(|(header, _)| *header).collect();
-            let Some(next) = believed_step::after_check(prefix.len(), history.wanted(&prefix)) else { break };
+            let wanted = located.with_headers(|prefix| history.wanted(prefix));
+            let Some(next) = believed_step::after_check(located.len(), wanted) else { break };
             plan = next;
         }
     }
-    if matches!(plan, Prefix::SortAll) { located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence())); }
+    if matches!(plan, Prefix::SortAll) { located.sort_by_precedence_desc(); }
     Ok((located, scratch))
 }
 
@@ -115,8 +259,13 @@ impl Reader<'_> {
     pub(super) async fn believed_histories(
         &self, table: &TableRef, asked: &[(Iid, Timestamp)], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
-        let asked: Vec<_> = asked.iter().map(|(iid, from)| (*iid, Window::standing(*from))).collect();
-        let histories = self.windowed_histories(table, &asked, Opening::default(), charge).await?;
+        let mut ids = Vec::with_capacity(asked.len());
+        let mut histories = Vec::with_capacity(asked.len());
+        for &(iid, from) in asked {
+            ids.push(iid);
+            histories.push(BelievedHistory::over(Window::standing(from)));
+        }
+        let histories = self.windowed_histories_parts(table, &ids, histories, Opening::default(), charge).await?;
         Ok(histories.into_iter().map(BelievedHistory::into_events).collect())
     }
 
@@ -125,8 +274,13 @@ impl Reader<'_> {
     pub(super) async fn standing_histories(
         &self, table: &TableRef, asked: &[(Iid, Timestamp)], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<(Vec<StoredEvent>, visible::Aside)>> {
-        let asked: Vec<_> = asked.iter().map(|(iid, from)| (*iid, Window::standing(*from))).collect();
-        let histories = self.windowed_histories(table, &asked, Opening { aside: true, ..Opening::default() }, charge).await?;
+        let mut ids = Vec::with_capacity(asked.len());
+        let mut histories = Vec::with_capacity(asked.len());
+        for &(iid, from) in asked {
+            ids.push(iid);
+            histories.push(BelievedHistory::over(Window::standing(from)));
+        }
+        let histories = self.windowed_histories_parts(table, &ids, histories, Opening { aside: true, ..Opening::default() }, charge).await?;
         Ok(histories.into_iter().map(BelievedHistory::into_parts).collect())
     }
 
@@ -135,8 +289,13 @@ impl Reader<'_> {
     pub(super) async fn histories_since(
         &self, table: &TableRef, asked: &[(Iid, u64)], charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
-        let asked: Vec<_> = asked.iter().map(|(iid, basis)| (*iid, Window::since(*basis))).collect();
-        let histories = self.windowed_histories(table, &asked, Opening::default(), charge).await?;
+        let mut ids = Vec::with_capacity(asked.len());
+        let mut histories = Vec::with_capacity(asked.len());
+        for &(iid, basis) in asked {
+            ids.push(iid);
+            histories.push(BelievedHistory::over(Window::since(basis)));
+        }
+        let histories = self.windowed_histories_parts(table, &ids, histories, Opening::default(), charge).await?;
         Ok(histories.into_iter().map(BelievedHistory::into_events).collect())
     }
 
@@ -146,8 +305,8 @@ impl Reader<'_> {
         &self, table: &TableRef, iids: &[Iid], window: FeedWindow, columns: Option<&[String]>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<BelievedHistory>> {
         let window = Window::told(window.since, window.through);
-        let asked: Vec<_> = iids.iter().map(|iid| (*iid, window)).collect();
-        self.windowed_histories(table, &asked, Opening { columns, page: true, aside: false }, charge).await
+        let histories: Vec<_> = iids.iter().map(|_| BelievedHistory::over(window)).collect();
+        self.windowed_histories_parts(table, iids, histories, Opening { columns, page: true, aside: false }, charge).await
     }
 
     fn take_live_rows(&self, table: &TableRef, rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>) -> Result<()> {
@@ -171,12 +330,10 @@ impl Reader<'_> {
         Ok(())
     }
 
-    async fn windowed_histories(
-        &self, table: &TableRef, asked: &[(Iid, Window)], opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
+    async fn windowed_histories_parts(
+        &self, table: &TableRef, iids: &[Iid], histories: Vec<BelievedHistory>, opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<BelievedHistory>> {
-        let _scratch = self.memory.reserve(believed_step::scratch_bytes(asked.len(), 2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
-        let (ids, histories): (Vec<Iid>, Vec<_>) = asked.iter().map(|(iid, window)| (*iid, BelievedHistory::over(*window))).unzip();
-        let iids = ids.as_slice();
+        let _scratch = self.memory.reserve(believed_step::scratch_bytes(iids.len(), 2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
         let mut rows = Rows { iids, histories, opening };
         self.take_live_rows(table, &mut rows, charge)?;
         if let Some(entry) = self.snapshot.table_entry(table) {
@@ -281,7 +438,7 @@ impl Reader<'_> {
         held.sort_by_key(|(index, _, header)| (*index, std::cmp::Reverse(header.precedence())));
         for one in held.chunk_by(|(left, ..), (right, ..)| left == right) {
             let Some((index, ..)) = one.first() else { continue };
-            let located: Vec<(EventHeader, usize)> = one.iter().map(|(_, row, header)| (*header, *row)).collect();
+            let located = LocatedRun::Heap(one.iter().map(|(_, row, header)| (*header, *row)).collect());
             let history = numbered_mut(&mut rows.histories, *index)?;
             let read = |row| {
                 let (event, unread, lease) = self.open_version(events, row, opening)?;
@@ -324,14 +481,16 @@ impl Reader<'_> {
     }
 
     fn wanted_prefix<R>(
-        &self, located: &mut Vec<(EventHeader, R)>, history: &mut BelievedHistory, opening: Opening<'_>,
+        &self, located: &mut LocatedRun<R>, history: &mut BelievedHistory, opening: Opening<'_>,
     ) -> Option<(usize, bool)> {
-        if opening.page { located.iter().for_each(|_| self.storage.record_feed_visit(false)); }
+        if opening.page {
+            for _ in 0..located.len() { self.storage.record_feed_visit(false); }
+        }
         located.retain(|(header, _)| !history.leaves_out(*header));
         if located.is_empty() { return None; }
-        let headers: Vec<EventHeader> = located.iter().map(|(header, _)| *header).collect();
-        let wanted = history.wanted(&headers);
-        let older = believed_step::leaves_older(wanted, headers.len());
+        let len = located.len();
+        let wanted = located.with_headers(|headers| history.wanted(headers));
+        let older = believed_step::leaves_older(wanted, len);
         Some((wanted, older))
     }
 
@@ -359,26 +518,27 @@ impl Reader<'_> {
     /// A version that an erase redacted still stands in its place, and one that an erase of the row took away took every
     /// older one with it, so none below either shows.
     fn take_wanted<R>(
-        &self, table: &TableRef, history: &mut BelievedHistory, mut located: Vec<(EventHeader, R)>, opening: Opening<'_>,
+        &self, table: &TableRef, history: &mut BelievedHistory, mut located: LocatedRun<R>, opening: Opening<'_>,
         mut read: impl FnMut(R) -> Result<(Option<StoredEvent>, Vec<String>, Lease)>, charge: &mut ChargeEvent<'_>,
     ) -> Result<()> {
         let Some((wanted, older)) = self.wanted_prefix(&mut located, history, opening) else { return Ok(()) };
         let mut events = Vec::with_capacity(wanted);
-        for (header, row) in located.into_iter().take(wanted) {
+        located.take_first(wanted, |header, row| {
             let (event, unread, _lease) = read(row)?;
             match self.masked_visit(table, history, opening.page, header, event, unread) {
-                Visit::Pass => continue,
+                Visit::Pass => Ok(true),
                 Visit::Stop => {
                     history.erase(header);
-                    break;
+                    Ok(false)
                 }
                 Visit::Offer(event, marks) => {
                     if let Some(columns) = marks { history.leave_unread(header, columns); }
                     charge(&event)?;
                     events.push(event);
+                    Ok(true)
                 }
             }
-        }
+        })?;
         if older { history.leave_older(); }
         history.take(events);
         Ok(())

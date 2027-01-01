@@ -215,7 +215,15 @@ mod candidate_reads {
             if candidate_step::already_closed(matches!(in_family, Ok(true)), self.closing.contains(&digest)) {
                 return Ok(true);
             }
-            let marked = self.stored(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some());
+            let table = erased_units::marker_table_ref();
+            let marked = if self.own.get(table).is_none() {
+                let iid = self.view.head.snapshot().lineage_keys().binary_iid(table, &digest);
+                self.view.reads.point(table, iid)?.iter()
+                    .take_while(|event| !matches!(event.operation, rtdb_format::event::StoredOperation::Erase))
+                    .any(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_)))
+            } else {
+                self.stored(table, &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some())
+            };
             super::super::adapter_resolve::is_closed(in_family, marked)
         }
     }

@@ -424,6 +424,77 @@ impl Image {
     }
 }
 
+/// In-place volatile checkpoint compaction: masks erased rows and prunes
+/// below-floor metadata directly on `db` without Arrow IPC encoding/decoding,
+/// register serialization, or full transaction replay. Returns `Ok(false)` to
+/// fall back to full `Image::capture` + `install` when sealed segments or
+/// below-floor held answers are present.
+pub(crate) async fn compact_volatile(db: &mut Engine, tip: Tip) -> Result<bool> {
+    let head = db.head().clone();
+    if !fold_step::matches_cut(true, head.cut().basis.position(), tip.version.0) {
+        return Err(invalid());
+    }
+    let floor = db.retained_floor().0;
+    if !head.live().sealed_is_empty() || db.held.range(..floor).next().is_some() {
+        return Ok(false);
+    }
+    let memory = db.state.memory().clone();
+    let mut omitted = false;
+    let live = if head.live().latest_completed_tx().is_some() {
+        let settled = restore_masks(db.erased.range(..=floor), db.id().0);
+        let Some(mut live) = head.live().mask_active_tables(&settled, head.snapshot().lineage_erasures(), &memory)? else {
+            return Ok(false);
+        };
+        if db.erased.range(..=floor).next().is_some() {
+            let unnamed = Unnamed::of_live(
+                &live,
+                db.erased.range(..=floor).flat_map(|(_, erased)| erased.tables()),
+                floor,
+            )?;
+            if !unnamed.kept.is_empty() {
+                let table_names: Vec<TableRef> = live.tables().keys().map(|t| (**t).clone()).collect();
+                for name in table_names {
+                    let Some(entries) = unnamed.of_index(&name) else { continue };
+                    let Some(table) = live.tables().get(&name).cloned() else { continue };
+                    if let Some(filtered) = live.filter_active_table(&name, |event| Ok(!entries.covers(&table, event)?), &memory)? {
+                        live = filtered;
+                        omitted = true;
+                    }
+                }
+            }
+        }
+        Some(live)
+    } else {
+        None
+    };
+    let commits = db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect();
+    let erased: imbl::OrdMap<u64, Erased> = db.erased.iter().filter_map(|(&at, erased)| erased.in_image(at, floor).map(|kept| (at, kept))).collect();
+    let mut next_head = match live {
+        Some(live) => head.with_live(live),
+        None => head,
+    };
+    if let Some(raised) = next_head.meta.raised_floor() {
+        let catalog = next_head.catalog().with_floor_raised(raised.time);
+        next_head = next_head.with_catalog(Arc::new(catalog));
+    }
+    next_head = next_head.with_lineage_erasures(Arc::new(restore_masks(&erased, db.id().0)));
+    if omitted && !fold_step::is_genesis(tip.version.0) {
+        let cut = next_head.meta.head();
+        let mut census = rebuild_census(&next_head, db.buffers(), &memory, cut).await?;
+        census.advance_moment_time(next_head.meta.census_fold().moment_time());
+        next_head = next_head.with_census(census);
+    }
+    db.state = TransactState::new(next_head, memory);
+    db.imaged = tip.version;
+    db.erased = erased;
+    db.commits = commits;
+    db.checkpoint_floor = db.retained_floor();
+    if omitted {
+        db.build_sections().await?;
+    }
+    Ok(true)
+}
+
 async fn restore_held_answers(db: &mut Engine, answers: BTreeMap<u64, Vec<Vec<u8>>>) -> Result<()> {
     for (at, bodies) in answers {
         db.restore_answers(at, &bodies).await?;
@@ -452,17 +523,50 @@ impl Unnamed {
         for name in reached.collect::<BTreeSet<_>>() {
             let (mut keys, mut places) = (BTreeSet::new(), BTreeSet::new());
             if let Some((_, table)) = frozen.tables().find(|(table, _)| *table == name) {
-                for batch in table.batches() {
-                    for event in batch.view().page_events()? {
-                        let Some(key) = put_id(&event, table)? else { continue };
-                        if let Some((place, _)) = split_key(&key) { places.insert(places_key(&place)); }
-                        keys.insert(key);
-                    }
-                }
+                Self::collect_table_keys(table, &mut keys, &mut places)?;
             }
             kept.insert(name.clone(), (keys, places));
         }
         Ok(Self { floor, kept })
+    }
+
+    fn of_live<'a>(
+        live: &rtdb_fold_persisted::live::LiveIndex,
+        reached: impl Iterator<Item = &'a TableRef>,
+        floor: u64,
+    ) -> Result<Self> {
+        let mut kept = BTreeMap::new();
+        for name in reached.collect::<BTreeSet<_>>() {
+            let (mut keys, mut places) = (BTreeSet::new(), BTreeSet::new());
+            if let Some(table) = live.tables().get(name) {
+                Self::collect_table_keys(table, &mut keys, &mut places)?;
+            }
+            kept.insert(name.clone(), (keys, places));
+        }
+        Ok(Self { floor, kept })
+    }
+
+    fn collect_table_keys(
+        table: &LiveTable,
+        keys: &mut BTreeSet<Vec<u8>>,
+        places: &mut BTreeSet<Vec<u8>>,
+    ) -> Result<()> {
+        for batch in table.batches() {
+            if batch.is_compact() {
+                for row in 0..batch.len() {
+                    let Some(key) = batch.compact_binary_id(row) else { continue };
+                    if let Some((place, _)) = split_key(key) { places.insert(places_key(&place)); }
+                    keys.insert(key.to_vec());
+                }
+                continue;
+            }
+            for event in batch.view().page_events()? {
+                let Some(key) = put_id(&event, table)? else { continue };
+                if let Some((place, _)) = split_key(&key) { places.insert(places_key(&place)); }
+                keys.insert(key);
+            }
+        }
+        Ok(())
     }
 
     /// The entries that go of the index table `name`. None where such an erase did not reach the table that it indexes.
@@ -681,5 +785,139 @@ mod tests {
         assert!(!complete_batches(false, None, 1));
         assert!(!complete_batches(true, Some(3), 3));
         assert!(retained(3, 3));
+    }
+
+    #[test]
+    fn compact_volatile_matches_full_image_capture_and_install_after_erase_and_reclaim() {
+        use crate::{engine::{Decision, Engine, inline}, local::DEFAULT_IMAGE_LIMIT};
+        use rtdb_domain::{retry_identity::RetryIdentity, scope::{DecisionScope, ScopeFilter}};
+        use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Projection, Query, Shape}};
+        use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, PrimaryKey, TableDef, TableName, Value};
+        use rtdb_storage_encoding::{coord::{DatabaseId, LogId}, schema::Schema};
+        use rtdb_submit::submit::{EraseScope, Mutation, PutRow, Submit, Term};
+        use rtdb_value::timestamp::Timestamp;
+
+        let id = DatabaseId([0x42; 16]);
+        let key = [0x11; 32];
+        let ports = rtdb_effects::system::effects();
+        let mut db_compact = Engine::open(id.0, key.into(), &ports, DEFAULT_IMAGE_LIMIT).unwrap();
+        let table = TableName::new("app", "items").unwrap();
+        let scope = DecisionScope::unrestricted();
+        let submit_on = |db: &mut Engine, tag: u8, ops: Vec<Mutation>, at: i64| {
+            let req = Submit {
+                blinding: None,
+                database_id: LogId::of(id).bytes(),
+                retry_key: RetryIdentity::perpetual([tag; 16]).unwrap(),
+                guards: vec![],
+                within: None,
+                ops,
+            };
+            let prepared = inline(db.prepare(&req, [9; 32], &scope, Timestamp(at))).unwrap();
+            let Decision::Append { next, .. } = prepared else {
+                panic!("expected append for tag {tag}");
+            };
+            *db = *next;
+        };
+        let put = |suffix: u8, unit: &[u8], body: &str| Mutation::Put {
+            table: table.clone(),
+            row: PutRow {
+                key: PrimaryKey { prefix: b"p1".to_vec(), suffix: vec![suffix] },
+                units: [unit.to_vec()].into(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: [("body".into(), Term::Value(Value::Utf8(body.into())))].into(),
+            },
+        };
+        submit_on(
+            &mut db_compact,
+            1,
+            vec![
+                Mutation::Define(TableDef {
+                    table: table.clone(),
+                    columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+                    indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }],
+                    valid_mode: false.into(),
+                    expires: false,
+                    primary_key: vec!["_id".into()],
+                    partition_by: None,
+                }),
+                put(1, b"u/erased", "gone"),
+                put(2, b"u/kept", "stay"),
+            ],
+            10,
+        );
+        submit_on(
+            &mut db_compact,
+            2,
+            vec![Mutation::Erase(EraseScope {
+                scope_keys: [b"u/erased".to_vec()].into(),
+            })],
+            20,
+        );
+
+        let mut db_full = db_compact.clone();
+        let tip = super::Tip { sequence: 2, ordinal: 0, version: db_compact.cut().basis.version() };
+
+        // 1. Pre-floor compaction: active erase keeps keys until floor advances.
+        let image = super::Image::capture(&db_full, tip).unwrap();
+        let mut rebuilt = Engine::open(id.0, key.into(), &ports, DEFAULT_IMAGE_LIMIT).unwrap();
+        inline(image.install(&mut rebuilt, tip)).unwrap();
+        db_full = rebuilt;
+        assert!(inline(super::compact_volatile(&mut db_compact, tip)).unwrap());
+
+        let query = Query {
+            predicate: Predicate {
+                table: table.clone(),
+                partition_in: [b"p1".to_vec()].into(),
+                partition_prefixes: Default::default(),
+                valid: ValidSelect::All,
+                filter: None,
+            },
+            shape: Shape::Rows { project: Projection::All, order: vec![], limit: 100, after: None },
+            staged: Default::default(),
+            section_after: None,
+        };
+        let read_rows = |db: &Engine| {
+            let page = crate::run_inline(db.read_with_options(
+                &[query.clone()],
+                None,
+                &ScopeFilter::Database,
+                1 << 20,
+                Default::default(),
+                Timestamp(30),
+                None,
+            ))
+            .unwrap()
+            .unwrap();
+            let answers: Vec<_> = page.result.answers.into_iter().map(|a| a.answer).collect();
+            (page.cut, answers)
+        };
+        assert_eq!(read_rows(&db_compact), read_rows(&db_full));
+        assert_eq!(db_compact.head().meta.census_fold().aggregate(), db_full.head().meta.census_fold().aggregate());
+        assert_eq!(db_compact.erased.len(), db_full.erased.len());
+
+        // 2. Post-floor compaction: raise floor past erase so settled masks + Unnamed index filtering fire.
+        let raise = rtdb_fold_persisted::sections::HistoryFloorRaised {
+            position: db_compact.cut().basis.version(),
+            time: db_compact.cut().system_time.0,
+        };
+        let section = rtdb_storage_encoding::schema::Framed::encode(&raise).unwrap();
+        let bytes = rtdb_history::Entry::new(vec![section]).unwrap().encode().unwrap();
+        db_compact.register(Timestamp(30), &bytes).unwrap();
+        db_full.register(Timestamp(30), &bytes).unwrap();
+        let tip2 = super::Tip { sequence: 3, ordinal: 0, version: db_compact.cut().basis.version() };
+
+        let image2 = super::Image::capture(&db_full, tip2).unwrap();
+        let mut rebuilt2 = Engine::open(id.0, key.into(), &ports, DEFAULT_IMAGE_LIMIT).unwrap();
+        inline(image2.install(&mut rebuilt2, tip2)).unwrap();
+        db_full = rebuilt2;
+        assert!(inline(super::compact_volatile(&mut db_compact, tip2)).unwrap());
+
+        assert_eq!(read_rows(&db_compact), read_rows(&db_full));
+        assert_eq!(db_compact.head().meta.census_fold().aggregate(), db_full.head().meta.census_fold().aggregate());
+        assert_eq!(db_compact.erased.len(), db_full.erased.len());
+        assert_eq!(db_compact.commits.len(), db_full.commits.len());
+        assert_eq!(db_compact.checkpoint_floor, db_full.checkpoint_floor);
     }
 }

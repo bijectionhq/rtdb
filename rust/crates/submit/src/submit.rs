@@ -746,12 +746,72 @@ impl Submit {
         new_units(self.all_ops())
     }
 
+    /// Visits every unit carried by new row bytes or a removal, borrowing each unit slice without building a set.
+    pub fn visit_put_units(&self, mut f: impl FnMut(&[u8])) {
+        for op in self.all_ops() {
+            match op {
+                Mutation::Put { row, .. } => {
+                    for unit in &row.units { f(unit); }
+                }
+                Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => {
+                    for unit in carried { f(unit); }
+                }
+                Mutation::InstantSeries(edit) => {
+                    if let Some(units) = edit.units() {
+                        for unit in units { f(unit); }
+                    }
+                }
+                Mutation::Erase(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+                | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
+                | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+                | Mutation::RequireUnique(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+                | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => {}
+            }
+        }
+    }
+
     /// Every row that the judge may end ([`Mutation::ends`]).
     pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> { self.all_ops().flat_map(Mutation::ends).collect() }
 
     /// Every row an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
         row_addresses(self.all_ops())
+    }
+
+    /// Visits every row address an add, put, delete, or upkeep op reads at the head without allocating a set.
+    pub fn visit_rows(&self, mut f: impl FnMut(&TableName, &[u8])) {
+        use rtdb_storage_encoding::row_key::with_row_key;
+        for op in self.all_ops() {
+            match op {
+                Mutation::Put { table, row } => with_row_key(&row.key.prefix, &row.key.suffix, |k| f(table, k)),
+                Mutation::Delete { table, key, .. } | Mutation::Retract { table, key, .. } => {
+                    with_row_key(&key.prefix, &key.suffix, |k| f(table, k))
+                }
+                Mutation::InstantSeries(edit) => with_row_key(&edit.place, &edit.series_id, |k| f(&edit.table, k)),
+                Mutation::AtomicAdd(d) => with_row_key(&d.key.prefix, &d.key.suffix, |k| f(&d.table, k)),
+                Mutation::SweepExpired(entries) => {
+                    for entry in entries { f(&entry.table, &entry.key); }
+                }
+                Mutation::ReclaimBounds(nominated) => {
+                    let ends_table = rtdb_bounds::bound::bound_ends_table().table;
+                    for row in nominated {
+                        f(&row.table, &row.key);
+                        if let Some(end) = rtdb_bounds::bound::end_key(&row.table, &row.key) {
+                            f(&ends_table, &end);
+                        }
+                    }
+                }
+                Mutation::SeedBound(page) => {
+                    let seeds_table = rtdb_bounds::bound::bound_seeds_table().table;
+                    let seed_key = rtdb_bounds::bound::seed_key(&page.table, &page.index, page.generation);
+                    f(&seeds_table, &seed_key);
+                    for key in &page.keys { f(&page.table, key); }
+                }
+                Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+                | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
+                | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => {}
+            }
+        }
     }
 
     /// A sweep page under `retry_key`. It is decided from the versions stored at its own time, so a page ordered again under

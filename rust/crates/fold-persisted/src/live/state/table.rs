@@ -508,6 +508,27 @@ impl LiveTable {
             [iid] => return Ok(vec![self.iid_rows(*iid, prepaid)?]),
             _ => {}
         }
+        if let TrieNode::Leaf(leaf) = self.trie.root().as_ref() {
+            let rows = if let Some(memory) = prepaid {
+                let is_strictly_sorted = iids.windows(2).all(|w| w[0] < w[1]);
+                if is_strictly_sorted {
+                    Some(self.locate_iid_rows(leaf, iids.iter().copied(), Some(memory))?)
+                } else {
+                    let set: std::collections::BTreeSet<Iid> = iids.iter().copied().collect();
+                    Some(self.located_rows_of(leaf, &set, memory)?)
+                }
+            } else if let Some(rows) = self.cached_located_rows(leaf)? {
+                Some(rows)
+            } else {
+                Some(self.located_rows(leaf)?)
+            };
+            let mut out = Vec::with_capacity(iids.len());
+            for &iid in iids {
+                let span = Self::iid_span(rows.as_ref(), iid)?;
+                out.push((rows.as_ref().map(Arc::clone), span));
+            }
+            return Ok(out);
+        }
         let mut leaves: Vec<Option<&rtdb_format::trie::Leaf>> = Vec::with_capacity(iids.len());
         let mut by_leaf: BTreeMap<usize, (&rtdb_format::trie::Leaf, std::collections::BTreeSet<Iid>)> = BTreeMap::new();
         for &iid in iids {
@@ -668,6 +689,29 @@ impl LiveTable {
         is_receipts: bool,
         memory: &Arc<MemoryBudget>,
     ) -> Result<bool> {
+        if batch.is_compact() {
+            for (row, header) in batch.headers().iter().enumerate() {
+                if header.op == EventOp::Erase {
+                    continue;
+                }
+                if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put) {
+                    let version = header.version();
+                    if erased
+                        .slot(&self.table, header.iid, header.system_from, version.transaction_version().0, version.ordinal())
+                        .is_some()
+                    {
+                        return Ok(true);
+                    }
+                }
+                if let Some(event) = batch.compact_event(row) {
+                    let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, false, false);
+                    if mask_changes_row(mask) {
+                        return Ok(true);
+                    }
+                }
+            }
+            return Ok(false);
+        }
         let view = batch.view();
         for (row, header) in batch.headers().iter().enumerate() {
             if header.op == EventOp::Erase {
@@ -691,6 +735,62 @@ impl LiveTable {
             }
         }
         Ok(false)
+    }
+
+    /// Rebuilds this table omitting any event for which `keep` returns `false`,
+    /// preserving untouched batches by `Arc` clone. Returns `Ok(None)` when every
+    /// event is kept.
+    pub fn filter_events(
+        &self,
+        mut keep: impl FnMut(&PageEvent) -> Result<bool>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
+        enum FilterSlot {
+            Keep(Arc<IndexBatch>),
+            Rebuilt(Vec<PageEvent>),
+        }
+        let mut slots = Vec::with_capacity(self.relation.len());
+        let mut omitted = false;
+        for (_, batch) in self.relation.iter() {
+            let mut kept = Vec::with_capacity(batch.len());
+            let mut batch_omitted = false;
+            for event in batch.view().page_events()? {
+                if keep(&event)? {
+                    kept.push(event);
+                } else {
+                    batch_omitted = true;
+                }
+            }
+            if batch_omitted {
+                omitted = true;
+                if !kept.is_empty() {
+                    slots.push(FilterSlot::Rebuilt(kept));
+                }
+            } else {
+                slots.push(FilterSlot::Keep(Arc::clone(batch)));
+            }
+        }
+        if !omitted {
+            return Ok(None);
+        }
+        let mut new_batches = Vec::with_capacity(slots.len());
+        for slot in slots {
+            match slot {
+                FilterSlot::Keep(batch) => new_batches.push(batch),
+                FilterSlot::Rebuilt(events) => {
+                    for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
+                        if group.is_empty() { continue; }
+                        new_batches.push(IndexBatch::copy_page_events(group, &self.column_types, memory)?);
+                    }
+                }
+            }
+        }
+        let mut rebuilt = Self::new_shared(Arc::clone(&self.table), self.trie.config());
+        rebuilt.column_types = Arc::clone(&self.column_types);
+        rebuilt.declared_columns = Arc::clone(&self.declared_columns);
+        rebuilt.last_system_time = self.last_system_time;
+        let rebuilt = rebuilt.append_batches(&new_batches, |batch| Some((batch.len(), Arc::clone(batch))), false)?;
+        Ok(Some(rebuilt))
     }
 
     /// The mask is asked by the header and the units of a row, and the rows that stay are copied as they lie. So a row with a
@@ -863,6 +963,20 @@ impl LiveTable {
         mut self, writes: &[W], batch: impl Fn(&W) -> Option<(usize, Arc<IndexBatch>)>, pack: bool,
     ) -> Result<Self> {
         let first = self.row_count;
+        if let [only] = writes {
+            let Some((_, only_batch)) = batch(only) else { return Ok(self); };
+            let end = self.relation.append_one(first, Arc::clone(&only_batch), pack)
+                .ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
+            if !table_step::append_has_new_rows(first, end) { return Ok(self); }
+            self.row_count = end;
+            self.trie = self.trie.add_range(&AppendIids { table: &self, first, batch: &only_batch }, first, end - first)?;
+            if let Some(keys) = &mut self.binary_keys
+                && !keys.append_batches(&[only_batch.as_ref()])?
+            {
+                self.binary_keys = None;
+            }
+            return Ok(self);
+        }
         let (incoming, end) = self.relation.append(first, writes, batch, pack)
             .ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
         if !table_step::append_has_new_rows(first, end) { return Ok(self); }

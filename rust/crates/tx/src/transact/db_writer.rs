@@ -35,8 +35,7 @@ use super::row_step::RowStep;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_step;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns_ref};
-use rtdb_fold_core::temporal::time_map::receipts_table;
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns_ref, receipts_table, receipts_table_ref};
 use {
     rtdb_storage_encoding::{id::{Iid, PLACEMENT_LOCALITY, Place}, coord::Cut as Basis, position::TransactionKey},
     rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
@@ -818,7 +817,7 @@ fn stage_over(
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
     let rows = RowStep::at(buffer.staged_events());
     receipt.append(cut, &mut buffer)?;
-    rows.after(true, buffer.staged_events(), table_end(&buffer, &receipts_table())).ok_or_else(crate::errors::invalid_record)?;
+    rows.after(true, buffer.staged_events(), table_end(&buffer, receipts_table_ref())).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
     let RowChanges { row_slots, keyed_rows, reindexed, masked, labels, mut ended, .. } = changes;
     // The record and the batch's row outlive an erase of the labelled rows, so both name a label by its digest. A record that
@@ -1487,9 +1486,9 @@ impl<'a> ReceiptRow<'a> {
 
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
     pub(super) fn append<P: PutDocument>(&self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot, P>) -> Result<()> {
-        let table = receipts_table();
+        let table = receipts_table_ref();
         let id = self.id();
-        let iid = buffer.iids(&table).at(self.anchor, &id);
+        let iid = buffer.iids(table).at(self.anchor, &id);
         let cells = StructFields::from([
             ("_id".into(), id.as_value()),
             (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
@@ -1498,8 +1497,8 @@ impl<'a> ReceiptRow<'a> {
             (RECEIPT_UNITS.into(), Value::List(rtdb_storage_encoding::list_value::ListValue::from_binary_slices(self.units.iter().map(Vec::as_slice)))),
             (RECEIPT_DECISION.into(), self.decision.map_or(Value::Null, |binding| Value::FixedSizeBinary(binding.to_bytes().to_vec()))),
         ]);
-        buffer.append(
-            table.clone(),
+        buffer.append_to(
+            table,
             StoredEvent {
                 position: None,
                 origin: None,
@@ -1512,7 +1511,7 @@ impl<'a> ReceiptRow<'a> {
                 recency: None,
             },
         )?;
-        buffer.declare_document_types(&table, receipts_columns_ref().iter())
+        buffer.declare_document_types(table, receipts_columns_ref().iter())
     }
 }
 

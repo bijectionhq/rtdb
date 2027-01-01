@@ -224,14 +224,23 @@ pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
 /// The storage keys of the rows the change index names at a predicate's places after `since`, or at every place.
 pub(super) fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since: Version) -> Result<BTreeSet<Vec<u8>>> {
     let changes = Index::Changes.of(table);
-    // Every range is requested before any refuses, so one round fetches what each lacks.
-    // Scan keys only so entries at or below `since` never decode their event documents.
-    let key_ranges = keys_in_ranges(view, &changes, PartitionSeeks::of(predicate).change_ranges(since.0))?;
     let through = view.cut.basis.position();
     let mut candidates = Vec::new();
-    for key in key_ranges.into_iter().flatten() {
-        let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
-        candidates.push((key.as_slice(), position, row));
+    if predicate.partition_in.len() == 1 && predicate.partition_prefixes.is_empty() {
+        let place = predicate.partition_in.iter().next().expect("len == 1");
+        let (lo, hi) = index::changed_after(place, since.0);
+        for key in view.reads.keys(&changes, &lo, &hi)? {
+            let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
+            candidates.push((key.as_slice(), position, row));
+        }
+    } else {
+        // Every range is requested before any refuses, so one round fetches what each lacks.
+        // Scan keys only so entries at or below `since` never decode their event documents.
+        let key_ranges = keys_in_ranges(view, &changes, PartitionSeeks::change_ranges_of(predicate, since.0))?;
+        for key in key_ranges.into_iter().flatten() {
+            let Some((position, row)) = change_address_after(key, through, since.0)? else { continue };
+            candidates.push((key.as_slice(), position, row));
+        }
     }
     let witnessed = all_read(candidates.into_iter().map(|(key, position, row)| {
         let iid = view.reads.entry_iid(&changes, key)?;

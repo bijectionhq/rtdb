@@ -329,6 +329,16 @@ impl Local {
     pub fn checkpoint(&mut self) -> io::Result<()> {
         if !fold_step::exclusive(Arc::strong_count(&self.answering)) { return Err(io::ErrorKind::ResourceBusy.into()); }
         let tip = self.log.tip();
+        if !self.log.records_bytes()
+            && inline(crate::checkpoint::compact_volatile(&mut self.db, tip)).map_err(io::Error::other)?
+        {
+            if let Err(error) = self.log.checkpoint(&[]) {
+                self.stopped = true;
+                return Err(error);
+            }
+            self.image = None;
+            return Ok(());
+        }
         let snapshot = Image::capture(&self.db, tip).map_err(io::Error::other)?;
         let image = if self.log.records_bytes() { encode(&snapshot)? } else { Vec::new() };
         let mut next = Engine::open(self.db.id().0, self.db.key.clone(), &self.ports, self.limit).map_err(io::Error::other)?;

@@ -139,7 +139,6 @@ pub(super) fn lower_onto(
 ) -> Result<TypedBatch> {
     let mut lowering = Lowering {
         placed, defined_placed: BTreeSet::new(), commit_time,
-        cached_indexes: [const { None }; 4], next_cache_slot: 0,
     };
     for write in writes {
         batch = lowering.lower_write(batch, write)?;
@@ -152,58 +151,9 @@ struct Lowering<'p> {
     placed: &'p dyn Fn(&TableRef) -> bool,
     defined_placed: BTreeSet<TableRef>,
     commit_time: Timestamp,
-    /// Small inline cache of `(table, is_placed, changes, places, units, expires)` with lazy `units`/`expires`.
-    cached_indexes: [Option<CachedIndexes>; 4],
-    next_cache_slot: usize,
-}
-
-struct CachedIndexes {
-    table: TableName,
-    is_placed: bool,
-    changes: TableRef,
-    places: TableRef,
-    units: Option<TableRef>,
-    expires: Option<TableRef>,
-}
-
-impl CachedIndexes {
-    fn post(&self, batch: TypedBatch, row: &typed::Row, edit: RowEdit) -> Result<TypedBatch> {
-        let note = Placing { placed: self.is_placed };
-        rtdb_query::sections::seek::put_row_with_tables(
-            batch, &self.table, &self.changes, &self.places,
-            self.units.as_ref().filter(|_| !row.units.is_empty()),
-            self.expires.as_ref().filter(|_| row.expires.is_some()),
-            row, edit, note, self.is_placed,
-        ).ok_or_else(invalid_record)
-    }
-
-    fn request(&mut self, units: bool, expires: bool) {
-        if step::needs_index(units, self.units.is_some()) { self.units = Some(Index::Units.of(&self.table)); }
-        if step::needs_index(expires, self.expires.is_some()) { self.expires = Some(Index::Expires.of(&self.table)); }
-    }
 }
 
 impl Lowering<'_> {
-    fn index_tables(&mut self, table: &TableName, need_units: bool, need_expires: bool) -> Result<&CachedIndexes> {
-        let indexes = match self.cached_indexes.iter().position(|slot| slot.as_ref().is_some_and(|c| &c.table == table)) {
-            Some(pos) => self.cached_indexes.get_mut(pos).and_then(Option::as_mut).ok_or_else(invalid_record)?,
-            None => self.cache_table(table)?,
-        };
-        indexes.request(need_units, need_expires);
-        Ok(indexes)
-    }
-
-    fn cache_table(&mut self, table: &TableName) -> Result<&mut CachedIndexes> {
-        let is_placed = self.is_placed(table);
-        let slot = self.cached_indexes.get_mut(self.next_cache_slot).ok_or_else(invalid_record)?;
-        self.next_cache_slot = step::next_slot(self.next_cache_slot);
-        Ok(slot.insert(CachedIndexes {
-            table: table.clone(), is_placed,
-            changes: Index::Changes.of(table), places: Index::Places.of(table),
-            units: None, expires: None,
-        }))
-    }
-
     fn is_placed(&self, table: &TableName) -> bool {
         let table = table.table_ref();
         names_place((self.placed)(&table), self.defined_placed.contains(&table))
@@ -281,9 +231,6 @@ impl Lowering<'_> {
 
     fn note_placement(&mut self, name: &TableName) {
         self.defined_placed.insert(name.table_ref());
-        for cached in self.cached_indexes.iter_mut().flatten() {
-            if &cached.table == name { cached.is_placed = true; }
-        }
     }
 
     fn define_storage(
@@ -316,8 +263,10 @@ impl Lowering<'_> {
         }
         let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
         let edit = RowEdit::Put { valid: Some(valid), cells: stored };
-        let cached = self.index_tables(table, !row.units.is_empty(), row.expires.is_some())?;
-        cached.post(batch, row, edit)
+        let is_placed = self.is_placed(table);
+        let note = Placing { placed: is_placed };
+        rtdb_query::sections::seek::put_row_placed(batch, table, row, edit, note, is_placed)
+            .ok_or_else(invalid_record)
     }
 
     fn lower_delete(

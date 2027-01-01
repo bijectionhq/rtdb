@@ -118,6 +118,6 @@ fn guarded_insert_budget() {
     let (allocs, bytes) = COUNT.take().unwrap();
     assert!(matches!(result.unwrap(), Evidence::Applied { .. }));
     eprintln!("{allocs} allocs/op {bytes} bytes/op");
-    assert!(allocs <= 2000, "{allocs} allocations");
-    assert!(bytes <= 230_000, "{bytes} bytes");
+    assert!(allocs <= 1450, "{allocs} allocations");
+    assert!(bytes <= 180_000, "{bytes} bytes");
 }

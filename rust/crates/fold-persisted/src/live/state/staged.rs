@@ -60,11 +60,23 @@ fn empty_declared_columns() -> Arc<StructFields<LogicalType>> {
 impl TableWrite {
     pub fn new(column_types: StructFields<LogicalType>, batch: Option<Arc<IndexBatch>>) -> Self {
         let column_types = match &batch {
-            Some(batch) if column_types.is_empty() => Arc::clone(batch.put_types_arc()),
+            Some(batch) if column_types.is_empty() || absorbs_column_types(batch.put_types(), &column_types) => {
+                Arc::clone(batch.put_types_arc())
+            }
             Some(batch) => Arc::new(declare_column_types(batch.put_types(), &column_types)),
             None => Arc::new(column_types),
         };
         Self { column_types, declared_columns: empty_declared_columns(), batch, placement: rtdb_storage_encoding::id::PlacementClass::Home }
+    }
+    /// Fast constructor for a plain table write carrying only a staged batch (no extra declarations or placement).
+    pub(crate) fn from_batch(batch: Arc<IndexBatch>) -> Self {
+        let column_types = Arc::clone(batch.put_types_arc());
+        Self {
+            column_types,
+            declared_columns: empty_declared_columns(),
+            batch: Some(batch),
+            placement: rtdb_storage_encoding::id::PlacementClass::Home,
+        }
     }
     /// This write declaring its table placed by `placement`, which registering it folds into the table catalog.
     pub fn with_placement(mut self, placement: rtdb_storage_encoding::id::PlacementClass) -> Self {

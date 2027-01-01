@@ -61,14 +61,63 @@ enum CompactCell {
     BinarySet(u32, u32),
 }
 
+const INLINE_CELLS: usize = 8;
+const INLINE_BYTES: usize = 96;
+const INLINE_SPANS: usize = 2;
+
+#[derive(Debug)]
+enum CompactCells {
+    Inline { len: u8, buf: [CompactCell; INLINE_CELLS] },
+    Heap(Box<[CompactCell]>),
+}
+
+impl CompactCells {
+    fn as_slice(&self) -> &[CompactCell] {
+        match self {
+            Self::Inline { len, buf } => &buf[..usize::from(*len)],
+            Self::Heap(slice) => slice,
+        }
+    }
+}
+
+#[derive(Debug)]
+enum CompactBytes {
+    Inline { len: u8, buf: [u8; INLINE_BYTES] },
+    Heap(Box<[u8]>),
+}
+
+impl CompactBytes {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Inline { len, buf } => &buf[..usize::from(*len)],
+            Self::Heap(slice) => slice,
+        }
+    }
+}
+
+#[derive(Debug)]
+enum CompactSpans {
+    Inline { len: u8, buf: [(u32, u32); INLINE_SPANS] },
+    Heap(Box<[(u32, u32)]>),
+}
+
+impl CompactSpans {
+    fn as_slice(&self) -> &[(u32, u32)] {
+        match self {
+            Self::Inline { len, buf } => &buf[..usize::from(*len)],
+            Self::Heap(slice) => slice,
+        }
+    }
+}
+
 /// Compact row-oriented storage for small (1..=4 row) plain positioned Put batches whose schema
 /// matches a table's existing [`EventSchema`]. Stored inline inside [`super::IndexBatch`] with a
 /// single combined [`MemoryReservation`] covering both headers and deferred Arrow slab bytes.
 #[derive(Debug)]
 pub(super) struct CompactPuts {
-    cells: Box<[CompactCell]>,
-    bytes: Box<[u8]>,
-    list_spans: Box<[(u32, u32)]>,
+    cells: CompactCells,
+    bytes: CompactBytes,
+    list_spans: CompactSpans,
     num_cols: usize,
     id_col: Option<usize>,
     retry_horizons: Option<[Option<Timestamp>; MAX_COMPACT_ROWS]>,
@@ -243,10 +292,18 @@ impl CompactPuts {
             None
         };
 
-        // Second pass: pack all cells into flat buffers with exact capacities.
-        let mut cells = Vec::with_capacity(rows * num_cols);
-        let mut bytes = Vec::with_capacity(total_bytes);
-        let mut list_spans = Vec::with_capacity(total_list_items);
+        // Second pass: pack all cells into inline buffers when small, or exact-capacity heap buffers.
+        let total_cells = rows * num_cols;
+        let mut inline_cells = [CompactCell::Null; INLINE_CELLS];
+        let mut heap_cells = if total_cells > INLINE_CELLS { Vec::with_capacity(total_cells) } else { Vec::new() };
+        let mut cells_len = 0usize;
+        let mut inline_bytes = [0u8; INLINE_BYTES];
+        let mut heap_bytes = if total_bytes > INLINE_BYTES { Vec::with_capacity(total_bytes) } else { Vec::new() };
+        let mut bytes_len = 0usize;
+        let mut inline_spans = [(0u32, 0u32); INLINE_SPANS];
+        let mut heap_spans = if total_list_items > INLINE_SPANS { Vec::with_capacity(total_list_items) } else { Vec::new() };
+        let mut spans_len = 0usize;
+
         let id_col = put_types.keys().position(|name| name == "_id");
         for event in events {
             let Some(doc) = event.put_document() else { return Ok(None); };
@@ -260,23 +317,45 @@ impl CompactPuts {
                     (Value::F64(v), _) => CompactCell::F64(*v),
                     (Value::Timestamp { value, .. }, _) => CompactCell::Timestamp(*value),
                     (Value::Binary(b), _) | (Value::FixedSizeBinary(b), _) => {
-                        let start = bytes.len() as u32;
-                        bytes.extend_from_slice(b);
+                        let start = bytes_len as u32;
+                        if total_bytes <= INLINE_BYTES {
+                            inline_bytes[bytes_len..bytes_len + b.len()].copy_from_slice(b);
+                        } else {
+                            heap_bytes.extend_from_slice(b);
+                        }
+                        bytes_len += b.len();
                         CompactCell::Bytes(start, b.len() as u32)
                     }
                     (Value::Utf8(s), _) => {
-                        let start = bytes.len() as u32;
-                        bytes.extend_from_slice(s.as_bytes());
-                        CompactCell::Bytes(start, s.len() as u32)
+                        let b = s.as_bytes();
+                        let start = bytes_len as u32;
+                        if total_bytes <= INLINE_BYTES {
+                            inline_bytes[bytes_len..bytes_len + b.len()].copy_from_slice(b);
+                        } else {
+                            heap_bytes.extend_from_slice(b);
+                        }
+                        bytes_len += b.len();
+                        CompactCell::Bytes(start, b.len() as u32)
                     }
                     (Value::List(list), LogicalType::List { kind, .. }) => {
-                        let item_start = list_spans.len() as u32;
+                        let item_start = spans_len as u32;
                         let view = list.view();
                         for i in 0..list.len() {
                             let Some(item) = view.binary(i) else { return Ok(None); };
-                            let start = bytes.len() as u32;
-                            bytes.extend_from_slice(item);
-                            list_spans.push((start, item.len() as u32));
+                            let start = bytes_len as u32;
+                            if total_bytes <= INLINE_BYTES {
+                                inline_bytes[bytes_len..bytes_len + item.len()].copy_from_slice(item);
+                            } else {
+                                heap_bytes.extend_from_slice(item);
+                            }
+                            bytes_len += item.len();
+                            let span = (start, item.len() as u32);
+                            if total_list_items <= INLINE_SPANS {
+                                inline_spans[spans_len] = span;
+                            } else {
+                                heap_spans.push(span);
+                            }
+                            spans_len += 1;
                         }
                         if matches!(kind, ListKind::Set) {
                             CompactCell::BinarySet(item_start, list.len() as u32)
@@ -285,25 +364,53 @@ impl CompactPuts {
                         }
                     }
                     (Value::Set(items), _) => {
-                        let item_start = list_spans.len() as u32;
+                        let item_start = spans_len as u32;
                         for item in items {
                             let Value::Binary(b) = item else { return Ok(None); };
-                            let start = bytes.len() as u32;
-                            bytes.extend_from_slice(b);
-                            list_spans.push((start, b.len() as u32));
+                            let start = bytes_len as u32;
+                            if total_bytes <= INLINE_BYTES {
+                                inline_bytes[bytes_len..bytes_len + b.len()].copy_from_slice(b);
+                            } else {
+                                heap_bytes.extend_from_slice(b);
+                            }
+                            bytes_len += b.len();
+                            let span = (start, b.len() as u32);
+                            if total_list_items <= INLINE_SPANS {
+                                inline_spans[spans_len] = span;
+                            } else {
+                                heap_spans.push(span);
+                            }
+                            spans_len += 1;
                         }
                         CompactCell::BinarySet(item_start, items.len() as u32)
                     }
                     _ => return Ok(None),
                 };
-                cells.push(cell);
+                if total_cells <= INLINE_CELLS {
+                    inline_cells[cells_len] = cell;
+                } else {
+                    heap_cells.push(cell);
+                }
+                cells_len += 1;
             }
         }
 
         let compact = Self {
-            cells: cells.into_boxed_slice(),
-            bytes: bytes.into_boxed_slice(),
-            list_spans: list_spans.into_boxed_slice(),
+            cells: if total_cells <= INLINE_CELLS {
+                CompactCells::Inline { len: cells_len as u8, buf: inline_cells }
+            } else {
+                CompactCells::Heap(heap_cells.into_boxed_slice())
+            },
+            bytes: if total_bytes <= INLINE_BYTES {
+                CompactBytes::Inline { len: bytes_len as u8, buf: inline_bytes }
+            } else {
+                CompactBytes::Heap(heap_bytes.into_boxed_slice())
+            },
+            list_spans: if total_list_items <= INLINE_SPANS {
+                CompactSpans::Inline { len: spans_len as u8, buf: inline_spans }
+            } else {
+                CompactSpans::Heap(heap_spans.into_boxed_slice())
+            },
             num_cols,
             id_col,
             retry_horizons: stored_horizons,
@@ -316,14 +423,14 @@ impl CompactPuts {
     pub(super) fn schema(&self) -> &Arc<EventSchema> { &self.schema }
 
     pub(super) fn approx_array_memory_size(&self, rows: usize) -> usize {
-        rows_step::compact_charge(self.bytes.len(), rows, 128)
+        rows_step::compact_charge(self.bytes.as_slice().len(), rows, 128)
     }
 
     pub(super) fn put_binary_id(&self, row: usize) -> Option<&[u8]> {
         let col = self.id_col?;
-        let cell = *self.cells.get(rows_step::cell_offset(row, self.num_cols, col)?)?;
+        let cell = *self.cells.as_slice().get(rows_step::cell_offset(row, self.num_cols, col)?)?;
         match cell {
-            CompactCell::Bytes(start, len) => self.bytes.get(start as usize..(start + len) as usize),
+            CompactCell::Bytes(start, len) => self.bytes.as_slice().get(start as usize..(start + len) as usize),
             _ => None,
         }
     }
@@ -334,8 +441,10 @@ impl CompactPuts {
         col: usize,
         ty: &'a LogicalType,
     ) -> Option<CompactCellRef<'a>> {
-        let cell = *self.cells.get(rows_step::cell_offset(row, self.num_cols, col)?)?;
+        let cell = *self.cells.as_slice().get(rows_step::cell_offset(row, self.num_cols, col)?)?;
         let inner = match ty { LogicalType::Maybe(inner) => inner.as_ref(), other => other };
+        let bytes = self.bytes.as_slice();
+        let list_spans = self.list_spans.as_slice();
         Some(match cell {
             CompactCell::Null => CompactCellRef::Null,
             CompactCell::Bool(b) => CompactCellRef::Bool(b),
@@ -349,7 +458,7 @@ impl CompactPuts {
                 CompactCellRef::Timestamp { value, timezone }
             }
             CompactCell::Bytes(start, len) => {
-                let slice = self.bytes.get(start as usize..(start + len) as usize)?;
+                let slice = bytes.get(start as usize..(start + len) as usize)?;
                 match inner {
                     LogicalType::Scalar(ScalarType::Utf8) => CompactCellRef::Utf8(std::str::from_utf8(slice).ok()?),
                     LogicalType::Scalar(ScalarType::FixedSizeBinary(_)) => CompactCellRef::FixedSizeBinary(slice),
@@ -357,12 +466,12 @@ impl CompactPuts {
                 }
             }
             CompactCell::BinaryList(start, len) => {
-                let spans = self.list_spans.get(start as usize..(start + len) as usize)?;
-                CompactCellRef::BinaryList(CompactBinaryList { bytes: &self.bytes, spans })
+                let spans = list_spans.get(start as usize..(start + len) as usize)?;
+                CompactCellRef::BinaryList(CompactBinaryList { bytes, spans })
             }
             CompactCell::BinarySet(start, len) => {
-                let spans = self.list_spans.get(start as usize..(start + len) as usize)?;
-                CompactCellRef::BinarySet(CompactBinaryList { bytes: &self.bytes, spans })
+                let spans = list_spans.get(start as usize..(start + len) as usize)?;
+                CompactCellRef::BinarySet(CompactBinaryList { bytes, spans })
             }
         })
     }
@@ -468,13 +577,31 @@ impl CompactPuts {
         })
     }
 
+    pub(super) fn row_ref<'a>(
+        &'a self,
+        headers: &[EventHeader],
+        put_types: &'a StructFields<LogicalType>,
+        put_field_types: &'a [LogicalType],
+        row: usize,
+    ) -> Option<CompactRowRef<'a>> {
+        let header = *headers.get(row)?;
+        Some(CompactRowRef {
+            compact: self,
+            header,
+            put_types,
+            put_field_types,
+            row,
+            retry_horizon: self.retry_horizons.and_then(|arr| arr[row]),
+        })
+    }
+
     pub(super) fn reserve_event_read(
         &self,
         columns: Option<&[String]>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<MemoryReservation>> {
         let cols = columns.map_or(self.num_cols, <[String]>::len);
-        let base = size_of::<StoredEvent>().saturating_add(self.bytes.len());
+        let base = size_of::<StoredEvent>().saturating_add(self.bytes.as_slice().len());
         let bytes = rows_step::compact_charge(base, cols, size_of::<String>() + size_of::<Value>() + 32);
         memory.reserve(bytes)
     }
@@ -517,7 +644,7 @@ impl CompactPuts {
     }
 }
 
-struct CompactRowRef<'a> {
+pub(crate) struct CompactRowRef<'a> {
     compact: &'a CompactPuts,
     header: EventHeader,
     put_types: &'a StructFields<LogicalType>,

@@ -94,18 +94,44 @@ pub type RowBatch<Edit, Note, Other> = posting::RowBatch<TableName, TableRef, Ed
 pub fn put_row<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, row: &Row, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
-    put_row_with_tables(
-        batch,
-        table,
-        &Index::Changes.of(table),
-        &Index::Places.of(table),
-        (!row.units.is_empty()).then(|| Index::Units.of(table)).as_ref(),
-        row.expires.is_some().then(|| Index::Expires.of(table)).as_ref(),
-        row,
-        edit,
-        note,
-        true,
-    )
+    put_row_placed(batch, table, row, edit, note, true)
+}
+
+/// As [`put_row`], omitting place bytes on index entries when `placed` is false.
+pub fn put_row_placed<Edit, Note: Copy, Other>(
+    batch: RowBatch<Edit, Note, Other>,
+    table: &TableName,
+    row: &Row,
+    edit: Edit,
+    note: Note,
+    placed: bool,
+) -> Option<RowBatch<Edit, Note, Other>> {
+    let key = row.key();
+    // The entry stands for every row of the place. It names none of them, so that it does not outlive an erase with one's key.
+    let at = places_key(&row.key.prefix);
+    let place_bytes: &[u8] = if placed || row.expires.is_some() { &row.key.prefix } else { &[] };
+    let places = Entry::Put {
+        index: Index::Places.of(table),
+        key: at.clone(),
+        row: at,
+        place: put_step::listed_place(placed, &row.key.prefix),
+    };
+    let entries = if put_step::posts_entries(row.units.len(), row.expires.is_some()) {
+        let expires = row.expires.map(|at| (Index::Expires.of(table), at));
+        let digests = if row.units.is_empty() {
+            Vec::new()
+        } else if row.units.len() == 1 {
+            let digest = posted_digests(row).next().expect("checked non-empty");
+            vec![(Index::Units.of(table), digest)]
+        } else {
+            let units_table = Index::Units.of(table);
+            posted_digests(row).map(|digest| (units_table.clone(), digest)).collect()
+        };
+        row_postings::put_postings(digests, expires, place_bytes, &row.key.suffix, &key)
+    } else {
+        Vec::new()
+    };
+    batch.change(table.clone(), Index::Changes.of(table), key, edit, note, Some(places), entries)
 }
 
 /// As [`put_row`], reusing caller-cached index table references across rows of the same table.
@@ -123,8 +149,8 @@ pub fn put_row_with_tables<Edit, Note: Copy, Other>(
     placed: bool,
 ) -> Option<RowBatch<Edit, Note, Other>> {
     let key = row.key();
-    // The entry stands for every row of the place. It names none of them, so that it does not outlive an erase with one's key.
     let at = places_key(&row.key.prefix);
+    let place_bytes: &[u8] = if placed || row.expires.is_some() { &row.key.prefix } else { &[] };
     let places = Entry::Put {
         index: places_index.clone(),
         key: at.clone(),
@@ -135,11 +161,15 @@ pub fn put_row_with_tables<Edit, Note: Copy, Other>(
         let expires = row.expires.map(|at| (expires_index.cloned().unwrap_or_else(|| Index::Expires.of(table)), at));
         let digests = if row.units.is_empty() {
             Vec::new()
+        } else if row.units.len() == 1 {
+            let units_table = units_index.cloned().unwrap_or_else(|| Index::Units.of(table));
+            let digest = posted_digests(row).next().expect("checked non-empty");
+            vec![(units_table, digest)]
         } else {
             let units_table = units_index.cloned().unwrap_or_else(|| Index::Units.of(table));
             posted_digests(row).map(|digest| (units_table.clone(), digest)).collect()
         };
-        row_postings::put_postings(digests, expires, &row.key.prefix, &row.key.suffix, &key)
+        row_postings::put_postings(digests, expires, place_bytes, &row.key.suffix, &key)
     } else {
         Vec::new()
     };
@@ -245,6 +275,21 @@ impl PartitionSeeks {
                 .chain(families.iter().map(|family| prefix_entries(family)))
                 .collect(),
         }
+    }
+
+    /// As [`Self::change_ranges`], borrowing `predicate`'s place sets directly without cloning them.
+    pub fn change_ranges_of(predicate: &Predicate, since: u64) -> Vec<KeyRange> {
+        if predicate.every_place() {
+            return vec![whole_range()];
+        }
+        let mut out = Vec::with_capacity(predicate.partition_in.len() + predicate.partition_prefixes.len());
+        for place in &predicate.partition_in {
+            out.push(changed_after(place, since));
+        }
+        for family in &predicate.partition_prefixes {
+            out.push(prefix_entries(family));
+        }
+        out
     }
 }
 

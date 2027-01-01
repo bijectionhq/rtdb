@@ -93,13 +93,15 @@ fn add_submission_reads(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_storage_encoding::id::PlacementClass,
     submit: &adapter::Submit, time: Timestamp, keys: &mut BTreeSet<ReadKey>,
 ) {
-    for (table, key) in submit.rows() {
+    submit.visit_rows(|table, key| {
         let table = table.table_ref();
-        keys.insert(typed_row(lineage_keys, &class(&table), &table, &key, time));
-    }
-    for unit in submit.put_units() {
-        keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
-    }
+        keys.insert(typed_row(lineage_keys, &class(&table), &table, key, time));
+    });
+    let marker = erased_units::marker_table_ref();
+    submit.visit_put_units(|unit| {
+        let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
+        keys.insert(super::super::db_writer::history_read(marker, lineage_keys.binary_iid(marker, &digest)));
+    });
 }
 
 fn registry_covers_guards(
@@ -195,7 +197,7 @@ pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagCol
 /// dropped once read.
 pub(super) fn change_keys(predicate: &Predicate, since: u64) -> Vec<ReadKey> {
     let changes = Index::Changes.of(&predicate.table);
-    PartitionSeeks::of(predicate).change_ranges(since).into_iter().map(|entries| key_range(&changes, entries)).collect()
+    PartitionSeeks::change_ranges_of(predicate, since).into_iter().map(|entries| key_range(&changes, entries)).collect()
 }
 
 /// The adapter's view of the decision's head, including trailing control records after the last batch.
@@ -722,7 +724,9 @@ pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<b
     let digest = rtdb_storage_encoding::key_id::KeyId::of(unit).0;
     let in_family = view.head.snapshot().closes_one([digest]);
     closed_unit(in_family, || {
-        let events = view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?;
+        let marker = erased_units::marker_table_ref();
+        let iid = view.head.snapshot().lineage_keys().binary_iid(marker, &digest);
+        let events = view.reads.point(marker, iid)?;
         Ok(walks::find(events.iter(), |event: &StoredEvent| marker_told(&event.operation)))
     })
 }

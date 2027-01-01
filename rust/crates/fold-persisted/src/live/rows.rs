@@ -886,6 +886,14 @@ impl IndexBatch {
         }
     }
 
+    /// Borrows one compact row as an `EncodedEvent` without materializing Arrow.
+    pub(crate) fn compact_event(&self, row: usize) -> Option<compact::CompactRowRef<'_>> {
+        match &self.storage {
+            BatchStorage::Compact(compact) => compact.row_ref(self.headers(), &self.put_types, &self.put_field_types, row),
+            BatchStorage::Arrow(_) => None,
+        }
+    }
+
     /// Borrows one cell by column name from compact storage without materializing Arrow.
     pub fn compact_cell(&self, row: usize, name: &str) -> Option<CompactCellRef<'_>> {
         match &self.storage {
@@ -1144,6 +1152,21 @@ impl LiveRelation {
         );
         self.batches = batches;
         out
+    }
+
+    /// Single-batch fast path of [`Self::append`] avoiding the temporary `incoming` vector allocation.
+    pub(super) fn append_one(&mut self, count: u32, batch: Arc<IndexBatch>, pack: bool) -> Option<u32> {
+        let len = u32::try_from(batch.len()).ok()?;
+        let end = count.checked_add(len)?;
+        if len == 0 {
+            return Some(end);
+        }
+        let batches = std::mem::take(&mut self.batches);
+        let incoming = [(count, batch)];
+        self.batches = relation::add_group(
+            batches, Arc::make_mut(&mut self.starts), &incoming, pack, packing(), batch_store(),
+        );
+        Some(end)
     }
 }
 

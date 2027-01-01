@@ -122,18 +122,21 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
 
     async fn fetch_points(&mut self, keys: &mut Pending<'_>, table: &TableRef, iid: Iid) -> Result<()> {
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
-        let mut iids = vec![iid];
-        while let Some(ReadKey::Point { table: next, iid }) = keys.peek().copied() {
+        let single = [iid];
+        let mut many = Vec::new();
+        while let Some(ReadKey::Point { table: next, iid: next_iid }) = keys.peek().copied() {
             if next != table { break; }
-            iids.push(*iid);
+            if many.is_empty() { many.push(iid); }
+            many.push(*next_iid);
             keys.next();
         }
-        let histories = reader.point_histories(table, &iids, &mut set.aside, &mut |event| charge.event(event)).await?;
+        let iids: &[Iid] = if many.is_empty() { &single } else { &many };
+        let histories = reader.point_histories(table, iids, &mut set.aside, &mut |event| charge.event(event)).await?;
         let slot = match set.points.get_mut(table) {
             Some(rows) => rows,
             None => set.points.entry(table.clone()).or_default(),
         };
-        for (iid, events) in iids.into_iter().zip(histories) {
+        for (&iid, events) in iids.iter().zip(histories) {
             slot.insert(iid, events);
         }
         Ok(())
@@ -142,18 +145,24 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
     async fn fetch_believed(&mut self, keys: &mut Pending<'_>, table: &TableRef, iid: Iid, from: Timestamp) -> Result<()> {
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
         // The keys of one row lie together, and the first of them reaches furthest back.
-        let mut rows = vec![(iid, from)];
-        while let Some(ReadKey::Believed { table: next, iid, from }) = keys.peek().copied() {
+        let single = [(iid, from)];
+        let mut many = Vec::new();
+        while let Some(ReadKey::Believed { table: next, iid: next_iid, from: next_from }) = keys.peek().copied() {
             if next != table { break; }
-            if prefetch_step::asked(rows.last().map(|(last, _)| last == iid)) { rows.push((*iid, *from)); }
+            let last_iid = many.last().map_or(iid, |(last, _)| *last);
+            if prefetch_step::asked(Some(last_iid == *next_iid)) {
+                if many.is_empty() { many.push((iid, from)); }
+                many.push((*next_iid, *next_from));
+            }
             keys.next();
         }
-        let histories = reader.standing_histories(table, &rows, &mut |event| charge.event(event)).await?;
+        let rows: &[(Iid, Timestamp)] = if many.is_empty() { &single } else { &many };
+        let histories = reader.standing_histories(table, rows, &mut |event| charge.event(event)).await?;
         let slot = match set.believed.get_mut(table) {
             Some(existing) => existing,
             None => set.believed.entry(table.clone()).or_default(),
         };
-        for ((iid, from), (events, aside)) in rows.into_iter().zip(histories) {
+        for (&(iid, from), (events, aside)) in rows.iter().zip(histories) {
             for (header, columns) in aside { set.aside.note(table, iid, &header, columns); }
             let read = Standing { from, events };
             if read_set_step::replaces(slot.get(&iid).map(|held| held.from.0), read.from.0) {
@@ -201,18 +210,21 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         &mut self, keys: &mut Pending<'k>, table: &TableRef, lo: &'k [u8], hi: &'k [u8],
     ) -> Result<()> {
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
-        let mut bounds = vec![(lo, hi)];
-        while let Some(ReadKey::Keys { table: next, lo, hi }) = keys.peek().copied() {
+        let single = [(lo, hi)];
+        let mut many = Vec::new();
+        while let Some(ReadKey::Keys { table: next, lo: next_lo, hi: next_hi }) = keys.peek().copied() {
             if next != table { break; }
-            bounds.push((lo.as_slice(), hi.as_slice()));
+            if many.is_empty() { many.push((lo, hi)); }
+            many.push((next_lo.as_slice(), next_hi.as_slice()));
             keys.next();
         }
-        let found = reader.keys(table, &bounds, charge).await?;
+        let bounds: &[(&[u8], &[u8])] = if many.is_empty() { &single } else { &many };
+        let found = reader.keys(table, bounds, charge).await?;
         let slot = match set.keys.get_mut(table) {
             Some(existing) => existing,
             None => set.keys.entry(table.clone()).or_default(),
         };
-        for ((lo, hi), found) in bounds.into_iter().zip(found) {
+        for (&(lo, hi), found) in bounds.iter().zip(found) {
             slot.insert(SpanKey(lo.to_vec(), hi.to_vec()), found);
         }
         Ok(())
@@ -223,12 +235,15 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
     ) -> Result<()> {
         // Range keys are ordered by table, so one identity scan can
         // nominate each range at this cut.
-        let mut bounds = vec![(lo, hi)];
-        while let Some(ReadKey::Range { table: next, lo, hi }) = keys.peek().copied() {
+        let single = [(lo, hi)];
+        let mut many = Vec::new();
+        while let Some(ReadKey::Range { table: next, lo: next_lo, hi: next_hi }) = keys.peek().copied() {
             if next != table { break; }
-            bounds.push((lo.as_slice(), hi.as_slice()));
+            if many.is_empty() { many.push((lo, hi)); }
+            many.push((next_lo.as_slice(), next_hi.as_slice()));
             keys.next();
         }
+        let bounds: &[(&[u8], &[u8])] = if many.is_empty() { &single } else { &many };
         let cacheable_defs = bounds.len() == 1
             && bounds[0].0.is_empty()
             && bounds[0].1.is_empty()
@@ -252,13 +267,13 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         }
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
         let before = charge.bytes;
-        let results = reader.ranges(table, &bounds, &mut |event| charge.event(event)).await?;
+        let results = reader.ranges(table, bounds, &mut |event| charge.event(event)).await?;
         let charged_bytes = charge.bytes.saturating_sub(before);
         let slot = match set.ranges.get_mut(table) {
             Some(existing) => existing,
             None => set.ranges.entry(table.clone()).or_default(),
         };
-        for ((lo, hi), entries) in bounds.into_iter().zip(results) {
+        for (&(lo, hi), entries) in bounds.iter().zip(results) {
             let entries = Arc::new(entries);
             if cacheable_defs {
                 store_cached_definitions_range(reader.storage, &reader.snapshot, reader.cut, table, Arc::clone(&entries), charged_bytes);

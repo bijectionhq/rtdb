@@ -318,7 +318,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             };
             self.charge(bytes)?;
             self.tables.get_mut(table).ok_or_else(|| invalid("SQL declaration requires an open table write"))?
-                .extras_mut().sql_declarations.insert(name.clone(), merged);
+                .extras_mut().sql_declarations.get_or_insert_with(StructFields::default).insert(name.clone(), merged);
         }
         Ok(())
     }
@@ -406,9 +406,6 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         event.position = Some(EventPosition { transaction: self.tx_key.tx_id, ordinal });
         self.charge(bytes)?;
         if let Some(pending) = self.tables.get_mut(table) {
-            if pending.events.len() == 1 && pending.events.capacity() == 1 {
-                pending.events.reserve_exact(1);
-            }
             pending.events.push(event);
         } else {
             self.tables.insert(table.clone(), PendingTable::with_first_event(event));
@@ -636,20 +633,20 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
     pub fn stage(mut self) -> Result<StagedWrite> {
         // The segments only served the transaction's own reads; the staged write supersedes them.
         if let Ok(segments) = self.segments.get_mut() { segments.clear(); }
-        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let shared_time_col: std::sync::OnceLock<rtdb_columnar::FundedColumn> = std::sync::OnceLock::new();
         let tables = self.tables.into_iter().map(|(table, pending)| {
             let template = self.base.existing_table(&table).and_then(LiveTable::latest_batch).map(Arc::as_ref);
-            let is_receipts = table == receipts;
+            let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&table);
             let mut single_horizon = [None; 1];
             let mut multi_horizons = Vec::new();
             let horizons_slice: Option<&[Option<Timestamp>]> = if is_receipts && pending.batches().is_empty() {
-                if pending.events.len() == 1 {
-                    single_horizon[0] = crate::live::rows::receipt_horizon(&pending.events[0])?;
+                let events = pending.events.as_slice();
+                if events.len() == 1 {
+                    single_horizon[0] = crate::live::rows::receipt_horizon(&events[0])?;
                     Some(&single_horizon[..])
                 } else {
-                    multi_horizons.reserve_exact(pending.events.len());
-                    for event in &pending.events {
+                    multi_horizons.reserve_exact(events.len());
+                    for event in events {
                         multi_horizons.push(crate::live::rows::receipt_horizon(event)?);
                     }
                     Some(multi_horizons.as_slice())
@@ -669,28 +666,33 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             } else {
                 batch
             };
-            let (declared, sql_declarations, placement) = match pending.extras {
-                Some(extras) => (extras.declared, extras.sql_declarations, extras.placement),
-                None => (StructFields::default(), StructFields::default(), PlacementClass::Home),
+            let write = match pending.extras {
+                Some(extras) => {
+                    let mut w = TableWrite::new(extras.declared, Some(batch)).with_placement(extras.placement);
+                    if let Some(sql_declarations) = extras.sql_declarations {
+                        w = w.with_declarations_if_nonempty(sql_declarations);
+                    }
+                    w
+                }
+                None => TableWrite::from_batch(batch),
             };
-            Ok((table, TableWrite::new(declared, Some(batch))
-                .with_declarations_if_nonempty(sql_declarations).with_placement(placement)))
+            Ok((table, write))
         }).collect::<Result<_>>()?;
         Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?
             .with_index_changes(self.index_changes)
             .with_sql_tables(self.sql_tables))
     }
     pub(crate) fn materialize(&self) -> Result<StagedWrite> {
-        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let shared_time_col = self.tables.values().any(|p| p.events.len() == 1 && p.batches().is_empty())
             .then(|| rtdb_format::batch::shared_timestamp_column(self.tx_key.system_time));
         let shared_time = shared_time_col.as_ref().map(|col| (self.tx_key.system_time, col));
         let tables = self.tables.iter().map(|(table, pending)| {
             let template = self.base.existing_table(table).and_then(LiveTable::latest_batch).map(Arc::as_ref);
-            let is_receipts = *table == receipts;
+            let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(table);
             let horizons = if is_receipts && pending.batches().is_empty() {
-                let mut h = Vec::with_capacity(pending.events.len());
-                for event in &pending.events {
+                let events = pending.events.as_slice();
+                let mut h = Vec::with_capacity(events.len());
+                for event in events {
                     h.push(crate::live::rows::receipt_horizon(event)?);
                 }
                 Some(h)

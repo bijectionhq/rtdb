@@ -33,6 +33,11 @@ pub fn batches_table() -> TableRef { TableRef::new(SCHEMA, super::table_class::B
 
 pub fn receipts_table() -> TableRef { TableRef::new(RECEIPTS_TABLE.0, RECEIPTS_TABLE.1) }
 
+pub fn receipts_table_ref() -> &'static TableRef {
+    static TABLE: std::sync::OnceLock<TableRef> = std::sync::OnceLock::new();
+    TABLE.get_or_init(receipts_table)
+}
+
 pub fn is_receipts_table(table: &TableRef) -> bool {
     super::table_class::matches_name(table, RECEIPTS_TABLE.0, RECEIPTS_TABLE.1)
 }
@@ -61,7 +66,7 @@ pub fn receipts_columns_ref() -> &'static StructFields<LogicalType> {
             (RECEIPT_NAMESPACE.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(32))))),
             (RECEIPT_KEY.to_owned(), LogicalType::Scalar(ScalarType::Binary)),
             (RECEIPT_BODY.to_owned(), LogicalType::Scalar(ScalarType::Binary)),
-            (RECEIPT_UNITS.to_owned(), LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) }),
+            (RECEIPT_UNITS.to_owned(), LogicalType::List { kind: ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) }),
             (RECEIPT_DECISION.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(64))))),
         ])
     })

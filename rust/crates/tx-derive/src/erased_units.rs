@@ -26,6 +26,12 @@ mod marker_step;
 /// The table of erased-unit markers: one row per unit an erase by unit closed, written by that erase's decision.
 pub fn marker_table() -> TableRef { TableRef::new("xt", "erased_units") }
 
+/// Static cached reference to [`marker_table`], avoiding per-call `TableRef` string allocations.
+pub fn marker_table_ref() -> &'static TableRef {
+    static TABLE: std::sync::OnceLock<TableRef> = std::sync::OnceLock::new();
+    TABLE.get_or_init(marker_table)
+}
+
 /// Whether `table` is [`marker_table`].
 pub fn is_marker_table(table: &TableRef) -> bool {
     marker_step::is_marker(table.schema.as_bytes(), table.table.as_bytes())

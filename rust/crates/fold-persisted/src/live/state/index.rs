@@ -291,6 +291,85 @@ impl LiveIndex {
     }
     pub fn flushed(&self) -> Option<TransactionKey> { self.clock.flushed() }
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.clock.latest() }
+    pub fn sealed_is_empty(&self) -> bool { self.sealed.is_empty() }
+
+    /// Masks erased rows in the active segment directly without serializing or
+    /// replaying batches. Returns `Ok(None)` when sealed segments exist.
+    pub fn mask_active_tables(
+        &self,
+        settled: &rtdb_fold_core::erasure::LineageErasures,
+        active: &rtdb_fold_core::erasure::LineageErasures,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
+        if !self.sealed.is_empty() {
+            return Ok(None);
+        }
+        let mut next = self.clone();
+        for (erased, put) in [(settled, ErasedPut::Taken), (active, ErasedPut::Keyed)] {
+            if erased.is_empty() {
+                continue;
+            }
+            let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
+            let mut updates: Vec<(Arc<TableRef>, Arc<LiveTable>)> = Vec::new();
+            for (table, live) in &next.active.tables {
+                use index_step::TableMask;
+                let direct = erased.table(table).is_some();
+                let unit_column = !direct && unit_mask_columns(erased, table).iter().any(|&column| live.column_types.contains_key(column));
+                match index_step::table_mask_step(direct, unit_column, erased.has_closed_units()) {
+                    TableMask::Skip => continue,
+                    TableMask::CheckDeletes if !live.carries_delete_units() => continue,
+                    TableMask::CheckDeletes | TableMask::Rewrite => {}
+                }
+                if let Some((rebuilt, versions)) = live.masking_erased(erased, put, memory)? {
+                    updates.push((Arc::clone(table), Arc::new(rebuilt)));
+                    tombstones.insert((**table).clone(), versions);
+                }
+            }
+            for (table, rebuilt) in updates {
+                next.active.tables.insert(table, rebuilt);
+            }
+            let routers = crate::erasure::masked_router_sections(erased);
+            if !routers.is_empty() || !tombstones.is_empty() || !erased.is_empty() {
+                next.active.sections = next.active.sections.iter()
+                    .filter(|(key, _)| !routers.contains(&key.identity))
+                    .map(|(key, section)| {
+                        let local = tombstones.get(&key.table);
+                        let masked = section.entries.masking(|version| {
+                            let hidden = crate::erasure::hidden(erased, &key.table, version);
+                            let tombstoned = !hidden && local.is_some_and(|versions| versions.contains(version));
+                            index_step::section_version_hidden(hidden, tombstoned)
+                        });
+                        (Arc::clone(key), LiveSection { entries: masked, complete: section.complete })
+                    })
+                    .collect();
+            }
+        }
+        Ok(Some(next))
+    }
+
+    /// Filters events out of one active table in place, updating the active row count.
+    /// Returns `Ok(None)` when the table is absent or no event was omitted.
+    pub fn filter_active_table(
+        &self,
+        name: &TableRef,
+        keep: impl FnMut(&rtdb_format::event::PageEvent) -> Result<bool>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
+        if !self.sealed.is_empty() {
+            return Ok(None);
+        }
+        let Some((key, live)) = self.active.tables.get_key_value(name) else {
+            return Ok(None);
+        };
+        let Some(rebuilt) = live.filter_events(keep, memory)? else {
+            return Ok(None);
+        };
+        let removed = u64::from(live.row_count()).saturating_sub(u64::from(rebuilt.row_count()));
+        let mut next = self.clone();
+        next.active.rows = next.active.rows.saturating_sub(removed);
+        next.active.tables.insert(Arc::clone(key), Arc::new(rebuilt));
+        Ok(Some(next))
+    }
 
     /// The same selection supplies the writer's cut and checks the replayed section.
     pub fn boundary(&self) -> crate::live::Boundary {

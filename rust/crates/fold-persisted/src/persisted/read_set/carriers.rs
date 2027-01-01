@@ -250,6 +250,28 @@ impl Reader<'_> {
     /// The keys that a [`ReadKey::Seek`] of each of `bounds` finds. It holds the newest version of each key while it seeks and
     /// none that the newest one follows.
     pub(super) async fn keys(&self, table: &TableRef, bounds: &[(&[u8], &[u8])], charge: &mut Charge<'_>) -> Result<Vec<Vec<Vec<u8>>>> {
+        if self.snapshot.trie_entries(table)?.is_empty() && self.snapshot.cold_archive(table).is_none() {
+            let mut all_binary_keys = true;
+            let mut all_empty = true;
+            for segment in self.snapshot.iter_segments(table) {
+                if !segment.has_binary_keys() {
+                    all_binary_keys = false;
+                    break;
+                }
+                for &(lo, hi) in bounds {
+                    if segment.binary_ids(lo, hi).next().is_some() {
+                        all_empty = false;
+                        break;
+                    }
+                }
+                if !all_empty {
+                    break;
+                }
+            }
+            if all_binary_keys && all_empty {
+                return Ok(vec![Vec::new(); bounds.len()]);
+            }
+        }
         let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
         let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
         let nothing = |_: &EventRef<'_>| Ok::<_, Anomaly>(Some(()));

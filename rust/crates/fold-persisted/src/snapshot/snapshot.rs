@@ -327,6 +327,19 @@ impl Snapshot {
         rtdb_erase_ledger::erase_ledger::closes_one(self.lineage_erasures(), self.visible.looked_up.as_deref(), units)
     }
 
+    /// The same snapshot with its durable live index replaced (e.g. after in-place erasure masking),
+    /// preserving read floor, drops, label columns, and masks while resetting cached memos.
+    pub(crate) fn with_durable_live(mut self, live: Arc<LiveIndex>) -> Self {
+        let basis = live.latest_completed_tx();
+        let mut visible = (*self.visible).clone();
+        visible.durable = live;
+        visible.basis = basis;
+        visible.caps = ReadCaps { position: None, time: basis.map(|key| key.system_time) };
+        visible.memos = SnapshotMemos::default();
+        self.visible = Arc::new(visible);
+        self
+    }
+
     /// The same snapshot for the decision of the write that keeps its answers in `own`.
     pub fn asking(mut self, own: &Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self {
         self.visible = Arc::new(VisibleState { looked_up: Some(Arc::clone(own)), ..(*self.visible).clone() });
