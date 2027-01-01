@@ -1056,7 +1056,7 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     let mut pass = records.prepare_settlement(&address, &observed, vec![(key.clone(), seal)]).await.unwrap().unwrap();
     let stale = RetirementProbe::begin(&store, &key).await.unwrap();
     let other = Retirement::from_keys(9, [2; 32], [], [key.clone()]).unwrap();
-    other.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.unwrap();
+    other.clone().prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.unwrap();
     assert!(!reserve(&mut pass, &store, stale).await);
     assert!(cell.raw.holds(&key).await);
 

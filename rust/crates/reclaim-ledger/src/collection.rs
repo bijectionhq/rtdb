@@ -649,9 +649,11 @@ impl<'a> Names<'a> {
 }
 
 /// A validated, encoded retirement ready for the writer's monotone register write.
-pub struct RetirementWrite {
+/// A publication owns its record across tasks.
+/// An immediate write borrows the caller's record.
+pub struct RetirementWrite<R = Retirement> {
     key: ObjectKey,
-    retirement: Retirement,
+    retirement: R,
     bytes: Bytes,
 }
 
@@ -669,11 +671,21 @@ impl RetirementWrite {
         }
         Ok(retires)
     }
+}
+
+impl<R: std::borrow::Borrow<Retirement>> RetirementWrite<R> {
+    fn new(database: Uuid, retirement: R) -> Result<Option<Self>> {
+        let record = retirement.borrow();
+        if record.is_empty() { return Ok(None); }
+        let key = record.record_key(database)?;
+        let bytes = record.encode()?;
+        Ok(Some(Self { key, retirement, bytes }))
+    }
 
     async fn merge_existing_retirement(&self, store: &UnitStore) -> Result<RecordAttempt> {
         let Some((bytes, tag)) = store.get_tagged(&self.key).await? else { return Ok(RecordAttempt::Vanished) };
         let existing = Retirement::decode(&bytes)?;
-        let Some(merged) = existing.join(&self.retirement) else { return Ok(RecordAttempt::Incompatible) };
+        let Some(merged) = existing.join(self.retirement.borrow()) else { return Ok(RecordAttempt::Incompatible) };
         if merged == existing { return Ok(RecordAttempt::Unchanged(merged.retired.len())); }
         Ok(match store.replace(&self.key, &tag, merged.encode()?).await? {
             ReplaceOutcome::Replaced(_) => RecordAttempt::Replaced(merged.retired.len()),
@@ -683,7 +695,7 @@ impl RetirementWrite {
 
     async fn record_once(&self, store: &UnitStore) -> Result<Option<bool>> {
         let attempt = match store.create(&self.key, self.bytes.clone()).await? {
-            CreateOutcome::Created(_) => RecordAttempt::Created(self.retirement.retired.len()),
+            CreateOutcome::Created(_) => RecordAttempt::Created(self.retirement.borrow().retired.len()),
             CreateOutcome::Occupied => self.merge_existing_retirement(store).await?,
         };
         drop_step::retirement_cas_step(attempt)
@@ -707,13 +719,15 @@ impl RetirementWrite {
 }
 
 impl Retirement {
-    pub fn prepare(&self, database: Uuid) -> Result<Option<RetirementWrite>> {
-        if self.is_empty() { return Ok(None); }
-        let key = CollectionKey::Retirement { database, identity: self.identity() }.encode()?;
-        Ok(Some(RetirementWrite { key, retirement: self.clone(), bytes: self.encode()? }))
+    pub fn prepare(self, database: Uuid) -> Result<Option<RetirementWrite>> {
+        RetirementWrite::new(database, self)
     }
 
     fn identity(&self) -> RegisteredRoot { (self.at, self.root) }
+
+    fn record_key(&self, database: Uuid) -> Result<ObjectKey> {
+        CollectionKey::Retirement { database, identity: self.identity() }.encode()
+    }
 
     pub fn new(at: u64, root: [u8; 32], retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
         let mut kept = BTreeSet::new();
@@ -738,8 +752,10 @@ impl Retirement {
     /// Records what the retired ones of `seals` are sealed under. A stored object says so itself, but the store can lose it,
     /// and its key has to go all the same.
     pub fn sealed_by(mut self, seals: impl IntoIterator<Item = (ObjectKey, UnitSeal)>) -> Self {
+        let mut seals = seals.into_iter().peekable();
+        if seals.peek().is_none() { return self; }
         let retired: BTreeSet<&ObjectKey> = self.retired.iter().map(RetiredObject::key).collect();
-        self.seals.extend(seals.into_iter().filter(|(key, _)| key_step::keep_recorded_seal(retired.contains(key), rtdb_unit_contract::unit_name::is_unit(key))));
+        self.seals.extend(seals.filter(|(key, _)| key_step::keep_recorded_seal(retired.contains(key), rtdb_unit_contract::unit_name::is_unit(key))));
         self
     }
 
@@ -1261,7 +1277,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Joins `retirement` under `collection/retired/<db>/<at>-<root>`.
     pub async fn write_retirement(&self, database: Uuid, retirement: &Retirement) -> Result<()> {
-        if let Some(write) = retirement.prepare(database)? {
+        if let Some(write) = RetirementWrite::new(database, retirement)? {
             write.record(self.store).await?;
         }
         Ok(())
@@ -3458,6 +3474,28 @@ mod tests {
     }
 
     #[test]
+    fn a_prepared_publication_keeps_the_key_allocations_and_encodes_the_same_record_as_an_immediate_write() {
+        let db = Uuid::from_u128(914);
+        let lost = retired_object("lost");
+        let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
+        let record = Retirement::new(60, [9; 32], [lost.clone()].into(), [retired_object("added")].into())
+            .sealed_by([(lost.into_key(), seal)]);
+        assert_eq!(record.clone().sealed_by([]), record);
+        let retired = record.retired.first().unwrap().key().as_str().as_ptr();
+        let added = record.added.first().unwrap().key().as_str().as_ptr();
+        let RetirementWrite { key, retirement, bytes } = RetirementWrite::new(db, &record).unwrap().unwrap();
+        assert!(std::ptr::eq(retirement, &record));
+        let prepared = record.prepare(db).unwrap().unwrap();
+        assert_eq!(prepared.identity(), (60, [9; 32]));
+        assert_eq!(prepared.key, key);
+        assert_eq!(prepared.bytes, bytes);
+        assert_eq!(prepared.retirement.retired.first().unwrap().key().as_str().as_ptr(), retired);
+        assert_eq!(prepared.retirement.added.first().unwrap().key().as_str().as_ptr(), added);
+        assert_eq!(Retirement::decode(&bytes).unwrap(), prepared.retirement);
+        assert!(Retirement::from_keys(60, [9; 32], [], []).unwrap().prepare(db).unwrap().is_none());
+    }
+
+    #[test]
     fn retirement_retries_only_an_unstable_row() {
         use drop_step::{RecordConflict, retirement_cas_step};
 
@@ -3484,8 +3522,8 @@ mod tests {
 
         // Republishing the same `(at, root)` (e.g., replacing a withheld pending root on an idle DB)
         // produces `{ retired: [], added: [cur_page] }` and must succeed while keeping `old_page` retired.
-        let republish = Retirement::from_keys(60, digest, [], [cur_page.clone()]).unwrap();
-        assert!(republish.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+        let republish = Retirement::from_keys(60, digest, [], [cur_page.clone()]).unwrap().prepare(db).unwrap().unwrap();
+        assert!(republish.record(&store).await.unwrap());
         let stored = records.retirements(db).await.unwrap();
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].1.retired_keys(), vec![old_page.clone()]);
@@ -3500,14 +3538,14 @@ mod tests {
 
         let key = &stored[0].0;
         let before = store.get_tagged(key).await.unwrap();
-        assert!(republish.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+        assert!(republish.record(&store).await.unwrap());
         assert_eq!(store.get_tagged(key).await.unwrap(), before);
 
         let mut sibling = digest;
         sibling[31] ^= 0xFF;
         let other = Retirement::from_keys(60, sibling, [], [cur_page]).unwrap();
         assert_eq!(stored[0].1.join(&other), None);
-        assert!(!other.prepare(db).unwrap().unwrap().record(&store).await.unwrap());
+        assert!(!other.clone().prepare(db).unwrap().unwrap().record(&store).await.unwrap());
         let all = records.retirements(db).await.unwrap();
         assert_eq!(all.len(), 2);
         assert!(all.contains(&stored[0]));
