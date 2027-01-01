@@ -399,16 +399,24 @@ impl LineageErasures {
     /// Adds one erase's subjects, each covered through its erase's ordinal at the admission time, and its exact versions.
     pub fn add(&mut self, subjects: &ErasedSubjects) {
         for (table, iids) in &subjects.tables {
-            for (iid, ordinal) in iids { self.erase_through(table, *iid, EraseMark { time: subjects.t_e, version: subjects.version, ordinal: *ordinal }); }
+            if iids.is_empty() { continue; }
+            self.update_local(table, |masks| {
+                for (&iid, &ordinal) in iids {
+                    masks.erase_through(iid, EraseMark { time: subjects.t_e, version: subjects.version, ordinal });
+                }
+            });
         }
         self.add_exact(subjects);
     }
 
     fn add_exact(&mut self, subjects: &ErasedSubjects) {
         for (table, iids) in &subjects.versions {
-            for (iid, versions) in iids {
-                for version in versions { self.erase_version(table, *iid, *version, (subjects.t_e, subjects.version)); }
-            }
+            if iids.values().all(BTreeSet::is_empty) { continue; }
+            self.update_local(table, |masks| {
+                for (&iid, versions) in iids {
+                    for &version in versions { masks.erase_version(iid, version, (subjects.t_e, subjects.version)); }
+                }
+            });
         }
     }
 
@@ -436,8 +444,9 @@ impl LineageErasures {
         let (version, time) = (Version(subjects.version), subjects.t_e);
         for (table, iids) in &subjects.versions {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
+            if iids.is_empty() { continue; }
+            let masks = self.tables.entry(table.clone()).or_default();
             for (&iid, exact) in iids {
-                let masks = self.tables.entry(table.clone()).or_default();
                 for &source in exact { masks.erase_version(iid, source, (time, version.0)); }
                 name_row(boundaries, iid, LedgerBoundary {
                     issuer, version, time, target: LedgerTarget::Exact(exact.iter().copied().collect()),
@@ -541,9 +550,13 @@ impl LineageErasures {
         named: &BTreeMap<TableRef, BTreeSet<Iid>>,
         later: impl Fn(&LedgerBoundary) -> bool + Copy,
     ) {
-        for table in named.keys() {
+        for (table, affected) in named {
             if let Some(rows) = self.boundaries.get_mut(table) {
-                rows.retain(|_, boundaries| boundaries.retain_before(later));
+                for iid in affected {
+                    if rows.get_mut(iid).is_some_and(|boundaries| !boundaries.retain_before(later)) {
+                        rows.remove(iid);
+                    }
+                }
             }
         }
     }
@@ -904,25 +917,27 @@ impl LineageErasures {
         digest.finalize().into()
     }
 
+    /// Local erases reach both the original ledger view and any bound view of the same history.
+    fn update_local(&mut self, table: &TableRef, update: impl Fn(&mut ErasedIids)) {
+        self.dependents = Dependents::default();
+        let apply = |tables: &mut BTreeMap<TableRef, ErasedIids>| match tables.get_mut(table) {
+            Some(masks) => update(masks),
+            None => update(tables.entry(table.clone()).or_default()),
+        };
+        apply(&mut self.local);
+        apply(&mut self.tables);
+        if let Some(projected) = &mut self.projected { apply(Arc::make_mut(projected)); }
+    }
+
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
     /// such erase is kept.
     pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: (Timestamp, u64)) {
-        self.dependents = Dependents::default();
-        self.local.entry(table.clone()).or_default().erase_version(iid, version, t_e);
-        self.tables.entry(table.clone()).or_default().erase_version(iid, version, t_e);
-        if let Some(projected) = &mut self.projected {
-            Arc::make_mut(projected).entry(table.clone()).or_default().erase_version(iid, version, t_e);
-        }
+        self.update_local(table, |masks| masks.erase_version(iid, version, t_e));
     }
 
     /// Masks every version of `iid` in `table` at or below `mark`.
     pub fn erase_through(&mut self, table: &TableRef, iid: Iid, mark: EraseMark) {
-        self.dependents = Dependents::default();
-        self.local.entry(table.clone()).or_default().erase_through(iid, mark);
-        self.tables.entry(table.clone()).or_default().erase_through(iid, mark);
-        if let Some(projected) = &mut self.projected {
-            Arc::make_mut(projected).entry(table.clone()).or_default().erase_through(iid, mark);
-        }
+        self.update_local(table, |masks| masks.erase_through(iid, mark));
     }
 
     /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved. An erase of its
@@ -1343,6 +1358,39 @@ mod tests {
     }
 
     #[test]
+    fn batched_local_erases_reach_each_view_and_leave_the_captured_projection_alone() {
+        let table = TableRef::new("app", "rows");
+        let empty = TableRef::new("app", "empty");
+        let source = |version| EraseMark { time: Timestamp(10), version, ordinal: 1 };
+        let row = |id| Iid([id; 16]);
+        let mut subjects = ErasedSubjects { version: 7, ..erase(40, &table, &[1, 2]) };
+        subjects.tables.insert(empty.clone(), BTreeMap::new());
+        subjects.versions.insert(empty.clone(), BTreeMap::from([(row(9), BTreeSet::new())]));
+        subjects.versions.insert(table.clone(), BTreeMap::from([
+            (row(3), BTreeSet::from([source(2), source(3)])), (row(4), BTreeSet::from([source(4)])),
+        ]));
+        let mut ledger = LineageErasures::default();
+        ledger.record_boundaries([1; 16], &erase(1, &table, &[]));
+        let mut masks = ledger.on_history([2; 16], |_| Some(1), |_, _| None).into_owned();
+        let captured = masks.clone();
+        let dependency = dependency::subject_digest(&table, row(3));
+        assert!(!masks.closes_dependency(&dependency, 6));
+        masks.add(&subjects);
+        assert!(masks.closes_dependency(&dependency, 6));
+        assert_eq!(masks.local.len(), 1);
+        assert_eq!(masks.local, masks.tables);
+        assert_eq!(masks.projected.as_deref(), Some(&masks.tables));
+        assert_eq!(masks.slot(&table, row(1), Timestamp(20), 5, 0), Some(Slot::Erased));
+        assert_eq!(masks.slot(&table, row(3), Timestamp(10), 3, 1), Some(Slot::Tombstone));
+        assert_eq!(masks.slot(&table, row(3), Timestamp(10), 4, 1), None);
+        assert!(captured.table(&table).is_none());
+        let mut recorded = LineageErasures::default();
+        recorded.record_boundaries([2; 16], &subjects);
+        assert_eq!(recorded.table(&table), masks.table(&table));
+        assert_eq!(recorded.named_rows(&table, |_| true).unwrap().unwrap().len(), 4);
+    }
+
+    #[test]
     fn the_rows_a_parent_erased_after_a_cut_are_named_without_the_masks_of_any_other_erase() {
         let table = TableRef::new("app", "rows");
         let iid = |id| Iid([id; 16]);
@@ -1360,6 +1408,9 @@ mod tests {
 
         let (others, named) = masks.without_rows_erased_above([1; 16], 5).unwrap();
         assert_eq!(named, BTreeMap::from([(table.clone(), BTreeSet::from([iid(2), iid(3)]))]));
+        for id in [1, 4] {
+            assert!(Arc::ptr_eq(&masks.boundaries[&table][&iid(id)].0, &others.boundaries[&table][&iid(id)].0));
+        }
         assert_eq!(hidden(&others), [true, false, true, true], "a row that another issuer erased too stays hidden");
         assert!(masks.without_rows_erased_above([1; 16], 8).is_none());
     }
