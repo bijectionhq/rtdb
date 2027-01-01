@@ -1,12 +1,24 @@
 {
   "summary": "A schema message names a type only by numbers that this type can have, and the ids of a union name each of its legs once.",
   "caller_sources": [
-    "rust/crates/arrow-ipc/src/convert.rs"
+    "rust/crates/arrow-ipc/src/convert.rs",
+    "rust/crates/arrow-ipc/src/writer.rs",
+    "rust/crates/arrow-ipc/src/dictionary.rs",
+    "rust/crates/arrow-ipc/src/compression.rs"
   ],
   "flags": [
+    "--cfg",
+    "ipc_wire_rules",
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::wire::prefix_width": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::pad_to_alignment": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::append_dictionary_id": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::dictionary_suffix": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::dictionary_index": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::compression_prefix": "rust/crates/arrow-ipc/src/lib.rs",
+    "proof::wire::compressed_output_size": "rust/crates/arrow-ipc/src/lib.rs",
     "proof::type_rules::integer": "rust/crates/arrow-ipc/src/type_rules.rs",
     "proof::type_rules::run_ends": "rust/crates/arrow-ipc/src/type_rules.rs",
     "proof::type_rules::known": "rust/crates/arrow-ipc/src/type_rules.rs",
@@ -18,6 +30,159 @@
     "proof::laws::a_leg_is_found_by_its_id": "verification/verus/decoder_types/laws.rs"
   },
   "controls": {
+    "legacy_marker": {
+      "defect": "Count a continuation marker in legacy framing.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "if legacy { 4 } else { 8 }",
+          "replace": "if legacy { 8 } else { 8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "prefix_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aligned_extra_block": {
+      "defect": "Pad an already aligned frame by an entire block.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "if remainder == 0 { 0 }",
+          "replace": "if remainder == 0 { width }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "pad_to_alignment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_dictionary_id": {
+      "defect": "Reuse the first dictionary ID for every field.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "let next = ids.len() as i64;",
+          "replace": "let next = 0i64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "append_dictionary_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_as_delta": {
+      "defect": "Treat a longer replacement with a different prefix as a delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "if prefix_equal && previous < current {",
+          "replace": "if previous < current {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "dictionary_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_dictionary_prefix": {
+      "defect": "Emit old dictionary values in place of the suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "Some((previous, current - previous))",
+          "replace": "Some((0, current - previous))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "dictionary_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsigned_index_loses_sign": {
+      "defect": "Read unsigned dictionary indices as signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "Some(index) => index,",
+          "replace": "Some(index) => (index.0, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "dictionary_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "index_default_width": {
+      "defect": "Decode omitted dictionary index types as 64-bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "None => (32, true),",
+          "replace": "None => (64, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "dictionary_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_compression_header": {
+      "defect": "Read an eight-byte length from seven bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "if available >= 8 { Some(8) }",
+          "replace": "if available >= 7 { Some(8) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "compression_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_size_as_allocation": {
+      "defect": "Allocate output for a nonpositive compressed length.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "find": "if stated <= 0 {\n        return None;",
+          "replace": "if stated <= 0 {\n        return Some(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/lib.rs",
+          "function": "compressed_output_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "refused_leg_ids_are_taken": {
       "defect": "Ids that do not name each leg once are taken as those of a union.",
       "mutate": [

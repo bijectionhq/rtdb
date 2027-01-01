@@ -80,15 +80,7 @@ impl DictionaryTracker {
 
     /// Record and return the next dictionary ID.
     pub fn next_dict_id(&mut self) -> i64 {
-        let next = self
-            .dict_ids
-            .last()
-            .copied()
-            .map(|i| i + 1)
-            .unwrap_or_default();
-
-        self.dict_ids.push(next);
-        next
+        crate::append_dictionary_id(&mut self.dict_ids)
     }
 
     /// Return the sequence of dictionary IDs in the order they should be observed while
@@ -194,7 +186,7 @@ impl DictionaryTracker {
                 self.written.insert(dict_id, new_data);
                 Ok(DictionaryUpdate::Replaced)
             }
-            DictionaryComparison::Delta => match dict_handling {
+            DictionaryComparison::Delta(offset, length) => match dict_handling {
                 DictionaryHandling::Resend => {
                     if self.error_on_replacement {
                         return Err(ArrowError::InvalidArgumentError(
@@ -206,8 +198,7 @@ impl DictionaryTracker {
                     Ok(DictionaryUpdate::Replaced)
                 }
                 DictionaryHandling::Delta => {
-                    let delta =
-                        new_values.slice(old_values.len(), new_values.len() - old_values.len());
+                    let delta = new_values.slice(offset, length);
                     self.written.insert(dict_id, new_data);
                     Ok(DictionaryUpdate::Delta(delta))
                 }
@@ -239,7 +230,7 @@ enum DictionaryComparison {
     Equal,
     /// The two arrays are dictionary deltas of each other, meaning the first
     /// is a prefix of the second.
-    Delta,
+    Delta(usize, usize),
 }
 
 // Compares two dictionaries and returns a [`DictionaryComparison`].
@@ -255,15 +246,9 @@ fn compare_dictionaries(old: &ArrayData, new: &ArrayData) -> DictionaryCompariso
         }
     }
 
-    // Can't be a delta if the new is shorter than the existing
-    if new_len < existing_len {
-        return DictionaryComparison::NotEqual;
+    let prefix_equal = existing_len < new_len && new.slice(0, existing_len) == *old;
+    match crate::dictionary_suffix(existing_len, new_len, prefix_equal) {
+        Some((offset, length)) => DictionaryComparison::Delta(offset, length),
+        None => DictionaryComparison::NotEqual,
     }
-
-    // Check for delta
-    if new.slice(0, existing_len) == *old {
-        return DictionaryComparison::Delta;
-    }
-
-    DictionaryComparison::NotEqual
 }

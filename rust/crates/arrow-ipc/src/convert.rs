@@ -394,7 +394,9 @@ pub(crate) fn get_data_type(field: crate::Field, may_be_dictionary: bool) -> Dat
     if let Some(dictionary) = field.dictionary() {
         if may_be_dictionary {
             // RTDB: indices whose type is left out are signed 32-bit integers, as the format says.
-            let index = dictionary.indexType().map_or((32, true), |int| (int.bitWidth(), int.is_signed()));
+            let index = crate::dictionary_index(
+                dictionary.indexType().map(|int| (int.bitWidth(), int.is_signed())),
+            );
             let index_type = match index {
                 (8, true) => DataType::Int8,
                 (8, false) => DataType::UInt8,

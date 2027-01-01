@@ -607,6 +607,10 @@ rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs	w20_c03_steps	v
 rust/crates/adapter-services/src/verbs/submitted.rs	submit_told	verus	keep	r-w1-core	Both orders preserve refusal details and validate the recorded cut before returning it [rtdb-adapter-services]	design	active
 rust/crates/adapter-services/src/verbs/submitted_step.rs	submit_told	verus	keep	r-w1-core	Each order selects its writer verdict and binds the refusal to the exact cut or exchange [rtdb-adapter-services]	design	active
 rust/crates/adapter-services/src/verbs/verbs_step.rs	w8_acs_steps	verus	keep	r-w1-core	Strict scan window, exact non-genesis seal and terminal page (Link wire_evidence), preserved read basis, registration, authority, feed and watch decisions (w8_acs_steps)	design	active
+rust/crates/arrow-ipc/src/compression.rs	decoder_types	verus	keep	r-w1-core	Arrow IPC framing, dictionary and compression wire rules	design	active
+rust/crates/arrow-ipc/src/dictionary.rs	decoder_types	verus	keep	r-w1-core	Arrow IPC framing, dictionary and compression wire rules	design	active
+rust/crates/arrow-ipc/src/lib.rs	decoder_types	verus	keep	r-w1-core	Arrow IPC framing, dictionary and compression wire rules	design	active
+rust/crates/arrow-ipc/src/writer.rs	decoder_types	verus	keep	r-w1-core	Arrow IPC framing, dictionary and compression wire rules	design	active
 rust/crates/arrow-ipc/src/convert.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
 rust/crates/arrow-ipc/src/reader.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
 rust/crates/arrow-ipc/src/reader/counts.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active

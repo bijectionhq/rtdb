@@ -40,7 +40,7 @@ use arrow_buffer::{ArrowNativeType, Buffer, MutableBuffer, ToByteSlice};
 use arrow_data::{ArrayData, ArrayDataBuilder, BufferSpec, layout};
 use arrow_schema::*;
 
-use crate::CONTINUATION_MARKER;
+use crate::{CONTINUATION_MARKER, pad_to_alignment, prefix_width};
 use crate::compression::CompressionCodec;
 pub use crate::compression::CompressionContext;
 use crate::convert::IpcSchemaEncoder;
@@ -1293,16 +1293,12 @@ pub fn write_message<W: Write>(
         ));
     }
 
-    let a = usize::from(write_options.alignment - 1);
     let buffer = encoded.ipc_message;
     let flatbuf_size = buffer.len();
-    let prefix_size = if write_options.write_legacy_ipc_format {
-        4
-    } else {
-        8
-    };
-    let aligned_size = (flatbuf_size + prefix_size + a) & !a;
-    let padding_bytes = aligned_size - flatbuf_size - prefix_size;
+    let prefix_size = prefix_width(write_options.write_legacy_ipc_format);
+    let unpadded = flatbuf_size + prefix_size;
+    let padding_bytes = pad_to_alignment(write_options.alignment, unpadded);
+    let aligned_size = unpadded + padding_bytes;
 
     write_continuation(
         &mut writer,
@@ -1862,13 +1858,6 @@ fn write_buffer(
 }
 
 const PADDING: [u8; 64] = [0; 64];
-
-/// Calculate an alignment boundary and return the number of bytes needed to pad to the alignment boundary
-#[inline]
-fn pad_to_alignment(alignment: u8, len: usize) -> usize {
-    let a = usize::from(alignment - 1);
-    ((len + a) & !a) - len
-}
 
 #[cfg(test)]
 mod tests {

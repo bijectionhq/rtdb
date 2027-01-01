@@ -208,7 +208,7 @@ impl CompressionCodec {
         } else if decompressed_length == LENGTH_NO_COMPRESSED_DATA {
             // no compression
             input.slice(LENGTH_OF_PREFIX_DATA as usize)
-        } else if let Ok(decompressed_length) = usize::try_from(decompressed_length) {
+        } else if let Some(decompressed_length) = crate::compressed_output_size(decompressed_length) {
             // decompress data using the codec
             let input_data = &input[(LENGTH_OF_PREFIX_DATA as usize)..];
             if let Some(allocator) = allocator {
@@ -527,13 +527,16 @@ fn justified_room(input: &[u8]) -> usize {
 /// Returns an error if the input buffer is shorter than 8 bytes
 #[inline]
 fn read_uncompressed_size(buffer: &[u8]) -> Result<i64, ArrowError> {
-    let len_buffer = buffer.get(..LENGTH_OF_PREFIX_DATA as usize).ok_or_else(|| {
-        ArrowError::IpcError(format!(
-            "Compressed IPC buffer is too short: expected at least {LENGTH_OF_PREFIX_DATA} bytes, got {}",
-            buffer.len()
-        ))
-    })?;
-    Ok(i64::from_le_bytes(len_buffer.try_into().unwrap()))
+    let len_buffer = crate::compression_prefix(buffer.len())
+        .and_then(|end| buffer.get(..end))
+        .and_then(|header| <[u8; 8]>::try_from(header).ok())
+        .ok_or_else(|| {
+            ArrowError::IpcError(format!(
+                "Compressed IPC buffer is too short: expected at least {LENGTH_OF_PREFIX_DATA} bytes, got {}",
+                buffer.len()
+            ))
+        })?;
+    Ok(i64::from_le_bytes(len_buffer))
 }
 
 #[cfg(test)]
