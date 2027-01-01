@@ -20908,6 +20908,9 @@ rust/crates/host/src/runtime.rs	validated_options	shell	Validates authentication
 rust/crates/host-config/src/spec.rs	name	shell	Forwards each process role to the corresponding diagnostic name in providers_step, ignoring the role's configuration.
 rust/crates/host-config/src/spec.rs	new	shell	listener_step::judge rules on both addresses with their loopback flags, and each ruling has one answer
 rust/crates/host/src/worker.rs	telemetry	shell	Opens no registry unless has_reader holds, else registers the cache, accept and incident series and opens the exporter.
+rust/crates/iam/src/key_home.rs	pool_grants	shell	Adds the session_grant selected for this pool reader to the common read statements.
+rust/crates/iam/src/key_home.rs	cell_grants	shell	Renders the fixed ordered cell sections for key use, membership and recovery.
+rust/crates/iam/src/key_home.rs	area_pattern	shell	Spells the area selected by key_pattern.
 rust/crates/iam/src/key_home.rs	allow	shell	puts each value in the field of an allowing statement
 rust/crates/iam/src/key_home.rs	arns	shell	joins the buckets of the home that home_of names with a pattern; needs_pool tells whether a pool is due
 rust/crates/iam/src/key_home.rs	concrete	shell	puts the domain and the context in the condition of a policy
@@ -20935,18 +20938,23 @@ rust/crates/iam/src/key_home.rs	recovery_source	shell	lists the fixed statements
 rust/crates/iam/src/key_home.rs	refuse	shell	turns a statement of allow into a denial
 rust/crates/iam/src/key_home.rs	replace	shell	allows a put on the given keys under the compare-and-swap condition
 rust/crates/iam/src/key_home.rs	retirement	shell	lists the fixed statements that retire keys
-rust/crates/iam/src/key_home.rs	sections	shell	names the fixed statement lists of each policy root
+rust/crates/iam/src/key_home.rs	sections	shell	Dispatches the root to cell grants or the two pool reader grants.
 rust/crates/iam/src/key_home.rs	stage_session_state	shell	gives the one statement that stages the session-state key
 rust/crates/iam/src/key_home.rs	template	shell	writes the HCL form of a place or of a wrapping condition; home_of and names_purpose decide
 rust/crates/iam/src/key_home.rs	use_key	shell	allows the given uses of the KMS keys of one home under a wrapping condition
 rust/crates/iam/src/key_home.rs	worker_objects	shell	lists the fixed statements of a worker on key objects
+rust/crates/iam/src/lib.rs	sidecar_path	shell	Applies sidecar_scope to the domain and evidence suffixes.
+rust/crates/iam/src/lib.rs	role_prefixes	shell	Emits the read statement and prefixes selected by reads_heads.
+rust/crates/iam/src/lib.rs	object_path	shell	Formats the resource using the supplied binding and literal encoder.
+rust/crates/iam/src/lib.rs	match_tests	shell	Supplies the presence and specific tag tests to match_headers.
+rust/crates/iam/src/lib.rs	extra_statement	shell	Renders the extra role grant selected by extra_grant.
 rust/crates/iam/src/lib.rs	allow	shell	puts its arguments in the fields of an allowing statement
 rust/crates/iam/src/lib.rs	arn	shell	gives the fact that names the callers
 rust/crates/iam/src/lib.rs	arns	shell	Renders bucket and object ARNs, delegates key-home resources to Place and reads caller ARNs from deployment facts.
 rust/crates/iam/src/lib.rs	bucket_profile	shell	makes one constant statement
 rust/crates/iam/src/lib.rs	bucket_statements	shell	lists the constant statements of the bucket policy
 rust/crates/iam/src/lib.rs	callers	shell	names the test of the callers in each condition
-rust/crates/iam/src/lib.rs	cell_statements	shell	names each section of the cell and makes its statements
+rust/crates/iam/src/lib.rs	cell_statements	shell	Renders the section name and role selected by section_body.
 rust/crates/iam/src/lib.rs	class_prefixes	shell	grant decides the reach; lists the prefixes of the classes that are read
 rust/crates/iam/src/lib.rs	class_statements	shell	grant decides the reach; makes the statements of one class
 rust/crates/iam/src/lib.rs	concrete	shell	writes a statement, a condition or a root as JSON; lacks_pool and section_pool decide the pool
@@ -20968,9 +20976,9 @@ rust/crates/iam/src/lib.rs	paths	shell	writes the paths of a resource with the f
 rust/crates/iam/src/lib.rs	prefixes	shell	gives the prefixes of a condition that has them
 rust/crates/iam/src/lib.rs	register_resource	shell	wraps the locator of RegisterLocator::new
 rust/crates/iam/src/lib.rs	register_sections	shell	hosts_role and cell_section decide the sections; collects them in order
-rust/crates/iam/src/lib.rs	request	shell	names the constant tests of the request in each condition
+rust/crates/iam/src/lib.rs	request	shell	Maps request conditions to constant tests with match_headers for conditional mutations.
 rust/crates/iam/src/lib.rs	resource_expression	shell	writes the expression of a resource
-rust/crates/iam/src/lib.rs	role_statements	shell	Orders class grants, bucket statements, keeper sidecar access and worker reads selected by head_right, reads_heads, lists_bucket and worker_binding.
+rust/crates/iam/src/lib.rs	role_statements	shell	Emits class and profile grants, read prefixes, any listing and the extra_grant in order.
 rust/crates/iam/src/lib.rs	store	shell	names the bucket of each resource
 rust/crates/iam/src/lib.rs	template	shell	writes a statement or a condition as a line of the template
 rust/crates/iam/src/lib.rs	template_binding	shell	names the variable of each scope
@@ -20979,15 +20987,22 @@ rust/crates/iam/src/lib.rs	terraform_template	shell	Dispatches to the log and wi
 rust/crates/iam/src/lib.rs	typed_registers_path	shell	writes the constant pattern of the typed registers
 rust/crates/iam/src/lib.rs	wrapping	shell	gives the wrapping of a condition that has one
 rust/crates/iam/src/lib.rs	write_statements	shell	put_tag, deletes_as_it_puts and deletes_by_tag decide; makes the statements
+rust/crates/iam/src/register_access.rs	foreign_access	shell	Renders the foreign access actions with deletion as determined by denials.
+rust/crates/iam/src/register_access.rs	fixed_denials	shell	Renders the fixed family denials with the action set chosen by foreign_actions.
+rust/crates/iam/src/register_access.rs	control_denials	shell	Dispatches the family_policy result to the corresponding renderer.
+rust/crates/iam/src/register_access.rs	authority_denials	shell	Renders the authority cut access and removal restrictions.
+rust/crates/iam/src/register_access.rs	append_restrictions	shell	Renders swap and removal restrictions in declaration order.
 rust/crates/iam/src/register_access.rs	bindings	shell	Lists the two register resources used to bind a pool.
 rust/crates/iam/src/register_access.rs	break_glass	shell	Builds the domain rebind deletion grant.
-rust/crates/iam/src/register_access.rs	bucket_denials	shell	Combines the fixed bucket guards and per-family register denials.
+rust/crates/iam/src/register_access.rs	bucket_denials	shell	Places control family denials after the three revocation statements and before the remaining fixed denials.
 rust/crates/iam/src/register_access.rs	cell_control_only_denials	shell	Emits the action lists selected by the register discipline plan.
 rust/crates/iam/src/register_access.rs	control	shell	Emits the fixed Control role grants and prefix conditions.
 rust/crates/iam/src/register_access.rs	family_sid_stem	shell	Applies the SID character steps with Unicode uppercase expansion.
 rust/crates/iam/src/register_access.rs	issuer	shell	Emits point reads of the two issuer registers.
 rust/crates/iam/src/register_access.rs	resource	shell	Projects the register family, reach and selection into a policy resource.
 rust/crates/iam/src/register_access.rs	worker	shell	Builds the worker read statement for its pool and domain media.
+rust/crates/iam/src/witness.rs	table_values	shell	Encodes serving and replica ARNs and supplies the template variables to table_bindings.
+rust/crates/iam/src/witness.rs	key_values	shell	Spells cell and exposure key prefixes from facts or the encoded template component.
 rust/crates/iam/src/witness.rs	alphabet	shell	Builds the Terraform lookup from bytes accepted by CellName and encoded by ordered_hex::hex_bytes.
 rust/crates/iam/src/witness.rs	concrete	shell	Parses the JSON that document renders with deployment facts.
 rust/crates/iam/src/witness.rs	document	shell	Binds facts or Terraform expressions and renders the table_scope and partner_write decisions using WitnessKey paths and Act rights.

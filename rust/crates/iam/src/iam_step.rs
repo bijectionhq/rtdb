@@ -150,3 +150,84 @@ pub(super) fn path_prefix_step<T>(arn: bool, store: T) -> Option<T> {
 pub(super) fn stands_alone(resources: usize) -> bool {
     resources == 1
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum ExtraGrant { Binding, Sidecars }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(ExtraGrant::Binding) <==> principal is Worker,
+    out == Some(ExtraGrant::Sidecars) <==> principal is Node,
+    out is None <==> !(principal is Node || principal is Worker),
+))]
+pub(super) fn extra_grant(principal: Principal) -> Option<ExtraGrant> {
+    if worker_binding(principal) { return Some(ExtraGrant::Binding); }
+    match head_right(principal) {
+        HeadRight::Write => Some(ExtraGrant::Sidecars),
+        HeadRight::None | HeadRight::Read => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if member { Some(caller) } else { deployed },
+))]
+pub(super) fn bound_pool<T>(member: bool, caller: T, deployed: Option<T>) -> Option<T> {
+    match section_pool(member) {
+        SectionPool::Caller => Some(caller),
+        SectionPool::Deployed => deployed,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if tagged_delete { specific } else { present },
+))]
+pub(super) fn match_headers<T>(tagged_delete: bool, present: T, specific: T) -> T {
+    if tagged_delete { specific } else { present }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if evidence { all_evidence } else { domain },
+))]
+pub(super) fn sidecar_scope<T>(evidence: bool, domain: T, all_evidence: T) -> T {
+    if evidence { all_evidence } else { domain }
+}
+
+/// The callers that a condition tells apart by the ARN of their role.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Callers {
+    /// Every pool's node role.
+    Nodes,
+    Control,
+    /// Every pool's worker role, as the key buckets know it.
+    KeyWorkers,
+    /// The control role, as the key buckets know it.
+    KeyControl,
+    /// The designated recovery node of each partner cell.
+    PartnerNodes,
+    /// Every role of the partner cells.
+    Partners,
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum CallerArns<S, L> { One(S), Many(L) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match callers {
+    Callers::Nodes => out == CallerArns::<S, L>::One(nodes),
+    Callers::Control => out == CallerArns::<S, L>::One(control),
+    Callers::KeyWorkers => out == CallerArns::<S, L>::Many(workers),
+    Callers::KeyControl => out == CallerArns::<S, L>::Many(key_control),
+    Callers::PartnerNodes => out == CallerArns::<S, L>::Many(partner_nodes),
+    Callers::Partners => out == CallerArns::<S, L>::Many(partners),
+}))]
+pub(super) fn caller_arns<S, L>(
+    callers: Callers, nodes: S, control: S, workers: L, key_control: L, partner_nodes: L, partners: L,
+) -> CallerArns<S, L> {
+    match callers {
+        Callers::Nodes => CallerArns::One(nodes),
+        Callers::Control => CallerArns::One(control),
+        Callers::KeyWorkers => CallerArns::Many(workers),
+        Callers::KeyControl => CallerArns::Many(key_control),
+        Callers::PartnerNodes => CallerArns::Many(partner_nodes),
+        Callers::Partners => CallerArns::Many(partners),
+    }
+}

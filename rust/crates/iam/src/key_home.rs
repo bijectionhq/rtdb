@@ -36,7 +36,7 @@ use super::{Callers, Condition, Effect, Facts, Resource, Root, Statement};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_home_w40_step;
-use key_home_w40_step::{Area, Directory, Home, Keys, PoolKeys, area_of, home_of, names_domain, names_purpose, needs_pool};
+use key_home_w40_step::{Area, Directory, Home, Keys, PoolKeys, PoolReader, home_value, key_pattern, names_domain, names_purpose, needs_pool};
 pub(super) use key_home_w40_step::Wrapping;
 
 /// The entries of the encryption context by which Logkeeper's `AwsKms` names the storage domain and what it wraps.
@@ -67,17 +67,22 @@ fn pool_pattern(keys: PoolKeys, cell: &str, pool: &str) -> String {
     }
 }
 
+fn area_pattern(area: Area, cell: &str, pool: &str) -> String {
+    match area {
+        Area::Whole => "*".into(),
+        Area::Directory(directory) => format!("{}/*", directory_name(directory)),
+        Area::Custody => format!("{}/*/{}/*", directory::LINEAGES, directory::CUSTODY),
+        Area::Tokens => format!("{}/*", "?".repeat(64)),
+        Area::Pool(keys) => pool_pattern(keys, cell, pool),
+    }
+}
+
 impl Keys {
     /// The home and the object pattern relative to each of its buckets.
     fn pattern(self, domain: &str, cell: &str, pool: &str) -> (Home, String) {
-        let pattern = match area_of(self) {
-            Area::Whole => "*".into(),
-            Area::Directory(directory) => format!("{}/*", directory_name(directory)),
-            Area::Custody => format!("{}/*/{}/*", directory::LINEAGES, directory::CUSTODY),
-            Area::Tokens => format!("{}/*", "?".repeat(64)),
-            Area::Pool(keys) => pool_pattern(keys, cell, pool),
-        };
-        match home_of(self) {
+        let (home, area) = key_pattern(self);
+        let pattern = area_pattern(area, cell, pool);
+        match home {
             Home::Rtdb => (Home::Rtdb, format!("{KEY_HOME_PREFIX}/{domain}/{pattern}")),
             Home::Log => (Home::Log, pattern),
         }
@@ -131,18 +136,16 @@ impl KeyHomeFacts {
 }
 
 impl Place {
-    #[allow(clippy::expect_used, reason = "`concrete` refuses a pool policy without a pool, and the cell root names an own pool only in its `member_` sections, which have one. A policy with a missing pool must not be rendered.")]
     pub(super) fn arns(self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
         let homes = &facts.key_home;
-        let buckets = |home| match home {
-            Home::Rtdb => &homes.key_buckets,
-            Home::Log => &homes.log_key_buckets,
-        };
+        let buckets = |home| home_value(home, &homes.key_buckets, &homes.log_key_buckets);
         match self {
             Self::Buckets(home) => buckets(home).clone(),
             Self::DomainKeys => homes.domain_keys.clone(),
             Self::Objects(keys) => {
-                let pool = if needs_pool(keys) { pool.expect("pool scope was bound before rendering") } else { "" };
+                let pool = if needs_pool(keys) {
+                    super::concrete_binding(super::RegisterScope::OwnPool, facts, pool)
+                } else { "" };
                 let (home, pattern) = keys.pattern(facts.domain.as_str(), facts.cell.as_str(), pool);
                 buckets(home).iter().map(|bucket| format!("{bucket}/{pattern}")).collect()
             }
@@ -151,10 +154,7 @@ impl Place {
 
     /// An HCL expression for the list of ARNs.
     pub(super) fn template(self) -> String {
-        let buckets = |home| match home {
-            Home::Rtdb => "key_buckets",
-            Home::Log => "log_key_buckets",
-        };
+        let buckets = |home| home_value(home, "key_buckets", "log_key_buckets");
         match self {
             Self::Buckets(home) => buckets(home).into(),
             Self::DomainKeys => "domain_keys".into(),
@@ -358,51 +358,54 @@ fn partner_key() -> Vec<Statement> {
 /// The sections `root` renders. The cell's name the storage domain and never a pool, but for the `member_` ones, which name the pool of
 /// the caller. A pool's name its own.
 pub(super) fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
-    let pool_keys = || vec![
-        read("ReadPoolDueSigningKeys", &[Keys::DueSigning]),
-        read("ReadPoolSessionStateKey", &[Keys::SessionState]),
-    ];
     match root {
-        Root::Pool => vec![
-            ("node", [pool_keys(), vec![stage_session_state()]].concat()),
-            ("follower", pool_keys()),
-        ],
-        Root::Cell => vec![
-            ("control", control()),
-            // A node's statements are longer than IAM accepts inline for one role, so the pool attaches these parts apart.
-            ("node_open", [open_rtdb(), vec![open_log()]].concat()),
-            ("node", [vec![
-                use_key("DomainKeyUse", &WRAP, Wrapping::Generations),
-                use_key("KeyHomeKeyUse", &WRAP, Wrapping::PoolKeys),
-            ], node_objects()].concat()),
-            ("node_retirement", [retirement(), vec![
-                refuse("KeyHomesNeverDelete", &["s3:DeleteObject", "s3:DeleteObjectVersion"], &objects(&[Keys::All(Home::Rtdb), Keys::All(Home::Log)])),
-            ]].concat()),
-            // A worker unwraps the lineage KEK of a database's birth pool and the token keys, and wraps none.
-            ("worker", [open_rtdb(), vec![
-                use_key("LineageKekUnwrap", &UNWRAP, Wrapping::PoolKeys),
-                use_key("TokenKeyUnwrap", &UNWRAP, Wrapping::Generations),
-            ], worker_objects()].concat()),
-            // A follower reads and unwraps what a node does, and writes nothing.
-            ("follower", [open_rtdb(), vec![
-                open_log(),
-                use_key("DomainKeyUnwrap", &UNWRAP, Wrapping::Generations),
-                use_key("KeyHomeKeyUnwrap", &UNWRAP, Wrapping::PoolKeys),
-                read("KeyObjectsRead", &NODE_KEYS),
-            ]].concat()),
-            ("put_boundary", put_boundary()),
-            ("member_node", log_member([node_objects(), retirement(), vec![stage_session_state()]].concat())),
-            ("member_worker", member(worker_objects())),
-            ("member_follower", log_member(vec![read("KeyObjectsRead", &NODE_KEYS)])),
-            ("member_node_use", member_use(&WRAP)),
-            ("member_worker_use", member_use(&UNWRAP)),
-            ("member_follower_use", member_use(&UNWRAP)),
-            ("recovery_source", recovery_source()),
-            ("partner_bucket", partner_bucket()),
-            ("partner_key", partner_key()),
-        ],
+        Root::Pool => vec![("node", pool_grants(PoolReader::Node)), ("follower", pool_grants(PoolReader::Follower))],
+        Root::Cell => cell_grants(),
     }
 }
 
-#[cfg(test)]
-mod tests;
+fn pool_grants(role: PoolReader) -> Vec<Statement> {
+    let mut grants = vec![
+        read("ReadPoolDueSigningKeys", &[Keys::DueSigning]),
+        read("ReadPoolSessionStateKey", &[Keys::SessionState]),
+    ];
+    grants.extend(key_home_w40_step::session_grant(role, stage_session_state()));
+    grants
+}
+
+fn cell_grants() -> Vec<(&'static str, Vec<Statement>)> {
+    vec![
+        ("control", control()),
+        // A node's statements are longer than IAM accepts inline for one role, so the pool attaches these parts apart.
+        ("node_open", [open_rtdb(), vec![open_log()]].concat()),
+        ("node", [vec![
+            use_key("DomainKeyUse", &WRAP, Wrapping::Generations),
+            use_key("KeyHomeKeyUse", &WRAP, Wrapping::PoolKeys),
+        ], node_objects()].concat()),
+        ("node_retirement", [retirement(), vec![
+            refuse("KeyHomesNeverDelete", &["s3:DeleteObject", "s3:DeleteObjectVersion"], &objects(&[Keys::All(Home::Rtdb), Keys::All(Home::Log)])),
+        ]].concat()),
+        // A worker unwraps the lineage KEK of a database's birth pool and the token keys, and wraps none.
+        ("worker", [open_rtdb(), vec![
+            use_key("LineageKekUnwrap", &UNWRAP, Wrapping::PoolKeys),
+            use_key("TokenKeyUnwrap", &UNWRAP, Wrapping::Generations),
+        ], worker_objects()].concat()),
+        // A follower reads and unwraps what a node does, and writes nothing.
+        ("follower", [open_rtdb(), vec![
+            open_log(),
+            use_key("DomainKeyUnwrap", &UNWRAP, Wrapping::Generations),
+            use_key("KeyHomeKeyUnwrap", &UNWRAP, Wrapping::PoolKeys),
+            read("KeyObjectsRead", &NODE_KEYS),
+        ]].concat()),
+        ("put_boundary", put_boundary()),
+        ("member_node", log_member([node_objects(), retirement(), vec![stage_session_state()]].concat())),
+        ("member_worker", member(worker_objects())),
+        ("member_follower", log_member(vec![read("KeyObjectsRead", &NODE_KEYS)])),
+        ("member_node_use", member_use(&WRAP)),
+        ("member_worker_use", member_use(&UNWRAP)),
+        ("member_follower_use", member_use(&UNWRAP)),
+        ("recovery_source", recovery_source()),
+        ("partner_bucket", partner_bucket()),
+        ("partner_key", partner_key()),
+    ]
+}

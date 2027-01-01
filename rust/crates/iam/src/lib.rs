@@ -58,7 +58,7 @@ pub use grant_types::{Principal, Write};
 pub use key_home::KeyHomeFacts;
 pub use policy_step::{Policy, Root};
 pub use right_step::{Grant, Reach, grant};
-use iam_step::{self as step, HeadRight, PutTag, SectionPool};
+use iam_step::{self as step, CallerArns, Callers, ExtraGrant, PutTag};
 use iam_w41_step::{CellSection, cell_section, takes_control};
 use right_step::{RegisterScope, RegisterSelection, may_list, protected_reach, scope_of};
 
@@ -336,27 +336,35 @@ fn class_prefixes(principal: Principal) -> Vec<Resource> {
 fn role_statements(principal: Principal) -> Vec<Statement> {
     let mut statements = CLASSES.into_iter().flat_map(|class| class_statements(principal, class)).collect::<Vec<_>>();
     statements.push(bucket_profile(principal));
-    let heads = step::head_right(principal);
-    let prefixes = if step::reads_heads(heads) {
-        statements.push(Statement::allow(
-            format!("{}KeeperSidecarsRead", principal.sid()), vec!["s3:GetObject"], vec![Resource::DomainKeeperSidecars], None,
-        ));
-        member_prefixes(principal)
-    } else {
-        class_prefixes(principal)
-    };
+    let prefixes = role_prefixes(principal, &mut statements);
     if step::lists_bucket(prefixes.len()) {
         statements.push(Statement::allow(
             format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(prefixes)),
         ));
     }
-    if step::worker_binding(principal) { statements.push(register_access::worker()); }
-    if matches!(heads, HeadRight::Write) {
-        // The bucket's own policy refuses a put without a condition, and any that would replace evidence.
-        statements.push(Statement::allow("NodeKeeperSidecarsWrite".into(), vec!["s3:PutObject"], vec![Resource::DomainKeeperSidecars], None));
-    }
+    statements.extend(step::extra_grant(principal).map(extra_statement));
     statements
+}
+
+fn role_prefixes(principal: Principal, statements: &mut Vec<Statement>) -> Vec<Resource> {
+    if step::reads_heads(step::head_right(principal)) {
+        statements.push(Statement::allow(
+            format!("{}KeeperSidecarsRead", principal.sid()), vec!["s3:GetObject"], vec![Resource::DomainKeeperSidecars], None,
+        ));
+        member_prefixes(principal)
+    } else {
+        class_prefixes(principal)
+    }
+}
+
+fn extra_statement(grant: ExtraGrant) -> Statement {
+    match grant {
+        ExtraGrant::Binding => register_access::worker(),
+        ExtraGrant::Sidecars => Statement::allow(
+            "NodeKeeperSidecarsWrite".into(), vec!["s3:PutObject"], vec![Resource::DomainKeeperSidecars], None,
+        ),
+    }
 }
 
 fn bucket_profile(principal: Principal) -> Statement {
@@ -458,15 +466,15 @@ fn hosted_statements(cell: bool, principal: Principal) -> Vec<Statement> {
 }
 
 fn cell_statements(section: CellSection) -> (&'static str, Vec<Statement>) {
-    match section {
-        CellSection::ControlBreakGlass => ("control_break_glass", register_access::break_glass()),
-        CellSection::Bucket => ("bucket", bucket_statements()),
-        CellSection::LogBucket => ("log_bucket", log_bucket_statements()),
-        CellSection::Issuer => ("issuer", register_access::issuer()),
-        CellSection::MemberNode => ("member_node", role_statements(Principal::Node)),
-        CellSection::MemberWorker => ("member_worker", role_statements(Principal::Worker)),
-        CellSection::MemberFollower => ("member_follower", role_statements(Principal::Follower)),
-    }
+    use iam_w41_step::SectionBody;
+    let (name, body) = iam_w41_step::section_body(section, Principal::Node, Principal::Worker, Principal::Follower);
+    (name, match body {
+        SectionBody::BreakGlass => register_access::break_glass(),
+        SectionBody::Bucket => bucket_statements(),
+        SectionBody::LogBucket => log_bucket_statements(),
+        SectionBody::Issuer => register_access::issuer(),
+        SectionBody::Member(principal) => role_statements(principal),
+    })
 }
 
 /// The wildcard pool scope: every pool of the cell, in the cell's own registers bucket.
@@ -504,17 +512,25 @@ fn concrete_binding<'a>(scope: RegisterScope, facts: &'a Facts, pool: Option<&'a
 
 impl Resource {
     fn paths(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
+        self.object_path(facts.domain.as_str(), |scope| concrete_binding(scope, facts, pool), str::to_owned)
+            .into_iter().collect()
+    }
+
+    fn object_path<'a>(
+        &self, domain: &str, binding: impl FnOnce(RegisterScope) -> &'a str, encode: fn(&str) -> String,
+    ) -> Option<String> {
         match self {
-            Self::Bucket(_) | Self::KeyHome(_) => Vec::new(),
-            Self::Root(_, path) => vec![(*path).to_owned()],
-            Self::TypedRegisters => vec![typed_registers_path()],
-            Self::Register(locator) => {
-                let binding = concrete_binding(locator.scope, facts, pool);
-                vec![locator.path(binding, str::to_owned)]
-            }
-            Self::DomainKeeperSidecars => vec![keeper_sidecars_path(&format!("{}/*", facts.domain.as_str()))],
-            Self::AllKeeperEvidence => vec![keeper_sidecars_path("*/evidence/*")],
+            Self::Bucket(_) | Self::KeyHome(_) => None,
+            Self::Root(_, path) => Some(encode(path)),
+            Self::TypedRegisters => Some(typed_registers_path()),
+            Self::Register(locator) => Some(locator.path(binding(locator.scope), encode)),
+            Self::DomainKeeperSidecars | Self::AllKeeperEvidence => Some(self.sidecar_path(domain)),
         }
+    }
+
+    fn sidecar_path(&self, domain: &str) -> String {
+        let local = format!("{domain}/*");
+        keeper_sidecars_path(step::sidecar_scope(*self == Self::AllKeeperEvidence, local.as_str(), "*/evidence/*"))
     }
 
     /// The registers bucket that this names or that holds it, or the part of a key home that it is.
@@ -538,32 +554,14 @@ impl Resource {
     }
 }
 
-/// The callers that a condition tells apart by the ARN of their role.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Callers {
-    /// Every pool's node role.
-    Nodes,
-    Control,
-    /// Every pool's worker role, as the key buckets know it.
-    KeyWorkers,
-    /// The control role, as the key buckets know it.
-    KeyControl,
-    /// The designated recovery node of each partner cell.
-    PartnerNodes,
-    /// Every role of the partner cells.
-    Partners,
-}
-
 impl Callers {
     /// The ARN, its pattern, or a list of patterns in this deployment.
     fn arns(self, facts: &Facts) -> Value {
-        match self {
-            Self::Nodes => json!(facts.node_roles),
-            Self::Control => json!(facts.control_role),
-            Self::KeyWorkers => json!(facts.key_home.key_workers),
-            Self::KeyControl => json!(facts.key_home.key_control),
-            Self::PartnerNodes => json!(facts.key_home.partner_nodes),
-            Self::Partners => json!(facts.key_home.partners),
+        let home = &facts.key_home;
+        match step::caller_arns(self, &facts.node_roles, &facts.control_role, &home.key_workers,
+            &home.key_control, &home.partner_nodes, &home.partners) {
+            CallerArns::One(arn) => json!(arn),
+            CallerArns::Many(arns) => json!(arns),
         }
     }
 
@@ -582,6 +580,12 @@ impl Callers {
 
 /// An operator of a policy condition, and the value that it compares each key of the request with.
 type RequestTest = (&'static str, &'static [(&'static str, &'static str)]);
+
+fn match_tests(delete: bool) -> &'static [RequestTest] {
+    const PRESENT: &[RequestTest] = &[("Null", &[("s3:if-match", "false")])];
+    const SPECIFIC: &[RequestTest] = &[("Null", &[("s3:if-match", "false")]), ("StringNotEquals", &[("s3:if-match", "*")])];
+    step::match_headers(delete, PRESENT, SPECIFIC)
+}
 
 /// One condition is the test of its callers, those of the wrapped key, that of its prefixes and those of the request, in this
 /// order. A policy and a template render the same tests.
@@ -607,8 +611,7 @@ impl Condition {
     fn request(&self) -> &'static [RequestTest] {
         match self {
             Self::CreateOnly => &[("StringEquals", &[("s3:if-none-match", "*")])],
-            Self::CompareAndSwap | Self::NodeCompareAndSet => &[("Null", &[("s3:if-match", "false")])],
-            Self::TaggedDelete => &[("Null", &[("s3:if-match", "false")]), ("StringNotEquals", &[("s3:if-match", "*")])],
+            Self::CompareAndSwap | Self::NodeCompareAndSet | Self::TaggedDelete => match_tests(self == &Self::TaggedDelete),
             Self::InsecureTransport => &[("Bool", &[("aws:SecureTransport", "false")])],
             Self::Unconditional => &[("Null", &[("s3:if-none-match", "true"), ("s3:if-match", "true")])],
             Self::Node | Self::OutsideControl | Self::Prefixes(_) | Self::Wraps(_) | Self::From(_) | Self::WrapsFrom(..) => &[],
@@ -696,14 +699,7 @@ fn template_binding(scope: RegisterScope) -> &'static str {
 }
 
 fn template_path(resource: &Resource) -> Option<String> {
-    Some(match resource {
-        Resource::Bucket(_) | Resource::KeyHome(_) => return None,
-        Resource::Root(_, path) => literal(path),
-        Resource::TypedRegisters => typed_registers_path(),
-        Resource::Register(locator) => locator.path(template_binding(locator.scope), literal),
-        Resource::DomainKeeperSidecars => keeper_sidecars_path("${domain}/*"),
-        Resource::AllKeeperEvidence => keeper_sidecars_path("*/evidence/*"),
-    })
+    resource.object_path("${domain}", template_binding, literal)
 }
 
 /// An HCL expression for the list of strings one resource expands to, with or without the bucket's ARN in front.
@@ -754,10 +750,7 @@ pub fn concrete(policy: Policy, facts: &Facts) -> Result<Value> {
     };
     Ok(Value::Object(sections.into_iter()
         .map(|(name, statements)| {
-            let pool = match step::section_pool(name.starts_with("member_")) {
-                SectionPool::Caller => Some(MEMBER_POOL),
-                SectionPool::Deployed => facts.pool.as_ref().map(PoolName::as_str),
-            };
+            let pool = step::bound_pool(name.starts_with("member_"), MEMBER_POOL, facts.pool.as_ref().map(PoolName::as_str));
             (name.to_owned(), Value::Array(statements.iter().map(|statement| statement.concrete(facts, pool)).collect()))
         })
         .collect()))

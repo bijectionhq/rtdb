@@ -63,3 +63,10 @@ pub(super) fn partner_write<'a>(
         },
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match tables { Some(pair) => pair, None => (serving, replica) },
+))]
+pub(super) fn table_bindings<T>(tables: Option<(T, T)>, serving: T, replica: T) -> (T, T) {
+    match tables { Some(pair) => pair, None => (serving, replica) }
+}

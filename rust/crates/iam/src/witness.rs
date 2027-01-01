@@ -40,13 +40,27 @@ pub(super) fn concrete(facts: &Facts) -> Value {
     serde_json::from_str(&document(Some(facts))).expect("witness policy JSON")
 }
 
+fn table_values(facts: Option<&Facts>) -> (String, String) {
+    let tables = facts.map(|facts| {
+        let [serving, replica] = &facts.witness.tables;
+        (json!(serving).to_string(), json!(replica).to_string())
+    });
+    witness_step::table_bindings(tables, "serving".into(), "replica".into())
+}
+
+fn key_values(facts: Option<&Facts>) -> (String, String) {
+    match facts {
+        Some(f) => (WitnessKey::cell(f.cell.as_str()).as_str().to_owned(), format!("{}*", WitnessKey::exposure_prefix(f.cell.as_str()))),
+        None => (format!("{}/${{encoded}}", WitnessKey::CELL), format!("{}/${{encoded}}/*", WitnessKey::EXPOSURE)),
+    }
+}
+
 /// Each variable is a Terraform expression in a template and a JSON value for a bound deployment.
 fn document(facts: Option<&Facts>) -> String {
     let bind = |expression: &str, value: fn(&WitnessFacts) -> Value| {
         facts.map_or_else(|| expression.to_owned(), |f| value(&f.witness).to_string())
     };
-    let serving = bind("serving", |w| json!(w.tables[0]));
-    let replica = bind("replica", |w| json!(w.tables[1]));
+    let (serving, replica) = table_values(facts);
     let home = bind("home_role", |w| json!(w.home_role));
     let member = bind("member_conditions", |w| json!(w.member_conditions));
     let local = bind("local_roles", |w| json!(std::iter::once(&w.home_role).chain(w.member_role.iter()).collect::<Vec<_>>()));
@@ -56,10 +70,7 @@ fn document(facts: Option<&Facts>) -> String {
     let all = bind("concat(local_roles, partner_controls, partner_nodes)", |w| {
         json!(std::iter::once(&w.home_role).chain(w.member_role.iter()).chain(&w.partner_controls).chain(&w.partner_nodes).collect::<Vec<_>>())
     });
-    let (cell, exposures) = match facts {
-        Some(f) => (WitnessKey::cell(f.cell.as_str()).as_str().to_owned(), format!("{}*", WitnessKey::exposure_prefix(f.cell.as_str()))),
-        None => (format!("{}/${{encoded}}", WitnessKey::CELL), format!("{}/${{encoded}}/*", WitnessKey::EXPOSURE)),
-    };
+    let (cell, exposures) = key_values(facts);
     let get = Act::GetItem.right();
     let put = Act::PutItem.right();
     let table = |TableScope { arn, roles }: TableScope<'_>| format!(r#"[

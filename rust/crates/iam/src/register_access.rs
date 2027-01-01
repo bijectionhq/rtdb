@@ -119,11 +119,7 @@ pub(super) fn cell_control_only_denials(family: RegisterFamily) -> Vec<Statement
     ) else { return Vec::new(); };
     let stem = family_sid_stem(family.family());
     let resource = cell_family(family).resource();
-    let foreign_actions = if denials.foreign_deletes {
-        vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
-    } else {
-        vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
-    };
+    let foreign_actions = foreign_access(denials.foreign_deletes);
     let mut out = Vec::with_capacity(register_access_step::statement_count(denials.swap, denials.removal));
     out.push(Statement::deny(
         &format!("DenyForeign{stem}Access"),
@@ -131,6 +127,17 @@ pub(super) fn cell_control_only_denials(family: RegisterFamily) -> Vec<Statement
         vec![resource.clone()],
         Condition::OutsideControl,
     ));
+    append_restrictions(&mut out, &stem, resource, denials);
+    out
+}
+
+fn foreign_access(deletes: bool) -> Vec<&'static str> {
+    let mut actions = vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"];
+    if deletes { actions.extend(["s3:DeleteObject", "s3:DeleteObjectVersion"]); }
+    actions
+}
+
+fn append_restrictions(out: &mut Vec<Statement>, stem: &str, resource: Resource, denials: register_access_step::Denials) {
     if denials.swap {
         out.push(Statement::deny(
             &format!("Deny{stem}Swap"),
@@ -147,43 +154,50 @@ pub(super) fn cell_control_only_denials(family: RegisterFamily) -> Vec<Statement
             None,
         ));
     }
-    out
 }
 
 pub(super) fn bucket_denials() -> Vec<Statement> {
-    let mut statements: Vec<_> = [
+    let mut statements = fixed_denials();
+    let control_only = ControlFamily::ALL.into_iter().flat_map(control_denials);
+    statements.splice(3..3, control_only);
+    // The digest in its name states what an evidence object holds, so none is ever replaced.
+    statements.push(Statement::deny("DenyKeeperEvidenceSwap", vec!["s3:PutObject"], vec![Resource::AllKeeperEvidence], Condition::CompareAndSwap));
+    statements
+}
+
+fn fixed_denials() -> Vec<Statement> {
+    [
         (vec![REVOCATION.resource()], "DenyForeignTerminalPrincipalRevocationWrites", Some("DenyTerminalPrincipalRevocationSwap"), Some("DenyTerminalPrincipalRevocationDelete")),
         (vec![ACCOUNT.resource()], "DenyForeignMemberAccountWrites", None, Some("DenyMemberAccountDelete")),
         (vec![WATERMARK.resource()], "DenyForeignReceiptWatermarkWrites", None, Some("DenyReceiptWatermarkRemoval")),
         (bindings(), "DenyForeignPoolDomainWrites", Some("DenyPoolDomainSwap"), None),
     ].into_iter().flat_map(|(resources, foreign, swap, delete)| {
-        let foreign_actions = match delete {
-            Some(_) => vec!["s3:PutObject"],
-            None => vec!["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
-        };
+        let writes: &[&str] = &["s3:PutObject"];
+        let all: &[&str] = &["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"];
+        let foreign_actions = register_access_step::foreign_actions(delete.is_some(), writes, all).to_vec();
         [
             Some(Statement::deny(foreign, foreign_actions, resources.clone(), Condition::OutsideControl)),
             swap.map(|sid| Statement::deny(sid, vec!["s3:PutObject"], resources.clone(), Condition::CompareAndSwap)),
             delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], resources.clone(), None)),
         ].into_iter().flatten()
-    }).collect();
-    let mut control_only = Vec::new();
-    for family in ControlFamily::ALL {
-        let declaration = family.declaration();
-        if declaration.grant_class() != GrantClass::CellControlOnly {
-            continue;
-        }
-        if matches!(family, ControlFamily::AuthorityCut) {
-            let authority_cut = cell_family(ControlFamily::AuthorityCut.declaration()).resource();
-            control_only.push(Statement::deny("DenyForeignAuthorityCutAccess", vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"],
-                vec![authority_cut.clone()], Condition::OutsideControl));
-            control_only.push(Statement::deny("DenyAuthorityCutRemoval", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![authority_cut], None));
-        } else {
-            control_only.extend(cell_control_only_denials(declaration));
-        }
+    }).collect()
+}
+
+fn control_denials(family: ControlFamily) -> Vec<Statement> {
+    use register_access_step::FamilyPolicy;
+    let declaration = family.declaration();
+    let control = declaration.grant_class() == GrantClass::CellControlOnly;
+    match register_access_step::family_policy(control, matches!(family, ControlFamily::AuthorityCut)) {
+        FamilyPolicy::Skip => Vec::new(),
+        FamilyPolicy::Declared => cell_control_only_denials(declaration),
+        FamilyPolicy::AuthorityCut => authority_denials(declaration),
     }
-    statements.splice(3..3, control_only);
-    // The digest in its name states what an evidence object holds, so none is ever replaced.
-    statements.push(Statement::deny("DenyKeeperEvidenceSwap", vec!["s3:PutObject"], vec![Resource::AllKeeperEvidence], Condition::CompareAndSwap));
-    statements
+}
+
+fn authority_denials(family: RegisterFamily) -> Vec<Statement> {
+    let resource = cell_family(family).resource();
+    vec![
+        Statement::deny("DenyForeignAuthorityCutAccess", foreign_access(false), vec![resource.clone()], Condition::OutsideControl),
+        Statement::deny("DenyAuthorityCutRemoval", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![resource], None),
+    ]
 }

@@ -160,3 +160,28 @@ pub(crate) fn names_purpose(wrapping: Wrapping) -> bool {
         Wrapping::Generations | Wrapping::PoolKeys => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if home is Rtdb { rtdb } else { log },
+))]
+pub(crate) fn home_value<T>(home: Home, rtdb: T, log: T) -> T {
+    match home { Home::Rtdb => rtdb, Home::Log => log }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 is Log <==> of_log(keys),
+    out.1 == area(keys),
+))]
+pub(crate) fn key_pattern(keys: Keys) -> (Home, Area) {
+    (home_of(keys), area_of(keys))
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum PoolReader { Node, Follower }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if role is Node { Some(stage) } else { None },
+))]
+pub(crate) fn session_grant<T>(role: PoolReader, stage: T) -> Option<T> {
+    match role { PoolReader::Node => Some(stage), PoolReader::Follower => None }
+}

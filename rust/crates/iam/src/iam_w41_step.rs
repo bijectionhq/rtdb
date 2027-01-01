@@ -75,3 +75,27 @@ pub(super) fn takes_control(cell: bool, control: bool) -> bool {
 pub(super) fn resource_key(all_but: bool) -> &'static str {
     if all_but { "NotResource" } else { "Resource" }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum SectionBody<P> { BreakGlass, Bucket, LogBucket, Issuer, Member(P) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match section {
+    CellSection::ControlBreakGlass => out.0@ == "control_break_glass"@ && out.1 is BreakGlass,
+    CellSection::Bucket => out.0@ == "bucket"@ && out.1 is Bucket,
+    CellSection::LogBucket => out.0@ == "log_bucket"@ && out.1 is LogBucket,
+    CellSection::Issuer => out.0@ == "issuer"@ && out.1 is Issuer,
+    CellSection::MemberNode => out.0@ == "member_node"@ && out.1 == SectionBody::Member(node),
+    CellSection::MemberWorker => out.0@ == "member_worker"@ && out.1 == SectionBody::Member(worker),
+    CellSection::MemberFollower => out.0@ == "member_follower"@ && out.1 == SectionBody::Member(follower),
+}))]
+pub(super) fn section_body<P>(section: CellSection, node: P, worker: P, follower: P) -> (&'static str, SectionBody<P>) {
+    match section {
+        CellSection::ControlBreakGlass => ("control_break_glass", SectionBody::BreakGlass),
+        CellSection::Bucket => ("bucket", SectionBody::Bucket),
+        CellSection::LogBucket => ("log_bucket", SectionBody::LogBucket),
+        CellSection::Issuer => ("issuer", SectionBody::Issuer),
+        CellSection::MemberNode => ("member_node", SectionBody::Member(node)),
+        CellSection::MemberWorker => ("member_worker", SectionBody::Member(worker)),
+        CellSection::MemberFollower => ("member_follower", SectionBody::Member(follower)),
+    }
+}

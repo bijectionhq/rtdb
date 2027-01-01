@@ -94,3 +94,25 @@ pub(crate) fn statement_count(swap: bool, removal: bool) -> usize {
         (true, false) | (false, true) => 2,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum FamilyPolicy { Skip, AuthorityCut, Declared }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Skip <==> !control,
+    out is AuthorityCut <==> control && authority,
+    out is Declared <==> control && !authority,
+))]
+pub(super) fn family_policy(control: bool, authority: bool) -> FamilyPolicy {
+    if !control { FamilyPolicy::Skip }
+    else if authority { FamilyPolicy::AuthorityCut }
+    else { FamilyPolicy::Declared }
+}
+
+/// The foreign denial includes removal only where no unconditional denial covers it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if removal { writes } else { writes_and_deletes },
+))]
+pub(super) fn foreign_actions<T>(removal: bool, writes: T, writes_and_deletes: T) -> T {
+    if removal { writes } else { writes_and_deletes }
+}

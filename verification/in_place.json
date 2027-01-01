@@ -109770,6 +109770,18 @@
     },
     "rust/crates/iam": {
       "required": {
+        "rtdb_iam::iam_step::extra_grant": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::bound_pool": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::match_headers": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::sidecar_scope": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::caller_arns": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_w41_step::section_body": "rust/crates/iam/src/iam_w41_step.rs",
+        "rtdb_iam::key_home::key_home_w40_step::home_value": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+        "rtdb_iam::key_home::key_home_w40_step::key_pattern": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+        "rtdb_iam::key_home::key_home_w40_step::session_grant": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+        "rtdb_iam::register_access::register_access_step::family_policy": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::register_access::register_access_step::foreign_actions": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::witness::witness_step::table_bindings": "rust/crates/iam/src/witness/witness_step.rs",
         "rtdb_iam::acts::Act::right": "rust/crates/iam/src/acts/acts_w43_step.rs",
         "rtdb_iam::iam_step::path_prefix_step": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::deletes_as_it_puts": "rust/crates/iam/src/iam_step.rs",
@@ -109815,6 +109827,90 @@
         "rtdb_iam::policy_step::Policy::template_file": "rust/crates/iam/src/policy_step.rs"
       },
       "controls": {
+        "l2_iam_extra_grant": {
+          "function": "rtdb_iam::iam_step::extra_grant",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "HeadRight::Write => Some(ExtraGrant::Sidecars)",
+          "replace": "HeadRight::Write => Some(ExtraGrant::Binding)",
+          "defect": "Give the node worker-only point reads."
+        },
+        "l2_iam_bound_pool": {
+          "function": "rtdb_iam::iam_step::bound_pool",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "SectionPool::Caller => Some(caller)",
+          "replace": "SectionPool::Caller => deployed",
+          "defect": "Bind a member policy to the deployment pool."
+        },
+        "l2_iam_match_headers": {
+          "function": "rtdb_iam::iam_step::match_headers",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "\n    if tagged_delete { specific } else { present }",
+          "replace": "\n    if tagged_delete { present } else { specific }",
+          "defect": "Allow wildcard deletes."
+        },
+        "l2_iam_sidecar_scope": {
+          "function": "rtdb_iam::iam_step::sidecar_scope",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "\n    if evidence { all_evidence } else { domain }",
+          "replace": "\n    if evidence { domain } else { all_evidence }",
+          "defect": "Exchange domain and global evidence paths."
+        },
+        "l2_iam_caller_arns": {
+          "function": "rtdb_iam::iam_step::caller_arns",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "Callers::KeyWorkers => CallerArns::Many(workers)",
+          "replace": "Callers::KeyWorkers => CallerArns::Many(key_control)",
+          "defect": "Use key control roles for key workers."
+        },
+        "l2_iam_section_body": {
+          "function": "rtdb_iam::iam_w41_step::section_body",
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "find": "(\"member_follower\", SectionBody::Member(follower))",
+          "replace": "(\"member_follower\", SectionBody::Member(node))",
+          "defect": "Give a follower the node section."
+        },
+        "l2_iam_home_value": {
+          "function": "rtdb_iam::key_home::key_home_w40_step::home_value",
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "Home::Rtdb => rtdb, Home::Log => log",
+          "replace": "Home::Rtdb => log, Home::Log => rtdb",
+          "defect": "Swap key bucket collections."
+        },
+        "l2_iam_key_pattern": {
+          "function": "rtdb_iam::key_home::key_home_w40_step::key_pattern",
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "(home_of(keys), area_of(keys))",
+          "replace": "(Home::Rtdb, area_of(keys))",
+          "defect": "Route log key patterns to RTDB."
+        },
+        "l2_iam_session_grant": {
+          "function": "rtdb_iam::key_home::key_home_w40_step::session_grant",
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "PoolReader::Node => Some(stage), PoolReader::Follower => None",
+          "replace": "PoolReader::Node => None, PoolReader::Follower => Some(stage)",
+          "defect": "Allow the follower to stage session state."
+        },
+        "l2_iam_family_policy": {
+          "function": "rtdb_iam::register_access::register_access_step::family_policy",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "else if authority { FamilyPolicy::AuthorityCut }",
+          "replace": "else if authority { FamilyPolicy::Skip }",
+          "defect": "Omit the authority cut restrictions."
+        },
+        "l2_iam_foreign_actions": {
+          "function": "rtdb_iam::register_access::register_access_step::foreign_actions",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "\n    if removal { writes } else { writes_and_deletes }",
+          "replace": "\n    if removal { writes_and_deletes } else { writes }",
+          "defect": "Omit foreign deletion when no removal denial applies."
+        },
+        "l2_iam_table_bindings": {
+          "function": "rtdb_iam::witness::witness_step::table_bindings",
+          "file": "rust/crates/iam/src/witness/witness_step.rs",
+          "find": "\n    match tables { Some(pair) => pair, None => (serving, replica) }",
+          "replace": "\n    match tables { Some(pair) => pair, None => (replica, serving) }",
+          "defect": "Swap the witness template variables."
+        },
         "a_decryption_needs_the_right_to_encrypt": {
           "function": "rtdb_iam::acts::Act::right",
           "file": "rust/crates/iam/src/acts/acts_w43_step.rs",
