@@ -148,8 +148,7 @@ fn encode_mutation_entry(op: &Mutation, out: &mut Vec<u8>) {
 }
 
 fn encode_history_window(window: rtdb_submit::submit::HistoryWindow, out: &mut Vec<u8>) {
-    let msg = typed::history_window(window);
-    let _ = msg.encode_raw(out);
+    typed::history_window(window).encode_raw(out);
 }
 
 /// The commitment to one arm, from a request or from the record that keeps the arm.
@@ -159,7 +158,7 @@ pub(crate) fn arm_commitment(key: &RetryIdentity, blinding: Option<&PartBlinding
 
 fn commit_primary_ops(key: &RetryIdentity, blinding: Option<&PartBlinding>, ops: &[Mutation]) -> Digest {
     let mut hasher = Part::Primary.commit(b"rtdb.data.v2/submit/", key, blinding);
-    let mut scratch = Vec::with_capacity(256);
+    let mut scratch = if ops.is_empty() { Vec::new() } else { Vec::with_capacity(256) };
     for op in ops {
         scratch.clear();
         encode_mutation_entry(op, &mut scratch);
@@ -170,34 +169,32 @@ fn commit_primary_ops(key: &RetryIdentity, blinding: Option<&PartBlinding>, ops:
 
 fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, content: &impl prost::Message) -> Digest {
     let mut buf = Vec::with_capacity(content.encoded_len());
-    let _ = content.encode(&mut buf);
+    content.encode_raw(&mut buf);
     part.commit(b"rtdb.data.v2/submit/", key, blinding).chain_update(&buf).finalize().into()
 }
 
 pub(crate) fn encode_length_delimited_msg(tag: u32, msg: &impl prost::Message, out: &mut Vec<u8>) {
     prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, out);
     prost::encoding::encode_varint(msg.encoded_len() as u64, out);
-    let _ = msg.encode_raw(out);
+    msg.encode_raw(out);
 }
 
+/// Write the key and leave one byte for the length. Only a body of 128 bytes or more needs moving.
 pub(crate) fn write_submessage(tag: u32, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>)) {
+    prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, out);
+    let length = out.len();
+    out.push(0);
     let start = out.len();
     write(out);
-    let len = out.len() - start;
-    // Reserve header bytes at `start` without allocating a second buffer.
-    let mut hdr = [0u8; 16];
-    let mut hdr_slice: &mut [u8] = &mut hdr;
-    let hdr_start_len = hdr_slice.len();
-    prost::encoding::encode_key(tag, prost::encoding::WireType::LengthDelimited, &mut hdr_slice);
-    prost::encoding::encode_varint(len as u64, &mut hdr_slice);
-    let hdr_len = hdr_start_len - hdr_slice.len();
-    out.resize(out.len() + hdr_len, 0);
-    out.copy_within(start..start + len, start + hdr_len);
-    if let Some(slot) = out.get_mut(start..start + hdr_len)
-        && let Some(src) = hdr.get(..hdr_len)
-    {
-        slot.copy_from_slice(src);
+    let end = out.len();
+    let len = (end - start) as u64;
+    let extra = prost::encoding::encoded_len_varint(len) - 1;
+    if extra != 0 {
+        out.resize(end + extra, 0);
+        out.copy_within(start..end, start + extra);
     }
+    let (_, mut slot) = out.split_at_mut(length);
+    prost::encoding::encode_varint(len, &mut slot);
 }
 
 /// Writes a submessage whole, or takes back every byte of it where `write` says that it did not write all.
@@ -322,6 +319,8 @@ fn encode_predicate_raw(predicate: &rtdb_read::filter::Predicate, out: &mut Vec<
 /// avoiding intermediate `proto::TypedGuard` / `proto::Predicate` allocations on the hot path.
 fn encode_guard_entry(guard: &rtdb_submit::submit::Guard, out: &mut Vec<u8>) {
     use rtdb_submit::submit::Guard;
+    // The scratch buffer is reused for the whole guard list. Most point guards fit in 64 bytes.
+    out.reserve(64);
     let streamed = match guard {
         Guard::Unchanged { predicate, since } => try_write_submessage(1, out, |kind| try_write_submessage(1, kind, |unchanged| {
             let complete = try_write_submessage(1, unchanged, |buf| encode_predicate_raw(predicate, buf));
@@ -605,7 +604,8 @@ impl SubmissionFields<'_> {
     }
 
     fn record(&self, key: &RetryIdentity, anchor: Place, arm: Option<&[u8]>) -> RecordedRequest {
-        let mut payload = Vec::with_capacity(192 + arm.map_or(0, <[u8]>::len));
+        let kept = if self.answered.kept() { arm.map_or(0, <[u8]>::len) } else { 0 };
+        let mut payload = Vec::with_capacity(192usize.saturating_add(kept));
         encode_bytes_field(1, key.as_bytes(), &mut payload);
         write_submessage(3, &mut payload, |out| self.write(arm, out));
         RecordedRequest(bind_place(payload, anchor))
@@ -817,6 +817,30 @@ mod tests {
             ops: vec![delete("primary-word")],
             within: None,
         })
+    }
+
+    #[test]
+    fn short_messages_start_at_their_final_offset_and_long_lengths_expand_canonically() {
+        for size in [0, 1, 126, 127, 128, 16_383, 16_384] {
+            for tag in [1, 15, 16, 51, 2048] {
+                let body = vec![0xac; size];
+                let prefix = [0x12, 0x00];
+                let mut expected = prefix.to_vec();
+                encode_bytes_field(tag, &body, &mut expected);
+                let mut out = Vec::with_capacity(expected.len());
+                out.extend_from_slice(&prefix);
+                write_submessage(tag, &mut out, |buf| {
+                    if size < 128 { assert_eq!(buf.len() + size, expected.len()); }
+                    buf.extend_from_slice(&body);
+                });
+                assert_eq!(out, expected);
+                assert!(!try_write_submessage(tag, &mut out, |buf| {
+                    write_submessage(1, buf, |nested| nested.extend_from_slice(&body));
+                    false
+                }));
+                assert_eq!(out, expected);
+            }
+        }
     }
 
     #[test]
