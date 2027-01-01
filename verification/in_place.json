@@ -42375,7 +42375,12 @@
         "rtdb_columnar::schema::schema_step::item_name": "rust/crates/columnar/src/schema_step.rs",
         "rtdb_columnar::schema::schema_step::map_name": "rust/crates/columnar/src/schema_step.rs",
         "rtdb_columnar::schema::schema_step::timestamp_pair": "rust/crates/columnar/src/schema_step.rs",
-        "rtdb_columnar::schema::schema_step::union_layout": "rust/crates/columnar/src/schema_step.rs"
+        "rtdb_columnar::schema::schema_step::union_layout": "rust/crates/columnar/src/schema_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::check_coefficient": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::decimal_storage": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::packed_children": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::small_time": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::try_float_storage": "rust/crates/columnar/src/values_funded/values_funded_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47122,6 +47127,41 @@
           "find": "UnionLayout::Dense(null_leg(total, non_null))",
           "replace": "UnionLayout::Dense(false)",
           "defect": "Omit the nullability of a dense union with a null leg."
+        },
+        "columnar_check_coefficient_mutant": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::check_coefficient",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "    requested && bounded\n",
+          "replace": "    bounded\n",
+          "defect": "Validate precision even when requested to defer it."
+        },
+        "columnar_decimal_storage_mutant": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::decimal_storage",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "128 => Some(DecimalStorage::D128),",
+          "replace": "128 => Some(DecimalStorage::D64),",
+          "defect": "Select a 64-bit builder for a 128-bit decimal."
+        },
+        "columnar_packed_children_mutant": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::packed_children",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "    has_packed && !zero_width && !needs_cells\n",
+          "replace": "    has_packed && !zero_width\n",
+          "defect": "Ignore populated cell lists mixed with packed arrays."
+        },
+        "columnar_small_time_mutant": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::small_time",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "    bits == 32\n",
+          "replace": "    bits == 64\n",
+          "defect": "Invert the storage choice for time values."
+        },
+        "columnar_try_float_storage_mutant": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::try_float_storage",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+          "find": "    bare && !zero_width\n",
+          "replace": "    !zero_width\n",
+          "defect": "Drop metadata from packed floats."
         }
       },
       "left_out": {

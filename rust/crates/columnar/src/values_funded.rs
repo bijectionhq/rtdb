@@ -166,16 +166,11 @@ pub fn copy_evaluated_funded_column(
     mut read: impl FnMut(usize) -> Result<Value>,
 ) -> Result<FundedColumn> {
     const CELLS: usize = 128;
-    let overflow = || {
-        Anomaly::from_code(crate::errors::RTDB_COLUMN_SIZE, "Evaluated column exceeds addressable memory")
-    };
     let credit = Credit::new(memory);
     let mut columns = try_funded_vec_with_capacity(rows.div_ceil(CELLS), credit.allocator())?;
     for start in (0..rows).step_by(CELLS) {
         let end = step::group_end(start, CELLS, rows);
-        let bytes = (start..end).try_fold((end - start) * std::mem::size_of::<Value>(), |bytes, row| {
-            bytes.checked_add(bound(row)?).ok_or_else(overflow)
-        })?;
+        let bytes = evaluated_group_bytes(start, end, &mut bound)?;
         let _cells = memory.reserve(bytes)?;
         let values = (start..end).map(&mut read).collect::<Result<Vec<_>>>()?;
         let col = copy_funded_column(ty, &values, memory)?;
@@ -189,6 +184,16 @@ pub fn copy_evaluated_funded_column(
         Some(column) => Ok(column),
         None => copy_funded_column(ty, &[], memory),
     }
+}
+
+fn evaluated_group_bytes(
+    start: usize, end: usize, bound: &mut impl FnMut(usize) -> Result<usize>,
+) -> Result<usize> {
+    let base = (end - start) * std::mem::size_of::<Value>();
+    (start..end).try_fold(base, |bytes, row| {
+        step::summed(bytes, bound(row)?).ok_or_else(||
+            Anomaly::from_code(crate::errors::RTDB_COLUMN_SIZE, "Evaluated column exceeds addressable memory"))
+    })
 }
 
 fn funded_validity(
@@ -217,15 +222,24 @@ fn build_in(
             builder.finish()
         }
         LogicalType::Maybe(inner) => build_in(inner, values, check_precision, credit, memory),
-        LogicalType::RunEndEncoded { width, value } => {
-            build_runs(logical, *width, value, values, check_precision, credit, memory)
-        }
         LogicalType::Scalar(scalar) => build_scalar(scalar, values, check_precision, credit),
+        container => build_container(container, values, check_precision, credit, memory),
+    }
+}
+
+fn build_container(
+    logical: &LogicalType,
+    values: &[impl Borrow<Value>],
+    check_precision: bool,
+    credit: &Credit,
+    memory: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    match logical {
+        LogicalType::RunEndEncoded { width, value } => build_runs(logical, *width, value, values, check_precision, credit, memory),
         LogicalType::Struct(children) => build_struct(logical, children, values, check_precision, credit, memory),
-        LogicalType::List { kind, element } => {
-            build_list(logical, kind, element, values, check_precision, credit, memory)
-        }
+        LogicalType::List { kind, element } => build_list(logical, kind, element, values, check_precision, credit, memory),
         LogicalType::Union(_) => build_union(logical, values, check_precision, credit, memory),
+        LogicalType::Null | LogicalType::Nothing | LogicalType::Maybe(_) | LogicalType::Scalar(_) => Err(layout_error()),
     }
 }
 
@@ -288,16 +302,25 @@ fn build_scalar(
 ) -> Result<FundedColumn> {
     use ScalarType::*;
     match scalar {
-        Bool => build_booleans(values, credit),
-        I8 | I16 | I32 | I64 | Oid | RegClass | RegProc => build_signed(scalar, values, credit),
-        U8 | U16 | U32 | U64 => build_unsigned(scalar, values, credit),
-        F16 | F32 | F64 => build_floats(scalar, values, credit),
+        Bool | I8 | I16 | I32 | I64 | Oid | RegClass | RegProc | U8 | U16 | U32 | U64 | F16 | F32 | F64 =>
+            build_number(scalar, values, credit),
         Utf8 | Keyword | Uri | Binary | FixedSizeBinary(_) | Uuid => build_bytes(scalar, values, credit),
         Decimal { precision, scale, bit_width } => {
             build_decimal(*precision, *scale, *bit_width, values, check_precision, credit)
         }
-        DateDay | DateMilli | Time { .. } | Timestamp { .. } | Duration(_) => build_temporal(scalar, values, credit),
-        Interval(_) | IntervalMonthDayMicro => build_interval(scalar, values, credit),
+        DateDay | DateMilli | Time { .. } | Timestamp { .. } | Duration(_) | Interval(_) | IntervalMonthDayMicro =>
+            build_temporal(scalar, values, credit),
+    }
+}
+
+fn build_number(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    use ScalarType::*;
+    match scalar {
+        Bool => build_booleans(values, credit),
+        I8 | I16 | I32 | I64 | Oid | RegClass | RegProc => build_signed(scalar, values, credit),
+        U8 | U16 | U32 | U64 => build_unsigned(scalar, values, credit),
+        F16 | F32 | F64 => build_floats(scalar, values, credit),
+        _ => Err(layout_error()),
     }
 }
 
@@ -320,6 +343,13 @@ fn build_signed(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &Cre
         I16 => funded_primitive!(credit, values, FundedInt16Builder, Value::I16(v) => *v),
         I32 => funded_primitive!(credit, values, FundedInt32Builder, Value::I32(v) => *v),
         I64 => funded_primitive!(credit, values, FundedInt64Builder, Value::I64(v) => *v),
+        other => build_catalog_id(other, values, credit),
+    }
+}
+
+fn build_catalog_id(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    use ScalarType::*;
+    match scalar {
         Oid => funded_primitive!(credit, values, FundedInt32Builder, Value::Oid(v) => *v),
         RegClass => funded_primitive!(credit, values, FundedInt32Builder, Value::RegClass(v) => *v),
         RegProc => funded_primitive!(credit, values, FundedInt32Builder, Value::RegProc(v) => *v),
@@ -359,6 +389,13 @@ fn build_bytes(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &Cred
             require_uris(values)?;
             build_text(values, credit)
         }
+        other => build_binary_storage(other, values, credit),
+    }
+}
+
+fn build_binary_storage(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    use ScalarType::*;
+    match scalar {
         Binary => build_binary(values, credit),
         FixedSizeBinary(width) => build_fixed_binary(*width, values, credit),
         Uuid => build_fixed_binary(16, values, credit),
@@ -372,10 +409,21 @@ fn build_temporal(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &C
     match scalar {
         DateDay => build_date_days(values, credit),
         DateMilli => build_date_millis(values, credit),
-        Time { unit, bit_width: 32 } => build_time32(unit, values, credit),
-        Time { unit, .. } => build_time64(unit, values, credit),
+        Time { unit, bit_width } => build_clock_time(unit, *bit_width, values, credit),
+        other => build_instant_or_duration(other, values, credit),
+    }
+}
+
+fn build_clock_time(unit: &TimeUnit, bits: u8, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    if step::small_time(bits) { build_time32(unit, values, credit) } else { build_time64(unit, values, credit) }
+}
+
+fn build_instant_or_duration(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    use ScalarType::*;
+    match scalar {
         Timestamp { unit, timezone } => build_timestamp(unit, timezone.as_deref().map(Arc::from), values, credit),
         Duration(unit) => build_duration(unit, values, credit),
+        Interval(_) | IntervalMonthDayMicro => build_interval(scalar, values, credit),
         _ => Err(layout_error()),
     }
 }
@@ -396,6 +444,13 @@ fn build_interval(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &C
             FundedIntervalDayTimeBuilder,
             Value::IntervalDayTime { days, milliseconds } => IntervalDayTime::new(*days, *milliseconds)
         ),
+        other => build_month_day_interval(other, values, credit),
+    }
+}
+
+fn build_month_day_interval(scalar: &ScalarType, values: &[impl Borrow<Value>], credit: &Credit) -> Result<FundedColumn> {
+    use ScalarType::*;
+    match scalar {
         Interval(IntervalUnit::MonthDayNano) => funded_primitive!(
             credit,
             values,
@@ -473,10 +528,7 @@ fn build_date_days(values: &[impl Borrow<Value>], credit: &Credit) -> Result<Fun
     for value in values.iter().map(Borrow::borrow) {
         match value {
             Value::DateDay(v) => builder.append_value(*v)?,
-            Value::Date(v) => match CalendarDate::new(v.date(), DateUnit::Day).object_value()? {
-                Value::DateDay(days) => builder.append_value(days)?,
-                _ => return Err(layout_error()),
-            },
+            Value::Date(v) => builder.append_value(date_days(CalendarDate::new(v.date(), DateUnit::Day).object_value()?)?)?,
             _ => builder.append_null()?,
         }
     }
@@ -488,14 +540,19 @@ fn build_date_millis(values: &[impl Borrow<Value>], credit: &Credit) -> Result<F
     for value in values.iter().map(Borrow::borrow) {
         match value {
             Value::DateMilli(v) => builder.append_value(*v)?,
-            Value::Date(v) => match CalendarDate::new(v.date(), DateUnit::Millisecond).object_value()? {
-                Value::DateMilli(millis) => builder.append_value(millis)?,
-                _ => return Err(layout_error()),
-            },
+            Value::Date(v) => builder.append_value(date_millis(CalendarDate::new(v.date(), DateUnit::Millisecond).object_value()?)?)?,
             _ => builder.append_null()?,
         }
     }
     builder.finish()
+}
+
+fn date_days(value: Value) -> Result<i32> {
+    match value { Value::DateDay(days) => Ok(days), _ => Err(layout_error()) }
+}
+
+fn date_millis(value: Value) -> Result<i64> {
+    match value { Value::DateMilli(millis) => Ok(millis), _ => Err(layout_error()) }
 }
 
 /// Packs `offsets` (`i32`) and `values` (`u8`) of a small variable-width byte/string column into a single
@@ -662,16 +719,20 @@ where
         rtdb_storage_encoding::decimal_arrow::decimal_storage_scale(scale),
     );
     let (array, owners) = builder.with_data_type(data_type).finish_primitive()?;
-    if check_precision
-        && let Some(bound) = crate::decimal::precision_bound(precision)
-        && array
-            .iter()
-            .flatten()
-            .any(|value| !crate::decimal::fits_precision(coefficient(value), Some(bound)))
+    validate_coefficients::<T>(&array, precision, check_precision, coefficient)?;
+    Ok(FundedColumn::from_parts(Arc::new(array), owners))
+}
+
+fn validate_coefficients<T: DecimalType>(
+    array: &PrimitiveArray<T>, precision: i32, requested: bool, coefficient: impl Fn(T::Native) -> i256,
+) -> Result<()> {
+    let bound = crate::decimal::precision_bound(precision);
+    if step::check_coefficient(requested, bound.is_some())
+        && array.iter().flatten().any(|value| !crate::decimal::fits_precision(coefficient(value), bound))
     {
         return Err(crate::decimal::precision_error());
     }
-    Ok(FundedColumn::from_parts(Arc::new(array), owners))
+    Ok(())
 }
 
 macro_rules! decimal_cells {
@@ -698,24 +759,23 @@ fn build_decimal(
     check_precision: bool,
     credit: &Credit,
 ) -> Result<FundedColumn> {
-    match bit_width {
-        32 => {
+    match step::decimal_storage(bit_width).ok_or_else(decimal_width)? {
+        step::DecimalStorage::D32 => {
             let cells = decimal_cells!(credit, values, FundedDecimal32Builder, i32, 4);
             finish_funded_decimal::<Decimal32Type>(cells, precision, scale, check_precision, i256::from)
         }
-        64 => {
+        step::DecimalStorage::D64 => {
             let cells = decimal_cells!(credit, values, FundedDecimal64Builder, i64, 8);
             finish_funded_decimal::<Decimal64Type>(cells, precision, scale, check_precision, i256::from)
         }
-        128 => {
+        step::DecimalStorage::D128 => {
             let cells = decimal_cells!(credit, values, FundedDecimal128Builder, i128, 16);
             finish_funded_decimal::<Decimal128Type>(cells, precision, scale, check_precision, i256::from_i128)
         }
-        256 => {
+        step::DecimalStorage::D256 => {
             let cells = decimal_cells!(credit, values, FundedDecimal256Builder, i256, 32);
             finish_funded_decimal::<Decimal256Type>(cells, precision, scale, check_precision, std::convert::identity)
         }
-        _ => Err(decimal_width()),
     }
 }
 
@@ -766,16 +826,21 @@ fn build_ready_lists(
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedColumn>> {
     let Some((item, width)) = packed_item(kind, layout) else { return Ok(None) };
-    if item.metadata().is_empty()
-        && let Some(column) = build_funded_float_lists(item, width, values, credit)?
-    {
+    if let Some(column) = build_funded_float_lists(item, width, values, credit)? {
         return Ok(Some(column));
     }
-    let numeric = ListValue::supports_numeric_arrow(item);
-    if !values.iter().map(Borrow::borrow).any(|value| packed_step::takes_packed(viewed(value), numeric)) {
+    if !can_pack_children(item, width, values) {
         return Ok(None);
     }
     build_packed_lists(item, width, values, check_precision, credit, memory)
+}
+
+fn can_pack_children(item: &Field, width: Option<i32>, values: &[impl Borrow<Value>]) -> bool {
+    let numeric = ListValue::supports_numeric_arrow(item);
+    let packed = values.iter().map(Borrow::borrow).any(|value| packed_step::takes_packed(viewed(value), numeric));
+    let zero = step::has_no_child(width);
+    let needs_cells = packed && !zero && values.iter().map(Borrow::borrow).any(|value| packed_step::needs_cells(viewed(value)));
+    step::packed_children(packed, zero, needs_cells)
 }
 
 /// The item and the fixed width of a layout that can take packed children.
@@ -825,15 +890,25 @@ fn count_children(values: &[impl Borrow<Value>], fixed: Option<usize>) -> Result
 
 fn push_children<'a>(flat: &mut FundedVec<Cow<'a, Value>>, value: &'a Value, fixed: Option<usize>) -> Result<()> {
     match value {
-        Value::Set(children) => for child in children { try_push(flat, Cow::Borrowed(child))?; },
-        Value::List(children) | Value::FixedSizeList(children) => for child in children.iter() { try_push(flat, child)?; },
+        Value::Set(children) => push_list_items(flat, children.iter().map(Cow::Borrowed)),
+        Value::List(children) | Value::FixedSizeList(children) => push_list_items(flat, children.iter()),
+        other => push_structured_children(flat, other, fixed),
+    }
+}
+
+fn push_structured_children<'a>(flat: &mut FundedVec<Cow<'a, Value>>, value: &'a Value, fixed: Option<usize>) -> Result<()> {
+    match value {
         Value::TimestampTzRange(period) => {
             try_push(flat, Cow::Owned(Value::instant(period.lower(), TimeUnit::Microsecond, "UTC")))?;
-            try_push(flat, Cow::Owned(Value::instant(period.upper(), TimeUnit::Microsecond, "UTC")))?;
+            try_push(flat, Cow::Owned(Value::instant(period.upper(), TimeUnit::Microsecond, "UTC")))
         }
-        Value::Map { entries, .. } => push_entries(flat, entries)?,
-        _ => for _ in 0..step::list_slots(None, fixed) { try_push(flat, Cow::Borrowed(&Value::Undefined))?; },
+        Value::Map { entries, .. } => push_entries(flat, entries),
+        _ => push_list_items(flat, std::iter::repeat_n(Cow::Borrowed(&Value::Undefined), step::list_slots(None, fixed))),
     }
+}
+
+fn push_list_items<'a>(flat: &mut FundedVec<Cow<'a, Value>>, children: impl Iterator<Item = Cow<'a, Value>>) -> Result<()> {
+    for child in children { try_push(flat, child)?; }
     Ok(())
 }
 
@@ -890,7 +965,16 @@ fn finish_list(
         let (offsets, owner) = offsets.finish_scalar();
         return FundedColumn::from_map(Arc::clone(field), (OffsetBuffer::new(offsets), owner), child, nulls, *sorted);
     }
+    finish_sequence(layout, offsets, child, nulls, rows)
+}
 
+fn finish_sequence(
+    layout: &DataType,
+    offsets: FundedBufferBuilder<i32>,
+    child: FundedColumn,
+    nulls: Option<(NullBuffer, Option<Arc<FundedAllocation>>)>,
+    rows: usize,
+) -> Result<FundedColumn> {
     // Child union nulls are represented by a leg, not an Arrow validity bitmap.
     let mut owners = child.owners().to_vec();
     let mut data = arrow_data::ArrayData::builder(layout.clone()).len(rows).add_child_data(child.array().to_data());
@@ -914,12 +998,6 @@ fn build_packed_lists(
     credit: &Credit,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedColumn>> {
-    // Fall back to the cell writer for mixtures of packed and populated row lists.
-    if step::has_no_child(width)
-        || values.iter().map(Borrow::borrow).any(|value| packed_step::needs_cells(viewed(value)))
-    {
-        return Ok(None);
-    }
     let mut lists = PackedLists::open(item, width, values.len(), check_precision, credit, memory)?;
     let mut ends = ListEnds::open(width.is_some(), values.len(), credit)?;
     for value in values.iter().map(Borrow::borrow) {
@@ -956,15 +1034,23 @@ impl<'a> PackedLists<'a> {
 
     /// Takes the children of one row. `false` where the packed layout cannot hold the row.
     fn append(&mut self, value: &Value) -> Result<bool> {
-        let child = match packed_step::packed_cell(list_cell(value), self.width) {
-            Plan::Pad(children) => self.pad(children)?,
-            Plan::Nothing => return Ok(true),
-            Plan::Take(list) => {
-                let Some(array) = self.take(list)? else { return Ok(false) };
-                array
+        match packed_step::packed_cell(list_cell(value), self.width) {
+            Plan::Pad(children) => {
+                let child = self.pad(children)?;
+                self.push_child(child)
             }
-            Plan::Unpacked => return Ok(false),
-        };
+            Plan::Nothing => Ok(true),
+            Plan::Take(list) => self.append_list(list),
+            Plan::Unpacked => Ok(false),
+        }
+    }
+
+    fn append_list(&mut self, list: &ListValue) -> Result<bool> {
+        let Some(array) = self.take(list)? else { return Ok(false); };
+        self.push_child(array)
+    }
+
+    fn push_child(&mut self, child: ArrayRef) -> Result<bool> {
         self.length = step::summed(self.length, child.len()).ok_or_else(list_overflow)?;
         try_push(&mut self.children, child)?;
         Ok(true)
@@ -996,6 +1082,11 @@ impl<'a> PackedLists<'a> {
         ) {
             return Ok(Some(array));
         }
+        self.relayout_child(source, array)
+    }
+
+    fn relayout_child(&mut self, source: &Field, array: ArrayRef) -> Result<Option<ArrayRef>> {
+        let wanted = self.item.data_type();
         let bound = crate::arrow_relayout_bound(array.as_ref(), source, self.item)?;
         try_push(&mut self.scratch, self.memory.reserve(bound)?)?;
         let Ok((_, aligned)) = crate::relayout_arrow_column(array, source, self.item) else { return Ok(None) };
@@ -1037,7 +1128,7 @@ fn build_funded_float_lists(
     values: &[impl Borrow<Value>],
     credit: &Credit,
 ) -> Result<Option<FundedColumn>> {
-    if step::has_no_child(width) {
+    if !step::try_float_storage(item.metadata().is_empty(), step::has_no_child(width)) {
         return Ok(None);
     }
     match item.data_type() {
@@ -1086,17 +1177,23 @@ where
 {
     match value {
         Value::Null | Value::Undefined => builder.append_nulls(step::padding(width))?,
-        Value::List(list) | Value::FixedSizeList(list) => {
-            let Some(array) = list.array().and_then(|array| array.as_any().downcast_ref::<PrimitiveArray<T>>()) else {
-                return Ok(false);
-            };
-            if !step::fits_width(width, array.len()) {
-                return Ok(false);
-            }
-            builder.append_page(crate::parts::page(array)?)?;
-        }
+        Value::List(list) | Value::FixedSizeList(list) => return append_float_page(builder, list, width),
         _ => return Ok(false),
     }
+    Ok(true)
+}
+
+fn append_float_page<T: ArrowPrimitiveType>(
+    builder: &mut FundedPrimitiveBuilder<T>, list: &ListValue, width: Option<i32>,
+) -> Result<bool>
+where
+    T::Native: Send + Sync + std::panic::RefUnwindSafe + 'static,
+{
+    let Some(array) = list.array().and_then(|array| array.as_any().downcast_ref::<PrimitiveArray<T>>()) else {
+        return Ok(false);
+    };
+    if !step::fits_width(width, array.len()) { return Ok(false); }
+    builder.append_page(crate::parts::page(array)?)?;
     Ok(true)
 }
 
@@ -1111,6 +1208,13 @@ fn build_union(
     let DataType::Union(fields, UnionMode::Dense) = field.data_type() else {
         return build_in(&from_field(&field)?, values, check_precision, credit, memory);
     };
+    build_dense_union(fields, values, check_precision, credit, memory)
+}
+
+fn build_dense_union(
+    fields: &arrow_schema::UnionFields, values: &[impl Borrow<Value>], check_precision: bool,
+    credit: &Credit, memory: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
     let legs = fields.iter().map(|(_, field)| from_field(field)).collect::<Result<Vec<_>>>()?;
     let ids = fields.iter().map(|(id, _)| id).collect::<Vec<_>>();
     let admissions = legs.iter().map(Admission::new).collect::<Vec<_>>();
@@ -1118,9 +1222,7 @@ fn build_union(
     let mut places = crate::UnionPlaces::new(legs.len());
     let mut union_builder = FundedUnionBuilder::dense(credit, fields.clone());
     for value in values.iter().map(Borrow::borrow) {
-        let leg = crate::union_legs::writing_leg(matches!(value, Value::Undefined), admissions.len(), |at| {
-            admissions.get(at).is_some_and(|leg| leg.accepts(value))
-        }).ok_or_else(|| Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg"))?;
+        let leg = funded_union_leg(value, &admissions)?;
         let offset = places.place(leg).ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets")
         })?;
@@ -1136,6 +1238,12 @@ fn build_union(
         .map(|(leg, vals)| build_in(leg, &vals, check_precision, credit, memory))
         .collect::<Result<Vec<_>>>()?;
     union_builder.finish(child_cols)
+}
+
+fn funded_union_leg(value: &Value, admissions: &[Admission<'_>]) -> Result<usize> {
+    crate::union_legs::writing_leg(matches!(value, Value::Undefined), admissions.len(), |at| {
+        admissions.get(at).is_some_and(|leg| leg.accepts(value))
+    }).ok_or_else(|| Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg"))
 }
 
 fn build_runs(
@@ -1173,28 +1281,22 @@ pub fn pack_funded_runs(
 
 pub(crate) fn build_run_ends(width: RunEndWidth, ends: &[usize], credit: &Credit) -> Result<FundedColumn> {
     match width {
-        RunEndWidth::I16 => {
-            let mut builder = FundedInt16Builder::with_capacity(credit, ends.len())?;
-            for &end in ends {
-                builder.append_value(run_end16(end).ok_or_else(run_overflow)?)?;
-            }
-            builder.finish()
-        }
-        RunEndWidth::I32 => {
-            let mut builder = FundedInt32Builder::with_capacity(credit, ends.len())?;
-            for &end in ends {
-                builder.append_value(run_end32(end).ok_or_else(run_overflow)?)?;
-            }
-            builder.finish()
-        }
-        RunEndWidth::I64 => {
-            let mut builder = FundedInt64Builder::with_capacity(credit, ends.len())?;
-            for &end in ends {
-                builder.append_value(run_end64(end).ok_or_else(run_overflow)?)?;
-            }
-            builder.finish()
-        }
+        RunEndWidth::I16 => write_run_ends(FundedInt16Builder::with_capacity(credit, ends.len())?, ends, run_end16),
+        RunEndWidth::I32 => write_run_ends(FundedInt32Builder::with_capacity(credit, ends.len())?, ends, run_end32),
+        RunEndWidth::I64 => write_run_ends(FundedInt64Builder::with_capacity(credit, ends.len())?, ends, run_end64),
     }
+}
+
+fn write_run_ends<T: ArrowPrimitiveType>(
+    mut builder: FundedPrimitiveBuilder<T>, ends: &[usize], convert: impl Fn(usize) -> Option<T::Native>,
+) -> Result<FundedColumn>
+where
+    T::Native: Send + Sync + std::panic::RefUnwindSafe + 'static,
+{
+    for &end in ends {
+        builder.append_value(convert(end).ok_or_else(run_overflow)?)?;
+    }
+    builder.finish()
 }
 
 #[test]

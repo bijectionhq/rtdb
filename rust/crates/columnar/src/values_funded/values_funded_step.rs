@@ -194,3 +194,68 @@ pub(super) fn byte_extent(total: usize, nullable: bool, width: Option<usize>) ->
         },
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_packed && !zero_width && !needs_cells),
+))]
+pub(crate) fn packed_children(has_packed: bool, zero_width: bool, needs_cells: bool) -> bool {
+    has_packed && !zero_width && !needs_cells
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bare && !zero_width),
+))]
+pub(crate) fn try_float_storage(bare: bool, zero_width: bool) -> bool {
+    bare && !zero_width
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (requested && bounded),
+))]
+pub(crate) fn check_coefficient(requested: bool, bounded: bool) -> bool {
+    requested && bounded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bits == 32),
+))]
+pub(crate) fn small_time(bits: u8) -> bool {
+    bits == 32
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DecimalStorage { D32, D64, D128, D256 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out == Some(DecimalStorage::D32)) <==> bits == 32,
+        (out == Some(DecimalStorage::D64)) <==> bits == 64,
+        (out == Some(DecimalStorage::D128)) <==> bits == 128,
+        (out == Some(DecimalStorage::D256)) <==> bits == 256,
+        out is None <==> (bits != 32 && bits != 64 && bits != 128 && bits != 256),
+))]
+pub(super) fn decimal_storage(bits: u16) -> Option<DecimalStorage> {
+    match bits {
+        32 => Some(DecimalStorage::D32),
+        64 => Some(DecimalStorage::D64),
+        128 => Some(DecimalStorage::D128),
+        256 => Some(DecimalStorage::D256),
+        _ => None,
+    }
+}
+
+#[test]
+fn packed_lists_require_storage_and_exclude_cell_writes() {
+    assert!(packed_children(true, false, false));
+    assert!(!packed_children(true, false, true));
+    assert!(!packed_children(false, false, false));
+    assert!(!packed_children(true, true, false));
+}
+
+#[test]
+fn decimal_storage_refuses_intermediate_widths() {
+    assert_eq!(decimal_storage(32), Some(DecimalStorage::D32));
+    assert_eq!(decimal_storage(96), None);
+    assert_eq!(decimal_storage(256), Some(DecimalStorage::D256));
+}

@@ -9183,6 +9183,28 @@ rust/crates/columnar/src/values_funded.rs	build_byte_slab	shell	Allocates slab_w
 rust/crates/columnar/src/values_funded.rs	fill_byte_slab	shell	Writes bytes to text_bytes bounds and records each end offset.
 rust/crates/columnar/src/values_funded.rs	finish_byte_array	shell	Freezes the validity bitmap and attaches owners to the Arrow byte array.
 rust/crates/columnar/src/values_funded.rs	write_byte_rows	shell	Streams measured rows and their validity into funded buffers.
+rust/crates/columnar/src/values_funded.rs	append_float_page	shell	Appends a primitive float page admitted by fits_width.
+rust/crates/columnar/src/values_funded.rs	append_list	shell	Takes a compatible packed array and appends it to the funded children.
+rust/crates/columnar/src/values_funded.rs	build_binary_storage	shell	Routes binary and UUID payloads to their byte writers.
+rust/crates/columnar/src/values_funded.rs	build_catalog_id	shell	Writes catalog identifiers into signed 32-bit columns.
+rust/crates/columnar/src/values_funded.rs	build_clock_time	shell	Uses small_time to select the clock representation.
+rust/crates/columnar/src/values_funded.rs	build_container	shell	Routes nested layouts to funded child builders.
+rust/crates/columnar/src/values_funded.rs	build_dense_union	shell	Writes dense children using writing_leg and UnionPlaces.
+rust/crates/columnar/src/values_funded.rs	build_instant_or_duration	shell	Delegates timestamp, duration and interval storage.
+rust/crates/columnar/src/values_funded.rs	build_month_day_interval	shell	Writes interval components to the month-day-nanosecond builder.
+rust/crates/columnar/src/values_funded.rs	build_number	shell	Dispatches Boolean, integer and floating point builders.
+rust/crates/columnar/src/values_funded.rs	can_pack_children	shell	Collects takes_packed and needs_cells facts for packed_children.
+rust/crates/columnar/src/values_funded.rs	date_days	shell	Reads the day payload returned by CalendarDate.
+rust/crates/columnar/src/values_funded.rs	date_millis	shell	Reads the millisecond payload returned by CalendarDate.
+rust/crates/columnar/src/values_funded.rs	evaluated_group_bytes	shell	Folds per-row bounds with summed within the group_end span.
+rust/crates/columnar/src/values_funded.rs	finish_sequence	shell	Freezes offsets and null buffers for Arrow sequence storage.
+rust/crates/columnar/src/values_funded.rs	funded_union_leg	shell	Supplies value admission to writing_leg.
+rust/crates/columnar/src/values_funded.rs	push_child	shell	Uses summed for the next length and appends the child array.
+rust/crates/columnar/src/values_funded.rs	push_list_items	shell	Appends the given borrowed or owned children to funded storage.
+rust/crates/columnar/src/values_funded.rs	push_structured_children	shell	Writes map or period components and pads absent lists with list_slots.
+rust/crates/columnar/src/values_funded.rs	relayout_child	shell	Reserves the Arrow relayout bound and checks the resulting storage type.
+rust/crates/columnar/src/values_funded.rs	validate_coefficients	shell	Applies check_coefficient before scanning for decimal precision errors.
+rust/crates/columnar/src/values_funded.rs	write_run_ends	shell	Appends offsets after the width-specific run end check.
 rust/crates/conformance/src/client.rs	answer_guard	shell	Obtains the guard from single_answer, applies the intervening batch, and submits the guarded check.
 rust/crates/conformance/src/client.rs	apply	shell	Submits a setup request and requires setup_applied on its public decision.
 rust/crates/conformance/src/client.rs	changes	shell	While changes_pending, checks change_page and follows, collects the changes returned by row_change for window_events and advances the cursor.
