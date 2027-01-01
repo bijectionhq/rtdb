@@ -462,8 +462,10 @@ fn project_lineage_mask(meta: Option<&DbHead>, mask: Option<Arc<LineageErasures>
 fn table_erase_witness(
     tries: &TableTries, mask: Option<&Arc<LineageErasures>>, ancestors: &[rtdb_fold_core::ancestry::Ancestor],
 ) -> Option<Version> {
-    let (Some(witness), Some(_)) = (tries.last_erase(), oldest_tainted(tries)) else { return None };
-    mask.is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)).then_some(witness)
+    let witness = tries.last_erase()?;
+    let erased = mask?;
+    let tainted = tries.files().iter().any(|file| file.tainted);
+    (tainted && erased.hold_erase_at(ancestors, witness.0)).then_some(witness)
 }
 
 #[expect(clippy::too_many_arguments, reason = "pure table planning inputs")]
@@ -473,14 +475,14 @@ fn plan_base_table_jobs(
     meta: Option<&DbHead>, held: &HeldFiles, idle: &BTreeSet<ObjectName>, turn: u64, target: u64,
 ) -> Result<Vec<CompactionJob>> {
     let pruned_below = job_plan_step::raised_floor_unmet(pruning.map(|floor| floor.0), catalog.pruned_through(table).map(|pruned| pruned.0));
-    let any_idle = tries.files().iter().any(|file| idle.contains(&file.meta.object.name));
+    let any_idle = !idle.is_empty() && tries.files().iter().any(|file| idle.contains(&file.meta.object.name));
     if job_plan_step::table_pruning_eligible(pruning.is_some(), pruned_below, held.apart.contains(table), any_idle)
         && let Some(pruning_horizon) = pruning
         && let Some(job) = plan_pruning_job(tries, base, witness, mask, pruning_horizon, meta)?
     {
         return Ok(vec![job]);
     }
-    table_jobs(tries, base, witness, mask, horizon, meta, held, turn, target)
+    table_jobs(tries, base, witness, mask, horizon, meta, held, idle, turn, target)
 }
 
 /// The earliest time by which a closed unit in an input of `job` is to be removed.
@@ -833,9 +835,10 @@ fn attach_table_job_context(
     jobs: &mut [CompactionJob], tries: &TableTries, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
     horizon: Option<Timestamp>,
 ) {
-    let tainted: BTreeSet<ObjectName> = tries.files().iter().filter(|file| file.tainted).map(|file| file.meta.object.name).collect();
+    // TableTries derives taint from this same admission and last erase, including for inherited files.
+    let last_erase = witness.and(tries.last_erase());
     for job in jobs {
-        let absorbs = job.names().any(|name| tainted.contains(&name));
+        let absorbs = last_erase.is_some_and(|erase| job.inputs.iter().any(|input| input.admitted() < erase));
         job.absorbs_erase = input_witness(absorbs, witness);
         job.mask = mask.cloned();
         job.horizon = crate::compact::horizon_step::horizon_of_whole(horizon, job.inputs.len(), tries.files().len());
@@ -845,19 +848,20 @@ fn attach_table_job_context(
 #[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
 fn table_jobs(
     tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
-    horizon: Option<Timestamp>, fold: Option<&DbHead>, held: &HeldFiles, turn: u64, target: u64,
+    horizon: Option<Timestamp>, fold: Option<&DbHead>, held: &HeldFiles, idle: &BTreeSet<ObjectName>, turn: u64, target: u64,
 ) -> Result<Vec<CompactionJob>> {
-    let idle = held.idle();
     let mut rolls = SingleRollUps::new(tries, base, fold);
     let mut jobs = if held.apart.contains(tries.table()) {
-        plan_apart_jobs(&mut rolls, &idle, witness.is_some())?
+        plan_apart_jobs(&mut rolls, idle, witness.is_some())?
     } else {
-        plan_compaction_jobs(tries, base, witness.is_some(), fold, &idle, turn, target)?
+        plan_compaction_jobs(tries, base, witness.is_some(), fold, idle, turn, target)?
     };
     jobs.extend(plan_trial_jobs(&mut rolls, held, &jobs, witness.is_some(), turn)?);
     drop(rolls);
-    let taken = taken(&jobs, &idle);
-    jobs.extend(plan_fork_cap_jobs(tries, base, &taken, witness.is_some(), fold, turn)?);
+    if fold.is_some_and(can_have_caps) {
+        let taken = taken(&jobs, idle);
+        jobs.extend(plan_fork_cap_jobs(tries, base, &taken, witness.is_some(), fold, turn)?);
+    }
     attach_table_job_context(&mut jobs, tries, witness, mask, horizon);
     Ok(jobs)
 }
@@ -1253,10 +1257,6 @@ pub(crate) fn plan_full_file_jobs(
         .collect()
 }
 
-fn oldest_tainted(tries: &TableTries) -> Option<Version> {
-    tries.files().iter().filter(|file| file.tainted).map(|file| file.admitted).min()
-}
-
 struct SplitFile<'a> {
     source: &'a CatalogFile,
     checked: &'a mut bool,
@@ -1548,6 +1548,37 @@ pub(crate) mod tests {
             output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
             absorbs_erase, horizon, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
         }
+    }
+
+    #[tokio::test]
+    async fn only_jobs_taking_an_older_admission_witness_the_erase_and_only_the_whole_table_gets_a_horizon() {
+        let table = TableRef::new("public", "logs");
+        let descriptors = (1..=6).map(|seq| test_descriptor(seq, TrieKey::l0(Version(seq)).unwrap())).collect();
+        let tries = test_tries(&table, descriptors, true).await;
+        let erase = tries.last_erase().unwrap();
+        let mut mask = LineageErasures::default();
+        mask.read_own_through(Some(erase.0 - 1));
+        assert_eq!(table_erase_witness(&tries, Some(&Arc::new(mask)), &[]), None);
+        let mut mask = LineageErasures::default();
+        mask.read_own_through(Some(erase.0));
+        let mask = Arc::new(mask);
+        let horizon = Some(Timestamp(42));
+        let plan = |held: &HeldFiles, mask: Option<&Arc<LineageErasures>>| {
+            let witness = table_erase_witness(&tries, mask, &[]);
+            table_jobs(&tries, Version(7), witness, mask, horizon, None, held, &held.idle(), 0, 100).unwrap()
+        };
+        let mut held = HeldFiles::default();
+        held.withheld.insert(input(2, FileClass::L0, None).name());
+        held.due.insert(input(3, FileClass::L0, None).name());
+        let separate = plan(&held, Some(&mask));
+        assert_eq!(separate.iter().map(|job| job.absorbs_erase).collect::<Vec<_>>(), [Some(erase), None]);
+        assert_eq!(separate[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 4, 5, 6]);
+        assert_eq!(separate[1].names().map(|name| name.seq).collect::<Vec<_>>(), [3]);
+        assert!(separate.iter().all(|job| job.horizon().is_none() && Arc::ptr_eq(job.mask.as_ref().unwrap(), &mask)));
+        let unread = plan(&held, None);
+        assert!(unread.iter().all(|job| job.absorbs_erase.is_none() && job.inputs().iter().all(|input| input.admitted() >= erase)));
+        let full = plan(&HeldFiles::default(), Some(&mask));
+        assert_eq!((full[0].inputs().len(), full[0].absorbs_erase, full[0].horizon()), (6, Some(erase), horizon));
     }
 
     #[tokio::test]
