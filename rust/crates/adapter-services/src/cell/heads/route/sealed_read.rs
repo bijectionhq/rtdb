@@ -32,13 +32,7 @@ impl BoundHeads {
         let page = async {
             let read = AdapterRows::read_typed_columnar_bounded(
                 sealed.head(), &sealed.files(), &queries, Some(at), &scope, false, request.max_page_bytes, request.work.clone(),
-            ).await.map_err(|error| {
-                if error.has_detail(public::CUT_RETIRED) {
-                    Reason::CutRetired(proto::CutRetired { cut: Some(named.clone()) })
-                } else {
-                    refusal(&error)
-                }
-            })?;
+            ).await.map_err(|error| snapshot_failure(&error, &named))?;
             let cut = crate::protocol::pages::read_cut(request.database, &read)?;
             let evidence = snapshot_evidence(&sealed, &cut).await?;
             let page = typed_read_page(cut, &read, Some(evidence), Some(&[]), &tokens).await?;
@@ -46,21 +40,20 @@ impl BoundHeads {
         }.await;
         // The hold and the authority are confirmed again after the read, so a page never outlives either; the page is
         // released by the authority confirmed then.
-        let current = async {
+        let page = async {
             self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
             self.confirm_reader(id, admitted, &pool, &scope).await?;
             self.sealed_read_release(id).await?;
-            let page = sealed.clear_family(page).await.map_err(|error| refusal(&error))?;
-            Ok(page)
-        }.await;
-        let page = match current {
-            Ok(current) => current,
-            Err(refusal) => {
-                request.work.discard();
-                return Err(refusal);
-            }
-        };
+            sealed.clear_family(page).await.map_err(|error| refusal(&error))
+        }.await.inspect_err(|_| request.work.discard())?;
         page.transpose()
+    }
+}
+
+fn snapshot_failure(error: &Anomaly, named: &proto::Cut) -> Reason {
+    match page_step::retired_snapshot(error.has_detail(public::CUT_RETIRED), named) {
+        Some(cut) => Reason::CutRetired(proto::CutRetired { cut: Some(cut.clone()) }),
+        None => refusal(error),
     }
 }
 
@@ -78,20 +71,29 @@ fn check_snapshot_cut(sealed: &SealedDatabase, at: u64, named: &proto::Cut) -> R
 async fn snapshot_evidence(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<proto::ReadCutEvidence> {
     let answered = cut.told().map_err(|_| Reason::Internal(Empty {}))?.position;
     if answered == 0 { return Ok(genesis_cut_evidence()); }
+    let opening = sealed.cut_opening(answered).await.map_err(|error| cut_refusal(&error, cut))?;
+    snapshot_opening(opening, answered, cut)
+}
+
+fn snapshot_opening(
+    opening: Option<rtdb_database::serving::CutOpening>, answered: u64, cut: &proto::Cut,
+) -> Reply<proto::ReadCutEvidence> {
     use rtdb_database::serving::CutOpening;
-    match sealed.cut_opening(answered).await.map_err(|error| cut_refusal(&error, cut))? {
+    match opening {
         // The birth record opens the cut its database was born at. It signs no earlier one.
         Some(CutOpening::Birth(birth)) => birth_cut_evidence(&birth).map_err(|error| refusal(&error)),
         Some(CutOpening::Inherited { through, .. }) => Err(Reason::CutUnsealable(proto::CutUnsealable {
             cut: Some(cut.clone()), inherited_through: Some(through.0),
         })),
-        Some(CutOpening::Frame(packet)) => {
-            if requires_certificate(&packet, cut)? {
-                return Err(Reason::CertificateRequired(proto::CertificateRequired { cut: Some(cut.clone()) }));
-            }
-            frame_of_version(&packet, Version(answered)).and_then(|at| frame_cut_evidence(&packet, at).ok())
-                .ok_or_else(|| seal_unavailable(cut))
-        }
+        Some(CutOpening::Frame(packet)) => snapshot_packet(&packet, answered, cut),
         None => Err(seal_unavailable(cut)),
     }
+}
+
+fn snapshot_packet(packet: &rtdb_log::CommittedPacket, answered: u64, cut: &proto::Cut) -> Reply<proto::ReadCutEvidence> {
+    if requires_certificate(packet, cut)? {
+        return Err(Reason::CertificateRequired(proto::CertificateRequired { cut: Some(cut.clone()) }));
+    }
+    let opened = frame_of_version(packet, Version(answered)).map(|at| frame_cut_evidence(packet, at));
+    page_step::snapshot_frame(opened).ok_or_else(|| seal_unavailable(cut))
 }

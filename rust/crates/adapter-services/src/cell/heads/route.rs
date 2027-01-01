@@ -29,13 +29,13 @@ use rtdb_trust::{authorization::DirectoryRead, session::DatabaseSession};
 
 use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
 use route_step::{
-    CapableBindingStep, SeenOutcome, ServedKind, SubscribeGate,
-    birth_generation_unchanged, capability_name_matches, capable_binding_step, classify_confirmed,
-    confirmed_or_end_checks_capability, fork_birth_is_imported,
+    SeenOutcome, ServedKind, SubscribeGate,
+    birth_generation_unchanged, classify_confirmed,
+    fork_birth_is_imported,
     opened_scope_audience_salt_present, renewed_wall_micros,
     served_outcome_kind, subscribe_feed_gate, trust_root_lookup_admitted,
 };
-use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, configured_birth, names, pool_told}};
+use super::{address_step::{Confirmed, PoolTold, asks_elsewhere, configured_birth, pool_told}};
 
 mod pool_envelope;
 mod pool_watch;
@@ -144,13 +144,7 @@ impl NodeHeads {
         }
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
-        let binding = if let Some(name) = name {
-            principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
-            self.access.binding(db, principal.tenant_member(), |birth_name| Ok(configured_birth(birth_name.map(|birth| birth == name))))
-                .await.map_err(|error| refusal(&error))?.map_err(super::unbound)?
-        } else {
-            self.resolve_database(principal, db).await.map_err(|error| refusal(&error))??
-        };
+        let binding = self.configured_binding(principal, db, name).await?;
         let Binding { database: admitted, pool, name: published, .. } = binding;
         let birth = match name {
             Some(name) => Some(self.name_birth(name, published.as_deref(), &pool, db).await?),
@@ -166,6 +160,17 @@ impl NodeHeads {
         Ok(reply)
     }
 
+    async fn configured_binding(&self, principal: &Principal, db: uuid::Uuid, name: Option<&str>) -> Reply<Binding> {
+        let binding = if let Some(name) = name {
+            principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
+            self.access.binding(db, principal.tenant_member(), |birth_name| Ok(configured_birth(birth_name.map(|birth| birth == name))))
+                .await.map_err(|error| refusal(&error))?.map_err(super::unbound)?
+        } else {
+            self.resolve_database(principal, db).await.map_err(|error| refusal(&error))??
+        };
+        Ok(binding)
+    }
+
     async fn answer_capable(
         &self, principal: &Principal, capability: &DatabaseSession, query: HeadQuery, database_id: Bytes,
         writer_epoch: Option<u64>, challenge: Option<[u8; 32]>,
@@ -176,16 +181,7 @@ impl NodeHeads {
         let pool = watch.serving_pool();
         let binding = self.capable_binding(watch, principal, capability, db).await?;
         let published = binding.name.as_deref();
-        // A grant names a database by its id, so the id stands for the published name. No other name does.
-        let name = match name {
-            None => None,
-            Some(name) if capability_name_matches(Some(name) == published, name == db.to_string()) => Some(published.ok_or(Reason::Unavailable(Empty {}))?),
-            Some(other) => return Err(self.unnamed(other, published, pool, db).await),
-        };
-        let named = match name {
-            Some(name) => Some((name, self.name_birth(name, published, pool, db).await?)),
-            None => None,
-        };
+        let named = self.capability_birth(name, published, pool, db).await?;
         // The clock is read first, so the head is no older than the time says.
         let observation = challenge.map(|challenge| Observation { challenge, at: Timestamp(watch.wall.now().as_micros()) });
         let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.get())
@@ -202,6 +198,18 @@ impl NodeHeads {
         Ok(reply)
     }
 
+    /// The database id can stand for the published name, but no other name can.
+    async fn capability_birth<'a>(
+        &self, asked: Option<&'a str>, published: Option<&'a str>, pool: &str, db: uuid::Uuid,
+    ) -> Reply<Option<(&'a str, std::num::NonZeroU64)>> {
+        let Some(name) = asked else { return Ok(None); };
+        let name = match route_step::incarnation_name(name, published, Some(name) == published, name == db.to_string()) {
+            Ok(name) => name.ok_or(Reason::Unavailable(Empty {}))?,
+            Err(other) => return Err(self.unnamed(other, published, pool, db).await),
+        };
+        Ok(Some((name, self.name_birth(name, published, pool, db).await?)))
+    }
+
     /// The binding of `db` in this pool, once its audience and `capability` admit a read of all its rows.
     async fn capable_binding(
         &self, watch: &PoolWatch, principal: &Principal, capability: &DatabaseSession, db: uuid::Uuid,
@@ -209,10 +217,10 @@ impl NodeHeads {
         self.confirmed_or_end(watch, principal, db, watch.confirm_database(self, principal, db).await).await?;
         let found = self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await.map_err(|error| refusal(&error))?;
         let in_serving = found.as_ref().is_ok_and(|b| in_pool(&b.pool, watch.serving_pool()));
-        match (capable_binding_step(found.is_ok(), in_serving), found) {
-            (CapableBindingStep::Admitted, Ok(binding)) => Ok(binding),
-            (CapableBindingStep::WrongPool, _) | (CapableBindingStep::Admitted, Err(_)) => Err(Reason::Unavailable(Empty {})),
-            (CapableBindingStep::Unbound, _) => Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
+        match route_step::local_binding(found, in_serving) {
+            route_step::BoundHere::Here(binding) => Ok(binding),
+            route_step::BoundHere::Elsewhere => Err(Reason::Unavailable(Empty {})),
+            route_step::BoundHere::Unknown => Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
         }
     }
 
@@ -245,12 +253,9 @@ impl NodeHeads {
     async fn end_or_unknown(
         &self, principal: &Principal, capability: &DatabaseSession, db: uuid::Uuid, now: bijection_effects::WallTime,
     ) -> Reason {
-        let named_key = match capability.coverage() {
-            rtdb_trust::acl::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => match reads(capability, db, birth_key, now) {
-                Ok(admitted) => admitted.then_some(birth_key.as_slice()),
-                Err(error) => return refusal(&error),
-            },
-            _ => None,
+        let named_key = match named_end_key(capability, db, now) {
+            Ok(key) => key,
+            Err(error) => return refusal(&error),
         };
         match self.access.told_end(db, principal.tenant_member(), covers(capability, db, now), named_key).await {
             Ok(Some(end)) => super::name_gone(end),
@@ -272,13 +277,9 @@ impl NodeHeads {
         let now = watch.wall.now();
         let cap = principal.role_session();
         let same_cell = cap.is_some_and(|c| c.cell().as_str() == self.access.cell());
-        match cap {
-            Some(capability) if confirmed_or_end_checks_capability(true, elsewhere, same_cell) => match capability.check(now) {
-                Ok(()) => Err(self.end_or_unknown(principal, capability, db, now).await),
-                Err(ended) => Err(refusal(&ended)),
-            },
-            _ => Err(refusal(&error)),
-        }
+        let capability = route_step::end_capability(cap, elsewhere, same_cell).ok_or_else(|| refusal(&error))?;
+        capability.check(now).map_err(|ended| refusal(&ended))?;
+        Err(self.end_or_unknown(principal, capability, db, now).await)
     }
 
     /// Whether `capability` reaches a read of this node's cell. `right` says that it holds the right of the read.
@@ -327,20 +328,23 @@ fn authorize_whole_name(principal: &Principal, name: Option<&str>, right: Right)
     granted(name, |name| principal.authorize_whole(name, right))
 }
 
+fn named_end_key(capability: &DatabaseSession, db: uuid::Uuid, now: WallTime) -> Result<Option<&[u8]>> {
+    match capability.coverage() {
+        rtdb_trust::acl::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => {
+            let admitted = reads(capability, db, birth_key, now)?;
+            Ok(route_step::end_key(admitted, birth_key.as_slice()))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Whether a grant names the database that was born as `name`, by the answer of `authorize`. A refusal of the whole name is no
 /// error: it is told only as [`super::unbound`] says, and an error here would show that the id has a database.
 fn granted<T>(name: Option<&str>, authorize: impl FnOnce(&str) -> Result<T>) -> Result<bool> {
-    let judged = name.map(authorize);
-    let grant = match &judged {
-        None => NameGrant::Unnamed,
-        Some(Ok(_)) => NameGrant::Covered,
-        Some(Err(error)) if error.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED => NameGrant::Ungranted,
-        Some(Err(_)) => NameGrant::Refused,
-    };
-    match (names(grant), judged) {
-        (None, Some(Err(error))) => Err(error),
-        (named, _) => Ok(named == Some(true)),
-    }
+    let judged = name.map(|name| authorize(name).map_err(|error| {
+        (error.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED, error)
+    }));
+    super::address_step::granted_name(judged)
 }
 
 pub fn refused(reason: Reason) -> Kind {
@@ -469,27 +473,7 @@ impl BoundHeads {
     pub async fn database_route(&self, database: DatabaseId) -> Reply<proto::DatabaseRoute> {
         let db = uuid::Uuid::from_bytes(database.0);
         let route = if let Some(capability) = self.principal.role_session() {
-            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
-            let now = watch.wall.now();
-            capability.check(now).map_err(|error| refusal(&error))?;
-            let member = self.principal.tenant_member();
-            let found = self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers_key(capability, db, now))
-                .await.map_err(|error| refusal(&error))?;
-            let (birth_key, route) = match found {
-                Ok(found) => found,
-                Err(_) => return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await),
-            };
-            if let PoolTold::OutsideCeiling = pool_told(Some(in_ceiling(capability, route.pool.as_str()))) {
-                return Err(outside_ceiling());
-            }
-            let pool = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
-                .map_err(|_| Reason::Unauthorized(Default::default()))?;
-            self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
-            watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
-                pool: &pool, id: database.0, birth_key: &birth_key,
-            })?;
-            route
+            self.capability_route(database, capability).await?
         } else {
             let principal = &self.principal;
             let user = principal.tenant_member();
@@ -502,6 +486,33 @@ impl BoundHeads {
             route
         };
         Ok(proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 })
+    }
+
+    async fn capability_route(
+        &self, database: DatabaseId, capability: &DatabaseSession,
+    ) -> Reply<rtdb_cell::head_access::DatabaseRoute> {
+        let db = database.uuid();
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
+        let now = watch.wall.now();
+        capability.check(now).map_err(|error| refusal(&error))?;
+        let member = self.principal.tenant_member();
+        let found = self.heads.access.route(db, |access| access.admits(member), |_| Ok(true), covers_key(capability, db, now))
+            .await.map_err(|error| refusal(&error))?;
+        let (birth_key, route) = match route_step::known_route(found) {
+            Some(found) => found,
+            None => return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await),
+        };
+        if let PoolTold::OutsideCeiling = pool_told(Some(in_ceiling(capability, route.pool.as_str()))) {
+            return Err(outside_ceiling());
+        }
+        let pool = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
+            .map_err(|_| Reason::Unauthorized(Default::default()))?;
+        self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
+        watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
+            pool: &pool, id: database.0, birth_key: &birth_key,
+        })?;
+        Ok(route)
     }
 
     /// Called only after attaching any recovery evidence for this scope.
@@ -549,26 +560,32 @@ impl BoundHeads {
     }
 
     /// The database and its pool, for a principal that may read its metadata.
+    async fn capability_address(
+        &self, db: uuid::Uuid, capability: &DatabaseSession,
+    ) -> Reply<(AdmittedDatabase, String)> {
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
+        let now = watch.wall.now();
+        capability.check(now).map_err(|error| refusal(&error))?;
+        let confirmed = admitted_here(watch.confirm_database(&self.heads, &self.principal, db).await);
+        if let Some((admitted, _)) = confirmed.map_err(|error| refusal(&error))? {
+            Ok((admitted, watch.serving_pool().to_owned()))
+        } else if let Some(route) = self.heads.access.moved_from(
+            capability.pool().as_str(), db, |access| access.admits(self.principal.tenant_member()), covers_key(capability, db, now),
+        ).await.map_err(|error| refusal(&error))? {
+            self.heads.access.confirm_database_route(db, &rtdb_cell::head_access::DatabaseRoute {
+                pool: route.pool.clone(), generation: route.generation,
+            }).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
+            Err(super::moved(route.pool, route.generation))
+        } else {
+            Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await)
+        }
+    }
+
     async fn readable_address(&self, database: DatabaseId) -> Reply<(AdmittedDatabase, String)> {
         let db = uuid::Uuid::from_bytes(database.0);
         Ok(if let Some(capability) = self.principal.role_session() {
-            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
-            let now = watch.wall.now();
-            capability.check(now).map_err(|error| refusal(&error))?;
-            let confirmed = admitted_here(watch.confirm_database(&self.heads, &self.principal, db).await);
-            if let Some((admitted, _)) = confirmed.map_err(|error| refusal(&error))? {
-                (admitted, watch.serving_pool().to_owned())
-            } else if let Some(route) = self.heads.access.moved_from(
-                capability.pool().as_str(), db, |access| access.admits(self.principal.tenant_member()), covers_key(capability, db, now),
-            ).await.map_err(|error| refusal(&error))? {
-                self.heads.access.confirm_database_route(db, &rtdb_cell::head_access::DatabaseRoute {
-                    pool: route.pool.clone(), generation: route.generation,
-                }).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
-                return Err(super::moved(route.pool, route.generation));
-            } else {
-                return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await);
-            }
+            self.capability_address(db, capability).await?
         } else {
             let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
             (admitted, pool)

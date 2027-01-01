@@ -16,16 +16,7 @@ pub fn confirmed(
     database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead,
 ) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: Some(head.position), time_micros: head.time_micros };
-    let (kind, floor) = match head.kind {
-        ConfirmedKind::Awake { restorable_floor } => (Kind::Awake(proto::AwakeHead {}), restorable_floor),
-        ConfirmedKind::Parked { through, root, sealed, restorable_floor } => (Kind::Parked(proto::ParkedHead {
-            through: through.0,
-            opaque_root_digest: Bytes::copy_from_slice(&root),
-            evidence: sealed.as_ref().and_then(parked_seal).map(proto::parked_head::Evidence::Exact),
-        }), restorable_floor),
-        ConfirmedKind::Moved { pool, route_generation } => return Err(moved(pool, route_generation)),
-        ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::CutRetired { cut: Some(cut) })),
-    };
+    let (kind, floor) = confirmed_kind(head.kind, &cut)?;
     let scope = proto::ServingScope::placed(
         proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch.0 }, pool, cell,
     );
@@ -48,10 +39,22 @@ pub fn confirmed(
     })
 }
 
+fn confirmed_kind(kind: ConfirmedKind, cut: &proto::Cut) -> Outcome<(Kind, FloorEvidence)> {
+    Ok(match kind {
+        ConfirmedKind::Awake { restorable_floor } => (Kind::Awake(proto::AwakeHead {}), restorable_floor),
+        ConfirmedKind::Parked { through, root, sealed, restorable_floor } => (Kind::Parked(proto::ParkedHead {
+            through: through.0,
+            opaque_root_digest: Bytes::copy_from_slice(&root),
+            evidence: sealed.as_ref().and_then(parked_seal).map(proto::parked_head::Evidence::Exact),
+        }), restorable_floor),
+        ConfirmedKind::Moved { pool, route_generation } => return Err(moved(pool, route_generation)),
+        ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::CutRetired { cut: Some(cut.clone()) })),
+    })
+}
+
 pub(crate) fn floor_evidence(
     database_id: &Bytes, floor: FloorEvidence,
 ) -> rtdb_value::error::Result<proto::RestorableFloor> {
-    use proto::restorable_floor::Evidence;
     let (position, time_micros, proof) = match floor {
         FloorEvidence::Exact { floor, at, packet } => {
             let ExactFrame { sealed, frame, .. } = exact_frame(&packet, at)?;
@@ -59,20 +62,28 @@ pub(crate) fn floor_evidence(
         }
         FloorEvidence::Genesis(_) => (0, None, FloorProof::Genesis(proto::GenesisStart::default())),
         FloorEvidence::Fork(packet) => {
-            let (position, time_micros) = birth_of(&packet)?.forked()
+            let point = birth_of(&packet)?.forked()
                 .ok_or_else(|| Invalid::Malformed.anomaly())?
                 .point()
-                .map_or((0, None), |cut| (cut.cut.basis.version().0, cut.time_micros()));
+                .map(|cut| (cut.cut.basis.version().0, cut.time_micros()));
+            let (position, time_micros) = address_step::fork_floor(point);
             (position, time_micros, FloorProof::Fork(fork_birth(&packet)?))
         }
     };
     let (proof, exact_frame) = write_floor(proof);
-    let evidence = match proof {
+    let evidence = floor_proof(proof);
+    Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }), evidence: Some(evidence), exact_frame })
+}
+
+fn floor_proof(
+    proof: FloorProof<proto::SealEvidence, proto::GenesisStart, proto::ForkBirthEvidence>,
+) -> proto::restorable_floor::Evidence {
+    use proto::restorable_floor::Evidence;
+    match proof {
         FloorProof::Exact(seal) => Evidence::Exact(seal),
         FloorProof::Genesis(genesis) => Evidence::Genesis(genesis),
         FloorProof::Fork(birth) => Evidence::ForkBirth(birth),
-    };
-    Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }), evidence: Some(evidence), exact_frame })
+    }
 }
 
 /// A database that moved to another pool, at that pool's route generation.

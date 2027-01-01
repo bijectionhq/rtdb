@@ -181,3 +181,62 @@ pub fn fork_birth_is_imported(is_forked: bool, has_imported_root: bool) -> bool 
 pub fn opened_scope_audience_salt_present(has_birth: bool, has_seed: bool) -> bool {
     has_birth && has_seed
 }
+
+/// Only the published name or the id can be used to request the published incarnation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if matches_name || matches_id { Ok::<Option<T>, T>(published) } else { Err::<Option<T>, T>(asked) },
+))]
+pub(super) fn incarnation_name<T>(asked: T, published: Option<T>, matches_name: bool, matches_id: bool) -> Result<Option<T>, T> {
+    if capability_name_matches(matches_name, matches_id) { Ok(published) } else { Err(asked) }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum BoundHere<T> { Here(T), Elsewhere, Unknown }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match found {
+        Ok(binding) => if local { out == BoundHere::Here(binding) } else { out is Elsewhere },
+        Err(_) => out is Unknown,
+    },
+))]
+pub(super) fn local_binding<T, E>(found: Result<T, E>, local: bool) -> BoundHere<T> {
+    match found {
+        Err(_) => BoundHere::Unknown,
+        Ok(binding) => match capable_binding_step(true, local) {
+            CapableBindingStep::Admitted => BoundHere::Here(binding),
+            CapableBindingStep::WrongPool | CapableBindingStep::Unbound => BoundHere::Elsewhere,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if elsewhere && same_cell { capability } else { None },
+))]
+pub(super) fn end_capability<T>(capability: Option<T>, elsewhere: bool, same_cell: bool) -> Option<T> {
+    if confirmed_or_end_checks_capability(capability.is_some(), elsewhere, same_cell) { capability } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if admitted { Some(key) } else { None },
+))]
+pub(super) fn end_key<T>(admitted: bool, key: T) -> Option<T> {
+    if admitted { Some(key) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match found { Ok(route) => out == Some(route), Err(_) => out is None },
+))]
+pub(super) fn known_route<T, E>(found: Result<T, E>) -> Option<T> {
+    match found { Ok(route) => Some(route), Err(_) => None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn capability_cannot_cross_pool_or_cell() {
+    assert!(matches!(local_binding::<_, ()>(Ok(7), false), BoundHere::Elsewhere));
+    assert!(matches!(local_binding::<u8, _>(Err(()), true), BoundHere::Unknown));
+    assert_eq!(end_capability(Some(7), true, false), None);
+    assert_eq!(end_key(false, 7), None);
+    assert_eq!(incarnation_name("id", Some("db"), false, true), Ok(Some("db")));
+    assert_eq!(incarnation_name("other", Some("db"), false, false), Err("other"));
+}

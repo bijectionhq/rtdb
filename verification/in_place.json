@@ -8740,7 +8740,23 @@
         "rtdb_adapter_services::protocol::native::native_step::malformed_reason": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::unordered_submit": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::retry_answer": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-        "rtdb_adapter_services::protocol::native::native_step::term_write": "rust/crates/adapter-services/src/protocol/native/native_step.rs"
+        "rtdb_adapter_services::protocol::native::native_step::term_write": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+        "rtdb_adapter_services::cell::heads::route::route_step::incarnation_name": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+        "rtdb_adapter_services::cell::heads::route::route_step::local_binding": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+        "rtdb_adapter_services::cell::heads::route::route_step::end_capability": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+        "rtdb_adapter_services::cell::heads::route::route_step::end_key": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+        "rtdb_adapter_services::cell::heads::route::route_step::known_route": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+        "rtdb_adapter_services::cell::heads::address_step::granted_name": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+        "rtdb_adapter_services::cell::heads::address_step::fork_floor": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+        "rtdb_adapter_services::cell::heads::route::owner_feed_step::certification_target": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+        "rtdb_adapter_services::cell::heads::route::owner_feed_step::certified_page": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+        "rtdb_adapter_services::cell::heads::route::owner_feed_step::page_lapses": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+        "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::signing_roots": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
+        "rtdb_adapter_services::cell::heads::route::page_step::continuation_seal": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_services::cell::heads::route::page_step::retired_snapshot": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_services::cell::heads::route::page_step::snapshot_frame": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_services::cell::heads::route::route_feed::route_feed_step::decoded_cursor": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::footprint_covered": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -13828,6 +13844,118 @@
           "find": "Assignment::To(d) => Ok(TermWrite::To(d))",
           "replace": "Assignment::To(d) => Ok(TermWrite::From(d))",
           "defect": "Write the validity start instead of the end."
+        },
+        "adapter_incarnation_name": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_step::incarnation_name",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+          "find": "if capability_name_matches(matches_name, matches_id)",
+          "replace": "if matches_name",
+          "defect": "Reject the database id as an incarnation name."
+        },
+        "adapter_local_binding": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_step::local_binding",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+          "find": "CapableBindingStep::Admitted => BoundHere::Here(binding)",
+          "replace": "CapableBindingStep::Admitted => BoundHere::Elsewhere",
+          "defect": "Reject a local binding."
+        },
+        "adapter_end_capability": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_step::end_capability",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+          "find": "if confirmed_or_end_checks_capability(capability.is_some(), elsewhere, same_cell)",
+          "replace": "if elsewhere",
+          "defect": "Expose a different cell to a denied capability."
+        },
+        "adapter_end_key": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_step::end_key",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+          "find": "    if admitted { Some(key) } else { None }",
+          "replace": "    Some(key)",
+          "defect": "Use a birth key without a read grant."
+        },
+        "adapter_known_route": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_step::known_route",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+          "find": "    match found { Ok(route) => Some(route), Err(_) => None }",
+          "replace": "    None",
+          "defect": "Treat an existing route as unknown."
+        },
+        "adapter_granted_name": {
+          "function": "rtdb_adapter_services::cell::heads::address_step::granted_name",
+          "file": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+          "find": "Some(Err((true, _))) => NameGrant::Ungranted",
+          "replace": "Some(Err((true, _))) => NameGrant::Covered",
+          "defect": "Disclose the name of an ungranted database."
+        },
+        "adapter_fork_floor": {
+          "function": "rtdb_adapter_services::cell::heads::address_step::fork_floor",
+          "file": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+          "find": "    match point { Some(cut) => cut, None => (0, None) }",
+          "replace": "    (0, None)",
+          "defect": "Lose the inherited cut."
+        },
+        "adapter_certification_target": {
+          "function": "rtdb_adapter_services::cell::heads::route::owner_feed_step::certification_target",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+          "find": "None => owner_feed_target_version(false, 0)",
+          "replace": "None => owner_feed_target_version(true, 0)",
+          "defect": "Certify only genesis when no end was requested."
+        },
+        "adapter_certified_page": {
+          "function": "rtdb_adapter_services::cell::heads::route::owner_feed_step::certified_page",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+          "find": "if matches!(step, CertifyStep::Waiting)",
+          "replace": "if matches!(step, CertifyStep::Refused)",
+          "defect": "Wait on a final refusal."
+        },
+        "adapter_page_lapses": {
+          "function": "rtdb_adapter_services::cell::heads::route::owner_feed_step::page_lapses",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+          "find": "        Ok(false) => Err(()),",
+          "replace": "        Ok(false) => Ok(None),",
+          "defect": "Release a denied page."
+        },
+        "adapter_signing_roots": {
+          "function": "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::signing_roots",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
+          "find": "    match observed { Ok(roots) => Some(roots), Err(_) => None }",
+          "replace": "    None",
+          "defect": "Suppress a configured local signer."
+        },
+        "adapter_continuation_seal": {
+          "function": "rtdb_adapter_services::cell::heads::route::page_step::continuation_seal",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "    if more { last } else { None }",
+          "replace": "    last",
+          "defect": "Continue beyond the requested final seal."
+        },
+        "adapter_retired_snapshot": {
+          "function": "rtdb_adapter_services::cell::heads::route::page_step::retired_snapshot",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "    if retired { Some(named) } else { None }",
+          "replace": "    Some(named)",
+          "defect": "Mask other failures as retired cuts."
+        },
+        "adapter_snapshot_frame": {
+          "function": "rtdb_adapter_services::cell::heads::route::page_step::snapshot_frame",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "    match opened { Some(Ok(evidence)) => Some(evidence), _ => None }",
+          "replace": "    None",
+          "defect": "Discard a valid exact opening."
+        },
+        "adapter_decoded_cursor": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_feed::route_feed_step::decoded_cursor",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
+          "find": "    match decoded { Ok(cursor) => Some(cursor), Err(_) => None }",
+          "replace": "    None",
+          "defect": "Reject every decoded continuation."
+        },
+        "adapter_footprint_covered": {
+          "function": "rtdb_adapter_services::cell::heads::route::footprint::footprint_step::footprint_covered",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs",
+          "find": "    matches!(result, Ok(true))",
+          "replace": "    matches!(result, Ok(false))",
+          "defect": "Accept denied footprint access."
         }
       },
       "left_out": {

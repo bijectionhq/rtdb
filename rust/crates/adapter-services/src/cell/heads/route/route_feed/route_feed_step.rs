@@ -159,3 +159,17 @@ pub(super) fn event_identity(routed: Option<(&[u8; 16], u64)>) -> (Vec<u8>, u64)
         None => (event_database(None), event_generation(None)),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match decoded { Ok(cursor) => out == Some(cursor), Err(_) => out is None },
+))]
+pub(super) fn decoded_cursor<T, E>(decoded: Result<T, E>) -> Option<T> {
+    match decoded { Ok(cursor) => Some(cursor), Err(_) => None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn malformed_cursor_has_no_position() {
+    assert_eq!(decoded_cursor::<u8, _>(Err(())), None);
+    assert_eq!(decoded_cursor::<_, ()>(Ok(7)), Some(7));
+}

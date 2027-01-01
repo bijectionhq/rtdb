@@ -23,9 +23,9 @@ use crate::protocol::{
 
 use super::{
     owner_feed_step::{
-        CertifyStep, OwnerInterestAuthAction, classify_owner_certify,
+        OwnerInterestAuthAction, certification_target, certified_page, page_lapses,
         owner_authority_unchanged, owner_feed_scope_matches_table,
-        owner_feed_table_admitted, owner_feed_target_version, owner_interest_auth_action,
+        owner_feed_table_admitted, owner_interest_auth_action,
         owner_page_has_lapsed, same_owner_authority, unauthorized_masked_as_unknown,
     },
     reach_step::{SeatReach, same_owner, seat_reach},
@@ -226,7 +226,7 @@ impl OwnerFeedPort {
             return Err(invalid_owner_feed());
         }
         let snapshot = port.capture_for_time(request.after, request.through, false).await?;
-        let target = owner_feed_target_version(request.through.is_some(), request.through.unwrap_or(0));
+        let target = certification_target(request.through);
         let certificate = snapshot.archive.certify(
             Version(request.after), Version(target), &snapshot.selection(&port.scope)?,
             Some(snapshot.seat.ordinal), false,
@@ -243,7 +243,7 @@ impl OwnerFeedPort {
 
     async fn capture_for_time(&self, after: u64, through: Option<u64>, partial: bool) -> Reply<OwnerSnapshot> {
         let snapshot = self.capture(after).await?;
-        let target = owner_feed_target_version(through.is_some(), through.unwrap_or(0));
+        let target = certification_target(through);
         if !partial
             && self.heads.access.advance_idle_owner_time(
                 &self.local_pool, &snapshot.archive, Version(after), Version(target),
@@ -305,17 +305,14 @@ impl OwnerFeedPort {
     async fn read_page(
         &self, read: FeedRead<'_, Arc<Principal>>, snapshot: &OwnerSnapshot,
     ) -> Reply<OwnerPage> {
-        let target = Version(owner_feed_target_version(read.open.through.is_some(), read.open.through.unwrap_or(0)));
+        let target = Version(certification_target(read.open.through));
         let certificate = snapshot.archive.certify(
             Version(read.after), target, &snapshot.selection(&self.scope)?, Some(snapshot.seat.ordinal),
             read.after_event.is_some(),
         ).await;
         let needs_cert = matches!(&certificate, Err(error) if rtdb_database::errors::needs_cut_certificate(error));
-        let certificate = match (classify_owner_certify(certificate.is_ok(), needs_cert), certificate) {
-            (CertifyStep::Certified, Ok(certificate)) => certificate,
-            (CertifyStep::Waiting, _) => return Ok(OwnerPage::Waiting),
-            (CertifyStep::Refused, Err(error)) | (CertifyStep::Certified, Err(error)) => return Err(archive_refusal(error)),
-            (CertifyStep::Refused, Ok(certificate)) => certificate,
+        let Some(certificate) = certified_page(certificate, needs_cert).map_err(archive_refusal)? else {
+            return Ok(OwnerPage::Waiting);
         };
         render_owner_page(&snapshot.archive, certificate, self.authority.database(), &self.scope, TypedChangesRead {
             interests: read.interests, after: read.after, through: read.open.through, limit_groups: read.open.limit_groups,
@@ -389,11 +386,10 @@ impl ChangeFeedPort for OwnerFeedPort {
         if owner_page_has_lapsed(lapsed.len()) { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         let page = self.read_page(read, &snapshot).await;
-        match read.interests.check_authorities(self.wall.now(), |principal| self.release_interest(principal)).await {
-            Ok(true) => {},
-            Ok(false) => return Err(Reason::Unauthorized(Default::default())),
-            Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
-        };
+        let checked = read.interests.check_authorities(self.wall.now(), |principal| self.release_interest(principal)).await;
+        if let Some(lapsed) = page_lapses(checked).map_err(|()| Reason::Unauthorized(Default::default()))? {
+            return Ok(FeedPage::AuthorityLapsed(lapsed));
+        }
         let page = snapshot.archive.clear_family(page).await.map_err(|error| refusal(&error))?;
         self.check_snapshot(read.after, &snapshot.seat).await?;
         let (page, closure) = page.split();

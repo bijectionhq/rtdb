@@ -134,3 +134,54 @@ pub fn owner_feed_table_admitted(table_matches: bool, has_authority: bool) -> bo
     table_matches && has_authority
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match through { Some(version) => version, None => u64::MAX },
+))]
+pub(super) fn certification_target(through: Option<u64>) -> u64 {
+    match through {
+        Some(version) => owner_feed_target_version(true, version),
+        None => owner_feed_target_version(false, 0),
+    }
+}
+
+/// A missing certificate delays delivery. Every other refusal keeps the original error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match result {
+        Ok(value) => out == Ok::<Option<T>, E>(Some(value)),
+        Err(error) => out == if missing { Ok::<Option<T>, E>(None) } else { Err::<Option<T>, E>(error) },
+    },
+))]
+pub(super) fn certified_page<T, E>(result: Result<T, E>, missing: bool) -> Result<Option<T>, E> {
+    let step = classify_owner_certify(result.is_ok(), missing);
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) => if matches!(step, CertifyStep::Waiting) { Ok(None) } else { Err(error) },
+    }
+}
+
+/// Only a successful recheck releases the page. A lapse names the interests to remove.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match checked {
+        Ok(true) => out == Ok::<Option<L>, ()>(None),
+        Ok(false) => out is Err,
+        Err(lapsed) => out == Ok::<Option<L>, ()>(Some(lapsed)),
+    },
+))]
+pub(super) fn page_lapses<L>(checked: Result<bool, L>) -> Result<Option<L>, ()> {
+    match checked {
+        Ok(true) => Ok(None),
+        Ok(false) => Err(()),
+        Err(lapsed) => Ok(Some(lapsed)),
+    }
+}
+
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_missing_certificates_wait() {
+    assert_eq!(certified_page::<u8, _>(Err(9), true), Ok(None));
+    assert_eq!(certified_page::<u8, _>(Err(9), false), Err(9));
+    assert_eq!(certification_target(None), u64::MAX);
+    assert_eq!(page_lapses::<u8>(Ok(false)), Err(()));
+    assert_eq!(page_lapses(Err(7)), Ok(Some(7)));
+}

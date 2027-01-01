@@ -1714,30 +1714,32 @@ rust/crates/adapter-services/src/admin/root_admin.rs	poll_read	shell	passes the 
 rust/crates/adapter-services/src/admin/root_admin.rs	poll_shutdown	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/admin/root_admin.rs	poll_write	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/admin/root_admin.rs	serve_operator	shell	builds the server within the limits of operator_step and joins it with the admission of its connections
-rust/crates/adapter-services/src/cell/heads.rs	confirmed	shell	Maps each ConfirmedKind to its wire head or refusal, rendering the same observation's floor, birth and last restore through the evidence codecs
-rust/crates/adapter-services/src/cell/heads.rs	floor_evidence	shell	projects each boundary, genesis or signed fork cut and renders the evidence and frame paired by write_floor
+rust/crates/adapter-services/src/cell/heads.rs	confirmed	shell	Renders the confirmed kind and attaches the checked floor, birth and last restore.
+rust/crates/adapter-services/src/cell/heads.rs	floor_evidence	shell	Opens the selected evidence and delegates inherited coordinates and framing to fork_floor and write_floor.
 rust/crates/adapter-services/src/cell/heads.rs	moved	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/heads.rs	name_gone	shell	Projects NameGone to its typed refusal and renders the redirect and optional prefix paired by lost_rescope
 rust/crates/adapter-services/src/cell/heads.rs	unbound	shell	Projects the binding refusal into Unbound and renders only the state permitted by tells
+rust/crates/adapter-services/src/cell/heads.rs	confirmed_kind	shell	Projects the confirmed head variant and parked seal or reports movement or retirement.
+rust/crates/adapter-services/src/cell/heads.rs	floor_proof	shell	Copies each decoded floor proof into its wire variant.
 rust/crates/adapter-services/src/cell/heads/route.rs	admitted_here	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	admitted_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	answer	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	answer_capable	shell	Reads under capable_binding, binds the optional name and signs imported heads before release_sealed_page.
-rust/crates/adapter-services/src/cell/heads/route.rs	answer_one	shell	Dispatches capability reads to answer_capable and checks configured_birth and renewed authority around a configured head read.
+rust/crates/adapter-services/src/cell/heads/route.rs	answer_capable	shell	Reads capability_birth before observing the head, then checks the incarnation and seals imports before release.
+rust/crates/adapter-services/src/cell/heads/route.rs	answer_one	shell	Selects capability or configured binding before reading the head, rechecking its incarnation and releasing it.
 rust/crates/adapter-services/src/cell/heads/route.rs	authorize_whole_name	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	bind_seal_history	shell	sets the history once; a second binding changes nothing
-rust/crates/adapter-services/src/cell/heads/route.rs	capable_binding	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-services/src/cell/heads/route.rs	capable_binding	shell	Checks the capability and renders local_binding for the serving pool.
 rust/crates/adapter-services/src/cell/heads/route.rs	configured_whole_release	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	confirmed_or_end	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-services/src/cell/heads/route.rs	confirmed_or_end	shell	Rechecks end_capability before consulting the terminal state.
 rust/crates/adapter-services/src/cell/heads/route.rs	covers	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	covers_key	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	database_route	shell	Calls route with tenant and grant checks, applies pool_told and confirms the same placement before releasing it through the principal's directory authority
+rust/crates/adapter-services/src/cell/heads/route.rs	database_route	shell	Dispatches capability_route or confirms a configured route and renews authority before release.
 rust/crates/adapter-services/src/cell/heads/route.rs	directory_release	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	end_or_unknown	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-services/src/cell/heads/route.rs	end_or_unknown	shell	Asks for the authorized end with the named_end_key and renders the result.
 rust/crates/adapter-services/src/cell/heads/route.rs	feed_position	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	feed_watch	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	fmt	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	granted	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-services/src/cell/heads/route.rs	granted	shell	Passes the authorization result and the exact database-not-granted code to granted_name.
 rust/crates/adapter-services/src/cell/heads/route.rs	heads	shell	passes the call on with its own arguments; open callees: answer (this file)
 rust/crates/adapter-services/src/cell/heads/route.rs	holds	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	imported_head	shell	Passes the fork tag and root presence from the verified birth frame to fork_birth_is_imported.
@@ -1752,7 +1754,7 @@ rust/crates/adapter-services/src/cell/heads/route.rs	placed_scope	shell	puts eac
 rust/crates/adapter-services/src/cell/heads/route.rs	policy_for	shell	Passes the cell and watch facts to trust_root_lookup_admitted before reading the requested policy versions.
 rust/crates/adapter-services/src/cell/heads/route.rs	pool_watch	shell	asks for the watch of the feed and passes the call on; open callee: poll (adapter-services/src/cell/heads/route/pool_watch.rs)
 rust/crates/adapter-services/src/cell/heads/route.rs	reaches_cell	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	readable_address	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-services/src/cell/heads/route.rs	readable_address	shell	Resolves a configured binding or reads the capability address.
 rust/crates/adapter-services/src/cell/heads/route.rs	reads	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	refused	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	release_scope	shell	passes the call on with its own arguments; open callees: directory_release (this file)
@@ -1777,10 +1779,15 @@ rust/crates/adapter-services/src/cell/heads/route.rs	told	shell	thin cell-heads 
 rust/crates/adapter-services/src/cell/heads/route.rs	unnamed	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	within_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	writer_continuation	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-services/src/cell/heads/route.rs	capability_address	shell	Reads admitted_here and confirms a move before disclosing it or querying the authorized end.
+rust/crates/adapter-services/src/cell/heads/route.rs	capability_birth	shell	Resolves incarnation_name and reads the generation of the published name.
+rust/crates/adapter-services/src/cell/heads/route.rs	capability_route	shell	Checks known_route and pool ceiling before confirmation and renewed release.
+rust/crates/adapter-services/src/cell/heads/route.rs	configured_binding	shell	Authorizes an explicit name through configured_birth or resolves the requested database id.
+rust/crates/adapter-services/src/cell/heads/route.rs	named_end_key	shell	Supplies only a database-specific read grant to end_key.
 rust/crates/adapter-services/src/cell/heads/route/database_end.rs	database_end	shell	Encodes and signs the stated end with end_micros and releases the answer only after renewed route access.
 rust/crates/adapter-services/src/cell/heads/route/database_end.rs	signable	shell	Relays the live pool or stated end, records disagreement and maps the other head-access outcomes to directory refusals.
 rust/crates/adapter-services/src/cell/heads/route/database_end.rs	wire_cut	shell	projects a recorded cut onto its wire form and leaves the log position out
-rust/crates/adapter-services/src/cell/heads/route/footprint.rs	covered_binding	shell	answers the binding in the pool asked, or the route to its pool; in_pool and confirm_database_route decide
+rust/crates/adapter-services/src/cell/heads/route/footprint.rs	covered_binding	shell	Dispatches known_route, consulting movement only without a binding and confirming each redirect.
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	floors_at	shell	reads the floors and gives them their wire form
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	floors_sealer	shell	binds the database, then mints the release with the sealer
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_access	shell	binds the database of a chain or of a configured principal; authorize_whole_name decides for the latter
@@ -1788,7 +1795,7 @@ rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_grant	s
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	footprint_right	shell	footprint_grant decides; open callees: footprint_grant (this file)
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	incarnation_floors	shell	reads the floors, then mints the release, then seals them
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	lineage_at	shell	Checks directory release around the lineage read and encodes the challenge, birth, writer epoch and cuts.
-rust/crates/adapter-services/src/cell/heads/route/footprint.rs	of	shell	takes the signer of the chain or of the watched pool
+rust/crates/adapter-services/src/cell/heads/route/footprint.rs	of	shell	Requires the capability signer or uses the configured local signer only with signing_roots.
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	outside_reach	shell	gives the refusal
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	release	shell	mints the release that authorize_footprint or configured_footprint allows
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	restorable_floors	shell	gives the floors their wire form; marker_version decides what a marker adds
@@ -1807,7 +1814,7 @@ rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	admit_witness	sh
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	advanced	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	as_unknown	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	capture	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	capture_for_time	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
+rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	capture_for_time	shell	Advances idle owner time toward certification_target only for whole pages.
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	check_interest	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	check_snapshot	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	current_binding	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1822,8 +1829,8 @@ rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	open	shell	thin 
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	open_archive	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	owner_authority	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	owner_interest_principal	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	page	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	read_page	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
+rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	page	shell	Rechecks page_lapses before clearing the family and confirming the snapshot.
+rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	read_page	shell	Renders certified_page or waits for missing certification at the chosen target.
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	reader_permit	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	release_interest	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	release_reader	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1834,7 +1841,7 @@ rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	retained_floor	s
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	retained_floor_advanced	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	retained_floor_for	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	same_authority	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	sealed	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
+rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	sealed	shell	Checks the owner table and certifies the archive at certification_target before release.
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	selection	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	supports_owner_feeds	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-services/src/cell/heads/route/pool_envelope.rs	pool_envelope	shell	delegates admission to reaches_cell before reading the publication of HeadAccess and copies its limits, headroom and single capacity sample
@@ -1926,7 +1933,7 @@ rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	journal_release	
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	reads_the_cell	shell	Asks the rights of the capability that journal_gate lets through and hands them to reaches_cell.
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	route_changes	shell	Authorizes before and after the awaited journal read and maps its three answers to the wire.
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	route_snapshot	shell	Authorizes and reads one page, encodes the remainder from cursor_fields, and obtains the renewed journal release.
-rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	snapshot_start	shell	Passes decoded fields through cursor_binding, Cursor::open and names_row, then maps the start decision to the RPC result.
+rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	snapshot_start	shell	Binds the decoded_cursor to the requested cell and pool before snapshot_start distinguishes absent and invalid cursors.
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_change	shell	Projects each event payload and passes the optional database and generation together to event_identity.
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_move	shell	Puts the pools of each route change into the wire message of the same name.
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_route	shell	puts each value in the field that names it
@@ -1934,9 +1941,10 @@ rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_unread	shel
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	confirmed_capability	shell	uses history_access to select the required watch and passes its interval to confirmed_or_end
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	history_refusal	shell	maps each HistoryError to a typed refusal with the requested cut from unsealable_anchor or marker and cap from restored_cuts
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	invalid	shell	constructs the InvalidRequest refusal for an unreadable or unrelated history anchor
-rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	restore_chain_page	shell	reads the chain between scope checks, serializes the recorded end and obtains the directory release
-rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	seal_history	shell	resolves the birth, reads one page and rechecks authority before release, using history_opens and history_goes_on for continuation
+rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	restore_chain_page	shell	Reads the chain at history_address and rechecks the capability before emitting the chain end.
+rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	seal_history	shell	Rechecks the capability after the read and uses continuation_seal before directory release.
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	sealed_frames	shell	Encodes each packet position in order with exact_frame and carries the batch seal.
+rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	history_address	shell	Uses the confirmed capability address or resolves the name for a configured account.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	archive_refusal	shell	needs_cut_certificate decides which refusal is worded
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	attach_opening	shell	Checks the through cut belongs to the requested database, attaches nonempty evidence and returns its timed frontier.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	below_archive_floor	shell	words the expiry of a cursor with what end_below_floor answers
@@ -1966,8 +1974,11 @@ rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	unsealable	s
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	wire_cut	shell	cut_time decides the time; copies the cut
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	wire_pin	shell	puts each value in the field that names it; open callees: wire_cut (this file)
 rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	check_snapshot_cut	shell	Translates sealed_cut into wire refusals and checks the head for an undone cut.
-rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	sealed_snapshot_read	shell	Reads a database-wide snapshot under check_snapshot_cut, then confirms hold, scope and release before clearing the result.
-rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	snapshot_evidence	shell	Opens the answered cut and forwards the birth, inherited refusal, certificate requirement or exact frame evidence.
+rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	sealed_snapshot_read	shell	Checks scope and cut, then rechecks hold and reader before releasing the sealed page or discarding work.
+rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	snapshot_evidence	shell	Handles genesis and dispatches positive versions to snapshot_opening.
+rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	snapshot_failure	shell	Renders retired_snapshot with the requested cut and passes other errors through.
+rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	snapshot_opening	shell	Projects the cut opening to birth evidence, inheritance refusal or an exact packet.
+rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	snapshot_packet	shell	Checks certificate requirements and delegates exact opening results to snapshot_frame.
 rust/crates/adapter-services/src/cell/lifecycle.rs	admin_cut	shell	copies the fields of a cut
 rust/crates/adapter-services/src/cell/lifecycle.rs	admin_refusal	shell	asks each group of refusals in turn
 rust/crates/adapter-services/src/cell/lifecycle.rs	administer	shell	one order between two checks of the actor

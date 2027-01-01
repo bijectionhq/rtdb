@@ -154,3 +154,41 @@ mod tests {
         }
     }
 }
+
+/// Only the absence of a grant hides the database. A failed authorization remains an error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match judged {
+        None => out == Ok::<bool, E>(false),
+        Some(Ok(_)) => out == Ok::<bool, E>(true),
+        Some(Err((missing, error))) => out == if missing { Ok::<bool, E>(false) } else { Err::<bool, E>(error) },
+    },
+))]
+pub(super) fn granted_name<T, E>(judged: Option<Result<T, (bool, E)>>) -> Result<bool, E> {
+    let grant = match &judged {
+        None => NameGrant::Unnamed,
+        Some(Ok(_)) => NameGrant::Covered,
+        Some(Err((true, _))) => NameGrant::Ungranted,
+        Some(Err((false, _))) => NameGrant::Refused,
+    };
+    match (names(grant), judged) {
+        (None, Some(Err((_, error)))) => Err(error),
+        (named, _) => Ok(matches!(named, Some(true))),
+    }
+}
+
+/// A fork with no point inherits only the genesis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match point { Some(cut) => cut, None => (0u64, None::<i64>) },
+))]
+pub(super) fn fork_floor(point: Option<(u64, Option<i64>)>) -> (u64, Option<i64>) {
+    match point { Some(cut) => cut, None => (0, None) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn unavailable_name_is_distinct_from_ungranted() {
+    assert_eq!(granted_name::<(), _>(Some(Err((true, 3)))), Ok(false));
+    assert_eq!(granted_name::<(), _>(Some(Err((false, 3)))), Err(3));
+    assert_eq!(fork_floor(None), (0, None));
+    assert_eq!(fork_floor(Some((7, Some(-2)))), (7, Some(-2)));
+}

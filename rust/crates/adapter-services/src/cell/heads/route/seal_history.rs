@@ -26,15 +26,18 @@ impl BoundHeads {
         Ok(Some((admitted, watch.serving_pool().to_owned())))
     }
 
+    async fn history_address(&self, id: uuid::Uuid) -> Reply<(AdmittedDatabase, String)> {
+        if let Some(confirmed) = self.confirmed_capability(id).await? {
+            return Ok(confirmed);
+        }
+        let Binding { database, pool, .. } = self.heads.resolve_database(&self.principal, id)
+            .await.map_err(|error| refusal(&error))??;
+        Ok((database, pool))
+    }
+
     pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let (admitted, pool) = if let Some(confirmed) = self.confirmed_capability(id).await? {
-            confirmed
-        } else {
-            let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, id)
-                .await.map_err(|error| refusal(&error))??;
-            (admitted, pool)
-        };
+        let (admitted, pool) = self.history_address(id).await?;
         let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
         let log = self.heads.access.seal_history_read(&pool, admitted).await.map_err(|error| refusal(&error))?;
 
@@ -47,20 +50,14 @@ impl BoundHeads {
         ))?;
         let goes_on = packets.last().is_some_and(|packet| history_goes_on(packet.last().0, through));
         let entries = packets.iter().map(sealed_frames).collect::<Result<Vec<_>>>().map_err(|error| refusal(&error))?;
-        let continuation = entries.last().filter(|_| goes_on).and_then(|entry| entry.sealed.clone());
+        let continuation = page_step::continuation_seal(goes_on, entries.last()).and_then(|entry| entry.sealed.clone());
         self.directory_release(id, &pool).await?;
         Ok(proto::SealsAfterPage { entries, continuation })
     }
 
     pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let (admitted, pool) = if let Some(confirmed) = self.confirmed_capability(id).await? {
-            confirmed
-        } else {
-            let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, id)
-                .await.map_err(|error| refusal(&error))??;
-            (admitted, pool)
-        };
+        let (admitted, pool) = self.history_address(id).await?;
         let from_marker = request.from_marker.map(std::num::NonZeroU64::get);
         let database_id = Bytes::copy_from_slice(&request.database.0);
         let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;

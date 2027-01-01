@@ -186,3 +186,39 @@ mod tests {
         assert_eq!(room(true, 0, 101, 10, 100), Room::TooLarge);
     }
 }
+
+/// Only a non-final page can offer its last seal as a continuation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if more { last } else { None },
+))]
+pub(super) fn continuation_seal<T>(more: bool, last: Option<T>) -> Option<T> {
+    if more { last } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if retired { Some(named) } else { None },
+))]
+pub(super) fn retired_snapshot<T>(retired: bool, named: T) -> Option<T> {
+    if retired { Some(named) } else { None }
+}
+
+/// Only a successfully opened exact frame may stand for the snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match opened {
+        Some(Ok(proof)) => out == Some(proof),
+        Some(Err(_)) | None => out is None,
+    },
+))]
+pub(super) fn snapshot_frame<T, E>(opened: Option<Result<T, E>>) -> Option<T> {
+    match opened { Some(Ok(evidence)) => Some(evidence), _ => None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn final_seal_and_failed_frame_are_never_offered() {
+    assert_eq!(continuation_seal(false, Some(9)), None);
+    assert_eq!(continuation_seal(true, Some(9)), Some(9));
+    assert_eq!(snapshot_frame::<u8, _>(Some(Err(()))), None);
+    assert_eq!(snapshot_frame::<_, ()>(Some(Ok(7))), Some(7));
+    assert_eq!(retired_snapshot(false, 7), None);
+}

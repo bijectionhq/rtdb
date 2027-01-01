@@ -78,12 +78,13 @@ impl BoundHeads {
         let pool = capability.pool().as_str();
         let covers = |_: &Pool, birth_key: &[u8]| {
             let target = AccessTarget::Database { id: *database.as_bytes(), birth_key };
-            Ok(capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::ReadFootprint)))
+            Ok(step::footprint_covered(capability.rights_on(target, watch.wall.now()).map(|rights| rights.contains(Right::ReadFootprint))))
         };
-        let (pool, generation) = match access.metadata_binding(database, |held| held.admits(self.principal.tenant_member()), covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
-            Ok((binding, _)) if in_pool(&binding.pool, pool) => return Ok(binding),
-            Ok((binding, generation)) => (Pool::new(binding.pool), generation),
-            Err(_) => access.moved_from(pool, database, |held: &AttachmentAccess| held.admits(self.principal.tenant_member()), covers)
+        let found = access.metadata_binding(database, |held| held.admits(self.principal.tenant_member()), covers).await.map_err(|_| Reason::Unavailable(Empty {}))?;
+        let (pool, generation) = match route_step::known_route(found) {
+            Some((binding, _)) if in_pool(&binding.pool, pool) => return Ok(binding),
+            Some((binding, generation)) => (Pool::new(binding.pool), generation),
+            None => access.moved_from(pool, database, |held: &AttachmentAccess| held.admits(self.principal.tenant_member()), covers)
                 .await.map_err(|_| Reason::Unavailable(Empty {}))?
                 .map(|route| (route.pool, route.generation)).ok_or_else(outside_reach)?,
         };
@@ -203,13 +204,11 @@ impl FloorsSealer {
             let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
             return Ok(Self(Some((capability.cell().as_str().to_owned(), capability.pool().as_str().to_owned(), signer))));
         }
-        if let Some(watch) = pool_watch
-            && let Ok(roots) = watch.roots.observed()
-            && let Some(signer) = watch.roots.signer()
-        {
-            return Ok(Self(Some((roots.cell().as_str().to_owned(), watch.pool.clone(), signer))));
-        }
-        Ok(Self(None))
+        Ok(Self(pool_watch.and_then(|watch| {
+            let roots = step::signing_roots(watch.roots.observed())?;
+            let signer = watch.roots.signer()?;
+            Some((roots.cell().as_str().to_owned(), watch.pool.clone(), signer))
+        })))
     }
 
     /// Whether it seals: a capability's call.

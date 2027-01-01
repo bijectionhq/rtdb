@@ -92,7 +92,7 @@ impl BoundHeads {
 /// Where a listing goes on: behind the last row of the page that its cursor continues, or `None` for its first page.
 fn snapshot_start(cell: &str, pool: &Pool, continuation: Option<&[u8]>) -> Reply<Option<(RoutePosition, String)>> {
     let opened = continuation.and_then(|bytes| {
-        let cursor = proto::RouteSnapshotCursor::decode(bytes).ok()?;
+        let cursor = route_feed_step::decoded_cursor(proto::RouteSnapshotCursor::decode(bytes))?;
         let (question, after) = route_feed_step::cursor_binding((
             cursor.cell.as_str(), cursor.position, cursor.after, cursor.pool.as_str(),
         ));
