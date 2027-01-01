@@ -67833,6 +67833,7 @@
         "rtdb_flight_sql::execute::execute_step::database_matches": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::has_arguments": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::inline_inspection": "rust/crates/flight-sql/src/execute_step.rs",
+        "rtdb_flight_sql::execute::execute_step::location_reused": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::location_slot": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::partition_answer": "rust/crates/flight-sql/src/execute_step.rs",
         "rtdb_flight_sql::execute::execute_step::read_cut_matches": "rust/crates/flight-sql/src/execute_step.rs",
@@ -68240,6 +68241,13 @@
           "file": "rust/crates/flight-sql/src/execute_step.rs",
           "find": "    !params && show && !reads && !reserved",
           "replace": "    !params && show && !reads"
+        },
+        "flight_sql_location_reused": {
+          "function": "rtdb_flight_sql::execute::execute_step::location_reused",
+          "file": "rust/crates/flight-sql/src/execute_step.rs",
+          "find": "    locations > 0 && index < count && count - index > locations",
+          "replace": "    locations > 0 && index < count && count - index >= locations",
+          "defect": "Clone the URI on its final visit when the next rotation reaches the slice count."
         },
         "w13_c01_execute_location_slot": {
           "function": "rtdb_flight_sql::execute::execute_step::location_slot",

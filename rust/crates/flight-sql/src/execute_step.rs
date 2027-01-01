@@ -91,6 +91,14 @@ pub(crate) fn location_slot(index: usize, locations: usize) -> usize {
     if locations == 0 { 0 } else { index % locations }
 }
 
+/// Keep the URI only if another slice will visit this slot after one full rotation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (locations > 0 && index + locations < count),
+))]
+pub(crate) fn location_reused(index: usize, count: usize, locations: usize) -> bool {
+    locations > 0 && index < count && count - index > locations
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!partition || exact),
 ))]

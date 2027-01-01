@@ -14943,6 +14943,13 @@ rust/crates/flight-sql/src/config.rs	validate	shell	collects the settings for tr
 rust/crates/flight-sql/src/config.rs	timeouts_positive	shell	reads whether each timeout is above zero for transport_config_valid
 rust/crates/flight-sql/src/drain_gate.rs	admit	shell	entered decides and counts
 rust/crates/flight-sql/src/drain_gate.rs	close	shell	sets the gate closed
+rust/crates/flight-sql/src/execute.rs	encode_result_batch	shell	pulls a cursor page, charges Arrow encoding to the cursor and rechecks context even at EOF
+rust/crates/flight-sql/src/execute.rs	slice_locations	shell	location_slot and location_reused decide which router URI to clone or move into the Flight location
+rust/crates/flight-sql/src/execute.rs	ticket_endpoint	shell	frames the sealed ticket and maps ticket_fits refusal to the Flight request limit status
+rust/crates/flight-sql/src/ticket.rs	partition_tickets	shell	requires a first slice to reserve the framed run once and streams each slice through seal_partition under the same binding
+rust/crates/flight-sql/src/ticket.rs	seal_partition	shell	checks the partition run before sealing its payload under the supplied scope and reserving tagged storage
+rust/crates/flight-sql/src/upload.rs	ingest_operation	shell	converts a funded Flight batch through IngestDocuments and packages the owned columns for the target table
+rust/crates/flight-sql/src/upload.rs	new	shell	retains the command frame and constructs the Arrow decoder on the upload memory budget
 rust/crates/flight-sql/src/execute.rs	admit	shell	checks cancellation and erasure before dispatching admission
 rust/crates/flight-sql/src/execute.rs	admit_placed	shell	reopens the reader grant and checks identity and scope
 rust/crates/flight-sql/src/execute.rs	admit_stateless_read	shell	opens and narrows the reader before analytical statement admission

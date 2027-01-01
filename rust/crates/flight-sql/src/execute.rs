@@ -107,7 +107,7 @@ fn slice_range(confinable: bool, slice: &PartitionSlice) -> Result<Option<IidRan
 fn slice_locations(slice: PartitionSlice, uris: &mut [String]) -> Vec<flight::Location> {
     let index = slice.index as usize;
     let slot = step::location_slot(index, uris.len());
-    let reused = (slice.count as usize).saturating_sub(index) > uris.len();
+    let reused = step::location_reused(index, slice.count as usize, uris.len());
     uris.get_mut(slot).map(|uri| flight::Location {
         uri: if reused { uri.clone() } else { std::mem::take(uri) },
     }).into_iter().collect()
