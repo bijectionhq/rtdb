@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "replay binds the exact delta to its submitted ordinal": "if !record_step::answers_operation\\(add.mutation_ordinal, ordinal\\)\\s*\\|\\| spec.delta != add.effective_delta"
+        "replay binds the exact delta to its submitted ordinal": "require_record\\(record_step::add_agrees\\(\\s*record_step::answers_operation\\(add\\.mutation_ordinal, ordinal\\),\\s*spec\\.delta == add\\.effective_delta,?\\s*\\)\\)\\?;"
       }
     },
     {

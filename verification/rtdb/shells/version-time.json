@@ -61,7 +61,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "replay checks the decoded frame against the checked order": "tx\\.submit_frame\\(\\)\\?, &tx\\.adapter_frame\\) else \\{[\\s\\S]*?if !frame\\.matches_order\\(&order\\)"
+        "replay checks the decoded frame against the checked order": "tx\\.submit_frame\\(\\)\\?, &tx\\.adapter_frame\\) else \\{[\\s\\S]*?require_record\\(record_step::manifest_agrees\\(\\s*frame\\.matches_order\\(&order\\),"
       }
     },
     {

@@ -85,7 +85,7 @@
       "require": {
         "replay checks every typed record's fingerprint against the manifest and premises in its request": "\\|\\|\\s+crate::adapter::recorded_fingerprint\\(submission\\)\\?\\s+!=\\s+tx\\.fingerprint",
         "only a successful publication settles its directory at the transaction cut": "let decided = match execute_writes\\(view, cut, input, adapter, admitted, writes, \\*rows_owed\\)\\? \\{\\s*Judged::Answer\\(receipt\\) => return Ok\\(Decision::Answer\\(receipt\\)\\),\\s*Judged::Continue\\(decided\\) => decided,\\s*\\};\\s*\\(Outcome::Then, decided\\)\\s*\\}\\s*BatchOutcome::Refused\\(cause\\) => \\{\\s*let effects = reclaim_effects\\(batch\\.reclaimed_bounds\\(\\), cut\\)\\?;\\s*\\(Outcome::Refused \\{ error: recorded_refusal\\(cause\\) \\}, Decided \\{ effects, author: Author::typed\\(&admitted\\), \\.\\.Decided::default\\(\\) \\}\\)\\s*\\}[\\s\\S]*?let decided = then\\.into_decided\\(\\);\\s*let decided = finish_writes\\(view, cut, input, adapter, writes, rows_owed, &closed, decided\\)\\?;\\s*Ok\\(Judged::Continue\\(decided\\)\\)[\\s\\S]*?fn finish_writes<S: std::borrow::Borrow<adapter::Submit>>\\([\\s\\S]*?if let Some\\(settlement\\) = &adapter\\.publication_settlement \\{\\s*decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);\\s*\\}\\s*Ok\\(decided\\)",
-        "the sealed receipt and the ordered request bind the same manifest": "frame\\.publication_manifest\\(\\) != manifest"
+        "the sealed receipt and the ordered request bind the same manifest": "require_record\\(record_step::manifest_agrees\\(\\s*frame\\.matches_order\\(&order\\),\\s*frame\\.publication_manifest\\(\\) == manifest,"
       }
     },
     {
@@ -505,7 +505,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "an ordinary erase replay permits only proven release metadata while Publish requires its settlement": "(?s)\\|\\| \\(manifest\\.is_none\\(\\) && !tx\\.has_erasure_staging_release\\(\\)\\).*?if manifest\\.is_some\\(\\) && tx\\.staging_settlement\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
+        "an ordinary erase replay permits only proven release metadata while Publish requires its settlement": "(?s)require_record\\(record_step::manifest_agrees\\(\\s*frame\\.matches_order\\(&order\\),\\s*frame\\.publication_manifest\\(\\) == manifest,\\s*refund,\\s*manifest\\.is_some\\(\\),\\s*tx\\.has_erasure_staging_release\\(\\),?\\s*\\)\\).*?require_record\\(record_step::applied_staging\\(manifest\\.is_some\\(\\),\\s*tx\\.staging_settlement\\(\\)\\.is_some\\(\\)\\)\\)\\?;"
       }
     },
     {
