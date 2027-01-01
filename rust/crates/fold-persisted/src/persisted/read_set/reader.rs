@@ -1164,6 +1164,10 @@ mod range_reads {
 mod history_reads {
     use super::*;
 
+    fn charge_live_header(allowance: &mut Option<&mut RowWindowAllowance>) {
+        if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
+    }
+
     /// Each segment already returns one contiguous vector in probe order.
     /// Keep the leaf handles there for the duration of planning and opening.
     struct ProbedSegment<'s> {
@@ -1316,7 +1320,7 @@ mod history_reads {
                                 let rows = segment.probe(probe)?.0.ok_or_else(miss)?;
                                 let header = numbered(rows.headers(), *row_index, miss)?;
                                 let mut settled = false;
-                                if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
+                                charge_live_header(allowance);
                                 if history.wants(header) {
                                     let pos = *numbered(rows.locations(), *row_index, miss)?;
                                     let (batch, row) = segment.table.batch_at(pos)?;
@@ -1326,11 +1330,8 @@ mod history_reads {
                                     }
                                 }
                                 if settled {
-                                    if *has_other_selected
-                                        && let Some(window) = allowance.as_deref_mut()
-                                    {
-                                        window.examine_history_header();
-                                    }
+                                    // A prefix walk also examines the first header it no longer wants.
+                                    if *has_other_selected { charge_live_header(allowance); }
                                 } else {
                                     // The newest candidate was masked. Resolve the remaining live coverage.
                                     let closure = self.live_positions(&segments, probe, history)?;
@@ -1382,7 +1383,7 @@ mod history_reads {
                 reordered.sort_unstable_by_key(|&(ordinal, header)| (std::cmp::Reverse(header.precedence()), ordinal));
             }
             for (ordinal, &header) in selected.chain(reordered) {
-                if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
+                charge_live_header(allowance);
                 if !history.wants(&header) { break; }
                 let (batch, row) = segment.batch_at(*numbered(locations, ordinal, miss)?)?;
                 if let Some(event) = open(EventSource::from_index_batch(batch), row as usize, header)? {
