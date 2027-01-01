@@ -300,14 +300,57 @@ fn encode_valid_select(valid: rtdb_read::filter::ValidSelect, out: &mut Vec<u8>)
     }
 }
 
-fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> bool {
-    use rtdb_read::filter::Filter;
-    let Filter::Compare { column, op, value } = filter else { return false };
-    write_submessage(1, out, |buf| {
-        write_submessage(1, buf, |column_buf| encode_column(column, column_buf));
-        encode_varint_field(2, words::compare(*op) as u64, buf);
-        write_submessage(3, buf, |value_buf| encode_typed_value(value, value_buf));
+fn encode_filter_operand(
+    tag: u32, column: &rtdb_read::filter::Column, values: &[rtdb_schema::model::Value], out: &mut Vec<u8>,
+) {
+    write_submessage(tag, out, |buf| {
+        write_submessage(1, buf, |named| encode_column(column, named));
+        for value in values {
+            write_submessage(2, buf, |operand| encode_typed_value(value, operand));
+        }
     });
+}
+
+fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> bool {
+    use rtdb_read::filter::{Filter, KeySource};
+    use std::slice::from_ref;
+
+    match filter {
+        Filter::Compare { column, op, value } => write_submessage(1, out, |buf| {
+            write_submessage(1, buf, |named| encode_column(column, named));
+            encode_varint_field(2, words::compare(*op) as u64, buf);
+            write_submessage(3, buf, |operand| encode_typed_value(value, operand));
+        }),
+        Filter::In { column, values } => encode_filter_operand(2, column, values, out),
+        Filter::Prefix { column, prefix } => encode_filter_operand(3, column, from_ref(prefix), out),
+        Filter::IsNull(column) => write_submessage(4, out, |buf| encode_column(column, buf)),
+        Filter::Contains { column, value } => encode_filter_operand(5, column, from_ref(value), out),
+        Filter::Keyset { order, key, side } => write_submessage(6, out, |buf| {
+            for item in order {
+                write_submessage(1, buf, |ordered| {
+                    write_submessage(1, ordered, |named| encode_column(&item.column, named));
+                    encode_varint_field(2, u64::from(item.descending), ordered);
+                });
+            }
+            for value in &key.0 { write_submessage(2, buf, |operand| encode_typed_value(value, operand)); }
+            encode_varint_field(3, words::side(*side) as u64, buf);
+        }),
+        Filter::And(filters) | Filter::Or(filters) => {
+            let tag = if matches!(filter, Filter::And(_)) { 7 } else { 8 };
+            return try_write_submessage(tag, out, |buf| {
+                filters.iter().all(|term| try_write_submessage(1, buf, |nested| try_encode_filter(term, nested)))
+            });
+        }
+        Filter::Not(term) => return try_write_submessage(9, out, |buf| try_encode_filter(term, buf)),
+        Filter::KeyIn { union, residual } => return try_write_submessage(14, out, |buf| {
+            for source in union.selectors() {
+                let KeySource::Literal(key) = source else { return false };
+                write_submessage(1, buf, |input| encode_bytes_field(1, key, input));
+            }
+            residual.as_deref().is_none_or(|term| try_write_submessage(2, buf, |nested| try_encode_filter(term, nested)))
+        }),
+        Filter::Spatial { .. } => return false,
+    }
     true
 }
 
@@ -315,34 +358,53 @@ fn try_encode_filter(filter: &rtdb_read::filter::Filter, out: &mut Vec<u8>) -> b
 fn encode_predicate_raw(predicate: &rtdb_read::filter::Predicate, out: &mut Vec<u8>) -> bool {
     write_submessage(1, out, |buf| encode_table(&predicate.table, buf));
     write_submessage(4, out, |buf| encode_valid_select(predicate.valid, buf));
-    let complete = predicate.filter.as_ref()
-        .is_none_or(|filter| try_write_submessage(5, out, |buf| try_encode_filter(filter, buf)));
+    if let Some(filter) = &predicate.filter && !try_write_submessage(5, out, |buf| try_encode_filter(filter, buf)) {
+        return false;
+    }
     for place in &predicate.partition_in {
         encode_bytes_field(50, place, out);
     }
     for prefix in &predicate.partition_prefixes {
         encode_bytes_field(51, prefix, out);
     }
-    complete
+    true
 }
 
 /// Encodes one `RequestPremises.guards` repeated element (tag 1) directly into `out`,
 /// avoiding intermediate `proto::TypedGuard` / `proto::Predicate` allocations on the hot path.
 fn encode_guard_entry(guard: &rtdb_submit::submit::Guard, out: &mut Vec<u8>) {
-    use rtdb_submit::submit::Guard;
+    use rtdb_submit::submit::{GlobalRef, Guard};
     // The scratch buffer is reused for the whole guard list. Most point guards fit in 64 bytes.
     out.reserve(64);
-    let streamed = match guard {
-        Guard::Unchanged { predicate, since } => try_write_submessage(1, out, |kind| try_write_submessage(1, kind, |unchanged| {
+    let streamed = try_write_submessage(1, out, |kind| match guard {
+        Guard::Unchanged { predicate, since } => try_write_submessage(1, kind, |unchanged| {
             let complete = try_write_submessage(1, unchanged, |buf| encode_predicate_raw(predicate, buf));
             encode_varint_field(2, *since, unchanged);
             complete
-        })),
-        Guard::Absent { predicate } => try_write_submessage(1, out, |kind| {
-            try_write_submessage(2, kind, |buf| encode_predicate_raw(predicate, buf))
         }),
-        Guard::Witnessed { .. } | Guard::Query(_) | Guard::Global { .. } => false,
-    };
+        Guard::Absent { predicate } => try_write_submessage(2, kind, |buf| encode_predicate_raw(predicate, buf)),
+        Guard::Witnessed { sealed } => {
+            encode_bytes_field(3, sealed, kind);
+            true
+        }
+        Guard::Global { record, generation } => {
+            write_submessage(6, kind, |global| {
+                match record {
+                    GlobalRef::Definition(table) => write_submessage(1, global, |name| encode_table(table, name)),
+                    GlobalRef::Named(key) => encode_bytes_field(2, key, global),
+                }
+                encode_varint_field(3, generation.0, global);
+            });
+            true
+        }
+        Guard::Query(witness) => {
+            write_submessage(7, kind, |query| {
+                encode_bytes_field(1, &witness.sealed, query);
+                encode_bytes_field(2, &witness.recipe, query);
+            });
+            true
+        }
+    });
     if !streamed {
         encode_length_delimited_msg(1, &typed::guard(guard), out);
     }
@@ -924,6 +986,67 @@ mod tests {
         let expected_primary = arm_commitment(&submit.retry_key, None, &typed::primary_arm(&submit));
         assert_eq!(streamed.premises, expected_premises);
         assert_eq!(streamed.primary, expected_primary);
+    }
+
+    #[test]
+    fn borrowed_guards_match_prost_across_nested_filters_and_witness_lengths() {
+        use rtdb_read::filter::{Column, Filter, KeyInputs, KeySource, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect};
+        use rtdb_read::{query::SpatialArea, query_witness::QueryWitness};
+        use rtdb_schema::model::{F64, Value};
+
+        let table = TableName::new("app", "records").unwrap();
+        let predicate = |filter| Predicate {
+            table: table.clone(),
+            partition_in: [vec![0, 3], vec![3]].into(),
+            partition_prefixes: [vec![]].into(),
+            valid: ValidSelect::Present(i64::MIN),
+            filter: Some(filter),
+        };
+        let equal = |guard| {
+            let mut actual = vec![0x42, 0];
+            let mut expected = actual.clone();
+            encode_length_delimited_msg(1, &typed::guard(&guard), &mut expected);
+            encode_guard_entry(&guard, &mut actual);
+            assert_eq!(actual, expected);
+        };
+        for side in [KeysetSide::After, KeysetSide::Through] {
+            let filter = Filter::And(vec![
+                Filter::In { column: Column::Id, values: vec![] },
+                Filter::Prefix { column: Column::Id, prefix: Value::Id(vec![0, 2]) },
+                Filter::Or(vec![
+                    Filter::Contains { column: Column::Units, value: Value::Binary(vec![1; 255]) },
+                    Filter::Not(Box::new(Filter::IsNull(Column::Expires))),
+                    Filter::In { column: Column::Field("n".into()), values: vec![Value::Null, Value::Int64(0)] },
+                ]),
+                Filter::KeyIn {
+                    union: KeyInputs::new([vec![], vec![7; 128]].map(KeySource::Literal)).unwrap(),
+                    residual: Some(Box::new(Filter::Keyset {
+                        order: vec![
+                            OrderKey { column: Column::ValidFrom, descending: false },
+                            OrderKey { column: Column::ValidTo, descending: true },
+                        ],
+                        key: Keyset(vec![Value::Timestamp(-1), Value::Null, Value::Id(vec![4])]),
+                        side,
+                    })),
+                },
+            ]);
+            assert!(try_encode_filter(&filter, &mut Vec::new()));
+            equal(Guard::Unchanged { predicate: predicate(filter), since: 0 });
+        }
+        let spatial = Filter::Or(vec![
+            Filter::IsNull(Column::Expires),
+            Filter::Spatial { column: "pt".into(), area: SpatialArea::Knn { lon: F64(-0.0), lat: F64(1.0) } },
+        ]);
+        let mut scratch = vec![0x42, 0];
+        assert!(!try_encode_filter(&spatial, &mut scratch));
+        assert_eq!(scratch, [0x42, 0]);
+        equal(Guard::Absent { predicate: predicate(spatial) });
+        equal(Guard::Global { record: GlobalRef::Definition(table), generation: Version(0) });
+        equal(Guard::Global { record: GlobalRef::Named(vec![]), generation: Version(u64::MAX) });
+        for len in [0, 1, 126, 128, 16_384] {
+            equal(Guard::Witnessed { sealed: vec![1; len] });
+            equal(Guard::Query(QueryWitness { sealed: vec![2; len], recipe: vec![3; len] }));
+        }
     }
 
     #[test]
