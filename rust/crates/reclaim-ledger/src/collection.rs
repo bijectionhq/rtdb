@@ -773,8 +773,21 @@ impl Retirement {
         self
     }
 
-    /// The seal of each object that the record knows one of.
-    pub fn recorded_seals(&self) -> BTreeMap<ObjectKey, UnitSeal> { self.seals.iter().cloned().collect() }
+    /// Index the seals of borrowed records only when a missing header needs one.
+    /// The last entry in ledger order answers the walk.
+    /// Settlement still checks that each name has exactly one seal before any deletion.
+    pub fn seal_lookup<'a>(
+        records: impl IntoIterator<Item = &'a Self> + Send + 'a,
+    ) -> impl Fn(&ObjectKey) -> Option<UnitSeal> + Send + Sync + 'a {
+        let index = std::sync::LazyLock::new(move || {
+            let mut seals: BTreeMap<&ObjectKey, &UnitSeal> = BTreeMap::new();
+            for record in records {
+                seals.extend(record.seals.iter().map(|(key, seal)| (key, seal)));
+            }
+            seals
+        });
+        move |key: &ObjectKey| index.get(key).map(|seal| **seal)
+    }
 
     /// Transfer the recorded names and every captured seal in ledger order, including seals of successors.
     pub fn into_retired_parts(self) -> (
@@ -3158,7 +3171,31 @@ mod tests {
         assert_eq!(retirement.added_keys(), vec![readmitted.clone()]);
         let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
         let sealed = retirement.sealed_by([(readmitted, seal), (ObjectKey::new("~objects/ab/0000000000000002").unwrap(), seal)]);
-        assert_eq!(sealed.recorded_seals().into_keys().collect::<Vec<_>>(), sealed.retired_keys(), "only a retired object loses its key");
+        assert_eq!(sealed.seals.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>(), sealed.retired_keys(), "only a retired object loses its key");
+    }
+
+    #[test]
+    fn missing_headers_share_one_lazy_lookup_in_record_order_without_hiding_seal_conflicts() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let key = retired_object("retired").into_key();
+        let other = retired_object("other").into_key();
+        let unknown = retired_object("absent").into_key();
+        let seal = |object| UnitSeal { lineage: LineageId([2; 16]), keyring: [3; 16], object };
+        let first = Retirement::from_keys(1, [1; 32], [key.clone(), other.clone()], []).unwrap()
+            .sealed_by([(key.clone(), seal(8)), (other.clone(), seal(4))]);
+        let last = Retirement::from_keys(2, [2; 32], [key.clone()], []).unwrap()
+            .sealed_by([(key.clone(), seal(3)), (key.clone(), seal(1))]);
+        let seen = AtomicUsize::new(0);
+        let lookup = Retirement::seal_lookup([&first, &last].into_iter().inspect(|_| { seen.fetch_add(1, Ordering::Relaxed); }));
+        assert_eq!(seen.load(Ordering::Relaxed), 0);
+        assert_eq!(lookup(&unknown), None);
+        assert_eq!(lookup(&key), Some(seal(3)));
+        assert_eq!(lookup(&other), Some(seal(4)));
+        assert_eq!(seen.load(Ordering::Relaxed), 2);
+        assert!(!last.seals_each_name_once());
+        assert_eq!(Retirement::seal_lookup([&last, &first])(&key), Some(seal(8)));
+        assert_eq!(Retirement::seal_lookup([])(&key), None);
     }
 
     #[test]
@@ -3207,7 +3244,11 @@ mod tests {
             keys.push(ObjectKey::new(path).unwrap());
         }
         let record = record.sealed_by(keys.into_iter().map(|key| (key, seal)));
-        assert_eq!(record.recorded_seals(), expected);
+        assert_eq!(record.seals.iter().cloned().collect::<BTreeMap<_, _>>(), expected);
+        let lookup = Retirement::seal_lookup([&record]);
+        for object in &record.retired {
+            assert_eq!(lookup(object.key()), expected.get(object.key()).copied());
+        }
         assert_eq!(Retirement::decode(&record.encode().unwrap()).unwrap(), record);
     }
 

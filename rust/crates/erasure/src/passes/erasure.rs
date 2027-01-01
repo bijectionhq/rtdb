@@ -166,7 +166,8 @@ pub(crate) async fn successor_objects(
 /// ends once none of them is stored. `claims` are the uploads of the database that ends, and `seals` what its records say that
 /// the objects are sealed under, for one that the store lost.
 pub(crate) async fn retirement_successors(
-    store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, claims: &Claims, seals: &BTreeMap<ObjectKey, UnitSeal>,
+    store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, claims: &Claims,
+    seals: &(dyn Fn(&ObjectKey) -> Option<UnitSeal> + Sync),
 ) -> Result<Walked<Replaced, Anomaly>> {
     follow_successors(store, units, keys, SuccessorWalk::Disposal { claims, seals }).await
 }
@@ -193,7 +194,7 @@ pub(crate) enum SuccessorWalk<'a> {
     Reach,
     /// What still has to go. An object that collection removed leaves none, because collection closes an original only
     /// once no replacement of it waits. A damaged object leaves a gap, so it holds only the objects that lead to it.
-    Disposal { claims: &'a Claims, seals: &'a BTreeMap<ObjectKey, UnitSeal> },
+    Disposal { claims: &'a Claims, seals: &'a (dyn Fn(&ObjectKey) -> Option<UnitSeal> + Sync) },
 }
 
 impl SuccessorWalk<'_> {
@@ -209,7 +210,7 @@ impl SuccessorWalk<'_> {
     /// What a record says that `key` is sealed under. The keyring names what replaced `key`, also where its bytes are lost.
     fn recorded_seal(self, key: &ObjectKey) -> Option<UnitSeal> {
         match self {
-            Self::Disposal { seals, .. } => seals.get(key).copied(),
+            Self::Disposal { seals, .. } => seals(key),
             Self::Reach => None,
         }
     }

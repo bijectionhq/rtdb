@@ -1366,7 +1366,8 @@ impl<'a> Reachability<'a> {
         let store = storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let records = collection.retirements(owner).await?;
-        let (mut owed, seals) = Self::retirement_evidence(records);
+        let (mut owed, captured) = Self::retirement_evidence(records);
+        let seals = |key: &ObjectKey| captured.get(key).copied();
         if let Some(record) = collection.final_retirement(owner).await? {
             owed.extend(record.retired.into_iter().map(RetiredObject::into_key));
         }
@@ -3014,7 +3015,7 @@ impl Reclamation<'_> {
         let recorded = &record.retired;
         let added = record.added.iter().map(RetiredObject::key).collect();
         let walked = super::erasure::retirement_successors(
-            store, self.storage.units(), record.retired_keys(), claims, &record.recorded_seals(),
+            store, self.storage.units(), record.retired_keys(), claims, &Retirement::seal_lookup([&record]),
         ).await?;
         let objects = &walked.seen().objects;
         self.report_unsettled(db, &walked.seen().unfollowed);
@@ -3045,7 +3046,7 @@ impl Reclamation<'_> {
         let claims = collection.claims(db).await?;
         let recorded = &record.retired;
         if recorded.is_empty() { return Ok(Collected::default()); }
-        let walked = super::erasure::retirement_successors(store, self.storage.units(), record.retired_keys(), &claims, &BTreeMap::new()).await?;
+        let walked = super::erasure::retirement_successors(store, self.storage.units(), record.retired_keys(), &claims, &|_| None).await?;
         self.report_unsettled(db, &walked.seen().unfollowed);
         let seals = self.seals_of(&walked.seen().objects).await?;
         if self.lost_since(walked.seen(), &seals, &claims).await? { return Ok(Collected { pending: 1, ..Collected::default() }); }
@@ -4748,7 +4749,7 @@ impl Reclamation<'_> {
             recorded_keys.extend(final_record.retired_keys());
         }
         let claims = CollectionRecords::new(store).claims(db_id).await?;
-        let seals = leaf.records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
+        let seals = Retirement::seal_lookup(leaf.records.iter().map(|(_, record)| record));
         super::erasure::retirement_successors(store, self.storage.units(), recorded_keys, &claims, &seals).await
     }
 

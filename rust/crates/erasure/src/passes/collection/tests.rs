@@ -1918,7 +1918,7 @@ async fn a_retired_object_lost_without_a_removal_keeps_its_record_open() {
     cell.raw.remove(&lost).await;
 
     let none = std::collections::BTreeMap::new();
-    let unsealed = std::collections::BTreeMap::new();
+    let unsealed = |_: &ObjectKey| None;
     let seeds = vec![lost.clone(), present.clone()];
     let original = seeds[0].as_str().as_ptr() as usize;
     let walked = retirement_successors(&store, &store, seeds, &none, &unsealed).await.unwrap();
