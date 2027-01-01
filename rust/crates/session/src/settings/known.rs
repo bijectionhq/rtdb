@@ -59,12 +59,14 @@ pub(super) const READ_ONLY: &str = "default_transaction_read_only";
 /// Reads a boolean as PostgreSQL does: a word or any beginning of it that names no other one.
 pub(super) fn boolean(value: &str) -> Option<bool> {
     let value = value.trim().to_ascii_lowercase();
-    let begins = |word: &str, least: usize| step::abbreviates(word.as_bytes(), value.as_bytes(), least);
-    step::truth(
-        value == "1" || begins("true", 1) || begins("yes", 1) || value == "on",
-        value == "0" || begins("false", 1) || begins("no", 1) || begins("off", 2),
-    )
+    step::truth(says_yes(&value), says_no(&value))
 }
+
+fn says_yes(value: &str) -> bool { value == "1" || begins("true", value, 1) || begins("yes", value, 1) || value == "on" }
+
+fn says_no(value: &str) -> bool { value == "0" || begins("false", value, 1) || begins("no", value, 1) || begins("off", value, 2) }
+
+fn begins(word: &str, value: &str, least: usize) -> bool { step::abbreviates(word.as_bytes(), value.as_bytes(), least) }
 
 /// How the value of a name with a bearing is compared with the one that every session has.
 enum Rule {
@@ -113,16 +115,20 @@ const STANDING: &[(&[&str], &str, Rule)] = &[
 fn agrees(rule: &Rule, value: &str) -> bool {
     let word = value.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
     match rule {
-        Rule::Encoding => {
-            let letters: String = word.chars().filter(char::is_ascii_alphanumeric).collect();
-            ENCODINGS.contains(&letters.as_str())
-        }
-        Rule::Dates => word.split(',').map(str::trim).all(|part| DATE_WORDS.contains(&part)),
+        Rule::Encoding => names_encoding(&word),
+        Rule::Dates => names_dates(&word),
         Rule::Words(words) => words.contains(&word.as_str()),
         Rule::Switch(on) => step::says(boolean(value), *on),
         Rule::NoTimeout => step::is_unlimited(super::parse_statement_timeout(value)),
     }
 }
+
+fn names_encoding(word: &str) -> bool {
+    let letters: String = word.chars().filter(char::is_ascii_alphanumeric).collect();
+    ENCODINGS.contains(&letters.as_str())
+}
+
+fn names_dates(word: &str) -> bool { word.split(',').map(str::trim).all(|part| DATE_WORDS.contains(&part)) }
 
 /// The value that every session has, for the names whose value has a bearing, and whether `value` says the same.
 fn stands(name: &str, value: &str) -> Option<(&'static str, bool)> {
@@ -140,12 +146,19 @@ fn output_format(value: &str) -> std::result::Result<(), &'static str> {
 /// The answer to a name that has another way to be set, or none at all.
 fn set_apart(name: &str, value: &str) -> Option<std::result::Result<(), &'static str>> {
     match name {
-        "transaction_read_only" => Some(Err("SET TRANSACTION READ ONLY, or default_transaction_read_only for each new transaction, sets it")),
         rtdb_domain::traffic_lane::SETTING => Some(rtdb_budget::traffic_lane::TrafficLane::parse(value)
             .map(|_| ()).ok_or("expected interactive, bulk or background")),
-        "seed" => Some(Err("the random functions take no seed")),
         "fallback_output_format" => Some(output_format(value)),
-        name if FACTS.contains(&name) => Some(Err("the server alone tells it")),
+        name => never_set(name).map(Err),
+    }
+}
+
+/// Why no value of this name is taken.
+fn never_set(name: &str) -> Option<&'static str> {
+    match name {
+        "transaction_read_only" => Some("SET TRANSACTION READ ONLY, or default_transaction_read_only for each new transaction, sets it"),
+        "seed" => Some("the random functions take no seed"),
+        name if FACTS.contains(&name) => Some("the server alone tells it"),
         _ => None,
     }
 }
@@ -157,16 +170,22 @@ pub(super) fn refuse_unobeyed(name: &str, value: &str) -> Result<()> {
     let why = match set_apart(&name, value) {
         Some(Ok(())) => return Ok(()),
         Some(Err(why)) => why.to_owned(),
-        None => match step::verdict(stands(&name, value), is_kept(&name)) {
-            step::Verdict::Taken => return Ok(()),
-            step::Verdict::Unknown => {
-                return Err(Anomaly::from_code(crate::errors::UNKNOWN_SETTING, format!(
-                    "This server has no setting \"{name}\". A setting of your application has a dot in its name")));
-            }
-            step::Verdict::Fixed(only) => format!("this server has it at {only} and cannot change it"),
+        None => match fixed_value(&name, value)? {
+            Some(only) => format!("this server has it at {only} and cannot change it"),
+            None => return Ok(()),
         },
     };
     Err(Anomaly::from_code(crate::errors::UNOBEYED_SETTING, format!("\"{name}\" cannot be set to \"{value}\": {why}")))
+}
+
+/// The one value that every session has, where the setting asks for another one.
+fn fixed_value(name: &str, value: &str) -> Result<Option<&'static str>> {
+    match step::verdict(stands(name, value), is_kept(name)) {
+        step::Verdict::Taken => Ok(None),
+        step::Verdict::Fixed(only) => Ok(Some(only)),
+        step::Verdict::Unknown => Err(Anomaly::from_code(crate::errors::UNKNOWN_SETTING, format!(
+            "This server has no setting \"{name}\". A setting of your application has a dot in its name"))),
+    }
 }
 
 #[cfg(test)]

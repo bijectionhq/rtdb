@@ -338,15 +338,20 @@ impl Submitting {
             RetryAction::Stop(error) => return Err(error),
             RetryAction::Wait(wait) => wait,
         };
-        let slept = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => false,
-            _ = monotonic.sleep(wait) => true,
-        };
+        let slept = slept_through(wait, monotonic, cancellation).await;
         client_step::wait_completed(slept).map_err(|()| self.machine.on_wait_cancelled())?;
         let elapsed = self.sample(monotonic.now());
         self.machine.on_wait_completed(elapsed);
         Ok(())
+    }
+}
+
+/// Whether the wait ended by itself. A cancellation that came at the same time wins.
+async fn slept_through(wait: Duration, monotonic: &dyn Monotonic, cancellation: &CancellationToken) -> bool {
+    tokio::select! {
+        biased;
+        _ = cancellation.cancelled() => false,
+        _ = monotonic.sleep(wait) => true,
     }
 }
 

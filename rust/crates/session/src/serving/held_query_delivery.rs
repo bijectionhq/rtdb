@@ -49,27 +49,46 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
     /// the same placement, waited for up to [`REOPEN_WAIT`]. A roll does not change masking, which
     /// production bound; any other attachment, or none, is refused as not held here.
     pub async fn delivering(&self) -> Result<Arc<A>> {
+        match self.current_producer() {
+            Some(attachment) => Ok(attachment),
+            None => self.reopened_producer().await,
+        }
+    }
+
+    async fn reopened_producer(&self) -> Result<Arc<A>> {
+        let deadline = self.monotonic.now().saturating_add(REOPEN_WAIT);
+        loop {
+            if let Some(current) = self.replacement() { return Ok(current); }
+            self.reopen_settled(deadline).await?;
+        }
+    }
+
+    /// The producing attachment, while the catalog still holds it.
+    fn current_producer(&self) -> Option<Arc<A>> {
         let producer = self.attachment.upgrade().map(|attachment| {
             let current = self.catalog.with_current_attachment(&attachment, || Ok(())).is_ok();
             (attachment, current)
         });
-        if let Some(attachment) = step::delivery_candidate(producer) {
-            return Ok(attachment);
-        }
+        step::delivery_candidate(producer)
+    }
+
+    /// The attachment that holds the name now, where it continues the placement of the producer.
+    fn replacement(&self) -> Option<Arc<A>> {
         let token = &self.token;
-        let deadline = self.monotonic.now().saturating_add(REOPEN_WAIT);
-        loop {
-            let replacement = self.catalog.database(&self.name).map(|current| {
-                let continues = current.attachment_generation().continues(token);
-                (current, continues)
-            });
-            if let Some(current) = step::replacement(replacement) {
-                return Ok(current);
-            }
-            if !self.catalog.reopen_settled(&self.name, token, self.monotonic.as_ref(), deadline).await {
-                return Err(rtdb_history::attachment::errors::not_held(&self.name));
-            }
+        let replacement = self.catalog.database(&self.name).map(|current| {
+            let continues = current.attachment_generation().continues(token);
+            (current, continues)
+        });
+        step::replacement(replacement)
+    }
+
+    /// Waits for a reopen under way to settle, and refuses where none is or the time is up.
+    async fn reopen_settled(&self, deadline: bijection_effects::Tick) -> Result<()> {
+        let token = &self.token;
+        if !self.catalog.reopen_settled(&self.name, token, self.monotonic.as_ref(), deadline).await {
+            return Err(rtdb_history::attachment::errors::not_held(&self.name));
         }
+        Ok(())
     }
 }
 

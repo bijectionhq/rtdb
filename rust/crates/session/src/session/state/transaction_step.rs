@@ -777,14 +777,20 @@ pub(super) enum Taken<R, S, W> {
     Write(W),
 }
 
+/// Why a commit sends nothing and fails.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum CommitRefusal<S> {
+    Overtaken(S),
+    Aborted(S),
+    Changed,
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) enum CommitTarget<R, S, W> {
     Empty,
     Finish(R),
-    Overtaken(S),
-    Aborted(S),
     Submit(W),
-    Changed,
+    Refused(CommitRefusal<S>),
 }
 
 /// Only a matching phase may supply the rollback scope or the write to submit.
@@ -792,20 +798,20 @@ pub(super) enum CommitTarget<R, S, W> {
     match (plan, taken) {
         (CommitAction::ReturnNoTransaction, _) => out is Empty,
         (CommitAction::FinishRead, Taken::Read(read)) => out == CommitTarget::Finish(read),
-        (CommitAction::FailOvertaken, Taken::Failed(scope)) => out == CommitTarget::Overtaken(scope),
-        (CommitAction::FailAborted, Taken::Failed(scope)) => out == CommitTarget::Aborted(scope),
+        (CommitAction::FailOvertaken, Taken::Failed(scope)) => out == CommitTarget::Refused(CommitRefusal::Overtaken(scope)),
+        (CommitAction::FailAborted, Taken::Failed(scope)) => out == CommitTarget::Refused(CommitRefusal::Aborted(scope)),
         (CommitAction::CommitWrite, Taken::Write(tx)) => out == CommitTarget::Submit(tx),
-        _ => out is Changed,
+        _ => out == CommitTarget::Refused(CommitRefusal::Changed),
     },
 ))]
 pub(super) fn commit_target<R, S, W>(plan: CommitAction, taken: Taken<R, S, W>) -> CommitTarget<R, S, W> {
     match (plan, taken) {
         (CommitAction::ReturnNoTransaction, _) => CommitTarget::Empty,
         (CommitAction::FinishRead, Taken::Read(read)) => CommitTarget::Finish(read),
-        (CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Overtaken(scope),
-        (CommitAction::FailAborted, Taken::Failed(scope)) => CommitTarget::Aborted(scope),
+        (CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Refused(CommitRefusal::Overtaken(scope)),
+        (CommitAction::FailAborted, Taken::Failed(scope)) => CommitTarget::Refused(CommitRefusal::Aborted(scope)),
         (CommitAction::CommitWrite, Taken::Write(tx)) => CommitTarget::Submit(tx),
-        _ => CommitTarget::Changed,
+        _ => CommitTarget::Refused(CommitRefusal::Changed),
     }
 }
 

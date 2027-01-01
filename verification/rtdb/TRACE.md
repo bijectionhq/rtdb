@@ -3034,9 +3034,9 @@ A failed preparation, storage outage, failed publication or missing receipt supp
 An unanswered poll can leave doubt through later definite refusals.
 Active roots independently exclude collection, even when a different reader holds the target each round.
 
-In `session/src/session_write/write_retry.rs`, `decide` counts a supplied first resolution and carries the last attempted anchor into the next lookup.
-`admit_attempt` marks a client key uncertain before the first admission and restores the previous standing only on a definite miss.
-`finish_attempt` stops a read conflict immediately.
+In `session/src/session_write/write_retry.rs`, `Attempts::decided` counts a supplied first resolution and carries the last attempted anchor into the next lookup.
+`admit_round` marks a client key uncertain before the first admission and restores the previous standing only on a definite miss.
+`finish_round` stops a read conflict immediately.
 The `transaction_basis` links bind both probe selection and the action after a receipt to `RTDB.Query.ExplicitSession`.
 `send_budget_iff` counts one initial send per started sending round and one per completed retry wait in `submit` under the charged horizon.
 The first six waits cost at least 630000 microseconds and each further wait costs at least 500000.

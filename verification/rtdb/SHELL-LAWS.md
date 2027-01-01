@@ -4443,3 +4443,19 @@ Only the lost reply asks the shell to read back the write before the exchange ca
 A family walk spends a round on repeated list or read work.
 `readings_step::repeat_round` returns the next count or refuses with the first database still due at exhaustion.
 The shell stores a count only on success.
+
+## The split session shells
+
+Each law below quoted one body that is two functions now.
+It still requires both bodies, and it requires the call that joins them with its arguments.
+
+| Law | What it joins now |
+| --- | --- |
+| `multi-replay`: only a definite comparison attests a taken key, and a stopped turn sends nothing | `submit` with `receipt_or_fate` and `sends_again` |
+| `multi-replay`: resumable requests stop on an uncertain status before resolution | `Attempts::decided` with `admit_round`, `probe_status` and `heed_status` |
+| `session-state`: only a typed key loss carries the key loss marker | `loss` with `unnamed_loss` |
+| `session-state`: token checks and issuance share the cut and history of the same read | `build_captured_admission` with `admitted_history` and `captured_token` |
+| `invisible-name`: held egress waits only for its producing placement | `delivering` with `reopened_producer`, `replacement` and `reopen_settled` |
+| `view-cache`: replay binds the actual log producer and the transaction guard keeps its base | `open_captured_context` with `open_transaction_context` |
+| `view-cache`: both session paths check their sole durable partition before token issuance | `build_captured_admission` up to its call of `captured_token` |
+| `window-pending`: each monotonic interval is consumed once and a completed wait charges its full request | `execute_action` with `slept_through` |

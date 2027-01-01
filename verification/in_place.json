@@ -167355,7 +167355,8 @@
         "rtdb_session::connection::control::show_step::row_shown": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::control::show_step::switch_word": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::statement_read_step::plain_list_shape": "rust/crates/session/src/statement_read_step.rs",
-        "rtdb_session::statement::statement_step::narrow_integer": "rust/crates/session/src/statement/statement_step.rs"
+        "rtdb_session::statement::statement_step::narrow_integer": "rust/crates/session/src/statement/statement_step.rs",
+        "rtdb_session::settings::settings_step::named_unit": "rust/crates/session/src/settings/settings_step.rs"
       },
       "controls": {
         "session_release_denied_database": {
@@ -167424,7 +167425,7 @@
         "changed_transaction_empty": {
           "function": "rtdb_session::session::state::transaction_step::commit_target",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "        _ => CommitTarget::Changed,",
+          "find": "        _ => CommitTarget::Refused(CommitRefusal::Changed),",
           "replace": "        _ => CommitTarget::Empty,",
           "defect": "Report a transaction that changed under its commit as empty."
         },
@@ -167676,7 +167677,7 @@
         "changed_commit_target_is_empty": {
           "function": "rtdb_session::session::state::transaction_step::commit_target",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "_ => CommitTarget::Changed,",
+          "find": "_ => CommitTarget::Refused(CommitRefusal::Changed),",
           "replace": "_ => CommitTarget::Empty,",
           "defect": "Treat a mismatch between the commit plan and the acquired state as an empty transaction."
         },
@@ -169615,8 +169616,8 @@
         "session_commit_target_defect": {
           "function": "rtdb_session::session::state::transaction_step::commit_target",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "(CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Overtaken(scope),",
-          "replace": "(CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Aborted(scope),",
+          "find": "(CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Refused(CommitRefusal::Overtaken(scope)),",
+          "replace": "(CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Refused(CommitRefusal::Aborted(scope)),",
           "defect": "Turn an overtaken snapshot into an ordinary transaction failure."
         },
         "session_lookup_access_defect": {
@@ -169678,8 +169679,8 @@
         "an_aborted_commit_is_overtaken": {
           "function": "rtdb_session::session::state::transaction_step::commit_target",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "(CommitAction::FailAborted, Taken::Failed(scope)) => CommitTarget::Aborted(scope),",
-          "replace": "(CommitAction::FailAborted, Taken::Failed(scope)) => CommitTarget::Overtaken(scope),",
+          "find": "(CommitAction::FailAborted, Taken::Failed(scope)) => CommitTarget::Refused(CommitRefusal::Aborted(scope)),",
+          "replace": "(CommitAction::FailAborted, Taken::Failed(scope)) => CommitTarget::Refused(CommitRefusal::Overtaken(scope)),",
           "defect": "Tell a client that a snapshot was overtaken when a statement failed."
         },
         "a_taken_write_is_not_submitted": {
@@ -175007,7 +175008,7 @@
           "function": "rtdb_session::session::state::transaction_step::commit_target",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
           "find": "(CommitAction::ReturnNoTransaction, _) => CommitTarget::Empty,",
-          "replace": "(CommitAction::ReturnNoTransaction, _) => CommitTarget::Changed,",
+          "replace": "(CommitAction::ReturnNoTransaction, _) => CommitTarget::Refused(CommitRefusal::Changed),",
           "defect": "Report a changed phase when the commit plan explicitly returns no transaction."
         },
         "failed_key_loses_open_flag": {
@@ -175086,6 +175087,13 @@
           "find": "if value < -0x80 || value > 0x7f { None }",
           "replace": "if value < -0x80 || value > 0xff { None }",
           "defect": "Wrap an argument that an eight-bit parameter cannot hold."
+        },
+        "session_named_unit_swaps_hours": {
+          "function": "rtdb_session::settings::settings_step::named_unit",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "        Unit::Hours => hours,\n        Unit::Days => days,\n    }\n}",
+          "replace": "        Unit::Hours => days,\n        Unit::Days => days,\n    }\n}",
+          "defect": "Show a count of hours as days."
         }
       }
     },

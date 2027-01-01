@@ -31,15 +31,19 @@ impl NodeMetrics {
         let reservation = memory.reserve(metrics_step::node_bytes())?;
         Ok(Self { catalog, factory, shared_plans, memory, _reservation: reservation })
     }
+
+    fn reserve_rows(&self, databases: &CatalogRows<Arc<Database>>) -> Result<Arc<MemoryReservation>> {
+        let bound = databases.rows().iter().try_fold(metrics_step::base_reservation(), |bytes, database| {
+            metrics_step::reserve_database(bytes, database.name().len()).ok_or_else(overflow)
+        })?;
+        self.memory.reserve(bound)
+    }
 }
 impl CatalogMetrics for NodeMetrics {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
         let (Some(catalog), Some(factory)) = (self.catalog.upgrade(), self.factory.upgrade()) else { return Ok(CatalogRows::new(Vec::new(), self.memory.reserve(0)?)); };
         let databases = catalog.open_database_snapshot(&self.memory)?;
-        let bound = databases.rows().iter().try_fold(metrics_step::base_reservation(), |bytes, database| {
-            metrics_step::reserve_database(bytes, database.name().len()).ok_or_else(overflow)
-        })?;
-        let reservation = self.memory.reserve(bound)?;
+        let reservation = self.reserve_rows(&databases)?;
         let capacity = metrics_step::row_capacity(databases.rows().len()).ok_or_else(overflow)?;
         let mut rows = Vec::with_capacity(capacity);
         rows.push(CatalogMetric::Counter {

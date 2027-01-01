@@ -128,7 +128,7 @@
         "rust/crates/session/src/capture_context.rs"
       ],
       "require": {
-        "replay binds the actual log producer and the transaction guard keeps its base": "(?s)if !std::ptr::eq\\(transaction\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}\\s*let overlaid = &transaction\\.capture;\\s*overlaid\\.read\\(\\)\\.snapshot\\(\\)\\.check_system_time_cap\\(overlaid\\.cap\\(\\)\\)\\?;\\s*let guard = delivery\\(InflightBasis::of\\(overlaid\\.read\\(\\)\\)\\);\\s*return build\\(DatabaseSnapshot::from_capture\\(overlaid\\.clone\\(\\),.*?if !std::ptr::eq\\(log_capture\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}\\s*let guard = delivery\\(InflightBasis::of\\(&log_capture\\.read\\)\\);"
+        "replay binds the actual log producer and the transaction guard keeps its base": "(?s)if !std::ptr::eq\\(transaction\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}\\s*let overlaid = &transaction\\.capture;\\s*overlaid\\.read\\(\\)\\.snapshot\\(\\)\\.check_system_time_cap\\(overlaid\\.cap\\(\\)\\)\\?;\\s*let guard = delivery\\(InflightBasis::of\\(overlaid\\.read\\(\\)\\)\\);\\s*build\\(DatabaseSnapshot::from_capture\\(overlaid\\.clone\\(\\),.*?return open_transaction_context\\(held, transaction, build, delivery, lost_placement\\)\\.await;.*?if !std::ptr::eq\\(log_capture\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}\\s*let guard = delivery\\(InflightBasis::of\\(&log_capture\\.read\\)\\);"
       }
     },
     {
@@ -136,7 +136,7 @@
         "rust/crates/session/src/connection/attached_connection.rs"
       ],
       "require": {
-        "both session paths check their sole durable partition before token issuance": "(?s)let \\[partition\\] = snapshot\\.partitions\\(\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_query::errors::NO_PARTITION,.*?if let Some\\(floor\\) = basis\\.await_floor \\{\\s*partition\\.read\\(\\)\\.require_floor\\(floor\\)\\?;\\s*\\}\\s*let snapshot_token = match",
+        "both session paths check their sole durable partition before token issuance": "(?s)let \\[partition\\] = snapshot\\.partitions\\(\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_query::errors::NO_PARTITION,.*?if let Some\\(floor\\) = basis\\.await_floor \\{\\s*partition\\.read\\(\\)\\.require_floor\\(floor\\)\\?;\\s*\\}\\s*let snapshot_token = self\\.captured_token\\(",
         "the guard is built from the attachment admitted for this replay": "(?s)let \\(held, authority\\) = self\\.admit_attached\\(database, Right::Read, principal, placement, cancellation\\)\\.await\\?;.*?HeldQueryDelivery::new\\(\\s*self\\.monotonic\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), &held, inflight,\\s*\\).*?crate::open_captured_context\\(\\s*&held, held\\.storage\\(\\), basis\\.capture\\.as_ref\\(\\),"
       }
     },

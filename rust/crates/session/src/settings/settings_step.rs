@@ -69,6 +69,28 @@ pub(super) fn micros_per_unit(unit: Unit) -> u64 {
     }
 }
 
+/// The name of `unit` among those of all units, from the smallest to the largest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match unit {
+        Unit::Micros => micros,
+        Unit::Millis => millis,
+        Unit::Seconds => seconds,
+        Unit::Minutes => minutes,
+        Unit::Hours => hours,
+        Unit::Days => days,
+    },
+))]
+pub(super) fn named_unit<T>(unit: Unit, micros: T, millis: T, seconds: T, minutes: T, hours: T, days: T) -> T {
+    match unit {
+        Unit::Micros => micros,
+        Unit::Millis => millis,
+        Unit::Seconds => seconds,
+        Unit::Minutes => minutes,
+        Unit::Hours => hours,
+        Unit::Days => days,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> (number as int) * scale(unit) > u64::MAX,
     out matches Some(value) ==> value == (number as int) * scale(unit),

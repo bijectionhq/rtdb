@@ -20,7 +20,7 @@ use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use bijection_effects::{Monotonic, WallClock};
 use {
     rtdb_storage_encoding::{id::Place, position::TransactionKey},
-    rtdb_value::{error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd}, outcome::{Audience, Fate, Outcome as Fated, Recourse}}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity},
+    rtdb_value::{error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd}, outcome::{Audience, Fate, Outcome as Fated, Recourse, Standing}}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity},
     rtdb_domain::claim::evidence::Claim,
 };
 use tokio_util::sync::CancellationToken;
@@ -47,6 +47,18 @@ pub enum FirstAttempt {
     Unread(ClaimedWrite),
     /// The transaction's own resolution, which its client read: a conflict is the client's to retry.
     Read(ClaimedWrite),
+}
+
+impl FirstAttempt {
+    fn is_read(&self) -> bool { matches!(self, Self::Read(_)) }
+
+    /// The place whose ledger the first lookup of the key reads.
+    fn anchor(&self) -> Place {
+        match self {
+            Self::Read(resolved) | Self::Unread(resolved) => resolved.ops.anchor(),
+            Self::None => Place::Home,
+        }
+    }
 }
 
 /// Resolves a fresh attempt against the attachment the caller admitted.
@@ -164,26 +176,14 @@ enum Decided {
 #[allow(clippy::too_many_arguments)]
 async fn decide(
     writer: &dyn Writer, submitting: &mut Submitting, namespace: &[u8; 32], fingerprint: [u8; 32],
-    mut first: FirstAttempt,
+    first: FirstAttempt,
     fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, conflicts: &InteractiveConflicts, memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
 ) -> Result<(RetryIdentity, Decided)> {
-    let read = matches!(first, FirstAttempt::Read(_));
     let key = submitting.key().ledger_key();
-    let mut anchor = match &first {
-        FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved.ops.anchor(),
-        FirstAttempt::None => Place::Home,
-    };
-    let attempts = Attempts { writer, namespace, fingerprint, clocks, memory, cancellation };
-    for round in 0..MAX_UNREAD_RE_RESOLUTIONS {
-        attempts.admit_attempt(submitting, &key, anchor, round).await?;
-        let (at, outcome) = attempts.send_attempt(submitting, &key, &mut first, fresh).await?;
-        anchor = at;
-        if let ControlFlow::Break(decided) = finish_attempt(outcome, anchor, read, conflicts)? {
-            return Ok((key, decided));
-        }
-    }
-    Err(serialization_failure())
+    let writes = Attempts { writer, namespace, fingerprint, clocks, memory, cancellation };
+    let decided = writes.decided(submitting, &key, first, fresh, conflicts).await?;
+    Ok((key, decided))
 }
 
 /// The writer, authority and resources shared by every resolution of one submission.
@@ -197,22 +197,33 @@ struct Attempts<'a> {
 }
 
 impl Attempts<'_> {
-    async fn admit_attempt(&self, submitting: &mut Submitting, key: &RetryIdentity, anchor: Place, round: u32) -> Result<()> {
+    /// Resolves and sends in rounds until one is decided, or refuses where the conflicts do not end.
+    async fn decided(
+        &self, submitting: &mut Submitting, key: &RetryIdentity, mut first: FirstAttempt, fresh: &mut dyn ResolveAttempt,
+        conflicts: &InteractiveConflicts,
+    ) -> Result<Decided> {
+        let read = first.is_read();
+        let mut anchor = first.anchor();
+        for round in 0..MAX_UNREAD_RE_RESOLUTIONS {
+            self.admit_round(submitting, key, anchor, round).await?;
+            let (at, outcome) = self.send_round(submitting, key, &mut first, fresh).await?;
+            anchor = at;
+            if let ControlFlow::Break(decided) = finish_round(outcome, anchor, read, conflicts)? {
+                return Ok(decided);
+            }
+        }
+        Err(serialization_failure())
+    }
+
+    async fn admit_round(&self, submitting: &mut Submitting, key: &RetryIdentity, anchor: Place, round: u32) -> Result<()> {
         let before = match probe(submitting.key().resumable(), round) {
             Probe::Skip => None,
             Probe::First => Some(submitting.unasked()),
             Probe::Repeat => Some(submitting.standing()),
         };
         submitting.admit(self.clocks.wall, self.clocks.monotonic, self.cancellation)?;
-        if let Some(before) = before {
-            match self.probe_status(key, anchor).await {
-                step::RetryStatus::WrongKey => return Err(wrong_receipt()),
-                step::RetryStatus::Occupied => { submitting.unasked(); }
-                step::RetryStatus::Missed => submitting.missed(before),
-                step::RetryStatus::Unknown(error) => return Err(error.with_prior_use_unknown()),
-            }
-        }
-        Ok(())
+        let Some(before) = before else { return Ok(()) };
+        heed_status(submitting, before, self.probe_status(key, anchor).await)
     }
 
     async fn probe_status(&self, key: &RetryIdentity, anchor: Place) -> step::RetryStatus<Anomaly> {
@@ -226,7 +237,7 @@ impl Attempts<'_> {
         step::retry_status(observed)
     }
 
-    async fn send_attempt(
+    async fn send_round(
         &self, submitting: &mut Submitting, key: &RetryIdentity, first: &mut FirstAttempt, fresh: &mut dyn ResolveAttempt,
     ) -> Result<(Place, Option<Receipt>)> {
         let Self { writer, namespace, fingerprint, clocks, memory, cancellation } = *self;
@@ -243,9 +254,7 @@ impl Attempts<'_> {
             .with_receipt_namespace(*namespace)
             .with_visibility(resolved.visibility);
         let resolved_at = clocks.monotonic.now();
-        if rtdb_buggify::buggify!("session::race_guarded_submit") {
-            rtdb_effects::yield_now().await;
-        }
+        pause_guarded().await;
         let outcome = submit(writer, submitting, key, request, clocks, cancellation).await;
         tracing::debug!(target: "rtdb::session::commit",
             resolve_us = resolved_at.saturating_duration_since(started).as_micros() as u64,
@@ -254,7 +263,7 @@ impl Attempts<'_> {
     }
 }
 
-fn finish_attempt(outcome: Option<Receipt>, anchor: Place, read: bool, conflicts: &InteractiveConflicts) -> Result<ControlFlow<Decided>> {
+fn finish_round(outcome: Option<Receipt>, anchor: Place, read: bool, conflicts: &InteractiveConflicts) -> Result<ControlFlow<Decided>> {
     let Some(receipt) = outcome else { return Ok(ControlFlow::Break(Decided::TakenKey(anchor))); };
     let conflicted = matches!(receipt.outcome, Outcome::Otherwise { .. });
     match after_receipt(conflicted, crate::txn::basis::resolves_again(read)) {
@@ -262,6 +271,17 @@ fn finish_attempt(outcome: Option<Receipt>, anchor: Place, read: bool, conflicts
         AfterReceipt::Refuses => Err(conflicts.refuse()),
         AfterReceipt::ResolvesAgain => Ok(ControlFlow::Continue(())),
     }
+}
+
+/// Takes the standing of the key from its lookup. `before` is how it stood before the key was asked for.
+fn heed_status(submitting: &mut Submitting, before: Standing, status: step::RetryStatus<Anomaly>) -> Result<()> {
+    match status {
+        step::RetryStatus::WrongKey => return Err(wrong_receipt()),
+        step::RetryStatus::Occupied => { submitting.unasked(); }
+        step::RetryStatus::Missed => submitting.missed(before),
+        step::RetryStatus::Unknown(error) => return Err(error.with_prior_use_unknown()),
+    }
+    Ok(())
 }
 
 fn wrong_receipt() -> Anomaly {
@@ -295,22 +315,41 @@ async fn submit(
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         let outcome = submitting.send(cancellation, || writer.transact(request.clone(), cancellation)).await?
             .bind(|receipt| attributed(receipt, key));
-        let (fate, error) = match outcome {
-            Fated::Decided(receipt) => return Ok(Some(receipt)),
-            Fated::Refused(error) => (Fate::Refused, error),
-            Fated::UnknownFate { recourse, evidence } => (Fate::Unknown { recourse }, evidence),
-            Fated::Transient(error) => (Fate::Transient, error),
-        };
-        match after_undecided(fate, cause(&error)) {
-            Next::TakenKey => return Ok(None),
-            Next::Stop => return Err(error),
-            Next::Again => submitting.not_decided(&error, clocks.wall, clocks.monotonic, cancellation).await?,
-            Next::InDoubt => {
-                pause_in_doubt().await;
-                submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
-            }
+        match receipt_or_fate(outcome) {
+            Ok(receipt) => return Ok(Some(receipt)),
+            Err((fate, error)) => if !sends_again(submitting, fate, error, clocks, cancellation).await? { return Ok(None); },
         }
     }
+}
+
+fn receipt_or_fate(outcome: Fated<Receipt, Anomaly>) -> std::result::Result<Receipt, (Fate, Anomaly)> {
+    let (fate, error) = match outcome {
+        Fated::Decided(receipt) => return Ok(receipt),
+        Fated::Refused(error) => (Fate::Refused, error),
+        Fated::UnknownFate { recourse, evidence } => (Fate::Unknown { recourse }, evidence),
+        Fated::Transient(error) => (Fate::Transient, error),
+    };
+    Err((fate, error))
+}
+
+/// Waits before the next send under the same key, or answers false where the writer decided the key for another body.
+async fn sends_again(
+    submitting: &mut Submitting, fate: Fate, error: Anomaly, clocks: SubmitClocks<'_>, cancellation: &CancellationToken,
+) -> Result<bool> {
+    match after_undecided(fate, cause(&error)) {
+        Next::TakenKey => return Ok(false),
+        Next::Stop => return Err(error),
+        Next::Again => submitting.not_decided(&error, clocks.wall, clocks.monotonic, cancellation).await?,
+        Next::InDoubt => wait_in_doubt(submitting, &error, clocks, cancellation).await?,
+    }
+    Ok(true)
+}
+
+async fn wait_in_doubt(
+    submitting: &mut Submitting, error: &Anomaly, clocks: SubmitClocks<'_>, cancellation: &CancellationToken,
+) -> Result<()> {
+    pause_in_doubt().await;
+    submitting.in_doubt(error, clocks.wall, clocks.monotonic, cancellation).await
 }
 
 /// A receipt answers only the key that was sent. The receipt of another key leaves the send in doubt.
@@ -325,6 +364,13 @@ fn attributed(receipt: Receipt, key: &RetryIdentity) -> Fated<Receipt, Anomaly> 
 /// Lets a simulated run delay the send that follows one of unknown fate.
 async fn pause_in_doubt() {
     if rtdb_buggify::buggify!("session::delay_uncertain_retry") {
+        rtdb_effects::yield_now().await;
+    }
+}
+
+/// Lets a simulated run put another write between a resolution and its guarded send.
+async fn pause_guarded() {
+    if rtdb_buggify::buggify!("session::race_guarded_submit") {
         rtdb_effects::yield_now().await;
     }
 }

@@ -148,11 +148,18 @@ impl SessionSettings {
             }),
             "application_name" =>
                 Ok(self.with_application_name(settings_w29_step::stated_or(value.map(str::to_owned), initial.application_name.clone()))),
+            lower => self.set_bound(name, lower, value, initial),
+        }
+    }
+
+    /// Sets what bounds each statement or transaction, or a user GUC. `name` is how the client spelled `lower`.
+    fn set_bound(self, name: &str, lower: &str, value: Option<&str>, initial: &Self) -> Result<Self> {
+        match lower {
             "statement_timeout" => Ok(self.with_statement_timeout(
                 settings_w29_step::stated(value.map(parse_statement_timeout).transpose()?, initial.statement_timeout))),
             known::READ_ONLY => Ok(self.with_default_access(
                 settings_w29_step::stated(value.map(|value| parse_read_only(name, value)).transpose()?, initial.default_access))),
-            name => self.with_guc(name, value, initial),
+            guc => self.with_guc(guc, value, initial),
         }
     }
 
@@ -184,6 +191,12 @@ impl SessionSettings {
             "timezone" => Some(self.timezone.clone()),
             "search_path" => Some(self.search_path.join(", ")),
             "application_name" => self.application_name.clone(),
+            name => self.show_bound(name),
+        }
+    }
+
+    fn show_bound(&self, name: &str) -> Option<String> {
+        match name {
             "statement_timeout" => Some(render_statement_timeout(self.statement_timeout)),
             known::READ_ONLY => access_reply(true, self.default_access == Some(AccessMode::ReadOnly), "on", "off").map(str::to_owned),
             name => self.user_gucs.get(name).cloned(),
@@ -319,17 +332,23 @@ fn stated_gucs(gucs: impl IntoIterator<Item = (String, String)>) -> Result<BTree
     for (name, value) in gucs {
         let name = name.to_ascii_lowercase();
         let standing = settings_w41_step::standing(TYPED.contains(&name.as_str()), given.contains_key(&name));
-        if matches!(standing, Standing::Typed) {
-            return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
-        }
-        refuse_identity(&name, &value)?;
-        known::refuse_unobeyed(&name, &value)?;
-        if matches!(standing, Standing::Twice) {
-            return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is given twice")));
-        }
+        admit_guc(&name, &value, standing)?;
         given.insert(name, value);
     }
     Ok(given)
+}
+
+/// A typed name is refused before its value is read, and a repeated one after it.
+fn admit_guc(name: &str, value: &str, standing: Standing) -> Result<()> {
+    if matches!(standing, Standing::Typed) {
+        return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
+    }
+    refuse_identity(name, value)?;
+    known::refuse_unobeyed(name, value)?;
+    if matches!(standing, Standing::Twice) {
+        return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is given twice")));
+    }
+    Ok(())
 }
 
 /// Whether a setting names whose rights the session has.
@@ -383,17 +402,13 @@ pub fn parse_statement_timeout(value: &str) -> Result<Option<Duration>> {
     Ok(settings_step::enabled_micros(micros).map(Duration::from_micros))
 }
 
-/// The unit that PostgreSQL gives this name. A number without one counts milliseconds.
+/// The names that PostgreSQL gives the units. A number without one counts milliseconds.
+const TIMEOUT_UNITS: [(&str, Unit); 7] = [
+    ("us", Unit::Micros), ("", Unit::Millis), ("ms", Unit::Millis), ("s", Unit::Seconds), ("min", Unit::Minutes), ("h", Unit::Hours), ("d", Unit::Days),
+];
+
 fn timeout_unit(name: &str) -> Option<Unit> {
-    match name {
-        "us" => Some(Unit::Micros),
-        "" | "ms" => Some(Unit::Millis),
-        "s" => Some(Unit::Seconds),
-        "min" => Some(Unit::Minutes),
-        "h" => Some(Unit::Hours),
-        "d" => Some(Unit::Days),
-        _ => None,
-    }
+    TIMEOUT_UNITS.iter().find(|(known, _)| *known == name).map(|(_, unit)| *unit)
 }
 
 /// Renders a statement timeout as PostgreSQL's `SHOW statement_timeout` does: `0` when disabled, else the largest unit
@@ -402,14 +417,7 @@ fn render_statement_timeout(timeout: Option<Duration>) -> String {
     let Some(timeout) = timeout else { return "0".into() };
     let micros = timeout_step::shown_micros(timeout.as_nanos());
     let (number, unit) = settings_step::shown_timeout(micros);
-    let suffix = match unit {
-        Unit::Days => "d",
-        Unit::Hours => "h",
-        Unit::Minutes => "min",
-        Unit::Seconds => "s",
-        Unit::Millis => "ms",
-        Unit::Micros => "us",
-    };
+    let suffix = settings_step::named_unit(unit, "us", "ms", "s", "min", "h", "d");
     format!("{number}{suffix}")
 }
 

@@ -181,6 +181,12 @@ impl TxnState {
             Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope, .. }) => Some(scope),
         }
     }
+    fn writing_mut(&mut self) -> Option<&mut WriteTxn> {
+        match self {
+            Self::Writing(tx) => Some(tx),
+            Self::Idle | Self::Reading(_) | Self::Failed(_) => None,
+        }
+    }
     /// Puts an open transaction in the zone of its session.
     fn follow_session_zone(&mut self) {
         if let Some(scope) = self.scope_mut() { scope.timezone = None; }
@@ -736,17 +742,22 @@ impl SessionState {
         })
     }
     fn apply_characteristics_txn(&mut self, settings: &TransactionSettings, scope: Scope, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let next = match &settings.access {
-            None => None,
-            Some(AccessSettings::ReadOnly(ro)) => Some(self.build_read_only_txn(ro, scope.clone(), memory)?),
-            Some(AccessSettings::ReadWrite(rw)) => Some(self.build_read_write_txn(rw, scope.clone())),
-        };
+        let next = self.declared_txn(settings, &scope, memory)?;
         match characteristics_target(next.is_some(), self.txn.scope().is_some()) {
             CharacteristicsTarget::ReplaceTxn => if let Some(next) = next { self.txn = next; },
             CharacteristicsTarget::UpdateScope => if let Some(current) = self.txn.scope_mut() { *current = scope; },
             CharacteristicsTarget::OpenFromScope => self.txn = TxnState::opened(scope),
         }
         Ok(())
+    }
+
+    /// The transaction that a declared access mode opens anew, or none where the characteristics name no mode.
+    fn declared_txn(&self, settings: &TransactionSettings, scope: &Scope, memory: &Arc<MemoryBudget>) -> Result<Option<TxnState>> {
+        Ok(match &settings.access {
+            None => None,
+            Some(AccessSettings::ReadOnly(ro)) => Some(self.build_read_only_txn(ro, scope.clone(), memory)?),
+            Some(AccessSettings::ReadWrite(rw)) => Some(self.build_read_write_txn(rw, scope.clone())),
+        })
     }
     fn set_characteristics(&mut self, settings: TransactionSettings) -> Result<()> {
         self.ensure_open()?;
@@ -949,20 +960,24 @@ impl SessionState {
     }
     async fn opened_unchecked_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         use transaction_step::UncheckedRead;
-        let plan = transaction_step::unchecked_read(self.txn.stands());
-        if matches!(plan, UncheckedRead::ReadOnly) {
-            self.read_basis().await
-        } else {
-            self.revalidate().await?;
-            self.require_usable_transaction()?;
-            if matches!(plan, UncheckedRead::ConfirmStaged) {
-                self.confirm_writing().await?;
-                if let Some(open) = transaction_step::staged_writer(self.txn.read_source()) {
-                    return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?);
-                }
-            }
-            self.pin(&ReadOptions::default()).await
+        match transaction_step::unchecked_read(self.txn.stands()) {
+            UncheckedRead::ReadOnly => self.read_basis().await,
+            UncheckedRead::ConfirmStaged => self.write_side_basis(true).await,
+            UncheckedRead::Fresh => self.write_side_basis(false).await,
         }
+    }
+
+    /// A basis outside a read-only transaction: over the confirmed staged writes where there are some, or a fresh one.
+    async fn write_side_basis(&mut self, staged: bool) -> Result<QueryBasis<QueryCapture<Database>>> {
+        self.revalidate().await?;
+        self.require_usable_transaction()?;
+        if staged && let Some(basis) = self.confirmed_staged_basis().await? { return Ok(basis); }
+        self.pin(&ReadOptions::default()).await
+    }
+    async fn confirmed_staged_basis(&mut self) -> Result<Option<QueryBasis<QueryCapture<Database>>>> {
+        self.confirm_writing().await?;
+        let Some(open) = transaction_step::staged_writer(self.txn.read_source()) else { return Ok(None) };
+        require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?).map(Some)
     }
     /// Captures SHOW's basis without awaiting writes or resolving a pending transaction.
     /// Callers revalidate the session before executing the inspection; failed transactions remain inspectable.
@@ -1099,11 +1114,7 @@ impl SessionState {
     ) -> Result<Option<rtdb_tx_contract::returned_rows::ReturnedRows>> {
         use transaction_step::Application;
         let action = transaction_step::staged_application(self.txn.stands(), returning);
-        let writer = match &mut self.txn {
-            TxnState::Writing(tx) => tx.open.as_mut(),
-            TxnState::Idle | TxnState::Reading(_) | TxnState::Failed(_) => None,
-        };
-        match transaction_step::application(action, writer) {
+        match transaction_step::application(action, self.txn.writing_mut().and_then(|tx| tx.open.as_mut())) {
             Application::Stopped => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")),
             Application::MissingWriter => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "RETURNING requires a staged write")),
             Application::Buffered => Ok(None),
@@ -1132,10 +1143,7 @@ impl SessionState {
         if transaction_step::retry_staged(self.txn.stands(), confirmed_first, applied.is_err(), self.work.is_cancelled()) {
             applied = self.retry_staged_linearizable(operation.operation()).await;
         }
-        let buffer = match &mut self.txn {
-            TxnState::Writing(tx) => Some(&mut tx.buffer),
-            TxnState::Idle | TxnState::Reading(_) | TxnState::Failed(_) => None,
-        };
+        let buffer = self.txn.writing_mut().map(|tx| &mut tx.buffer);
         let (buffer, rows) = transaction_step::buffer_after_apply(applied, buffer, || {
             Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")
         })?;
@@ -1170,30 +1178,28 @@ impl SessionState {
         }
     }
     async fn reopen_writing_linearizable(&mut self) -> Result<()> {
-        let (options, ops) = match &self.txn {
-            TxnState::Writing(WriteTxn { buffer, options, .. }) => {
-                let submit_options = SubmitOptions {
-                    default_tz: self.effective_timezone().to_owned(),
-                    system_time: options.system_time,
-                    user: self.service.user().map(str::to_owned),
-                    user_metadata: None,
-                };
-                let ops: Vec<TxOp> = buffer.operations.iter().map(|entry| entry.operation.operation().clone()).collect();
-                (submit_options, ops)
-            }
-            _ => return Ok(()),
-        };
+        let Some((options, ops)) = self.written_so_far() else { return Ok(()) };
         self.require_live_clock()?;
         self.service.check_submission_basis(self.database(), self.effective_read_floor())?;
         let mut reopened = self.service.open_transaction(self.database(), options, WriteReadMode::Linearizable, &self.work).await?;
         for op in ops {
             reopened.apply(op).await?;
         }
-        if let TxnState::Writing(tx) = &mut self.txn {
-            tx.open = Some(reopened);
-        }
+        if let Some(tx) = self.txn.writing_mut() { tx.open = Some(reopened); }
         self.watch_transaction();
         Ok(())
+    }
+
+    /// What another snapshot of the open write transaction is opened with, and the operations to apply to it.
+    fn written_so_far(&self) -> Option<(SubmitOptions, Vec<TxOp>)> {
+        let TxnState::Writing(WriteTxn { buffer, options, .. }) = &self.txn else { return None };
+        let submit_options = SubmitOptions {
+            default_tz: self.effective_timezone().to_owned(),
+            system_time: options.system_time,
+            user: self.service.user().map(str::to_owned),
+            user_metadata: None,
+        };
+        Some((submit_options, buffer.operations.iter().map(|entry| entry.operation.operation().clone()).collect()))
     }
     /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
     async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
@@ -1331,17 +1337,21 @@ impl SessionState {
                 self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::Read);
                 Ok(CommitResult::NoTransaction)
             }
-            CommitTarget::Overtaken(scope) => {
-                self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
-                Err(WriteEnd::before(crate::restart::superseded(), left))
-            }
-            CommitTarget::Aborted(scope) => {
-                self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
-                Err(WriteEnd::before(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"), left))
-            }
             CommitTarget::Submit(tx) => self.commit_write_txn(tx, mode, timezone, left).await,
-            CommitTarget::Changed => Err(WriteEnd::before(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "Transaction phase changed during commit"), left)),
+            CommitTarget::Refused(refusal) => Err(self.refuse_commit(refusal, left)),
         }
+    }
+
+    /// The end of a commit that sends nothing. One that had a transaction rolls its settings back.
+    fn refuse_commit(&mut self, refusal: transaction_step::CommitRefusal<Scope>, left: Key) -> WriteEnd {
+        use transaction_step::CommitRefusal;
+        let (scope, error) = match refusal {
+            CommitRefusal::Overtaken(scope) => (scope, crate::restart::superseded()),
+            CommitRefusal::Aborted(scope) => (scope, Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back")),
+            CommitRefusal::Changed => return WriteEnd::before(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "Transaction phase changed during commit"), left),
+        };
+        self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
+        WriteEnd::before(error, left)
     }
     pub async fn commit(&mut self) -> Result<CommitResult> {
         session_state_step::manual_end(self.auto_commit)

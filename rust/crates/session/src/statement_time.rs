@@ -61,15 +61,20 @@ impl StatementTime {
         let completed = match action {
             DeadlineAction::Unbounded => Some((&mut step).await),
             DeadlineAction::Cancel => None,
-            DeadlineAction::Race(end) => tokio::select! {
-                biased;
-                () = self.monotonic.sleep_until(end) => None,
-                done = &mut step => Some(done),
-            },
+            DeadlineAction::Race(end) => self.done_before(end, step.as_mut()).await,
         };
         match poll_step::after_cancel(completed, step, &self.work, CancellationToken::cancel) {
             Ok(end) => end,
             Err(pending) => settlement::cancelled_end(pending.await),
+        }
+    }
+
+    /// The end of the step, or none where the time ran out first.
+    async fn done_before<T>(&self, end: Tick, step: std::pin::Pin<&mut impl Future<Output = T>>) -> Option<T> {
+        tokio::select! {
+            biased;
+            () = self.monotonic.sleep_until(end) => None,
+            done = step => Some(done),
         }
     }
 

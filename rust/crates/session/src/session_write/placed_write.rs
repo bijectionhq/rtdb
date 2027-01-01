@@ -129,13 +129,16 @@ where
 {
     if let WriteReadMode::Optimistic = take_mode(next) {
         let (confirmed, outcome) = optimistic().await?;
-        let came = match &outcome {
-            Ok(claimed) => Came::Resolved { empty: claimed.ops.is_empty() },
-            Err(_) => Came::Failed { stopped: cancellation.is_cancelled() },
-        };
-        if resolution_basis(settled(confirmed, false), came) == JudgedAt::Kept { return outcome; }
+        if resolution_basis(settled(confirmed, false), fresh_came(&outcome, cancellation)) == JudgedAt::Kept { return outcome; }
     }
     linearizable().await
+}
+
+fn fresh_came(outcome: &Result<ClaimedWrite>, cancellation: &CancellationToken) -> Came {
+    match outcome {
+        Ok(claimed) => Came::Resolved { empty: claimed.ops.is_empty() },
+        Err(_) => Came::Failed { stopped: cancellation.is_cancelled() },
+    }
 }
 
 struct FreshRead<'a, F> {

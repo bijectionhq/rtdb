@@ -39,6 +39,27 @@ enum QueryCaller<'a> {
     Wire(&'a Principal),
 }
 
+impl<'a> QueryCaller<'a> {
+    /// The principal, and the owner of it that may read the system tables of a session.
+    fn reader(self) -> (&'a Principal, Option<&'a Arc<Principal>>) {
+        match self {
+            QueryCaller::Session(principal) => (principal.as_ref(), Some(principal)),
+            QueryCaller::Wire(principal) => (principal, None),
+        }
+    }
+}
+
+/// The history that `read` belongs to. A restored token that names another cut or history is refused.
+fn admitted_history(restored: Option<crate::snapshot_token::SnapshotToken>, read: Option<&HeldRead>) -> Result<Option<[u8; 32]>> {
+    let history = read.map(crate::snapshot_token::history_identity);
+    let admitted = read.map(|read| read.cut().basis).zip(history);
+    let token_matches = restored.as_ref().is_some_and(|token| token.names(admitted));
+    if attached_connection_step::restored_token_rejected(restored.is_some(), token_matches) {
+        return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SQL snapshot token does not match the admitted database cut"));
+    }
+    Ok(history)
+}
+
 /// The node's placement, clocks, and query and transaction ports used by a placed session.
 impl Node {
     /// Opens a session on `database` for `principal`, served by this node's placement of it.
@@ -46,10 +67,8 @@ impl Node {
         SessionPlacement::open(self.clone(), database.into(), principal)
     }
 
-    /// Admits every right in `needed` on a named attachment, as one Permit.
-    /// Only a session already bound to the target can follow its reopen.
-    async fn admit_attached(&self, database: &str, needed: impl Into<RightSet>, principal: &Principal, expected: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<(Arc<Database>, DatabaseAdmission)> {
-        let needed = needed.into();
+    /// The checks of a request before its attachment is looked up: a live node, a live principal and the rights that it asks for.
+    async fn admit_request(&self, database: &str, needed: RightSet, principal: &Principal, cancellation: &CancellationToken) -> Result<()> {
         self.ensure_open()?;
         // Revalidation is usually ready at once; only a pending one waits under the node's and the caller's cancellation.
         let mut revalidation = std::pin::pin!(principal.revalidate(self.now()));
@@ -59,15 +78,20 @@ impl Node {
         }
         if cancellation.is_cancelled() { return Err(cancelled()); }
         self.ensure_open()?;
-        authorize_database_request(principal, database, needed, self.now())?;
+        authorize_database_request(principal, database, needed, self.now())
+    }
+
+    /// Admits every right in `needed` on a named attachment, as one Permit.
+    /// Only a session already bound to the target can follow its reopen.
+    async fn admit_attached(&self, database: &str, needed: impl Into<RightSet>, principal: &Principal, expected: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<(Arc<Database>, DatabaseAdmission)> {
+        let needed = needed.into();
+        self.admit_request(database, needed, principal, cancellation).await?;
         let local = match self.catalog().database(database) {
             Ok(local) => local,
             Err(_) => self.reopened_attachment(database, needed, principal, expected).await?,
         };
         let authority = self.authorize_attachment(&local, needed, principal)?;
-        if !takes(expected.map(|expected| std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&local)))) {
-            return Err(lost_placement(database));
-        }
+        if !takes(expected.map(|expected| std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&local)))) { return Err(lost_placement(database)); }
         Ok((local, authority))
     }
 
@@ -129,6 +153,11 @@ impl Node {
             }
             admitted.push((current, admission));
         }
+        self.release_pages(admitted, principal)
+    }
+
+    /// A catalog without a database has nothing that would admit its page.
+    fn release_pages(&self, admitted: Vec<(Arc<Database>, DatabaseAdmission)>, principal: &Principal) -> Result<()> {
         if admitted.is_empty() { return Err(catalog_not_admitted()); }
         for (current, admission) in admitted {
             admission.release_page(principal, &current, self)?;
@@ -251,21 +280,36 @@ impl Node {
         application_name: Option<&str>,
         cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
-        let unrestricted = *authority.reader_scope() == rtdb_domain::scope::ScopeFilter::Database;
         let [partition] = snapshot.partitions() else {
             return Err(Anomaly::from_code(rtdb_query::errors::NO_PARTITION, "A session capture requires one Home partition"));
         };
         basis.require_applied(database, partition.snapshot().tx_basis())?;
-        let history = read.map(crate::snapshot_token::history_identity);
-        let admitted = read.map(|read| read.cut().basis).zip(history);
-        let token_matches = restored.as_ref().is_some_and(|token| token.names(admitted));
-        if attached_connection_step::restored_token_rejected(restored.is_some(), token_matches) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SQL snapshot token does not match the admitted database cut"));
-        }
+        let history = admitted_history(restored, read)?;
         if let Some(floor) = basis.await_floor {
             partition.read().require_floor(floor)?;
         }
-        let snapshot_token = match read.zip(history) {
+        let snapshot_token = self.captured_token(
+            database, basis, held, authority, system_reader, read.zip(history), principal_binding,
+        )?;
+        self.finalize_captured_admission(
+            database, basis, held, authority, principal, system_reader, snapshot, snapshot_token, guard, application_name, cancellation,
+        )
+    }
+
+    /// A session that reads the whole database gets a token that names the captured cut.
+    #[allow(clippy::too_many_arguments)]
+    fn captured_token(
+        &self,
+        database: &str,
+        basis: &QueryBasis<QueryCapture<Database>>,
+        held: &Database,
+        authority: &DatabaseAdmission,
+        system_reader: Option<&Arc<Principal>>,
+        captured: Option<(&HeldRead, [u8; 32])>,
+        principal_binding: &str,
+    ) -> Result<Option<Arc<str>>> {
+        let unrestricted = *authority.reader_scope() == rtdb_domain::scope::ScopeFilter::Database;
+        Ok(match captured {
             Some((read, history))
                 if attached_connection_step::caller_issues_snapshot_token(
                     system_reader.is_some(), unrestricted, true, true,
@@ -274,10 +318,7 @@ impl Node {
                 Some(Self::issue_captured_token(database, basis, held, read, history, principal_binding, self.session_keyring())?)
             }
             _ => None,
-        };
-        self.finalize_captured_admission(
-            database, basis, held, authority, principal, system_reader, snapshot, snapshot_token, guard, application_name, cancellation,
-        )
+        })
     }
 
     fn select_log_read_at(
@@ -305,10 +346,7 @@ impl Node {
     /// opens at the selector derived from `basis` and `linearizable`.
     #[allow(clippy::too_many_arguments)]
     async fn query_admission_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, caller: QueryCaller<'_>, placement: Option<&Weak<Database>>, selector: Option<ReadSelector>, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<QueryAdmission> {
-        let (principal, system_reader) = match caller {
-            QueryCaller::Session(principal) => (principal.as_ref(), Some(principal)),
-            QueryCaller::Wire(principal) => (principal, None),
-        };
+        let (principal, system_reader) = caller.reader();
         let (held, authority) = self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
         let principal_binding = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(principal.receipt_owner().as_bytes());
         let restored = self.restore_resume_token(basis, &authority, &held, &principal_binding)?;
@@ -388,9 +426,9 @@ impl Node {
         };
         let namespace = principal.receipt_owner().into_bytes();
         let recorded = crate::session_write::recorded_commit(&database, commit.0, commit.1, &ledger_key, namespace, cancellation);
-        let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key, recorded).await? else { return Ok(None) };
-        let result = crate::session_write::receipt_result(receipt, self.memory())?;
-        Ok(Some(SubmittedTx { database: decided_at, result }))
+        let receipt = settle_origin(origin, births.as_ref(), principal, &ledger_key, recorded).await?;
+        let result = receipt.map(|receipt| crate::session_write::receipt_result(receipt, self.memory())).transpose()?;
+        Ok(result.map(|result| SubmittedTx { database: decided_at, result }))
     }
 
     /// What was decided under `key`, which it leaves unbound. A refusal says whether the key is open, and one without doubt says
@@ -631,6 +669,12 @@ impl SessionPlacement {
         self.require_progress_authority()?;
         let empty = floor.is_empty();
         if empty { return Ok(None) }
+        let basis = self.attached_basis(floor)?;
+        Ok(attached_connection_step::encoded_await_token_present(empty, basis.databases.len()).then(|| encode_tx_basis(&basis)))
+    }
+
+    /// The positions of `floor` under the names that their databases are attached by. One that is not attached has none.
+    fn attached_basis(&self, floor: &ReadFloor) -> Result<TxBasis> {
         let attached = self.node.catalog().open_database_map();
         let mut basis = TxBasis::default();
         for (name, database) in attached.iter() {
@@ -639,7 +683,7 @@ impl SessionPlacement {
                 basis.databases.insert(name.clone(), vec![id]);
             }
         }
-        Ok(attached_connection_step::encoded_await_token_present(empty, basis.databases.len()).then(|| encode_tx_basis(&basis)))
+        Ok(basis)
     }
 
 }

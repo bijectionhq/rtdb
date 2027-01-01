@@ -42,6 +42,13 @@ fn loss(error: &Anomaly) -> Loss {
     match error.code.detail {
         Some(public::MISSING_OBJECT) => Loss::Missing,
         Some(public::KEY_LOST) => Loss::Erased { key_lost: true },
+        _ => unnamed_loss(error),
+    }
+}
+
+/// What was lost where the error names neither the file nor the key.
+fn unnamed_loss(error: &Anomaly) -> Loss {
+    match error.code.detail {
         _ if matches!(error.kind, Kind::Conflict(ConflictKind::EraseRetired)) => Loss::Erased { key_lost: false },
         Some(public::CORRUPT_OBJECT) => Loss::Damaged,
         _ => step::coded_loss(erased_since_basis(error), error.code.is(&ROOT_COLLECTED)),

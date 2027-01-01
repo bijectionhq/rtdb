@@ -127,12 +127,14 @@ pub fn lease_duration(value: Duration) -> String {
     let mut output = "PT".to_owned();
     if hours != 0 { output.push_str(&format!("{hours}H")); }
     if minutes != 0 { output.push_str(&format!("{minutes}M")); }
-    if let Some((seconds, nanos)) = tail {
-        output.push_str(&seconds.to_string());
-        if nanos != 0 { output.push('.'); output.push_str(format!("{nanos:09}").trim_end_matches('0')); }
-        output.push('S');
-    }
+    if let Some((seconds, nanos)) = tail { push_seconds(&mut output, &seconds.to_string(), nanos); }
     output
+}
+
+fn push_seconds(output: &mut String, seconds: &str, nanos: u32) {
+    output.push_str(seconds);
+    if nanos != 0 { output.push('.'); output.push_str(format!("{nanos:09}").trim_end_matches('0')); }
+    output.push('S');
 }
 
 #[cfg(test)]
