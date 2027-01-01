@@ -627,9 +627,11 @@ fn open_staged_for_complete(root: &Path, key: &ObjectKey, generation: Uuid, appl
 }
 
 fn check_fork_payload(file: &mut File, path: &Path, key: &ObjectKey, expected: ExpectedObject, meta: BlobMeta) -> Result<Option<BlobMeta>> {
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(|error| Error::io(path, error))?;
-    let valid = expected.check(key, sha256(&bytes), bytes.len() as u64).is_ok();
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
+    let size = std::io::copy(file, &mut digest).map_err(|error| Error::io(path, error))?;
+    let valid = expected.check(key, digest.finalize().into(), size).is_ok();
     Ok(settled::accepted_payload(meta, valid))
 }
 
@@ -1019,6 +1021,8 @@ impl BlobStore for FsBlobStore {
                 if !fork_candidate(&meta.tag.0, &object_metadata::tag(stage_id).0, expected.length, meta.size) {
                     return Ok(None);
                 }
+                // This handle pins the generation observed under the lock. A replacement publishes a new inode.
+                drop(guard);
                 check_fork_payload(&mut file, &path, &key, expected, meta)
             })
             .await.map(|observed| token.reply(expected, observed))
@@ -1401,9 +1405,10 @@ mod tests {
             rtdb_effects::system::entropy(),
         ).await.unwrap();
         let key = ObjectKey::new("fork/object").unwrap();
-        let bytes = Bytes::from_static(b"fork");
-        let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(4) };
-        let token = store.allocate_fork(&key, ForkUploadId(Uuid::from_u128(1)), 4).await.unwrap();
+        let bytes = Bytes::from(vec![42; 256 * 1024 + 1]);
+        let size = bytes.len() as u64;
+        let expected = ExpectedObject { sha256: sha256(&bytes), length: Some(size) };
+        let token = store.allocate_fork(&key, ForkUploadId(Uuid::from_u128(1)), size).await.unwrap();
         let reply = store.transfer_fork(&token, StagePayload(bytes.clone()), expected).await.unwrap();
         let CreateOutcome::Created(tag) = reply.open(&token, expected).unwrap() else { panic!() };
         for request in [expected, ExpectedObject { length: None, ..expected }] {
@@ -1411,12 +1416,20 @@ mod tests {
             assert_eq!(reply.open(&token, request).unwrap().unwrap().tag, tag);
         }
         for request in [
-            ExpectedObject { length: Some(3), ..expected },
+            ExpectedObject { length: Some(size - 1), ..expected },
             ExpectedObject { sha256: sha256(b"else"), ..expected },
         ] {
             let reply = store.completed_fork(&token, request).await.unwrap();
             assert_eq!(reply.open(&token, request).unwrap(), None);
         }
+        let mut damaged = File::options().write(true).open(directory.path().join(key.as_str())).unwrap();
+        damaged.seek(SeekFrom::End(-1)).unwrap();
+        damaged.write_all(&[43]).unwrap();
+        drop(damaged);
+        let observed = store.head(&key, &ReadContext::foreground()).await.unwrap();
+        assert_eq!((&observed.tag, observed.size, observed.sha256), (&tag, size, Some(expected.sha256)));
+        let reply = store.completed_fork(&token, expected).await.unwrap();
+        assert_eq!(reply.open(&token, expected).unwrap(), None);
         assert!(matches!(store.replace(&key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
         let reply = store.completed_fork(&token, expected).await.unwrap();
         assert_eq!(reply.open(&token, expected).unwrap(), None);
