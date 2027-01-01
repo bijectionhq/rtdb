@@ -133,6 +133,37 @@ struct ResidualCandidate {
     probe: usize,
 }
 
+/// One charged buffer across passes, including a probe row that fills several passes on its own.
+struct ResidualCandidates<F> {
+    pairs: JoinPositions<ResidualCandidate>,
+    evaluate: F,
+}
+
+impl<F: FnMut(&[ResidualCandidate]) -> Result<()>> ResidualCandidates<F> {
+    fn new(evaluate: F) -> Self {
+        Self { pairs: JoinPositions::new(), evaluate }
+    }
+
+    fn push(&mut self, candidate: ResidualCandidate, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if self.pairs.rows.len() == batch_join_step::RESIDUAL_PAIRS_PER_PASS { self.flush()?; }
+        self.pairs.push(candidate, memory)
+    }
+
+    fn end_row(&mut self, row: usize, len: usize) -> Result<()> {
+        if batch_join_step::residual_pass_ready(self.pairs.rows.len(), batch_join_step::RESIDUAL_PAIRS_PER_PASS, row, len) {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<()> {
+        if self.pairs.rows.is_empty() { return Ok(()); }
+        (self.evaluate)(&self.pairs.rows)?;
+        self.pairs.rows.clear();
+        Ok(())
+    }
+}
+
 struct JoinRow<'a> {
     build: &'a ColumnBatch,
     build_row: usize,
@@ -832,7 +863,8 @@ impl Spec {
 
     fn collect_residual_row_candidates(
         &self, table: &Table, probe: &ColumnBatch, hashed: Option<&HashedProbe<'_>>, row: usize,
-        equality: &rtdb_budget::allocation::AllocationScope, candidates: &mut JoinPositions<ResidualCandidate>,
+        equality: &rtdb_budget::allocation::AllocationScope,
+        candidates: &mut ResidualCandidates<impl FnMut(&[ResidualCandidate]) -> Result<()>>,
     ) -> Result<()> {
         let context = self.work.as_ref();
         let (hash, probe_key) = match hashed {
@@ -849,7 +881,7 @@ impl Spec {
         Ok(())
     }
 
-    /// An inner join's residual over the key-matched pairs of a probe batch, column-wise, a bounded run of probe rows at a time.
+    /// An inner join's residual over the key-matched pairs of a probe batch, column-wise, a bounded run of pairs at a time.
     /// The condition is asked for the pairs whose keys are true. It may fail where the row path does not, and the caller then
     /// takes the row path.
     fn probe_residual_columns(
@@ -858,14 +890,13 @@ impl Spec {
     ) -> Result<()> {
         let context = self.work.as_ref();
         let equality = self.execution.scope()?;
-        let mut candidates = JoinPositions::new();
+        let mut candidates = ResidualCandidates::new(|pairs: &[ResidualCandidate]| {
+            self.residual_pass(table, probe, residual, kernel, pairs, matches)
+        });
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
             self.collect_residual_row_candidates(table, probe, hashed, row, &equality, &mut candidates)?;
-            if batch_join_step::residual_pass_ready(candidates.rows.len(), batch_join_step::RESIDUAL_PAIRS_PER_PASS, row, probe.len) {
-                self.residual_pass(table, probe, residual, kernel, &candidates.rows, matches)?;
-                candidates = JoinPositions::new();
-            }
+            candidates.end_row(row, probe.len)?;
         }
         Ok(())
     }
@@ -892,7 +923,6 @@ impl Spec {
 
     fn residual_pass(&self, table: &Table, probe: &ColumnBatch, residual: &Residual, kernel: &ArrowPredicate,
         candidates: &[ResidualCandidate], matches: &mut InnerMatches) -> Result<()> {
-        if candidates.is_empty() { return Ok(()); }
         let pairs = self.residual_batch(table, probe, residual, candidates)?;
         let selection = kernel.selection(&pairs, &self.execution)?;
         drop(pairs);
@@ -1692,6 +1722,36 @@ mod inner_match_tests {
             }
         }
         assert_eq!(work.memory().used_bytes(), before);
+    }
+
+    #[test]
+    fn a_single_large_fanout_reuses_one_bounded_candidate_buffer() {
+        let limit = batch_join_step::RESIDUAL_PAIRS_PER_PASS;
+        let memory = MemoryBudget::new(2 * limit * size_of::<ResidualCandidate>());
+        let mut passes = Vec::new();
+        let mut ordinal = 0;
+        {
+            let mut candidates = ResidualCandidates::new(|pairs: &[ResidualCandidate]| {
+                passes.push((pairs.len(), pairs.as_ptr()));
+                for pair in pairs {
+                    assert_eq!(pair.build, (0, ordinal));
+                    assert_eq!(pair.probe, usize::from(ordinal >= 2 * limit + 1));
+                    ordinal += 1;
+                }
+                Ok(())
+            });
+            for row in 0..2 * limit + 1 {
+                candidates.push(ResidualCandidate { build: (0, row), probe: 0 }, &memory).unwrap();
+            }
+            candidates.end_row(0, 3).unwrap();
+            candidates.push(ResidualCandidate { build: (0, 2 * limit + 1), probe: 1 }, &memory).unwrap();
+            candidates.end_row(1, 3).unwrap();
+            candidates.end_row(2, 3).unwrap();
+        }
+        assert_eq!(ordinal, 2 * limit + 2);
+        assert_eq!(passes.iter().map(|(len, _)| *len).collect::<Vec<_>>(), [limit, limit, 2]);
+        assert!(passes.iter().all(|(_, ptr)| *ptr == passes[0].1));
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

@@ -126,6 +126,8 @@
 -- A primitive equality join retains the ordinal of each build row, including a NULL key that cannot match under ordinary equality.
 -- An inner join may retain equally long consecutive runs on both sides as Arrow slices when the retained storage fits the output allowance.
 -- A repeated row, gap or page change preserves the full sequence of matching pairs in probe order and then build order.
+-- An inner join may evaluate a nonvolatile residual in bounded batches of key matches, including several batches for one probe row.
+-- If a speculative batch fails, the join discards all tentative matches for that probe page before comparing its pairs individually.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
 -- A read that finds a file or a unit of its root gone starts again on the newest root, a bounded number of times, on every protocol, only while none of its answer has been delivered.
 -- The planning of a statement starts again the same way, that of a write and of a COPY included, because a statement has no effect before it runs.
