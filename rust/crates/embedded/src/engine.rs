@@ -237,10 +237,11 @@ impl Engine {
         match inline(self.route_write(request, principal, scope, now))? {
             RawDecision::Answer(evidence) => Ok(evidence),
             RawDecision::Prepared(prepared) => {
-                let bytes = Vec::from(prepared.record().encode()?);
+                let digest = prepared.record().digest_encoded(self.commit_prefix(prepared.cut()))?;
                 let receipt = self.state.adopt_owned(prepared)?;
                 let evidence = receipt.adapter.ok_or_else(invalid)?;
-                self.record(&bytes, &evidence)?;
+                self.install_digest(digest);
+                self.record_effects(&evidence)?;
                 Ok(evidence)
             }
         }
@@ -339,6 +340,10 @@ impl Engine {
 
     fn record(&mut self, bytes: &[u8], evidence: &Evidence) -> Result<()> {
         self.record_digest(bytes);
+        self.record_effects(evidence)
+    }
+
+    fn record_effects(&mut self, evidence: &Evidence) -> Result<()> {
         self.hide_erased()?;
         if self.redefined() { inline(self.build_sections())?; }
         if let Evidence::Applied { erasures, .. } = evidence {
@@ -360,12 +365,19 @@ impl Engine {
         Ok(())
     }
 
-    pub(crate) fn record_digest(&mut self, bytes: &[u8]) {
+    fn commit_prefix(&self, cut: TimedCut) -> Sha256 {
+        let prior = self.commits.get_max().map_or([0; 32], |(_, (_, digest))| *digest);
+        Sha256::new().chain_update(prior).chain_update(cut.basis.database_id())
+            .chain_update(cut.basis.position().to_be_bytes()).chain_update(cut.system_time.0.to_be_bytes())
+    }
+
+    fn install_digest(&mut self, digest: Digest) {
         let cut = self.cut();
-        let prior = self.commits.iter().next_back().map_or([0; 32], |(_, (_, digest))| *digest);
-        let digest = Sha256::new().chain_update(prior).chain_update(self.id().0)
-            .chain_update(cut.basis.position().to_be_bytes()).chain_update(cut.system_time.0.to_be_bytes()).chain_update(bytes).finalize().into();
         self.commits.insert(cut.basis.position(), (cut.system_time, digest));
+    }
+
+    pub(crate) fn record_digest(&mut self, bytes: &[u8]) {
+        self.install_digest(self.commit_prefix(self.cut()).chain_update(bytes).finalize().into());
     }
 
     pub(crate) async fn replay(&mut self, bytes: &[u8]) -> Result<()> {
@@ -576,6 +588,48 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::{Stamp, SubmitRoute, Witness, fold_step};
+
+    #[test]
+    fn volatile_commits_chain_the_same_bytes_as_journalled_commits() {
+        use super::{DatabaseId, Decision, DecisionScope, Engine, LogId, Submit, Timestamp, inline};
+        use rtdb_domain::retry_identity::RetryIdentity;
+        use rtdb_schema::model::{ColumnDef, ColumnType, PrimaryKey, TableDef, TableName, Value};
+        use rtdb_submit::submit::{Mutation, PutRow, Term};
+
+        let id = DatabaseId([0x42; 16]);
+        let ports = rtdb_effects::system::effects();
+        let mut volatile = Engine::open(id.0, [0x11; 32].into(), &ports, crate::local::DEFAULT_IMAGE_LIMIT).unwrap();
+        let mut journalled = volatile.clone();
+        let scope = DecisionScope::unrestricted();
+        let table = TableName::new("app", "items").unwrap();
+        let define = Mutation::Define(TableDef {
+            table: table.clone(),
+            columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
+        });
+        let put = |tag, size| Mutation::Put {
+            table: table.clone(),
+            row: PutRow {
+                key: PrimaryKey { prefix: b"one".to_vec(), suffix: vec![tag] },
+                units: [b"unit/tenant".to_vec()].into(),
+                valid_from: None, valid_to: None, expires: None,
+                columns: [("body".into(), Term::Value(Value::Utf8("v".repeat(size))))].into(),
+            },
+        };
+        for (tag, ops) in [(1, vec![define]), (2, vec![put(1, 128)]), (3, vec![put(2, 1), put(3, 16_384)])] {
+            let submit = Submit {
+                database_id: LogId::of(id).bytes(), retry_key: RetryIdentity::perpetual([tag; 16]).unwrap(),
+                guards: vec![], ops, blinding: None, within: None,
+            };
+            let at = Timestamp(i64::from(tag));
+            let decision = inline(journalled.prepare(&submit, [9; 32], &scope, at)).unwrap();
+            let Decision::Append { next, evidence, .. } = decision else { panic!("expected an append") };
+            assert_eq!(volatile.decide(&submit, [9; 32], &scope, at).unwrap(), evidence);
+            journalled = *next;
+            assert_eq!(volatile.cut(), journalled.cut());
+            assert_eq!(volatile.commits, journalled.commits);
+        }
+    }
 
     #[test]
     fn local_write_binds_the_writer_and_never_wraps_the_head() {

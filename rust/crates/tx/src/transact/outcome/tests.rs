@@ -713,6 +713,9 @@ fn nested_puts_keep_packed_values_and_optional_fields_byte_exact() {
         reference.receipt = Some(receipt(&tx.receipt).unwrap());
         let bytes = wire_encode::encode_tx_direct(&tx).unwrap();
         assert_eq!(bytes, reference.encode_to_vec());
+        let prefix = Sha256::new().chain_update(b"prior commit");
+        let digest: [u8; 32] = prefix.clone().chain_update(&bytes).finalize().into();
+        assert_eq!(TransactionRecord::Tx(tx).digest_encoded(prefix).unwrap(), digest);
         assert_eq!(TransactionRecord::decode(&bytes).unwrap().encode().unwrap().as_ref(), bytes.as_slice());
     }
 }
@@ -795,6 +798,10 @@ fn direct_tx_wire_encoder_matches_prost_record_fields_byte_for_byte() {
     let direct = wire_encode::encode_tx_direct(&tx).unwrap();
     let prost_bytes = prost_encode(&tx);
     assert_eq!(direct, prost_bytes, "wire_encode::encode_tx_direct must match prost::Message::encode byte-for-byte");
+    let expected: [u8; 32] = Sha256::digest(&prost_bytes).into();
+    assert_eq!(wire_encode::digest_tx(&tx, Sha256::new()).unwrap(), expected);
+    tx.request = None;
+    assert_eq!(wire_encode::digest_tx(&tx, Sha256::new()).unwrap_err().code, wire_encode::encode_tx_direct(&tx).unwrap_err().code);
 
     let clean = record(effects, Metadata::default());
     let clean_direct = wire_encode::encode_tx_direct(&clean).unwrap();

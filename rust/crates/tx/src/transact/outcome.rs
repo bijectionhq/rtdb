@@ -30,6 +30,12 @@ impl TransactionRecord {
         encode_tx(tx).map(Bytes::from)
     }
 
+    /// Hash the bytes of [`Self::encode`] after an existing prefix without retaining a copy of the record.
+    pub fn digest_encoded(&self, prefix: Sha256) -> Result<[u8; 32]> {
+        let Self::Tx(tx) = self;
+        wire_encode::digest_tx(tx, prefix)
+    }
+
     /// The record [`TransactionRecord::encode`] encoded, its adapter evidence restored from the submit frame it carries,
     /// refusing one whose request does not bind its receipt's key and admission time.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
@@ -265,6 +271,44 @@ mod wire_encode {
     impl Destination for Vec<u8> {
         fn buffer(&mut self, _: usize) -> &mut Vec<u8> { self }
         fn payload(&mut self, tag: u32, bytes: &[u8]) { write_payload(tag, bytes, self); }
+    }
+
+    /// Reuse the envelope buffer for small fields. A large borrowed field goes straight to the digest.
+    struct RecordDigest {
+        hash: Sha256,
+        chunk: Vec<u8>,
+        emitted: usize,
+    }
+
+    impl RecordDigest {
+        fn flush(&mut self) {
+            self.hash.update(&self.chunk);
+            self.emitted = self.emitted.saturating_add(self.chunk.len());
+            self.chunk.clear();
+        }
+
+        fn remaining(&self) -> usize { self.chunk.capacity() - self.chunk.len() }
+    }
+
+    impl Destination for RecordDigest {
+        fn buffer(&mut self, room: usize) -> &mut Vec<u8> {
+            if room > self.remaining() {
+                self.flush();
+                self.chunk.reserve_exact(room);
+            }
+            &mut self.chunk
+        }
+
+        fn payload(&mut self, tag: u32, bytes: &[u8]) {
+            self.header(tag, bytes.len());
+            if bytes.len() <= self.remaining() {
+                self.chunk.extend_from_slice(bytes);
+            } else {
+                self.flush();
+                self.hash.update(bytes);
+                self.emitted = self.emitted.saturating_add(bytes.len());
+            }
+        }
     }
 
     // Measurement and emission visit the same fields in the same order.
@@ -562,6 +606,35 @@ mod wire_encode {
         let mut tail_len = 0;
         tail.visit(&mut Output::<Vec<u8>>::Measure(&mut tail_len)).ok_or_else(transaction_length_error)?;
         Ok((tail, tail_len))
+    }
+
+    #[test]
+    fn borrowed_payloads_do_not_grow_the_receipt_buffer() {
+        let mut digest = RecordDigest { hash: Sha256::new(), chunk: Vec::with_capacity(96), emitted: 0 };
+        let original = digest.chunk.capacity();
+        let mut contiguous = Vec::new();
+        for size in [0, 94, 95, 96, 127, 128, 16_384, 1] {
+            let value = vec![0x81; size];
+            digest.payload(16, &value);
+            contiguous.payload(16, &value);
+            assert_eq!(digest.chunk.capacity(), original);
+        }
+        digest.flush();
+        assert_eq!(digest.emitted, contiguous.len());
+        assert_eq!(digest.hash.finalize(), Sha256::digest(&contiguous));
+    }
+
+    pub(super) fn digest_tx(tx: &ResolvedTransact, hash: Sha256) -> Result<[u8; 32]> {
+        let (tail, tail_len) = measured_tail(tx)?;
+        let (length, write) = receipt_writer(&tx.receipt, false)?;
+        let chunk = recorded::encode_record(&tx.fingerprint, length, 0, write, Some).ok_or_else(transaction_length_error)?;
+        let expected = chunk.len().checked_add(tail_len).filter(|len| *len <= isize::MAX as usize)
+            .ok_or_else(transaction_length_error)?;
+        let mut digest = RecordDigest { hash, chunk, emitted: 0 };
+        tail.visit(&mut Output::Write(&mut digest)).ok_or_else(transaction_length_error)?;
+        digest.flush();
+        if digest.emitted != expected { return Err(transaction_length_error()); }
+        Ok(digest.hash.finalize().into())
     }
 
     pub(super) fn encode_tx_direct(tx: &ResolvedTransact) -> Result<Vec<u8>> {
