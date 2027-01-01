@@ -297,6 +297,13 @@ fn typed_table_key(table: &TableRef) -> Option<&dyn RegistryName> {
     rtdb_schema::model::typed_table(&table.schema, &table.table).then_some(table as &dyn RegistryName)
 }
 
+/// Look up a storage name in the supplied typed registry, borrowing both the name and its definition.
+pub fn typed_registry_entry<'d, D>(
+    definitions: &'d BTreeMap<TableName, D>, table: &TableRef,
+) -> Option<(&'d TableName, &'d D)> {
+    definitions.get_key_value(typed_table_key(table)?)
+}
+
 /// The generation of `table`, and zero before its first definition.
 fn generation_of(meta: &rtdb_fold_persisted::history::DbHead, table: &TableRef) -> u64 {
     meta.table(table).map_or(0, |definition| definition.generation)
@@ -304,10 +311,12 @@ fn generation_of(meta: &rtdb_fold_persisted::history::DbHead, table: &TableRef) 
 
 /// The name and the definition of a typed table that `definitions` holds.
 fn typed_definition<'d>(definitions: &'d DefinitionsView, table: &TableRef) -> Option<(&'d TableName, &'d Defined)> {
-    let key = typed_table_key(table)?;
     match definitions {
-        DefinitionsView::Owned(map) => map.get_key_value(key).map(|(name, defined)| (name, defined.as_ref())),
-        DefinitionsView::Shared(map) => map.user.get_key_value(key).or_else(|| ledger_definitions_base().get_key_value(key)),
+        DefinitionsView::Owned(map) => typed_registry_entry(map, table).map(|(name, defined)| (name, defined.as_ref())),
+        DefinitionsView::Shared(map) => {
+            let key = typed_table_key(table)?;
+            map.user.get_key_value(key).or_else(|| ledger_definitions_base().get_key_value(key))
+        }
     }
 }
 
@@ -453,11 +462,17 @@ fn decode_registry(histories: &dyn RowHistories, registry: &TableRef) -> Result<
     Ok(decoded)
 }
 
+/// Only an active or live staged text declaration can produce a maintained text projection.
+pub fn declares_text(defined: &Defined, time: i64) -> bool {
+    defined.def.indexes.iter().chain(defined.live_staged(time).map(|stage| &stage.index))
+        .any(|index| matches!(index.kind, rtdb_schema::model::IndexKind::Text { .. }))
+}
+
 /// The text projections `next` maintains at `time` under `generation` and `previous`, the definition it replaces, did not.
 /// Its files may still hold sections of one maintained earlier, which name exactly the rows they cover. The statistics
 /// held of it name no such thing: they stopped at the last write that maintained it.
 pub fn begun_text_sections(previous: Option<&Defined>, next: &Defined, generation: u64, time: i64) -> BTreeSet<SectionKey> {
-    if previous == Some(next) { return BTreeSet::new(); }
+    if !declares_text(next, time) || previous == Some(next) { return BTreeSet::new(); }
     let held: BTreeSet<_> = previous.into_iter().flat_map(|previous| maintained_keys(previous, generation, time))
         .map(|(.., key)| key.identity).collect();
     text_keys(next, generation, time).filter(|(_, key)| !held.contains(&key.identity))
@@ -473,19 +488,24 @@ fn text_keys(defined: &Defined, generation: u64, time: i64) -> impl Iterator<Ite
 
 /// The names of the text projections that `defined` declares under `generation`, also of a stage whose lease ended.
 fn declared_text_names(defined: &Defined, generation: u64) -> impl Iterator<Item = SectionKey> + '_ {
-    text_keys(defined, generation, i64::MIN).flat_map(|(projection, key)| statistics_names(&key, &projection))
+    declares_text(defined, i64::MIN).then(|| text_keys(defined, generation, i64::MIN)).into_iter().flatten()
+        .flat_map(|(projection, key)| statistics_names(&key, &projection))
 }
 
 /// The names under which builds hold and record the statistics of one text index, this build's first.
 fn statistics_names(key: &SectionKey, projection: &Projection) -> Vec<SectionKey> {
-    std::iter::once(key.identity).chain(projection.other_identities())
-        .map(|identity| SectionKey { identity, ..key.clone() }).collect()
+    std::iter::once(key.clone()).chain(other_statistics_names(key, projection)).collect()
+}
+
+fn other_statistics_names<'k>(key: &'k SectionKey, projection: &Projection) -> impl Iterator<Item = SectionKey> + use<'k> {
+    projection.other_identities().into_iter().map(move |identity| SectionKey { identity, ..key.clone() })
 }
 
 /// The name under which a record carries the statistics of one text index: that of the build that wrote it. A record is of
 /// one build, so an index that it carries under two names leaves the second for nobody, and its replay refuses it.
 pub fn recorded_name<T>(key: &SectionKey, projection: &Projection, recorded: &BTreeMap<SectionKey, T>) -> Option<SectionKey> {
-    statistics_names(key, projection).into_iter().find(|name| recorded.contains_key(name))
+    if recorded.contains_key(key) { return Some(key.clone()); }
+    other_statistics_names(key, projection).find(|name| recorded.contains_key(name))
 }
 
 /// The refusal of a record that carries text statistics which no index of this build took. `unnamed` holds the table and
@@ -512,7 +532,8 @@ pub fn unread_statistics<T>(
 pub fn keep_only_name(
     meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey, projection: &Projection, name: &SectionKey,
 ) {
-    for other in statistics_names(key, projection) {
+    if key != name { meta.begin_text_statistics(key); }
+    for other in other_statistics_names(key, projection) {
         if other != *name { meta.begin_text_statistics(&other); }
     }
 }
@@ -528,7 +549,7 @@ pub fn forget_name_left_behind(meta: &mut rtdb_fold_persisted::history::DbHead, 
 
 /// Whether [`forget_name_left_behind`] forgets the name, so that the next writer counts the rows of each place.
 pub fn name_left_behind(meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey, projection: &Projection) -> bool {
-    statistics_names(key, projection).iter().skip(1).any(|other| meta.counts_text_place_under_both(other, key))
+    other_statistics_names(key, projection).any(|other| meta.counts_text_place_under_both(&other, key))
 }
 
 /// Whether the author of a record forgot this build's name `key`. Then the record moves and corrects nothing under it.
@@ -568,10 +589,12 @@ impl TextIndexes {
     fn add_typed_indexes<D: Borrow<Defined>>(&mut self, definitions: &BTreeMap<TableName, D>, meta: &rtdb_fold_persisted::history::DbHead, time: i64) {
         for (name, defined) in definitions {
             let table = name.table_ref();
-            let generation = generation_of(meta, &table);
-            self.typed.extend(index_targets(defined.borrow(), generation, time)
-                .filter(|target| matches!(target.projection.kind, Kind::Text { .. }))
-                .map(|target| statistics_names(&target.key, &target.projection)));
+            let defined: &Defined = defined.borrow();
+            if declares_text(defined, time) {
+                let generation = generation_of(meta, &table);
+                self.typed.extend(text_keys(defined, generation, time)
+                    .map(|(projection, key)| statistics_names(&key, &projection)));
+            }
             self.tables.insert(table);
         }
     }
@@ -676,8 +699,9 @@ pub fn foldable_corrections(
 pub fn index_name(
     write: &StagedWrite, histories: &dyn RowHistories, key: &SectionKey, time: i64,
 ) -> Result<Option<String>> {
-    Ok(definitions(write, histories)?.values().filter(|defined| defined.def.table.table_ref() == key.table)
-        .flat_map(|defined| maintained_keys(defined, key.generation, time))
+    let definitions = definitions(write, histories)?;
+    let Some((_, defined)) = typed_registry_entry(&definitions, &key.table) else { return Ok(None) };
+    Ok(maintained_keys(defined, key.generation, time)
         .find(|(.., maintained)| maintained == key).map(|(name, ..)| name.to_owned()))
 }
 
@@ -947,6 +971,7 @@ fn retiring_places_of(publication: &TextPublication<'_>) -> BTreeSet<(TableRef, 
 }
 
 fn text_targets(defined: &Defined, generation: u64, time: i64) -> Vec<IndexTarget<'_, ColumnDef>> {
+    if !declares_text(defined, time) { return Vec::new(); }
     index_targets(defined, generation, time).filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect()
 }
 
@@ -2090,7 +2115,7 @@ impl SectionDerivation for TypedDerivation {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         if occupancy::is_occupancy(key) { return occupancy_section(file); }
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
-        let defined = typed_table_key(&key.table).and_then(|name| self.definitions.get(name)).ok_or_else(missing)?;
+        let (_, defined) = typed_registry_entry(&self.definitions, &key.table).ok_or_else(missing)?;
         let target = index_targets(defined, key.generation, self.cut_time.0).find(|held| held.key == *key).ok_or_else(missing)?;
         derive_file(&target, file, histories, |event| retained_image(defined, key.generation, event))
     }
@@ -2108,7 +2133,7 @@ impl SectionDerivation for RoutedDerivation {
             return self.base.derive(key, file, histories);
         };
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
-        let defined = typed_table_key(&key.table).and_then(|name| self.base.definitions.get(name)).ok_or_else(missing)?;
+        let (_, defined) = typed_registry_entry(&self.base.definitions, &key.table).ok_or_else(missing)?;
         let target = router_target(defined, router, self.base.cut_time.0)?.ok_or_else(missing)?;
         derive_file(&target, file, histories, |event| retained_image(defined, key.generation, event))
     }
@@ -2182,6 +2207,9 @@ mod tests {
             let (found, held) = typed_definition(&shared, &table).unwrap();
             assert!(std::ptr::eq(found, name));
             assert!(std::ptr::eq(held, def));
+            let (registry_name, registry_def) = typed_registry_entry(&user, &table).unwrap();
+            assert!(std::ptr::eq(registry_name, name));
+            assert!(std::ptr::eq(registry_def, def));
             assert_eq!(typed_definition(&owned, &table), Some((name, def)));
         }
         let intrinsic = TableRef::new("rtdb", "bound_blocks");
@@ -2476,6 +2504,39 @@ mod tests {
         assert_eq!(section_keys(&defined.def, 7).map(|(name, ..)| name).collect::<Vec<_>>(), ["by_part", "by_text"]);
         assert_ne!(section_key(&defined.def, "by_text", 7), section_key(&defined.def, "by_part", 7));
         assert_eq!(section_key(&defined.def, "by_part", 7).unwrap().generation, 7);
+    }
+
+    #[test]
+    fn a_staged_text_index_starts_its_epoch_before_activation() {
+        let mut defined = parts();
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        assert!(!declares_text(&defined, 20));
+        assert!(text_targets(&defined, 7, 20).is_empty());
+        assert!(begun_text_sections(None, &defined, 7, 20).is_empty());
+        let mut staged = defined.clone();
+        staged.staged.push(rtdb_schema::model::StagedIndex {
+            index: IndexDef { name: "by_text".into(), kind: IndexKind::Text {
+                column: "part".into(), analyzer: Default::default(), filter_fields: Vec::new(),
+            } },
+            added_columns: Vec::new(), target_expires: false, definition_digest: [1; 32],
+            declared_at_micros: 10, declared_position: 3, ordinal: 1, seed: None,
+        });
+        assert!(declares_text(&staged, 20));
+        let targets = text_targets(&staged, 7, 20);
+        assert_eq!(targets.len(), 1);
+        let target = &targets[0];
+        let begun = begun_text_sections(Some(&defined), &staged, 7, 20);
+        assert!(begun.contains(&target.key));
+        let names = statistics_names(&target.key, &target.projection);
+        let all: BTreeMap<_, _> = names.iter().cloned().map(|name| (name, ())).collect();
+        assert_eq!(recorded_name(&target.key, &target.projection, &all).as_ref(), Some(&target.key));
+        let others: BTreeMap<_, _> = names.iter().skip(1).cloned().map(|name| (name, ())).collect();
+        assert_eq!(recorded_name(&target.key, &target.projection, &others).as_ref(), names.get(1));
+        let mut active = defined;
+        active.def = staged.activated_definition().unwrap();
+        assert!(declares_text(&active, 30));
+        assert_eq!(text_targets(&active, 7, 30)[0].key, target.key);
+        assert!(begun_text_sections(Some(&staged), &active, 7, 30).is_empty());
     }
 
     #[test]
