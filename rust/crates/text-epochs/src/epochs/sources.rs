@@ -105,9 +105,7 @@ impl Sources {
         let mut missing = labels.len();
         for source in self.0.values() {
             if missing == 0 { break; }
-            if let Some(held) = labels.get_mut(&source.label)
-                && !*held
-            {
+            if let Some(held) = labels.get_mut(&source.label).filter(|held| !**held) {
                 *held = true;
                 missing -= 1;
             }

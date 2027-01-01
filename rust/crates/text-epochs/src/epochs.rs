@@ -178,7 +178,7 @@ impl<Count: Copy + Default + PartialEq> PartitionCounters<'_, Count> {
         next: impl FnOnce(Count, i128) -> std::result::Result<Option<Count>, E>,
     ) -> std::result::Result<(), E> {
         let held = self.frequencies.get_mut(term.as_ref());
-        let after = next(held.as_deref().copied().unwrap_or_default(), change)?;
+        let after = next(held.as_deref().map_or_else(Count::default, |count| *count), change)?;
         match (held, after) {
             (Some(value), Some(after)) => *value = after,
             (Some(_), None) => { self.frequencies.remove(term.as_ref()); }

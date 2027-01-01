@@ -225,12 +225,15 @@ enum RingScopes {
 }
 
 impl RingScopes {
+    fn pair(first: LeaseScope, second: LeaseScope) -> Self {
+        if first == second { return Self::One(first); }
+        Self::Many { local: BTreeSet::from([first, second]), shared: Vec::new() }
+    }
+
     fn record(&mut self, scope: LeaseScope) {
         match self {
             Self::Empty => *self = Self::One(scope),
-            Self::One(first) => {
-                if *first != scope { *self = Self::Many { local: BTreeSet::from([*first, scope]), shared: Vec::new() }; }
-            }
+            Self::One(first) => *self = Self::pair(*first, scope),
             Self::Shared(group) => {
                 if !group.contains(&scope) { *self = Self::Many { local: BTreeSet::from([scope]), shared: vec![Arc::clone(group)] }; }
             }
@@ -1819,17 +1822,14 @@ impl<'a> SealIndex<'a> {
     }
 
     fn get(&self, key: &ObjectKey) -> Option<&UnitSeal> {
-        match self {
-            Self::Ordered(seals) => {
-                let at = seals.binary_search_by(|(name, _)| name.cmp(key)).ok()?;
-                seals.get(at).map(|(_, seal)| seal)
-            }
+        let (name, seal) = match self {
+            Self::Ordered(seals) => seals.get(seals.partition_point(|entry| &entry.0 < key))?,
             Self::ByName(seals) => {
-                let at = seals.partition_point(|entry| &entry.0 <= key).checked_sub(1)?;
-                let entry = seals.get(at)?;
-                (&entry.0 == key).then_some(&entry.1)
+                let end = seals.partition_point(|entry| &entry.0 <= key);
+                *seals.get(end.checked_sub(1)?)?
             }
-        }
+        };
+        (name == key).then_some(seal)
     }
 
     fn contains_key(&self, key: &ObjectKey) -> bool { self.get(key).is_some() }

@@ -10418,6 +10418,13 @@ rust/crates/conformance/src/vectors.rs	uniqueness	shell	Lists unique holder edit
 rust/crates/conformance/src/vectors.rs	vectors	shell	Concatenates the fixed scenario roster at the supplied epoch.
 rust/crates/conformance/src/vectors.rs	visibility_declarations	shell	Wires labelled and unlabelled rows to fixed declaration, drop and edit steps.
 rust/crates/conformance/src/vectors.rs	visibility_table	shell	Supplies the nullable label and counter columns for a visibility declaration.
+rust/crates/cow-tree/src/cow_page.rs	branch_columns	shell	Appends child fields and framed allocations to Arrow columns in edge order.
+rust/crates/cow-tree/src/cow_page.rs	checked_columns	shell	Dispatches height-checked pages to Arrow builders after applying in_order and check_capacity.
+rust/crates/cow-tree/src/cow_page.rs	checked_leaf_columns	shell	Applies in_order and check_capacity before appending borrowed cells to Arrow builders.
+rust/crates/cow-tree/src/cow_page.rs	encode_columns	shell	Constructs an Arrow batch and forwards it only after the columnar row check.
+rust/crates/cow-tree/src/cow_page.rs	encode_leaf	shell	Passes checked leaf columns to the height-zero encoder.
+rust/crates/cow-tree/src/cow_page.rs	key_at	shell	Borrows the Arrow binary value at the supplied row.
+rust/crates/cow-tree/src/cow_page.rs	leaf_fences	shell	Takes endpoint keys from the row iterator and clones the sole key for a singleton.
 rust/crates/cow-tree/src/cow_page.rs	branch_cells	shell	Reads binary fence and summary columns in wire order.
 rust/crates/cow-tree/src/cow_page.rs	branch_references	shell	Decodes lengths and allocation names from the branch columns.
 rust/crates/cow-tree/src/cow_page.rs	encode_batch	shell	Writes a checked Arrow batch and describes the resulting bytes.
@@ -10466,6 +10473,16 @@ rust/crates/cow-tree/src/cow_page.rs	row	shell	Borrows the key and value cells a
 rust/crates/cow-tree/src/cow_page.rs	rows	shell	Maps selected leaf indices to borrowed rows with bounded prefetch.
 rust/crates/cow-tree/src/cow_page.rs	selected	shell	Dispatches leaf key bounds to below and rows_in over the Arrow key column.
 rust/crates/cow-tree/src/cow_page.rs	into_fences	shell	Moves the outer keys from leaf rows or branch edges, reusing the first entry for a singleton and reporting an empty iterator as a page anomaly.
+rust/crates/cow-tree/src/lib.rs	bind	shell	Resolves stored page and row coordinates with bounds checks and passes owned puts through.
+rust/crates/cow-tree/src/lib.rs	cells	shell	Borrows the cells of either a stored row or an owned put.
+rust/crates/cow-tree/src/lib.rs	fresh_edit_rows	shell	Collects put payloads in edit order for a tree with no prior rows.
+rust/crates/cow-tree/src/lib.rs	into_key	shell	Copies a borrowed fence key or moves the owned key.
+rust/crates/cow-tree/src/lib.rs	lift	shell	Publishes successive edge levels while needs_parent requests another level.
+rust/crates/cow-tree/src/lib.rs	publish_leaves	shell	Writes each cut_balanced group in order and propagates storage failures.
+rust/crates/cow-tree/src/lib.rs	reserve_page	shell	Applies page_within_limit and charges the budget using write_reserve_bytes.
+rust/crates/cow-tree/src/lib.rs	store_page	shell	Runs the scheduling hook and pairs the allocated page reference with its fences.
+rust/crates/cow-tree/src/lib.rs	write_branch	shell	Sums branch_edge_estimate charges and stores the encoded branch with its fences.
+rust/crates/cow-tree/src/lib.rs	write_leaf	shell	Sums leaf_row_estimate charges and holds the reservation through encoding and storage.
 rust/crates/cow-tree/src/lib.rs	published_edge	shell	Pairs the checked allocation reference with the published page fences.
 rust/crates/cow-tree/src/lib.rs	after_row	shell	Compares the other lower fence with the row key.
 rust/crates/cow-tree/src/lib.rs	diff_rows	shell	Executes the row action emitted by diff_step_action.
@@ -12759,6 +12776,22 @@ rust/crates/erasure/src/footprint.rs	touched	shell	is_touched of footprint_step.
 rust/crates/erasure/src/footprint.rs	union	shell	union of footprint_step.rs decides; moves the side it names, or joins the two page sets
 rust/crates/erasure/src/footprint.rs	merge_reach	shell	Merge one locator result by object identity using Reach::union.
 rust/crates/erasure/src/incidents.rs	record	shell	Formats the metric and optional database identifier and sends the incident to the sink
+rust/crates/erasure/src/passes/collection.rs	append_claims	shell	Borrows the first run and extends owned storage on subsequent runs.
+rust/crates/erasure/src/passes/collection.rs	contains_key	shell	Projects presence from the seal lookup.
+rust/crates/erasure/src/passes/collection.rs	distinct	shell	Projects the first claim from each contiguous ring and object group.
+rust/crates/erasure/src/passes/collection.rs	distinct_claim_values	shell	Emits the first value directly and deduplicates subsequent values through set insertion.
+rust/crates/erasure/src/passes/collection.rs	get	shell	Checks the name at the lower bound for unique seals or the last entry before the upper bound for repeated names.
+rust/crates/erasure/src/passes/collection.rs	into_iter	shell	Materializes inline and shared scopes through ordered set union.
+rust/crates/erasure/src/passes/collection.rs	note	shell	Accumulates ring agreement and exact ownership from DiscardClaims::owns with contested state absorbing.
+rust/crates/erasure/src/passes/collection.rs	objects_on	shell	Slices the sorted ring index at its partition points and projects distinct object keys.
+rust/crates/erasure/src/passes/collection.rs	ordered_candidates	shell	Reuses distinct input order for a link-free walk covering every seal or delegates to settlement_order.
+rust/crates/erasure/src/passes/collection.rs	pair	shell	Keeps equal scopes inline and constructs a local ordered set for two distinct scopes.
+rust/crates/erasure/src/passes/collection.rs	partition_claims	shell	Groups adjacent results of the supplied predicate and forwards rejected slices in listing order.
+rust/crates/erasure/src/passes/collection.rs	record	shell	Stores a local scope inline or promotes to set storage when another scope is needed.
+rust/crates/erasure/src/passes/collection.rs	retirement_evidence	shell	Flattens retirement parts into the owed names vector and captured seal map.
+rust/crates/erasure/src/passes/collection.rs	share	shell	Retains shared scope sets by reference alongside existing local and shared entries.
+rust/crates/erasure/src/passes/collection.rs	take_recorded	shell	Truncates the walked buffer to the recorded prefix and maps iterator inequality to uncertified coverage.
+rust/crates/erasure/src/passes/collection.rs	uploads	shell	Iterates distinct physical uploads in ring order.
 rust/crates/erasure/src/passes/collection.rs	account_birth_batch	shell	Walk each distinct registered birth catalog in the page.
 rust/crates/erasure/src/passes/collection.rs	account_loss	shell	Accumulate loss release counts and outstanding predecessor work.
 rust/crates/erasure/src/passes/collection.rs	account_root_pages	shell	thin async I/O shell over verified collection steps
@@ -13432,6 +13465,11 @@ rust/crates/erasure/src/passes/collector.rs	hold_witness	shell	Projects a succes
 rust/crates/erasure/src/passes/collector.rs	prune_children	shell	Prunes settled children and warns on missing receipts without dropping the pending child.
 rust/crates/erasure/src/passes/collector.rs	retire_plan	shell	Records the admitted retirement before writing any parent tombstone and collecting.
 rust/crates/erasure/src/passes/collector.rs	settle_birth	shell	Checks for a birth record before obtaining a family slot or requiring admission.
+rust/crates/erasure/src/passes/erasure.rs	all_distinct	shell	Checks strict ordering on either sorted representation of walk names.
+rust/crates/erasure/src/passes/erasure.rs	contains	shell	Dispatches binary search to the sorted keys or sorted references.
+rust/crates/erasure/src/passes/erasure.rs	discover_successors	shell	Drains pending unit names through follow_unit and returns the accumulated walk and gap.
+rust/crates/erasure/src/passes/erasure.rs	insert	shell	Checks seed membership directly or through the lazy index before inserting into the discovery set.
+rust/crates/erasure/src/passes/erasure.rs	pop	shell	Pops owned successors before borrowing the next seed in reverse order.
 rust/crates/erasure/src/passes/erasure.rs	accounts_for	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	active_erases	shell	Read admission and lineage in order and report short ledgers outside disposal sweeps
 rust/crates/erasure/src/passes/erasure.rs	archive_stands	shell	Projects both evidence readings and the member checks into archive_barrier.
@@ -34121,6 +34159,10 @@ rust/crates/testkit/src/lib.rs	unavailable	shell	Constructs the not-served anoma
 rust/crates/testkit/src/lib.rs	invalid	shell	Constructs the invalid node configuration anomaly.
 rust/crates/testkit/src/lib.rs	admin	shell	Builds the admin client from the endpoint login and fixed patience.
 rust/crates/testkit/src/lib.rs	filter	shell	Scopes the site filter to the endpoint client.
+rust/crates/text-epochs/src/epochs.rs	edit_frequency	shell	Applies the supplied counter transition to the term map and allocates a key only on insertion.
+rust/crates/text-epochs/src/epochs.rs	minimum	shell	Projects the deadline from the ordered histogram minimum.
+rust/crates/text-epochs/src/epochs.rs	restore_into	shell	Appends saved histories to successor axes and publishes absence at the cut for discontinued live terms.
+rust/crates/text-epochs/src/epochs.rs	store_expiry	shell	Applies a computed optional count to the occupied or vacant deadline entry.
 rust/crates/text-epochs/src/epochs.rs	accumulate	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	add_count	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	admits	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -34254,6 +34296,10 @@ rust/crates/text-epochs/src/epochs/partials.rs	publish_sum	shell	thin epoch/stat
 rust/crates/text-epochs/src/epochs/partials.rs	source_versions	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/partials.rs	sum_partials	shell	absorbs the shares of each label and leaves out a label whose sum is zero
 rust/crates/text-epochs/src/epochs/partials.rs	validate	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/samples.rs	deserialize	shell	Delegates map decoding to the empty samples visitor.
+rust/crates/text-epochs/src/epochs/samples.rs	sample_count	shell	Sums leaf counts recursively for the checkpoint map length.
+rust/crates/text-epochs/src/epochs/samples.rs	serialize	shell	Streams visited samples to the sized serde map and retains the first serialization error.
+rust/crates/text-epochs/src/epochs/samples.rs	visit_map	shell	Inserts decoded entries in serde map order using the sample tree insertion routine.
 rust/crates/text-epochs/src/epochs/samples.rs	at	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/samples.rs	branch	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/samples.rs	children	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -34268,6 +34314,15 @@ rust/crates/text-epochs/src/epochs/samples.rs	less	shell	thin epoch/statistics o
 rust/crates/text-epochs/src/epochs/samples.rs	retire	shell	Materializes a retired sample or propagates the checked subtraction to both children.
 rust/crates/text-epochs/src/epochs/samples.rs	subtract	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/samples.rs	visit	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/sources.rs	checked_image	shell	Normalizes counters and applies valid_image and changes_image to select the returned delta.
+rust/crates/text-epochs/src/epochs/sources.rs	current_image	shell	Borrows the image at the greatest publication version.
+rust/crates/text-epochs/src/epochs/sources.rs	deserialize	shell	Decodes histories and rebuilds the ordered index from each first_boundary.
+rust/crates/text-epochs/src/epochs/sources.rs	install_source	shell	Replaces a source in the persistent map and forwards its old and new boundaries.
+rust/crates/text-epochs/src/epochs/sources.rs	mark_held_labels	shell	Marks requested map entries encountered in the source scan and stops when all have been marked.
+rust/crates/text-epochs/src/epochs/sources.rs	move_boundary	shell	Updates the ordered boundary index by removing and inserting changed version pairs.
+rust/crates/text-epochs/src/epochs/sources.rs	records_of	shell	Iterates the inclusive ordered map range spanning one row identifier.
+rust/crates/text-epochs/src/epochs/sources.rs	seeded	shell	Installs each image accepted by checked_image as a single-entry history at the seed cut.
+rust/crates/text-epochs/src/epochs/sources.rs	serialize	shell	Writes the source histories as a serde newtype without the derived boundary index.
 rust/crates/text-epochs/src/epochs/sources.rs	admits_count	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	append_new	shell	Copies successor sources absent from the previous history.
 rust/crates/text-epochs/src/epochs/sources.rs	apply	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
