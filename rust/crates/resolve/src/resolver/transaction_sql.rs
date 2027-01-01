@@ -508,11 +508,25 @@ fn patch_rounds(documents: &Documents, locality: Option<&str>, memory: &Arc<Memo
     check_field_sets(sets)?;
     if transaction_sql_step::one_round(sets, count, rows.len()) { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
     let _copies = memory.reserve(bytes)?;
-    let entities = merged.unwrap_or_else(|| rows.iter().map(Cow::Borrowed).collect());
+    let mut entities: Vec<_> = match merged {
+        Some(entities) => entities.into_iter().map(Some).collect(),
+        None => rows.iter().map(|row| Some(Cow::Borrowed(row))).collect(),
+    };
     grouped(&labels, sets).into_iter().map(|round| {
-        let round = round.into_iter().filter_map(|at| entities.get(at)).map(|document| (**document).clone()).collect();
+        let round = take_patch_round(&mut entities, round)?;
         ArrowDocuments::from_rows(&Documents::new(round, memory)?, memory)
     }).collect()
+}
+
+/// Each position belongs to just one round (`patch_groups`), so an already merged row transfers its fields.
+fn take_patch_round(entities: &mut [Option<Cow<'_, StructFields<Value>>>], round: Vec<usize>) -> Result<Vec<StructFields<Value>>> {
+    let mut rows = Vec::with_capacity(round.len());
+    for at in round {
+        let document = entities.get_mut(at).and_then(Option::take)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch round has no document at this position"))?;
+        rows.push(document.into_owned());
+    }
+    Ok(rows)
 }
 
 fn check_field_sets(sets: usize) -> Result<()> {
@@ -559,7 +573,13 @@ fn merged_document(rows: &[StructFields<Value>], group: Vec<usize>) -> Option<Co
     let mut documents = group.into_iter().filter_map(|at| rows.get(at));
     let first = documents.next()?;
     Some(documents.fold(Cow::Borrowed(first), |mut merged, document| {
-        for (name, value) in document { merged.to_mut().insert(name.clone(), value.clone()); }
+        for (name, value) in document {
+            let fields = merged.to_mut();
+            match fields.get_mut(name) {
+                Some(slot) => slot.clone_from(value),
+                None => { fields.insert(name.clone(), value.clone()); }
+            }
+        }
         merged
     }))
 }
@@ -837,5 +857,26 @@ mod tests {
         let row = |names: &[&str]| names.iter().map(|name| ((*name).to_owned(), Value::Null)).collect::<StructFields<_>>();
         let rows = [row(&["b", "a"]), row(&["b", "a"]), row(&["a"]), row(&["a", "b"]), row(&["c"]), row(&["a"])];
         assert_eq!(field_set_labels(rows.iter()), (vec![0, 0, 1, 0, 2, 1], 3));
+    }
+
+    #[test]
+    fn patch_round_moves_the_merged_values_and_keeps_first_field_order() {
+        let rows = [
+            StructFields::from([("a".to_owned(), Value::I64(0)), ("v".to_owned(), Value::Utf8("old".into()))]),
+            StructFields::from([("v".to_owned(), Value::Utf8("new".into())), ("b".to_owned(), Value::Null)]),
+            StructFields::from([("a".to_owned(), Value::I64(2))]),
+        ];
+        let mut entities = [merged_document(&rows, vec![0, 1]), merged_document(&rows, vec![2])];
+        let Some(Cow::Owned(merged)) = &entities[0] else { panic!() };
+        let Value::Utf8(value) = &merged["v"] else { panic!() };
+        let address = value.as_ptr();
+        let round = take_patch_round(&mut entities, vec![0]).unwrap();
+        let Value::Utf8(value) = &round[0]["v"] else { panic!() };
+        assert_eq!(value, "new");
+        assert_eq!(value.as_ptr(), address);
+        assert!(round[0].keys().map(String::as_str).eq(["a", "v", "b"]));
+        assert_eq!(take_patch_round(&mut entities, vec![1]).unwrap(), [rows[2].clone()]);
+        assert!(entities.iter().all(Option::is_none));
+        assert!(take_patch_round(&mut entities, vec![1]).is_err());
     }
 }
