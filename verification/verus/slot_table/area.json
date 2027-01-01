@@ -142,6 +142,11 @@
         {
           "file": "rust/crates/query/src/operators/slot_table.rs",
           "function": "a_vacant_cell_ends_the_search",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query/src/operators/slot_table.rs",
+          "function": "a_vacant_cell_ends_the_search",
           "category": "postcondition not satisfied"
         }
       ]

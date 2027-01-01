@@ -9,6 +9,7 @@ verus! {
 pub fn one_table_is_found_and_no_other(held: TableRef, value: u64, key: &TableRef) -> (out: Option<u64>)
     ensures out == if one_table(held, *key) { Some(value) } else { None::<u64> },
 {
+    hide(table_order);
     proof { tables_are_ordered(); }
     let ghost given = held;
     let mut map: BTreeMap<TableRef, u64> = BTreeMap::new();
