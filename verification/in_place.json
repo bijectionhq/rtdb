@@ -60087,7 +60087,10 @@
         "rtdb_erasure::passes::erasure::erasure_w51_step::first": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
         "rtdb_erasure::passes::erasure::erasure_w51_step::needs_window": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
         "rtdb_erasure::passes::erasure::erasure_w51_step::outstanding_deadline": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
-        "rtdb_erasure::passes::erasure::erasure_w51_step::staging_blocks": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs"
+        "rtdb_erasure::passes::erasure::erasure_w51_step::staging_blocks": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_w51_step::archive_refusal": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+        "rtdb_erasure::passes::erasure::answers::retirement::evidence_at": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+        "rtdb_erasure::passes::erasure::erasure_w51_step::named_descendants": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -63167,6 +63170,27 @@
           "find": "    carries || payload",
           "replace": "    carries && payload",
           "defect": "Require two independent staging hazards to block a receipt."
+        },
+        "erasure_archive_refusal_mutant": {
+          "function": "rtdb_erasure::passes::erasure::erasure_w51_step::archive_refusal",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "find": "    if retired { None } else { Some(error) }",
+          "replace": "    if retired { Some(error) } else { None }",
+          "defect": "Suppress a live archive refusal."
+        },
+        "erasure_evidence_at_mutant": {
+          "function": "rtdb_erasure::passes::erasure::answers::retirement::evidence_at",
+          "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
+          "find": "Ok((cut, answer)) => if addressed(cut, position) { Some(answer) } else { None },",
+          "replace": "Ok((cut, answer)) => if !addressed(cut, position) { Some(answer) } else { None },",
+          "defect": "Use a witness whose address differs from its cut."
+        },
+        "erasure_named_descendants_mutant": {
+          "function": "rtdb_erasure::passes::erasure::erasure_w51_step::named_descendants",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs",
+          "find": "    if count > 32 { 32 } else { count }",
+          "replace": "    if count > 32 { count } else { count }",
+          "defect": "Report an unbounded descendant list."
         }
       },
       "left_out": {

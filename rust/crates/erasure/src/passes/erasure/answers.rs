@@ -37,13 +37,12 @@ impl ScopeClosed {
 /// that the purge retires it: the body matches its name, so no later read of it says more, and losing an answer only ends
 /// a read lease, while refusing the walk would keep every erase of the family open for ever.
 fn readable_evidence(database: Uuid, position: u64, body: &[u8]) -> Option<(TimedCut, AnswerErasure)> {
-    match recorded_erasure(body) {
-        Ok((cut, erasure)) if retirement::addressed(cut.basis.position(), position) => Some((cut, erasure)),
-        Ok(_) | Err(_) => {
-            tracing::warn!(%database, position, "Retiring a recorded answer that does not decode, or that names another cut than its address");
-            None
-        }
+    let decoded = recorded_erasure(body).map(|pair| (pair.0.basis.position(), pair));
+    let evidence = retirement::evidence_at(decoded, position);
+    if evidence.is_none() {
+        tracing::warn!(%database, position, "Retiring a recorded answer that does not decode, or that names another cut than its address");
     }
+    evidence
 }
 
 impl Collector {
@@ -64,36 +63,45 @@ impl Collector {
         &self, progress: &EraseProgressRecords<'_>, scope: &[Uuid], members: &[Member], source_cuts: &SourceCuts, erased: &Erased<'_>,
         walks: &mut BTreeMap<Uuid, BTreeSet<Walk>>,
     ) -> Result<Option<ScopeClosed>> {
-        let store = self.storage.store();
         let imaged: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
         for database in scope.iter().copied().collect::<BTreeSet<_>>() {
-            let imaged = match retirement::home(imaged.contains(&database), database == erased.issuer) {
-                Home::IssuerDisposal => continue,
-                Home::CheckDisposal => {
-                    if CollectionRecords::new(store.as_ref()).disposal_settled(database).await?.is_some() { continue; }
-                    false
-                }
-                Home::Imaged => true,
-            };
-            HeldAnswers::new(self.storage.store().ephemeral_custody(), database, self.storage.object_names(database).await?)
-                .purge_matching(self.storage.store(), self.storage.object_retirement(), |address, body| {
-                    retirement::retire(imaged, is_recorded_body(body), || {
-                        let (cut, erasure) = readable_evidence(database, address.position, body)?;
-                        Some(source_cuts.bind(rtdb_storage_encoding::coord::SpaceId::catalog(cut.basis.database)).map(|source| {
-                            let subjects = source.subjects(erased.subjects);
-                            erasure.intersects(
-                                |unit| erased.closed_units.contains(&unit.0),
-                                |table, version| subjects.slot(
-                                    table, rtdb_storage_encoding::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
-                                ).is_some(),
-                            )
-                        }))
-                    })
-                }).await?;
+            let home = retirement::home(imaged.contains(&database), database == erased.issuer);
+            let Some(imaged) = self.answer_home(database, home).await? else { continue };
+            self.retire_home_answers(database, imaged, source_cuts, erased).await?;
         }
         let joins = Joins::since(&self.storage, erased.issuer, erased.position, scope).await?;
         self.record_joins(progress, erased, &joins, walks).await?;
         Ok(retirement::complete(joins.unproven.len()).then_some(ScopeClosed(())))
+    }
+
+    async fn retire_home_answers(&self, database: Uuid, imaged: bool, source_cuts: &SourceCuts, erased: &Erased<'_>) -> Result<()> {
+        HeldAnswers::new(self.storage.store().ephemeral_custody(), database, self.storage.object_names(database).await?)
+            .purge_matching(self.storage.store(), self.storage.object_retirement(), |address, body| {
+                retirement::retire(imaged, is_recorded_body(body), || {
+                    let (cut, erasure) = readable_evidence(database, address.position, body)?;
+                    Some(source_cuts.bind(rtdb_storage_encoding::coord::SpaceId::catalog(cut.basis.database)).map(|source| {
+                        let subjects = source.subjects(erased.subjects);
+                        erasure.intersects(
+                            |unit| erased.closed_units.contains(&unit.0),
+                            |table, version| subjects.slot(
+                                table, rtdb_storage_encoding::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
+                            ).is_some(),
+                        )
+                    }))
+                })
+            }).await?;
+        Ok(())
+    }
+
+    async fn answer_home(&self, database: Uuid, home: Home) -> Result<Option<bool>> {
+        match home {
+            Home::IssuerDisposal => Ok(None),
+            Home::CheckDisposal => {
+                let records = CollectionRecords::new(self.storage.store().as_ref());
+                Ok(records.disposal_settled(database).await?.is_none().then_some(false))
+            }
+            Home::Imaged => Ok(Some(true)),
+        }
     }
 }
 

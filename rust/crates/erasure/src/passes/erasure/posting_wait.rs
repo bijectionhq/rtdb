@@ -60,32 +60,48 @@ impl<'a> PostingWait<'a> {
         let (mut replaced, mut attempts) = (BTreeSet::new(), Vec::new());
         for database in plan.scope(self.issuer).await? {
             let recorded = lineage::lineage(store, database).await?;
-            // The successor counts after its own disposal too, so a database that was lost before it is never waited for.
-            replaced.extend(recorded.born_of.filter(|birth| birth.birth == Birth::DeclaredLoss).map(|birth| birth.database));
-            attempts.extend(recorded.edges.into_iter().filter(|(_, edge)| !edge.loss).map(|(child, _)| (database, child)));
+            Self::record_edges(database, recorded, &mut replaced, &mut attempts);
         }
         Ok((replaced, attempts))
+    }
+
+    fn record_edges(database: Uuid, recorded: lineage::Lineage, replaced: &mut BTreeSet<Uuid>, attempts: &mut Vec<(Uuid, String)>) {
+        // The successor counts after its own disposal too, so a database that was lost before it is never waited for.
+        replaced.extend(recorded.born_of.filter(|birth| birth.birth == Birth::DeclaredLoss).map(|birth| birth.database));
+        attempts.extend(recorded.edges.into_iter().filter(|(_, edge)| !edge.loss).map(|(child, _)| (database, child)));
     }
 
     async fn rooted(&self, members: &[Member], replaced: &BTreeSet<Uuid>) -> Result<BTreeMap<Uuid, Below>> {
         let mut standing = BTreeMap::new();
         for member in members.iter().filter(|member| super::taken_step::posting_relative(member.database == self.issuer, in_subtree(self.family, member))) {
-            let ended = replaced.contains(&member.database) || self.collector.ended(member.database).await?;
-            let unposted = !member.catalog.table_catalog().tables().keys().any(is_units);
-            let resolved = needs_evidence(ended, unposted, member.owing) && self.shown(member).await?;
-            standing.insert(member.database, Below::Rooted(Standing { ended, resolved, unposted }));
+            standing.insert(member.database, self.rooted_member(member, replaced).await?);
         }
         Ok(standing)
     }
 
+    async fn rooted_member(&self, member: &Member, replaced: &BTreeSet<Uuid>) -> Result<Below> {
+        let ended = replaced.contains(&member.database) || self.collector.ended(member.database).await?;
+        let unposted = !member.catalog.table_catalog().tables().keys().any(is_units);
+        let resolved = needs_evidence(ended, unposted, member.owing) && self.shown(member).await?;
+        Ok(Below::Rooted(Standing { ended, resolved, unposted }))
+    }
+
     fn unborn(&self, members: &[Member], attempts: Vec<(Uuid, String)>, standing: &mut BTreeMap<Uuid, Below>) -> Result<()> {
         for (parent, child) in attempts {
-            let child = Uuid::parse_str(&child).map_err(|_| super::corrupt("A fork edge names no database"))?;
-            let Some(parent) = self.fork_parent(members, parent, child) else { continue };
-            let parent_restored = self.collector.storage.open_head(&parent.catalog)?.is_some_and(|image| image.restore_links().next().is_some());
-            standing.insert(child, Below::Unborn { parent_restored });
+            let child = Self::edge_child(&child)?;
+            standing.extend(self.parent_restored(members, parent, child)?);
         }
         Ok(())
+    }
+
+    fn edge_child(child: &str) -> Result<Uuid> {
+        Uuid::parse_str(child).map_err(|_| super::corrupt("A fork edge names no database"))
+    }
+
+    fn parent_restored(&self, members: &[Member], parent: Uuid, child: Uuid) -> Result<Option<(Uuid, Below)>> {
+        let Some(parent) = self.fork_parent(members, parent, child) else { return Ok(None) };
+        let parent_restored = self.collector.storage.open_head(&parent.catalog)?.is_some_and(|image| image.restore_links().next().is_some());
+        Ok(Some((child, Below::Unborn { parent_restored })))
     }
 
     fn fork_parent<'m>(&self, members: &'m [Member], parent: Uuid, child: Uuid) -> Option<&'m Member> {
@@ -104,10 +120,7 @@ impl<'a> PostingWait<'a> {
         let remaining = if let Some(image) = self.collector.storage.open_head(&member.catalog)? {
             let mut left = self.erases.len();
             for &(issuer, position) in &self.erases {
-                let reading = match self.collector.resolutions(member.database, issuer, position).await {
-                    Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => ResolutionReading::Retired,
-                    read => ResolutionReading::Current(read?.shown(&image)),
-                };
+                let reading = self.read_resolution(member.database, issuer, position, &image).await?;
                 let Some(next) = resolution_left(left, reading) else { return Ok(false) };
                 left = next;
             }
@@ -116,6 +129,15 @@ impl<'a> PostingWait<'a> {
             None
         };
         Ok(all_shown(remaining))
+    }
+
+    async fn read_resolution(
+        &self, database: Uuid, issuer: Uuid, position: u64, image: &rtdb_fold_persisted::history::DbHead,
+    ) -> Result<ResolutionReading> {
+        match self.collector.resolutions(database, issuer, position).await {
+            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => Ok(ResolutionReading::Retired),
+            read => Ok(ResolutionReading::Current(read?.shown(image))),
+        }
     }
 
     /// Refuses where the postings would have to wait after all, right before a pass that takes them writes.

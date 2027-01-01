@@ -131,11 +131,15 @@ pub fn data_object(file: &publication::File, incidents: &dyn rtdb_observe::Incid
 /// The refusal of an erase or audit that reaches `object` stored unsealed: no puncture can make it unreadable, so the
 /// erase cannot complete. Raised as [`ErasureIncident::Unsealed`].
 fn unsealed(object: &publication::PhysicalObject, incidents: &dyn rtdb_observe::IncidentSink) -> Anomaly {
-    let object = object.name.clone().and_then(|name| ObjectName::try_from(name).ok())
-        .and_then(|name| published_object_key(name).ok()).unwrap_or_else(|| "an unnamed object".to_owned());
+    let object = unsealed_key(object).unwrap_or_else(|| "an unnamed object".to_owned());
     let incident = ErasureIncident::Unsealed { object };
     incident.raise(incidents);
     ErasureIncident::failure(&[incident])
+}
+
+fn unsealed_key(object: &publication::PhysicalObject) -> Option<String> {
+    let name = ObjectName::try_from(object.name.clone()?).ok()?;
+    published_object_key(name).ok()
 }
 
 /// The databases an erase of `issuer` can patch files of.
@@ -248,11 +252,7 @@ async fn follow_successors(
     };
     while let Some(key) = walk.pending.pop() {
         if !rtdb_unit_contract::unit_name::is_unit(&key) { continue; }
-        let Some((seal, pages)) = walk.header(store, units, scope, &key).await? else { continue };
-        let Some(ring) = walk.primary(store, units, scope, &key, seal).await? else { continue };
-        for (_, successor) in ring.object_successors(pages) {
-            walk.follow_patch(store, scope, &key, successor).await?;
-        }
+        walk.follow_unit(store, units, scope, &key).await?;
     }
     Ok(Walked::new(walk.reached, walk.gap))
 }
@@ -271,25 +271,48 @@ impl SuccessorInventory {
         self.reached.unfollowed.push(key.clone());
     }
 
+    async fn follow_unit(&mut self, store: &UnitStore, units: &UnitStore, scope: SuccessorWalk<'_>, key: &ObjectKey) -> Result<()> {
+        let Some((seal, pages)) = self.header(store, units, scope, key).await? else { return Ok(()) };
+        let Some(ring) = self.primary(store, units, scope, key, seal).await? else { return Ok(()) };
+        for (_, successor) in ring.object_successors(pages) {
+            self.follow_patch(store, scope, key, successor).await?;
+        }
+        Ok(())
+    }
+
+    async fn missing_header(
+        &mut self, store: &UnitStore, scope: SuccessorWalk<'_>, key: &ObjectKey, missing: rtdb_unit_contract::error::Error,
+    ) -> Result<Option<(UnitSeal, u32)>> {
+        if scope.accounts_for(store, key).await? { return Ok(None); }
+        let Some(seal) = scope.recorded_seal(key) else {
+            self.missed(key, missing.into());
+            return Ok(None);
+        };
+        // Without a header ask for every possible page.
+        Ok(Some((seal, 1 << rtdb_keys::keyrings::PAGE_BITS)))
+    }
+
     async fn header(
         &mut self, store: &UnitStore, units: &UnitStore, scope: SuccessorWalk<'_>, key: &ObjectKey,
     ) -> Result<Option<(UnitSeal, u32)>> {
         match units.header_of(key).await {
             Ok(header) => Ok(Some((header.seal, header.page_count()))),
-            Err(missing @ rtdb_unit_contract::error::Error::MissingObject(_)) => {
-                if scope.accounts_for(store, key).await? { return Ok(None); }
-                let Some(seal) = scope.recorded_seal(key) else {
-                    self.missed(key, missing.into());
-                    return Ok(None);
-                };
-                // Without a header ask for every possible page.
-                Ok(Some((seal, 1 << rtdb_keys::keyrings::PAGE_BITS)))
+            Err(error) => self.header_error(store, scope, key, error).await,
+        }
+    }
+
+    async fn header_error(
+        &mut self, store: &UnitStore, scope: SuccessorWalk<'_>, key: &ObjectKey, error: rtdb_unit_contract::error::Error,
+    ) -> Result<Option<(UnitSeal, u32)>> {
+        match error {
+            missing @ rtdb_unit_contract::error::Error::MissingObject(_) => {
+                self.missing_header(store, scope, key, missing).await
             }
-            Err(damaged @ (rtdb_unit_contract::error::Error::CorruptUnit { .. } | rtdb_unit_contract::error::Error::InvalidRange { .. })) if scope.passes_damage() => {
+            damaged @ (rtdb_unit_contract::error::Error::CorruptUnit { .. } | rtdb_unit_contract::error::Error::InvalidRange { .. }) if scope.passes_damage() => {
                 self.missed(key, damaged.into());
                 Ok(None)
             }
-            Err(error) => Err(error.into()),
+            error => Err(error.into()),
         }
     }
 
@@ -328,6 +351,13 @@ impl SuccessorInventory {
         Ok(())
     }
 
+    async fn missing_patch(
+        &mut self, store: &UnitStore, scope: SuccessorWalk<'_>, patch: &ObjectKey, error: Anomaly,
+    ) -> Result<Option<patch::Replacement>> {
+        if !scope.removed(store, patch).await? { self.missed(patch, error); }
+        Ok(None)
+    }
+
     async fn metadata(
         &mut self, store: &UnitStore, scope: SuccessorWalk<'_>, patch: &ObjectKey, successor: &Successor,
     ) -> Result<Option<patch::Replacement>> {
@@ -336,9 +366,16 @@ impl SuccessorInventory {
                 error.is(&rtdb_unit_contract::error::MISSING_OBJECT.kind), error.has_detail(public::KEY_LOST),
                 error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing)),
             ) => {
-                if !scope.removed(store, patch).await? { self.missed(patch, error); }
-                Ok(None)
+                self.missing_patch(store, scope, patch, error).await
             }
+            result => self.checked_metadata(scope, patch, result),
+        }
+    }
+
+    fn checked_metadata(
+        &mut self, scope: SuccessorWalk<'_>, patch: &ObjectKey, result: Result<patch::Replacement>,
+    ) -> Result<Option<patch::Replacement>> {
+        match result {
             Err(damaged) if erasure_step::skip_damaged_patch(scope.passes_damage(), damaged.has_detail(public::CORRUPT_OBJECT)) => {
                 self.missed(patch, damaged);
                 Ok(None)
@@ -718,11 +755,7 @@ impl ErasureIncident {
                 Some((IncidentKind::DisposedUnread, Some(incident.database)))
             }
             Self::OwedErase { incident } => {
-                tracing::error!(metric = IncidentKind::OwedErase.metric(), database = %incident.database, end = incident.end,
-                    erased_through = ?incident.erased_through, last_masking = incident.last_masking, lost = ?incident.unreadable,
-                    named = ?incident.named.iter().map(|erase| (erase.position, &erase.erase_ids)).collect::<Vec<_>>(),
-                    refusal = %incident.refusal, relatives = ?incident.relatives,
-                    "A dropped database committed an erase that can never reach its relatives. An operator has to repeat it there");
+                Self::log_owed(incident);
                 Some((IncidentKind::OwedErase, Some(incident.database)))
             }
             Self::DisposalWaits { database, wait } => {
@@ -812,13 +845,37 @@ impl ErasureIncident {
         }
     }
 
+    fn log_owed(incident: &rtdb_unit_store::lineage::owed_erase::OwedErase) {
+        use rtdb_reclaim::IncidentKind;
+        tracing::error!(metric = IncidentKind::OwedErase.metric(), database = %incident.database, end = incident.end,
+            erased_through = ?incident.erased_through, last_masking = incident.last_masking, lost = ?incident.unreadable,
+            named = ?incident.named.iter().map(|erase| (erase.position, &erase.erase_ids)).collect::<Vec<_>>(),
+            refusal = %incident.refusal, relatives = ?incident.relatives,
+            "A dropped database committed an erase that can never reach its relatives. An operator has to repeat it there");
+    }
+
+    fn log_region_hold(database: &Uuid, erase: &Option<(u64, Timestamp)>, regions: &[rtdb_recovery_proof::replaced::ReplacedRegion]) {
+        use rtdb_reclaim::IncidentKind;
+        tracing::warn!(metric = IncidentKind::LostRegionHeld.metric(), %database, position = ?erase.map(|(at, _)| at),
+            erase_by = ?erase.map(|(_, by)| by.0), ?regions,
+            "A region that this family was imported from still holds copies, and also commits that nobody else has. Settle first whether somebody has to keep those: until then destroy nothing, and the wait is in order. Then destroy everything each lost Cell stored and record it with `rtdb failover-region destroyed`");
+    }
+
+    fn log_silent(issuer: &Uuid, position: &u64, descendants: &std::result::Result<Vec<Uuid>, String>) {
+        use rtdb_reclaim::IncidentKind;
+        let (living, named, unlisted) = match descendants {
+            Ok(living) => (Some(living.len()), living.get(..erasure_w51_step::named_descendants(living.len())).unwrap_or_default(), None),
+            Err(error) => (None, &[] as &[Uuid], Some(error.as_str())),
+        };
+        tracing::error!(metric = IncidentKind::LedgerSilent.metric(), %issuer, position, living, descendants = ?named, unlisted,
+            "An erase ledger reads as one that never erased, although the head names an erase. Each living descendant can show the erased rows, also where `unlisted` says why they could not be listed. End the reads of each descendant first; a suspension does not. The section \"A ledger that reads as empty\" of dev/architecture/erasure.md says how to go on");
+    }
+
     fn log_ledger_incident(&self) -> (rtdb_reclaim::IncidentKind, Option<Uuid>) {
         use rtdb_reclaim::IncidentKind;
         match self {
             Self::LostRegionHeld { database, erase, regions } => {
-                tracing::warn!(metric = IncidentKind::LostRegionHeld.metric(), %database, position = ?erase.map(|(at, _)| at),
-                    erase_by = ?erase.map(|(_, by)| by.0), ?regions,
-                    "A region that this family was imported from still holds copies, and also commits that nobody else has. Settle first whether somebody has to keep those: until then destroy nothing, and the wait is in order. Then destroy everything each lost Cell stored and record it with `rtdb failover-region destroyed`");
+                Self::log_region_hold(database, erase, regions);
                 (IncidentKind::LostRegionHeld, Some(*database))
             }
             Self::LedgerShort { issuer, code, refusal } => {
@@ -839,12 +896,7 @@ impl ErasureIncident {
         use rtdb_reclaim::IncidentKind;
         match self {
             Self::LedgerSilent { issuer, position, descendants } => {
-                let (living, named, unlisted) = match descendants {
-                    Ok(living) => (Some(living.len()), &living[..living.len().min(32)], None),
-                    Err(error) => (None, &[][..], Some(error.as_str())),
-                };
-                tracing::error!(metric = IncidentKind::LedgerSilent.metric(), %issuer, position, living, descendants = ?named, unlisted,
-                    "An erase ledger reads as one that never erased, although the head names an erase. Each living descendant can show the erased rows, also where `unlisted` says why they could not be listed. End the reads of each descendant first; a suspension does not. The section \"A ledger that reads as empty\" of dev/architecture/erasure.md says how to go on");
+                Self::log_silent(issuer, position, descendants);
                 (IncidentKind::LedgerSilent, Some(*issuer))
             }
             Self::AuditFailed { issuer, position, audit } => {
@@ -1577,11 +1629,7 @@ impl Collector {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
                 unfinished.push(position);
             }
-            let unread = self.tell_unread(issuer, position, entry.erase_by, content);
-            if !unread.is_empty() {
-                *state = PassState::Blocked(entry.erase_by, rtdb_reclaim::physical::ERASURE_INCIDENT.name);
-                incidents.extend(unread);
-            }
+            self.record_unread(issuer, position, entry.erase_by, content, state, incidents);
             outcome.audit = Some(audit);
             audited = roots;
         }
@@ -1598,6 +1646,17 @@ impl Collector {
                 let _ = content.checkpoint().await;
                 Err(error)
             }
+        }
+    }
+
+    fn record_unread(
+        &self, issuer: Uuid, position: u64, erase_by: Timestamp, content: &audit::ContentAudit<'_>,
+        state: &mut PassState, incidents: &mut Vec<ErasureIncident>,
+    ) {
+        let unread = self.tell_unread(issuer, position, erase_by, content);
+        if !unread.is_empty() {
+            *state = PassState::Blocked(erase_by, rtdb_reclaim::physical::ERASURE_INCIDENT.name);
+            incidents.extend(unread);
         }
     }
 
@@ -1683,12 +1742,12 @@ impl Collector {
         &self, run: &EraseRun<'_>, rewrite: &mut Rewrite<'_>, outcome: &EraseOutcome, audited: Option<audit::AuditedRoots>,
         state: &mut PassState, report: &mut PassReport,
     ) -> Result<()> {
-        let Reach { marks, marking, scope, members, .. } = &run.reach;
-        let (issuer, position, entry) = (rewrite.erased.issuer, rewrite.erased.position, rewrite.entry);
+        let Reach { marks, marking, members, .. } = &run.reach;
+        let (position, entry) = (rewrite.erased.position, rewrite.entry);
         let (prior, erased, walks, pass) = (&rewrite.prior, &rewrite.erased, &mut rewrite.walks, rewrite.pass);
-        let (window_retired, source_cuts, domain) = (&rewrite.window_retired, &run.source_cuts, self.storage.domain_name());
+        let domain = self.storage.domain_name();
         let facts = crate::progress::EraseProgressRecords::new(marking.as_ref(), domain);
-        let PassReport { joined_pending, retired_pending, .. } = report;
+
         // Proved for every later root of each database, so it is kept even where this pass settles nothing. What an audit
         // proved is recorded only with its time. Without a witness the pass fails, and the next one audits again.
         if let Some(audited) = &audited {
@@ -1698,23 +1757,36 @@ impl Collector {
         }
         // The last read of the scope judges births by these records.
         marks.publish().await?;
-        if let Some(retired) = self.settled_family_disposals(window_retired).await? {
-            if let Some(closed) = self.close_scope(&facts, scope, members, source_cuts, erased, walks).await? {
-                // The purge receipt dates each settled surface from this record.
-                let at_micros = self.time.observe().await?.upper().0;
-                let passed = outcome.audit.as_ref().is_some_and(EraseAudit::passed);
-                let attested = erasure_step::attests_mask(rewrite.audited_mask, passed);
-                let answers = Self::settled_answers(prior, pass, passed);
-                crate::progress::EraseProgressRecords::new(marking.as_ref(), domain)
-                    .write(issuer, position, &closed.settled(at_micros, attested.then_some(rewrite.family_mask_digest), answers)).await?;
-                record_coverage(marking.as_ref(), domain, erased, members, &outcome.reached, &retired).await?;
-            } else {
-                *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
-                joined_pending.push(position);
-            }
+        if let Some(retired) = self.settled_family_disposals(&rewrite.window_retired).await? {
+            self.close_audited_scope(run, rewrite, outcome, state, &mut report.joined_pending, retired).await?;
         } else {
             *state = PassState::Blocked(entry.erase_by, rtdb_log::errors::LOG_UNAVAILABLE.name);
-            retired_pending.push(position);
+            report.retired_pending.push(position);
+        }
+        Ok(())
+    }
+
+    async fn close_audited_scope(
+        &self, run: &EraseRun<'_>, rewrite: &mut Rewrite<'_>, outcome: &EraseOutcome, state: &mut PassState,
+        joined_pending: &mut Vec<u64>, retired: BTreeMap<Uuid, u64>,
+    ) -> Result<()> {
+        let Reach { marking, scope, members, .. } = &run.reach;
+        let (issuer, position, entry) = (rewrite.erased.issuer, rewrite.erased.position, rewrite.entry);
+        let (prior, erased, walks, pass) = (&rewrite.prior, &rewrite.erased, &mut rewrite.walks, rewrite.pass);
+        let (source_cuts, domain) = (&run.source_cuts, self.storage.domain_name());
+        let facts = crate::progress::EraseProgressRecords::new(marking.as_ref(), domain);
+        if let Some(closed) = self.close_scope(&facts, scope, members, source_cuts, erased, walks).await? {
+            // The purge receipt dates each settled surface from this record.
+            let at_micros = self.time.observe().await?.upper().0;
+            let passed = outcome.audit.as_ref().is_some_and(EraseAudit::passed);
+            let attested = erasure_step::attests_mask(rewrite.audited_mask, passed);
+            let answers = Self::settled_answers(prior, pass, passed);
+            crate::progress::EraseProgressRecords::new(marking.as_ref(), domain)
+                .write(issuer, position, &closed.settled(at_micros, attested.then_some(rewrite.family_mask_digest), answers)).await?;
+            record_coverage(marking.as_ref(), domain, erased, members, &outcome.reached, &retired).await?;
+        } else {
+            *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
+            joined_pending.push(position);
         }
         Ok(())
     }
@@ -2000,12 +2072,25 @@ impl Collector {
         let marks = self.storage.masking_marks().ok_or_else(|| {
             Anomaly::from_code(crate::errors::ERASE_PROGRESS, "An archive invitation requires the issuer's masking marks")
         })?;
-        let entry = match marks.committed_entry(store, issuer, position).await {
-            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(ArchiveVisit::Done),
-            Err(error) => return self.paging(issuer, position, Err(error)).await,
-            Ok(None) => return Ok(ArchiveVisit::Pending),
-            Ok(Some(entry)) => entry,
-        };
+        match marks.committed_entry(store, issuer, position).await {
+            Err(error) => self.refused_archive(issuer, position, error).await,
+            Ok(None) => Ok(ArchiveVisit::Pending),
+            Ok(Some(entry)) => self.visit_archive_entry(marks, issuer, position, entry, turn).await,
+        }
+    }
+
+    async fn refused_archive(&self, issuer: Uuid, position: u64, error: Anomaly) -> Result<ArchiveVisit> {
+        let retired = error.code == rtdb_erase_ledger::errors::ERASE_RETIRED;
+        match erasure_w51_step::archive_refusal(error, retired) {
+            None => Ok(ArchiveVisit::Done),
+            Some(error) => self.paging(issuer, position, Err(error)).await,
+        }
+    }
+
+    async fn visit_archive_entry(
+        &self, marks: &erase_ledger::MaskingMarks, issuer: Uuid, position: u64, entry: erase_ledger::Entry, turn: u64,
+    ) -> Result<ArchiveVisit> {
+        let store = self.storage.store().as_ref();
         // Until the receipt is published the erase is not purged, so a visit that cannot publish it is a failed pass.
         if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
             self.page_outstanding(issuer, position, crate::errors::ERASE_RECOVERY_BEHIND.name).await;
@@ -2014,22 +2099,27 @@ impl Collector {
         self.publish_archive(marks, issuer, position, entry, turn).await
     }
 
+    async fn refresh_proposal(
+        &self, marks: &erase_ledger::MaskingMarks, issuer: Uuid, position: u64, entry: &erase_ledger::Entry,
+    ) -> Result<Option<rtdb_erase_ledger::purge_archive::ArchivedPurge>> {
+        let store = self.storage.store().as_ref();
+        // The proposal may be older than a write or a failed audit of a pass. Then it is withdrawn, and a status proposes
+        // again once an audit has passed. A failure recorded after this read withdraws the proposal itself.
+        let archive = marks.purge_archive(store);
+        let progress = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
+        if progress.evidence(issuer, position).await?.waits_for_audit() {
+            archive.withdraw(issuer, position, entry).await
+        } else {
+            archive.publish(issuer, position, entry).await
+        }
+    }
+
     /// Publishes the receipt that `entry` awaits and settles what it leaves owed.
     async fn publish_archive(
         &self, marks: &erase_ledger::MaskingMarks, issuer: Uuid, position: u64, entry: erase_ledger::Entry, turn: u64,
     ) -> Result<ArchiveVisit> {
         let store = self.storage.store().as_ref();
-        // The proposal may be older than a write or a failed audit of a pass. Then it is withdrawn, and a status proposes
-        // again once an audit has passed. A failure recorded after this read withdraws the proposal itself.
-        let published = async {
-            let archive = marks.purge_archive(store);
-            let progress = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
-            if progress.evidence(issuer, position).await?.waits_for_audit() {
-                archive.withdraw(issuer, position, &entry).await
-            } else {
-                archive.publish(issuer, position, &entry).await
-            }
-        }.await;
+        let published = self.refresh_proposal(marks, issuer, position, &entry).await;
         let Some(receipt) = self.paging(issuer, position, published).await? else {
             match erasure_w29_step::unreceipted(marks.purge_archive(store).given_up(issuer, position).await?) {
                 Unreceipted::Done => return Ok(ArchiveVisit::Done),
@@ -2054,8 +2144,23 @@ impl Collector {
         if erasure_w31_step::lacks_evidence(!evidence.covered.contains_key(&issuer), !evidence.audits.passed_under(&mask)) {
             return Ok(false);
         }
+        self.review_archive_search(issuer, position, turn, mask, evidence).await
+    }
+
+    async fn review_archive_search(
+        &self, issuer: Uuid, position: u64, turn: u64, mask: [u8; 32], evidence: crate::progress::EraseEvidence,
+    ) -> Result<bool> {
+        let store = self.storage.store().as_ref();
         let entry = erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?;
         if evidence.owes_search(issuer, position, &entry) { return Ok(false); }
+        self.recheck_archive(issuer, position, turn, mask, evidence).await
+    }
+
+    async fn recheck_archive(
+        &self, issuer: Uuid, position: u64, turn: u64, mask: [u8; 32], evidence: crate::progress::EraseEvidence,
+    ) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
         let offer = self.offer_archive_work(issuer, position, &evidence, turn);
         let (offered, followed) = bijection_effects::join2(offer, self.confirm_recovery(issuer, position, &evidence, turn)).await;
         let (lost, members) = offered?;
@@ -2081,6 +2186,11 @@ impl Collector {
             erasure_step::member_needs_archive_review(!missing_images, self.follow_ups.is_some(), !missing_frames)
         }).collect();
         crate::progress::prioritize_review(&mut missing, turn);
+        self.dispatch_reviews(issuer, position, missing).await?;
+        Ok((lost, members))
+    }
+
+    async fn dispatch_reviews(&self, issuer: Uuid, position: u64, missing: Vec<Uuid>) -> Result<()> {
         if let Some(dues) = &self.follow_ups {
             let arms = missing.into_iter().take(2).map(|member| {
                 dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) })
@@ -2091,7 +2201,7 @@ impl Collector {
         } else if let Some(&member) = missing.first() {
             self.review_images(member, issuer, position).await?;
         }
-        Ok((lost, members))
+        Ok(())
     }
 
     fn archive_stands(

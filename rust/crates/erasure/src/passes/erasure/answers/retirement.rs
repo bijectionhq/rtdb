@@ -64,3 +64,17 @@ mod tests {
         assert!(complete(0));
     }
 }
+
+/// Only a decoded answer whose embedded cut matches its address can supply evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match decoded {
+        Ok((cut, answer)) => if cut == position { Some(answer) } else { None },
+        Err(_) => None,
+    }),
+))]
+pub(super) fn evidence_at<T, E>(decoded: Result<(u64, T), E>, position: u64) -> Option<T> {
+    match decoded {
+        Ok((cut, answer)) => if addressed(cut, position) { Some(answer) } else { None },
+        Err(_) => None,
+    }
+}

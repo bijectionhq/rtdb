@@ -83,3 +83,21 @@ fn refusal_priority_and_unread_deadlines() {
 pub(super) fn staging_blocks(carries: bool, payload: bool) -> bool {
     carries || payload
 }
+
+/// Only retirement turns a refused ledger read into a completed archive visit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> retired,
+        !retired ==> out == Some(error),
+))]
+pub(super) fn archive_refusal<E>(error: E, retired: bool) -> Option<E> {
+    if retired { None } else { Some(error) }
+}
+
+/// The descendant list in an incident is bounded even when the count is not.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= 32, out <= count, out == count || out == 32,
+))]
+pub(super) fn named_descendants(count: usize) -> usize {
+    if count > 32 { 32 } else { count }
+}

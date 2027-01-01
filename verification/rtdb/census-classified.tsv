@@ -12313,8 +12313,27 @@ rust/crates/erasure/src/passes/erasure.rs	staged_payload_hit	shell	Walk staged p
 rust/crates/erasure/src/passes/erasure.rs	window_needed	shell	Apply needs_window to earlier claims and current relatives.
 rust/crates/erasure/src/passes/erasure.rs	withdraw_stale_archive	shell	Withdraw a stale proposal for an owed audit.
 rust/crates/erasure/src/passes/erasure.rs	yield_after_progress	shell	Poll for a stop only after made_progress authorizes yielding.
+rust/crates/erasure/src/passes/erasure.rs	checked_metadata	shell	Apply skip_damaged_patch and propagate every other error.
+rust/crates/erasure/src/passes/erasure.rs	close_audited_scope	shell	Persist the settlement and coverage only after close_scope proves the joined members.
+rust/crates/erasure/src/passes/erasure.rs	dispatch_reviews	shell	Dispatch the prioritized pair or review one image inline.
+rust/crates/erasure/src/passes/erasure.rs	follow_unit	shell	Read header and primary before visiting each successor patch.
+rust/crates/erasure/src/passes/erasure.rs	header_error	shell	Dispatch missing units and report damaged headers on disposal walks.
+rust/crates/erasure/src/passes/erasure.rs	log_owed	shell	Report the named erase IDs with the disposal refusal.
+rust/crates/erasure/src/passes/erasure.rs	log_region_hold	shell	Report an imported region hold with any associated deadline.
+rust/crates/erasure/src/passes/erasure.rs	log_silent	shell	Emit the ledger incident with the bounded descendant sample.
+rust/crates/erasure/src/passes/erasure.rs	missing_header	shell	Use an accounted removal or recorded seal before recording a missing header.
+rust/crates/erasure/src/passes/erasure.rs	missing_patch	shell	Record an absent metadata patch unless the removal is accounted for.
+rust/crates/erasure/src/passes/erasure.rs	recheck_archive	shell	Confirm recovery and re-read coverage and leases for archive_stands.
+rust/crates/erasure/src/passes/erasure.rs	record_unread	shell	Record unread units and block the affected position.
+rust/crates/erasure/src/passes/erasure.rs	refresh_proposal	shell	Withdraw proposals while waits_for_audit holds and otherwise publish.
+rust/crates/erasure/src/passes/erasure.rs	refused_archive	shell	Use archive_refusal to distinguish retirement from a failure requiring paging.
+rust/crates/erasure/src/passes/erasure.rs	review_archive_search	shell	Read the entry and check owes_search before reviewing archive work.
+rust/crates/erasure/src/passes/erasure.rs	unsealed_key	shell	Decode the optional physical name for an unsealed-object incident.
+rust/crates/erasure/src/passes/erasure.rs	visit_archive_entry	shell	Check the configured recovery medium before publishing.
 rust/crates/erasure/src/passes/erasure/answers.rs	close_scope	shell	dispatches retirement decisions to disposal and held custody, then records joins before testing completion
 rust/crates/erasure/src/passes/erasure/answers.rs	readable_evidence	shell	decodes the recorded answer and logs failures, with retirement::addressed checking the cut
+rust/crates/erasure/src/passes/erasure/answers.rs	answer_home	shell	Read disposal only for homes that require the disposal check.
+rust/crates/erasure/src/passes/erasure/answers.rs	retire_home_answers	shell	Walk a single answer home and call retire with its bound witness.
 rust/crates/erasure/src/passes/erasure/audit.rs	after_swap	shell	opens fresh buffers and forgets the held names
 rust/crates/erasure/src/passes/erasure/audit.rs	audit_catalogs	shell	Walks every retained catalog of the reading set, checking issuer ledgers and every visited table.
 rust/crates/erasure/src/passes/erasure/audit.rs	audit_erased_content	shell	Binds sources and subtree readings, gathers retained catalog findings and limits passed root evidence to the audited subtree.
@@ -12601,6 +12620,11 @@ rust/crates/erasure/src/passes/erasure/posting_wait.rs	rooted	shell	For each pos
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	shown	shell	Reads one member image and feeds each named resolution or typed retirement through resolution_left and all_shown, propagating other failures
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	unborn	shell	Resolves pending child identities and reads the restore links of in-scope parents for children absent from the member reading.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	waiters	shell	Returns the databases selected by waits_for when may_take rejects the complete reading.
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	edge_child	shell	Decode a child UUID or return the typed corrupt-edge anomaly.
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	parent_restored	shell	Read the parent catalog for restore links.
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	read_resolution	shell	Project a retired or current resolution and propagate other errors.
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	record_edges	shell	Project a declared-loss predecessor and non-loss fork attempts from one lineage.
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	rooted_member	shell	Read the resolution when needs_evidence requires it.
 rust/crates/erasure/src/passes/erasure/retractions.rs	add	shell	Folds section and backfill generations through oldest_generation and root caps through newest_cap, deduplicating identical views. ViewVersions appends only nonempty maps to the existential scan.
 rust/crates/erasure/src/passes/erasure/retractions.rs	named_beside	shell	Scans each eligible section and calls section_error for every failed read. The page-successors law binds the KeyPunctured projection and decode failure path
 rust/crates/erasure/src/passes/erasure/retractions.rs	names	shell	Projects the slice and exact IID, time, version and ordinal to starts_at, hidden and means_one_commit with a page-successors control on mark equality
