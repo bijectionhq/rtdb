@@ -15350,6 +15350,7 @@ rust/crates/reclaim-ledger/src/collection.rs	claimed_objects	shell	Folds listed 
 rust/crates/reclaim-ledger/src/collection.rs	closure_kind	shell	Projects final retirement and claim closure keys for unique_family.
 rust/crates/reclaim-ledger/src/collection.rs	data_object	shell	Projects data families to candidate retirement constructors.
 rust/crates/reclaim-ledger/src/collection.rs	evidence_object	shell	Projects evidence families to candidate retirement constructors.
+rust/crates/reclaim-ledger/src/collection.rs	fold_claim_names	shell	Passes each decoded ClaimName to the caller without the release key and returns fold_claims unchanged, with whole_walk_step enforcing listing and parse success.
 rust/crates/reclaim-ledger/src/collection.rs	fold_claims	shell	Walks the pages only when walks_whole_directory permits the prefix and releases the folded value through whole_walk_step.
 rust/crates/reclaim-ledger/src/collection.rs	identity	shell	Projects the position and root digest of the retirement record.
 rust/crates/reclaim-ledger/src/collection.rs	lease_attempts	shell	Uses lease_reply to finish, retry with the next state or report exhaustion.
