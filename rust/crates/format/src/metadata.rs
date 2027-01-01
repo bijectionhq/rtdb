@@ -23,6 +23,7 @@ use {rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp
 
 use crate::row_times::{merged, Extremes, RowTimes};
 use crate::{
+    batch::EventBatch,
     held::Held,
     list_ends::ListEnds,
     ipc::{ArrowFile, PageDecoder},
@@ -598,8 +599,21 @@ impl MetadataBuilder {
     }
 
     pub fn write_leaf(&mut self, batch: &RecordBatch) -> Result<usize> {
+        let base = self.leaf_base(batch)?;
+        self.write_event_leaf(&EventBatch::new(batch.clone())?, base)
+    }
+
+    fn leaf_base(&self, batch: &RecordBatch) -> Result<i32> {
         let base = i32::try_from(self.column_count).map_err(invalid)?;
-        let page = LeafMetadata::measure(batch, self.recency_branches, self.blooms, base)?;
+        if batch.schema_ref().index_of("_recency").is_ok() != self.recency_branches {
+            return Err(invalid("Data recency column does not match metadata schema"));
+        }
+        Ok(base)
+    }
+
+    fn write_event_leaf(&mut self, events: &EventBatch, base: i32) -> Result<usize> {
+        let batch = events.arrow();
+        let page = LeafMetadata::measure(events, self.recency_branches, self.blooms, base)?;
         let sketched = match &self.sketches {
             SketchFold::Folding(sketches) =>
                 Some(fold_sketches(sketches, crate::hll::from_event_batch(batch, 0..batch.num_rows(), self.blooms.seed)?)?),
@@ -627,7 +641,8 @@ impl MetadataBuilder {
     /// The returned reservation covers the retained leaf through serialization.
     pub fn write_leaf_reserved(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<(usize, Arc<MemoryReservation>)> {
         let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
-        self.write_charged_leaf(batch, reservation)
+        let index = self.write_leaf(batch)?;
+        self.settle_leaf(index, reservation)
     }
 
     /// Writes a leaf and summarizes its stored event headers under the same reservation.
@@ -637,19 +652,21 @@ impl MetadataBuilder {
         memory: &Arc<MemoryBudget>,
     ) -> Result<(usize, Arc<MemoryReservation>, Option<crate::trie::Summary>)> {
         let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
-        let summary = crate::batch::EventBatch::new(batch.clone())?.summary(|header| {
+        let events = EventBatch::new(batch.clone())?;
+        let summary = events.summary(|header| {
             u64::try_from(header.position?.transaction.0).ok().map(rtdb_storage_encoding::coord::Version)
         })?;
-        let (index, reservation) = self.write_charged_leaf(batch, reservation)?;
+        let base = self.leaf_base(events.arrow())?;
+        let index = self.write_event_leaf(&events, base)?;
+        let (index, reservation) = self.settle_leaf(index, reservation)?;
         Ok((index, reservation, summary))
     }
 
-    fn write_charged_leaf(
-        &mut self,
-        batch: &RecordBatch,
+    fn settle_leaf(
+        &self,
+        index: usize,
         mut reservation: Arc<MemoryReservation>,
     ) -> Result<(usize, Arc<MemoryReservation>)> {
-        let index = self.write_leaf(batch)?;
         let retained = retained_node_bytes(self.nodes.get(index).ok_or_else(|| invalid("Metadata has no node for its new leaf"))?)?;
         rtdb_ipc::funded::sole_grant(&mut reservation)?.settle_to(retained)?;
         Ok((index, reservation))
@@ -719,15 +736,14 @@ impl MetadataBuilder {
 }
 
 impl LeafMetadata {
-    fn measure(batch: &RecordBatch, recency: bool, blooms: Blooms, base: i32) -> Result<Self> {
-        if batch.schema().index_of("_recency").is_ok() != recency { return Err(invalid("Data recency column does not match metadata schema")); }
-        let events = crate::batch::EventBatch::new(batch.clone())?;
+    fn measure(events: &EventBatch, recency: bool, blooms: Blooms, base: i32) -> Result<Self> {
+        let batch = events.arrow();
         let iids = events.iids()?;
         // A physical row contributes once, including every delete, erase and repeated version.
         let physical = crate::iid_block::of_page(events.len(), |row| iids.get(row).map(|iid| iid.0))?;
         let iids = crate::IidPrefixRange::of(&physical);
         let times = |name: &str| -> Result<&[i64]> {
-            let index = batch.schema().index_of(name).map_err(invalid)?;
+            let index = batch.schema_ref().index_of(name).map_err(invalid)?;
             batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>()
                 .map(|array| array.values().as_ref()).ok_or_else(|| invalid("Event timestamp array type changed"))
         };
@@ -1860,6 +1876,38 @@ mod metadata_wave_tests {
         assert!(file(|low, _| [Some(low), None, None, None]).require_placed(&[]).is_err(), "a page is not in the tree");
         assert!(file(|low, high| [Some(low), Some(high), None, None]).require_placed(&[0]).is_err(), "a row is not in the partition");
         MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).require_placed(&[]).unwrap();
+    }
+
+    #[test]
+    fn summary_and_plain_leaf_writes_agree_on_recency_bytes_and_reservations() {
+        let seed = StatsSeed::from_subkey(&[1; 32]);
+        let memory = MemoryBudget::new(1 << 24);
+        for recency in [true, false] {
+            let event = StoredEvent {
+                position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::MAX,
+                system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE,
+                recency: recency.then_some(Timestamp(42)),
+            };
+            let page = crate::batch::build_event_batch_with_recency(&[event], None, None, recency).unwrap();
+            let mut mismatch = MetadataBuilder::new(!recency, true, seed);
+            let error = mismatch.write_leaf_reserved(&page, &memory).err().unwrap();
+            assert_eq!(mismatch.write_leaf_with_summary_reserved(&page, &memory).err().unwrap(), error);
+            assert!(mismatch.nodes.is_empty());
+            assert_eq!(memory.used_bytes(), 0);
+
+            let mut plain = MetadataBuilder::new(recency, true, seed).sketching();
+            let mut together = MetadataBuilder::new(recency, true, seed).sketching();
+            let (left, held) = plain.write_leaf_reserved(&page, &memory).unwrap();
+            let (right, charged, summary) = together.write_leaf_with_summary_reserved(&page, &memory).unwrap();
+            assert_eq!((left, held.bytes()), (right, charged.bytes()));
+            assert_eq!(summary.unwrap().recency_range(), recency.then_some((Timestamp(42), Timestamp(42))));
+            let (left, left_descriptor) = plain.finish(1).unwrap();
+            let (right, right_descriptor) = together.finish(1).unwrap();
+            assert_eq!(left_descriptor, right_descriptor);
+            assert_eq!(left.write(&memory).unwrap(), right.write(&memory).unwrap());
+            drop((held, charged));
+            assert_eq!(memory.used_bytes(), 0);
+        }
     }
 
     #[test]
