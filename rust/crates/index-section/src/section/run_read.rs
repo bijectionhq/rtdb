@@ -58,8 +58,15 @@ pub(super) struct EntryBody {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadBody for EntryBody {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == true))]
     fn copies_payload() -> bool { true }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.tail == tail, out.time == time, out.payload@ == payload@,
+            out.rows == rows, out.length == length, out.sums@.len() == sums@.len() / 16,
+            forall|i: int| 0 <= i < out.sums@.len() ==> spells_number(sums@.subrange(16 * i, 16 * i + 16), #[trigger] out.sums@[i]),
+    ))]
     fn project_body(tail: Tail, time: i64, payload: Vec<u8>, rows: i64, length: i64, sums: &[u8]) -> Self {
         Self { tail, time, payload, rows, length, sums: numbers(sums) }
     }
@@ -70,8 +77,10 @@ pub(super) struct KeyOnly;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadBody for KeyOnly {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == false))]
     fn copies_payload() -> bool { false }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == KeyOnly))]
     fn project_body(_tail: Tail, _time: i64, _payload: Vec<u8>, _rows: i64, _length: i64, _sums: &[u8]) -> Self {
         KeyOnly
     }
@@ -99,6 +108,30 @@ pub(super) trait Stored<'a> {
     fn payload(&mut self, continuing: bool, rest: &'a [u8], selected: bool) -> Result<(usize, Vec<u8>), Self::Refusal>;
 
     fn damage(&self, what: &'static str) -> Self::Refusal;
+}
+
+/// Only an absent range requests a full restart check, even when both explicit bounds are empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.2 == (range is None),
+        range matches Some(pair) ==> out.0@ == pair.0@ && out.1@ == pair.1@,
+        range is None ==> out.0@.len() == 0 && out.1@.len() == 0,
+))]
+pub(super) fn run_bounds(range: Option<&(Vec<u8>, Vec<u8>)>) -> (&[u8], &[u8], bool) {
+    match range {
+        Some((lo, hi)) => (lo.as_slice(), hi.as_slice(), false),
+        None => (&[], &[], true),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= room,
+        whole && count <= room ==> out == count,
+        !whole || count > room ==> out == 0,
+))]
+pub(super) fn run_capacity(whole: bool, count: u64, room: usize) -> usize {
+    if whole && count <= room as u64 { count as usize } else { 0 }
 }
 
 /// The bytes of a run and where they stand.

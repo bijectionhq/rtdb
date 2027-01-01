@@ -22479,6 +22479,7 @@ rust/crates/index-section/src/section.rs	read	shell	thin section orchestration d
 rust/crates/index-section/src/section.rs	read_bytes	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	read_delta_payload	shell	Reads the bitmap and values under delta_header_valid, within_width and delta_mask_valid.
 rust/crates/index-section/src/section.rs	read_literal	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index-section/src/section.rs	read_stored_run	shell	Wires the restart record, block reader and charge callback to read_run. run_bounds selects both bounds and whether to check every restart.
 rust/crates/index-section/src/section.rs	record	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	restamp	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	restart	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection

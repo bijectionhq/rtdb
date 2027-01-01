@@ -813,12 +813,11 @@ impl Section {
     fn read_stored_run<B: run_read::ReadBody>(
         rest: &[u8], restarts: &Restarts<'_>, count: u64, range: Option<&KeyRange>, charge: &mut impl FnMut(u64) -> Result<()>,
     ) -> Result<Vec<run_read::Read<B>>> {
-        let none = (Vec::new(), Vec::new());
-        let (lo, hi) = range.unwrap_or(&none);
         // A count from disk is a sizing hint only for a complete run whose fixed fields can fit.
         let room = (rest.len() / FIXED_ENTRY_BYTES).min(isize::MAX as usize / size_of::<run_read::Read<B>>());
-        let capacity = if range.is_none() && count <= room as u64 { count as usize } else { 0 };
-        let run = run_read::Run { bytes: rest, end: restarts.end, count, whole: range.is_none(), capacity };
+        let (lo, hi, whole) = run_read::run_bounds(range);
+        let capacity = run_read::run_capacity(whole, count, room);
+        let run = run_read::Run { bytes: rest, end: restarts.end, count, whole, capacity };
         let mut stored = StoredRun { restarts, block: BlockReader::default(), plan: RestartPlan::default(), charge };
         run_read::read_run(&mut stored, run, restarts.record(0), lo, hi, MAX_PREFIX)
     }

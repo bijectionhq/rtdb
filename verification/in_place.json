@@ -115977,7 +115977,11 @@
         "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs",
         "rtdb_index_section::section::add_count": "rust/crates/index-section/src/section.rs",
         "rtdb_index_section::section::signed_count": "rust/crates/index-section/src/section.rs",
-        "rtdb_index_section::section::changes_lead": "rust/crates/index-section/src/section.rs"
+        "rtdb_index_section::section::changes_lead": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::run_read::EntryBody::copies_payload": "rust/crates/index-section/src/section/run_read.rs",
+        "rtdb_index_section::section::run_read::EntryBody::project_body": "rust/crates/index-section/src/section/run_read.rs",
+        "rtdb_index_section::section::run_read::KeyOnly::copies_payload": "rust/crates/index-section/src/section/run_read.rs",
+        "rtdb_index_section::section::run_read::run_bounds": "rust/crates/index-section/src/section/run_read.rs"
       },
       "controls": {
         "l2_index_section_same_run": {
@@ -117036,6 +117040,34 @@
           "find": "Ordering::Equal | Ordering::Less => false,",
           "replace": "Ordering::Equal => true, Ordering::Less => false,",
           "defect": "Replace the leading run on a tie."
+        },
+        "index_entry_skips_payload": {
+          "function": "rtdb_index_section::section::run_read::EntryBody::copies_payload",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "fn copies_payload() -> bool { true }",
+          "replace": "fn copies_payload() -> bool { !true }",
+          "defect": "Discard payload bytes for selected full entries."
+        },
+        "index_entry_swaps_counts": {
+          "function": "rtdb_index_section::section::run_read::EntryBody::project_body",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "Self { tail, time, payload, rows, length, sums: numbers(sums) }",
+          "replace": "Self { tail, time, payload, rows: length, length: rows, sums: numbers(sums) }",
+          "defect": "Swap row count and length while projecting a stored entry."
+        },
+        "index_outline_copies_payload": {
+          "function": "rtdb_index_section::section::run_read::KeyOnly::copies_payload",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "fn copies_payload() -> bool { false }",
+          "replace": "fn copies_payload() -> bool { !false }",
+          "defect": "Copy payloads into a key-only read."
+        },
+        "index_run_skips_whole_restart_check": {
+          "function": "rtdb_index_section::section::run_read::run_bounds",
+          "file": "rust/crates/index-section/src/section/run_read.rs",
+          "find": "None => (&[], &[], true),",
+          "replace": "None => (&[], &[], false),",
+          "defect": "Skip restart validation when reading the entire section."
         }
       }
     },
