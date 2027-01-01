@@ -4173,12 +4173,11 @@ impl Reclamation<'_> {
         Ok(candidates)
     }
 
-    /// The objects of `db` that a claim or a retirement record answers for.
-    async fn accounted_objects(&self, db: Uuid) -> Result<BTreeSet<ObjectKey>> {
+    /// Remove the objects of `db` that a claim or a retirement record answers for.
+    async fn accounted_objects(&self, db: Uuid, candidates: &mut BTreeSet<ObjectKey>) -> Result<()> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
-        let mut accounted = collection.claimed_objects(db).await?.into_value();
-        Self::visit_retirement_names(&collection, db, |key| { accounted.insert(key); }).await?;
-        Ok(accounted)
+        *candidates = collection.unclaimed_candidates(db, std::mem::take(candidates)).await?;
+        Self::visit_retirement_names(&collection, db, |key| { candidates.remove(&key); }).await
     }
 
     async fn visit_retirement_names(
@@ -5617,7 +5616,7 @@ impl Reclamation<'_> {
     async fn strays(&self, db: Uuid, mut prefixes: BTreeSet<String>) -> Result<(Vec<ObjectKey>, BTreeSet<Uuid>)> {
         let store = self.storage.store().as_ref();
         let members = BTreeSet::from([db]);
-        let ((_, roots), unreadable) = self.accounted(&members).await;
+        let (roots, unreadable) = self.accounted(&members, &mut BTreeSet::new()).await;
         if !unreadable.is_empty() { return Ok((Vec::new(), unreadable)); }
         let (cache, mut names_cache) = (crate::storage::page_cache(self.storage.options()), BTreeMap::new());
         let (mut reach, mut walked) = (BTreeSet::new(), BTreeSet::new());
@@ -5632,20 +5631,20 @@ impl Reclamation<'_> {
         &self, store: &UnitStore, members: &BTreeSet<Uuid>, mut candidates: BTreeSet<ObjectKey>, mut reach: BTreeSet<ObjectKey>,
         mut walked: BTreeSet<CatalogRoot>, cache: &Arc<PageCache>, names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
     ) -> Result<(Vec<ObjectKey>, BTreeSet<Uuid>)> {
-        let ((accounted, roots), unreadable) = self.accounted(members).await;
+        let (roots, unreadable) = self.accounted(members, &mut candidates).await;
         if !unreadable.is_empty() { return Ok((Vec::new(), unreadable)); }
-        candidates.retain(|key| disposal_plan::stray_candidate_kept(accounted.contains(key), reach.contains(key)));
+        candidates.retain(|key| disposal_plan::stray_candidate_kept(false, reach.contains(key)));
         let unreadable = self.filter_unwalked_strays(roots, &mut candidates, &mut reach, &mut walked, cache, names_cache).await;
         if !unreadable.is_empty() { return Ok((Vec::new(), unreadable)); }
         Ok((Self::present_strays(store, candidates).await?, BTreeSet::new()))
     }
 
-    async fn account_root_pages(probes: &BranchProbes<'_>, root: CatalogRoot, accounted: &mut BTreeSet<ObjectKey>) -> Result<()> {
+    async fn account_root_pages(probes: &BranchProbes<'_>, root: CatalogRoot, candidates: &mut BTreeSet<ObjectKey>) -> Result<()> {
         let pages = probes.pages(root).await?;
         futures::pin_mut!(pages);
         while let Some(page) = pages.next().await {
             let Some(page) = Self::accountable_page(page)? else { break };
-            accounted.insert(page);
+            candidates.remove(&page);
         }
         Ok(())
     }
@@ -5659,18 +5658,18 @@ impl Reclamation<'_> {
         }
     }
 
-    async fn accounted_birth_pages(&self, db: Uuid, accounted: &mut BTreeSet<ObjectKey>) -> Result<()> {
+    async fn accounted_birth_pages(&self, db: Uuid, candidates: &mut BTreeSet<ObjectKey>) -> Result<()> {
         let probes = BranchProbes::new(self.storage);
         let (mut walk, mut probed_roots) = (lineage::BirthWalk::begin(), BTreeSet::new());
         while let Some(page) = probes.outgoing_page(db, &mut walk).await? {
-            Self::account_birth_batch(&probes, page, &mut probed_roots, accounted).await?;
+            Self::account_birth_batch(&probes, page, &mut probed_roots, candidates).await?;
         }
         Ok(())
     }
 
     async fn account_birth_batch(
         probes: &BranchProbes<'_>, page: Vec<(Uuid, Option<CatalogRoot>)>, probed_roots: &mut BTreeSet<CatalogRoot>,
-        accounted: &mut BTreeSet<ObjectKey>,
+        candidates: &mut BTreeSet<ObjectKey>,
     ) -> Result<()> {
         for (child, root) in page {
             // What a child reads that lost its register is not known, so nothing here is called unaccounted for.
@@ -5679,29 +5678,32 @@ impl Reclamation<'_> {
                     format!("No record names the catalog that {child} was born on")));
             };
             if !probed_roots.insert(root) { continue; }
-            Self::account_root_pages(probes, root, accounted).await?;
+            Self::account_root_pages(probes, root, candidates).await?;
         }
         Ok(())
     }
 
-    async fn accounted_for_member(&self, db: Uuid, accounted: &mut BTreeSet<ObjectKey>, roots: &mut BTreeSet<CatalogRoot>) -> Result<()> {
+    async fn accounted_for_member(&self, db: Uuid, candidates: &mut BTreeSet<ObjectKey>, roots: &mut BTreeSet<CatalogRoot>) -> Result<()> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        accounted.append(&mut self.accounted_objects(db).await?);
+        self.accounted_objects(db, candidates).await?;
         roots.extend(current_roots_unbounded(store, db, collection.is_disposed(db).await?).await?.cut.live);
-        self.accounted_birth_pages(db, accounted).await
+        self.accounted_birth_pages(db, candidates).await
     }
 
-    /// What `members`' claims and retirement records name, and their current roots; or the members whose state could
-    /// not be read.
-    async fn accounted(&self, members: &BTreeSet<Uuid>) -> ((BTreeSet<ObjectKey>, BTreeSet<CatalogRoot>), BTreeSet<Uuid>) {
-        let (mut accounted, mut roots, mut unreadable) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    /// Remove accounted candidates while reading the current roots.
+    /// The pre-listing walk checks the same evidence with no candidates yet.
+    /// Any unreadable member invalidates the entire remainder.
+    async fn accounted(
+        &self, members: &BTreeSet<Uuid>, candidates: &mut BTreeSet<ObjectKey>,
+    ) -> (BTreeSet<CatalogRoot>, BTreeSet<Uuid>) {
+        let (mut roots, mut unreadable) = (BTreeSet::new(), BTreeSet::new());
         for db in members.iter().copied() {
-            if self.accounted_for_member(db, &mut accounted, &mut roots).await.is_err() {
+            if self.accounted_for_member(db, candidates, &mut roots).await.is_err() {
                 unreadable.insert(db);
             }
         }
-        ((accounted, roots), unreadable)
+        (roots, unreadable)
     }
 }
 

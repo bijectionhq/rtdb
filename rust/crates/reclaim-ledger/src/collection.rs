@@ -1576,6 +1576,13 @@ impl<'a> CollectionRecords<'a> {
         }).await
     }
 
+    /// Remove every claimed name from an audit, returning no partial result if the listing fails.
+    pub async fn unclaimed_candidates(&self, database: Uuid, candidates: BTreeSet<ObjectKey>) -> Result<BTreeSet<ObjectKey>> {
+        Ok(self.fold_claims(database, candidates, |keys, claim| {
+            keys.remove(&claim.object);
+        }).await?.into_value())
+    }
+
     /// Keep the observation of the whole walk and only the result the caller needs.
     /// A failed listing takes precedence over a malformed name, even on a later page.
     async fn fold_claims<T>(
@@ -3240,6 +3247,9 @@ mod tests {
         assert!(names.since().follows(claims.answered()));
         assert!(!names.since().follows(rtdb_blob::Observed::now()));
         assert_eq!(names.into_value(), claims.keys().cloned().collect());
+        let other = ObjectKey::new("~objects/ab/0000000000000003").unwrap();
+        let candidates = [b.clone(), other.clone(), a.clone()].into();
+        assert_eq!(records.unclaimed_candidates(db, candidates).await.unwrap(), BTreeSet::from([other]));
         assert!(!records.any_writer_claim_before(db, 4).await.unwrap());
         assert!(records.any_writer_claim_before(db, 5).await.unwrap());
         let expected: Vec<_> = claims.into_value().into_values().flatten()
@@ -3253,6 +3263,7 @@ mod tests {
         assert_eq!(records.log_tail_claims(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
         assert_eq!(records.claims_listing(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
         assert_eq!(records.claimed_objects(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
+        assert_eq!(records.unclaimed_candidates(db, BTreeSet::new()).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
     }
 
     #[tokio::test]

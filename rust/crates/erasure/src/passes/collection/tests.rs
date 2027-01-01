@@ -2545,6 +2545,7 @@ async fn catalog_accounting_subtracts_every_source_and_refuses_a_bad_record_afte
     use std::collections::BTreeSet;
 
     let (cell, store) = fixture();
+    cell.create(CHILD).await;
     let records = CollectionRecords::new(store.as_ref());
     let owner = cell.reclamation();
     let prefix = super::page_directory(super::database_id(CHILD)).unwrap();
@@ -2558,16 +2559,20 @@ async fn catalog_accounting_subtracts_every_source_and_refuses_a_bad_record_afte
         CHILD, DisposalEnd::DeclaredLoss, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), [page(4), page(5)],
     ).unwrap();
     records.write_final_retirement(&terminal).await.unwrap();
-    let all = owner.accounted_objects(CHILD).await.unwrap();
-    assert_eq!(all, (1..=5).map(page).collect());
+    let mut candidates = (1..=6).map(page).collect();
+    owner.accounted_objects(CHILD, &mut candidates).await.unwrap();
+    assert_eq!(candidates, BTreeSet::from([page(6)]));
     let listed = [1, 6, 5, 2, 6, 3, 4].map(page);
     assert_eq!(owner.unaccounted_pages(CHILD, listed.into()).await.unwrap(), BTreeSet::from([page(6)]));
+    for n in 1..=6 { cell.raw.plant(&page(n), Bytes::from_static(b"page")).await; }
+    assert_eq!(owner.strays(CHILD, BTreeSet::new()).await.unwrap(), (vec![page(6)], BTreeSet::new()));
 
     let damaged = CollectionKey::Retirement { database: CHILD, identity: (3, [0; 32]) }.encode().unwrap();
     store.put(&damaged, Bytes::from_static(b"bad retirement")).await.unwrap();
     let error = owner.unaccounted_pages(CHILD, vec![page(2)]).await.unwrap_err();
     assert_eq!(error.code, rtdb_reclaim_ledger::errors::RETIREMENT_RECORD);
-    assert_eq!(owner.accounted_objects(CHILD).await.unwrap_err().code, error.code);
+    assert_eq!(owner.accounted_objects(CHILD, &mut candidates).await.unwrap_err().code, error.code);
+    assert_eq!(owner.strays(CHILD, BTreeSet::new()).await.unwrap(), (Vec::new(), BTreeSet::from([CHILD])));
 }
 
 #[tokio::test]
