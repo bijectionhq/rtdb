@@ -13,7 +13,7 @@ use arrow_array::{
     ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt64Array,
     builder::{BinaryBuilder, ListBuilder},
 };
-use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
+use arrow_buffer::{Buffer, NullBuffer, NullBufferBuilder, OffsetBuffer, OffsetBufferBuilder};
 use arrow_schema::{DataType, Field, Schema};
 
 use super::column_layout::{Bytes, Complex, Layout, Primitive, layout};
@@ -158,22 +158,23 @@ fn timestamp_values(values: &[&Value]) -> Result<ArrayRef, &'static str> {
 
 fn build_vector(dims: u16, values: &[&Value]) -> Result<ArrayRef, &'static str> {
     let width = usize::from(dims);
-    let mut items = Vec::with_capacity(values.len() * width);
-    let mut valid = Vec::with_capacity(values.len());
+    let mut items = Vec::with_capacity(values.len().checked_mul(width).ok_or(MISMATCH)?);
+    let mut valid = NullBufferBuilder::new(values.len());
     for value in values {
         let vector = match value { Value::Vector(items) => Some(items), _ => None };
         let present = arrow_rows_step::vector_validity(value.is_null(), vector.map(Vec::len), width).ok_or(MISMATCH)?;
-        valid.push(present);
+        valid.append(present);
         if let Some(vector) = vector {
             items.extend(vector.iter().map(|F32(item)| *item));
         } else {
             items.extend(std::iter::repeat_n(0.0, width));
         }
     }
-    let valid = NullBuffer::from(valid);
-    let items = Float32Array::new(items.into(), marks_below(&valid).map(|marks| marks.expand(width)));
+    let valid = valid.finish();
+    let child = valid.as_ref().and_then(marks_below).map(|marks| marks.try_expand(width)).transpose().map_err(|_| MISMATCH)?;
+    let items = Float32Array::new(items.into(), child);
     let item = Arc::new(Field::new("item", DataType::Float32, false));
-    Ok(Arc::new(FixedSizeListArray::try_new(item, i32::from(dims), Arc::new(items), Some(valid))
+    Ok(Arc::new(FixedSizeListArray::try_new_with_length(item, i32::from(dims), Arc::new(items), valid, values.len())
         .map_err(|_| MISMATCH)?))
 }
 
@@ -186,18 +187,20 @@ fn point_coordinates(value: &Value) -> Result<Option<(f64, f64)>, &'static str> 
 }
 
 fn build_points(values: &[&Value]) -> Result<ArrayRef, &'static str> {
-    let (mut lons, mut lats, mut valid) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut lons, mut lats) = (Vec::with_capacity(values.len()), Vec::with_capacity(values.len()));
+    let mut valid = NullBufferBuilder::new(values.len());
     for value in values {
         let point = point_coordinates(value)?;
-        valid.push(point.is_some());
+        valid.append(point.is_some());
         let (lon, lat) = point.unwrap_or_default();
         lons.push(lon);
         lats.push(lat);
     }
-    let valid = NullBuffer::from(valid);
-    let axis = |degrees: Vec<f64>| Arc::new(Float64Array::new(degrees.into(), marks_below(&valid).cloned())) as ArrayRef;
+    let valid = valid.finish();
+    let child = valid.as_ref().and_then(marks_below);
+    let axis = |degrees: Vec<f64>| Arc::new(Float64Array::new(degrees.into(), child.cloned())) as ArrayRef;
     let columns = vec![axis(lons), axis(lats)];
-    Ok(Arc::new(StructArray::try_new(arrow_point_fields(), columns, Some(valid)).map_err(|_| MISMATCH)?))
+    Ok(Arc::new(StructArray::try_new(arrow_point_fields(), columns, valid).map_err(|_| MISMATCH)?))
 }
 
 fn list_values<'a>(ty: &ColumnType, value: &'a Value) -> Result<Option<&'a [Value]>, &'static str> {
@@ -209,28 +212,30 @@ fn list_values<'a>(ty: &ColumnType, value: &'a Value) -> Result<Option<&'a [Valu
 }
 
 fn build_list(ty: &ColumnType, element: &ColumnType, values: &[&Value]) -> Result<ArrayRef, &'static str> {
-    let mut lengths = Vec::with_capacity(values.len());
+    let mut offsets = OffsetBufferBuilder::<i32>::new(values.len());
     let mut items = Vec::new();
-    let mut valid = Vec::with_capacity(values.len());
+    let mut valid = NullBufferBuilder::new(values.len());
     for value in values {
         let start = items.len();
         let list = list_values(ty, value)?;
-        valid.push(list.is_some());
+        valid.append(list.is_some());
         if let Some(list) = list { items.extend(list.iter()); }
-        lengths.push(arrow_rows_step::list_length(start, items.len()));
+        offsets.try_push_length(arrow_rows_step::list_length(start, items.len())).map_err(|_| MISMATCH)?;
     }
+    let offsets = offsets.try_finish().map_err(|_| MISMATCH)?;
     let child = build(element, &items)?;
     Ok(Arc::new(ListArray::try_new(
-        Arc::new(arrow_field("item", element, true)), OffsetBuffer::from_lengths(lengths),
-        child, Some(NullBuffer::from(valid)),
+        Arc::new(arrow_field("item", element, true)), offsets, child, valid.finish(),
     ).map_err(|_| MISMATCH)?))
 }
 
-fn struct_validity(ty: &ColumnType, values: &[&Value]) -> Result<Vec<bool>, &'static str> {
-    values.iter().map(|value| {
+fn struct_validity(ty: &ColumnType, values: &[&Value]) -> Result<Option<NullBuffer>, &'static str> {
+    let mut valid = NullBufferBuilder::new(values.len());
+    for value in values {
         let fits = matches!(value, Value::Struct(_)) && ty.holds(value);
-        arrow_rows_step::nested_validity(value.is_null(), fits).ok_or(MISMATCH)
-    }).collect()
+        valid.append(arrow_rows_step::nested_validity(value.is_null(), fits).ok_or(MISMATCH)?);
+    }
+    Ok(valid.finish())
 }
 
 fn member_value<'a>(value: &'a Value, name: &str) -> &'a Value {
@@ -243,13 +248,15 @@ fn member_value<'a>(value: &'a Value, name: &str) -> &'a Value {
 fn build_struct(ty: &ColumnType, fields: &[FieldType], values: &[&Value]) -> Result<ArrayRef, &'static str> {
     let valid = struct_validity(ty, values)?;
     if let Some(rows) = arrow_rows_step::empty_record(fields.len(), values.len()) {
-        return Ok(Arc::new(StructArray::new_empty_fields(rows, Some(NullBuffer::from(valid)))));
+        return Ok(Arc::new(StructArray::new_empty_fields(rows, valid)));
     }
+    let mut children: Vec<&Value> = Vec::with_capacity(values.len());
     let columns = fields.iter().map(|field_type| {
-        let children: Vec<&Value> = values.iter().map(|value| member_value(value, &field_type.name)).collect();
+        children.clear();
+        children.extend(values.iter().map(|&value| member_value(value, &field_type.name)));
         build(&field_type.ty, &children)
     }).collect::<Result<Vec<_>, _>>()?;
-    Ok(Arc::new(StructArray::try_new(arrow_struct_fields(fields), columns, Some(NullBuffer::from(valid))).map_err(|_| MISMATCH)?))
+    Ok(Arc::new(StructArray::try_new(arrow_struct_fields(fields), columns, valid).map_err(|_| MISMATCH)?))
 }
 
 /// What the children of a column say of its rows. They are null where the column is, as in a page that is cleared.
@@ -443,5 +450,50 @@ mod tests {
         assert_eq!(batch.schema(), arrow_read_schema_with_system_from(&def));
         assert_eq!(batch.num_rows(), 0);
         assert_eq!(batch.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value_offsets(), &[0]);
+    }
+
+    #[test]
+    fn nested_columns_allocate_validity_on_the_first_null_and_mask_their_children() {
+        use crate::read::arrow_value::arrow_value_at;
+
+        let fields = vec![
+            FieldType { name: "x".into(), ty: ColumnType::Int64, nullable: false },
+            FieldType { name: "y".into(), ty: ColumnType::Utf8, nullable: true },
+        ];
+        let cases = [
+            (ColumnType::Vector { dims: 2 }, Value::Vector(vec![F32(-1.0), F32(3.0)])),
+            (ColumnType::Point, Value::Point { lon: F64(7.0), lat: F64(5.0) }),
+            (ColumnType::List(Box::new(ColumnType::Int64)), Value::List(vec![Value::Int64(8)])),
+            (ColumnType::Struct(fields), Value::Struct([("x".into(), Value::Int64(3))].into())),
+        ];
+        for (ty, cell) in cases {
+            let all = build(&ty, &[&cell; 10]).unwrap();
+            assert!(all.nulls().is_none());
+            let mut rows = [&cell; 10];
+            rows[8] = &Value::Null;
+            let array = build(&ty, &rows).unwrap();
+            assert_eq!(array.null_count(), 1);
+            for (at, expected) in rows.into_iter().enumerate() {
+                assert_eq!(&arrow_value_at(&ty, array.as_ref(), at).unwrap(), expected);
+            }
+            if let Some(vector) = array.as_any().downcast_ref::<FixedSizeListArray>() {
+                assert_eq!(vector.values().null_count(), 2);
+                assert!(vector.values().is_null(16) && vector.values().is_null(17));
+            }
+            if let Some(record) = array.as_any().downcast_ref::<StructArray>() {
+                assert!(record.columns().iter().all(|member| member.is_null(8)));
+            }
+        }
+    }
+
+    #[test]
+    fn empty_and_null_lists_share_offsets_but_have_distinct_validity() {
+        let ty = ColumnType::List(Box::new(ColumnType::Int64));
+        let pair = Value::List(vec![Value::Int64(1), Value::Int64(2)]);
+        let array = build(&ty, &[&pair, &Value::List(Vec::new()), &Value::Null, &pair]).unwrap();
+        let list = array.as_any().downcast_ref::<ListArray>().unwrap();
+        assert_eq!(list.value_offsets(), &[0, 2, 2, 2, 4]);
+        assert!(list.is_valid(1) && list.is_null(2));
+        assert!(build(&ty, &[&Value::List(vec![Value::Bool(true)])]).is_err());
     }
 }
