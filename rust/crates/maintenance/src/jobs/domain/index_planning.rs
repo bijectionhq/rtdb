@@ -10,14 +10,14 @@ use rtdb_budget::memory::MemoryBudget;
 use bijection_effects::Monotonic;
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark};
 use rtdb_erase_ledger::erase_ledger;
-use rtdb_catalog::{Decision, Retirement, PublishRecord, derived_retirement};
+use rtdb_catalog::{CatalogTrie, Decision, Retirement, PublishRecord, derived_retirement};
 use rtdb_index::section::SectionKey;
 use crate::derived_kinds::DerivedKinds;
-use rtdb_fold_persisted::{catalog::PageCache, head::HeadState, index::{Maintained, unsectioned}};
+use rtdb_fold_persisted::{catalog::{CatalogFile, PageCache}, head::HeadState, index::{Maintained, unsectioned}};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::lineage::LineageSecrets;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use rtdb_storage_encoding::coord::Version;
+use rtdb_storage_encoding::{coord::Version, object::ObjectName};
 use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 
 use uuid::Uuid;
@@ -26,6 +26,21 @@ use rtdb_erase_ledger::coverage::ErasureCoverage;
 use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 use super::{DomainJobs, JobRequest, JobRoot, JobWriter, JobPlan, Removal};
 use crate::{MergeConfig, unit_purge::UnitPurge, walk::each};
+
+/// Whether the catalog holds a retirement now, by this publication or an earlier one.
+fn is_settled(decision: &Decision) -> bool {
+    index_planning_step::retirement_settled(matches!(decision, Decision::Applied), matches!(decision, Decision::AlreadyApplied))
+}
+
+fn has_index(files: &[CatalogFile]) -> bool {
+    files.iter().any(|file| file.descriptor.index_objects().next().is_some())
+}
+
+/// The index objects of `files` whose identity is `detached`.
+fn detached_objects(files: &[CatalogFile], detached: &BTreeSet<[u8; 32]>) -> BTreeSet<ObjectName> {
+    files.iter().flat_map(|file| file.descriptor.index_objects())
+        .filter_map(|(identity, name)| index_planning_step::retire_name(detached.contains(&identity), name)).collect()
+}
 
 impl DomainJobs {
     /// The jobs of `domain`, over `units` as stored (the read cache applied, unconfined, so every fork family's files
@@ -68,10 +83,7 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
         let decision = writer.publish_job(&root, record, ledger).await?;
-        let settled = index_planning_step::retirement_settled(
-            matches!(decision, Decision::Applied), matches!(decision, Decision::AlreadyApplied),
-        );
-        Ok(index_planning_step::retry_retirement(Some(settled)))
+        Ok(index_planning_step::retry_retirement(Some(is_settled(&decision))))
     }
 
     /// The exact names detached in the supplied owner's catalog and retained definition fold.
@@ -79,16 +91,10 @@ impl DomainJobs {
         let catalog = head.catalog();
         let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(None) };
         let tries = catalog.tries(table).await?;
-        let has_index = tries.files().iter().any(|file| file.descriptor.index_objects().next().is_some());
-        if index_planning_step::skip_discovery(has_index) {
-            return Ok(None);
-        }
+        if index_planning_step::skip_discovery(has_index(tries.files())) { return Ok(None); }
         let storage = self.section_storage();
         let detached = self.derived_kinds.sections().detached_stages(head, &storage, table).await?;
-        let retirements: BTreeSet<_> = tries.files().iter()
-            .flat_map(|file| file.descriptor.index_objects())
-            .filter_map(|(identity, name)| index_planning_step::retire_name(detached.contains(&identity), name))
-            .collect();
+        let retirements = detached_objects(tries.files(), &detached);
         if !index_planning_step::publish_retirement(retirements.len()) { return Ok(None); }
         derived_retirement(entry.oid, catalog.at(), retirements.into_iter().map(Retirement::File).collect(), Vec::new()).map(Some)
     }
@@ -126,10 +132,7 @@ impl DomainJobs {
         let maintained = self.maintained(resident, storage, table).await?;
         for key in &maintained.keys {
             for trie in unsectioned(resident.snapshot(), key) {
-                let failure = trie.index_sections().failure(key).map(|failure| (&failure.code, failure.row.is_some()));
-                if let Some(code) = index_planning_step::unbuilt_code(failure) {
-                    self.note_unbuilt(db_id, table, Some(&trie.key.to_string()), code);
-                }
+                self.note_failed_section(db_id, table, trie, key);
                 requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
             }
             for summary in Self::owed_cold_sections(resident, key, root.turn) {
@@ -141,6 +144,28 @@ impl DomainJobs {
         Ok(requests)
     }
 
+    /// Counts the section `key` of `trie` as unbuilt where its last build failed and no row is to blame.
+    fn note_failed_section(&self, db_id: Uuid, table: &TableRef, trie: &CatalogTrie, key: &SectionKey) {
+        let failure = trie.index_sections().failure(key).map(|failure| (&failure.code, failure.row.is_some()));
+        if let Some(code) = index_planning_step::unbuilt_code(failure) {
+            self.note_unbuilt(db_id, table, Some(&trie.key.to_string()), code);
+        }
+    }
+
+    /// The cold erase settlements and the missing sections of `table`, where it has files in either store.
+    async fn table_requests(
+        &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
+    ) -> Result<(Vec<JobRequest>, Result<Vec<JobRequest>>)> {
+        let resident = head.make_resident(std::slice::from_ref(table)).await?;
+        let cold = resident.cold_archive(table).is_some();
+        let current = resident.snapshot().trie_catalog().has_current_tries(table);
+        if !index_planning_step::plan_table(current, cold) { return Ok((Vec::new(), Ok(Vec::new()))); }
+        // A table whose sections cannot be planned still settles its cold erases.
+        let settlements = Self::cold_erasure_requests(db_id, root, ledger, &resident, table);
+        let sections = self.table_sections(db_id, root, ledger, &resident, storage, table).await;
+        Ok((settlements, sections))
+    }
+
     /// The missing index sections at `root`, each published independently, and the cold erase settlements cold sections
     /// wait on.
     pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<JobPlan> {
@@ -150,25 +175,13 @@ impl DomainJobs {
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
         let (head, ledger, storage) = (&head, &ledger, &storage);
-        let walk = each(catalog.tables(), move |table| async move {
-            let resident = head.make_resident(std::slice::from_ref(table)).await?;
-            let cold = resident.cold_archive(table).is_some();
-            let current = resident.snapshot().trie_catalog().has_current_tries(table);
-            if !index_planning_step::plan_table(current, cold) { return Ok((Vec::new(), Ok(Vec::new()))); }
-            // A table whose sections cannot be planned still settles its cold erases.
-            let settlements = Self::cold_erasure_requests(db_id, root, ledger, &resident, table);
-            let sections = self.table_sections(db_id, root, ledger, &resident, storage, table).await;
-            Ok((settlements, sections))
-        }).await;
+        let walk = each(catalog.tables(), move |table| self.table_requests(db_id, root, ledger, head, storage, table)).await;
         let mut plan = JobPlan::default();
         let mut owing: BTreeSet<TableRef> = walk.failed.iter().map(|(table, _)| (*table).clone()).collect();
         for (table, (settlements, sections)) in walk.done {
             plan.requests.extend(settlements);
             if index_planning_step::still_owing(&sections) { owing.insert(table.clone()); }
-            match sections {
-                Ok(sections) => plan.requests.extend(sections),
-                Err(error) => plan.unreadable.push((table.clone(), error)),
-            }
+            plan.add(table, sections);
         }
         self.refusals.owing_sections(db_id, &owing);
         plan.unreadable.extend(walk.failed.into_iter().map(|(table, error)| (table.clone(), error)));

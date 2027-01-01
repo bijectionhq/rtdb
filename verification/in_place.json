@@ -123233,7 +123233,9 @@
         "rtdb_maintenance::merge::layout::layout_step::turn": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::layout::layout_step::split_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
         "rtdb_maintenance::merge::input_io::input_step::retained_size": "rust/crates/maintenance/src/merge/input_io/input_step.rs",
-        "rtdb_maintenance::merge::planner_step::route": "rust/crates/maintenance/src/merge/planner_step.rs"
+        "rtdb_maintenance::merge::planner_step::route": "rust/crates/maintenance/src/merge/planner_step.rs",
+        "rtdb_maintenance::jobs::domain::domain_step::reported_state": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+        "rtdb_maintenance::jobs::domain::domain_step::lost_work": "rust/crates/maintenance/src/jobs/domain/domain_step.rs"
       },
       "controls": {
         "a_file_admitted_at_the_last_erase_waits": {
@@ -126011,6 +126013,20 @@
           "find": "    } else if branches {\n        Route::Branch",
           "replace": "    } else if !branches {\n        Route::Branch",
           "defect": "A group of leaves is expanded as a branch and a branch becomes a task."
+        },
+        "c04_x1_domain_reported_state": {
+          "function": "rtdb_maintenance::jobs::domain::domain_step::reported_state",
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "RemovalReportKind::Unread => Some(unread),",
+          "replace": "RemovalReportKind::Unread => Some(late),",
+          "defect": "A removal whose tables cannot be read is told as late."
+        },
+        "c04_x1_domain_lost_work": {
+          "function": "rtdb_maintenance::jobs::domain::domain_step::lost_work",
+          "file": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
+          "find": "RefusalAction::NoteStarved => Some(starved),",
+          "replace": "RefusalAction::NoteStarved => None,",
+          "defect": "A job that its builder had no memory for is told to nobody."
         }
       }
     },

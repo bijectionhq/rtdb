@@ -142,6 +142,44 @@ pub fn classify_removal_report(
     }
 }
 
+/// The state that an operator is told of for `kind`, out of one for each. `slow` is known only with a measured rate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        kind is WritesRefused ==> out == Some(writes_refused),
+        kind is TablesRefused ==> out == Some(tables_refused),
+        kind is Unread ==> out == Some(unread),
+        kind is Late ==> out == Some(late),
+        kind is Slow ==> out == slow,
+        kind is None ==> out is None,
+))]
+pub fn reported_state<T>(kind: RemovalReportKind, writes_refused: T, tables_refused: T, unread: T, late: T, slow: Option<T>) -> Option<T> {
+    match kind {
+        RemovalReportKind::WritesRefused => Some(writes_refused),
+        RemovalReportKind::TablesRefused => Some(tables_refused),
+        RemovalReportKind::Unread => Some(unread),
+        RemovalReportKind::Late => Some(late),
+        RemovalReportKind::Slow => slow,
+        RemovalReportKind::None => None,
+    }
+}
+
+/// Why the work of a job came to nothing, out of the three reasons, or `None` where `action` is about files or sections.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        action is NoteJob ==> out == Some(unusable),
+        action is NoteStarved ==> out == Some(starved),
+        action is NoteLate ==> out == Some(late),
+        out is Some <==> action is NoteJob || action is NoteStarved || action is NoteLate,
+))]
+pub fn lost_work<T>(action: RefusalAction, unusable: T, starved: T, late: T) -> Option<T> {
+    match action {
+        RefusalAction::NoteJob => Some(unusable),
+        RefusalAction::NoteStarved => Some(starved),
+        RefusalAction::NoteLate => Some(late),
+        RefusalAction::NoteUnbuilt | RefusalAction::IgnoreInterrupted | RefusalAction::NoteWarm | RefusalAction::NoteFiles => None,
+    }
+}
+
 /// Whether a measured rewrite rate is strictly slower than policy throughput and misses the deadline.
 #[cfg_attr(verus_keep_ghost, verus_spec(slow =>
     ensures

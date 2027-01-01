@@ -23095,6 +23095,16 @@ rust/crates/maintenance/src/jobs/dispatch.rs	retire_index_stage	shell	visits ret
 rust/crates/maintenance/src/jobs/dispatch.rs	retirement_result	shell	logs a refused retirement and folds its retry decision
 rust/crates/maintenance/src/jobs/dispatch.rs	run_requests	shell	drives eligible table futures and collects decisions and the first failure
 rust/crates/maintenance/src/jobs/dispatch.rs	worker_failure	shell	logs a retryable worker failure and remembers the latest unusable reply
+rust/crates/maintenance/src/jobs/dispatch.rs	retire_owner	shell	matches the owner: a local root is retired, an unavailable shard is logged and stays owed
+rust/crates/maintenance/src/jobs/dispatch.rs	note_unplanned_sections	shell	loops over the unreadable tables of a plan and notes each as unbuilt
+rust/crates/maintenance/src/jobs/dispatch.rs	publish_plan	shell	publishes the requests that offered gives and passes on the failure
+rust/crates/maintenance/src/jobs/dispatch.rs	publish_artefacts	shell	plans the derived files of a root and publishes the plan
+rust/crates/maintenance/src/jobs/dispatch.rs	publish_offloads	shell	plans the cold offloads of a root and publishes the plan
+rust/crates/maintenance/src/jobs/dispatch.rs	unless_overtaken	shell	maps the ledger-overtaken anomaly to None and notes any other refusal
+rust/crates/maintenance/src/jobs/dispatch.rs	publish_reply	shell	matches the reply kind and hands its record to the writer call of that kind
+rust/crates/maintenance/src/jobs/dispatch.rs	applied	shell	asks whether the published decisions contain Applied
+rust/crates/maintenance/src/jobs/dispatch.rs	record_failure	shell	projects the job kind and the refused files into dispatch_step::record_failure, which decides
+rust/crates/maintenance/src/jobs/dispatch.rs	add	shell	appends a decision, or keeps the first failure by dispatch_step::first_error
 rust/crates/maintenance/src/jobs/domain.rs	artefact_plan	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
 rust/crates/maintenance/src/jobs/domain.rs	artefact_requests	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
 rust/crates/maintenance/src/jobs/domain.rs	askable	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
@@ -23180,6 +23190,32 @@ rust/crates/maintenance/src/jobs/domain.rs	slow_rate	shell	domain_w29_step::judg
 rust/crates/maintenance/src/jobs/domain.rs	stage_cold_successor	shell	thin domain-jobs wrapper delegating pure refusal, removal-standing, cold-offload, and execution decisions to domain_step/section_step/offload_step
 rust/crates/maintenance/src/jobs/domain.rs	take	shell	Captured passes the unlocked record and build result to captured_result. Picked tracks cold_offload_oldest_admitted and appends the input and run together.
 rust/crates/maintenance/src/jobs/domain.rs	witnessed_lo	shell	takes the lower time of the head of the root, if there is one; open callees: root_catalog (this file)
+rust/crates/maintenance/src/jobs/domain.rs	add	shell	files the planned requests of a table, or its planning error
+rust/crates/maintenance/src/jobs/domain.rs	read_step	shell	maps the result of one section read to its rows or a reading fault
+rust/crates/maintenance/src/jobs/domain.rs	row_fault	shell	matches the failing row that failing_row names to the fault it makes
+rust/crates/maintenance/src/jobs/domain.rs	is_recorded	shell	projects the held failure into section_failure_already_recorded, which decides
+rust/crates/maintenance/src/jobs/domain.rs	store_failure	shell	writes the marker of a section failure and builds its outcome
+rust/crates/maintenance/src/jobs/domain.rs	owes_section	shell	matches the section that file_section reads against Missing
+rust/crates/maintenance/src/jobs/domain.rs	most_urgent	shell	sorts the owed files and keeps the prefix that owed_read_within_budget admits
+rust/crates/maintenance/src/jobs/domain.rs	names_file	shell	looks a name up in the owed files
+rust/crates/maintenance/src/jobs/domain.rs	latest_erase	shell	reads the last erase of a table, zero where there is none
+rust/crates/maintenance/src/jobs/domain.rs	compactions_of	shell	loops over the planned jobs and adds the request of each to the plan
+rust/crates/maintenance/src/jobs/domain.rs	fresh_key	shell	allocates an object name and parses it as a key
+rust/crates/maintenance/src/jobs/domain.rs	owing_run	shell	looks up an unsectioned run and its catalog file, and leaves out a tainted one
+rust/crates/maintenance/src/jobs/domain.rs	settle_execution	shell	matches the answer of finalize_job_execution and publishes the keys
+rust/crates/maintenance/src/jobs/domain.rs	note_lost	shell	matches the reason of a lost job to its refusal note and reports it
+rust/crates/maintenance/src/jobs/domain.rs	followed	shell	opens the head and picks the successor source that the catalog reads through
+rust/crates/maintenance/src/jobs/domain.rs	check_collected	shell	re-asks the register after a missing root; root_missing_is_collected decides
+rust/crates/maintenance/src/jobs/domain.rs	owed_hits	shell	reads the owed files where should_read_owed_before_judging asks for it
+rust/crates/maintenance/src/jobs/domain.rs	note_owed_read	shell	matches what the read of an owed file found to its note
+rust/crates/maintenance/src/jobs/domain.rs	offload_policy	shell	reads the tier policy, unless a removal runs first
+rust/crates/maintenance/src/jobs/domain.rs	offload_request	shell	scans and selects one table that cold_offload_table_within_limit admits
+rust/crates/maintenance/src/jobs/domain.rs	asked_since	shell	reads the coverage lines and settles them, and logs a failed read
+rust/crates/maintenance/src/jobs/domain.rs	sealed_unit	shell	reads the published seal of a compartment file and refuses another one
+rust/crates/maintenance/src/jobs/domain.rs	pack	shell	loops over the files that may_leave admits until pick_cold_offload_stop ends it
+rust/crates/maintenance/src/jobs/domain.rs	entry_or_failure	shell	matches the archive entry of a file, and keeps the first failure
+rust/crates/maintenance/src/jobs/domain.rs	build_cold	shell	matches the cold job kinds to their builders
+rust/crates/maintenance/src/jobs/domain.rs	outgrown_files	shell	collects the uncovered files and the detached index objects of a table
 rust/crates/maintenance/src/jobs/domain/cold_erasure.rs	build_cold_erasure	shell	finds the owed manifest and reads its lines; ColdEraseSettlement::settle decides whether every line is proved
 rust/crates/maintenance/src/jobs/domain/cold_erasure.rs	cold_erasure_requests	shell	builds one request for each manifest that is owed
 rust/crates/maintenance/src/jobs/domain/cold_erasure.rs	cold_target	shell	Reads the archive and catalog lag predicate, then uses target and coverage to bind the named predecessor to its ledger interval.
@@ -23192,6 +23228,11 @@ rust/crates/maintenance/src/jobs/domain/index_planning.rs	retire_stage_sections	
 rust/crates/maintenance/src/jobs/domain/index_planning.rs	section_requests	shell	Walks tables selected by plan_table, retains cold settlements on section errors and reports the tables still_owing identifies plus failed reads
 rust/crates/maintenance/src/jobs/domain/index_planning.rs	stage_retirement	shell	reads index objects and detached stages and publishes only the selected names
 rust/crates/maintenance/src/jobs/domain/index_planning.rs	table_sections	shell	Enumerates missing tries and owed cold manifests, reports unbuilt_code and packages their requests in key order
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	is_settled	shell	projects the decision into index_planning_step::retirement_settled, which decides
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	has_index	shell	asks whether any file carries an index object
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	detached_objects	shell	collects the index objects that index_planning_step::retire_name names
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	note_failed_section	shell	notes the code that index_planning_step::unbuilt_code gives
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	table_requests	shell	plans one table that index_planning_step::plan_table admits
 rust/crates/maintenance/src/jobs/refusals.rs	aside	shell	projects refusal evidence into the decision to hold writes
 rust/crates/maintenance/src/jobs/refusals.rs	holds	shell	projects database, table and job discriminant for the pause decision
 rust/crates/maintenance/src/jobs/refusals.rs	note	shell	updates the locked maps from blame and trial selection and collects reports
