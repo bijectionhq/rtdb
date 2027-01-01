@@ -430,7 +430,8 @@ impl BlobStore for Provider {
             return self.get_tagged(key, ctx).await?.map(|(body, _)| body).ok_or_else(|| Error::MissingObject(key.to_string()));
         };
         if range.is_empty() {
-            let length = self.head(key, ctx).await?.size;
+            let length = self.get_tagged(key, ctx).await?.map(|(body, _)| body.len() as u64)
+                .ok_or_else(|| Error::MissingObject(key.to_string()))?;
             if provider_w47_step::valid_empty_range(range.start, range.end, length) { return Ok(Bytes::new()); }
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
@@ -676,6 +677,25 @@ mod tests {
         Provider::remote(Storage::Unversioned(backend), Some(ObjectKey::new("deployment").unwrap()),
             IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "memory",
             "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) })
+    }
+
+    #[tokio::test]
+    async fn empty_ranges_check_the_observed_length_and_propagate_read_failures() {
+        use bijection_object_store::{Fault, Faulty, Memory};
+        let provider = fork_provider(Arc::new(Faulty::new(Memory::new(), [Fault::Refuse])));
+        let key = ObjectKey::new("one").unwrap();
+        let ctx = ReadContext::foreground();
+        assert!(matches!(provider.read(&key, Some(0..0), &ctx).await, Err(Error::IoLaneFull)));
+        assert!(matches!(provider.read(&key, Some(0..0), &ctx).await, Err(Error::MissingObject(name)) if name == "one"));
+        provider.create(&key, Bytes::from_static(b"body")).await.unwrap();
+        for at in 0..=4 {
+            assert!(provider.read(&key, Some(at..at), &ctx).await.unwrap().is_empty());
+        }
+        for (start, end) in [(3, 2), (5, 5), (u64::MAX, 0), (u64::MAX, u64::MAX)] {
+            let error = provider.read(&key, Some(start..end), &ctx).await.unwrap_err();
+            assert!(matches!(error, Error::InvalidRange { key, start: from, end: to, length: 4 }
+                if key == "one" && (from, to) == (start, end)));
+        }
     }
 
     #[tokio::test]
