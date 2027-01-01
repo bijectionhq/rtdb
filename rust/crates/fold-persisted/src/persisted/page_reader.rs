@@ -1493,16 +1493,19 @@ mod metadata_index {
         key: &ObjectKey, measured: u64, mut cursor: Cursor<CacheLease>, cache_owned: bool, memory: &Arc<MemoryBudget>,
     ) -> Result<OpenedIndex> {
         let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
-        let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+        let mut reservation = memory.reserve(layout.full_allocation_bound()?)?;
         let file = if cache_owned {
             rtdb_format::ipc::ArrowFile::from_inspected_buffer(Buffer::from(Bytes::from_owner(cursor.into_inner())), None, layout)?
         } else {
             rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
         };
         match MetadataFile::read_index(file)? {
-            StoredIndex::Rooted(file) => Ok(OpenedIndex::Rooted(OpenedTrieMetadata {
-                key: key.clone(), length: measured, file: Arc::new(file), point: None, embedded: None, _reservation: reservation,
-            })),
+            StoredIndex::Rooted(file) => {
+                rtdb_ipc::funded::sole_grant(&mut reservation)?.settle_to(file.stored_bytes())?;
+                Ok(OpenedIndex::Rooted(OpenedTrieMetadata {
+                    key: key.clone(), length: measured, file: Arc::new(file), point: None, embedded: None, _reservation: reservation,
+                }))
+            }
             StoredIndex::Unrooted(index) => Ok(OpenedIndex::Unrooted(index, reservation)),
         }
     }
@@ -2985,9 +2988,11 @@ fn decode_keyed_metadata_file(
         (Arc::new(opened.file), point, [Some(opened.reservation), point_charge])
     } else {
         let layout = inspect_file_reserved(&mut cursor, |bytes| decode_budget.reserve(bytes)).map_err(told)?;
-        let reservation = decode_budget.reserve(layout.full_allocation_bound()?)?;
+        let mut reservation = decode_budget.reserve(layout.full_allocation_bound()?)?;
         let arrow_file = rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout).map_err(told)?;
-        (Arc::new(MetadataFile::read_file(arrow_file).map_err(told)?), None, [Some(reservation), None])
+        let file = MetadataFile::read_file(arrow_file).map_err(told)?;
+        rtdb_ipc::funded::sole_grant(&mut reservation)?.settle_to(file.stored_bytes())?;
+        (Arc::new(file), None, [Some(reservation), None])
     };
     require_every_row(&file_meta, Some(trie)).map_err(told)?;
     Ok((file_meta, point_dir, decoded))

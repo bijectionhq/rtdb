@@ -883,17 +883,20 @@ impl MetadataFile {
         let point = &opened.directory;
         let mut suffix = StatisticsReader::new(reader, point.statistics_offset(length)?).map_err(unread)?;
         let layout = inspect_file_reserved(&mut suffix, |bytes| memory.reserve(bytes)).map_err(stored)?;
-        let reservation = memory.reserve(layout.full_allocation_bound()?.checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?)?;
+        let mut reservation = memory.reserve(layout.full_allocation_bound()?.checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?)?;
         let mut stats = ArrowFile::from_inspected_reader(suffix, None, layout).map_err(stored)?;
         if !metadata_step::single_batch_page_count(stats.page_count()) { return Err(damaged("Run statistics must contain exactly one Arrow record batch")); }
         let file = Self::from_run_statistics(stats.read_page(0).map_err(stored)?, point)?;
+        drop(stats);
+        rtdb_ipc::funded::sole_grant(&mut reservation)?.settle_to(file.stored_bytes())?;
         Ok(OpenedMetadata { file, point: Some(opened), reservation })
     }
 
     fn read_plain_metadata(mut reader: impl Read + Seek + Send + 'static, memory: &Arc<MemoryBudget>) -> Result<OpenedMetadata> {
         let layout = inspect_file_reserved(&mut reader, |bytes| memory.reserve(bytes)).map_err(stored)?;
-        let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+        let mut reservation = memory.reserve(layout.full_allocation_bound()?)?;
         let file = Self::read_file(ArrowFile::from_inspected_reader(reader, None, layout).map_err(stored)?)?;
+        rtdb_ipc::funded::sole_grant(&mut reservation)?.settle_to(file.stored_bytes())?;
         Ok(OpenedMetadata { file, point: None, reservation })
     }
 
@@ -956,6 +959,7 @@ impl MetadataFile {
         let sketches = schema.metadata().get(COLUMN_SKETCHES);
         let stored_bytes = stored_column_bytes(columns)?
             .checked_add(point.metadata_inventory_bound()?)
+            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<MetadataFile>()))
             .and_then(|bytes| bytes.checked_add(sketches.map_or(0, String::capacity))).ok_or_else(metadata_size)?;
         let mut rooted = metadata_schema(field.as_ref().clone(), recency);
         Arc::make_mut(&mut rooted).metadata = sketch_metadata(schema);

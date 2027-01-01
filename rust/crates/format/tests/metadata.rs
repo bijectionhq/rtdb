@@ -254,8 +254,15 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
     let bytes = metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut cursor = std::io::Cursor::new(bytes.clone());
     let bound = inspect_file_reserved(&mut cursor, |bytes| rtdb_budget::memory::MemoryBudget::new(1 << 40).reserve(bytes)).unwrap().full_allocation_bound().unwrap();
-    let read = MetadataFile::read(bytes.into()).unwrap();
+    let read = MetadataFile::read(bytes.clone().into()).unwrap();
     assert!(read.stored_bytes() * 2 < bound, "a read file retains {} of the {bound} its decoding is bounded by", read.stored_bytes());
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 30);
+    let opened = MetadataFile::read_reserved(std::io::Cursor::new(bytes), None, &budget).unwrap();
+    assert_eq!(opened.reservation.bytes(), opened.file.stored_bytes(), "read_reserved settles its reservation to retained stored_bytes");
+    assert_eq!(budget.used_bytes(), opened.file.stored_bytes());
+    assert!(opened.reservation.bytes() * 2 < bound);
+    drop(opened);
+    assert_eq!(budget.used_bytes(), 0);
     let decoded = read.nodes().iter().filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns.values().unwrap().into_owned()), _ => None }).collect::<Vec<_>>();
     for (page, node) in read.nodes().iter().enumerate() {
         let MetadataNode::Leaf { columns, .. } = node else { continue; };
