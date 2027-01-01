@@ -80,3 +80,10 @@ pub(super) fn request_frame(
     let frame = key_frame(capacity, length, key);
     range_frame(frame, start, end)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_route && available > 0,
+))]
+pub(super) fn try_idle(same_route: bool, available: usize) -> bool {
+    same_route && available != 0
+}

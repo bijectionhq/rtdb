@@ -53,16 +53,19 @@ struct IdlePeer {
 }
 
 impl PeerCacheTransport {
-    async fn checkout(&self, cache: NodeId, route: &MemberAddress) -> BlobResult<MemberChannel<Cache>> {
-        if let Some(pool) = self.idle.lock().get_mut(&cache) {
-            if &pool.route == route {
-                while let Some(mut channel) = pool.channels.pop() {
-                    if channel.check_live().is_ok() { return Ok(channel); }
-                }
-            } else {
-                pool.channels.clear();
-            }
+    fn idle_channel(&self, cache: NodeId, route: &MemberAddress) -> Option<MemberChannel<Cache>> {
+        let mut idle = self.idle.lock();
+        let pool = idle.get_mut(&cache)?;
+        while peer_server_step::try_idle(&pool.route == route, pool.channels.len()) {
+            let mut channel = pool.channels.pop()?;
+            if channel.check_live().is_ok() { return Some(channel); }
         }
+        pool.channels.clear();
+        None
+    }
+
+    async fn checkout(&self, cache: NodeId, route: &MemberAddress) -> BlobResult<MemberChannel<Cache>> {
+        if let Some(channel) = self.idle_channel(cache, route) { return Ok(channel); }
         self.dialer.open(NamedMember {
             scope: &self.dialer.scope(), node: route.node, address: &route.address, key: route.key,
         }).await
@@ -155,10 +158,9 @@ async fn read_request(stream: &mut MemberChannel<Cache>, key_length: u32) -> Blo
     let key = read_stated(stream, key_length, MAX_PEER_KEY_BYTES).await.map_err(wire_error)?;
     let start = stream.read_u64().await.map_err(wire_error)?;
     let end = stream.read_u64().await.map_err(wire_error)?;
-    let key = String::from_utf8(key)
-        .ok()
-        .and_then(|key| ObjectKey::new(key).ok())
-        .ok_or_else(|| Error::Task("A peer cache request named an invalid key".into()))?;
+    let invalid = || Error::Task("A peer cache request named an invalid key".into());
+    let text = String::from_utf8(key).map_err(|_| invalid())?;
+    let key = ObjectKey::new(text).map_err(|_| invalid())?;
     Ok((key, start..end))
 }
 

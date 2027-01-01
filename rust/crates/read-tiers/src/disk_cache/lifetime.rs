@@ -27,17 +27,7 @@ const CACHE_LIFETIME: &str = ".rtdb-cache-id";
 /// exclusive lock on `root` keeps a second process from advertising the same id.
 fn cache_lifetime(root: &Path, entropy: &dyn bijection_effects::Entropy) -> Result<NodeId> {
     let path = root.join(CACHE_LIFETIME);
-    let record = match std::fs::read_to_string(&path) {
-        Ok(text) => {
-            let parsed = step::decoded(Uuid::try_parse(text.trim()));
-            Some(step::record_id(parsed.map(NodeId::new)))
-        }
-        Err(error) => {
-            step::read_failure(error.kind() == std::io::ErrorKind::NotFound, error).map_err(io)?;
-            None
-        }
-    };
-    match step::lifetime(record) {
+    match step::lifetime(read_lifetime(&path)?) {
         step::Lifetime::Reuse(id) => return Ok(id),
         step::Lifetime::Replace => {
             tracing::warn!(path = %path.display(), "The disk cache's lifetime file is malformed; starting a new lifetime");
@@ -48,6 +38,19 @@ fn cache_lifetime(root: &Path, entropy: &dyn bijection_effects::Entropy) -> Resu
     let id = NodeId::new(Uuid::from_bytes(bytes))?;
     let staged = root.join(format!("{CACHE_LIFETIME}.tmp"));
     step::published(id, keep_lifetime(&staged, &path, id)).map_err(io)
+}
+
+fn read_lifetime(path: &Path) -> Result<Option<Option<NodeId>>> {
+    Ok(match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let parsed = step::decoded(Uuid::try_parse(text.trim()));
+            Some(step::record_id(parsed.map(NodeId::new)))
+        }
+        Err(error) => {
+            step::read_failure(error.kind() == std::io::ErrorKind::NotFound, error).map_err(io)?;
+            None
+        }
+    })
 }
 
 /// Gives the id its name for good: the bytes are synced before the name points at them, and the name before an answer.

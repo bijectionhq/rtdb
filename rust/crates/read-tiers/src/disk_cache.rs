@@ -30,6 +30,7 @@ use tokio::{
 use crate::cache_step::outlives;
 use crate::disk_cache_step::{
     CHECKSUM_BYTES, EvictAction, MAX_CACHE_RECORD_KEY_BYTES, MAXIMUM_REGION_BYTES, RECORD_HEADER_BYTES,
+    continue_eviction, eviction_pending, header_intact,
     advance_recovered_seq, block_storage_len, cached_range_bounds, evict_step, fit_geometry,
     invalidate_key_admitted, keep_buffered_matches, keep_fits_cache, open_capacity_valid,
     record_block_offset, recovered_entry_replaces, should_seal_active, stage_capacity_next,
@@ -171,18 +172,23 @@ impl IndexState {
 
     fn evict_to_fit(&mut self, max_bytes: u64, active_id: Option<u64>) -> Vec<PathBuf> {
         let mut removed = Vec::new();
-        while self.disk_bytes > max_bytes {
+        while eviction_pending(self.disk_bytes, max_bytes, self.fifo.len()) {
             let Some(candidate) = self.fifo.pop_front() else { break };
             let (exists, is_hot) = self.look_at(candidate);
-            match evict_step(Some(candidate) == active_id, self.fifo.len(), exists, is_hot) {
-                EvictAction::Stop => { self.fifo.push_back(candidate); break; }
-                EvictAction::RequeueActive => self.fifo.push_back(candidate),
-                EvictAction::SkipMissing => {}
-                EvictAction::CoolHot => self.cool(candidate),
-                EvictAction::Evict => removed.extend(self.remove_region(candidate)),
-            }
+            let action = evict_step(Some(candidate) == active_id, self.fifo.len(), exists, is_hot);
+            self.apply_eviction(candidate, action, &mut removed);
+            if !continue_eviction(action) { break; }
         }
         removed
+    }
+
+    fn apply_eviction(&mut self, candidate: u64, action: EvictAction, removed: &mut Vec<PathBuf>) {
+        match action {
+            EvictAction::Stop | EvictAction::RequeueActive => self.fifo.push_back(candidate),
+            EvictAction::SkipMissing => {}
+            EvictAction::CoolHot => self.cool(candidate),
+            EvictAction::Evict => removed.extend(self.remove_region(candidate)),
+        }
     }
 
     /// Whether the region stands, and whether a read has touched it since it last came up for eviction.
@@ -297,6 +303,11 @@ struct DiskWriter {
     tasks: std::sync::OnceLock<rtdb_effects::task::TaskGroup>,
 }
 
+fn reply<T>(done: oneshot::Sender<T>, result: T) {
+    // Cancellation drops the receiver after the writer has already completed the operation.
+    let _ = done.send(result);
+}
+
 impl DiskWriter {
     fn start(shared: Arc<Shared>, runtime: Arc<dyn Monotonic>) -> Self {
         let (commands, mut rx) = mpsc::channel(WRITER_QUEUE);
@@ -311,7 +322,7 @@ impl DiskWriter {
                 }).await;
             }
             bijection_effects::run_offloaded(runtime.as_ref(), move || Self::seal(&mut active)).await;
-            let _ = done.send(());
+            reply(done, ());
         };
         let writer = Self {
             commands: Mutex::new(Some(commands)),
@@ -344,10 +355,10 @@ impl DiskWriter {
             WriterCommand::Keep { key, bytes, seq } => Self::keep(shared, active, &key, &bytes, seq),
             WriterCommand::Warm { key, source, staged, seq, done } => {
                 let result = Self::warm(shared, active, &key, source, staged, seq);
-                let _ = done.send(result);
+                reply(done, result);
             }
             WriterCommand::Invalidate { key, seq, done } => {
-                let _ = done.send(append_tombstone(shared, &key, seq));
+                reply(done, append_tombstone(shared, &key, seq));
             }
         }
     }
@@ -427,13 +438,18 @@ impl DiskWriter {
             return Err(error);
         }
         region.size += added;
+        let location = StoredLocation { region_id: region.id, offset, length, block_bytes, seq };
+        Ok(Self::publish_record(shared, region, key, added, location))
+    }
+
+    fn publish_record(shared: &Shared, region: &ActiveRegion, key: &ObjectKey, added: u64, location: StoredLocation) -> bool {
         let mut state = shared.state.lock();
         state.grow_region(region, added);
-        let live = state.index(key, StoredLocation { region_id: region.id, offset, length, block_bytes, seq });
+        let live = state.index(key, location);
         let removed = state.evict_to_fit(shared.maximum_bytes, Some(region.id));
         drop(state);
         unlink_regions(removed);
-        Ok(live)
+        live
     }
 
     /// The region that takes a record of `added` bytes: the active one, or a new one behind it if that is full.
@@ -480,7 +496,7 @@ impl DiskWriter {
         if drops_failed_region(region.size) {
             let path = region.path.clone();
             *active = None;
-            let _ = fs::remove_file(path);
+            unlink_regions([path]);
         } else {
             Self::seal(active);
         }
@@ -501,7 +517,7 @@ fn writer_closed() -> Error {
     Error::Closed("disk cache writer".into())
 }
 
-fn unlink_regions(paths: Vec<PathBuf>) {
+fn unlink_regions(paths: impl IntoIterator<Item = PathBuf>) {
     for path in paths {
         let _ = fs::remove_file(path);
     }
@@ -574,11 +590,7 @@ impl DiskCache {
         let lock = Arc::new(lock_file(&root.join(LOCK))?);
         let regions_dir = root.join(REGIONS);
         fs::create_dir_all(&regions_dir).map_err(|error| Error::io(&regions_dir, error))?;
-        let staging = root.join(STAGING);
-        if staging.exists() {
-            let _ = fs::remove_dir_all(&staging);
-        }
-        fs::create_dir_all(&staging).map_err(|error| Error::io(&staging, error))?;
+        let staging = Self::prepare_staging(&root)?;
 
         let traffic = Arc::new(Traffic::default());
         let keeping = Self::recover(&root, &regions_dir, &staging, geometry, maximum_bytes, &traffic, &lock, Arc::clone(&monotonic))?;
@@ -595,6 +607,15 @@ impl DiskCache {
             staged: Arc::default(),
             _lock: lock,
         }))
+    }
+
+    fn prepare_staging(root: &Path) -> Result<PathBuf> {
+        let staging = root.join(STAGING);
+        if staging.exists() {
+            let _ = fs::remove_dir_all(&staging);
+        }
+        fs::create_dir_all(&staging).map_err(|error| Error::io(&staging, error))?;
+        Ok(staging)
     }
 
     /// The regions of an earlier run and the writer that appends more, or `None` for a cache too small to keep a region.
@@ -743,7 +764,7 @@ impl DiskCache {
             (region.path.clone(), loc, range)
         };
         #[cfg(feature = "sim")]
-        shared.check_io(key, CacheIo::Read).ok()?;
+        if shared.check_io(key, CacheIo::Read).is_err() { return None; }
         let lock = Arc::clone(&self._lock);
         bijection_effects::run_offloaded(self.monotonic.as_ref(), move || {
             let _lock = lock;
@@ -965,21 +986,27 @@ fn read_checked_blocks(path: &Path, loc: &StoredLocation, range: Range<u64>) -> 
     };
     file.seek(SeekFrom::Start(offset))?;
     let mut output = vec![0; usize::try_from(range.end - range.start).map_err(io::Error::other)?];
-    let mut unread = output.as_mut_slice();
+    if !fill_blocks(&mut file, loc, first_block, range, &mut output)? {
+        return Ok(None);
+    }
+    Ok(Some(Bytes::from(output)))
+}
+
+fn fill_blocks(file: &mut File, loc: &StoredLocation, first_block: u64, range: Range<u64>, mut unread: &mut [u8]) -> io::Result<bool> {
     let mut scratch = [0; COPY_BYTES];
     let mut at = first_block * loc.block_bytes;
     while at < range.end {
         let span = block_span(at, loc.block_bytes, loc.length, range.start, range.end);
         let Some((slice, rest)) = unread.split_at_mut_checked((span.end - span.start) as usize) else {
-            return Ok(None);
+            return Ok(false);
         };
         unread = rest;
-        if !read_checked_block(&mut file, &mut scratch, at, span, slice)? {
-            return Ok(None);
+        if !read_checked_block(file, &mut scratch, at, span, slice)? {
+            return Ok(false);
         }
         at = span.block_end;
     }
-    Ok(Some(Bytes::from(output)))
+    Ok(true)
 }
 
 /// Reads the block that begins at `at` into `slice` as far as `span` asks for it. Says whether its checksum holds.
@@ -1086,8 +1113,15 @@ fn read_tombstones(path: &Path) -> Result<BTreeMap<ObjectKey, u64>> {
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)
         .map_err(|error| Error::io(path, error))?;
+    let (tombstones, remaining) = replay_tombstones(&bytes);
+    if let Some(whole) = torn_log_length(bytes.len(), remaining) {
+        file.set_len(whole as u64).map_err(|error| Error::io(path, error))?;
+    }
+    Ok(tombstones)
+}
+
+fn replay_tombstones(mut unread: &[u8]) -> (BTreeMap<ObjectKey, u64>, usize) {
     let mut tombstones = BTreeMap::new();
-    let mut unread = bytes.as_slice();
     while let Some((seq, key, rest)) = take_tombstone(unread) {
         if let Some(key) = object_key(key) {
             let seq = standing_tombstone(tombstones.get(&key).copied(), seq);
@@ -1095,10 +1129,7 @@ fn read_tombstones(path: &Path) -> Result<BTreeMap<ObjectKey, u64>> {
         }
         unread = rest;
     }
-    if let Some(whole) = torn_log_length(bytes.len(), unread.len()) {
-        file.set_len(whole as u64).map_err(|error| Error::io(path, error))?;
-    }
-    Ok(tombstones)
+    (tombstones, unread.len())
 }
 
 fn object_key(bytes: &[u8]) -> Option<ObjectKey> {
@@ -1207,17 +1238,21 @@ fn recover_record(file: &mut File, at: u64, size: u64) -> io::Result<Option<Reco
     let Some(header) = parse_header(&fixed) else { return Ok(None) };
     let blocks = block_storage_bytes(header.length, header.block_bytes);
     let Some((offset, end)) = recovered_span(at, header.key_len as u64, blocks, size) else { return Ok(None) };
-    let mut key = vec![0; header.key_len];
+    Ok(recover_key(file, &fixed, header.key_len)?.map(|key| RecoveredRecord { key, header, offset, end }))
+}
+
+fn recover_key(file: &mut File, fixed: &[u8], key_len: usize) -> io::Result<Option<ObjectKey>> {
+    let mut key = vec![0; key_len];
     let mut checksum = [0; CHECKSUM_BYTES as usize];
     file.read_exact(&mut key)?;
     file.read_exact(&mut checksum)?;
     let mut crc = crc32fast::Hasher::new();
-    crc.update(&fixed);
+    crc.update(fixed);
     crc.update(&key);
-    if crc.finalize() != u32::from_le_bytes(checksum) {
+    if !header_intact(crc.finalize(), u32::from_le_bytes(checksum)) {
         return Ok(None);
     }
-    Ok(object_key(&key).map(|key| RecoveredRecord { key, header, offset, end }))
+    Ok(object_key(&key))
 }
 
 #[cfg(test)]

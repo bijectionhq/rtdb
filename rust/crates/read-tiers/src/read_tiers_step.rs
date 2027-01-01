@@ -93,3 +93,10 @@ pub(super) fn cache_effects(source: Fetch, bytes: u64) -> (Option<u64>, bool) {
 pub(super) fn local_hit(held: Option<bool>) -> bool {
     matches!(held, Some(true))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> received == length && matches_digest,
+))]
+pub(super) fn warm_peer(received: u64, length: u64, matches_digest: bool) -> bool {
+    received == length && matches_digest
+}

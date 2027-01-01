@@ -154765,7 +154765,12 @@
         "rtdb_read_tiers::read_tiers::read_tiers_step::local_hit": "rust/crates/read-tiers/src/read_tiers_step.rs",
         "rtdb_read_tiers::read_tiers::read_tiers_step::miss_charge": "rust/crates/read-tiers/src/read_tiers_step.rs",
         "rtdb_read_tiers::read_tiers::read_tiers_step::next_chunk": "rust/crates/read-tiers/src/read_tiers_step.rs",
-        "rtdb_read_tiers::read_tiers::read_tiers_step::range_bytes": "rust/crates/read-tiers/src/read_tiers_step.rs"
+        "rtdb_read_tiers::read_tiers::read_tiers_step::range_bytes": "rust/crates/read-tiers/src/read_tiers_step.rs",
+        "rtdb_read_tiers::disk_cache_step::continue_eviction": "rust/crates/read-tiers/src/disk_cache_step.rs",
+        "rtdb_read_tiers::disk_cache_step::eviction_pending": "rust/crates/read-tiers/src/disk_cache_step.rs",
+        "rtdb_read_tiers::disk_cache_step::header_intact": "rust/crates/read-tiers/src/disk_cache_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::try_idle": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::read_tiers::read_tiers_step::warm_peer": "rust/crates/read-tiers/src/read_tiers_step.rs"
       },
       "controls": {
         "a_forgotten_copy_comes_back": {
@@ -155213,6 +155218,41 @@
           "find": "let offset = at + 32 + key_len;",
           "replace": "let offset = at + key_len;",
           "defect": "Begin the blocks before the header and the key end."
+        },
+        "read_tiers_continue_eviction_mutant": {
+          "function": "rtdb_read_tiers::disk_cache_step::continue_eviction",
+          "file": "rust/crates/read-tiers/src/disk_cache_step.rs",
+          "find": "!matches!(action, EvictAction::Stop)",
+          "replace": "matches!(action, EvictAction::Stop)",
+          "defect": "Retries the only active region."
+        },
+        "read_tiers_eviction_pending_mutant": {
+          "function": "rtdb_read_tiers::disk_cache_step::eviction_pending",
+          "file": "rust/crates/read-tiers/src/disk_cache_step.rs",
+          "find": "used > limit && queued != 0",
+          "replace": "used >= limit && queued != 0",
+          "defect": "Evicts when the cache fits exactly."
+        },
+        "read_tiers_header_intact_mutant": {
+          "function": "rtdb_read_tiers::disk_cache_step::header_intact",
+          "file": "rust/crates/read-tiers/src/disk_cache_step.rs",
+          "find": "    actual == expected\n}",
+          "replace": "    actual != expected\n}",
+          "defect": "Recovers an invalid checksum."
+        },
+        "read_tiers_try_idle_mutant": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::try_idle",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "same_route && available != 0",
+          "replace": "available != 0",
+          "defect": "Reuses a connection after a route change."
+        },
+        "read_tiers_warm_peer_mutant": {
+          "function": "rtdb_read_tiers::read_tiers::read_tiers_step::warm_peer",
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "received == length && matches_digest\n}",
+          "replace": "received == length\n}",
+          "defect": "Warms a peer copy with a different digest."
         }
       }
     },

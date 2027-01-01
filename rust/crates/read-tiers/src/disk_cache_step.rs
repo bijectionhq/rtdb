@@ -312,3 +312,24 @@ pub fn record_block_offset(loc_offset: u64, range_start: u64, block_bytes: u64) 
 pub fn keep_buffered_matches(has_entry: bool, entry_seq: u64, seq: u64) -> bool {
     has_entry && entry_seq == seq
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> used > limit && queued > 0,
+))]
+pub(crate) fn eviction_pending(used: u64, limit: u64, queued: usize) -> bool {
+    used > limit && queued != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(action is Stop),
+))]
+pub(crate) fn continue_eviction(action: EvictAction) -> bool {
+    !matches!(action, EvictAction::Stop)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> actual == expected,
+))]
+pub(crate) fn header_intact(actual: u32, expected: u32) -> bool {
+    actual == expected
+}

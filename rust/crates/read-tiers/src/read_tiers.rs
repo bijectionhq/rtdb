@@ -69,6 +69,7 @@ impl ReadTiers {
     }
 
     pub async fn fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> bool {
+        if !self.cache.consults_peers() { return false; }
         match self.try_fill_from_peer(key, length, sha256).await {
             Ok(kept) => kept,
             Err(error) => {
@@ -85,32 +86,37 @@ impl ReadTiers {
         length: u64,
         sha256: &[u8; 32],
     ) -> Result<bool> {
-        if !self.cache.consults_peers() {
-            return Ok(false);
-        }
         let cache_key = self.cache_key(key)?;
         let Some(mut staged) = self.cache.stage(length).await? else {
             return Ok(false);
         };
+        let Some((received, digest)) = self.copy_peer(&cache_key, length, staged.file_mut()).await? else {
+            return Ok(false);
+        };
+        if !read_tiers_step::warm_peer(received, length, digest.as_slice() == sha256) {
+            tracing::warn!(target: "rtdb_cache::read_tiers", %key, "A zone peer's copy does not match its digest; reading the provider");
+            return Ok(false);
+        }
+        self.cache.warm(&cache_key, staged).await
+    }
+
+    async fn copy_peer(
+        &self, cache_key: &ObjectKey, length: u64, file: &mut tokio::fs::File,
+    ) -> Result<Option<(u64, [u8; 32])>> {
         let mut digest = Sha256::new();
         let mut at = 0;
         while let Some(end) = read_tiers_step::next_chunk(at, length, MAX_PEER_RANGE_BYTES as u64) {
-            let Some(chunk) = self.cache.peer_range(&cache_key, at..end).await else {
-                return Ok(false);
+            let Some(chunk) = self.cache.peer_range(cache_key, at..end).await else {
+                return Ok(None);
             };
             digest.update(chunk.as_ref());
-            staged
-                .file_mut()
+            file
                 .write_all(chunk.as_ref())
                 .await
                 .map_err(|error| Error::io(cache_key.as_str(), error))?;
             at = end;
         }
-        if digest.finalize().as_slice() != sha256 {
-            tracing::warn!(target: "rtdb_cache::read_tiers", %key, "A zone peer's copy does not match its digest; reading the provider");
-            return Ok(false);
-        }
-        self.cache.warm(&cache_key, staged).await
+        Ok(Some((at, digest.finalize().into())))
     }
 
     pub async fn peer_prefix(&self, key: &ObjectKey, length: u64) -> Option<Bytes> {
@@ -207,23 +213,11 @@ impl ReadTiers {
     ) -> Result<RetainedBytes> {
         let cache_key = self.cache_key(key)?;
         let ctx = reservation.read_context(ctx);
-        if let Some(hit) = self
-            .cache
-            .read_cached(
-                &cache_key,
-                None,
-                reservation.length() as u64,
-                ctx.retained_owner().cloned(),
-            )
-            .await
-        {
+        let length = reservation.length();
+        if let Some(hit) = self.cache.read_cached(&cache_key, None, length as u64, ctx.retained_owner().cloned()).await {
             return reservation.finish(hit);
         }
-        if let Some(peer) = self
-            .cache
-            .peer_object(&cache_key, Some(reservation.length()))
-            .await
-        {
+        if let Some(peer) = self.cache.peer_object(&cache_key, Some(length)).await {
             let bytes = peer.into_reserved_bytes();
             self.cache.keep_object(&cache_key, &bytes);
             return reservation.finish(bytes);

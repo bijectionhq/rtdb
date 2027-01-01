@@ -27959,6 +27959,17 @@ rust/crates/read-tiers/src/read_tiers.rs	read_range	shell	tries disk and peer be
 rust/crates/read-tiers/src/read_tiers.rs	read_reserved_object	shell	finishes the reservation with the first available tier
 rust/crates/read-tiers/src/read_tiers.rs	read_whole	shell	tries disk then peer and admits the whole provider read on miss
 rust/crates/read-tiers/src/read_tiers.rs	try_fill_from_peer	shell	streams bounded chunks into staging and checks the digest before warming
+rust/crates/read-tiers/src/disk_cache.rs	apply_eviction	shell	Performs the queue or region operation chosen by evict_step.
+rust/crates/read-tiers/src/disk_cache.rs	fill_blocks	shell	Reads each block_span into its destination and propagates checksum failure.
+rust/crates/read-tiers/src/disk_cache.rs	prepare_staging	shell	Recreates the temporary directory while the cache lock is held.
+rust/crates/read-tiers/src/disk_cache.rs	publish_record	shell	Indexes a completed append and unlinks the regions selected by eviction.
+rust/crates/read-tiers/src/disk_cache.rs	recover_key	shell	Reads the key and passes the header CRC to header_intact.
+rust/crates/read-tiers/src/disk_cache.rs	replay_tombstones	shell	Walks decoded keys and retains standing_tombstone for each.
+rust/crates/read-tiers/src/disk_cache.rs	reply	shell	Sends one completion to a possibly cancelled requester.
+rust/crates/read-tiers/src/disk_cache/lifetime.rs	io	shell	Constructs the typed cache anomaly from an I/O error.
+rust/crates/read-tiers/src/disk_cache/lifetime.rs	read_lifetime	shell	Projects filesystem and UUID results for read_failure, decoded and record_id.
+rust/crates/read-tiers/src/peer_server.rs	idle_channel	shell	Tries live channels while try_idle permits reuse and clears stale routes.
+rust/crates/read-tiers/src/read_tiers.rs	copy_peer	shell	Writes each next_chunk to staging and returns the terminal offset and digest.
 rust/crates/read-token/src/lib.rs	generation	shell	projects the generation from validated token parts
 rust/crates/read-token/src/lib.rs	open	shell	checks the named generation and opens the bound record
 rust/crates/read-token/src/lib.rs	parts	shell	validates the locator, record framing and payload size
