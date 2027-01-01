@@ -119,6 +119,11 @@ impl Sources {
             }
             next.remove_live(version, &mut corrections);
         }
+        // A missing counter and a zero counter contribute the same amount to the next subtraction.
+        // Sweep the combined maps once, even when every retired document added a different term.
+        if !edit.retired.is_empty() {
+            for correction in corrections.values_mut() { correction.live.remove_zeros(); }
+        }
         Ok((next, corrections))
     }
 
@@ -128,7 +133,6 @@ impl Sources {
         {
             let delta = &mut corrections.entry(erased.label).or_default().live;
             delta.subtract(live.edits());
-            delta.remove_zeros();
         }
     }
 
@@ -383,6 +387,36 @@ mod tests {
             SampleSubtraction { axis: StatisticsAxis::Documents, from: Version(10), through: Version(10), count: 1 },
             SampleSubtraction { axis: StatisticsAxis::Documents, from: Version(11), through: Version(13), count: -1 },
         ]);
+        Ok(())
+    }
+
+    #[test]
+    fn retiring_many_documents_nets_terms_and_deadlines_once_per_label() -> Result<()> {
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 1, ordinal: 0 };
+        let document = |id: u8| PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::from([(vec![id; 32], 1)]) },
+            expiries: BTreeMap::from([(i64::from(id) + 200, 1)]),
+        };
+        let label = Some([9; 32]);
+        let mut sources = Sources::default();
+        let mut seed: SourceDeltas = (0..64).map(|id| (row(id), (None, document(id)))).collect();
+        seed.insert(row(64), (label, document(64)));
+        sources.apply(Version(10), &seed)?;
+        let edit = SourceErase {
+            retired: seed.keys().copied().collect(),
+            changes: BTreeMap::from([(row(65), (None, document(0))), (row(66), (label, document(64)))]),
+        };
+        let (remaining, corrections) = sources.erase(Version(20), &edit)?;
+        assert_eq!(remaining.totals(), by_label(&edit.changes));
+        assert_eq!(corrections[&label].live, PartitionDelta::default());
+        assert_eq!(corrections[&label].published.len(), 3);
+        let correction = &corrections[&None];
+        assert_eq!(correction.published.len(), 64 * 3);
+        assert!(correction.published.iter().all(|step| (step.from, step.through) == (Version(10), Version(19))));
+        assert_eq!((correction.live.corpus.documents, correction.live.corpus.length), (-63, -189));
+        assert_eq!(correction.live.corpus.frequencies, (1..64).map(|id| (vec![id; 32], -1)).collect::<BTreeMap<_, _>>());
+        assert_eq!(correction.live.expiries, (201..264).map(|at| (at, -1)).collect::<BTreeMap<_, _>>());
+        assert_eq!(sources.totals(), by_label(&seed));
         Ok(())
     }
 
