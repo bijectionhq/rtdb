@@ -1007,6 +1007,26 @@ impl Tombstone {
     }
 }
 
+/// Project the names in one provider space in listing order, discarding the metadata of each page.
+/// A failed listing takes precedence over a malformed name, even on a later page.
+/// Only the completed value is evidence. A projection must keep its work in the accumulator until then.
+pub async fn fold_inventory_names<T>(
+    store: &UnitStore, prefix: &ObjectKey, initial: T, mut take: impl FnMut(&mut T, ObjectKey) -> Result<()>,
+) -> Result<rtdb_blob::Listing<T>> {
+    let archive = KeyFamily::archive_manifest_in(prefix)?.is_some();
+    if !key_step::walks_whole_directory(KeyFamily::directory_space(prefix).is_some(), archive) {
+        return Err(StorageError::InvalidInventory { key: prefix.to_string() }.into());
+    }
+    let mut pages = rtdb_blob::Gathering::begin(initial);
+    let mut parsed = Ok(());
+    while let Some(after) = pages.asks() {
+        let answer = store.list_page(prefix, after, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await;
+        let page = pages.take(answer, Some(prefix))?;
+        parsed = parsed.and_then(|()| page.entries.into_iter().try_for_each(|listed| take(pages.held(), listed.key)));
+    }
+    key_step::whole_walk_step(pages.finish(Some(prefix)).map_err(Anomaly::from), parsed)
+}
+
 /// Passive IO owner of the unified plaintext `collection/` family.
 pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
@@ -1616,25 +1636,13 @@ impl<'a> CollectionRecords<'a> {
     }
 
     /// Keep the observation of the whole walk and only the result the caller needs.
-    /// A failed listing takes precedence over a malformed name, even on a later page.
     async fn fold_claims<T>(
         &self, database: Uuid, initial: T, mut take: impl FnMut(&mut T, Claim),
     ) -> Result<rtdb_blob::Listing<T>> {
         let prefix = CollectionKind::Claim.of(database)?.into_key();
-        let archive = KeyFamily::archive_manifest_in(&prefix)?.is_some();
-        if !key_step::walks_whole_directory(KeyFamily::directory_space(&prefix).is_some(), archive) {
-            return Err(StorageError::InvalidInventory { key: prefix.to_string() }.into());
-        }
-        let mut pages = rtdb_blob::Gathering::begin(initial);
-        let mut parsed = Ok(());
-        while let Some(after) = pages.asks() {
-            let answer = self.store.list_page(&prefix, after, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await;
-            let page = pages.take(answer, Some(&prefix))?;
-            parsed = parsed.and_then(|()| page.entries.into_iter().try_for_each(|listed| {
-                Claim::listed(database, listed.key).map(|claim| take(pages.held(), claim))
-            }));
-        }
-        key_step::whole_walk_step(pages.finish(Some(&prefix)).map_err(Anomaly::from), parsed)
+        fold_inventory_names(self.store, &prefix, initial, |state, key| {
+            Claim::listed(database, key).map(|claim| take(state, claim))
+        }).await
     }
 
     /// Whether `database` has any writer-epoch claim strictly older than `epoch`.
@@ -3298,6 +3306,21 @@ mod tests {
         assert!(FinalRetirement::decode(&final_record.encode().unwrap(), foreign).is_err());
         records.write_final_retirement(&final_record).await.unwrap();
         assert_eq!(records.final_retirement(db).await.unwrap(), Some(final_record));
+    }
+
+    #[tokio::test]
+    async fn a_name_fold_needs_one_complete_provider_directory() {
+        let store = rtdb_unit_store::memory::units();
+        for directory in ["unknown/x", "data/z/adapter-seals/a"] {
+            let prefix = ObjectKey::new(directory).unwrap();
+            let result = fold_inventory_names(&store, &prefix, (), |_, _| Ok(())).await;
+            assert_eq!(result.unwrap_err().code, rtdb_unit_contract::error::INVALID_INVENTORY);
+        }
+        let prefix = CollectionKind::Claim.of(Uuid::from_u128(3)).unwrap().into_key();
+        let before = rtdb_blob::Observed::now();
+        let empty = fold_inventory_names(&store, &prefix, false, |seen, _| { *seen = true; Ok(()) }).await.unwrap();
+        assert!(empty.since().follows(before));
+        assert!(!empty.into_value());
     }
 
     #[tokio::test]
