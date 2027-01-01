@@ -8,6 +8,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vectorized_join_step;
 pub(crate) use vectorized_join_step::{HashChain, array_bytes, hash_chain, hash_matches, index_storage, indexed_rows, word_matches};
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 
@@ -37,11 +39,54 @@ enum FirstRows {
     Bytes(SlotTable<HashedPlace>),
 }
 
+/// Locations of numbered build rows. Full power-of-two pages need only a shift and a mask.
+enum BuildPositions {
+    Page(usize),
+    Blocks { shift: u32, mask: usize },
+    Explicit(Vec<(u32, u32)>),
+}
+
+impl BuildPositions {
+    fn layout(batches: &[ColumnBatch]) -> Option<Self> {
+        let mut pages = batches.iter().enumerate().filter(|(_, page)| page.len != 0);
+        let (first, page) = pages.next()?;
+        let Some((last, tail)) = pages.next_back() else { return Some(Self::Page(first)); };
+        let width = page.len;
+        if first == 0 && width.is_power_of_two() && tail.len <= width
+            && batches.get(1..last)?.iter().all(|page| page.len == width)
+        {
+            return Some(Self::Blocks { shift: width.trailing_zeros(), mask: width - 1 });
+        }
+        u32::try_from(last).ok()?;
+        Some(Self::Explicit(Vec::new()))
+    }
+
+    fn row_bytes(&self) -> usize {
+        match self {
+            Self::Page(_) | Self::Blocks { .. } => 0,
+            Self::Explicit(_) => size_of::<(u32, u32)>(),
+        }
+    }
+
+    #[inline]
+    #[allow(clippy::indexing_slicing, reason = "The index records every ordinal before entering it into a slot.")]
+    fn position(&self, ordinal: usize) -> (usize, usize) {
+        match self {
+            Self::Page(page) => (*page, ordinal),
+            Self::Blocks { shift, mask } => (ordinal >> *shift, ordinal & *mask),
+            Self::Explicit(rows) => {
+                let (page, row) = rows[ordinal];
+                (page as usize, row as usize)
+            }
+        }
+    }
+}
+
 /// The build rows of a join by their flat key.
 pub(crate) struct FlatJoinIndex {
     kind: KeyKind,
     key: usize,
-    positions: Vec<(u32, u32)>,
+    positions: BuildPositions,
     /// Each row keeps how many rows have its key, at the first of them only.
     rows: Chains<u32>,
     firsts: FirstRows,
@@ -59,15 +104,15 @@ fn build_layout(batches: &[ColumnBatch], key: usize, rows: usize) -> Option<(Key
     Some((kind, size_for(count)?))
 }
 
-fn reservation_bytes(rows: usize, size: usize, is_bytes: bool) -> Option<usize> {
+fn reservation_bytes(rows: usize, size: usize, is_bytes: bool, positions: &BuildPositions) -> Option<usize> {
     let slot = vectorized_join_step::slot_width(is_bytes, size_of::<Option<HashedPlace>>(), size_of::<Option<WordKey>>());
-    index_storage(rows, size_of::<(u32, u32)>() + size_of::<Row<u32>>(), size, slot)
+    index_storage(rows, positions.row_bytes() + size_of::<Row<u32>>(), size, slot)
 }
 
 fn reserve_index(
-    work: &dyn BatchWork, rows: usize, size: usize, is_bytes: bool,
+    work: &dyn BatchWork, rows: usize, size: usize, is_bytes: bool, positions: &BuildPositions,
 ) -> Option<(Arc<MemoryReservation>, Arc<MemoryReservation>)> {
-    let bytes = reservation_bytes(rows, size, is_bytes)?;
+    let bytes = reservation_bytes(rows, size, is_bytes, positions)?;
     let memory = work.memory();
     let index = memory.try_reserve(bytes)?;
     let ends = memory.try_reserve(array_bytes(rows, size_of::<u32>())?)?;
@@ -93,11 +138,13 @@ impl FlatJoinIndex {
     pub(crate) fn try_build(batches: &[ColumnBatch], key: usize, rows: usize, work: &dyn BatchWork) -> Result<Option<Self>> {
         let Some((kind, size)) = build_layout(batches, key, rows) else { return Ok(None) };
         let is_bytes = matches!(kind, KeyKind::Utf8 | KeyKind::Binary);
-        let Some((reservation, _ends)) = reserve_index(work, rows, size, is_bytes) else { return Ok(None) };
+        let Some(mut positions) = BuildPositions::layout(batches) else { return Ok(None) };
+        let Some((reservation, _ends)) = reserve_index(work, rows, size, is_bytes, &positions) else { return Ok(None) };
+        if let BuildPositions::Explicit(entries) = &mut positions { entries.reserve_exact(rows); }
         let mut index = Self {
             kind,
             key,
-            positions: Vec::with_capacity(rows),
+            positions,
             rows: Runs::new().finish(),
             firsts: if is_bytes { FirstRows::Bytes(SlotTable::sized(size)) } else { FirstRows::Words(SlotTable::sized(size)) },
             _reservation: reservation,
@@ -115,9 +162,11 @@ impl FlatJoinIndex {
                 return Ok(None);
             };
             for row in 0..batch.len {
-                let ordinal = self.positions.len();
+                let ordinal = runs.len();
                 work.check_cancelled_at(ordinal)?;
-                self.positions.push((page as u32, row as u32));
+                if let BuildPositions::Explicit(entries) = &mut self.positions {
+                    entries.push((page as u32, row as u32));
+                }
                 let first = self.first_of(batches, column.cell(row), ordinal)?;
                 append_row(&mut runs, first, ordinal)?;
             }
@@ -175,16 +224,9 @@ impl FlatJoinIndex {
     #[inline]
     #[allow(clippy::indexing_slicing, clippy::unreachable, reason = "`try_build` bound the Arrow key column of each page that `position` names.")]
     fn held_bytes<'b>(&self, batches: &'b [ColumnBatch], ordinal: Place) -> &'b [u8] {
-        let (page, row) = self.position(ordinal.number());
+        let (page, row) = self.positions.position(ordinal.number());
         let Column::Arrow { array, .. } = &batches[page].columns[self.key] else { unreachable!("verified build key") };
         if self.kind == KeyKind::Binary { array.as_binary::<i32>().value(row) } else { array.as_string::<i32>().value(row).as_bytes() }
-    }
-
-    #[inline]
-    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions` holds each of them.")]
-    fn position(&self, ordinal: usize) -> (usize, usize) {
-        let (page, row) = self.positions[ordinal];
-        (page as usize, row as usize)
     }
 
     /// Reads the keys of a probe batch, or `None` when its key column has another kind or layout.
@@ -248,6 +290,6 @@ impl<'a> EqualRows<'a> {
     pub(crate) fn rows(self) -> impl Iterator<Item = (usize, (usize, usize))> + use<'a> {
         let index = self.index;
         std::iter::successors(Some(self.first.number()), move |&row| index.rows.after(row))
-            .map(move |row| (row, index.position(row)))
+            .map(move |row| (row, index.positions.position(row)))
     }
 }
