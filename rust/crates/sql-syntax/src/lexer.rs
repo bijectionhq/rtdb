@@ -8,7 +8,7 @@ use crate::ident::{Keyword, Lexicon};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lexer_step;
 
-use lexer_step::{Lead, Quoted};
+use lexer_step::{Lead, QuoteReader, Quoted, Reader};
 
 pub use crate::infix::Punct;
 
@@ -83,13 +83,21 @@ impl TokenKind {
         match self {
             Self::Word { raw, .. } | Self::Number(raw) => raw.clone(),
             Self::QuotedIdent(s) => format!("\"{s}\""),
-            Self::SingleQuotedString(_) => "string literal".into(),
-            Self::EscapedString(_) => "escaped string literal".into(),
-            Self::DollarQuotedString { .. } => "dollar-quoted string".into(),
             Self::PositionalParam(n) => format!("${n}"),
             Self::Punct(p) => p.as_str().into(),
-            Self::Eof => "end of input".into(),
+            Self::SingleQuotedString(_) | Self::EscapedString(_) | Self::DollarQuotedString { .. } | Self::Eof => {
+                self.fixed_description().into()
+            }
         }
+    }
+
+    fn fixed_description(&self) -> &'static str {
+        crate::parser_step::first_rule(
+            (matches!(self, Self::SingleQuotedString(_)), "string literal"),
+            (matches!(self, Self::EscapedString(_)), "escaped string literal"),
+            (matches!(self, Self::DollarQuotedString { .. }), "dollar-quoted string"),
+            "end of input",
+        )
     }
 }
 
@@ -211,21 +219,26 @@ impl<'a> Lexer<'a> {
     }
 
     fn lex_led(&mut self, lead: Lead, first: u8, start: usize) -> Result<TokenKind, ParseError> {
-        match lead {
-            Lead::Escaped => self.lex_escaped_string(start).map(TokenKind::EscapedString),
-            Lead::Unicode => Err(unicode_string(start)),
-            Lead::Text => self.lex_single_quoted_string(start).map(TokenKind::SingleQuotedString),
-            Lead::Name => self.lex_quoted_ident(start, first).map(TokenKind::QuotedIdent),
-            Lead::Parameter | Lead::Dollar => self.lex_dollar(lead, start),
-            // It begins with an ASCII digit; a leading '.' is rejected as syntax error.
-            Lead::Number => Ok(TokenKind::Number(self.lex_number(start))),
-            Lead::Word => Ok(self.lex_word(start)),
-            Lead::Symbol => self.lex_symbol(start),
+        match lexer_step::reader(lead) {
+            Reader::Quote(reader) => self.lex_quote(reader, first, start),
+            Reader::Dollar { parameter } => self.lex_dollar(parameter, start),
+            Reader::Number => Ok(TokenKind::Number(self.lex_number(start))),
+            Reader::Word => Ok(self.lex_word(start)),
+            Reader::Symbol => self.lex_symbol(start),
         }
     }
 
-    fn lex_dollar(&mut self, lead: Lead, start: usize) -> Result<TokenKind, ParseError> {
-        if let Lead::Parameter = lead { return Ok(self.lex_positional_param()); }
+    fn lex_quote(&mut self, reader: QuoteReader, first: u8, start: usize) -> Result<TokenKind, ParseError> {
+        match reader {
+            QuoteReader::Escaped => self.lex_escaped_string(start).map(TokenKind::EscapedString),
+            QuoteReader::Unicode => Err(unicode_string(start)),
+            QuoteReader::Text => self.lex_single_quoted_string(start).map(TokenKind::SingleQuotedString),
+            QuoteReader::Name => self.lex_quoted_ident(start, first).map(TokenKind::QuotedIdent),
+        }
+    }
+
+    fn lex_dollar(&mut self, parameter: bool, start: usize) -> Result<TokenKind, ParseError> {
+        if parameter { return Ok(self.lex_positional_param()); }
         self.try_lex_dollar_quoted_string(start)?.ok_or_else(|| lone_dollar(start))
     }
 
@@ -294,10 +307,9 @@ impl<'a> Lexer<'a> {
         let mut out = String::new();
         let mut segment_start = start;
         while let Some(ch) = self.next_char() {
-            if ch == '/' {
-                return Err(slash_in_name(segment_start, self.pos, self.since(segment_start)));
-            }
-            match self.quoted(ch, delim) {
+            let piece = lexer_step::name_piece(ch == '/', self.quoted(ch, delim))
+                .map_err(|()| slash_in_name(segment_start, self.pos, self.since(segment_start)))?;
+            match piece {
                 Quoted::Closes => return Ok(out),
                 Quoted::Doubled => {
                     segment_start = self.pos - 1;

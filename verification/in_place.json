@@ -183789,7 +183789,9 @@
         "rtdb_sql_syntax::parser_step::query_head": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::scalar_candidate": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::table_suffix": "rust/crates/sql-syntax/src/parser_step.rs",
-        "rtdb_sql_syntax::parser_step::wildcard_modifier": "rust/crates/sql-syntax/src/parser_step.rs"
+        "rtdb_sql_syntax::parser_step::wildcard_modifier": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::lexer::lexer_step::name_piece": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
+        "rtdb_sql_syntax::lexer::lexer_step::reader": "rust/crates/sql-syntax/src/lexer/lexer_step.rs"
       },
       "controls": {
         "quoted_ident_leaves_delimiter": {
@@ -184756,6 +184758,20 @@
           "find": "    exclude || rename\n}",
           "replace": "    exclude\n}",
           "defect": "Accepts a repeated RENAME modifier."
+        },
+        "sql_name_piece_mutant": {
+          "function": "rtdb_sql_syntax::lexer::lexer_step::name_piece",
+          "file": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
+          "find": "if slash { Err(()) } else { Ok(quoted) }\n}",
+          "replace": "Ok(quoted)\n}",
+          "defect": "Allows a slash to pass into a quoted identifier."
+        },
+        "sql_reader_mutant": {
+          "function": "rtdb_sql_syntax::lexer::lexer_step::reader",
+          "file": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
+          "find": "Lead::Parameter => Reader::Dollar { parameter: true },",
+          "replace": "Lead::Parameter => Reader::Dollar { parameter: false },",
+          "defect": "Dispatches a positional parameter to dollar-string scanning."
         }
       }
     },

@@ -97,6 +97,19 @@ impl SyntaxError {
             .with_context("start", (self.span.start as i64).into())
             .with_context("end", (self.span.end as i64).into())
     }
+
+    fn fmt_expectations(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Syntax error at byte {}..{}: expected ", self.span.start, self.span.end)?;
+        for (index, item) in self.expected.iter().enumerate() {
+            match expectation_separator(index, self.expected.len()) {
+                Separator::First => {}
+                Separator::Comma => f.write_str(", ")?,
+                Separator::Or => f.write_str(" or ")?,
+            }
+            write!(f, "{item}")?;
+        }
+        write!(f, ", found {}", self.found)
+    }
 }
 
 impl fmt::Display for SyntaxError {
@@ -110,16 +123,7 @@ impl fmt::Display for SyntaxError {
                 write!(f, "Syntax error at byte {}..{}: unexpected {}", self.span.start, self.span.end, self.found)
             }
             Diagnostic::Expectations => {
-                write!(f, "Syntax error at byte {}..{}: expected ", self.span.start, self.span.end)?;
-                for (idx, item) in self.expected.iter().enumerate() {
-                    match expectation_separator(idx, count) {
-                        Separator::First => {}
-                        Separator::Comma => f.write_str(", ")?,
-                        Separator::Or => f.write_str(" or ")?,
-                    }
-                    write!(f, "{item}")?;
-                }
-                write!(f, ", found {}", self.found)
+                self.fmt_expectations(f)
             }
         }
     }

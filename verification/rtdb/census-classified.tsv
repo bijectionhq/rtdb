@@ -43944,3 +43944,6 @@ rust/crates/sql-syntax/src/parser/query.rs	try_scalar_table	shell	speculatively 
 rust/crates/sql-syntax/src/parser/query.rs	wildcard_exclusions	shell	reads either the single excluded name or a parenthesized list
 rust/crates/sql-syntax/src/parser/query.rs	wildcard_head	shell	restores the expression cursor when a wildcard probe misses
 rust/crates/sql-syntax/src/parser/query.rs	wildcard_rename	shell	reads one renaming subject to rename_source_refused
+rust/crates/sql-syntax/src/diagnostic.rs	fmt_expectations	shell	writes the separators selected by expectation_separator and each expected token
+rust/crates/sql-syntax/src/lexer.rs	fixed_description	shell	passes the literal token classes to first_rule for diagnostic text
+rust/crates/sql-syntax/src/lexer.rs	lex_quote	shell	executes the quoted reader selected by reader

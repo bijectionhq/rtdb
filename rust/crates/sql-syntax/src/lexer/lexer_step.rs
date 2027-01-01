@@ -393,3 +393,54 @@ pub(crate) fn unescaped(letter: char) -> char {
         letter
     }
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuoteReader {
+    Escaped,
+    Unicode,
+    Text,
+    Name,
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reader {
+    Quote(QuoteReader),
+    Dollar { parameter: bool },
+    Number,
+    Word,
+    Symbol,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (lead is Escaped) ==> out == (Reader::Quote(QuoteReader::Escaped)),
+    (lead is Unicode) ==> out == (Reader::Quote(QuoteReader::Unicode)),
+    (lead is Text) ==> out == (Reader::Quote(QuoteReader::Text)),
+    (lead is Name) ==> out == (Reader::Quote(QuoteReader::Name)),
+    (lead is Parameter) ==> out == (Reader::Dollar { parameter: true }),
+    (lead is Dollar) ==> out == (Reader::Dollar { parameter: false }),
+    (lead is Number) ==> out == (Reader::Number),
+    (lead is Word) ==> out == (Reader::Word),
+    (lead is Symbol) ==> out == (Reader::Symbol),
+))]
+pub(crate) fn reader(lead: Lead) -> Reader {
+    match lead {
+        Lead::Escaped => Reader::Quote(QuoteReader::Escaped),
+        Lead::Unicode => Reader::Quote(QuoteReader::Unicode),
+        Lead::Text => Reader::Quote(QuoteReader::Text),
+        Lead::Name => Reader::Quote(QuoteReader::Name),
+        Lead::Parameter => Reader::Dollar { parameter: true },
+        Lead::Dollar => Reader::Dollar { parameter: false },
+        Lead::Number => Reader::Number,
+        Lead::Word => Reader::Word,
+        Lead::Symbol => Reader::Symbol,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if slash { Err(()) } else { Ok(quoted) }),
+))]
+pub(crate) fn name_piece(slash: bool, quoted: Quoted) -> Result<Quoted, ()> {
+    if slash { Err(()) } else { Ok(quoted) }
+}
