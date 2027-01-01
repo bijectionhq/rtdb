@@ -119,3 +119,29 @@ mod tests {
         assert_eq!(dispatch(Some(3), Some(9)), Some((Some(3), 9)));
     }
 }
+
+/// A count guard on the resulting rows must run after the branch effects.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    after_effects ==> out == after,
+    !after_effects ==> out == before,
+))]
+pub(super) fn count_phase<T>(after_effects: bool, before: T, after: T) -> T {
+    if after_effects { after } else { before }
+}
+
+/// The payload-free policy alternatives are disjoint wire variants.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        policy.0 || policy.1 || policy.2,
+        !(policy.0 && policy.1),
+        !(policy.0 && policy.2),
+        !(policy.1 && policy.2),
+    ensures
+        policy.0 ==> out == drop_table,
+        policy.1 ==> out == restrict,
+        policy.2 ==> out == erasable,
+))]
+pub(super) fn unit_policy<T>(policy: (bool, bool, bool), drop_table: T, restrict: T, erasable: T) -> T {
+    let (dropping, single_scope, _) = policy;
+    if dropping { drop_table } else if single_scope { restrict } else { erasable }
+}

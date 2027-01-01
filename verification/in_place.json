@@ -51298,7 +51298,9 @@
         "rtdb_database::serving::feed_wait::FeedWait::next_window": "rust/crates/database/src/serving/feed_wait.rs",
         "rtdb_database::serving::observations::observations_step::closure_step": "rust/crates/database/src/serving/observations/observations_step.rs",
         "rtdb_database::head_choice::statement_plan": "rust/crates/database/src/head_choice.rs",
-        "rtdb_database::serving::cut_step::erase_lookup": "rust/crates/database/src/serving/cut_step.rs"
+        "rtdb_database::serving::cut_step::erase_lookup": "rust/crates/database/src/serving/cut_step.rs",
+        "rtdb_database::transaction::transaction_step::count_phase": "rust/crates/database/src/transaction_step.rs",
+        "rtdb_database::transaction::transaction_step::unit_policy": "rust/crates/database/src/transaction_step.rs"
       },
       "controls": {
         "failed_read_renews_prefix": {
@@ -52273,6 +52275,20 @@
           "find": "ReadPoint::Linearizable => StatementPlan::Confirm",
           "replace": "ReadPoint::Linearizable => StatementPlan::Applied",
           "defect": "Serves a linearizable statement from an unconfirmed head."
+        },
+        "database_count_before_effects": {
+          "function": "rtdb_database::transaction::transaction_step::count_phase",
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "if after_effects { after } else { before }",
+          "replace": "before",
+          "defect": "Checks a post-branch count before applying the branch."
+        },
+        "database_erase_instead_of_restrict": {
+          "function": "rtdb_database::transaction::transaction_step::unit_policy",
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "else if single_scope { restrict } else { erasable }",
+          "replace": "else if single_scope { erasable } else { restrict }",
+          "defect": "Confuses a single-scope restriction with permission to erase."
         }
       }
     },

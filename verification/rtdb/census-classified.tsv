@@ -10889,12 +10889,16 @@ rust/crates/database/src/transaction.rs	restricted_decision	shell	names one type
 rust/crates/database/src/transaction.rs	take_visibility	shell	hands the visibility on once
 rust/crates/database/src/transaction.rs	uses_erasure	shell	forwards the request erasure flag
 rust/crates/database/src/transaction.rs	uses_other_writes	shell	Projects the guarded request write effect.
-rust/crates/database/src/transaction/native_request.rs	declaration	shell	Translates schema, index, constraint and visibility fields and passes table policies to table_policy
+rust/crates/database/src/transaction/native_request.rs	count_phase	shell	Projects the wire phase for transaction_step::count_phase.
+rust/crates/database/src/transaction/native_request.rs	declaration	shell	Maps schema and index definitions and passes the enumerated table rules to table_rule.
 rust/crates/database/src/transaction/native_request.rs	effects	shell	maps declarations and row writes in branch order, leaving declaration conversion to declaration
-rust/crates/database/src/transaction/native_request.rs	guard	shell	translates each guard, version expectation and count phase to the corresponding transaction variant without evaluating it
+rust/crates/database/src/transaction/native_request.rs	guard	shell	Maps guard payloads with version and count_phase before constructing native variants.
 rust/crates/database/src/transaction/native_request.rs	native_transaction	shell	copies the request envelope, wraps its admission payload and maps both guard lists and branches in order
+rust/crates/database/src/transaction/native_request.rs	policy_without_payload	shell	Projects all three disjoint policy tags and supplies their native counterparts to unit_policy.
 rust/crates/database/src/transaction/native_request.rs	row	shell	copies identity and validity and maps each named value or transaction placeholder to its matching cell variant
-rust/crates/database/src/transaction/native_request.rs	table_policy	shell	Maps the table policy variants selected by declaration to their native counterparts
+rust/crates/database/src/transaction/native_request.rs	table_policy	shell	Translates TTL and history and supplies the disjoint payload-free alternatives to unit_policy.
+rust/crates/database/src/transaction/native_request.rs	table_rule	shell	Copies constraint and visibility payloads and delegates the remaining policies.
+rust/crates/database/src/transaction/native_request.rs	version	shell	Copies each wire version expectation and any exact basis.
 rust/crates/database/src/view_cache.rs	drop	shell	ActiveRoundGuard calls Turns::land before notifying the waiting refreshes, including during cancellation.
 rust/crates/database/src/view_cache.rs	turns	shell	Acquires the existing round mutex and recovers its unchanged guard on poison. Turns owns the round transitions.
 rust/crates/database/src/writes.rs	kernel_request	shell	Supplies this database's lineage keys to OrderedTransaction::anchored and returns its guarded write unchanged.

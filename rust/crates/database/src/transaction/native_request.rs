@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use super::transaction_step;
+
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_fold_persisted::meta;
 use rtdb_tx::transact as tx;
@@ -44,20 +46,29 @@ fn guard(guard: wire::Guard) -> tx::Guard {
         wire::Guard::Unchanged(claim) => tx::Guard::Unchanged(claim),
         wire::Guard::Version { table, id, valid_at, expect } => tx::Guard::Version {
             table, id, valid_at,
-            expect: match expect {
-                wire::Version::Absent => tx::Version::Absent,
-                wire::Version::Present => tx::Version::Present,
-                wire::Version::Written(basis) => tx::Version::Written(basis),
-            },
+            expect: version(expect),
         },
         wire::Guard::CountAtMost { range, when } => tx::Guard::CountAtMost {
             range: count_range(range),
-            when: match when {
-                wire::When::Before => tx::When::Before,
-                wire::When::After => tx::When::After,
-            },
+            when: count_phase(when),
         },
     }
+}
+
+fn version(expect: wire::Version) -> tx::Version {
+    match expect {
+        wire::Version::Absent => tx::Version::Absent,
+        wire::Version::Present => tx::Version::Present,
+        wire::Version::Written(basis) => tx::Version::Written(basis),
+    }
+}
+
+fn count_phase(when: wire::When) -> tx::When {
+    let after = match when {
+        wire::When::Before => false,
+        wire::When::After => true,
+    };
+    transaction_step::count_phase(after, tx::When::Before, tx::When::After)
 }
 
 fn count_range(range: wire::CountRange) -> meta::CountRange {
@@ -88,32 +99,59 @@ fn declaration(change: wire::Declaration) -> tx::Declaration {
             tx::Declaration::Index(meta::IndexDefinition { name, column, additional_columns }),
         D::SideIndex { name, kind, columns, partition_columns, spec } =>
             tx::Declaration::SideIndex(tx::SideIndexDeclaration { name, kind, columns, partition_columns, spec }),
-        D::Constraint { name, range } => tx::Declaration::Constraint { name, range: range.map(count_range) },
-        D::GroupedConstraint { name, rule } => {
-            let wire::GroupedCount { column, prefix_bytes, equals, valid_at, n } = rule;
-            tx::Declaration::GroupedConstraint { name, rule: meta::GroupedCount { column, prefix_bytes, equals, valid_at, n } }
-        }
-        D::Visibility { column } => tx::Declaration::Visibility(rtdb_domain::scope::ScopeTagColumn { column }),
-        D::Ttl(_) | D::Drop | D::SingleScopePerTx | D::Erasable | D::History(_) => {
-            fn table_policy(change: wire::Declaration) -> tx::Declaration {
-                if let D::Ttl(ttl) = change {
-                    tx::Declaration::Ttl(ttl)
-                } else if let D::History(access) = change {
-                    tx::Declaration::History(match access {
-                        wire::HistoryAccess::Current => meta::HistoryAccess::Current,
-                        wire::HistoryAccess::Archive => meta::HistoryAccess::Archive,
-                    })
-                } else if let D::Drop = change {
-                    tx::Declaration::Drop
-                } else if let D::SingleScopePerTx = change {
-                    tx::Declaration::SingleScopePerTx
-                } else {
-                    tx::Declaration::Erasable
-                }
-            }
-            table_policy(change)
-        }
+        D::Constraint { .. } | D::GroupedConstraint { .. } | D::Visibility { .. }
+        | D::Ttl(_) | D::History(_) | D::Drop | D::SingleScopePerTx | D::Erasable => table_rule(change),
     }
+}
+
+fn table_rule(change: wire::Declaration) -> tx::Declaration {
+    use wire::Declaration as D;
+    if let D::Constraint { name, range } = change {
+        return tx::Declaration::Constraint { name, range: range.map(count_range) };
+    }
+    if let D::GroupedConstraint { name, rule } = change {
+        let wire::GroupedCount { column, prefix_bytes, equals, valid_at, n } = rule;
+        let rule = meta::GroupedCount { column, prefix_bytes, equals, valid_at, n };
+        return tx::Declaration::GroupedConstraint { name, rule };
+    }
+    if let D::Visibility { column } = change {
+        return tx::Declaration::Visibility(rtdb_domain::scope::ScopeTagColumn { column });
+    }
+    table_policy(change)
+}
+
+fn table_policy(change: wire::Declaration) -> tx::Declaration {
+    use wire::Declaration as D;
+    if let D::Ttl(ttl) = change {
+        return tx::Declaration::Ttl(ttl);
+    }
+    if let D::History(access) = change {
+        return tx::Declaration::History(match access {
+            wire::HistoryAccess::Current => meta::HistoryAccess::Current,
+            wire::HistoryAccess::Archive => meta::HistoryAccess::Archive,
+        });
+    }
+    policy_without_payload(change)
+}
+
+fn policy_without_payload(change: wire::Declaration) -> tx::Declaration {
+    use wire::Declaration as D;
+    let policy = (matches!(change, D::Drop), matches!(change, D::SingleScopePerTx), matches!(change, D::Erasable));
+    transaction_step::unit_policy(
+        policy,
+        tx::Declaration::Drop, tx::Declaration::SingleScopePerTx, tx::Declaration::Erasable,
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn native_guards_preserve_phase_and_expected_version() {
+    assert_eq!(count_phase(wire::When::Before), tx::When::Before);
+    assert_eq!(count_phase(wire::When::After), tx::When::After);
+    assert!(matches!(version(wire::Version::Absent), tx::Version::Absent));
+    assert!(matches!(version(wire::Version::Present), tx::Version::Present));
+    let cut = rtdb_storage_encoding::coord::Cut::new([2; 16], 9);
+    assert!(matches!(version(wire::Version::Written(cut)), tx::Version::Written(basis) if basis == cut));
 }
 
 #[cfg(test)]
