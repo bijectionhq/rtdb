@@ -29995,6 +29995,17 @@ rust/crates/resolve/src/resolver/writer_batch.rs	open	shell	observed_time admits
 rust/crates/resolve/src/resolver/writer_batch.rs	operation	shell	takes the staged writes and installs the plan and claim attachments
 rust/crates/resolve/src/resolver/writer_batch.rs	read	shell	opens the base read over the staged private writes
 rust/crates/resolve/src/resolver/writer_batch.rs	read_localities	shell	reads placed entities under the same admission and extends the table with located results
+rust/crates/resolve/src/lower.rs	into_owned_id	shell	moves text, keyword and binary buffers into EntityId and delegates remaining conversions and refusals to Value::owned_entity_id
+rust/crates/resolve/src/resolver/mutation_encoding.rs	field	shell	pairs an optional Arrow schema lookup with its column and propagates ColumnReader construction errors
+rust/crates/resolve/src/resolver/mutation_encoding.rs	install_derived_id	shell	translates each EntityId variant to its stored Value and writes the derived _id into StructFields
+rust/crates/resolve/src/resolver/transaction_documents.rs	disjoint	shell	sorts the IID and interval projection and folds adjacent entries through overlaps and include_interval
+rust/crates/resolve/src/resolver/transaction_documents.rs	document_headers	shell	materializes the row callback in order and propagates its first header error
+rust/crates/resolve/src/resolver/transaction_documents.rs	iids	shell	projects the interval index into the distinct IID set for the insert scan
+rust/crates/resolve/src/resolver/transaction_documents.rs	ordered_headers	shell	chains prepared headers with lazy callback replay of the unprepared suffix
+rust/crates/resolve/src/resolver/transaction_documents.rs	overlaps	shell	partitions sorted entries with before_probe_end and checks the same-IID predecessor through transaction_documents_step::overlaps
+rust/crates/resolve/src/resolver/transaction_sql.rs	patch_value_is_null	shell	follows Arrow run, union and dictionary offsets to read the selected cell nullity for stored_cell
+rust/crates/resolve/src/resolver/transaction_sql.rs	take_patch_round	shell	looks up each round position, transfers its document through take_patch_row and reports missing rows
+rust/crates/resolve/src/resolver/transaction_sql.rs	visit_patch_fields	shell	dispatches the field_named decision to the Arrow field visitor or the typed PATCH_NULL refusal
 rust/crates/s3/src/acts.rs	get_bucket_lifecycle_configuration	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	get_bucket_replication	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	get_object	shell	starts the one SDK request of its name

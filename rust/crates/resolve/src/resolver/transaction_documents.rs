@@ -153,7 +153,9 @@ impl InsertIntervals {
     }
 
     fn overlaps(&self, iid: Iid, valid: Interval) -> bool {
-        let at = self.entries.partition_point(|(key, slot)| (*key, slot.lower()) < (iid, valid.upper()));
+        let at = self.entries.partition_point(|(key, slot)| {
+            step::before_probe_end(key.cmp(&iid), slot.lower().0, valid.upper().0)
+        });
         let previous = at.checked_sub(1).and_then(|index| self.entries.get(index));
         let end = previous.filter(|(key, _)| *key == iid).map(|(_, slot)| slot.upper().0);
         step::overlaps(end, valid.lower().0)

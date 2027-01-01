@@ -166683,6 +166683,8 @@
         "rtdb_resolve::lower::lower_step::nonempty_group": "rust/crates/resolve/src/lower/lower_step.rs",
         "rtdb_resolve::lower::dml::dml_step::document_field": "rust/crates/resolve/src/lower/dml_step.rs",
         "rtdb_resolve::resolver::resolver_w29_step::row_verb": "rust/crates/resolve/src/resolver_w29_step.rs",
+        "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::before_probe_end": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+        "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::take_patch_row": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
         "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::include_interval": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
         "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::moved_from": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
         "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::lookahead": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
@@ -167341,6 +167343,20 @@
           "find": "if insert { on_insert } else if patch { on_patch } else { on_put }",
           "replace": "if insert { on_put } else if patch { on_patch } else { on_insert }",
           "defect": "Swap the insert and put verbs."
+        },
+        "resolve_before_probe_end": {
+          "function": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::before_probe_end",
+          "file": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+          "find": "Ordering::Equal => start < upper,",
+          "replace": "Ordering::Equal => start <= upper,",
+          "defect": "Include an adjacent interval at the exclusive probe end"
+        },
+        "resolve_take_patch_row": {
+          "function": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::take_patch_row",
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs",
+          "find": "    slot.take()",
+          "replace": "    None",
+          "defect": "Drop the patch row without consuming the slot"
         },
         "resolve_l2_include_interval": {
           "function": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::include_interval",

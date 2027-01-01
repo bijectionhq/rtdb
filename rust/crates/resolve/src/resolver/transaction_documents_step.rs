@@ -6,6 +6,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use std::cmp::Ordering;
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn envelope(lower: i64, upper: i64, start: i64, end: i64) -> (i64, i64) {
@@ -98,4 +100,16 @@ pub(crate) fn forbidden(reserved: bool, permitted: bool) -> bool {
 ))]
 pub(crate) fn include_interval(overlap: bool, lower: i64, upper: i64, start: i64, end: i64) -> Option<(i64, i64)> {
     if overlap { None } else { Some(extend(lower, upper, start, end)) }
+}
+
+/// The partition excludes a same-IID interval starting exactly at the probe's upper bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (order == Ordering::Less || (order == Ordering::Equal && start < upper)),
+))]
+pub(crate) fn before_probe_end(order: Ordering, start: i64, upper: i64) -> bool {
+    match order {
+        Ordering::Less => true,
+        Ordering::Equal => start < upper,
+        Ordering::Greater => false,
+    }
 }

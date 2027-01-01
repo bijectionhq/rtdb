@@ -522,7 +522,7 @@ fn patch_rounds(documents: &Documents, locality: Option<&str>, memory: &Arc<Memo
 fn take_patch_round(entities: &mut [Option<Cow<'_, StructFields<Value>>>], round: Vec<usize>) -> Result<Vec<StructFields<Value>>> {
     let mut rows = Vec::with_capacity(round.len());
     for at in round {
-        let document = entities.get_mut(at).and_then(Option::take)
+        let document = entities.get_mut(at).and_then(transaction_sql_step::take_patch_row)
             .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch round has no document at this position"))?;
         rows.push(document.into_owned());
     }

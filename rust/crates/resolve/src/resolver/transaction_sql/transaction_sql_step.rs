@@ -274,3 +274,11 @@ pub(crate) fn drop_kind<T>(ordered: bool, vector: bool, ordered_kind: T, vector_
 pub(crate) fn grouping_id<T, E>(value: Result<T, E>) -> Option<T> {
     match value { Ok(id) => Some(id), Err(_error) => None }
 }
+
+/// A second visit to the same patch position must observe an empty slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == *old(slot), *final(slot) == None::<T>,
+))]
+pub(crate) fn take_patch_row<T>(slot: &mut Option<T>) -> Option<T> {
+    slot.take()
+}
