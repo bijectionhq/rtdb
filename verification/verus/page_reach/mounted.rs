@@ -13,7 +13,7 @@ fn under(dir: &ObjectKey, page: &ObjectKey) -> (out: Option<ObjectKey>)
         out.is_some() == (dir.raw().len() + 1 + page.raw().len() <= isize::MAX),
         out matches Some(key) ==> key.raw() == dir.raw().push(47u8) + page.raw(),
 {
-    let key = dir.joined(page)?;
+    let key = dir.joined(page, |_| String::new())?;
     let _ = page.as_str();
     proof {
         let start = dir.raw().len() as int;

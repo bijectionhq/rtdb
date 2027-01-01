@@ -31,7 +31,7 @@ impl ObjectKey {
     }
 
     pub fn join(&self, suffix: &ObjectKey) -> Result<Self> {
-        self.joined(suffix).ok_or_else(|| Error::MessageTooLarge {
+        self.joined(suffix, String::with_capacity).ok_or_else(|| Error::MessageTooLarge {
             size: step::join_extent(self.as_str().len(), suffix.as_str().len()),
             maximum: isize::MAX as usize,
         })
@@ -165,6 +165,22 @@ mod tests {
         }
         assert_eq!(StorageRoot::root().object_prefix(Some("base")).unwrap().unwrap().as_str(), "base");
         assert_eq!(root.object_prefix(Some("base")).unwrap().unwrap().as_str(), "base/data/one");
+    }
+
+    #[test]
+    fn joining_reserves_the_exact_byte_extent_and_overwrites_the_buffer() {
+        let mount = ObjectKey::new("realm/é").unwrap();
+        let page = ObjectKey::new("pages/雪").unwrap();
+        let expected = "realm/é/pages/雪";
+        let mut requested = None;
+        let key = mount.joined(&page, |size| {
+            requested = Some(size);
+            "unused".to_owned()
+        }).unwrap();
+        assert_eq!(requested, Some(expected.len()));
+        assert_eq!(key.as_str(), expected);
+        assert_eq!(mount.join(&page).unwrap(), key);
+        assert_eq!(key.strip_prefix(&mount).unwrap(), page);
     }
 
     #[test]

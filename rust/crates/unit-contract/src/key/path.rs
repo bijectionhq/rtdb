@@ -224,21 +224,30 @@ impl ObjectKey {
 
     /// Both operands have already been validated. Only the combined
     /// byte extent can prevent constructing the qualified key.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.is_some() == (self.raw().len() + 1 + suffix.raw().len() <= isize::MAX),
-        out matches Some(k) ==> k.raw() == self.raw().push(47u8) + suffix.raw(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.raw().len() + 1 + suffix.raw().len() <= isize::MAX ==>
+            call_requires(allocate, ((self.raw().len() + 1 + suffix.raw().len()) as usize,)),
+        ensures
+            out.is_some() == (self.raw().len() + 1 + suffix.raw().len() <= isize::MAX),
+            out matches Some(k) ==> k.raw() == self.raw().push(47u8) + suffix.raw(),
     ))]
-    pub(super) fn joined(&self, suffix: &Self) -> Option<Self> {
-        let base = self.as_str().as_bytes().len();
+    pub(super) fn joined<A: FnOnce(usize) -> String>(&self, suffix: &Self, allocate: A) -> Option<Self> {
+        let text = self.as_str();
+        let base = text.as_bytes().len();
         let other = suffix.as_str();
         let size = base.checked_add(1)?.checked_add(other.as_bytes().len())?;
         if size > isize::MAX as usize { return None; }
-        let mut path = delimited(self.0.clone());
+        let mut path = allocate(size);
+        path.clear();
+        path.push_str(text);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(path@ =~= text@); }
+        path = delimited(path);
         path.push_str(other);
         #[cfg(verus_keep_ghost)]
         proof! {
             combine(self.raw(), suffix.raw());
-            utf8::encode_utf8_concat(self.0@.push('/'), other@);
+            utf8::encode_utf8_concat(text@.push('/'), other@);
             assert(utf8::encode_utf8(path@) =~= self.raw().push(47u8) + suffix.raw());
         }
         Some(Self(path))

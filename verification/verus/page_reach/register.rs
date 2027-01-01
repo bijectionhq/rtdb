@@ -45,7 +45,7 @@ pub(super) fn entry(root: &ObjectKey, page: &ObjectKey) -> (out: ObjectKey)
         out.raw() == root.raw().push(47u8) + page.raw(),
         KeyFamily::family(out.raw()) == Some(KeyFamily::CollectionOfNames),
 {
-    let key = root.joined(page).unwrap();
+    let key = root.joined(page, |_| String::new()).unwrap();
     proof {
         directories();
         let n = root.raw().len() as int;

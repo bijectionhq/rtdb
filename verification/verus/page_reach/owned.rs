@@ -30,7 +30,7 @@ fn a_name_stays_with_its_owner(mine: &ObjectKey, theirs: &ObjectKey, name: &Obje
     requires mine.raw().len() == theirs.raw().len(), mine.raw() != theirs.raw(),
     ensures out.0, !out.1,
 {
-    let Some(key) = mine.joined(name) else { return (true, false) };
+    let Some(key) = mine.joined(name, |_| String::new()) else { return (true, false) };
     proof! {
         assert(key.raw().take(mine.raw().len() as int) =~= mine.raw());
         assert(key.raw()[mine.raw().len() as int] == 47);

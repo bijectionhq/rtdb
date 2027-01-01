@@ -1892,8 +1892,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/owned.rs",
-          "find": "let Some(key) = mine.joined(name) else { return (true, false) };",
-          "replace": "let Some(key) = theirs.joined(name) else { return (true, false) };"
+          "find": "let Some(key) = mine.joined(name, |_| String::new()) else { return (true, false) };",
+          "replace": "let Some(key) = theirs.joined(name, |_| String::new()) else { return (true, false) };"
         }
       ],
       "expect": [
