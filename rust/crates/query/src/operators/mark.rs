@@ -30,7 +30,7 @@ use super::{
     expressions::BatchRow,
     invalid,
     join_spill::{BlockWriter, Partitions, ReplayStats},
-    keys::{BatchKeyIndex, KeyHash, KeyPurpose, Key, KeyWork, direct_key_equal},
+    keys::{BatchKeyIndex, KeyHash, KeyPurpose, direct_key_equal},
     spill::{SpillFile, SpillReader, SpillWriter},
     trace::{OperatorCounter, OperatorObservation},
 };
@@ -279,7 +279,8 @@ impl BatchMembership {
         probe_key: usize,
     ) -> Result<MembershipState> {
         let context = self.work.as_ref();
-        let build = writer.finish(context).await?.shuffle(1, context, |batch, row| membership_hash(batch, row, 0, context)).await?;
+        let hashing = KeyHash::join(context.timezone());
+        let build = writer.finish(context).await?.shuffle_keys(1, context, &[0], BatchShape::Native, hashing, None).await?;
         let schema = probe.schema().clone();
         let BatchInput { batches: mut probe, .. } = Self::open(probe).await?;
         let mut probe_writer = BlockWriter::new(&schema, context).await?;
@@ -287,7 +288,8 @@ impl BatchMembership {
             batch.validate_readable(context)?;
             probe_writer.append(batch, context).await?;
         }
-        let probe = probe_writer.finish(context).await?.shuffle(build.count(), context, |batch, row| membership_hash(batch, row, probe_key, context)).await?;
+        let probe = probe_writer.finish(context).await?
+            .shuffle_keys(build.count(), context, &[probe_key], BatchShape::Native, hashing, None).await?;
         Ok(MembershipState::Spill(MembershipSpill { walk: Walk::new(build.nesting(&probe)?), build, probe, index: None, ready: None }))
     }
 
@@ -404,10 +406,6 @@ impl MembershipSpill {
             self.walk.advance();
         }
     }
-}
-
-pub fn membership_hash(batch: &ColumnBatch, row: usize, key: usize, context: &dyn KeyWork) -> Result<u32> {
-    Key::for_columns(batch, row, BatchShape::Native, &[key], context)?.hash(KeyHash::join(context.timezone()))
 }
 
 fn mark_size() -> Anomaly {

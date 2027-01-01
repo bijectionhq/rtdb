@@ -10,8 +10,8 @@ use rtdb_plan::Schema;
 use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::error::Result};
 
 use {
-    super::{operator_work::JoinWork, invalid, join_key::hash_join_row, spill::{BlockingReader, BlockingWriter,SpillFile, SpillPosition, SpillReader, SpillWriter}},
-    rtdb_columnar::{Column, ColumnBatch, relayout_output}, super::{keys::{KeyHash, KeyColumns}},
+    super::{operator_work::JoinWork, invalid, join_key::hash_join_page, keys::KeyHash, spill::{BlockingReader, BlockingWriter, SpillFile, SpillPosition, SpillReader, SpillWriter}},
+    rtdb_columnar::{Column, ColumnBatch, relayout_output},
 };
 use super::hash_split::{Nesting, Split};
 use super::join_storage::partition_count;
@@ -304,30 +304,9 @@ pub struct SpilledBlocks {
 }
 
 impl SpilledBlocks {
-    pub async fn shuffle(
-        self, minimum: usize, context: &dyn JoinWork,
-        hash: impl Fn(&ColumnBatch, usize) -> Result<u32> + Send,
-    ) -> Result<Partitions> {
-        self.shuffle_with(minimum, context, None, move |batch, hashes| hash_rows(hashes, context, |row| hash(batch, row))).await
-    }
-
     pub async fn shuffle_keys(
-        self, minimum: usize, context: &dyn JoinWork, positions: &[usize], shape: BatchShape, hashing: KeyHash,
+        self, minimum: usize, context: &dyn JoinWork, keys: &[usize], shape: BatchShape, hashing: KeyHash,
         total: Option<&mut u64>,
-    ) -> Result<Partitions> {
-        self.shuffle_with(minimum, context, total, |batch, hashes| {
-            if !positions.is_empty()
-                && let Some(keys) = KeyColumns::projection(batch, positions).bind_typed(context)?
-            {
-                return keys.hash_into(hashes, context, hashing);
-            }
-            hash_rows(hashes, context, |row| hash_join_row(batch, row, positions, shape, hashing, context))
-        }).await
-    }
-
-    async fn shuffle_with(
-        self, minimum: usize, context: &dyn JoinWork, total: Option<&mut u64>,
-        hash: impl Fn(&ColumnBatch, &mut [u32]) -> Result<()> + Send,
     ) -> Result<Partitions> {
         let memory = context.memory();
         let count = partition_count(self.blocks, minimum)?;
@@ -344,8 +323,8 @@ impl SpilledBlocks {
         let mut writer = context.create_spill().await?;
         while let Some(batch) = self.schema.read(&mut input, None).await? {
             let _picks = memory.reserve(deal_scratch(count, batch.len)?)?;
-            let mut hashes = vec![0; batch.len];
-            hash(&batch, &mut hashes)?;
+            let mut hashes = Vec::with_capacity(batch.len);
+            hash_join_page(&batch, keys, shape, hashing, context, &mut hashes)?;
             for (picks, offsets) in split.deal(0, &hashes).into_iter().zip(&mut offsets) {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
@@ -365,14 +344,6 @@ impl SpilledBlocks {
 fn deal_scratch(count: usize, rows: usize) -> Result<usize> {
     step::deal_bytes(count, size_of::<Vec<(usize, usize)>>(), rows, size_of::<u32>() + 4 * size_of::<(usize, usize)>())
         .ok_or_else(size_error)
-}
-
-fn hash_rows(hashes: &mut [u32], context: &dyn JoinWork, hash: impl Fn(usize) -> Result<u32>) -> Result<()> {
-    for (row, slot) in hashes.iter_mut().enumerate() {
-        context.check_cancelled_at(row)?;
-        *slot = hash(row)?;
-    }
-    Ok(())
 }
 
 pub struct Partitions {

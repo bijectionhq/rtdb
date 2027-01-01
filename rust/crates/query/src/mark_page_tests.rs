@@ -712,8 +712,10 @@ mod facts_tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_columnar::{Column, ColumnBatch};
     use crate::operators::{
+        BatchShape,
+        join_key::hash_join_page,
         keys::{KeyHash, combine_cell_hash},
-        mark::{compare_page, mark_keys, membership_hash},
+        mark::{compare_page, mark_keys},
     };
     use rtdb_unit_store::cache::BufferPool;
     use {rtdb_storage_encoding::{logical::{LogicalType, TimeUnit}, value::Value}, rtdb_value::timestamp::Timestamp};
@@ -725,6 +727,26 @@ mod facts_tests {
         crate::QueryContext::new(catalog, MemoryBudget::new(64 * 1024), Timestamp(0), "UTC",
             rtdb_domain::scope::ScopeFilter::Database,
             crate::QueryOptions::default(), &CancellationToken::new()).unwrap()
+    }
+
+    #[test]
+    fn spilled_membership_hashes_only_the_projected_key_in_page_order() {
+        let context = hash_context();
+        let hashing = KeyHash::join("UTC");
+        let source = MemoryBudget::new(1 << 20);
+        let rows = [
+            vec![Value::I64(5), Value::F64(-0.0)],
+            vec![Value::I64(6), Value::F64(f64::NAN)],
+            vec![Value::I64(7), Value::Null],
+        ];
+        let page = ColumnBatch::from_rows(&rows, &source).unwrap();
+        let _full = context.memory.reserve(context.memory.available_bytes()).unwrap();
+        let mut hashes = Vec::with_capacity(rows.len() * 2);
+        for shape in [BatchShape::Native, BatchShape::Projected] {
+            hash_join_page(&page, &[1], shape, hashing, context.as_ref(), &mut hashes).unwrap();
+        }
+        let expected = rows.iter().map(|row| combine_cell_hash(0, hashing.value(&row[1]).unwrap() as i32)).collect::<Vec<_>>();
+        assert_eq!(hashes, expected.repeat(2));
     }
 
     #[test]
@@ -742,8 +764,12 @@ mod facts_tests {
                 let charge = source.reserve(array.get_array_memory_size() + 1024).unwrap();
                 let column = Column::Arrow { array, field, logical: Some(logical) };
                 let batch = ColumnBatch::settled(vec![column], values.len(), charge).unwrap();
-                for (row, value) in values.iter().enumerate() {
-                    assert_eq!(membership_hash(&batch, row, 0, context.as_ref()).unwrap(), combine_cell_hash(0, KeyHash::join("UTC").value(value).unwrap() as i32));
+                let hashing = KeyHash::join("UTC");
+                let mut hashes = Vec::with_capacity(batch.len);
+                hash_join_page(&batch, &[0], BatchShape::Native, hashing, context.as_ref(), &mut hashes).unwrap();
+                assert_eq!(hashes.len(), values.len());
+                for (hash, value) in hashes.into_iter().zip(&values) {
+                    assert_eq!(hash, combine_cell_hash(0, hashing.value(value).unwrap() as i32));
                 }
             }
         }
@@ -835,8 +861,10 @@ mod facts_tests {
         let batch = ColumnBatch::settled(vec![column], 1, charge).unwrap();
         let value = Value::List(rtdb_storage_encoding::list_value::ListValue::from_f32(values));
 
-        assert_eq!(membership_hash(&batch, 0, 0, context.as_ref()).unwrap(),
-            combine_cell_hash(0, KeyHash::join("UTC").value(&value).unwrap() as i32));
+        let hashing = KeyHash::join("UTC");
+        let mut hashes = Vec::with_capacity(batch.len);
+        hash_join_page(&batch, &[0], BatchShape::Native, hashing, context.as_ref(), &mut hashes).unwrap();
+        assert_eq!(hashes, [combine_cell_hash(0, hashing.value(&value).unwrap() as i32)]);
         let seed = rtdb_keys::memory::stats_seed();
         let crate::operators::keys::BloomKey { hashes: actual, scalar, .. } = crate::operators::keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
         assert_eq!(actual, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));

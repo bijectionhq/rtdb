@@ -325,6 +325,7 @@
 -- IN with one parenthesized subquery is membership in its rows, however many parentheses it has: false over no rows, and no error over several.
 -- An uncorrelated scalar membership test can bind the two key positions directly and construct a one-column spill schema only when it spills.
 -- It can hash a flat key window in one pass and compare candidates in the original Arrow buffers.
+-- Spilled membership and joins route their rows by the same page hashes as the in-memory join index, using the statement's time zone.
 -- A hash collision still requires equality of the keys, including across numeric widths and build pages.
 -- An exact validity bitmap contributes the presence of NULL only within the selected rows of a nonempty key page.
 -- A candidate with a NULL condition key cannot satisfy ordinary equality and can be omitted from that key's hash table.
