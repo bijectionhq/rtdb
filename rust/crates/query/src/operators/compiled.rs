@@ -178,7 +178,11 @@ mod tests {
         let texts = [L::Scalar(ScalarType::Utf8)];
         let first = compiled.emit(&physical, &integers, &query, EmissionMode::Execution).unwrap();
         assert!(Arc::ptr_eq(first.physical(), &physical));
+        assert_eq!(compiled.allocation_bound.get().copied(), Some(rtdb_plan::relation_allocation_bound(physical.logical()).unwrap()));
         assert!(query.used_bytes() > 0);
+        let small = MemoryBudget::new(query.used_bytes() - 1);
+        assert!(compiled.emit(&physical, &integers, &small, EmissionMode::Execution).is_err());
+        assert_eq!(small.used_bytes(), 0);
         for (types, mode) in [(&texts, EmissionMode::Execution), (&integers, EmissionMode::ArrowFields)] {
             let emitted = compiled.emit(&physical, types, &query, mode).unwrap();
             let fresh = EmittedRelation::emit(Arc::clone(&physical), types, &query, mode).unwrap();

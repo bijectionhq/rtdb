@@ -22,7 +22,7 @@ impl super::compiled::CompiledQuery {
     /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
     pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
-        EmittedRelation::emit(Arc::clone(physical), parameters, memory, mode)
+        EmittedRelation::emit_in(physical, self.allocation_bound(physical.logical())?, parameters, memory, mode)
     }
 }
 
@@ -114,13 +114,18 @@ impl EmittedRelation {
     }
 
     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
-        let bound = parameters.iter().try_fold(rtdb_plan::relation_allocation_bound(physical.logical())?, |bytes, ty| {
+        Self::emit_in(&physical, rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory, mode)
+    }
+
+    fn emit_in(physical: &Arc<PhysicalNode>, relation_bytes: usize, parameters: &[L], memory: &Arc<MemoryBudget>,
+        mode: EmissionMode) -> Result<Arc<Self>> {
+        let bound = parameters.iter().try_fold(relation_bytes, |bytes, ty| {
             schema_step::with_parameter(bytes, ty.retained_bytes()?)
                 .ok_or_else(|| invalid(super::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory"))
         })?;
         let reservation = memory.reserve(bound)?;
         let parameters = parameters.iter().enumerate().map(|(index, ty)| (index, ty.clone())).collect();
-        relation_types(&physical, &Emitter { mode, parameters: &parameters, outer: &[], reservation: &reservation, memory })
+        relation_types(physical, &Emitter { mode, parameters: &parameters, outer: &[], reservation: &reservation, memory })
     }
 }
 
@@ -190,7 +195,7 @@ fn source_schema(
         SchemaSource::Declared => Ok(declared.clone()),
         SchemaSource::Values(rows) => literal_schema(declared, std::slice::from_ref(rows), emitter),
         SchemaSource::Pages(pages) => literal_schema(declared, pages, emitter),
-        SchemaSource::Scan(scan) => scan_schema(scan, emitter),
+        SchemaSource::Scan(scan) => scan_schema(scan, declared, emitter),
         SchemaSource::Reference(binding) => Ok(relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone()),
         SchemaSource::Elements(expr, element) => {
             let types = expression_type(expr, &Schema::default(), emitter)?.legs().into_iter().map(|ty| match ty.unencoded() {
@@ -312,17 +317,23 @@ fn literal_schema(declared: &Schema, pages: &[Vec<Vec<Expr>>], emitter: &Emitter
     }).collect::<Result<_>>()?)
 }
 
-fn scan_schema(scan: &rtdb_plan::Scan, emitter: &Emitter<'_>) -> Result<Schema> {
+fn scan_schema(scan: &rtdb_plan::Scan, declared: &Schema, emitter: &Emitter<'_>) -> Result<Schema> {
     use schema_step::ScanField;
     let arrow = emitter.mode == EmissionMode::ArrowFields;
     let system = scan.table.source().is_system();
-    let schema = Schema::new(scan.columns.iter().map(|field| {
-        match schema_step::scan_field_step(arrow, system, || scan.table.columns.contains_key(&field.name)) {
-            ScanField::Declared => field.clone(),
-            ScanField::Null => field_type(field, L::Null),
-            ScanField::Execution => field_type(field, rtdb_columnar::execution_type(&field.data_type)),
+    // Keep the plan's validated field array unless opening the physical columns changes a type.
+    let mut fields = std::borrow::Cow::Borrowed(scan.columns.as_slice());
+    for (index, field) in scan.columns.iter().enumerate() {
+        let ty = match schema_step::scan_field_step(arrow, system, || scan.table.columns.contains_key(&field.name)) {
+            ScanField::Declared => continue,
+            ScanField::Null => L::Null,
+            ScanField::Execution => rtdb_columnar::execution_type(&field.data_type),
+        };
+        if ty != field.data_type {
+            fields.to_mut().get_mut(index).ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "Scan field is absent"))?.data_type = ty;
         }
-    }).collect())?;
+    }
+    let schema = if fields.as_ref() == declared.fields() { declared.clone() } else { Schema::new(fields.into_owned())? };
     schema_step::check_inputs_step(&[&scan.valid_time, &scan.system_time], |filter| check_temporal(filter, emitter))?;
     schema_step::check_inputs_step(&scan.predicates, |predicate| expression_type(predicate, &schema, emitter).map(drop))?;
     Ok(schema)
