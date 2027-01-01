@@ -478,7 +478,10 @@ where
         let mut inner = self.inner.clone();
         Box::pin(async move {
             let path = request.uri().path();
-            let Some(route) = S::route(path) else { return inner.call(request).await };
+            let route = match admission_step::admission_path(S::route(path)) {
+                admission_step::AdmissionPath::Admit(route) => route,
+                admission_step::AdmissionPath::PassThrough => return inner.call(request).await,
+            };
             if rtdb_buggify::buggify!("grpc::delay_rpc_admission") {
                 rtdb_effects::yield_now().await;
             }

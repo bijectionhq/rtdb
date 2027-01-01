@@ -29,6 +29,26 @@ pub enum Route {
     Watch,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum AdmissionPath {
+    Admit(Route),
+    PassThrough,
+}
+
+/// Only paths outside the service's route table bypass admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        AdmissionPath::Admit(route) => declared == Some(route),
+        AdmissionPath::PassThrough => declared is None,
+    },
+))]
+pub(super) fn admission_path(declared: Option<Route>) -> AdmissionPath {
+    match declared {
+        Some(route) => AdmissionPath::Admit(route),
+        None => AdmissionPath::PassThrough,
+    }
+}
+
 /// When a call takes its place among the concurrent calls.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -234,6 +254,14 @@ pub(crate) fn one_actor(bearers: bool, one_account: bool) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_undeclared_paths_bypass_admission() {
+        assert!(matches!(admission_path(None), AdmissionPath::PassThrough));
+        for route in [Route::Public, Route::FamilyMember, Route::Ordinary, Route::Read, Route::Writer, Route::OwnerChanges, Route::Watch] {
+            assert!(matches!(admission_path(Some(route)), AdmissionPath::Admit(actual) if actual == route));
+        }
+    }
 
     #[test]
     fn a_stopping_listener_refuses_even_an_accepted_connection() {

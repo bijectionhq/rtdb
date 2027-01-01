@@ -20742,6 +20742,8 @@ rust/crates/grpc/src/flight/decode/dictionary.rs	find	shell	Returns the field se
 rust/crates/grpc/src/flight/decode/dictionary.rs	find_child	shell	Projects child fields for first_match and recurses into dictionary values.
 rust/crates/grpc/src/flight/mod.rs	arrow_error	shell	Renders an Arrow error as a gRPC invalid argument status.
 rust/crates/grpc/src/flight/mod.rs	unsupported	shell	Builds the fixed unimplemented status for unsupported Flight operations.
+rust/crates/grpc/src/admission.rs	flight	shell	Shares the Flight dispatch closure under the supplied service name and boxes each response future.
+rust/crates/grpc/src/admission.rs	answer	shell	Follows admission_path, renders deadline and login refusals, and runs the admitted service within the call deadline.
 rust/crates/grpc/src/admission.rs	admission	shell	Reserves header memory, performs the selected login and acquires caller_place.
 rust/crates/grpc/src/admission.rs	admit	shell	boxes the service behind the layer
 rust/crates/grpc/src/admission.rs	bind_table_read	shell	Binds the principal through bind_table_read and translates its error into a status.
@@ -20827,6 +20829,7 @@ rust/crates/grpc-transport/src/request_body.rs	pending_frame	shell	Polls the sta
 rust/crates/grpc-transport/src/request_body.rs	unadmitted	shell	Creates memory scopes with limits supplied by small_budget and large_budget.
 rust/crates/grpc-transport/src/router.rs	register	shell	Inserts the named service and asserts fresh_registration on the displaced value.
 rust/crates/grpc-transport/src/router.rs	route	shell	Slices the path at service_bounds and looks up the resulting key in the service map.
+rust/crates/grpc/src/router.rs	routes	shell	Borrows the service table for registration through Arc::make_mut, preserving other listeners' routes.
 rust/crates/grpc/src/router.rs	admit	shell	Dispatches only after admit_origin accepts the routed client.
 rust/crates/grpc/src/router.rs	call	shell	merges the connection extensions; RelayedCall::takes decides on a relayed session; then admit
 rust/crates/grpc/src/router.rs	dispatch	shell	looks up the service at router_step::service_end and wraps its response in watch_response or returns the missing-service refusal
