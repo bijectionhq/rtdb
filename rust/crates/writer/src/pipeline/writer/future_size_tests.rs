@@ -42,6 +42,12 @@ fn queued_writes_move_one_pointer_through_the_fifo_and_waiter_lists() {
 fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
     let mut violations = Vec::new();
     check_future_budget(
+        |(request, db, status): (super::ports::WriterControl, &mut WriterCore, &Observations)| request.execute(db, status),
+        "writer::WriterControl::execute",
+        16_384,
+        &mut violations,
+    );
+    check_future_budget(
         |(handle, req): (&WriterHandle, GuardedWrite)| handle.transact(req),
         "writer::WriterHandle::transact",
         12_288,

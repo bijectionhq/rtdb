@@ -225,6 +225,8 @@ fn send_reply<T>(reply: Reply<T>, result: Result<T>) {
 }
 
 impl WriterControl {
+    // Every read and delivery check allocates this future. Keep the much larger
+    // follower, floor, masking and seat-opening futures inside their own arms.
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         let Some(ctrl) = self.execute_group_1(db, status).await else { return };
         let Some(ctrl) = ctrl.execute_group_2(db, status).await else { return };
@@ -413,7 +415,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::AssignFollower { owner, reply } => {
-                let result = db.open_replica_follower(&owner).await;
+                let result = Box::pin(db.open_replica_follower(&owner)).await;
                 finish(db, status, reply, result);
             }
             Self::TimeSource(reply) => {
@@ -505,7 +507,7 @@ impl WriterControl {
                 let result = db.fork_history().restore_cap_time(version).await;
                 finish(db, status, reply, result);
             }
-            Self::RaiseFloor { requested, reply } => { let r = db.raise_floor(requested).await; finish(db, status, reply, r); }
+            Self::RaiseFloor { requested, reply } => { let r = Box::pin(db.raise_floor(requested)).await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -514,7 +516,7 @@ impl WriterControl {
     async fn exec_window_and_masks(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::SetHistoryWindow { window, reply } => { let r = db.set_history_window(window).await; finish(db, status, reply, r); }
-            Self::ApplyLineageMasks(reply) => { let r = db.apply_lineage_masks().await; finish(db, status, reply, r); }
+            Self::ApplyLineageMasks(reply) => { let r = Box::pin(db.apply_lineage_masks()).await; finish(db, status, reply, r); }
             Self::FinishErases(reply) => { let r = db.erasure_work().finish_erases().await; finish(db, status, reply, r); }
             other => return Some(other),
         }
@@ -593,9 +595,9 @@ impl WriterControl {
     async fn exec_openings(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::Look(reply) => { let r = db.seat_lifecycle().look().await; finish(db, status, reply, r); }
-            Self::OpenWriter { writer, reply } => { let r = db.seat_lifecycle().open_writer(writer).await; finish(db, status, reply, r); }
+            Self::OpenWriter { writer, reply } => { let r = Box::pin(db.seat_lifecycle().open_writer(writer)).await; finish(db, status, reply, r); }
             Self::OpenWriterWithGrant { writer, grant, reply } => {
-                let r = db.seat_lifecycle().open_writer_with_grant(writer, grant).await;
+                let r = Box::pin(db.seat_lifecycle().open_writer_with_grant(writer, grant)).await;
                 finish(db, status, reply, r);
             }
             other => return Some(other),
