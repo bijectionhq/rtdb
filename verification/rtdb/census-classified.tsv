@@ -13134,6 +13134,7 @@ rust/crates/erasure/src/passes/erasure/retractions.rs	settled	shell	Retains each
 rust/crates/erasure/src/passes/erasure/retractions.rs	tables	shell	Projects the table from every retained file key.
 rust/crates/erasure/src/passes/erasure/retractions.rs	section_names	shell	Decodes a readable section and consults section_error for punctured keys.
 rust/crates/erasure/src/passes/erasure/swap.rs	add_edit	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/swap.rs	add_sketch_edit	shell	Read a sketch and append its sealed edit unless already punctured.
 rust/crates/erasure/src/passes/erasure/swap.rs	admit_edits	shell	register and send ordered swaps while retaining uncertain dependencies
 rust/crates/erasure/src/passes/erasure/swap.rs	admit_swap	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	advance	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
@@ -13143,11 +13144,15 @@ rust/crates/erasure/src/passes/erasure/swap.rs	announce	shell	thin orchestration
 rust/crates/erasure/src/passes/erasure/swap.rs	can_rebuild	shell	reads the anomaly for swap_step::retry_moved, which decides
 rust/crates/erasure/src/passes/erasure/swap.rs	carried	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	carried_descriptor	shell	select the source and carried evidence for each retained view
+rust/crates/erasure/src/passes/erasure/swap.rs	carry_catalog	shell	Read file descriptors from the retained tables.
+rust/crates/erasure/src/passes/erasure/swap.rs	catalog_fold_files	shell	Read original files of present tables into the fold index.
 rust/crates/erasure/src/passes/erasure/swap.rs	check_archive	shell	register and send ordered swaps while retaining uncertain dependencies
 rust/crates/erasure/src/passes/erasure/swap.rs	check_edit	shell	read published dependencies and check placements before registering edits
 rust/crates/erasure/src/passes/erasure/swap.rs	check_placements	shell	read published dependencies and check placements before registering edits
 rust/crates/erasure/src/passes/erasure/swap.rs	check_retained	shell	partition ring edits and check retained dependencies before publication
+rust/crates/erasure/src/passes/erasure/swap.rs	check_ring_placements	shell	Visit leased pieces and check each physical placement.
 rust/crates/erasure/src/passes/erasure/swap.rs	clean_view	shell	check page and section evidence before writing a patch
+rust/crates/erasure/src/passes/erasure/swap.rs	closed_cohort	shell	Read the highest closure when probes_cohort requests a peer check.
 rust/crates/erasure/src/passes/erasure/swap.rs	collect_fold_files	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	collect_sketch_pages	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	commit_edits	shell	register and send ordered swaps while retaining uncertain dependencies
@@ -13160,10 +13165,14 @@ rust/crates/erasure/src/passes/erasure/swap.rs	due_members	shell	coordinate the 
 rust/crates/erasure/src/passes/erasure/swap.rs	erase	shell	coordinate the retained catalog walk and per-member patch publication
 rust/crates/erasure/src/passes/erasure/swap.rs	erase_ended	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	erase_sketch_pages	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/swap.rs	extend_unique	shell	Append unseen descriptor entries in encounter order.
 rust/crates/erasure/src/passes/erasure/swap.rs	finish_commits	shell	register and send ordered swaps while retaining uncertain dependencies
 rust/crates/erasure/src/passes/erasure/swap.rs	fold_chains	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/swap.rs	fold_collected	shell	Drive fold_file on leased pieces until the lease is spent.
 rust/crates/erasure/src/passes/erasure/swap.rs	follow_link	shell	swap_w29_step::link and is_edge decide what a patch does to the page followed
 rust/crates/erasure/src/passes/erasure/swap.rs	highest	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/swap.rs	include_closed_peers	shell	Fold observed peer closures into the refused generation.
+rust/crates/erasure/src/passes/erasure/swap.rs	index_fold_reader	shell	Index a reader by sealed metadata key.
 rust/crates/erasure/src/passes/erasure/swap.rs	judge_punctures	shell	samples the keeper and puts the deadline to the reclaim kernel
 rust/crates/erasure/src/passes/erasure/swap.rs	keep_ambiguous	shell	register and send ordered swaps while retaining uncertain dependencies
 rust/crates/erasure/src/passes/erasure/swap.rs	key_lease_wait	shell	adds the last sleep of the clearing timer to the key lease; rate_inflated waits it out on the slowest clock
@@ -13171,6 +13180,7 @@ rust/crates/erasure/src/passes/erasure/swap.rs	lease_from	shell	thin orchestrati
 rust/crates/erasure/src/passes/erasure/swap.rs	maybe_discard_attempt	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	merge_carried_descriptor	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	merge_patch	shell	read published dependencies and check placements before registering edits
+rust/crates/erasure/src/passes/erasure/swap.rs	metadata_link	shell	Read one primary successor and its metadata patch.
 rust/crates/erasure/src/passes/erasure/swap.rs	moves_on	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	new	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	observe	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
@@ -13184,10 +13194,12 @@ rust/crates/erasure/src/passes/erasure/swap.rs	patch_originals	shell	visit origi
 rust/crates/erasure/src/passes/erasure/swap.rs	patch_retained	shell	select the source and carried evidence for each retained view
 rust/crates/erasure/src/passes/erasure/swap.rs	patch_table	shell	coordinate the retained catalog walk and per-member patch publication
 rust/crates/erasure/src/passes/erasure/swap.rs	patch_view	shell	select the source and carried evidence for each retained view
+rust/crates/erasure/src/passes/erasure/swap.rs	placement_names	shell	Read the published object names or report a missing ring.
 rust/crates/erasure/src/passes/erasure/swap.rs	prepare_walk	shell	coordinate the retained catalog walk and per-member patch publication
 rust/crates/erasure/src/passes/erasure/swap.rs	publish	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	publish_member	shell	read published dependencies and check placements before registering edits
 rust/crates/erasure/src/passes/erasure/swap.rs	puncture	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/swap.rs	puncture_witness	shell	Project keeper bounds for judge_deadline, including absent evidence.
 rust/crates/erasure/src/passes/erasure/swap.rs	rand_landing	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	rebuild	shell	Repeats the swap attempt while after_attempt answers that another one follows.
 rust/crates/erasure/src/passes/erasure/swap.rs	record	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
@@ -13200,6 +13212,7 @@ rust/crates/erasure/src/passes/erasure/swap.rs	repair_successor	shell	thin orche
 rust/crates/erasure/src/passes/erasure/swap.rs	repaired_edge	shell	Builds the successor over the found edge and verifies that its target is terminal.
 rust/crates/erasure/src/passes/erasure/swap.rs	require_publisher	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	require_ring_settled	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/swap.rs	retain_behind	shell	Keep dependencies and require a publisher as directed by requires_publisher.
 rust/crates/erasure/src/passes/erasure/swap.rs	retire_discarded	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	retire_hidden	shell	visit original and hidden file evidence for retirement
 rust/crates/erasure/src/passes/erasure/swap.rs	retire_original	shell	visit original and hidden file evidence for retirement
@@ -13207,10 +13220,12 @@ rust/crates/erasure/src/passes/erasure/swap.rs	retire_uploads	shell	thin orchest
 rust/crates/erasure/src/passes/erasure/swap.rs	routes_retired	shell	select the source and carried evidence for each retained view
 rust/crates/erasure/src/passes/erasure/swap.rs	send_edits	shell	read published dependencies and check placements before registering edits
 rust/crates/erasure/src/passes/erasure/swap.rs	send_one	shell	register and send ordered swaps while retaining uncertain dependencies
+rust/crates/erasure/src/passes/erasure/swap.rs	settle_landings	shell	Write Judged for every earlier landing after a definite deadline verdict.
 rust/crates/erasure/src/passes/erasure/swap.rs	settle_partial_swap	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	successors_over	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	try_settle_partial_swap	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	verify_repair_target	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
+rust/crates/erasure/src/passes/erasure/swap.rs	write_landing	shell	Persist a random landing identifier for later judgement.
 rust/crates/erasure/src/passes/erasure/swap.rs	write_patch	shell	check page and section evidence before writing a patch
 rust/crates/erasure/src/passes/erasure/swap.rs	announce_act	shell	Send or query the erase as requested by send_run and transport failures.
 rust/crates/erasure/src/passes/erasure/swap.rs	announcement_error	shell	Translate send_run failures to typed anomalies.

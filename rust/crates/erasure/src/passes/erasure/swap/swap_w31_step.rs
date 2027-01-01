@@ -19,3 +19,15 @@ pub(super) fn links_metadata(page: u32, erase: u64) -> bool {
 pub(super) fn records_landing(punctured: usize) -> bool {
     punctured > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !same_scope || page != 0 || segment == 0 || !source_owned || !target_owned,
+))]
+pub(super) fn repair_publisher(same_scope: bool, page: u32, segment: u64, source_owned: bool, target_owned: bool) -> bool {
+    same_scope && links_metadata(page, segment) && source_owned && target_owned
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> rings == 0))]
+pub(super) fn checks_archive(rings: usize) -> bool {
+    rings > 0
+}

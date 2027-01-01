@@ -1191,16 +1191,27 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn check_placements(
-        &self, by_ring: &BTreeMap<KeyringId, Vec<ObjectErasure>>, attempt: &mut Attempt,
+        &self, by_ring: &BTreeMap<KeyringId, Vec<ObjectErasure>>, lease: &mut Attempt,
     ) -> Result<bool> {
         for (&ring, edits) in by_ring {
-            let names = self.storage.units().keys().named_objects(ring).await?
-                .ok_or_else(|| super::corrupt("Erase placement has no published keyring"))?;
-            let mut pieces = Pieces::of(edits.iter().collect());
-            while let Some(edit) = pieces.next(&mut attempt.held) {
-                if !self.moves_on(attempt, &edit.object).await? { return Ok(false); }
-                self.check_edit(names.get(&u32::from(edit.seal.object)).map(String::as_str), edit).await?;
-            }
+            let names = self.placement_names(ring).await?;
+            if !self.check_ring_placements(&names, edits, lease).await? { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    async fn placement_names(&self, ring: KeyringId) -> Result<BTreeMap<u32, String>> {
+        self.storage.units().keys().named_objects(ring).await?
+            .ok_or_else(|| super::corrupt("Erase placement has no published keyring"))
+    }
+
+    async fn check_ring_placements(
+        &self, names: &BTreeMap<u32, String>, edits: &[ObjectErasure], lease: &mut Attempt,
+    ) -> Result<bool> {
+        let mut pieces = Pieces::of(edits.iter().collect());
+        while let Some(edit) = pieces.next(&mut lease.held) {
+            if !self.moves_on(lease, &edit.object).await? { return Ok(false); }
+            self.check_edit(names.get(&u32::from(edit.seal.object)).map(String::as_str), edit).await?;
         }
         Ok(true)
     }
@@ -1221,18 +1232,24 @@ impl<'a> EraseSwap<'a> {
         let generation = NonZeroU64::new(attempt.uploads.lease_expires())
             .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "An erase swap requires a leased attempt"))?;
         intent.announce(self.storage.store(), generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;
-        if !ring_edits.is_empty() {
+        if swap_w31_step::checks_archive(ring_edits.len()) {
             self.check_archive(issuer, erased).await?;
         }
-        if swap_w41_step::probes_cohort(ring_edits.len())
-            && let Some(closed) = ClosedSwap::highest(self.storage.units(), &ring_edits, generation).await
-        {
+        if let Some(closed) = self.closed_cohort(&ring_edits, generation).await {
             return Ok(SwapAttempt::Closed(closed));
         }
         // Every member that the plan saw has resolved the erase, so this swap takes the postings. One may have joined since.
         if super::taken_step::recheck_postings(erased.leaves_postings, ring_edits.len()) { wait.require_nobody().await?; }
         attempt.swapped = true;
-        self.commit_edits(erased, attempt, ring_edits, generation, after_metadata, outcome).await
+        self.commit_edits(erased, &attempt.held, &attempt.uploads, ring_edits, generation, after_metadata, outcome).await
+    }
+
+    async fn closed_cohort(&self, edits: &[(KeyringId, RingSwap)], generation: NonZeroU64) -> Option<ClosedSwap> {
+        if swap_w41_step::probes_cohort(edits.len()) {
+            ClosedSwap::highest(self.storage.units(), edits, generation).await
+        } else {
+            None
+        }
     }
 
     async fn check_archive(&self, issuer: Uuid, erased: &Erased<'_>) -> Result<()> {
@@ -1248,32 +1265,29 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn commit_edits(
-        &mut self, erased: &Erased<'_>, attempt: &Attempt, ring_edits: Vec<(KeyringId, RingSwap)>, generation: NonZeroU64,
+        &mut self, erased: &Erased<'_>, held: &Hold<Deadline>, uploads: &UploadTag,
+        ring_edits: Vec<(KeyringId, RingSwap)>, generation: NonZeroU64,
         after_metadata: BTreeSet<ObjectKey>, outcome: EraseOutcome,
     ) -> Result<SwapAttempt> {
         let issuer = erased.issuer;
         let mut landed = LandedSwaps::default();
         let mut ambiguous = BTreeSet::new();
         for (ring, swap) in &ring_edits {
-            let sent = self.send_one(attempt, *ring, swap, &ring_edits, generation, &after_metadata, &mut landed, &mut ambiguous).await;
-            let stopped = match sent {
-                Ok(None) => continue,
-                Ok(Some(reason)) => Ok(reason),
-                Err(error) => Err(error),
-            };
-            self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
-            return stopped;
+            let sent = self.send_one(held.until(), *ring, swap, &ring_edits, generation, &after_metadata, &mut landed, &mut ambiguous).await;
+            if let Some(stopped) = sent.transpose() {
+                self.settle_partial_swap(issuer, erased.position, uploads, &landed, &ambiguous).await;
+                return stopped;
+            }
         }
-        self.finish_commits(issuer, attempt, &landed, &ambiguous).await?;
-        Ok(SwapAttempt::Done(outcome))
+        self.finish_commits(issuer, uploads, &landed, &ambiguous, outcome).await
     }
 
     async fn send_one(
-        &mut self, attempt: &Attempt, ring: KeyringId, swap: &RingSwap, ring_edits: &[(KeyringId, RingSwap)],
+        &mut self, deadline: Deadline, ring: KeyringId, swap: &RingSwap, ring_edits: &[(KeyringId, RingSwap)],
         generation: NonZeroU64, after_metadata: &BTreeSet<ObjectKey>, landed: &mut LandedSwaps, ambiguous: &mut BTreeSet<ObjectKey>,
     ) -> Result<Option<SwapAttempt>> {
         let now = self.time.observe().await?;
-        if !matches!(admit_swap(attempt.held.until(), WitnessedUpper::from_widened(now.upper()))?, SwapAdmission::Send) {
+        if !matches!(admit_swap(deadline, WitnessedUpper::from_widened(now.upper()))?, SwapAdmission::Send) {
             return Ok(Some(SwapAttempt::MarginSpent));
         }
         let closed = self.commit_ring(ring, swap, ring_edits, generation, after_metadata, landed, ambiguous).await?;
@@ -1281,13 +1295,14 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn finish_commits(
-        &self, issuer: Uuid, attempt: &Attempt, landed: &LandedSwaps, ambiguous: &BTreeSet<ObjectKey>,
-    ) -> Result<()> {
+        &self, issuer: Uuid, uploads: &UploadTag, landed: &LandedSwaps, ambiguous: &BTreeSet<ObjectKey>, outcome: EraseOutcome,
+    ) -> Result<SwapAttempt> {
         if ambiguous.is_empty() {
-            attempt.uploads.release_landed(landed, ambiguous).await
+            uploads.release_landed(landed, ambiguous).await?;
         } else {
-            self.try_settle_partial_swap(issuer, &attempt.uploads, landed, ambiguous).await
+            self.try_settle_partial_swap(issuer, uploads, landed, ambiguous).await?;
         }
+        Ok(SwapAttempt::Done(outcome))
     }
 
     async fn commit_ring(
@@ -1297,17 +1312,11 @@ impl<'a> EraseSwap<'a> {
         match landed.commit(self.storage.units(), ring, generation, &swap.edits, &swap.dependencies).await {
             Ok(KeyringCommit::InStep | KeyringCommit::NoEdits) => self.above_closed.observe_landed(generation.get()),
             Ok(KeyringCommit::Behind) => {
-                ambiguous.extend(swap.dependencies.iter().cloned());
-                if swap_step::requires_publisher(after_metadata.len(), swap.dependencies.len()) {
-                    self.require_publisher(ring).await?;
-                }
+                self.retain_behind(ring, swap, after_metadata, ambiguous).await?;
             }
             Err(rtdb_unit_contract::error::Error::SwapGenerationClosed { key, closed_through }) => {
-                let mut closed = ClosedSwap { key, closed_through };
-                if let Some(peer) = ClosedSwap::highest(self.storage.units(), ring_edits, generation).await {
-                    closed.observe(peer.closed_through, || peer.key);
-                }
-                return Ok(Some(closed));
+                let closed = ClosedSwap { key, closed_through };
+                return Ok(Some(self.include_closed_peers(closed, ring_edits, generation).await));
             }
             Err(error) => {
                 Self::keep_ambiguous(&error, swap, ambiguous);
@@ -1315,6 +1324,25 @@ impl<'a> EraseSwap<'a> {
             }
         }
         Ok(None)
+    }
+
+    async fn retain_behind(
+        &self, ring: KeyringId, swap: &RingSwap, after_metadata: &BTreeSet<ObjectKey>, ambiguous: &mut BTreeSet<ObjectKey>,
+    ) -> Result<()> {
+        ambiguous.extend(swap.dependencies.iter().cloned());
+        if swap_step::requires_publisher(after_metadata.len(), swap.dependencies.len()) {
+            self.require_publisher(ring).await?;
+        }
+        Ok(())
+    }
+
+    async fn include_closed_peers(
+        &self, mut closed: ClosedSwap, edits: &[(KeyringId, RingSwap)], generation: NonZeroU64,
+    ) -> ClosedSwap {
+        if let Some(peer) = ClosedSwap::highest(self.storage.units(), edits, generation).await {
+            closed.observe(peer.closed_through, || peer.key);
+        }
+        closed
     }
 
     fn keep_ambiguous(error: &rtdb_unit_contract::error::Error, swap: &RingSwap, ambiguous: &mut BTreeSet<ObjectKey>) {
@@ -1336,28 +1364,50 @@ impl<'a> EraseSwap<'a> {
         for member in due {
             let follows = follows(member.database, &member.chain);
             for catalog in &plan.retained_catalogs(member).await? {
-                let originals = catalog.with_successors(Arc::new(NoSuccessors));
-                for table in tables {
-                    if catalog.table_catalog().entry(table).is_none() { continue; }
-                    for file in originals.erasure_tries(table).await?.files() {
-                        let Some((metadata, _, _)) = sealed_object(file.descriptor.metadata.as_ref())? else { continue };
-                        let (_, readers) = files.entry(metadata).or_insert_with(|| (Arc::clone(&file.descriptor), BTreeSet::new()));
-                        readers.insert(follows.clone());
-                    }
-                }
+                Self::catalog_fold_files(catalog, tables, &follows, &mut files).await?;
             }
         }
         Ok(files)
+    }
+
+    async fn catalog_fold_files(
+        catalog: &BoundedCatalog, tables: &[TableRef], follows: &[[u8; 16]],
+        files: &mut BTreeMap<ObjectKey, (Arc<publication::File>, BTreeSet<Vec<[u8; 16]>>)>,
+    ) -> Result<()> {
+        let originals = catalog.with_successors(Arc::new(NoSuccessors));
+        for table in tables.iter().filter(|table| catalog.table_catalog().entry(table).is_some()) {
+            for file in originals.erasure_tries(table).await?.files() {
+                Self::index_fold_reader(&file.descriptor, follows, files)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn index_fold_reader(
+        descriptor: &Arc<publication::File>, follows: &[[u8; 16]],
+        files: &mut BTreeMap<ObjectKey, (Arc<publication::File>, BTreeSet<Vec<[u8; 16]>>)>,
+    ) -> Result<()> {
+        let Some((metadata, _, _)) = sealed_object(descriptor.metadata.as_ref())? else { return Ok(()) };
+        let (_, readers) = files.entry(metadata).or_insert_with(|| (Arc::clone(descriptor), BTreeSet::new()));
+        readers.insert(follows.to_vec());
+        Ok(())
     }
 
     /// Folds each long successor chain of a file that a root of `due` names, so that this erase's own links fit. `false`: the
     /// attempt is spent.
     async fn fold_chains(&self, issuer: Uuid, due: &[&Member], members: &[Member], tables: &[TableRef], attempt: &mut Attempt) -> Result<bool> {
         let files = self.collect_fold_files(due, tables).await?;
+        self.fold_collected(issuer, members, attempt, files).await
+    }
+
+    async fn fold_collected(
+        &self, issuer: Uuid, members: &[Member], lease: &mut Attempt,
+        files: BTreeMap<ObjectKey, (Arc<publication::File>, BTreeSet<Vec<[u8; 16]>>)>,
+    ) -> Result<bool> {
         let mut followers = Followers::of(members);
         let mut pieces = Pieces::of(files.into_iter().collect());
-        while let Some((metadata, (file, readers))) = pieces.next(&mut attempt.held) {
-            if !self.moves_on(attempt, &metadata).await? { return Ok(false); }
+        while let Some((metadata, (file, readers))) = pieces.next(&mut lease.held) {
+            if !self.moves_on(lease, &metadata).await? { return Ok(false); }
             let readers: Vec<_> = readers.into_iter().collect();
             fold_file(self.storage, issuer, &file, &readers, &mut followers).await?;
         }
@@ -1371,13 +1421,15 @@ impl<'a> EraseSwap<'a> {
         if sealed_object(descriptor.data.as_ref())?.is_none() { return Ok(()); }
         let trie = CatalogTrie::published(descriptor)?;
         let view = carried.entry((trie.data_key(), trie.metadata_key())).or_default();
-        for artefact in &descriptor.artefacts {
-            if !view.artefacts.contains(artefact) { view.artefacts.push(artefact.clone()); }
-        }
-        for backfill in &descriptor.index_backfills {
-            if !view.index_backfills.contains(backfill) { view.index_backfills.push(backfill.clone()); }
-        }
+        Self::extend_unique(&mut view.artefacts, &descriptor.artefacts);
+        Self::extend_unique(&mut view.index_backfills, &descriptor.index_backfills);
         Ok(())
+    }
+
+    fn extend_unique<T: Clone + PartialEq>(view: &mut Vec<T>, entries: &[T]) {
+        for entry in entries {
+            if !view.contains(entry) { view.push(entry.clone()); }
+        }
     }
 
     /// The derived files each file view carries, by its data and metadata keys, across every member of `reading` whose
@@ -1388,15 +1440,21 @@ impl<'a> EraseSwap<'a> {
         let mut carried: BTreeMap<(ObjectKey, ObjectKey), CarriedFiles> = BTreeMap::new();
         for member in reading {
             for catalog in &plan.retained_catalogs(member).await? {
-                for table in tables {
-                    if catalog.table_catalog().entry(table).is_none() { continue; }
-                    for entry in catalog.erasure_tries(table).await?.files() {
-                        Self::merge_carried_descriptor(&mut carried, &entry.descriptor)?;
-                    }
-                }
+                Self::carry_catalog(catalog, tables, &mut carried).await?;
             }
         }
         Ok(carried)
+    }
+
+    async fn carry_catalog(
+        catalog: &BoundedCatalog, tables: &[TableRef], carried: &mut BTreeMap<(ObjectKey, ObjectKey), CarriedFiles>,
+    ) -> Result<()> {
+        for table in tables.iter().filter(|table| catalog.table_catalog().entry(table).is_some()) {
+            for entry in catalog.erasure_tries(table).await?.files() {
+                Self::merge_carried_descriptor(carried, &entry.descriptor)?;
+            }
+        }
+        Ok(())
     }
 
     /// Judges the punctures of the erase at `position`: those this pass landed, and every earlier landing no witness
@@ -1408,18 +1466,15 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<()> {
         let unjudged = EraseProgressRecords::new(self.storage.store().as_ref(), domain).unjudged(issuer, position).await?;
         if swap_w29_step::all_judged(outcome.punctured, unjudged.len()) { return Ok(()); }
-        let witnessed = self.time.observe().await;
+        let witness = self.puncture_witness().await;
         let progress = EraseProgressRecords::new(marking, domain);
-        let sample = witnessed.ok();
-        let witness = sample.map(|now| Witness { lower: now.lower(), upper: now.upper() });
-        let verdict = match sample {
-            Some(_) => {
-                let wait = u64::try_from(key_lease_wait().as_micros()).unwrap_or(u64::MAX);
-                judge_deadline(erase_by.before_at_the_earliest(wait), witness)
-            }
-            None => DeadlineVerdict::Unjudged,
-        };
+        let wait = u64::try_from(key_lease_wait().as_micros()).unwrap_or(u64::MAX);
+        let verdict = judge_deadline(erase_by.before_at_the_earliest(wait), witness);
         self.record_judgement(&progress, issuer, position, (verdict, witness), unjudged, outcome).await
+    }
+
+    async fn puncture_witness(&self) -> Option<Witness> {
+        self.time.observe().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
     }
 
     /// Records what the deadline judgement said: a landing that no witness judged stays for a later pass, and any other answer
@@ -1430,8 +1485,7 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<()> {
         if let Some(kind @ IncidentKind::PunctureUnjudged) = classify_deadline_incident(verdict) {
             if swap_w31_step::records_landing(outcome.punctured) {
-                let landing = format!("{:032x}", u128::from_be_bytes(rand_landing(self.storage.store().keys().entropy().as_ref())?));
-                progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
+                self.write_landing(progress, issuer, position).await?;
                 crate::incidents::record(self.storage.incidents(), kind, Some(issuer),
                     format!("Keeper witness could not judge the punctures for erase {position}: {witness:?}"));
                 tracing::error!(metric = kind.metric(), %issuer, position,
@@ -1442,9 +1496,22 @@ impl<'a> EraseSwap<'a> {
         if let DeadlineVerdict::Late { witnessed, .. } = verdict {
             outcome.late = Some(witnessed);
         }
+        Self::settle_landings(progress, issuer, position, unjudged).await
+    }
+
+    async fn settle_landings(
+        progress: &EraseProgressRecords<'_>, issuer: Uuid, position: u64, unjudged: Vec<String>,
+    ) -> Result<()> {
         for landing in unjudged {
             progress.write(issuer, position, &EraseProgress::Judged { landing }).await?;
         }
+        Ok(())
+    }
+
+    async fn write_landing(&self, progress: &EraseProgressRecords<'_>, issuer: Uuid, position: u64) -> Result<()> {
+        let bytes = rand_landing(self.storage.store().keys().entropy().as_ref())?;
+        let landing = format!("{:032x}", u128::from_be_bytes(bytes));
+        progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
         Ok(())
     }
 
@@ -1475,16 +1542,24 @@ impl<'a> EraseSwap<'a> {
                 continue;
             }
             let Some(puncture) = chosen else { continue };
-            match self.storage.store().read_object(&object, ObjectRead::Whole).await {
-                Ok(_) => {}
-                Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => continue,
-                Err(error) => return Err(error.into()),
-            }
-            let seal = self.storage.units().seal_of(&object).await?;
-            edits.entry(seal.ring()).or_default().push(ObjectErasure::puncture(object, seal, puncture));
-            outcome.punctured += 1;
-            outcome.sketch_pages += 1;
+            self.add_sketch_edit(object, puncture, edits, outcome).await?;
         }
+        Ok(())
+    }
+
+    async fn add_sketch_edit(
+        &self, object: ObjectKey, puncture: LeafPuncture, edits: &mut BTreeMap<KeyringId, Vec<ObjectErasure>>,
+        outcome: &mut EraseOutcome,
+    ) -> Result<()> {
+        match self.storage.store().read_object(&object, ObjectRead::Whole).await {
+            Ok(_) => {}
+            Err(rtdb_unit_contract::error::Error::KeyPunctured { .. }) => return Ok(()),
+            Err(error) => return Err(error.into()),
+        }
+        let seal = self.storage.units().seal_of(&object).await?;
+        edits.entry(seal.ring()).or_default().push(ObjectErasure::puncture(object, seal, puncture));
+        outcome.punctured += 1;
+        outcome.sketch_pages += 1;
         Ok(())
     }
 }
@@ -1509,17 +1584,24 @@ async fn repair_link(
     let mut prior = None;
     let mut edge = None;
     for _ in 0..super::SUCCESSOR_CHAIN {
-        let Some((key, seal, _)) = metadata else { break };
-        let Some(link) = reader.successor(&key, seal, 0).await? else { break };
-        let patch = super::read_metadata_patch(reader.store().as_ref(), &link).await?;
+        let Some((ring, link, patch)) = metadata_link(reader, metadata).await? else { break };
         let next = patch.overlay.map(|overlay| overlay.get(&page).cloned());
-        follow_link((&mut prior, &mut edge), patch.file.data.is_some(), next, (seal.ring(), link), existing, target);
+        follow_link((&mut prior, &mut edge), patch.file.data.is_some(), next, (ring, link), existing, target);
         metadata = sealed_object(patch.file.metadata.as_ref())?;
-        if metadata.as_ref().is_some_and(|(key, _, _)| key == selected) {
+        if metadata.as_ref().map(|(key, _, _)| key) == Some(selected) {
             return repaired_edge(reader, edge, target, issuer, domain).await;
         }
     }
     Err(super::corrupt("Overlay repair has no selected metadata publisher"))
+}
+
+async fn metadata_link(
+    reader: &super::PrimarySuccessors, metadata: Option<(ObjectKey, UnitSeal, u32)>,
+) -> Result<Option<(KeyringId, Successor, super::patch::Replacement)>> {
+    let Some((key, seal, _)) = metadata else { return Ok(None) };
+    let Some(link) = reader.successor(&key, seal, 0).await? else { return Ok(None) };
+    let patch = super::read_metadata_patch(reader.store().as_ref(), &link).await?;
+    Ok(Some((seal.ring(), link, patch)))
 }
 
 /// What `hop` does to the page followed so far, and to the edge that led it from the `existing` page to `target`. `data` says that
@@ -1551,10 +1633,10 @@ async fn repaired_edge(
 
 fn repair_successor(link: &Successor, target: &PatchPage, issuer: Uuid, domain: &str) -> Result<Successor> {
     let patches = super::patch_prefix(domain, issuer)?;
-    if link.scope != issuer.into_bytes() || !swap_w31_step::links_metadata(link.page, link.segment)
-        || ![link.patch.as_str(), target.patch.as_str()].into_iter().all(|key| {
-            patches.name(key).is_some() && super::condemned_by(key) == Some((issuer, link.segment))
-        })
+    let owned = |key: &str| patches.name(key).is_some() && super::condemned_by(key) == Some((issuer, link.segment));
+    if !swap_w31_step::repair_publisher(
+        link.scope == issuer.into_bytes(), link.page, link.segment, owned(link.patch.as_str()), owned(target.patch.as_str()),
+    )
         || super::patch::PatchKind::of(target.patch.as_str())? != super::patch::PatchKind::Pages
     {
         return Err(super::corrupt("Overlay repair requires its original erase publisher"));

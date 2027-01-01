@@ -61083,7 +61083,9 @@
         "rtdb_erasure::passes::erasure::plan::plan_step::publication_wins": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::charge_retry": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::original_known": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
-        "rtdb_erasure::passes::erasure::swap::swap_step::repair_allowed": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs"
+        "rtdb_erasure::passes::erasure::swap::swap_step::repair_allowed": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+        "rtdb_erasure::passes::erasure::swap::swap_w31_step::checks_archive": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+        "rtdb_erasure::passes::erasure::swap::swap_w31_step::repair_publisher": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64415,6 +64417,20 @@
           "find": "    pages != 0 && allowed",
           "replace": "    pages != 0 || allowed",
           "defect": "Repair a protected nonempty overlay."
+        },
+        "erasure_checks_archive": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_w31_step::checks_archive",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+          "find": "    rings > 0\n",
+          "replace": "    rings > 1\n",
+          "defect": "Skip archive validation for one ring."
+        },
+        "erasure_repair_publisher": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_w31_step::repair_publisher",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+          "find": "&& source_owned && target_owned",
+          "replace": "&& source_owned",
+          "defect": "Accept a target outside the publisher's erase."
         }
       },
       "left_out": {
