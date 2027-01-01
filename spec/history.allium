@@ -1607,6 +1607,8 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- Each leaf holds at most 512 rows and scheduled changes in total, except that a single timeline always stays intact.
     -- The census uses variable-width integers. In (table, row) order, a leaf spells the first table and timeline in full,
     -- then omits each of those two fields exactly when it equals the preceding row's field. Reuse never crosses a page.
+    -- Each stored timeline time is XORed with the preceding row's time (zero for the first row).
+    -- Each contribution time and scheduled change time is XORed with its own timeline time.
     -- A database with open staged publications checkpoints their immutable directory root and charged byte count.
     -- A protected part's directory leaf names every sealed payload page in order.
     -- Exactly the protected alternative owns a nonempty set of unit digests.

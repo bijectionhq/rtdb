@@ -32,6 +32,7 @@ pub use register::CensusHostRegister;
 pub(crate) use fold::{CensusSummary, Row, RowId};
 pub use timeline::RowTimeline;
 use timeline::Contribution;
+pub(crate) use timeline::PackedTimeline;
 
 use std::collections::BTreeMap;
 

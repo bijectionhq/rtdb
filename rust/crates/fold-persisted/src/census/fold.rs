@@ -24,7 +24,7 @@ pub(crate) struct Row(Arc<RowTimeline>);
 impl held::ShownRow for Row {}
 
 impl Row {
-    fn new(timeline: RowTimeline) -> Self { Self(Arc::new(timeline)) }
+    pub(crate) fn new(timeline: RowTimeline) -> Self { Self(Arc::new(timeline)) }
 
     fn make_mut(&mut self) -> &mut RowTimeline { Arc::make_mut(&mut self.0) }
 }

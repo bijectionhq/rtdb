@@ -188,6 +188,11 @@ fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
 }
 
 #[test]
+fn catalog_refuses_absolute_census_timestamps() {
+    refuses_retired_page_format(41);
+}
+
+#[test]
 fn catalog_refuses_the_fixed_width_census_encoding() {
     refuses_retired_page_format(40);
 }

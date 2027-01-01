@@ -26,7 +26,7 @@ use super::{delta_bytes, walk};
 mod census_pages_step;
 use census_pages_step::{LeafEdit, Renaming, Revision};
 
-const SNAPSHOT_FORMAT: u32 = 7;
+const SNAPSHOT_FORMAT: u32 = 8;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CensusPages {
@@ -46,32 +46,52 @@ struct Node {
 /// Leaves are ordered by (table, row). An absent table or timeline
 /// repeats the preceding one. A leaf is self-contained.
 mod leaf {
-    use super::{Row, RowId};
+    use super::{Row, RowId, census_shape};
+    use crate::census::PackedTimeline;
     use rtdb_storage_encoding::id::Iid;
-    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+    use serde::{Deserializer, Serializer, de::{Error as _, SeqAccess, Visitor}};
 
     pub(super) fn serialize<S: Serializer>(rows: &[(RowId, Row)], output: S) -> Result<S::Ok, S::Error> {
         let mut last_table = None;
         let mut last_row = None;
         output.collect_seq(rows.iter().map(|((table, iid), row)| {
             let new_table = last_table.replace(table) != Some(table);
-            let new_row = last_row.replace(row) != Some(row);
-            (new_table.then_some(table), iid, new_row.then_some(row))
+            let previous = last_row.replace(row);
+            let changed = (previous != Some(row)).then(|| PackedTimeline::pack(row, previous.map(|row| &**row)));
+            (new_table.then_some(table), iid, changed)
         }))
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<(RowId, Row)>, D::Error> {
-        let entries = Vec::<(Option<Iid>, Iid, Option<Row>)>::deserialize(input)?;
-        let mut rows: Vec<(RowId, Row)> = Vec::with_capacity(entries.len());
-        for (table, iid, row) in entries {
-            let prev = rows.last();
-            let table = table.or_else(|| prev.map(|((table, _), _)| *table))
-                .ok_or_else(|| D::Error::custom("A census leaf starts without a table"))?;
-            let row = row.or_else(|| prev.map(|(_, row)| row.clone()))
-                .ok_or_else(|| D::Error::custom("A census leaf starts without a timeline"))?;
-            rows.push(((table, iid), row));
+        input.deserialize_seq(Leaf)
+    }
+
+    struct Leaf;
+
+    impl<'de> Visitor<'de> for Leaf {
+        type Value = Vec<(RowId, Row)>;
+
+        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.write_str("the rows of a census leaf")
         }
-        Ok(rows)
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut input: A) -> Result<Self::Value, A::Error> {
+            let count = input.size_hint().filter(|&n| census_shape::is_leaf(n, 0))
+                .ok_or_else(|| A::Error::custom("A census leaf has an invalid row count"))?;
+            let mut rows: Vec<(RowId, Row)> = Vec::with_capacity(count);
+            while let Some((table, iid, row)) = input.next_element::<(Option<Iid>, Iid, Option<PackedTimeline>)>()? {
+                let previous = rows.last();
+                let table = table.or_else(|| previous.map(|((table, _), _)| *table))
+                    .ok_or_else(|| A::Error::custom("A census leaf starts without a table"))?;
+                let row = match row {
+                    Some(packed) => Row::new(packed.unpack(previous.map(|(_, row)| &**row))),
+                    None => previous.map(|(_, row)| row.clone())
+                        .ok_or_else(|| A::Error::custom("A census leaf starts without a timeline"))?,
+                };
+                rows.push(((table, iid), row));
+            }
+            Ok(rows)
+        }
     }
 }
 

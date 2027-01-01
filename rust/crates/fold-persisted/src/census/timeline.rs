@@ -31,6 +31,95 @@ impl Contribution {
     }
 }
 
+/// XOR records only the bits that differ from a nearby timestamp. This
+/// round-trips the whole signed range, even across the two time sentinels.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PackedContribution {
+    size: RowSize,
+    system_from: i64,
+    version: u64,
+    ordinal: u64,
+}
+
+impl PackedContribution {
+    fn pack(value: Contribution, at: Timestamp) -> Self {
+        let Contribution { size, system_from, version, ordinal } = value;
+        Self { size, system_from: system_from.0 ^ at.0, version, ordinal }
+    }
+
+    fn unpack(self, at: Timestamp) -> Contribution {
+        let Self { size, system_from, version, ordinal } = self;
+        Contribution { size, system_from: Timestamp(system_from ^ at.0), version, ordinal }
+    }
+}
+
+/// A census leaf starts at zero. Each following row uses the preceding
+/// row's time, and every timestamp inside the row uses that row's time.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PackedTimeline<C = Vec<(i64, Option<PackedContribution>)>> {
+    at: i64,
+    current: Option<PackedContribution>,
+    changes: C,
+}
+
+/// Stream scheduled changes straight from the tree. A page is encoded both
+/// when written and when checking a decoded page for canonical form.
+struct PackedChanges<'a>(&'a RowTimeline);
+
+impl Serialize for PackedChanges<'_> {
+    fn serialize<S: serde::Serializer>(&self, output: S) -> std::result::Result<S::Ok, S::Error> {
+        let at = self.0.at;
+        output.collect_seq(self.0.changes.iter().map(|(time, entry)| {
+            (time.0 ^ at.0, entry.map(|value| PackedContribution::pack(value, at)))
+        }))
+    }
+}
+
+impl PackedTimeline {
+    pub(crate) fn pack<'a>(row: &'a RowTimeline, previous: Option<&RowTimeline>) -> impl Serialize + 'a {
+        let value = |entry| PackedContribution::pack(entry, row.at);
+        PackedTimeline {
+            at: row.at.0 ^ previous.map_or(0, |prev| prev.at.0),
+            current: row.current.map(value),
+            changes: PackedChanges(row),
+        }
+    }
+
+    pub(crate) fn unpack(self, previous: Option<&RowTimeline>) -> RowTimeline {
+        let at = Timestamp(self.at ^ previous.map_or(0, |prev| prev.at.0));
+        let value = |entry: PackedContribution| entry.unpack(at);
+        RowTimeline {
+            at,
+            current: self.current.map(value),
+            changes: self.changes.into_iter()
+                .map(|(time, entry)| (Timestamp(time ^ at.0), entry.map(value)))
+                .collect(),
+        }
+    }
+}
+
+#[test]
+fn census_times_and_scheduled_versions_survive_both_time_sentinels() {
+    use bincode::Options;
+
+    let value = Contribution {
+        size: RowSize { key_bytes: 1, value_bytes: u64::MAX, index_bytes: 20 },
+        system_from: Timestamp::MIN, version: u64::MAX, ordinal: u64::MAX - 1,
+    };
+    let first = RowTimeline {
+        at: Timestamp::MIN,
+        current: None,
+        changes: BTreeMap::from([(Timestamp(-1), Some(value)), (Timestamp(0), None), (Timestamp(i64::MAX - 1), Some(value))]),
+    };
+    let last = RowTimeline { at: Timestamp::MAX, current: Some(value), changes: BTreeMap::new() };
+    let codec = bincode::DefaultOptions::new().with_varint_encoding();
+    for (row, previous) in [(&first, None), (&last, Some(&first)), (&first, Some(&last))] {
+        let bytes = codec.serialize(&PackedTimeline::pack(row, previous)).unwrap();
+        let decoded: PackedTimeline = codec.deserialize(&bytes).unwrap();
+        assert_eq!(&decoded.unpack(previous), row);
+    }
+}
+
 /// One key's contribution as valid time advances with the database's system time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowTimeline {

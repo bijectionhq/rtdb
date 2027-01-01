@@ -15808,9 +15808,10 @@ rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	changes	shell
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	checked	shell	refuses an empty branch or a label outside the census radix; the order and the names of its children are for `require_directory`; open callees: require_directory (catalog/pages.rs)
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	children	shell	gives the children of a checked branch, and none for a leaf
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	cut	shell	groups rows or edits by the label of `key_at` with `push_under`
-rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	deserialize	shell	Expands a missing table or timeline from the previous row of the leaf and refuses absence on the first row.
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	deserialize	shell	Reads a length-prefixed sequence of census rows with the leaf visitor.
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	edited	shell	routes the map difference together and keeps the tree when it is empty
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	encode_snapshot	shell	packs the rows of a census and emits its root page
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	expecting	shell	Describes the expected census sequence to the decoder.
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	fits_leaf	shell	applies census_shape::is_leaf to the row and scheduled change counts
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	life_edges	shell	walks the pages of a test census and records each edge once
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	localize	shell	passes the root to its node; census_pages_step::localizing and keeps_branch decide there
@@ -15829,6 +15830,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update	shell	
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update_branch	shell	replaces changed children in key order and census_pages_step::keeps_page drops an empty branch
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	update_leaf	shell	applies census_pages_step::leaf_edit to each edit before packing the surviving rows
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	valid_labels	shell	asks census_shape::is_label for every child of a nonempty directory
+rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	visit_seq	shell	Bounds the row count before allocation and expands references to the preceding row within this leaf.
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	write	shell	writes the fresh pages of a tree, children first
 rust/crates/fold-persisted/src/catalog_image/pages/census_pages.rs	write_snapshot	shell	puts each page of a snapshot
 rust/crates/fold-persisted/src/catalog_image/pages/codec.rs	canonical	shell	refuses the bytes that `is_encoding` refuses
@@ -16229,9 +16231,12 @@ rust/crates/fold-persisted/src/census/timeline.rs	holds	shell	asks whether any c
 rust/crates/fold-persisted/src/census/timeline.rs	index_at	shell	looks up the first containing interval and defaults missing index bytes
 rust/crates/fold-persisted/src/census/timeline.rs	mask	shell	applies the masking fold and stores the current and future contributions
 rust/crates/fold-persisted/src/census/timeline.rs	next_change	shell	reads the first change time from the ordered map
+rust/crates/fold-persisted/src/census/timeline.rs	pack	shell	Records the differing timestamp bits against the previous timeline or current row.
 rust/crates/fold-persisted/src/census/timeline.rs	reindex	shell	remeasures current and future contributions at index boundaries
 rust/crates/fold-persisted/src/census/timeline.rs	scheduled_changes	shell	reads the number of future changes in the ordered map
+rust/crates/fold-persisted/src/census/timeline.rs	serialize	shell	Streams each future change from the ordered map relative to the row time.
 rust/crates/fold-persisted/src/census/timeline.rs	set_changes	shell	writes its arguments into the field that it names
+rust/crates/fold-persisted/src/census/timeline.rs	unpack	shell	Reconstructs the absolute timeline and contribution times from the stored differing bits.
 rust/crates/fold-persisted/src/census/timeline.rs	value_at	shell	selects the latest change through the requested time or the current contribution
 rust/crates/fold-persisted/src/census/timeline.rs	versions	shell	iterates present contributions now and at future changes
 rust/crates/fold-persisted/src/census/timeline.rs	write	shell	packages the size as a contribution at the write time

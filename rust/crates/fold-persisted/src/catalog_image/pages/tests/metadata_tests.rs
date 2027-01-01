@@ -149,14 +149,16 @@ async fn scheduled_census_changes_split_a_page_even_at_the_last_table_digit() ->
 
 #[test]
 fn compact_census_leaves_repeat_only_the_immediately_preceding_fields() -> Result<()> {
-    use crate::census::{CensusFold, Row, RowSize};
+    use crate::census::{CensusFold, RowSize};
     use census_pages::CensusPage;
     use rtdb_storage_encoding::id::Iid;
     use rtdb_value::time::Interval;
 
+    type Contribution = (RowSize, i64, u64, u64);
+    type Timeline = (i64, Option<Contribution>, Vec<(i64, Option<Contribution>)>);
     #[derive(serde::Serialize)]
     enum Wire {
-        Leaf(Vec<(Option<Iid>, Iid, Option<Row>)>),
+        Leaf(Vec<(Option<Iid>, Iid, Option<Timeline>)>),
     }
 
     let at = Timestamp(10);
@@ -168,21 +170,29 @@ fn compact_census_leaves_repeat_only_the_immediately_preceding_fields() -> Resul
     }
     let rows: Vec<_> = census.rows().iter().map(|(&id, row)| (id, row.clone())).collect();
     let encoded = encode_census(&CensusPage::Leaf(rows.clone()))?;
+    let timeline = |delta, value_bytes| -> Timeline {
+        let size = RowSize { key_bytes: 8, value_bytes, index_bytes: 0 };
+        // The contribution starts at the row's time, so its relative time is zero.
+        (delta, Some((size, 0, 0, 0)), Vec::new())
+    };
     let fields = vec![
-        (Some(a), a, Some(rows[0].1.clone())), (None, b, None),
-        (Some(b), a, None), (None, b, Some(rows[3].1.clone())),
+        (Some(a), a, Some(timeline(10, 17))), (None, b, None),
+        (Some(b), a, None), (None, b, Some(timeline(0, 80_000))),
     ];
     assert_eq!(encoded, encode_census(&Wire::Leaf(fields.clone()))?);
     let CensusPage::Leaf(restored) = decode_census(&encoded)? else { panic!("expected leaf") };
     assert_eq!(restored, rows);
 
     for (index, table, row) in [
-        (0, None, Some(rows[0].1.clone())), (0, Some(a), None),
-        (1, Some(a), None), (1, None, Some(rows[0].1.clone())),
+        (0, None, Some(timeline(10, 17))), (0, Some(a), None),
+        (1, Some(a), None), (1, None, Some(timeline(0, 17))),
     ] {
         let mut bad = fields.clone();
         bad[index] = (table, fields[index].1, row);
         assert!(decode_census::<CensusPage>(&encode_census(&Wire::Leaf(bad))?).is_err());
+    }
+    for invalid in [Vec::new(), vec![fields[0].clone(); 513]] {
+        assert!(decode_census::<CensusPage>(&encode_census(&Wire::Leaf(invalid))?).is_err());
     }
     let mut extra = encoded.to_vec();
     extra.push(0);
@@ -224,8 +234,8 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
     let root_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::super::database_id(db).0), hex(&keys.name(&digest))))?;
     let mut wrong = raw_store.read_object(&root_key, rtdb_store::ObjectRead::Whole).await?.to_vec();
     // The root variant and format each occupy one byte in the compact encoding.
-    assert_eq!(&wrong[..2], &[2, 7]);
-    wrong[1] = 6;
+    assert_eq!(&wrong[..2], &[2, 8]);
+    wrong[1] = 7;
     let wrong_digest = sha256(&wrong);
     let wrong_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::super::database_id(db).0), hex(&keys.name(&wrong_digest))))?;
     put_unit(&raw_store, &wrong_key, Bytes::from(wrong)).await;
