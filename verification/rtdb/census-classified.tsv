@@ -26900,10 +26900,14 @@ rust/crates/query-scan/src/scan_parts.rs	remaining	shell	reads the bound of an o
 rust/crates/query-scan/src/scan_parts.rs	try_filter	shell	checks each filter_target before filter_union admits building and sharing one filter across all local partitions
 rust/crates/query-scan/src/scan_tasks.rs	advance	shell	partitions the top range and funds intersecting children in stack order
 rust/crates/query-scan/src/scan_tasks.rs	child	shell	wraps child_ends bounds as an IID page range
+rust/crates/query-scan/src/scan_tasks.rs	child_work	shell	funds the exact intersection count and gathers pages_of_part for one bucket
+rust/crates/query-scan/src/scan_tasks.rs	children	shell	fills child slots in stack_buckets order before committing the stack change
+rust/crates/query-scan/src/scan_tasks.rs	covers_task	shell	checks containment of the task range against its source page descriptors
 rust/crates/query-scan/src/scan_tasks.rs	index_bytes	shell	uses checked byte accounting for the page index allocation
 rust/crates/query-scan/src/scan_tasks.rs	look_ahead	shell	observes the bounded queue and requests one append at its end
 rust/crates/query-scan/src/scan_tasks.rs	new	shell	funds the range stack and queues a root for nonempty input
 rust/crates/query-scan/src/scan_tasks.rs	next	shell	drains the ready queue before partitioning more work
+rust/crates/query-scan/src/scan_tasks.rs	partition_error	shell	constructs the SCAN_PAGE_RANGE anomaly for an impossible partition
 rust/crates/query-scan/src/scan_tasks.rs	prefetch_one	shell	funds the optional queue and appends the next available task
 rust/crates/query-scan/src/scan_tasks.rs	size	shell	constructs the scan allocation anomaly
 rust/crates/query-scan/src/side_index/capture.rs	admission	shell	opens the admission of a read against the partition budget

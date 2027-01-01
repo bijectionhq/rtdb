@@ -66,39 +66,61 @@ impl ScanTaskPlan {
         let mut ready = match self.ready.take() {
             Some(ready) => ready,
             None => {
-                let reservation = self.memory.reserve(READY_TASK_BYTES).ok()?;
+                let reservation = scan_tasks_step::speculative(self.memory.reserve(READY_TASK_BYTES))?;
                 ReadyTasks { tasks: VecDeque::with_capacity(SCAN_LOOK_AHEAD_TASKS), _reservation: reservation }
             }
         };
-        ready.tasks.extend(self.advance().ok().flatten());
+        ready.tasks.extend(scan_tasks_step::speculative(self.advance()).flatten());
         if scan_tasks_step::keep_ready(ready.tasks.len()) { self.ready = Some(ready); }
         Some(())
     }
 
-    #[allow(clippy::indexing_slicing, reason = "Every task takes its pages from the first one, which numbers `ranges`.")]
     fn advance(&mut self) -> Result<Option<ScanTask>> {
+        use scan_tasks_step::PartitionStep;
         while let Some(work) = self.stack.last() {
-            if work.task.pages.iter().all(|index|self.ranges[*index].contains(work.task.range)) {
-                return Ok(self.stack.pop().map(|work| work.task));
-            }
-            let depth = scan_tasks_step::next_depth(work.depth)
-                .ok_or_else(|| invalid(crate::errors::SCAN_PAGE_RANGE, "Page bounds cannot be partitioned by IID"))?;
-            // The stack hands back the bucket pushed last, which is the one to read first.
-            let mut children = [const { None }; 4];
-            for (child, bucket) in children.iter_mut().zip(scan_tasks_step::stack_buckets()) {
-                let range = work.task.range.child(work.depth,bucket);
-                let count = work.task.pages.iter().filter(|index|self.ranges[**index].intersects(range)).count();
-                if !scan_tasks_step::has_pages(count) { continue; }
-                let reservation = self.memory.reserve(index_bytes(count)?)?;
-                let mut pages = Vec::with_capacity(count);
-                pages_of_part(&self.ranges, &work.task.pages, range, &mut pages);
-                *child = Some(Work { task: ScanTask { range,pages,_reservation: reservation },depth });
-            }
+            let covered = self.covers_task(&work.task);
+            let step = scan_tasks_step::partition_step(covered, work.depth).ok_or_else(partition_error)?;
+            let children = match step {
+                PartitionStep::Emit => return Ok(self.stack.pop().map(|work| work.task)),
+                PartitionStep::Split(depth) => self.children(work, depth)?,
+            };
             self.stack.pop();
             self.stack.extend(children.into_iter().flatten());
         }
         Ok(None)
     }
+
+    fn covers_task(&self, task: &ScanTask) -> bool {
+        task.pages.iter().all(|index| {
+            self.ranges.get(*index).is_some_and(|range| range.contains(task.range))
+        })
+    }
+
+    fn children(&self, work: &Work, depth: u8) -> Result<[Option<Work>; 4]> {
+        let mut children = [const { None }; 4];
+        for (child, bucket) in children.iter_mut().zip(scan_tasks_step::stack_buckets()) {
+            let range = work.task.range.child(work.depth, bucket);
+            *child = self.child_work(&work.task.pages, range, depth)?;
+        }
+        Ok(children)
+    }
+
+    fn child_work(&self, parent: &[usize], range: PageRange, depth: u8) -> Result<Option<Work>> {
+        let mut count = 0;
+        for index in parent {
+            let page = self.ranges.get(*index).ok_or_else(partition_error)?;
+            if page.intersects(range) { count += 1; }
+        }
+        if !scan_tasks_step::has_pages(count) { return Ok(None); }
+        let reservation = self.memory.reserve(index_bytes(count)?)?;
+        let mut pages = Vec::with_capacity(count);
+        pages_of_part(&self.ranges, parent, range, &mut pages);
+        Ok(Some(Work { task: ScanTask { range, pages, _reservation: reservation }, depth }))
+    }
+}
+
+fn partition_error() -> rtdb_value::error::Anomaly {
+    invalid(crate::errors::SCAN_PAGE_RANGE, "Page bounds cannot be partitioned by IID")
 }
 fn index_bytes(count: usize) -> Result<usize> { rtdb_storage_encoding::byte_sum::ByteSum::of(count).times(std::mem::size_of::<usize>()).plus(256).bytes_or(size) }
 fn size() -> rtdb_value::error::Anomaly { invalid(crate::errors::SCAN_TASK_SIZE,"Scan task allocation exceeds addressable memory") }
@@ -107,6 +129,16 @@ fn size() -> rtdb_value::error::Anomaly { invalid(crate::errors::SCAN_TASK_SIZE,
 mod tests {
     use super::*;
     fn root() -> PageRange { PageRange { lower: Iid([0;16]),upper: Iid([255;16]) } }
+
+    #[test]
+    fn full_depth_emits_only_a_covered_task() {
+        use scan_tasks_step::{partition_step, PartitionStep};
+        assert!(matches!(partition_step(false, 63), Some(PartitionStep::Split(64))));
+        assert!(matches!(partition_step(true, 64), Some(PartitionStep::Emit)));
+        assert!(partition_step(false, 64).is_none());
+        assert_eq!(scan_tasks_step::speculative(Err::<usize, _>(1)), None);
+        assert_eq!(scan_tasks_step::speculative(Ok::<_, usize>(2)), Some(2));
+    }
 
     #[test]
     fn ancestor_pages_repeat_across_all_children_in_prefix_order() {

@@ -148185,6 +148185,8 @@
     },
     "rust/crates/query-scan": {
       "required": {
+        "rtdb_query_scan::scan_tasks::scan_tasks_step::speculative": "rust/crates/query-scan/src/scan_tasks_step.rs",
+        "rtdb_query_scan::scan_tasks::scan_tasks_step::partition_step": "rust/crates/query-scan/src/scan_tasks_step.rs",
         "rtdb_query_scan::page_skip::a_joined_test_holds": "rust/crates/query-scan/src/page_skip.rs",
         "rtdb_query_scan::page_skip::constant_tests": "rust/crates/query-scan/src/page_skip.rs",
         "rtdb_query_scan::basis::basis_step::clock": "rust/crates/query-scan/src/basis/basis_step.rs",
@@ -148333,6 +148335,18 @@
         "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
+        "query_scan_speculative": {
+          "function": "rtdb_query_scan::scan_tasks::scan_tasks_step::speculative",
+          "file": "rust/crates/query-scan/src/scan_tasks_step.rs",
+          "find": "Ok(value) => Some(value),",
+          "replace": "Ok(value) => None,"
+        },
+        "query_scan_partition_step": {
+          "function": "rtdb_query_scan::scan_tasks::scan_tasks_step::partition_step",
+          "file": "rust/crates/query-scan/src/scan_tasks_step.rs",
+          "find": "if covered { return Some(PartitionStep::Emit); }",
+          "replace": "if !covered { return Some(PartitionStep::Emit); }"
+        },
         "scan_exact_as_done": {
           "function": "rtdb_query_scan::bound_tie::turn",
           "file": "rust/crates/query-scan/src/bound_tie.rs",

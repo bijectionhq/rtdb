@@ -73,3 +73,32 @@ pub(crate) fn stack_capacity() -> usize {
 pub(crate) fn plan_overhead(work_bytes: usize) -> usize {
     stack_capacity() * work_bytes + 512
 }
+
+/// Speculation cannot consume the error of a subsequent demand read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        result matches Ok(value) ==> out == Some(value),
+        result is Err ==> out is None,
+))]
+pub(crate) fn speculative<T, E>(result: Result<T, E>) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(_failure) => None,
+    }
+}
+
+pub(crate) enum PartitionStep { Emit, Split(u8) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out == Some(PartitionStep::Emit)) <==> covered,
+        (out is None) <==> (!covered && depth >= 64),
+        !covered && depth < 64 ==> out == Some(PartitionStep::Split((depth + 1) as u8)),
+))]
+pub(crate) fn partition_step(covered: bool, depth: u8) -> Option<PartitionStep> {
+    if covered { return Some(PartitionStep::Emit); }
+    match next_depth(depth) {
+        Some(next) => Some(PartitionStep::Split(next)),
+        None => None,
+    }
+}
