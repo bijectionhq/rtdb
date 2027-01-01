@@ -1229,7 +1229,7 @@ impl SegmentCompactor {
     fn write_plain_pages(&self, inputs: &[InputSegment], outputs: &mut [MergeOutput], dealt: Dealt<PageEvent>, path: &[u8],
         cancellation: &CancellationToken) -> Result<()> {
         for (index, events) in dealt.into_outputs() {
-            outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, path.to_vec(), &self.config, &self.memory, cancellation)
+            outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, path, &self.config, &self.memory, cancellation)
                 .map_err(|error| UnaccountedFile::blamed(error, &unread_files(inputs)))?;
         }
         Ok(())
@@ -1317,7 +1317,7 @@ impl SegmentCompactor {
         let page = EventBatch::new(batch.as_record_batch().clone())?;
         let stored = (0..events.len()).map(|row| page.read_event(row)).collect::<Result<Vec<_>>>()?;
         drop(page);
-        output.write_page(batch, page_memory.used_bytes(), events, path.to_vec(), &self.config, &self.memory, cancellation)?;
+        output.write_page(batch, page_memory.used_bytes(), events, path, &self.config, &self.memory, cancellation)?;
         Ok((stored, charge))
     }
 
@@ -1431,7 +1431,7 @@ impl MergeOutput {
         self.spill_page(&batch, memory, cancellation)
     }
 
-    fn write(&mut self, events: &[PageEvent], path: Vec<u8>, config: &MergeConfig, memory: &Arc<MemoryBudget>,
+    fn write(&mut self, events: &[PageEvent], path: &[u8], config: &MergeConfig, memory: &Arc<MemoryBudget>,
         cancellation: &CancellationToken) -> Result<()> {
         crate::unless_closed(cancellation)?;
         if events.is_empty() { return Ok(()); }
@@ -1466,7 +1466,7 @@ impl MergeOutput {
         Ok(None)
     }
 
-    fn write_page(&mut self, batch: FundedBatch, bytes: usize, events: &[PageEvent], path: Vec<u8>,
+    fn write_page(&mut self, batch: FundedBatch, bytes: usize, events: &[PageEvent], path: &[u8],
         config: &MergeConfig, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
         crate::unless_closed(cancellation)?;
         if let Some(batch) = self.retain_page(batch, bytes, events.len(), config.page_size)? {
@@ -1483,15 +1483,10 @@ impl MergeOutput {
         writer.write_event_page(batch.as_record_batch(), memory)
     }
 
-    fn record_leaf(&mut self, path: Vec<u8>, events: &[PageEvent]) -> Result<()> {
-        let bytes = events.iter().try_fold(0usize, |bytes, event| {
-            bytes.checked_add(event.stored_bytes()?).ok_or_else(|| crate::invalid("Compaction row size overflow"))
-        })?;
-        self.bytes = self.bytes.saturating_add(bytes as u64);
-        self.leaves.push(layout::Leaf {
-            page: self.leaves.len(), path, rows: events.len(), bytes,
-            min_recency: events.iter().filter_map(|event| event.recency).min(), max_recency: events.iter().filter_map(|event| event.recency).max(),
-        });
+    fn record_leaf(&mut self, path: &[u8], events: &[PageEvent]) -> Result<()> {
+        let leaf = layout::Leaf::of(self.leaves.len(), path, events)?;
+        self.bytes = self.bytes.saturating_add(leaf.bytes as u64);
+        self.leaves.push(leaf);
         Ok(())
     }
 
@@ -1518,7 +1513,7 @@ impl MergeOutput {
     }
 
     pub(crate) fn max_recency(&self) -> Option<Timestamp> {
-        self.leaves.iter().filter_map(|leaf| leaf.max_recency).max()
+        self.leaves.iter().filter_map(|leaf| leaf.recency.map(|(_, high)| high)).max()
     }
 
     #[cfg(test)]

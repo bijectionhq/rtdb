@@ -1433,7 +1433,7 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
         let mut spilled = spill(schema.clone(), &memory);
         for output in [&mut retained, &mut spilled] {
             for (rows, path) in &tasks {
-                output.write(&events[rows.clone()], path.clone(), &config, &memory, &cancellation).unwrap();
+                output.write(&events[rows.clone()], path, &config, &memory, &cancellation).unwrap();
             }
         }
         assert!(matches!(&retained.pages, MergePages::Retained(pages) if pages.batches.len() == tasks.len()));
@@ -1462,6 +1462,25 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
 }
 
 #[test]
+fn a_merge_leaf_keeps_the_planned_prefix_and_both_recency_extremes() -> Result<()> {
+    let rows = [5, -12, 8, 0].map(|time| StoredEvent {
+        iid: Iid([0b01101100; 16]), system_from: Timestamp(0), valid_time: Interval::ALL,
+        entity_key: None, commit_position: 0, position: None, origin: None,
+        operation: StoredOperation::DELETE, recency: Some(Timestamp(time)),
+    });
+    let events = page(&rows);
+    let path = [1, 2, 3, 0].repeat(16);
+    let leaf = layout::Leaf::of(0, &path, &events)?;
+    assert_eq!(leaf.recency, Some((Timestamp(-12), Timestamp(8))));
+    assert_eq!(leaf.rows, events.len());
+    assert_eq!(leaf.bytes, events.iter().map(|event| event.stored_bytes().unwrap()).sum::<usize>());
+    assert!(layout::Leaf::of(0, &[1, 2, 2], &events).is_err());
+    assert!(layout::Leaf::of(0, &[1; 65], &events).is_err());
+    assert!(layout::Leaf::of(0, &[], &[]).is_err());
+    Ok(())
+}
+
+#[test]
 fn historical_replay_keeps_all_rows_across_sparse_recency_cells() -> Result<()> {
     use rtdb_format::metadata::MetadataNode;
 
@@ -1484,7 +1503,7 @@ fn historical_replay_keeps_all_rows_across_sparse_recency_cells() -> Result<()> 
             operation: StoredOperation::DELETE,
             recency: Some(Timestamp(recencies[usize::from(iid) % recencies.len()])),
         }).collect::<Vec<_>>();
-        output.write(&page(&rows), Vec::new(), &config, &memory, &cancel)?;
+        output.write(&page(&rows), &[], &config, &memory, &cancel)?;
     }
     let output = output.finish(&memory, &cancel)?.normalize(
         &TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancel,
@@ -1537,7 +1556,7 @@ fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
             });
             let events = page(&rows);
             for output in [&mut retained, &mut spilled] {
-                output.write(&events, path.clone(), &config, &memory, &cancellation).unwrap();
+                output.write(&events, &path, &config, &memory, &cancellation).unwrap();
             }
         }
         let normalize = |output: MergeOutput| {
@@ -1597,7 +1616,7 @@ fn flat_compaction_pages_over_the_aggregate_retention_cap_spill_in_task_order() 
         }).collect::<Vec<_>>();
         for (index, event) in events.iter().enumerate() {
             let input = EventBatch::new(build_event_batch(std::slice::from_ref(event), schema.put.as_deref().cloned(), None).unwrap()).unwrap();
-            output.write(&input.page_events().unwrap(), vec![index as u8], &config, &memory, &cancellation).unwrap();
+            output.write(&input.page_events().unwrap(), &[index as u8], &config, &memory, &cancellation).unwrap();
             assert_eq!(matches!(output.pages, MergePages::Writing(_)), index + 1 == count);
         }
         let output = output.finish(&memory, &cancellation).unwrap();
@@ -1630,7 +1649,7 @@ fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
     let staged = || {
         let mut output = MergeOutput::pending(spill.clone(), None, &[], schema.clone());
         for (index, event) in events.iter().enumerate() {
-            output.write(&page(std::slice::from_ref(event)), vec![index as u8], &config, &memory, &cancellation).unwrap();
+            output.write(&page(std::slice::from_ref(event)), &[index as u8], &config, &memory, &cancellation).unwrap();
         }
         output.finish(&memory, &cancellation).unwrap()
     };
@@ -1662,7 +1681,7 @@ fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_out
     let staged = |spill| {
         let mut output = MergeOutput::pending(spill, None, &[], schema.clone());
         output.start_spill(&memory, &cancellation).unwrap();
-        output.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
+        output.write(&page(&events), &[], &config, &memory, &cancellation).unwrap();
         output.finish(&memory, &cancellation).unwrap()
     };
     let normalize = |output: MergeOutput| output.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
@@ -1711,7 +1730,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
     let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
     assert!(!schema.supports_retention());
     let mut spill = spill(schema, &memory);
-    spill.write(&input.page_events().unwrap(), vec![], &config, &memory, &cancellation).unwrap();
+    spill.write(&input.page_events().unwrap(), &[], &config, &memory, &cancellation).unwrap();
     let spill = spill.finish(&memory, &cancellation).unwrap();
 
     let expected = rtdb_format::batch::copy_event_batch_with_recency(&events, fields.clone(), None, false).unwrap();
@@ -1778,10 +1797,10 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
             EventBatch::new(build_event_batch(events, fields.clone(), None).unwrap()).unwrap().page_events().unwrap()
         };
         if name == "split" {
-            spill.write(&events_in(&events), vec![], &config, &memory, &cancellation).unwrap();
+            spill.write(&events_in(&events), &[], &config, &memory, &cancellation).unwrap();
         } else {
-            spill.write(&events_in(&events[..2]), vec![0], &config, &memory, &cancellation).unwrap();
-            spill.write(&events_in(&events[2..]), vec![2], &config, &memory, &cancellation).unwrap();
+            spill.write(&events_in(&events[..2]), &[0], &config, &memory, &cancellation).unwrap();
+            spill.write(&events_in(&events[2..]), &[2], &config, &memory, &cancellation).unwrap();
         }
         let spill = spill.finish(&memory, &cancellation).unwrap();
 
@@ -2250,7 +2269,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
         let mut out = spill(output_schema.clone(), &memory);
         out.label_column = label_column.map(str::to_owned);
         out.unit_salt = salt;
-        out.write(&page_events, vec![], &config, &memory, &cancellation).unwrap();
+        out.write(&page_events, &[], &config, &memory, &cancellation).unwrap();
         let out = out.finish(&memory, &cancellation).unwrap();
         let normalized = out
             .normalize(
@@ -2531,7 +2550,7 @@ fn arrow_and_parquet_judge_the_same_final_attachments_horizons_and_erase_markers
     ] {
         let mut out = MergeOutput::pending(spill_region(u64::MAX), Some(day), &[], schema.clone());
         let rows = EventBatch::new(build_event_batch(&[first.clone(), last], Some(fields.clone()), None)?)?;
-        out.write(&rows.page_events()?, vec![], &config, &memory, &cancellation)?;
+        out.write(&rows.page_events()?, &[], &config, &memory, &cancellation)?;
         let out = out.finish(&memory, &cancellation)?;
         let normalize = |target| layout::normalize_with_target(&out, &table, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
         let arrow = normalize(ColdTarget::arrow(1))?;
@@ -2574,7 +2593,7 @@ fn an_output_that_parquet_cannot_hold_is_written_warm_and_its_graduation_is_refu
     };
     let staged = || {
         let mut output = MergeOutput::pending(spill_region(u64::MAX), Some(day), &[], schema.clone());
-        output.write(&page(std::slice::from_ref(&event)), Vec::new(), &config, &memory, &cancellation).unwrap();
+        output.write(&page(std::slice::from_ref(&event)), &[], &config, &memory, &cancellation).unwrap();
         output.finish(&memory, &cancellation).unwrap()
     };
     let key = TrieKey::new(1, Some(day), Vec::new(), Version(1)).unwrap();

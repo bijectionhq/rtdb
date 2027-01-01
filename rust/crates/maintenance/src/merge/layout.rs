@@ -25,15 +25,39 @@ use super::planner::bucket;
 mod layout_step;
 use layout_step::{Owner, SplitRoute, TreeRoute, Turn, Visit};
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct Leaf {
-    pub page: usize,
-    pub path: Vec<u8>,
-    pub rows: usize,
+    page: usize,
+    /// The task path is the first `depth` base-four digits of any IID in the page.
+    first: Iid,
+    depth: usize,
+    pub(super) rows: usize,
     /// What the rows take on a page of the output.
-    pub bytes: usize,
-    pub min_recency: Option<Timestamp>,
-    pub max_recency: Option<Timestamp>,
+    pub(super) bytes: usize,
+    pub(super) recency: Option<(Timestamp, Timestamp)>,
+}
+
+impl Leaf {
+    pub(super) fn of(page: usize, path: &[u8], events: &[PageEvent]) -> Result<Self> {
+        let first = events.first().ok_or_else(|| crate::invalid("A merge leaf has no rows"))?.iid;
+        if path.len() > 64 || !super::planner::matches_path(first, path) {
+            return Err(crate::invalid("A merge leaf is outside its task path"));
+        }
+        let mut bytes = 0usize;
+        let mut recency: Option<(Timestamp, Timestamp)> = None;
+        for event in events {
+            bytes = layout_step::joined(bytes, event.stored_bytes()?).ok_or_else(|| crate::invalid("Compaction row size overflow"))?;
+            if let Some(time) = event.recency {
+                let (low, high) = recency.unwrap_or((time, time));
+                recency = Some((low.min(time), high.max(time)));
+            }
+        }
+        Ok(Self { page, first, depth: path.len(), rows: events.len(), bytes, recency })
+    }
+
+    fn part(&self, depth: usize) -> Option<u8> {
+        (depth < self.depth).then(|| bucket(self.first, depth))
+    }
 }
 
 pub fn cell_boundary(recency: Timestamp, width: i64) -> Result<Timestamp> {
@@ -268,9 +292,8 @@ impl<'a> FinalWriter<'a> {
 
     fn branch(&mut self, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf], depth: usize, limit: PageLimit) -> Result<usize> {
         let mut children = [None; 4];
-        for (part, child) in children.iter_mut().enumerate() {
-            let matching: Vec<_> = leaves.iter().filter(|leaf| leaf.path.get(depth) == Some(&(part as u8))).cloned().collect();
-            if !matching.is_empty() { *child = Some(self.tree(read, &matching, depth + 1, limit)?); }
+        for (child, matching) in children.iter_mut().zip(branch_groups(leaves, depth)?) {
+            if !matching.is_empty() { *child = Some(self.tree(read, matching, depth + 1, limit)?); }
         }
         self.metadata.write_iid_branch(children)
     }
@@ -318,16 +341,28 @@ impl<'a> FinalWriter<'a> {
     }
 }
 
-/// The rows of all `leaves`, or a refusal that says `overflow`.
-fn total_rows(leaves: &[Leaf], overflow: &'static str) -> Result<usize> {
-    leaves.iter().try_fold(0usize, |total, leaf| layout_step::joined(total, leaf.rows).ok_or_else(|| crate::invalid(overflow)))
+/// The planner visits each bucket to completion before starting its sibling.
+/// A task writes at most one leaf to this output, so each bucket still occupies one slice.
+fn branch_groups(leaves: &[Leaf], depth: usize) -> Result<[&[Leaf]; 4]> {
+    let mut groups: [&[Leaf]; 4] = [&[]; 4];
+    for group in leaves.chunk_by(|left, right| left.part(depth) == right.part(depth)) {
+        let part = group.first().and_then(|leaf| leaf.part(depth))
+            .ok_or_else(|| crate::invalid("A merge branch has a leaf without a child bucket"))?;
+        let slot = groups.get_mut(usize::from(part)).filter(|slot| slot.is_empty())
+            .ok_or_else(|| crate::invalid("A merge branch visits a child bucket twice"))?;
+        *slot = group;
+    }
+    Ok(groups)
 }
 
 /// The rows and the bytes of all `leaves`, and whether the path of the first one ends at `depth`.
 fn measured(leaves: &[Leaf], depth: usize) -> Result<(usize, usize, bool)> {
-    let total = total_rows(leaves, "Page tree row count overflow")?;
-    let bytes = leaves.iter().fold(0usize, |bytes, leaf| bytes.saturating_add(leaf.bytes));
-    Ok((total, bytes, layout_step::stands_at(leaves.first().map(|leaf| leaf.path.len()), depth)))
+    let (mut total, mut bytes) = (0usize, 0usize);
+    for leaf in leaves {
+        total = layout_step::joined(total, leaf.rows).ok_or_else(|| crate::invalid("Page tree row count overflow"))?;
+        bytes = bytes.saturating_add(leaf.bytes);
+    }
+    Ok((total, bytes, layout_step::stands_at(leaves.first().map(|leaf| leaf.depth), depth)))
 }
 
 /// The written nodes that a cut names as the children of its branch.
@@ -646,19 +681,26 @@ fn normalize_pages(
         output.metadata.write_nil()?;
         return Ok(());
     }
-    let (minimum, maximum) = recency_range(&input.leaves)?;
-    let rows = total_rows(&input.leaves, "Historical row count overflow")?;
+    let (minimum, maximum, rows) = recency_range(&input.leaves)?;
     match cell_width(rows, minimum, maximum, limit.rows)? {
         Some(width) => write_cells(output, &mut read, input, limit, cell_boundary(minimum, width)?, width),
         None => write_undivided(output, &mut read, input, limit),
     }
 }
 
-/// The earliest and the latest recency of the rows of `leaves`.
-fn recency_range(leaves: &[Leaf]) -> Result<(Timestamp, Timestamp)> {
-    let minimum = leaves.iter().filter_map(|leaf| leaf.min_recency).min().ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
-    let maximum = leaves.iter().filter_map(|leaf| leaf.max_recency).max().ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
-    Ok((minimum, maximum))
+/// The earliest and the latest recency of the rows of `leaves`, and their count.
+fn recency_range(leaves: &[Leaf]) -> Result<(Timestamp, Timestamp, usize)> {
+    let mut bounds: Option<(Timestamp, Timestamp)> = None;
+    let mut rows = 0usize;
+    for leaf in leaves {
+        rows = layout_step::joined(rows, leaf.rows).ok_or_else(|| crate::invalid("Historical row count overflow"))?;
+        if let Some((low, high)) = leaf.recency {
+            let (minimum, maximum) = bounds.unwrap_or((low, high));
+            bounds = Some((minimum.min(low), maximum.max(high)));
+        }
+    }
+    let (minimum, maximum) = bounds.ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
+    Ok((minimum, maximum, rows))
 }
 
 /// Writes all rows as one trie, without recency cells.
@@ -722,7 +764,7 @@ impl Cell {
 
     /// The cells of the oldest and the newest row of `leaf`.
     fn cells_of(&self, leaf: &Leaf) -> Result<(Timestamp, Timestamp)> {
-        let (Some(lower), Some(upper)) = (leaf.min_recency, leaf.max_recency)
+        let Some((lower, upper)) = leaf.recency
             else { return Err(crate::invalid("Historical spill has no leaf recency bounds")); };
         Ok((cell_boundary(lower, self.width)?, cell_boundary(upper, self.width)?))
     }
@@ -745,6 +787,36 @@ impl Cell {
 #[cfg(test)]
 mod recency_cell_tests {
     use super::*;
+
+    #[test]
+    fn branch_children_borrow_whole_contiguous_runs_even_at_the_last_iid_digit() -> Result<()> {
+        let mut leaves = [0, 0, 1, 3].map(|last| {
+            let mut iid = [0u8; 16];
+            iid[15] = last;
+            Leaf { page: 0, first: Iid(iid), depth: 64, rows: 1, bytes: 42, recency: None }
+        });
+        for depth in 0..63 {
+            let [all, b, c, d] = branch_groups(&leaves, depth)?;
+            assert!(std::ptr::eq(all, leaves.as_slice()));
+            assert!(b.is_empty() && c.is_empty() && d.is_empty());
+        }
+        let [a, b, c, d] = branch_groups(&leaves, 63)?;
+        assert!(std::ptr::eq(a, &leaves[..2]));
+        assert!(std::ptr::eq(b, &leaves[2..3]));
+        assert!(c.is_empty());
+        assert!(std::ptr::eq(d, &leaves[3..]));
+        assert_eq!(measured(&leaves, 63)?, (4, 168, false));
+        assert_eq!(measured(b, 64)?, (1, 42, true));
+        assert!(branch_groups(&leaves, 64).is_err());
+        leaves.swap(1, 2);
+        assert!(branch_groups(&leaves, 63).is_err());
+        leaves[0].bytes = usize::MAX;
+        assert_eq!(measured(&leaves, 0)?.1, usize::MAX);
+        leaves[0].rows = usize::MAX;
+        assert!(measured(&leaves, 0).is_err());
+        assert!(recency_range(&leaves).is_err());
+        Ok(())
+    }
 
     #[test]
     fn exclusive_ownership_requires_every_final_row() {
