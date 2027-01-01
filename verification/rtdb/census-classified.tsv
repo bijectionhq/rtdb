@@ -23583,14 +23583,21 @@ rust/crates/plan/src/expr.rs	cast_target	shell	thin planner expression shell del
 rust/crates/plan/src/expr.rs	catalog	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	check_arithmetic	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	check_arithmetic_pair	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	check_concat	shell	Delivers the last catalog error selected by concat_failure.
+rust/crates/plan/src/expr.rs	check_negation	shell	Visits non-null legs until one computes and hands the final refusal to negation_result.
 rust/crates/plan/src/expr.rs	check_operator	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	check_scalar_pair	shell	Supplies numeric and kernel facts to scalar_arithmetic and renders its decimal scale refusal.
 rust/crates/plan/src/expr.rs	check_unary_operator	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	children	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	children_composite	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	clock_call_return_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	clock_timezone	shell	Parses an explicit timezone or carries session binding after clock_zone_unit.
+rust/crates/plan/src/expr.rs	clock_width	shell	Projects second and millisecond units into clock_time_bit_width.
 rust/crates/plan/src/expr.rs	composite_collection_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	composite_data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	composite_equality_nullable	shell	Visits composite leg pairs after equality_nullability rules out nullable or scalar operands.
 rust/crates/plan/src/expr.rs	composite_pair_nullable	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	concat_pair	shell	Projects null inputs into propagates_null and reads the selected concat kernel result.
 rust/crates/plan/src/expr.rs	concatenated	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	conjuncts	shell	Flattens nested AND nodes with a stack and gives each operand once, in written order
 rust/crates/plan/src/expr.rs	data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -23610,6 +23617,7 @@ rust/crates/plan/src/expr.rs	eq_op	shell	thin planner expression shell delegatin
 rust/crates/plan/src/expr.rs	equality_nullable	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	exact_round_leg_shape	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	exact_round_wide_int_shape	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	extract_narrowing	shell	Projects the uppercase field name and date presence into the EXTRACT decision and renders its refusal.
 rust/crates/plan/src/expr.rs	field_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	find_missing_column	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	finish_compute_call	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -23618,16 +23626,20 @@ rust/crates/plan/src/expr.rs	for_each_branch_child_rev	shell	thin planner expres
 rust/crates/plan/src/expr.rs	for_each_child_rev	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	for_each_composite_child_rev	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	from	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	integer_series_leg	shell	Projects list element type and nullness into the integer series leg check.
 rust/crates/plan/src/expr.rs	is_catalogued	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	is_null_only	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	is_range_multiply	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	is_volatile	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	leaf_data_type	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	non_null_legs	shell	Iterates the non-null logical legs in their existing order.
 rust/crates/plan/src/expr.rs	normalize_call_args	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	normalize_series_call	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	null_literal	shell	Identifies literal SQL null and undefined arguments for like_regex_needs_empty_flags.
 rust/crates/plan/src/expr.rs	operator	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	parameter_count	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	parse_clock_precision_unit	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	predicate_type	shell	Renders the nullability outcome from the predicate typing steps.
 rust/crates/plan/src/expr.rs	referenced_columns	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	relation	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	rewrite	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
@@ -23635,6 +23647,7 @@ rust/crates/plan/src/expr.rs	rewrite_branch	shell	thin planner expression shell 
 rust/crates/plan/src/expr.rs	rewrite_composite	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	select_subscript	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	select_subscript_with	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
+rust/crates/plan/src/expr.rs	selected_type	shell	Projects catalog compute results into compute_type with Nothing as the expression bottom type.
 rust/crates/plan/src/expr.rs	series_arg_flags	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	shifted_operand	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	subscript	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step

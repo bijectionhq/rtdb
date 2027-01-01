@@ -1,4 +1,4 @@
-use crate::expr_step::{self, NullabilityOutcome, SeriesIndexRewrite, VisitStackPop, VisitStackPush};
+use crate::expr_step::{self, ArithPairCheck, NullabilityOutcome, VisitStackPop, VisitStackPush};
 use rtdb_lang::{ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected};
 use {
     rtdb_scalar::arithmetic::Arithmetic,
@@ -17,31 +17,110 @@ pub struct SourceSpan { pub start: usize, pub end: usize }
 
 pub use crate::binary_op::BinaryOp;
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    op is Eq ==> out == Some(Relation::Eq),
+    op is NotEq ==> out == Some(Relation::NotEq),
+    op is Lt ==> out == Some(Relation::Lt),
+    op is LtEq ==> out == Some(Relation::LtEq),
+    op is Gt ==> out == Some(Relation::Gt),
+    op is GtEq ==> out == Some(Relation::GtEq),
+    out is Some <==> (op is Eq || op is NotEq || op is Lt || op is LtEq || op is Gt || op is GtEq),
+))]
+fn comparison_relation(op: BinaryOp) -> Option<Relation> {
+    match op {
+        BinaryOp::Eq => Some(Relation::Eq),
+        BinaryOp::NotEq => Some(Relation::NotEq),
+        BinaryOp::Lt => Some(Relation::Lt),
+        BinaryOp::LtEq => Some(Relation::LtEq),
+        BinaryOp::Gt => Some(Relation::Gt),
+        BinaryOp::GtEq => Some(Relation::GtEq),
+        BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide
+        | BinaryOp::Modulo | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom
+        | BinaryOp::And | BinaryOp::Or | BinaryOp::Concat | BinaryOp::BitAnd | BinaryOp::BitOr
+        | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => None,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    op is Add ==> out == Some(Arithmetic::Add),
+    op is Subtract ==> out == Some(Arithmetic::Subtract),
+    op is Multiply ==> out == Some(Arithmetic::Multiply),
+    op is Divide ==> out == Some(Arithmetic::Divide),
+    op is Modulo ==> out == Some(Arithmetic::Remainder),
+    out is Some <==> (op is Add || op is Subtract || op is Multiply || op is Divide || op is Modulo),
+))]
+fn arithmetic_operator(op: BinaryOp) -> Option<Arithmetic> {
+    match op {
+        BinaryOp::Add => Some(Arithmetic::Add),
+        BinaryOp::Subtract => Some(Arithmetic::Subtract),
+        BinaryOp::Multiply => Some(Arithmetic::Multiply),
+        BinaryOp::Divide => Some(Arithmetic::Divide),
+        BinaryOp::Modulo => Some(Arithmetic::Remainder),
+        BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt
+        | BinaryOp::GtEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom
+        | BinaryOp::And | BinaryOp::Or | BinaryOp::Concat | BinaryOp::BitAnd | BinaryOp::BitOr
+        | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => None,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    op is BitAnd ==> out == Some(ScalarId::BitAnd),
+    op is BitOr ==> out == Some(ScalarId::BitOr),
+    op is BitXor ==> out == Some(ScalarId::BitXor),
+    op is ShiftLeft ==> out == Some(ScalarId::BitShiftLeft),
+    op is ShiftRight ==> out == Some(ScalarId::BitShiftRight),
+    out is Some <==> (op is BitAnd || op is BitOr || op is BitXor || op is ShiftLeft || op is ShiftRight),
+))]
+fn bitwise_operator(op: BinaryOp) -> Option<ScalarId> {
+    match op {
+        BinaryOp::BitAnd => Some(ScalarId::BitAnd),
+        BinaryOp::BitOr => Some(ScalarId::BitOr),
+        BinaryOp::BitXor => Some(ScalarId::BitXor),
+        BinaryOp::ShiftLeft => Some(ScalarId::BitShiftLeft),
+        BinaryOp::ShiftRight => Some(ScalarId::BitShiftRight),
+        BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide
+        | BinaryOp::Modulo | BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq
+        | BinaryOp::Gt | BinaryOp::GtEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom
+        | BinaryOp::And | BinaryOp::Or | BinaryOp::Concat => None,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    relation is Eq ==> out is Eq,
+    relation is NotEq ==> out is NotEq,
+    relation is Lt ==> out is Lt,
+    relation is LtEq ==> out is LtEq,
+    relation is Gt ==> out is Gt,
+    relation is GtEq ==> out is GtEq,
+))]
+fn comparison_operator(relation: Relation) -> BinaryOp {
+    match relation {
+        Relation::Eq => BinaryOp::Eq,
+        Relation::NotEq => BinaryOp::NotEq,
+        Relation::Lt => BinaryOp::Lt,
+        Relation::LtEq => BinaryOp::LtEq,
+        Relation::Gt => BinaryOp::Gt,
+        Relation::GtEq => BinaryOp::GtEq,
+    }
+}
+
 impl BinaryOp {
     /// The comparison that the operator is, or `None` for any other operator.
     pub fn relation(self) -> Option<Relation> {
-        Some(match self {
-            Self::Eq => Relation::Eq,
-            Self::NotEq => Relation::NotEq,
-            Self::Lt => Relation::Lt,
-            Self::LtEq => Relation::LtEq,
-            Self::Gt => Relation::Gt,
-            Self::GtEq => Relation::GtEq,
-            _ => return None,
-        })
+        comparison_relation(self)
     }
 }
 
 impl From<Relation> for BinaryOp {
     fn from(relation: Relation) -> Self {
-        match relation {
-            Relation::Eq => Self::Eq,
-            Relation::NotEq => Self::NotEq,
-            Relation::Lt => Self::Lt,
-            Relation::LtEq => Self::LtEq,
-            Relation::Gt => Self::Gt,
-            Relation::GtEq => Self::GtEq,
-        }
+        comparison_operator(relation)
     }
 }
 
@@ -158,11 +237,7 @@ impl Expr {
     fn series_arg_flags(arg: Option<&Expr>) -> (bool, bool) {
         match arg {
             Some(Self::Call { dispatch, return_type, .. }) if dispatch.scalar_id() == ScalarId::GenerateSeries => (
-                return_type.legs().iter().all(|leg| match leg {
-                    LogicalType::Null => true,
-                    LogicalType::List { element, .. } => **element == LogicalType::Scalar(ScalarType::I64),
-                    _ => false,
-                }),
+                return_type.all_legs_match(integer_series_leg),
                 *return_type == LogicalType::Nothing,
             ),
             _ => (false, true),
@@ -174,16 +249,12 @@ impl Expr {
         let rewrite = expr_step::series_index_rewrite(
             *id == ScalarId::Cardinality, *id == ScalarId::Nth, args.len(), is_i64_series, is_nothing_type,
         );
-        if !matches!(rewrite, SeriesIndexRewrite::None)
-            && let Some(Self::Call { args: series, .. }) = args.first_mut()
-        {
+        let target = expr_step::series_target(rewrite, ScalarId::IntegerSeriesCardinality, ScalarId::IntegerSeriesNth);
+        if let (Some(target), Some(Self::Call { args: series, .. })) = (target, args.first_mut()) {
             let mut series = std::mem::take(series);
             series.extend(args.drain(1..));
             *args = series;
-            *id = match rewrite {
-                SeriesIndexRewrite::Cardinality => ScalarId::IntegerSeriesCardinality,
-                SeriesIndexRewrite::Nth | SeriesIndexRewrite::None => ScalarId::IntegerSeriesNth,
-            };
+            *id = target;
         }
     }
 
@@ -198,14 +269,17 @@ impl Expr {
     }
 
     fn clock_call_return_type(id: ScalarId, args: &[Expr], result_type: LogicalType) -> Result<LogicalType> {
-        if !matches!(id, ScalarId::CurrentTimestamp | ScalarId::LocalTimestamp | ScalarId::CurrentTime | ScalarId::LocalTime) || args.is_empty() {
+        if !expr_step::clock_precision(
+            !args.is_empty(), id == ScalarId::CurrentTimestamp, id == ScalarId::LocalTimestamp,
+            id == ScalarId::CurrentTime, id == ScalarId::LocalTime,
+        ) {
             return Ok(result_type);
         }
         let unit = Self::parse_clock_precision_unit(args)?;
         Ok(LogicalType::Scalar(match id {
             ScalarId::CurrentTimestamp => ScalarType::Timestamp { unit, timezone: Some("UTC".into()) },
             ScalarId::LocalTimestamp => ScalarType::Timestamp { unit, timezone: None },
-            _ => ScalarType::Time { unit, bit_width: expr_step::clock_time_bit_width(matches!(unit, TimeUnit::Second | TimeUnit::Millisecond)) },
+            _ => ScalarType::Time { unit, bit_width: clock_width(unit) },
         }))
     }
 
@@ -213,17 +287,9 @@ impl Expr {
         let ([Self::Literal(Value::Utf8(field)), _], [_, source]) = (args.as_slice(), arg_types) else {
             return Err(Anomaly::from_code(crate::errors::TYPE_ERROR, "EXTRACT requires a field name literal"));
         };
-        if field != &field.to_ascii_uppercase() {
-            return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD, "EXTRACT field names must be uppercase"));
-        }
-        let is_epoch = field == "EPOCH";
-        let has_date_leg = source.legs().iter().any(|ty| matches!(ty, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)));
-        if expr_step::extract_epoch_on_date_refused(is_epoch, has_date_leg) {
-            return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD, format!("EXTRACT {field} is unsupported for {source:?}")));
-        }
-        let is_nanosecond = matches!(field.as_str(), "NANOSECOND" | "NANOSECONDS");
+        let narrow = extract_narrowing(field, source)?;
         let call = Self::Call { dispatch, args, return_type };
-        if expr_step::extract_casts_to_i32(is_epoch, is_nanosecond) {
+        if narrow {
             Self::cast(call, rtdb_lang::CastTarget::fixed(LogicalType::Scalar(ScalarType::I32)))
         } else {
             Ok(call)
@@ -231,22 +297,21 @@ impl Expr {
     }
 
     fn normalize_call_args(id: &mut ScalarId, args: &mut Vec<Expr>) -> Result<()> {
-        let any_null = args.iter().any(|arg| matches!(arg, Self::Literal(Value::Null | Value::Undefined)));
+        let any_null = args.iter().any(null_literal);
         if expr_step::like_regex_needs_empty_flags(*id == ScalarId::LikeRegex, args.len(), any_null) {
             args.push(Self::Literal(Value::Utf8(String::new())));
         }
         Self::normalize_series_call(id, args);
-        if matches!(*id, ScalarId::BitShiftLeft | ScalarId::BitShiftRight) && let [operand, _] = args.as_mut_slice() {
+        let shift = expr_step::normalize_shift(*id == ScalarId::BitShiftLeft, *id == ScalarId::BitShiftRight, args.len());
+        if let (true, Some(operand)) = (shift, args.first_mut()) {
             *operand = shifted_operand(std::mem::replace(operand, Self::Literal(Value::Null)))?;
         }
         Ok(())
     }
 
     fn finish_compute_call(id: ScalarId, dispatch: ComputeDispatch, mut args: Vec<Expr>, arg_types: &[LogicalType], result_type: LogicalType) -> Result<Self> {
-        if matches!(id, ScalarId::Round | ScalarId::SqlRound) && result_type != LogicalType::Null
-            && let Some(source) = arg_types.first()
-            && let Some(target) = Self::decimal_round_target(&args, source)?
-        {
+        let source = expr_step::round_source(id == ScalarId::Round, id == ScalarId::SqlRound, result_type == LogicalType::Null, arg_types.first());
+        if let Some(target) = source.map(|ty| Self::decimal_round_target(&args, ty)).transpose()?.flatten() {
             return Self::cast(args.remove(0), target);
         }
         let return_type = Self::clock_call_return_type(id, &args, result_type)?;
@@ -442,17 +507,9 @@ impl Expr {
             U::IsNull | U::IsNotNull | U::IsTrue | U::IsFalse | U::IsUnknown => LogicalType::Scalar(ScalarType::Bool),
             U::Not => {
                 let ty = expr.data_type_with(builtins);
-                match expr_step::not_result_nullability(is_null_only(&ty), ty.nullable()) {
-                    NullabilityOutcome::NullOnly => LogicalType::Null,
-                    NullabilityOutcome::Bool { nullable } => boolean_type(nullable),
-                }
+                predicate_type(expr_step::not_result_nullability(is_null_only(&ty), ty.nullable()))
             }
-            U::BitNot => {
-                match builtins.catalog().select_scalar(ScalarId::BitNot, &[expr.data_type_with(builtins)]) {
-                    Ok(Selected::Compute { result_type, .. }) => result_type,
-                    _ => LogicalType::Nothing,
-                }
-            }
+            U::BitNot => selected_type(builtins.catalog().select_scalar(ScalarId::BitNot, &[expr.data_type_with(builtins)])),
             U::Negate => expr.data_type_with(builtins),
         }
     }
@@ -469,10 +526,7 @@ impl Expr {
     }
 
     fn binary_cmp_type(left: &LogicalType, right: &LogicalType, nullable: bool) -> LogicalType {
-        match expr_step::binary_comparison_result_nullability(is_null_only(left), is_null_only(right), nullable) {
-            NullabilityOutcome::NullOnly => LogicalType::Null,
-            NullabilityOutcome::Bool { nullable } => boolean_type(nullable),
-        }
+        predicate_type(expr_step::binary_comparison_result_nullability(is_null_only(left), is_null_only(right), nullable))
     }
 
     fn binary_arith_or_logic_type(op: BinaryOp, left: &Self, right: &Self, builtins: &BuiltinTypes) -> LogicalType {
@@ -483,7 +537,7 @@ impl Expr {
             other => {
                 let (l, r) = (left.data_type_with(builtins), right.data_type_with(builtins));
                 let result = arithmetic_type_with(builtins, other, &l, &r);
-                if l.nullable() || r.nullable() { result.maybe() } else { result }
+                if expr_step::propagates_null(l.nullable(), r.nullable()) { result.maybe() } else { result }
             }
         }
     }
@@ -533,10 +587,7 @@ impl Expr {
     fn data_type_at(&self, builtins: &BuiltinTypes) -> LogicalType {
         if let Some(ty) = self.leaf_data_type() { return ty; }
         match self {
-            Self::Subscript { expr, index, .. } => match select_subscript_with(builtins, expr, index) {
-                Ok(Selected::Compute { result_type, .. }) => result_type,
-                _ => LogicalType::Nothing,
-            },
+            Self::Subscript { expr, index, .. } => selected_type(select_subscript_with(builtins, expr, index)),
             Self::Unary { op, expr } => Self::unary_data_type(*op, expr, builtins),
             Self::Binary { op, left, right } => Self::binary_data_type(*op, left, right, builtins),
             other => other.composite_data_type(builtins),
@@ -829,28 +880,20 @@ pub fn call_analyzer(id: ScalarId, args: &[Expr]) -> Result<rtdb_text::Analyzer>
 /// Wraps a `CURRENT_TIMESTAMP` expression in a zone cast when a timezone is bound.
 pub fn bind_clock_timezone(expr: Expr, timezone: Option<&str>) -> Result<Expr> {
     let Expr::Call { dispatch, return_type, .. } = &expr else { return Ok(expr); };
-    if dispatch.scalar_id() != ScalarId::CurrentTimestamp { return Ok(expr); }
-    let LogicalType::Scalar(ScalarType::Timestamp { unit, .. }) = return_type else { return Ok(expr); };
-    let zone = match timezone {
-        Some(zone) => {
-            rtdb_storage_encoding::zone::ZoneId::parse(zone)?;
-            rtdb_lang::CastTimezone::Explicit(zone.into())
-        }
-        None => rtdb_lang::CastTimezone::Session,
+    let unit = match return_type {
+        LogicalType::Scalar(ScalarType::Timestamp { unit, .. }) => Some(*unit),
+        _ => None,
     };
-    let target = rtdb_lang::CastTarget::Timestamp { unit: *unit, timezone: zone, precision: None };
+    let Some(unit) = expr_step::clock_zone_unit(dispatch.scalar_id() == ScalarId::CurrentTimestamp, unit) else {
+        return Ok(expr);
+    };
+    let zone = clock_timezone(timezone)?;
+    let target = rtdb_lang::CastTarget::Timestamp { unit, timezone: zone, precision: None };
     Ok(Expr::cast_target(expr, target))
 }
 
 fn bitwise_scalar_id(op: BinaryOp) -> Option<ScalarId> {
-    match op {
-        BinaryOp::BitAnd => Some(ScalarId::BitAnd),
-        BinaryOp::BitOr => Some(ScalarId::BitOr),
-        BinaryOp::BitXor => Some(ScalarId::BitXor),
-        BinaryOp::ShiftLeft => Some(ScalarId::BitShiftLeft),
-        BinaryOp::ShiftRight => Some(ScalarId::BitShiftRight),
-        _ => None,
-    }
+    bitwise_operator(op)
 }
 
 /// Returns a struct field's type, or Null for absent or unsupported fields.
@@ -875,14 +918,7 @@ fn boolean_type(nullable: bool) -> LogicalType {
 
 /// The operator of arithmetic that this is, or none for another operator.
 fn arithmetic_of(op: BinaryOp) -> Option<Arithmetic> {
-    Some(match op {
-        BinaryOp::Add => Arithmetic::Add,
-        BinaryOp::Subtract => Arithmetic::Subtract,
-        BinaryOp::Multiply => Arithmetic::Multiply,
-        BinaryOp::Divide => Arithmetic::Divide,
-        BinaryOp::Modulo => Arithmetic::Remainder,
-        _ => return None,
-    })
+    arithmetic_operator(op)
 }
 
 /// The operators whose kernel does not take every type.
@@ -894,13 +930,8 @@ fn concatenated(builtins: &BuiltinTypes, left: &LogicalType, right: &LogicalType
     let (mut types, mut refused) = (Vec::new(), None);
     for left in left.legs() {
         for right in &right_legs {
-            if left == LogicalType::Null || *right == LogicalType::Null {
-                types.push(LogicalType::Null);
-                continue;
-            }
-            match builtins.catalog().select_scalar(ScalarId::Concat, &[left.clone(), right.clone()]) {
-                Ok(Selected::Compute { result_type, .. }) => types.push(result_type),
-                Ok(Selected::Effect { .. }) => {}
+            match concat_pair(builtins, &left, right) {
+                Ok(ty) => types.extend(ty),
                 Err(error) => refused = Some(error),
             }
         }
@@ -913,11 +944,10 @@ fn concatenated(builtins: &BuiltinTypes, left: &LogicalType, right: &LogicalType
 fn shifted_operand(operand: Expr) -> Result<Expr> {
     let skip = matches!(operand, Expr::Literal(_) | Expr::Parameter { .. } | Expr::Cast { .. });
     if skip { return Ok(operand); }
-    let legs: Vec<_> = operand.data_type().legs().into_iter().filter(|leg| *leg != LogicalType::Null).collect();
+    let legs: Vec<_> = non_null_legs(&operand.data_type()).collect();
     let is_narrow = matches!(legs.first(), Some(LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32)));
-    if expr_step::shifted_operand_needs_cast(skip, legs.len(), is_narrow)
-        && let Some(ty) = legs.into_iter().next()
-    {
+    let count = legs.len();
+    if let Some(ty) = expr_step::shift_target(legs.into_iter().next(), count, is_narrow) {
         return Expr::cast(operand, rtdb_lang::CastTarget::fixed(ty));
     }
     Ok(operand)
@@ -926,15 +956,7 @@ fn shifted_operand(operand: Expr) -> Result<Expr> {
 /// Refuses `||`, a bitwise operator or one of arithmetic that nothing computes for these types.
 fn check_operator(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalType, right: &LogicalType) -> Result<()> {
     if let Some(op) = arithmetic_of(op) { return check_arithmetic(op, left, right); }
-    if op == BinaryOp::Concat {
-        let (types, refused) = concatenated(builtins, left, right);
-        if expr_step::concat_all_refused(refused.is_some(), types.iter().all(|ty| *ty == LogicalType::Null))
-            && let Some(refused) = refused
-        {
-            return Err(refused);
-        }
-        return Ok(());
-    }
+    if op == BinaryOp::Concat { return check_concat(builtins, left, right); }
     let Some(id) = bitwise_scalar_id(op) else { return Ok(()); };
     builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]).map(drop)
 }
@@ -943,34 +965,16 @@ fn check_operator(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalType, rig
 fn check_unary_operator(builtins: &BuiltinTypes, op: UnaryOp, operand: &LogicalType) -> Result<()> {
     match op {
         UnaryOp::BitNot => builtins.catalog().select_scalar(ScalarId::BitNot, std::slice::from_ref(operand)).map(drop),
-        UnaryOp::Negate => {
-            let mut refused = None;
-            for leg in operand.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
-                match builtins.catalog().select_scalar(ScalarId::Negate, &[leg]) {
-                    Ok(_) => return Ok(()),
-                    Err(error) => refused = Some(error),
-                }
-            }
-            refused.map_or(Ok(()), Err)
-        }
-        _ => Ok(()),
+        UnaryOp::Negate => check_negation(builtins, operand),
+        UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown => Ok(()),
     }
 }
 
-enum ArithPairCheck { Skip, Computed, Refused }
 
 fn check_arithmetic_pair(op: Arithmetic, left: &LogicalType, right: &LogicalType) -> Result<ArithPairCheck> {
     match (left, right) {
         (LogicalType::Null, _) | (_, LogicalType::Null) => Ok(ArithPairCheck::Skip),
-        (LogicalType::Scalar(one), LogicalType::Scalar(other)) => {
-            if rtdb_lang::arithmetic_scalar(op, one, other).is_some() {
-                Ok(ArithPairCheck::Computed)
-            } else if rtdb_lang::is_numeric_scalar(one) && rtdb_lang::is_numeric_scalar(other) {
-                Err(decimal_scale_error())
-            } else {
-                Ok(ArithPairCheck::Refused)
-            }
-        }
+        (LogicalType::Scalar(one), LogicalType::Scalar(other)) => check_scalar_pair(op, one, other),
         (LogicalType::List { kind: ListKind::TimestampTzRange, .. }, LogicalType::List { kind: ListKind::TimestampTzRange, .. })
             if op == Arithmetic::Multiply => Ok(ArithPairCheck::Computed),
         _ => Ok(ArithPairCheck::Refused),
@@ -982,24 +986,19 @@ fn check_arithmetic_pair(op: Arithmetic, left: &LogicalType, right: &LogicalType
 /// unknown type or of NULL alone refuses nothing.
 fn check_arithmetic(op: Arithmetic, left: &LogicalType, right: &LogicalType) -> Result<()> {
     let right_legs = right.legs();
-    let (mut computed, mut refused) = (false, None);
+    let mut state = (false, None);
     for left in left.legs() {
         for right in &right_legs {
-            match check_arithmetic_pair(op, &left, right)? {
-                ArithPairCheck::Skip => {}
-                ArithPairCheck::Computed => computed = true,
-                ArithPairCheck::Refused => refused = Some((left.clone(), right.clone())),
-            }
+            let check = check_arithmetic_pair(op, &left, right)?;
+            state = expr_step::arithmetic_progress(state, check, || (left.clone(), right.clone()));
         }
     }
-    if expr_step::arithmetic_check_refused(refused.is_some(), computed)
-        && let Some((left, right)) = refused
-    {
-        return Err(Anomaly::from_code(
+    match expr_step::arithmetic_failure(state.1, state.0) {
+        Some((left, right)) => Err(Anomaly::from_code(
             rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, format!("The operator {op:?} does not take {left:?} and {right:?}"),
-        ));
+        )),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn composite_pair_nullable(left: &LogicalType, right: &LogicalType) -> bool {
@@ -1012,11 +1011,12 @@ fn composite_pair_nullable(left: &LogicalType, right: &LogicalType) -> bool {
 }
 
 fn equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
-    if left.nullable() || right.nullable() { return true; }
-    if matches!(left, LogicalType::Scalar(_)) || matches!(right, LogicalType::Scalar(_)) {
-        return false;
+    match expr_step::equality_nullability(
+        left.nullable(), right.nullable(), matches!(left, LogicalType::Scalar(_)), matches!(right, LogicalType::Scalar(_)),
+    ) {
+        Some(nullable) => nullable,
+        None => composite_equality_nullable(left, right),
     }
-    left.legs().iter().any(|l| right.legs().iter().any(|r| composite_pair_nullable(l, r)))
 }
 
 fn is_range_multiply(op: BinaryOp, left: &LogicalType, right: &LogicalType) -> bool {
@@ -1036,18 +1036,13 @@ fn arithmetic_pair_type(op: BinaryOp, arithmetic: Option<Arithmetic>, left: &Log
 
 fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalType, right: &LogicalType) -> LogicalType {
     if let Some(id) = bitwise_scalar_id(op) {
-        return match builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]) {
-            Ok(Selected::Compute { result_type, .. }) => result_type,
-            _ => LogicalType::Nothing,
-        };
+        return selected_type(builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]));
     }
     let arithmetic = arithmetic_of(op);
     let mut results = Vec::new();
     for left in left.legs() {
         for right in right.legs() {
-            if let Some(ty) = arithmetic_pair_type(op, arithmetic, &left, &right) {
-                results.push(ty);
-            }
+            results.extend(arithmetic_pair_type(op, arithmetic, &left, &right));
         }
     }
     LogicalType::join_all(&results)
@@ -1064,4 +1059,132 @@ pub fn conjuncts(predicate: Expr) -> Vec<Expr> {
         }
     }
     atoms
+}
+
+fn selected_type(selection: Result<Selected>) -> LogicalType {
+    let computed = match selection {
+        Ok(Selected::Compute { result_type, .. }) => Some(result_type),
+        Ok(Selected::Effect { .. }) | Err(..) => None,
+    };
+    expr_step::compute_type(computed, LogicalType::Nothing)
+}
+
+fn non_null_legs(ty: &LogicalType) -> impl Iterator<Item = LogicalType> {
+    ty.legs().into_iter().filter(|leg| *leg != LogicalType::Null)
+}
+
+fn composite_equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
+    left.legs().iter().any(|l| right.legs().iter().any(|r| composite_pair_nullable(l, r)))
+}
+
+fn concat_pair(builtins: &BuiltinTypes, left: &LogicalType, right: &LogicalType) -> Result<Option<LogicalType>> {
+    if expr_step::propagates_null(*left == LogicalType::Null, *right == LogicalType::Null) {
+        return Ok(Some(LogicalType::Null));
+    }
+    match builtins.catalog().select_scalar(ScalarId::Concat, &[left.clone(), right.clone()])? {
+        Selected::Compute { result_type, .. } => Ok(Some(result_type)),
+        Selected::Effect { .. } => Ok(None),
+    }
+}
+
+fn check_concat(builtins: &BuiltinTypes, left: &LogicalType, right: &LogicalType) -> Result<()> {
+    let (types, refused) = concatenated(builtins, left, right);
+    match expr_step::concat_failure(refused, types.iter().all(|ty| *ty == LogicalType::Null)) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+fn predicate_type(outcome: NullabilityOutcome) -> LogicalType {
+    match outcome {
+        NullabilityOutcome::NullOnly => LogicalType::Null,
+        NullabilityOutcome::Bool { nullable } => boolean_type(nullable),
+    }
+}
+
+fn check_negation(builtins: &BuiltinTypes, operand: &LogicalType) -> Result<()> {
+    let mut refused = None;
+    for leg in non_null_legs(operand) {
+        match builtins.catalog().select_scalar(ScalarId::Negate, &[leg]) {
+            Ok(_) => return Ok(()),
+            Err(error) => refused = Some(error),
+        }
+    }
+    expr_step::negation_result(refused)
+}
+
+fn check_scalar_pair(op: Arithmetic, one: &ScalarType, other: &ScalarType) -> Result<ArithPairCheck> {
+    let computed = rtdb_lang::arithmetic_scalar(op, one, other).is_some();
+    match expr_step::scalar_arithmetic(computed, rtdb_lang::is_numeric_scalar(one), rtdb_lang::is_numeric_scalar(other)) {
+        Some(true) => Ok(ArithPairCheck::Computed),
+        Some(false) => Ok(ArithPairCheck::Refused),
+        None => Err(decimal_scale_error()),
+    }
+}
+
+fn integer_series_leg(leg: &LogicalType) -> bool {
+    let list = matches!(leg, LogicalType::List { element, .. } if **element == LogicalType::Scalar(ScalarType::I64));
+    expr_step::integer_series_leg(*leg == LogicalType::Null, list)
+}
+
+fn null_literal(arg: &Expr) -> bool {
+    matches!(arg, Expr::Literal(Value::Null | Value::Undefined))
+}
+
+fn clock_width(unit: TimeUnit) -> u8 {
+    expr_step::clock_time_bit_width(matches!(unit, TimeUnit::Second | TimeUnit::Millisecond))
+}
+
+fn clock_timezone(timezone: Option<&str>) -> Result<rtdb_lang::CastTimezone> {
+    match timezone {
+        Some(zone) => {
+            rtdb_storage_encoding::zone::ZoneId::parse(zone)?;
+            Ok(rtdb_lang::CastTimezone::Explicit(zone.into()))
+        }
+        None => Ok(rtdb_lang::CastTimezone::Session),
+    }
+}
+
+fn extract_narrowing(field: &str, source: &LogicalType) -> Result<bool> {
+    if field != field.to_ascii_uppercase() {
+        return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD, "EXTRACT field names must be uppercase"));
+    }
+    let date = source.any_scalar_leg(|ty| matches!(ty, ScalarType::DateDay | ScalarType::DateMilli));
+    let nanos = matches!(field, "NANOSECOND" | "NANOSECONDS");
+    expr_step::extract_narrowing(field == "EPOCH", nanos, date).ok_or_else(||
+        Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD, format!("EXTRACT {field} is unsupported for {source:?}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comparison_operators_round_trip_without_including_distinctness() {
+        for op in [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq] {
+            assert_eq!(op.relation().map(BinaryOp::from), Some(op));
+        }
+        assert_eq!(BinaryOp::IsDistinctFrom.relation(), None);
+        assert_eq!(arithmetic_of(BinaryOp::Modulo), Some(Arithmetic::Remainder));
+        assert_eq!(bitwise_scalar_id(BinaryOp::ShiftRight), Some(ScalarId::BitShiftRight));
+    }
+
+    #[test]
+    fn arithmetic_keeps_the_last_refusal_until_one_pair_computes() {
+        let first = expr_step::arithmetic_progress((false, None), ArithPairCheck::Refused, || 1);
+        let last = expr_step::arithmetic_progress(first, ArithPairCheck::Refused, || 2);
+        assert_eq!(expr_step::arithmetic_failure(last.1, last.0), Some(2));
+        let success = expr_step::arithmetic_progress(last, ArithPairCheck::Computed, || 3);
+        let mixed = expr_step::arithmetic_progress(success, ArithPairCheck::Refused, || 4);
+        assert_eq!(expr_step::arithmetic_failure(mixed.1, mixed.0), None);
+    }
+
+    #[test]
+    fn extraction_distinguishes_epoch_dates_from_nanoseconds() {
+        let date = LogicalType::Scalar(ScalarType::DateDay);
+        assert!(extract_narrowing("EPOCH", &date).is_err());
+        assert!(matches!(extract_narrowing("NANOSECONDS", &date), Ok(false)));
+        assert!(matches!(extract_narrowing("DAY", &date), Ok(true)));
+        assert!(extract_narrowing("day", &date).is_err());
+    }
 }

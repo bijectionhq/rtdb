@@ -295,3 +295,157 @@ pub(crate) fn shifted_operand_needs_cast(
 ) -> bool {
     !is_literal_param_or_cast && non_null_leg_count == 1 && is_narrow_signed
 }
+
+/// Only two non-null composite operands need a pairwise leg search.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if left_nullable || right_nullable { Some(true) }
+        else if left_scalar || right_scalar { Some(false) }
+        else { None },
+))]
+pub(crate) fn equality_nullability(
+    left_nullable: bool, right_nullable: bool, left_scalar: bool, right_scalar: bool,
+) -> Option<bool> {
+    if left_nullable || right_nullable { Some(true) }
+    else if left_scalar || right_scalar { Some(false) }
+    else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (left_null || right_null),
+))]
+pub(crate) fn propagates_null(left_null: bool, right_null: bool) -> bool {
+    left_null || right_null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if computed { Some(true) } else if left_numeric && right_numeric { None } else { Some(false) },
+))]
+pub(crate) fn scalar_arithmetic(computed: bool, left_numeric: bool, right_numeric: bool) -> Option<bool> {
+    if computed { Some(true) }
+    else if left_numeric && right_numeric { None }
+    else { Some(false) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !computed { refusal } else { None },
+))]
+pub(crate) fn arithmetic_failure<T>(refusal: Option<T>, computed: bool) -> Option<T> {
+    if arithmetic_check_refused(refusal.is_some(), computed) { refusal } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if all_null { refusal } else { None },
+))]
+pub(crate) fn concat_failure<E>(refusal: Option<E>, all_null: bool) -> Option<E> {
+    if concat_all_refused(refusal.is_some(), all_null) { refusal } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if count == 1 && narrow { first } else { None },
+))]
+pub(crate) fn shift_target<T>(first: Option<T>, count: usize, narrow: bool) -> Option<T> {
+    if shifted_operand_needs_cast(false, count, narrow) { first } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    computed matches Some(ty) ==> out == ty,
+    computed is None ==> out == bottom,
+))]
+pub(crate) fn compute_type<T>(computed: Option<T>, bottom: T) -> T {
+    match computed {
+        Some(ty) => ty,
+        None => bottom,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    refused is None ==> out == Ok(()),
+    refused matches Some(error) ==> out == Err(error),
+))]
+pub(crate) fn negation_result<E>(refused: Option<E>) -> Result<(), E> {
+    match refused {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum ArithPairCheck { Skip, Computed, Refused }
+
+/// Keep the last refusal for diagnostics, even if an earlier pair computed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires check is Refused ==> call_requires(pair, ()),
+    ensures
+        out.0 == (state.0 || check is Computed),
+        !(check is Refused) ==> out.1 == state.1,
+        check is Refused ==> match out.1 {
+            Some(value) => call_ensures(pair, (), value),
+            None => false,
+        },
+))]
+pub(crate) fn arithmetic_progress<T, F: FnOnce() -> T>(
+    state: (bool, Option<T>), check: ArithPairCheck, pair: F,
+) -> (bool, Option<T>) {
+    match check {
+        ArithPairCheck::Skip => state,
+        ArithPairCheck::Computed => (true, state.1),
+        ArithPairCheck::Refused => (state.0, Some(pair())),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (null || list_of_i64),
+))]
+pub(crate) fn integer_series_leg(null: bool, list_of_i64: bool) -> bool {
+    null || list_of_i64
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    rewrite is None ==> out is None,
+    rewrite is Cardinality ==> out == Some(cardinality),
+    rewrite is Nth ==> out == Some(nth),
+))]
+pub(crate) fn series_target<T>(rewrite: SeriesIndexRewrite, cardinality: T, nth: T) -> Option<T> {
+    match rewrite {
+        SeriesIndexRewrite::None => None,
+        SeriesIndexRewrite::Cardinality => Some(cardinality),
+        SeriesIndexRewrite::Nth => Some(nth),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((left || right) && arity == 2),
+))]
+pub(crate) fn normalize_shift(left: bool, right: bool, arity: usize) -> bool {
+    (left || right) && arity == 2
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (has_precision && (timestamp || local_timestamp || time || local_time)),
+))]
+pub(crate) fn clock_precision(has_precision: bool, timestamp: bool, local_timestamp: bool, time: bool, local_time: bool) -> bool {
+    has_precision && (timestamp || local_timestamp || time || local_time)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if current { unit } else { None },
+))]
+pub(crate) fn clock_zone_unit<T>(current: bool, unit: Option<T>) -> Option<T> {
+    if current { unit } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if (round || sql_round) && !null { first } else { None },
+))]
+pub(crate) fn round_source<T>(round: bool, sql_round: bool, null: bool, first: Option<T>) -> Option<T> {
+    if (round || sql_round) && !null { first } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (epoch && date),
+    out == Some(true) <==> (!epoch && !nanos),
+))]
+pub(crate) fn extract_narrowing(epoch: bool, nanos: bool, date: bool) -> Option<bool> {
+    if extract_epoch_on_date_refused(epoch, date) { None }
+    else { Some(extract_casts_to_i32(epoch, nanos)) }
+}

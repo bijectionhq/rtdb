@@ -127198,6 +127198,26 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::expr::arithmetic_operator": "rust/crates/plan/src/expr.rs",
+        "rtdb_plan::expr::bitwise_operator": "rust/crates/plan/src/expr.rs",
+        "rtdb_plan::expr::comparison_operator": "rust/crates/plan/src/expr.rs",
+        "rtdb_plan::expr::comparison_relation": "rust/crates/plan/src/expr.rs",
+        "rtdb_plan::expr_step::arithmetic_failure": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::arithmetic_progress": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::clock_precision": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::clock_zone_unit": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::compute_type": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::concat_failure": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::equality_nullability": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::extract_narrowing": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::integer_series_leg": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::negation_result": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::normalize_shift": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::propagates_null": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::round_source": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::scalar_arithmetic": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::series_target": "rust/crates/plan/src/expr_step.rs",
+        "rtdb_plan::expr_step::shift_target": "rust/crates/plan/src/expr_step.rs",
         "rtdb_plan::physical::build_reason_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::operator_name_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::trace_keys_step": "rust/crates/plan/src/physical.rs",
@@ -127692,6 +127712,146 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_arithmetic_failure_mutant": {
+          "function": "rtdb_plan::expr_step::arithmetic_failure",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if arithmetic_check_refused(refusal.is_some(), computed)",
+          "replace": "if arithmetic_check_refused(refusal.is_some(), !computed)",
+          "defect": "Refuse an operator even after a successful leg pair."
+        },
+        "plan_arithmetic_operator_mutant": {
+          "function": "rtdb_plan::expr::arithmetic_operator",
+          "file": "rust/crates/plan/src/expr.rs",
+          "find": "BinaryOp::Add => Some(Arithmetic::Add),",
+          "replace": "BinaryOp::Add => Some(Arithmetic::Subtract),",
+          "defect": "Map Add to Subtract."
+        },
+        "plan_arithmetic_progress_mutant": {
+          "function": "rtdb_plan::expr_step::arithmetic_progress",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "ArithPairCheck::Computed => (true, state.1),",
+          "replace": "ArithPairCheck::Computed => (false, state.1),",
+          "defect": "Forget that a leg pair computed."
+        },
+        "plan_bitwise_operator_mutant": {
+          "function": "rtdb_plan::expr::bitwise_operator",
+          "file": "rust/crates/plan/src/expr.rs",
+          "find": "BinaryOp::BitAnd => Some(ScalarId::BitAnd),",
+          "replace": "BinaryOp::BitAnd => Some(ScalarId::BitOr),",
+          "defect": "Map BitAnd to BitOr."
+        },
+        "plan_clock_precision_mutant": {
+          "function": "rtdb_plan::expr_step::clock_precision",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    has_precision && (timestamp || local_timestamp || time || local_time)",
+          "replace": "    has_precision && (timestamp || local_timestamp || time)",
+          "defect": "Drop explicit local time precision."
+        },
+        "plan_clock_zone_unit_mutant": {
+          "function": "rtdb_plan::expr_step::clock_zone_unit",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    if current { unit } else { None }",
+          "replace": "    if !current { unit } else { None }",
+          "defect": "Rebind local timestamps instead of the current timestamp."
+        },
+        "plan_comparison_operator_mutant": {
+          "function": "rtdb_plan::expr::comparison_operator",
+          "file": "rust/crates/plan/src/expr.rs",
+          "find": "Relation::Gt => BinaryOp::Gt,",
+          "replace": "Relation::Gt => BinaryOp::GtEq,",
+          "defect": "Turn a strict comparison into an inclusive comparison."
+        },
+        "plan_comparison_relation_mutant": {
+          "function": "rtdb_plan::expr::comparison_relation",
+          "file": "rust/crates/plan/src/expr.rs",
+          "find": "BinaryOp::Eq => Some(Relation::Eq),",
+          "replace": "BinaryOp::Eq => Some(Relation::NotEq),",
+          "defect": "Map Eq to NotEq."
+        },
+        "plan_compute_type_mutant": {
+          "function": "rtdb_plan::expr_step::compute_type",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "Some(ty) => ty,\n        None => bottom,",
+          "replace": "Some(ty) => bottom,\n        None => bottom,",
+          "defect": "Discard a compute kernel's result type."
+        },
+        "plan_concat_failure_mutant": {
+          "function": "rtdb_plan::expr_step::concat_failure",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if concat_all_refused(refusal.is_some(), all_null)",
+          "replace": "if concat_all_refused(refusal.is_some(), !all_null)",
+          "defect": "Suppress a concat error when every surviving leg is null."
+        },
+        "plan_equality_nullability_mutant": {
+          "function": "rtdb_plan::expr_step::equality_nullability",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if left_nullable || right_nullable { Some(true) }\n    else if left_scalar || right_scalar { Some(false) }\n    else { None }",
+          "replace": "if left_nullable && right_nullable { Some(true) }\n    else if left_scalar || right_scalar { Some(false) }\n    else { None }",
+          "defect": "Require both equality operands to be nullable."
+        },
+        "plan_extract_narrowing_mutant": {
+          "function": "rtdb_plan::expr_step::extract_narrowing",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if extract_epoch_on_date_refused(epoch, date)",
+          "replace": "if extract_epoch_on_date_refused(epoch, !date)",
+          "defect": "Permit epoch extraction on a civil date."
+        },
+        "plan_integer_series_leg_mutant": {
+          "function": "rtdb_plan::expr_step::integer_series_leg",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    null || list_of_i64",
+          "replace": "    list_of_i64",
+          "defect": "Reject a nullable integer series."
+        },
+        "plan_negation_result_mutant": {
+          "function": "rtdb_plan::expr_step::negation_result",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "Some(error) => Err(error),",
+          "replace": "Some(error) => Ok(()),",
+          "defect": "Accept a negation for which all non-null legs failed."
+        },
+        "plan_normalize_shift_mutant": {
+          "function": "rtdb_plan::expr_step::normalize_shift",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    (left || right) && arity == 2",
+          "replace": "    left && arity == 2",
+          "defect": "Skip right shift normalization."
+        },
+        "plan_propagates_null_mutant": {
+          "function": "rtdb_plan::expr_step::propagates_null",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    left_null || right_null",
+          "replace": "    left_null && right_null",
+          "defect": "Ignore a single null operand."
+        },
+        "plan_round_source_mutant": {
+          "function": "rtdb_plan::expr_step::round_source",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    if (round || sql_round) && !null",
+          "replace": "    if round && !null",
+          "defect": "Skip the SQL variant of ROUND."
+        },
+        "plan_scalar_arithmetic_mutant": {
+          "function": "rtdb_plan::expr_step::scalar_arithmetic",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "else if left_numeric && right_numeric { None }\n    else { Some(false) }",
+          "replace": "else if left_numeric || right_numeric { None }\n    else { Some(false) }",
+          "defect": "Signal decimal overflow for a rejected mixed pair."
+        },
+        "plan_series_target_mutant": {
+          "function": "rtdb_plan::expr_step::series_target",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "SeriesIndexRewrite::Cardinality => Some(cardinality),",
+          "replace": "SeriesIndexRewrite::Cardinality => Some(nth),",
+          "defect": "Lower series cardinality to indexing."
+        },
+        "plan_shift_target_mutant": {
+          "function": "rtdb_plan::expr_step::shift_target",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if shifted_operand_needs_cast(false, count, narrow)",
+          "replace": "if shifted_operand_needs_cast(false, count, !narrow)",
+          "defect": "Cast a wide shift operand instead of a narrow one."
+        },
         "a_keyword_key_reads_as_a_string": {
           "function": "rtdb_plan::tests_beneath::byte_key",
           "file": "rust/crates/plan/src/tests_beneath.rs",
