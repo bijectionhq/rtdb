@@ -3,7 +3,7 @@
 mod provider_w47_step;
 
 use provider_w47_step::{AbortAction, Receipt, StageContent};
-use std::{num::NonZeroUsize, ops::Range, sync::Arc};
+use std::{borrow::Borrow, num::NonZeroUsize, ops::Range, sync::Arc};
 
 use async_trait::async_trait;
 use bijection_object_store::{Condition, MultipartUpload, ObjectStore, Objects, RegisterError};
@@ -65,24 +65,50 @@ fn listed(name: &str) -> ProviderChild<'_> {
     if name.ends_with('/') { ProviderChild::Prefix(Some(name)) } else { ProviderChild::Object(Some(name)) }
 }
 
+struct ChildName<K> {
+    key: K,
+    end: usize,
+}
+
+impl<K: Borrow<ObjectKey>> ChildName<K> {
+    fn new(key: K, prefix: &ObjectKey) -> Option<Self> {
+        let end = key.borrow().child_listing_name(prefix)?.len();
+        Some(Self { key, end })
+    }
+
+    fn name(&self) -> &str {
+        // The end was measured on a UTF-8 prefix of this same immutable key.
+        self.key.borrow().as_str().split_at(self.end).0
+    }
+}
+
 /// The object store and the memory version map both supply keys in byte order.
 /// Descendants of a directory therefore project to one contiguous run of the same child name.
-pub(crate) fn children<'a>(
-    keys: impl Iterator<Item = &'a ObjectKey>, prefix: &ObjectKey, request: ChildRequest,
+pub(crate) fn children<K: Borrow<ObjectKey>>(
+    keys: impl Iterator<Item = K>, prefix: &ObjectKey, request: ChildRequest,
 ) -> Result<ChildPage> {
     let max = const { NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap() };
     let (limit, after) = request.provider_page(max, prefix)?;
     let dir = format!("{prefix}/");
-    let mut last = None;
-    let mut names = keys.filter_map(|key| key.child_listing_name(prefix))
-        .filter(|name| provider_w47_step::after_cursor(after.as_ref().map(|a| a.precedes(name))))
-        .filter(|&name| last.replace(name) != Some(name));
-    let page: Vec<_> = names.by_ref().take(limit.get()).collect();
-    let tail = match provider_w47_step::continuation(names.next().is_some(), page.last()) {
-        Some(last) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(*last))),
+    let mut page: Vec<ChildName<K>> = Vec::new();
+    let mut more = false;
+    for key in keys {
+        let Some(child) = ChildName::new(key, prefix) else { continue };
+        let name = child.name();
+        if !provider_w47_step::after_cursor(after.as_ref().map(|a| a.precedes(name))) { continue; }
+        if page.last().map(ChildName::name) == Some(name) { continue; }
+        if page.len() == limit.get() {
+            more = true;
+            break;
+        }
+        page.push(child);
+    }
+    let tail = match provider_w47_step::continuation(more, page.last()) {
+        Some(last) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(last.name()))),
         None => ChildTail::End,
     };
-    Ok(ChildPage::from_provider_entries(page.into_iter().map(listed), prefix, None, &dir, limit, tail, false))
+    let entries = page.iter().map(|child| listed(child.name()));
+    Ok(ChildPage::from_provider_entries(entries, prefix, None, &dir, limit, tail, false))
 }
 
 const UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-upload/v1\0");
@@ -591,6 +617,22 @@ mod tests {
         let (last, end) = page(keys.clone().into_iter(), next.as_ref(), 1, |key| key);
         assert_eq!(last, [keys[2].clone()]);
         assert!(end.is_none());
+    }
+
+    #[test]
+    fn owned_and_borrowed_children_share_the_same_utf8_page_boundaries() {
+        let prefix = ObjectKey::new("répertoire").unwrap();
+        let keys = ["répertoire/β", "répertoire/β/one", "répertoire/β/two", "répertoire/雪", "répertoires/more"]
+            .map(|name| ObjectKey::new(name).unwrap());
+        let request = |cursor| ChildRequest { limit: NonZeroUsize::new(2).unwrap(), cursor };
+        let first = children(keys.clone().into_iter(), &prefix, request(None)).unwrap();
+        assert_eq!(first.keys, [keys[0].clone()]);
+        assert_eq!(first.child_prefixes, ["β"]);
+        let ChildTail::More(cursor) = first.tail else { panic!() };
+        let next = children(keys.iter(), &prefix, request(Some(cursor))).unwrap();
+        assert_eq!(next.keys, [keys[3].clone()]);
+        assert!(next.child_prefixes.is_empty());
+        assert!(matches!(next.tail, ChildTail::End));
     }
 
     #[test]
