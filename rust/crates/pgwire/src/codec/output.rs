@@ -75,7 +75,7 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
         | PgType::TsTzRange => temporal_payload(ty, format, value, environment),
         PgType::Bool | PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword | PgType::Bytes | PgType::Uuid =>
             plain_payload(ty, format, value),
-        PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s => array_write(ty, format, value, environment),
+        PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s => array_write(ty, format, value),
         PgType::Json | PgType::JsonLd => { let mut output = String::new(); json(value, ty == PgType::JsonLd, &mut output, 0)?; Ok(output.into_bytes()) }
         PgType::Transit | PgType::Jsonb | PgType::Default => Err(unsupported(ty, "writer")),
     }
@@ -278,16 +278,19 @@ fn write_json(output: &mut impl Write, value: &impl serde::Serialize) -> Result<
     serde_json::to_writer(output, value).map_err(|error| write_error(error.into()))
 }
 
-fn array_write(ty: PgType, format: Format, value: &Value, env: &SessionEnvironment) -> Result<Vec<u8>> {
+fn array_write(ty: PgType, format: Format, value: &Value) -> Result<Vec<u8>> {
     let values = match value { Value::List(_) | Value::FixedSizeList(_) => value.list_view(), _ => None }
         .ok_or_else(|| incompatible(ty, value))?;
-    array_payload(ty, format, values.iter(), |element, value| {
-        match value.as_ref() {
-            Value::Null | Value::Undefined => Ok(ArrayElement::Null),
-            Value::F32(value) if element == PgType::Float4 => Ok(ArrayElement::Float4(*value)),
-            Value::F64(value) if element == PgType::Float8 => Ok(ArrayElement::Float8(*value)),
-            value => encode_value(element, format, value, env).map(ArrayElement::Encoded),
+    array_payload(ty, format, values.len(), |writer| {
+        for index in 0..values.len() {
+            if ty == PgType::Texts && let Some(text) = values.utf8(index) {
+                writer.push(|_| Ok(ArrayElement::Text(text)))?;
+            } else {
+                let value = values.get(index).ok_or_else(size_error)?;
+                writer.value(value.as_ref())?;
+            }
         }
+        Ok(())
     })
 }
 
@@ -297,7 +300,25 @@ enum ArrayElement<'a> {
     Float4(f32),
     Float8(f64),
     Text(&'a str),
-    Encoded(Vec<u8>),
+}
+
+impl<'a> ArrayElement<'a> {
+    fn from_value(element: PgType, value: &'a Value) -> Result<Self> {
+        use rtdb_storage_encoding::numeric;
+        if matches!(value, Value::Null | Value::Undefined) { return Ok(Self::Null); }
+        let refuse = || incompatible(element, value);
+        match element {
+            PgType::Int4 | PgType::Int8 => numeric::integer(value).map(Self::Integer).ok_or_else(refuse),
+            PgType::Float4 => numeric::real(value).map(Self::Float4).ok_or_else(refuse),
+            PgType::Float8 => numeric::number(value).map(Self::Float8).ok_or_else(refuse),
+            PgType::Text => match value {
+                Value::Utf8(text) => Ok(Self::Text(text)),
+                Value::Keyword(keyword) => Ok(Self::Text(keyword.as_str())),
+                _ => Err(refuse()),
+            },
+            _ => Err(refuse()),
+        }
+    }
 }
 
 fn array_element_type(ty: PgType) -> Result<PgType> {
@@ -306,18 +327,16 @@ fn array_element_type(ty: PgType) -> Result<PgType> {
 
 fn holds_floats(ty: PgType) -> bool { matches!(ty, PgType::Float4s | PgType::Float8s) }
 
-fn array_payload<'a, T>(
+fn array_payload(
     ty: PgType,
     format: Format,
-    cells: impl ExactSizeIterator<Item = T>,
-    mut encode: impl FnMut(PgType, T) -> Result<ArrayElement<'a>>,
+    count: usize,
+    visit: impl FnOnce(&mut ArrayWriter<'_, Vec<u8>>) -> Result<()>,
 ) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     let mut scratch = String::new();
-    let mut writer = ArrayWriter::begin(ty, format, cells.len(), false, &mut scratch, &mut output)?;
-    for cell in cells {
-        writer.push(|element| encode(element, cell))?;
-    }
+    let mut writer = ArrayWriter::begin(ty, format, count, false, &mut scratch, &mut output)?;
+    visit(&mut writer)?;
     let has_nulls = writer.finish()?;
     if output_w29_step::owes_null_flag(format == Format::Binary, has_nulls) {
         let flags = output.get_mut(4..).and_then(|header| header.first_chunk_mut()).ok_or_else(size_error)?;
@@ -334,7 +353,7 @@ struct ArrayWriter<'a, W> {
 }
 
 enum ArrayFrame<'a> {
-    Text { ty: PgType, index: usize, scratch: &'a mut String },
+    Text { index: usize, scratch: &'a mut String },
     Binary { saw_null: bool },
 }
 
@@ -350,10 +369,14 @@ impl<'a, W: Write> ArrayWriter<'a, W> {
             }
             Format::Text => {
                 write_bytes(output, b"{")?;
-                ArrayFrame::Text { ty, index: 0, scratch }
+                ArrayFrame::Text { index: 0, scratch }
             }
         };
         Ok(Self { element, frame, output })
+    }
+
+    fn value(&mut self, value: &Value) -> Result<()> {
+        self.push(|element| ArrayElement::from_value(element, value))
     }
 
     fn push<'v>(&mut self, encode: impl FnOnce(PgType) -> Result<ArrayElement<'v>>) -> Result<()> {
@@ -361,9 +384,9 @@ impl<'a, W: Write> ArrayWriter<'a, W> {
             ArrayFrame::Binary { saw_null } => {
                 *saw_null |= write_binary_cell(self.element, encode(self.element)?, self.output)?;
             }
-            ArrayFrame::Text { ty, index, scratch } => {
+            ArrayFrame::Text { index, scratch } => {
                 if output_w29_step::is_separated(false, *index) { write_bytes(self.output, b",")?; }
-                write_text_cell(*ty, self.element, encode(self.element)?, scratch, self.output)?;
+                write_text_cell(self.element, encode(self.element)?, scratch, self.output)?;
                 *index += 1;
             }
         }
@@ -401,22 +424,17 @@ fn write_binary_cell(element: PgType, cell: ArrayElement<'_>, output: &mut impl 
         ArrayElement::Float4(value) => write_binary_array_element(output, &value.to_be_bytes())?,
         ArrayElement::Float8(value) => write_binary_array_element(output, &value.to_be_bytes())?,
         ArrayElement::Text(text) => write_binary_array_element(output, text.as_bytes())?,
-        ArrayElement::Encoded(bytes) => write_binary_array_element(output, &bytes)?,
     }
     Ok(false)
 }
 
-fn write_text_cell(ty: PgType, element: PgType, cell: ArrayElement<'_>, scratch: &mut String, output: &mut impl Write) -> Result<()> {
+fn write_text_cell(element: PgType, cell: ArrayElement<'_>, scratch: &mut String, output: &mut impl Write) -> Result<()> {
     match cell {
         ArrayElement::Null => write_null_cell(false, output),
         ArrayElement::Integer(value) => write_integer_cell(element, false, value, output),
         ArrayElement::Float4(value) => write_float_cell(f64::from(value), Some(value), scratch, output),
         ArrayElement::Float8(value) => write_float_cell(value, None, scratch, output),
         ArrayElement::Text(text) => write_quoted_array_text(output, text),
-        ArrayElement::Encoded(bytes) => {
-            let text = std::str::from_utf8(&bytes).map_err(invalid)?;
-            if ty == PgType::Texts { write_quoted_array_text(output, text) } else { write_bytes(output, text.as_bytes()) }
-        }
     }
 }
 
@@ -578,6 +596,47 @@ pub fn encode_error(error: &Anomaly, format: PgType) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retained_arrays_borrow_text_and_use_scalar_numeric_conversions() {
+        let env = SessionEnvironment::default();
+        let text = Value::Utf8("quoted\"\\é".into());
+        let keyword = Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("topic/name"));
+        for value in [&text, &keyword] {
+            let original = match value {
+                Value::Utf8(text) => text.as_str(),
+                Value::Keyword(keyword) => keyword.as_str(),
+                _ => unreachable!(),
+            };
+            let ArrayElement::Text(borrowed) = ArrayElement::from_value(PgType::Text, value).unwrap() else { panic!() };
+            assert!(std::ptr::eq(borrowed, original));
+        }
+        let texts = Value::list(vec![text, keyword, Value::Null]);
+        assert_eq!(
+            encode_value(PgType::Texts, Format::Text, &texts, &env).unwrap().as_slice(),
+            r#"{"quoted\"\\é","topic/name",NULL}"#.as_bytes(),
+        );
+        for (ty, value) in [
+            (PgType::Int4s, Value::I64(i64::from(i32::MAX) + 1)),
+            (PgType::Int8s, Value::U64(u64::MAX)),
+            (PgType::Int8s, Value::I16(-7)),
+            (PgType::Float4s, Value::I64((1 << 54) + (1 << 30) + 1)),
+            (PgType::Float8s, Value::F32(-0.0)),
+            (PgType::Texts, Value::I32(7)),
+        ] {
+            let element = array_element_type(ty).unwrap();
+            let scalar = encode_value(element, Format::Binary, &value, &env);
+            let array = encode_value(ty, Format::Binary, &Value::list(vec![value]), &env);
+            match scalar {
+                Ok(bytes) => {
+                    let encoded = array.unwrap();
+                    assert_eq!(&encoded[20..24], &(bytes.len() as i32).to_be_bytes());
+                    assert_eq!(&encoded[24..], bytes.as_slice());
+                }
+                Err(error) => assert_eq!(array.unwrap_err(), error),
+            }
+        }
+    }
 
     #[test]
     fn a_failed_separator_stops_before_reading_the_next_array_element() {

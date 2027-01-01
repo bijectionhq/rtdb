@@ -13,7 +13,7 @@ use rtdb_storage_encoding::logical::{ListKind, LogicalType};
 use super::{
     Anomaly, ArrayElement, ArrayWriter, EncodedValue, Format, JSON_ENCODE, MemoryBudget, MemoryReservation,
     PgType, Result, SessionEnvironment, TemporalText, TextDialect, Value, Write, array_element_type,
-    array_payload, date_binary, encode, encode_value, invalid, nanos, size_error, time_binary,
+    array_payload, date_binary, encode, invalid, nanos, size_error, time_binary,
     unsupported, write_bytes,
     write_error, write_integer, write_json, write_range, write_timestamp,
 };
@@ -540,7 +540,7 @@ pub fn encode_arrow(
     if matches!(ty, PgType::Json | PgType::JsonLd) {
         return encode_json(cell, ty == PgType::JsonLd, memory);
     }
-    if is_array_type(ty) && let Some(encoded) = encode_sequence(ty, format, cell, environment, memory)? {
+    if is_array_type(ty) && let Some(encoded) = encode_sequence(ty, format, cell, memory)? {
         return Ok(Some(encoded));
     }
     let _scratch = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(cell.field, cell.array, cell.row)?)?;
@@ -590,7 +590,6 @@ fn encode_sequence(
     ty: PgType,
     format: Format,
     cell: ArrowCell<'_>,
-    environment: &SessionEnvironment,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<EncodedValue>> {
     if !is_list(cell) {
@@ -608,14 +607,17 @@ fn encode_sequence(
         numbers.write(format, &mut String::new(), &mut bytes)?;
         return settle(bytes, reservation);
     }
-    let values = range.map(|row| ArrowCell { field, array, row });
-    let reservation = memory.reserve(array_bound(ty, cell, values.len())?)?;
-    let bytes = array_payload(ty, format, values, |element, cell| {
-        let cell = cell.physical()?;
-        if let Some(value) = typed_array_element(element, cell)? {
-            return Ok(value);
+    let reservation = memory.reserve(array_bound(ty, cell, range.len())?)?;
+    let bytes = array_payload(ty, format, range.len(), |writer| {
+        for row in range {
+            let cell = ArrowCell { field, array, row }.physical()?;
+            if let Some(value) = typed_array_element(writer.element, cell)? {
+                writer.push(|_| Ok(value))?;
+            } else {
+                writer.value(&read_leaf(cell)?)?;
+            }
         }
-        encode_value(element, format, &read_leaf(cell)?, environment).map(ArrayElement::Encoded)
+        Ok(())
     })?;
     settle(bytes, reservation)
 }
@@ -990,8 +992,9 @@ fn map_entry(cell: ArrowCell<'_>) -> Result<(ArrowCell<'_>, ArrowCell<'_>)> {
 mod tests {
     use super::{
         ArrowCell, ArrowWrite, CellEncoder, CellScratch, Format, MemoryBudget, PgType, SessionEnvironment, Value, encode,
-        encode_arrow, encode_value, write_arrow_cell,
+        encode_arrow, write_arrow_cell,
     };
+    use crate::codec::encode_value;
     use rtdb_storage_encoding::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
 
     #[test]
