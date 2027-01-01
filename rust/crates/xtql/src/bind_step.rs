@@ -250,3 +250,49 @@ pub(crate) fn sort_nulls_first_default(explicit: Option<bool>, descending: bool)
         None => descending,
     }
 }
+
+pub(crate) enum BinaryFold { Empty, Unary, Compare, Logical, Arithmetic }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if count == 0 { BinaryFold::Empty }
+        else if count == 1 { BinaryFold::Unary }
+        else if comparison { BinaryFold::Compare }
+        else if logical { BinaryFold::Logical }
+        else { BinaryFold::Arithmetic }),
+))]
+pub(crate) fn binary_fold(count: usize, comparison: bool, logical: bool) -> BinaryFold {
+    if count == 0 { BinaryFold::Empty }
+    else if count == 1 { BinaryFold::Unary }
+    else if comparison { BinaryFold::Compare }
+    else if logical { BinaryFold::Logical }
+    else { BinaryFold::Arithmetic }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> plain || symmetric,
+))]
+pub(crate) fn between_call(plain: bool, symmetric: bool) -> bool {
+    plain || symmetric
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !predicate && !excluded_alias,
+))]
+pub(crate) fn catalog_allowed(predicate: bool, excluded_alias: bool) -> bool {
+    !predicate && !excluded_alias
+}
+
+pub(crate) enum NamedCall { Boolean, Field, Series, Catalog }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if boolean && count == 1 { NamedCall::Boolean }
+        else if field { NamedCall::Field }
+        else if series { NamedCall::Series }
+        else { NamedCall::Catalog }),
+))]
+pub(crate) fn named_call(boolean: bool, field: bool, series: bool, count: usize) -> NamedCall {
+    if boolean && count == 1 { NamedCall::Boolean }
+    else if field { NamedCall::Field }
+    else if series { NamedCall::Series }
+    else { NamedCall::Catalog }
+}

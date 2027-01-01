@@ -250693,7 +250693,11 @@
         "rtdb_xtql::cast::cast_step::named_char": "rust/crates/xtql/src/cast_step.rs",
         "rtdb_xtql::ast::ast_step::query_op": "rust/crates/xtql/src/ast_step.rs",
         "rtdb_xtql::ast::ast_step::conversion": "rust/crates/xtql/src/ast_step.rs",
-        "rtdb_xtql::ast::ast_step::row_window": "rust/crates/xtql/src/ast_step.rs"
+        "rtdb_xtql::ast::ast_step::row_window": "rust/crates/xtql/src/ast_step.rs",
+        "rtdb_xtql::bind_step::binary_fold": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::between_call": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::catalog_allowed": "rust/crates/xtql/src/bind_step.rs",
+        "rtdb_xtql::bind_step::named_call": "rust/crates/xtql/src/bind_step.rs"
       },
       "controls": {
         "a_closing_brace_is_a_token": {
@@ -251362,6 +251366,34 @@
           "find": "    if order { Some(Window::Order) }\n    else",
           "replace": "    if order { None }\n    else",
           "defect": "Rejects order-by tails."
+        },
+        "xtql_binary_fold_mutant": {
+          "function": "rtdb_xtql::bind_step::binary_fold",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    if count == 0 { BinaryFold::Empty }\n    else",
+          "replace": "    if count == 0 { BinaryFold::Arithmetic }\n    else",
+          "defect": "Folds an empty call as arithmetic."
+        },
+        "xtql_between_call_mutant": {
+          "function": "rtdb_xtql::bind_step::between_call",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    plain || symmetric\n}",
+          "replace": "    plain && symmetric\n}",
+          "defect": "Excludes the plain BETWEEN spelling."
+        },
+        "xtql_catalog_allowed_mutant": {
+          "function": "rtdb_xtql::bind_step::catalog_allowed",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    !predicate && !excluded_alias\n}",
+          "replace": "    !predicate || !excluded_alias\n}",
+          "defect": "Exposes an excluded SQL alias to XTQL."
+        },
+        "xtql_named_call_mutant": {
+          "function": "rtdb_xtql::bind_step::named_call",
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    if boolean && count == 1 { NamedCall::Boolean }\n    else",
+          "replace": "    if boolean && count == 1 { NamedCall::Catalog }\n    else",
+          "defect": "Routes unary boolean coercion to the catalog."
         }
       }
     }

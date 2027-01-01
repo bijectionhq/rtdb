@@ -775,7 +775,7 @@ impl Compiler<'_, '_> {
 
     fn rewrite_aggregate_call(&mut self, function: &str, arguments: &[Expr], bound: &mut Bound, parameters: &Parameters, aggregates: &mut Vec<AggregateExpr>) -> Result<Expr> {
         let (function, distinct) = aggregate_function(function).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Unknown aggregate"))?;
-        if arguments.iter().any(contains_aggregate) { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions cannot be nested")); }
+        if any_argument(arguments, contains_aggregate) { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions cannot be nested")); }
         let argument = self.bind_aggregate_argument(&function, arguments, bound, parameters)?;
         let argument = self.project_aggregate_argument(argument, bound, aggregates.len())?;
         let input_type = argument.as_ref().map(PExpr::data_type).unwrap_or(LogicalType::Nothing);
@@ -868,19 +868,27 @@ fn as_planned_real(expr: PExpr, rounds: bool) -> Result<PExpr> {
 }
 
 fn binary_op_of_name(name: &str) -> Option<BinaryOp> {
-    Some(match name {
-        "+" => BinaryOp::Add, "-" => BinaryOp::Subtract, "*" => BinaryOp::Multiply, "/" => BinaryOp::Divide,
-        "=" | "==" => BinaryOp::Eq, "<>" | "not=" => BinaryOp::NotEq,
-        other => return cmp_or_logic_op_of_name(other),
-    })
+    [
+        ("+", BinaryOp::Add),
+        ("-", BinaryOp::Subtract),
+        ("*", BinaryOp::Multiply),
+        ("/", BinaryOp::Divide),
+        ("=", BinaryOp::Eq),
+        ("==", BinaryOp::Eq),
+        ("<>", BinaryOp::NotEq),
+        ("not=", BinaryOp::NotEq),
+    ].into_iter().find(|(key, _)| *key == name).map(|(_, value)| value).or_else(|| cmp_or_logic_op_of_name(name))
 }
 
 fn cmp_or_logic_op_of_name(name: &str) -> Option<BinaryOp> {
-    Some(match name {
-        "<" => BinaryOp::Lt, "<=" => BinaryOp::LtEq, ">" => BinaryOp::Gt, ">=" => BinaryOp::GtEq,
-        "and" => BinaryOp::And, "or" => BinaryOp::Or,
-        _ => return None,
-    })
+    [
+        ("<", BinaryOp::Lt),
+        ("<=", BinaryOp::LtEq),
+        (">", BinaryOp::Gt),
+        (">=", BinaryOp::GtEq),
+        ("and", BinaryOp::And),
+        ("or", BinaryOp::Or),
+    ].into_iter().find(|(key, _)| *key == name).map(|(_, value)| value)
 }
 
 fn empty_binary_call(name: &str) -> Result<PExpr> {
@@ -907,20 +915,38 @@ fn logical_binary_call(op: BinaryOp, args: Vec<PExpr>) -> Result<PExpr> {
         if expr.data_type().legs().iter().all(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::Bool))) { Ok(expr) } else { truth(expr, true) }
     }).collect::<Result<_>>()?;
     let mut iter = args.into_iter();
-    let first = iter.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
+    let first = iter.next().ok_or_else(missing_operand)?;
     Ok(iter.fold(first, |left, right| PExpr::binary(op, left, right)))
 }
 
 fn binary_scalar_call(name: &str, op: BinaryOp, args: Vec<PExpr>) -> Result<PExpr> {
-    if args.is_empty() { return empty_binary_call(name); }
-    if let [arg] = args.as_slice() { return unary_binary_call(name, arg); }
-    if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-        return and(args.iter().zip(args.iter().skip(1)).map(|(left, right)| PExpr::binary(op, left.clone(), right.clone())).collect())
-            .ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"));
+    let shape = binary_shape(op, args.len());
+    use bind_step::BinaryFold;
+    match shape {
+        BinaryFold::Empty => empty_binary_call(name),
+        BinaryFold::Unary => unary_binary_call(name, args.first().ok_or_else(missing_operand)?),
+        BinaryFold::Compare => compare_chain(op, &args),
+        BinaryFold::Logical => logical_binary_call(op, args),
+        BinaryFold::Arithmetic => arithmetic_fold(op, args),
     }
-    if matches!(op, BinaryOp::And | BinaryOp::Or) { return logical_binary_call(op, args); }
+}
+
+fn binary_shape(op: BinaryOp, count: usize) -> bind_step::BinaryFold {
+    let comparison = [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq].contains(&op);
+    let logical = [BinaryOp::And, BinaryOp::Or].contains(&op);
+    bind_step::binary_fold(count, comparison, logical)
+}
+
+fn missing_operand() -> Anomaly { error(crate::errors::MALFORMED_CALL, "Function requires an operand") }
+
+fn compare_chain(op: BinaryOp, args: &[PExpr]) -> Result<PExpr> {
+    and(args.iter().zip(args.iter().skip(1)).map(|(left, right)| PExpr::binary(op, left.clone(), right.clone())).collect())
+        .ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"))
+}
+
+fn arithmetic_fold(op: BinaryOp, args: Vec<PExpr>) -> Result<PExpr> {
     let mut args = args.into_iter();
-    let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
+    let first = args.next().ok_or_else(missing_operand)?;
     args.try_fold(first, |left, right| { let rounds = meets_short_integer(&left, &right); as_planned_real(PExpr::operator(op, left, right)?, rounds) })
 }
 
@@ -936,11 +962,15 @@ fn unary_op_of_name(name: &str) -> Option<UnaryOp> {
 
 fn special_scalar_call(name: &str, args: Vec<PExpr>) -> Result<std::result::Result<PExpr, Vec<PExpr>>> {
     if name == "===" { return Ok(Ok(PExpr::call(ScalarId::StrictEq, args)?)); }
-    if matches!(name, "between" | "between-symmetric" | "between_symmetric") {
+    if bind_step::between_call(name == "between", ["between-symmetric", "between_symmetric"].contains(&name)) {
         let [operand, low, high]: [PExpr; 3] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "BETWEEN requires three arguments"))?;
         return Ok(Ok(PExpr::between(operand, low, high, name != "between")));
     }
     if name == "coalesce" { return Ok(Ok(PExpr::Coalesce(args))); }
+    conditional_call(name, args)
+}
+
+fn conditional_call(name: &str, args: Vec<PExpr>) -> Result<std::result::Result<PExpr, Vec<PExpr>>> {
     if name == "if" {
         let [condition, then, otherwise]: [PExpr; 3] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "if requires condition, consequent, and alternative"))?;
         return Ok(Ok(PExpr::Case { branches: vec![(truth(condition, false)?, then)], otherwise: Box::new(otherwise) }));
@@ -950,13 +980,11 @@ fn special_scalar_call(name: &str, args: Vec<PExpr>) -> Result<std::result::Resu
 
 fn resolve_xtql_catalog_method(name: &str) -> Option<ScalarId> {
     use ScalarId as S;
-    match FunctionCatalog::shared_builtins().resolve(name) {
-        Some(Resolved::Scalar(S::BooleanPred | S::NumberPred | S::IntegerPred | S::FloatPred | S::StringPred
-            | S::KeywordPred | S::UuidPred | S::ListPred | S::SetPred | S::MapPred)) | None => None,
-        Some(Resolved::Scalar(_)) if matches!(name, "substr" | "char_length" | "bit_length") => None,
-        Some(Resolved::Scalar(id)) => Some(id),
-        _ => None,
-    }
+    let Some(Resolved::Scalar(id)) = FunctionCatalog::shared_builtins().resolve(name) else { return None; };
+    let predicate = matches!(id, S::BooleanPred | S::NumberPred | S::IntegerPred | S::FloatPred | S::StringPred
+        | S::KeywordPred | S::UuidPred | S::ListPred | S::SetPred | S::MapPred);
+    let excluded = ["substr", "char_length", "bit_length"].contains(&name);
+    bind_step::catalog_allowed(predicate, excluded).then_some(id)
 }
 
 fn null_specialized_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
@@ -971,16 +999,25 @@ fn null_specialized_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
 }
 
 fn named_scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
-    if name == "boolean" && args.len() == 1 {
-        let [operand]: [PExpr; 1] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "BOOLEAN requires one argument"))?;
-        return truth(operand, false);
+    use bind_step::NamedCall;
+    match bind_step::named_call(name == "boolean", name == "get_field", name == "generate_series", args.len()) {
+        NamedCall::Boolean => {
+            let [operand]: [PExpr; 1] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "BOOLEAN requires one argument"))?;
+            truth(operand, false)
+        }
+        NamedCall::Field => unnamed_field(args),
+        NamedCall::Series => PExpr::call(rtdb_plan::ScalarId::GenerateSeries, args),
+        NamedCall::Catalog => catalog_call(name, args),
     }
-    if name == "get_field" {
-        let [object]: [PExpr; 1] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "GET_FIELD requires one argument"))?;
-        let data_type = field_type(&object.data_type(), "");
-        return Ok(PExpr::Field { expr: Box::new(object), name: String::new(), data_type });
-    }
-    if name == "generate_series" { return PExpr::call(rtdb_plan::ScalarId::GenerateSeries, args); }
+}
+
+fn unnamed_field(args: Vec<PExpr>) -> Result<PExpr> {
+    let [object]: [PExpr; 1] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "GET_FIELD requires one argument"))?;
+    let data_type = field_type(&object.data_type(), "");
+    Ok(PExpr::Field { expr: Box::new(object), name: String::new(), data_type })
+}
+
+fn catalog_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
     if let Some(method) = resolve_xtql_catalog_method(name) {
         let rounds = matches!((method, args.as_slice()), (ScalarId::Mod, [left, right]) if meets_short_integer(left, right));
         return as_planned_real(PExpr::call(method, args)?, rounds);
@@ -1005,16 +1042,20 @@ fn required_expr_composite(expr: &Expr, parameters: &Parameters, result: &mut BT
         _ => {}
     }
 }
+fn required_values(values: &[Expr], parameters: &Parameters, result: &mut BTreeSet<String>) {
+    for value in values { required_expr(value, parameters, result); }
+}
+
 fn required_expr(expr: &Expr, parameters: &Parameters, result: &mut BTreeSet<String>) {
     match expr {
         Expr::Variable(name) if parameters.xtql(name).is_none() => { result.insert(normal(name)); }
         Expr::LogicVariable(name) => { result.insert(normal(name)); }
-        Expr::Call { arguments, .. } | Expr::List(arguments) | Expr::Set(arguments) => for argument in arguments { required_expr(argument, parameters, result); },
+        Expr::Call { arguments, .. } | Expr::List(arguments) | Expr::Set(arguments) => required_values(arguments, parameters, result),
         other => required_expr_composite(other, parameters, result),
     }
 }
 fn required_arguments(query: &Query, arguments: Option<&[Expr]>, parameters: &Parameters, result: &mut BTreeSet<String>) {
-    if let Some(arguments) = arguments { for argument in arguments { required_expr(argument, parameters, result); } }
+    if let Some(arguments) = arguments { required_values(arguments, parameters, result); }
     else if let Query::Function { parameters: names, .. } = query {
         for name in names { if parameters.xtql(name).is_none() { result.insert(normal(name)); } }
     }
@@ -1022,8 +1063,8 @@ fn required_arguments(query: &Query, arguments: Option<&[Expr]>, parameters: &Pa
 fn required_clause(clause: &Clause, parameters: &Parameters) -> BTreeSet<String> {
     let mut result = BTreeSet::new();
     match clause {
-        Clause::Where(predicates) => for predicate in predicates { required_expr(predicate, parameters, &mut result); },
-        Clause::With(bindings) => for binding in bindings { required_expr(&binding.expression, parameters, &mut result); },
+        Clause::Where(predicates) => required_values(predicates, parameters, &mut result),
+        Clause::With(bindings) => bindings.iter().for_each(|binding| required_expr(&binding.expression, parameters, &mut result)),
         Clause::Unnest(binding) => required_expr(&binding.expression, parameters, &mut result),
         Clause::Join { query, arguments, .. } => required_arguments(query, arguments.as_deref(), parameters, &mut result),
         Clause::Source(_) => {}
@@ -1031,39 +1072,42 @@ fn required_clause(clause: &Clause, parameters: &Parameters) -> BTreeSet<String>
     result
 }
 fn basic_aggregate_function(normalized: &str) -> Option<(AggregateFunction, bool)> {
-    Some(match normalized {
-        "row_count" => (AggregateFunction::CountStar, false),
-        "count" | "count_all" => (AggregateFunction::Count, false),
-        "count_distinct" => (AggregateFunction::Count, true),
-        "sum" | "sum_all" => (AggregateFunction::Sum, false),
-        "sum_distinct" => (AggregateFunction::Sum, true),
-        "avg" | "avg_all" => (AggregateFunction::Average, false),
-        "avg_distinct" => (AggregateFunction::Average, true),
-        _ => return None,
-    })
+    [
+        ("row_count", (AggregateFunction::CountStar, false)),
+        ("count", (AggregateFunction::Count, false)),
+        ("count_all", (AggregateFunction::Count, false)),
+        ("count_distinct", (AggregateFunction::Count, true)),
+        ("sum", (AggregateFunction::Sum, false)),
+        ("sum_all", (AggregateFunction::Sum, false)),
+        ("sum_distinct", (AggregateFunction::Sum, true)),
+        ("avg", (AggregateFunction::Average, false)),
+        ("avg_all", (AggregateFunction::Average, false)),
+        ("avg_distinct", (AggregateFunction::Average, true)),
+    ].into_iter().find(|(key, _)| *key == normalized).map(|(_, value)| value)
 }
 fn order_aggregate_function(normalized: &str) -> Option<(AggregateFunction, bool)> {
-    Some(match normalized {
-        "min" | "min_all" => (AggregateFunction::Min, false),
-        "min_distinct" => (AggregateFunction::Min, true),
-        "max" | "max_all" => (AggregateFunction::Max, false),
-        "max_distinct" => (AggregateFunction::Max, true),
-        "array_agg" => (AggregateFunction::ArrayAgg, false),
-        "array_agg_distinct" => (AggregateFunction::ArrayAgg, true),
-        "vec_agg" => (AggregateFunction::VecAgg, false),
-        _ => return None,
-    })
+    [
+        ("min", (AggregateFunction::Min, false)),
+        ("min_all", (AggregateFunction::Min, false)),
+        ("min_distinct", (AggregateFunction::Min, true)),
+        ("max", (AggregateFunction::Max, false)),
+        ("max_all", (AggregateFunction::Max, false)),
+        ("max_distinct", (AggregateFunction::Max, true)),
+        ("array_agg", (AggregateFunction::ArrayAgg, false)),
+        ("array_agg_distinct", (AggregateFunction::ArrayAgg, true)),
+        ("vec_agg", (AggregateFunction::VecAgg, false)),
+    ].into_iter().find(|(key, _)| *key == normalized).map(|(_, value)| value)
 }
 fn stats_aggregate_function(normalized: &str) -> Option<(AggregateFunction, bool)> {
-    Some(match normalized {
-        "every" | "bool_and" => (AggregateFunction::Every, false),
-        "bool_or" => (AggregateFunction::Any, false),
-        "var_pop" => (AggregateFunction::VariancePopulation, false),
-        "var_samp" => (AggregateFunction::VarianceSample, false),
-        "stddev_pop" => (AggregateFunction::StddevPopulation, false),
-        "stddev_samp" => (AggregateFunction::StddevSample, false),
-        _ => return None,
-    })
+    [
+        ("every", (AggregateFunction::Every, false)),
+        ("bool_and", (AggregateFunction::Every, false)),
+        ("bool_or", (AggregateFunction::Any, false)),
+        ("var_pop", (AggregateFunction::VariancePopulation, false)),
+        ("var_samp", (AggregateFunction::VarianceSample, false)),
+        ("stddev_pop", (AggregateFunction::StddevPopulation, false)),
+        ("stddev_samp", (AggregateFunction::StddevSample, false)),
+    ].into_iter().find(|(key, _)| *key == normalized).map(|(_, value)| value)
 }
 fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
     let normalized = normalize_xtql_ident(name);
@@ -1078,21 +1122,29 @@ fn aggregate_type(function: &AggregateFunction, input: LogicalType, grouped: boo
 
 fn contains_aggregate(expr: &Expr) -> bool {
     match expr {
-        Expr::Call { function, arguments } => aggregate_function(function).is_some() || arguments.iter().any(contains_aggregate),
-        Expr::Get { object, .. } | Expr::Cast { expr: object, .. } => contains_aggregate(object),
-        Expr::List(values) | Expr::Set(values) => values.iter().any(contains_aggregate),
-        Expr::Map(values) => values.iter().any(|(_, value)| contains_aggregate(value)),
-        _ => false,
+        Expr::Call { function, arguments } => aggregate_function(function).is_some() || any_argument(arguments, contains_aggregate),
+        _ => child_matches(expr, contains_aggregate),
     }
 }
 
 fn contains_subquery(expr: &Expr) -> bool {
     match expr {
         Expr::Subquery { .. } => true,
-        Expr::Call { arguments, .. } | Expr::List(arguments) | Expr::Set(arguments) => arguments.iter().any(contains_subquery),
-        Expr::Get { object, .. } | Expr::Cast { expr: object, .. } => contains_subquery(object),
-        Expr::Map(fields) => fields.iter().any(|(_, value)| contains_subquery(value)),
-        Expr::Literal(_) | Expr::Variable(_) | Expr::LogicVariable(_) => false,
+        Expr::Call { arguments, .. } => any_argument(arguments, contains_subquery),
+        _ => child_matches(expr, contains_subquery),
+    }
+}
+
+fn any_argument(values: &[Expr], visit: fn(&Expr) -> bool) -> bool {
+    values.iter().any(visit)
+}
+
+fn child_matches(expr: &Expr, visit: fn(&Expr) -> bool) -> bool {
+    match expr {
+        Expr::Get { object, .. } | Expr::Cast { expr: object, .. } => visit(object),
+        Expr::List(values) | Expr::Set(values) => any_argument(values, visit),
+        Expr::Map(fields) => fields.iter().any(|(_, value)| visit(value)),
+        Expr::Literal(_) | Expr::Variable(_) | Expr::LogicVariable(_) | Expr::Subquery { .. } | Expr::Call { .. } => false,
     }
 }
 

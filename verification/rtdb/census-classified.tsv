@@ -43271,6 +43271,16 @@ rust/crates/xtql/src/cast.rs	nested_type	shell	Checks the XTQL type tag before r
 rust/crates/xtql/src/cast.rs	scalar_text	shell	Prints boolean and null payloads or delegates to numeral_text.
 rust/crates/xtql/src/cast.rs	target_layout	shell	Projects the run-end width and the represented value type.
 rust/crates/xtql/src/cast.rs	temporal_or_fixed	shell	Passes timed types to temporal_precision and preserves other layouts.
+rust/crates/xtql/src/bind.rs	arithmetic_fold	shell	Applies arithmetic operators with the planned real precision.
+rust/crates/xtql/src/bind.rs	catalog_call	shell	Resolves a catalog method and applies the planned real conversion.
+rust/crates/xtql/src/bind.rs	child_matches	shell	Visits child expressions within a collection, field access or cast.
+rust/crates/xtql/src/bind.rs	compare_chain	shell	Builds comparisons between adjacent operands.
+rust/crates/xtql/src/bind.rs	conditional_call	shell	Builds a three-argument conditional or passes the arguments on.
+rust/crates/xtql/src/bind.rs	missing_operand	shell	Constructs the typed missing operand error.
+rust/crates/xtql/src/bind.rs	required_values	shell	Visits each expression with the current parameter scope.
+rust/crates/xtql/src/bind.rs	unnamed_field	shell	Projects an empty field name from the single operand.
+rust/crates/xtql/src/bind.rs	any_argument	shell	Short-circuits the expression visitor on the first matching argument.
+rust/crates/xtql/src/bind.rs	binary_shape	shell	Projects comparison and logical operator classes for binary_fold.
 rust/crates/xtql/src/ast.rs	column_tail	shell	Dispatches non-window tails using the binding operator table.
 rust/crates/xtql/src/ast.rs	function_call	shell	Reads the non-conversion call arguments from the operator table.
 rust/crates/xtql/src/ast.rs	query_operator	shell	Dispatches the query_op action for a named form.
