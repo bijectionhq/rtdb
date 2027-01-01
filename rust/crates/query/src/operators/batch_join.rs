@@ -776,17 +776,6 @@ impl Spec {
         Ok(())
     }
 
-    fn emit_inner_matches(&self, table: &Table, probe: &ColumnBatch, matches: InnerMatches) -> Result<Vec<ColumnBatch>> {
-        let context = self.work.as_ref();
-        match matches {
-            InnerMatches::Count(0) => Ok(Vec::new()),
-            InnerMatches::Count(rows) => Ok(vec![ColumnBatch::settled(Vec::new(), rows, context.memory().reserve(256)?)?]),
-            InnerMatches::Positions { build, probe: runs } => self.gather_matches(build.rows.len(), Some((probe, runs)), |position| {
-                gather_column_rows(&table.batches, &build.rows, position, context.memory())
-            }).map(|b| b.into_iter().collect()),
-        }
-    }
-
     async fn probe_inner_batch(&self, table: &Table, probe: &ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Vec<ColumnBatch>> {
         let hashed = self.hash_probe(probe)?;
         let mut matches = InnerMatches::new(self.count_only);
@@ -797,7 +786,8 @@ impl Spec {
             self.probe_inner_rows(table, probe, hashed.as_ref(), residual, &mut matches).await?;
         }
         drop(hashed);
-        self.emit_inner_matches(table, probe, matches)
+        let output = matches.emit_inner_matches(&table.batches, probe, self.widths, self.swapped, self.work.as_ref())?;
+        Ok(output.into_iter().collect())
     }
 
     async fn probe_batch(&self, table: &mut Table, probe: ColumnBatch) -> Result<Vec<ColumnBatch>> {
@@ -1244,15 +1234,13 @@ impl Spec {
         let (widths, swapped) = (self.widths, self.swapped);
         let outputs = self.probe_ranges(probe.len, |range, work| {
             let memory = work.memory();
-            let (mut build, mut runs) = (JoinPositions::new(), ProbeRuns::new());
+            let mut matches = InnerMatches::new(false);
             for row in range {
                 work.check_cancelled_at(row)?;
-                if let Some(found) = find(row) { for (_, position) in found.rows() { build.push(position, memory)?; } }
-                runs.end_row(row, build.rows.len(), memory)?;
+                if let Some(found) = find(row) { for (_, position) in found.rows() { matches.push(position, memory)?; } }
+                matches.end_row(row, memory)?;
             }
-            gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
-                gather_column_rows(bound.pages(), &build.rows, position, memory)
-            })
+            matches.emit_inner_matches(bound.pages(), probe, widths, swapped, work)
         })?;
         Ok(outputs.into_iter().flatten().collect())
     }
@@ -1401,9 +1389,22 @@ impl InnerMatches {
             Self::Positions { build, probe } => probe.end_row(row, build.rows.len(), memory),
         }
     }
+
+    fn emit_inner_matches(
+        self, pages: &[ColumnBatch], probe: &ColumnBatch, widths: [usize; 2], swapped: bool, work: &dyn BatchWork,
+    ) -> Result<Option<ColumnBatch>> {
+        let memory = work.memory();
+        match self {
+            Self::Count(0) => Ok(None),
+            Self::Count(rows) => ColumnBatch::settled(Vec::new(), rows, memory.reserve(256)?).map(Some),
+            Self::Positions { build, probe: runs } => {
+                gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
+                    gather_column_rows(pages, &build.rows, position, memory)
+                })
+            }
+        }
+    }
 }
-
-
 
 impl BatchJoin {
     async fn process_probe_batch(
