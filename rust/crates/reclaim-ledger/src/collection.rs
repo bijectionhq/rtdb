@@ -205,11 +205,11 @@ impl CollectionKey {
     }
 
     pub fn encode(&self) -> Result<ObjectKey> {
-        let directory = self.kind().of(self.database())?;
         if let Self::Claim { database, claimant, ring, object } = self {
             return ClaimName::encode(*database, *claimant, *ring, object)
                 .map_err(|_| bad_key(object, "invalid or foreign upload claim"));
         }
+        let directory = self.kind().of(self.database())?;
         match self.record_name() {
             Some(name) => Ok(directory.object(name)?),
             None => Ok(directory.into_key()),
@@ -889,6 +889,13 @@ pub struct Claim {
 impl Claim {
     pub fn key(&self) -> &ObjectKey { &self.key }
 
+    fn listed(database: Uuid, key: ObjectKey) -> Result<Self> {
+        let CollectionKey::Claim { database: db, claimant, ring, object } = CollectionKey::parse(&key, database)? else {
+            return Err(bad_key(&key, "unexpected key under claims prefix"));
+        };
+        Ok(Self { db, claimant, object, ring, key })
+    }
+
     /// A claim that no listing read, for a test.
     #[cfg(any(test, feature = "test-support"))]
     pub fn assumed(db: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey) -> Result<Self> {
@@ -1525,29 +1532,38 @@ impl<'a> CollectionRecords<'a> {
 
     /// Every claim of `database`, as a deletion takes them: an object that it does not name had no claim.
     pub async fn claims_listing(&self, database: Uuid) -> Result<rtdb_blob::Listing<BTreeMap<ObjectKey, Vec<Claim>>>> {
+        self.fold_claims(database, BTreeMap::<ObjectKey, Vec<Claim>>::new(), |by_object, claim| {
+            by_object.entry(claim.object.clone()).or_default().push(claim);
+        }).await
+    }
+
+    /// Keep the observation of the whole walk and only the result the caller needs.
+    /// A failed listing takes precedence over a malformed name, even on a later page.
+    async fn fold_claims<T>(
+        &self, database: Uuid, initial: T, mut take: impl FnMut(&mut T, Claim),
+    ) -> Result<rtdb_blob::Listing<T>> {
         let prefix = CollectionKind::Claim.of(database)?.into_key();
-        let mut by_object: BTreeMap<ObjectKey, Vec<Claim>> = BTreeMap::new();
-        let listing = self.store.listing(&prefix).await?;
-        for listed in listing.iter() {
-            let CollectionKey::Claim { database: listed_db, claimant, ring, object } = CollectionKey::parse(&listed.key, database)? else {
-                return Err(bad_key(&listed.key, "unexpected key under claims prefix"));
-            };
-            by_object.entry(object.clone()).or_default().push(Claim {
-                db: listed_db,
-                claimant,
-                object,
-                ring,
-                key: listed.key.clone(),
-            });
+        if KeyFamily::directory_space(&prefix).is_none() || KeyFamily::archive_manifest_in(&prefix)?.is_some() {
+            return Err(StorageError::InvalidInventory { key: prefix.to_string() }.into());
         }
-        Ok(listing.with(by_object))
+        let mut pages = rtdb_blob::Gathering::begin(initial);
+        let mut parsed = Ok(());
+        while let Some(after) = pages.asks() {
+            let answer = self.store.list_page(&prefix, after, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await;
+            let page = pages.take(answer, Some(&prefix))?;
+            parsed = parsed.and_then(|()| page.entries.into_iter().try_for_each(|listed| {
+                Claim::listed(database, listed.key).map(|claim| take(pages.held(), claim))
+            }));
+        }
+        let whole = pages.finish(Some(&prefix))?;
+        parsed.map(|()| whole)
     }
 
     /// Whether `database` has any writer-epoch claim strictly older than `epoch`.
     pub async fn any_writer_claim_before(&self, database: Uuid, epoch: u64) -> Result<bool> {
-        Ok(self.claims(database).await?.values().flatten().any(|claim| {
-            matches!(claim.claimant, Claimant::WriterEpoch { epoch: claimed, .. } if key_step::writer_claim_older(claimed.0, epoch))
-        }))
+        Ok(self.fold_claims(database, false, |found, claim| {
+            *found |= matches!(claim.claimant, Claimant::WriterEpoch { epoch: claimed, .. } if key_step::writer_claim_older(claimed.0, epoch));
+        }).await?.into_value())
     }
 
     /// Records `objects` as claimed by the log tail at physical `position` (`Claimant::LogTail { position, projected: Version(0) }`).
@@ -1577,12 +1593,12 @@ impl<'a> CollectionRecords<'a> {
 
     /// Returns every log-tail claim for `database`.
     pub async fn log_tail_claims(&self, database: Uuid) -> Result<Vec<Claim>> {
-        let claims = self.claims(database).await?;
-        Ok(claims
-            .into_values()
-            .flatten()
-            .filter(|claim| matches!(claim.claimant, Claimant::LogTail { .. }))
-            .collect())
+        let mut tails = self.fold_claims(database, Vec::new(), |tails, claim| {
+            if matches!(claim.claimant, Claimant::LogTail { .. }) { tails.push(claim); }
+        }).await?.into_value();
+        // The grouped listing visits objects in key order and claims of each object in provider order.
+        tails.sort_by(|a, b| a.object.cmp(&b.object));
+        Ok(tails)
     }
 
     /// Replaces the claims that [`Self::claim_log_tail_with_ring`] wrote before the record at `position` committed by claims
@@ -1615,9 +1631,11 @@ impl<'a> CollectionRecords<'a> {
     /// says nothing about the upload that another protects.
     pub async fn release_claims(&self, database: Uuid, claims: &[Claim]) -> Result<()> {
         let owned = CollectionKind::Claim.of(database)?;
-        let keys = claims.iter().map(|claim| owned.admit(claim.key.clone())).collect::<std::result::Result<Vec<_>, _>>()?;
-        for key in &keys {
-            delete_missing_ok(self.store, key).await?;
+        if let Some(foreign) = claims.iter().find(|claim| !claim.key().is_under(owned.key())) {
+            return Err(StorageError::InvalidInventory { key: foreign.key().to_string() }.into());
+        }
+        for claim in claims {
+            delete_missing_ok(self.store, claim.key()).await?;
         }
         Ok(())
     }
@@ -3112,6 +3130,58 @@ mod tests {
         assert!(FinalRetirement::decode(&final_record.encode().unwrap(), foreign).is_err());
         records.write_final_retirement(&final_record).await.unwrap();
         assert_eq!(records.final_retirement(db).await.unwrap(), Some(final_record));
+    }
+
+    #[tokio::test]
+    async fn claim_queries_keep_the_whole_walk_and_the_order_within_each_object() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(3);
+        let [a, b] = [1, 2].map(|n| ObjectKey::new(format!("~objects/ab/{n:016}")).unwrap());
+        assert!(!records.any_writer_claim_before(db, u64::MAX).await.unwrap());
+        for i in 0..rtdb_blob::DEFAULT_LIST_PAGE_LIMIT {
+            let claimant = Claimant::WriterEpoch { epoch: WriterEpoch(4), projected: Version(i as u64), expires: 0 };
+            let key = CollectionKey::Claim { database: db, claimant, ring: None, object: b.clone() }.encode().unwrap();
+            store.put(&key, Bytes::from_static(&[1])).await.unwrap();
+        }
+        for (position, object) in [(1, &b), (2, &a), (3, &b)] {
+            records.claim_log_tail(db, Lsn(position), std::slice::from_ref(object)).await.unwrap();
+        }
+        let before = rtdb_blob::Observed::now();
+        let claims = records.claims_listing(db).await.unwrap();
+        assert!(claims.since().follows(before));
+        assert!(!claims.since().follows(rtdb_blob::Observed::now()));
+        assert_eq!(claims[&b].len(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT + 2);
+        assert!(!records.any_writer_claim_before(db, 4).await.unwrap());
+        assert!(records.any_writer_claim_before(db, 5).await.unwrap());
+        let expected: Vec<_> = claims.into_value().into_values().flatten()
+            .filter(|claim| matches!(claim.claimant, Claimant::LogTail { .. })).collect();
+        assert_eq!(expected.len(), 3);
+        assert_eq!(records.log_tail_claims(db).await.unwrap(), expected);
+
+        let bad = CollectionKind::Claim.of(db).unwrap().object("zz/-/x").unwrap();
+        store.put(&bad, Bytes::from_static(&[1])).await.unwrap();
+        assert_eq!(records.any_writer_claim_before(db, 5).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
+        assert_eq!(records.log_tail_claims(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
+        assert_eq!(records.claims_listing(db).await.unwrap_err().code, crate::errors::COLLECTION_KEY);
+    }
+
+    #[tokio::test]
+    async fn release_checks_every_stored_name_even_when_the_fields_say_the_same_database() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let (db, sibling) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let object = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
+        for owner in [db, sibling] {
+            records.claim_log_tail(owner, Lsn(1), std::slice::from_ref(&object)).await.unwrap();
+        }
+        let mut batch = records.log_tail_claims(db).await.unwrap();
+        let mut foreign = records.log_tail_claims(sibling).await.unwrap().pop().unwrap();
+        foreign.db = db;
+        batch.push(foreign);
+        assert!(records.release_claims(db, &batch).await.is_err());
+        assert_eq!(records.log_tail_claims(db).await.unwrap().len(), 1);
+        assert_eq!(records.log_tail_claims(sibling).await.unwrap().len(), 1);
     }
 
     #[tokio::test]
