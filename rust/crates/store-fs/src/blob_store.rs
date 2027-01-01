@@ -7,12 +7,14 @@
 
 use std::{
     fs::{self, File},
-    io::{Read, Seek, SeekFrom, Write},
+    io::{Read, Write},
     ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, Weak},
     time::Duration,
 };
+#[cfg(any(not(unix), test))]
+use std::io::{Seek, SeekFrom};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -498,14 +500,23 @@ fn read_whole_file(file: &mut File, path: &Path, length: u64) -> Result<Bytes> {
 fn read_file_range(file: &mut File, path: &Path, key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Bytes> {
     let invalid = || Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length };
     let count = checked_range_len(range.start, range.end, length).ok_or_else(invalid)?;
-    file.seek(SeekFrom::Start(range.start)).map_err(|error| Error::io(path, error))?;
+    #[cfg(unix)]
+    let read = |offset, buf: &mut [u8]| {
+        use std::os::unix::fs::FileExt;
+        file.read_exact_at(buf, offset)
+    };
+    #[cfg(not(unix))]
+    let mut read = {
+        file.seek(SeekFrom::Start(range.start)).map_err(|error| Error::io(path, error))?;
+        |_, buf: &mut [u8]| file.read_exact(buf)
+    };
     let mut buf = vec![0u8; count];
     if let Some(mid) = transfer_split(rtdb_buggify::buggify!("store_fs::split_range_read"), count) {
         let (first, rest) = buf.split_at_mut(mid);
-        file.read_exact(first).map_err(|error| Error::io(path, error))?;
-        file.read_exact(rest).map_err(|error| Error::io(path, error))?;
+        read(range.start, first).map_err(|error| Error::io(path, error))?;
+        read(range.start + mid as u64, rest).map_err(|error| Error::io(path, error))?;
     } else {
-        file.read_exact(&mut buf).map_err(|error| Error::io(path, error))?;
+        read(range.start, &mut buf).map_err(|error| Error::io(path, error))?;
     }
     Ok(Bytes::from(buf))
 }
@@ -1087,6 +1098,24 @@ mod tests {
         assert_eq!(transfer_split(true, 1), None);
         assert_eq!(transfer_split(true, 2), Some(1));
         assert_eq!(transfer_split(true, 9), Some(4));
+    }
+
+    #[test]
+    fn file_ranges_use_the_requested_offset_and_reject_a_short_body() {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"0123456789").unwrap();
+        let path = Path::new("range");
+        let key = ObjectKey::new("range").unwrap();
+        let mut read = |range| read_file_range(&mut file, path, &key, range, 10);
+        assert!(read(10..10).unwrap().is_empty());
+        assert!(matches!(read(9..11), Err(Error::InvalidRange { .. })));
+        assert_eq!(read(4..9).unwrap().as_ref(), b"45678");
+        assert_eq!(read(0..3).unwrap().as_ref(), b"012");
+        #[cfg(unix)]
+        assert_eq!(file.stream_position().unwrap(), 10);
+        file.set_len(8).unwrap();
+        assert!(matches!(read_file_range(&mut file, path, &key, 3..10, 10),
+            Err(Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::UnexpectedEof));
     }
 
     #[test]
