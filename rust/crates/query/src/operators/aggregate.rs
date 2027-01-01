@@ -4,8 +4,9 @@ mod aggregate_step;
 use super::{BatchInput, BatchShape};
 use std::{collections::BTreeSet, mem::size_of, sync::Arc};
 
+use arrow_buffer::BooleanBufferBuilder;
 use async_trait::async_trait;
-use rtdb_budget::memory::MemoryReservation;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_lang::aggregate::SpatialAggregate;
 use rtdb_storage_encoding::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
@@ -62,6 +63,42 @@ struct GroupSpill {
     limit: usize,
     baseline: usize,
     writer: Option<HashWriter>,
+}
+
+/// Until the first change of destination, the whole page goes to the same place.
+enum AdmittedRows {
+    Whole,
+    Deferred,
+    Mixed { bits: BooleanBufferBuilder, charge: Arc<MemoryReservation> },
+}
+
+impl AdmittedRows {
+    fn record(&mut self, row: usize, keep: bool, len: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
+        match self {
+            Self::Whole if keep => {}
+            Self::Whole if row == 0 => *self = Self::Deferred,
+            Self::Deferred if !keep => {}
+            Self::Mixed { bits, .. } => bits.append(keep),
+            Self::Whole | Self::Deferred => {
+                let charge = memory.reserve(PredicateSelection::bitmap_bound(len))?;
+                let mut bits = BooleanBufferBuilder::new(len);
+                bits.append_n(row, !keep);
+                bits.append(keep);
+                *self = Self::Mixed { bits, charge };
+            }
+        }
+        Ok(())
+    }
+}
+
+impl GroupSpill {
+    async fn append(&mut self, batch: ColumnBatch, context: &impl AggregateWork) -> Result<()> {
+        let writer = match &mut self.writer {
+            Some(writer) => writer,
+            empty => empty.insert(HashWriter::new(self.layout.clone(), &self.access, context.memory()).await?),
+        };
+        writer.append(batch, context).await
+    }
 }
 
 impl<W: AggregateWork> AggregateCursor<W> {
@@ -166,26 +203,27 @@ impl<W: AggregateWork> AggregateCursor<W> {
         Ok((columns, reservation))
     }
 
-    async fn select_admitted(batch: ColumnBatch, admitted: &[bool], mapped: usize,
+    async fn select_admitted(batch: ColumnBatch, admitted: AdmittedRows,
         spill: Option<&mut GroupSpill>, context: &W) -> Result<Option<ColumnBatch>> {
-        if aggregate_step::whole_batch(mapped, batch.len) { return Ok(Some(batch)); }
+        let (bits, charge) = match admitted {
+            AdmittedRows::Whole => return Ok(Some(batch)),
+            AdmittedRows::Deferred => {
+                let spill = spill.ok_or_else(|| super::broken("A grouping without a spill deferred a key"))?;
+                spill.append(batch, context).await?;
+                return Ok(None);
+            }
+            AdmittedRows::Mixed { bits, charge } => (bits, charge),
+        };
         let memory = context.memory();
         let spill = spill.ok_or_else(|| super::broken("A grouping without a spill deferred a key"))?;
-        let deferred = PredicateSelection::build(batch.len, memory, |bits| {
-            for &keep in admitted { bits.append(!keep); }
-            Ok(())
-        })?;
-        let deferred = batch.try_clone(memory)?.select_predicate(&deferred, memory)?;
-        let writer = match &mut spill.writer {
-            Some(writer) => writer,
-            empty => empty.insert(HashWriter::new(spill.layout.clone(), &spill.access, memory).await?),
+        let selection = PredicateSelection::settled(bits.build(), charge)?;
+        selection.validate_len(batch.len)?;
+        let deferred = {
+            let charge = memory.reserve(PredicateSelection::bitmap_bound(batch.len))?;
+            let mask = PredicateSelection::settled(!selection.mask().values(), charge)?;
+            batch.try_clone(memory)?.select_predicate(&mask, memory)?
         };
-        writer.append(deferred, context).await?;
-        if mapped == 0 { return Ok(None); }
-        let selection = PredicateSelection::build(batch.len, memory, |bits| {
-            for &keep in admitted { bits.append(keep); }
-            Ok(())
-        })?;
+        spill.append(deferred, context).await?;
         batch.select_predicate(&selection, memory).map(Some)
     }
 
@@ -234,7 +272,8 @@ impl<W: AggregateWork> AggregateCursor<W> {
 
         fn map_rows(index: &mut GroupIndex, batch: &ColumnBatch, shape: BatchShape, context: &impl AggregateWork,
             key_schema: &Schema, group_positions: &[usize], num_aggs: usize, admission: &mut Admission,
-            mapping: &mut Vec<i32>, admitted: &mut Vec<bool>) -> Result<()> {
+            mapping: &mut Vec<i32>, admitted: &mut AdmittedRows) -> Result<()> {
+            let memory = context.memory();
             index.admit(batch, group_positions, key_schema, shape, context, |row, ordinal, first| {
                 let bytes = if first {
                     match *admission {
@@ -246,12 +285,12 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 } else { 0 };
                 let (behind, keep) = admission.takes(first, ordinal == 0, bytes);
                 *admission = behind;
-                admitted.push(keep);
+                admitted.record(row, keep, batch.len, memory)?;
                 if keep {
                     if !aggregate_step::ordinal_fits(ordinal) {
                         return Err(invalid(super::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"));
                     }
-                    mapping.push(ordinal as i32);
+                    if num_aggs != 0 { mapping.push(ordinal as i32); }
                 }
                 Ok(keep)
             })
@@ -276,13 +315,21 @@ impl<W: AggregateWork> AggregateCursor<W> {
             if batch_complete(self, &batch, &mut index, &mut columns, admission, group_positions, arguments, shape)? {
                 continue;
             }
-            let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>() + size_of::<bool>())
-                .ok_or_else(|| invalid(super::errors::AGGREGATE_SIZE, "Group mapping exceeds addressable memory"))?)?;
-            let mut mapping = Vec::with_capacity(batch.len);
-            let mut admitted = Vec::with_capacity(batch.len);
+            let capacity = if columns.is_empty() { 0 } else { batch.len };
+            let _mapping = if capacity == 0 { None } else {
+                let bytes = capacity.checked_mul(size_of::<i32>())
+                    .ok_or_else(|| invalid(super::errors::AGGREGATE_SIZE, "Group mapping exceeds addressable memory"))?;
+                Some(memory.reserve(bytes)?)
+            };
+            let mut mapping = Vec::with_capacity(capacity);
+            let mut admitted = AdmittedRows::Whole;
             map_rows(&mut index, &batch, shape, context, &key_schema, group_positions,
                 self.aggregates.len(), &mut admission, &mut mapping, &mut admitted)?;
-            let Some(batch) = Self::select_admitted(batch, &admitted, mapping.len(), spill.as_mut(), context).await? else { continue; };
+            let Some(batch) = Self::select_admitted(batch, admitted, spill.as_mut(), context).await? else { continue; };
+            if columns.is_empty() { continue; }
+            if !aggregate_step::whole_batch(mapping.len(), batch.len) {
+                return Err(super::broken("Group numbers do not cover the retained rows"));
+            }
             let mapping = GroupMapping::Grouped(&mapping);
             let rows = Rows::columns(&batch, arguments, shape, context)?;
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
@@ -1244,6 +1291,67 @@ fn argument_position(argument: &rtdb_plan::Expr,schema: &Schema) -> Result<usize
 
 #[cfg(test)]
 mod page_tests;
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+    use super::fixtures::{EmittedRelation, TestExecution, TestOptions};
+    use rtdb_plan::{ColumnId, Field, Relation, RelationNode};
+
+    #[test]
+    fn uniform_pages_need_no_mask_and_a_change_of_destination_recovers_the_prefix() {
+        let len = 137;
+        for first in [false, true] {
+            let empty = MemoryBudget::new(0);
+            let mut rows = AdmittedRows::Whole;
+            for row in 0..len { rows.record(row, first, len, &empty).unwrap(); }
+            assert!(matches!((rows, first), (AdmittedRows::Whole, true) | (AdmittedRows::Deferred, false)));
+
+            for split in [1, 63, 64, 65, len - 1] {
+                let memory = MemoryBudget::new(PredicateSelection::bitmap_bound(len));
+                let keep = |row: usize| first != (row >= split && (row - split) % 3 == 0);
+                let mut rows = AdmittedRows::Whole;
+                for row in 0..len {
+                    rows.record(row, keep(row), len, &memory).unwrap();
+                    assert_eq!(memory.used_bytes() == 0, row < split);
+                }
+                let AdmittedRows::Mixed { bits, charge } = rows else { panic!() };
+                let mask = PredicateSelection::settled(bits.build(), charge).unwrap();
+                mask.validate_len(len).unwrap();
+                for row in 0..len { assert_eq!(mask.contains(row), keep(row)); }
+                drop(mask);
+                assert_eq!(memory.used_bytes(), 0);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn keys_without_reductions_keep_first_seen_order() {
+        let work = TestExecution::new(TestOptions::default(), 1 << 24);
+        let memory = &work.context.memory;
+        let baseline = memory.used_bytes();
+        let field = Field {
+            id: ColumnId(0), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let schema = Schema::new(vec![field.clone()]).unwrap();
+        let groups = vec![NamedExpr { expr: field.expression(), field }];
+        let input = Arc::new(Relation::new(schema.clone(), RelationNode::Values { rows: vec![] }).unwrap());
+        let plan = Relation::new(schema.clone(), RelationNode::Aggregate {
+            input, groups: groups.clone(), aggregates: vec![],
+        }).unwrap();
+        let runtime = EmittedRelation::derive(Arc::new(plan), &[], memory).unwrap();
+        let rows = [9, 3, 9, 7, 3].map(|key| vec![Value::I64(key)]);
+        let batch = ColumnBatch::from_rows(&rows, memory).unwrap();
+        let input = BatchInput::native(super::super::single_batch(Some(batch), Arc::clone(&work.context)));
+        let mut cursor = AggregateCursor::from_batches(input, schema, groups, vec![], runtime, work.clone()).unwrap();
+        let result = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(result.to_rows(memory).unwrap(), [rows[0].clone(), rows[1].clone(), rows[3].clone()]);
+        assert!(cursor.next_batch().await.unwrap().is_none());
+        drop((cursor, result));
+        assert_eq!(memory.used_bytes(), baseline);
+    }
+}
 
 #[cfg(test)]
 pub(crate) mod fixtures;
