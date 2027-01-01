@@ -180961,7 +180961,14 @@
         "rtdb_sql_indexes::vector::vector_step::row_bound": "rust/crates/sql-indexes/src/vector_step.rs",
         "rtdb_sql_indexes::vector::vector_step::vector_column": "rust/crates/sql-indexes/src/vector_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::unread_cover_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
-        "rtdb_sql_indexes::spatial::spatial_step::reach_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs"
+        "rtdb_sql_indexes::spatial::spatial_step::reach_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::constructor_tag": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::constructor_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::radius_tag": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::radius_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::distance_form_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::nearest_cap_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::unseen_step": "rust/crates/sql-indexes/src/spatial/spatial_step.rs"
       },
       "controls": {
         "spatial_cover_result_step_defect": {
@@ -181115,12 +181122,6 @@
           "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
           "find": "        Some(true)\n",
           "replace": "        Some(false)\n"
-        },
-        "w14_c08_spatial_option_verdict": {
-          "function": "rtdb_sql_indexes::spatial::spatial_step::option_verdict",
-          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
-          "find": "        OptionVerdict::UnknownEncoding\n",
-          "replace": "        OptionVerdict::Accepted\n"
         },
         "w14_c08_spatial_posting_kind": {
           "function": "rtdb_sql_indexes::spatial::spatial_step::posting_kind",
@@ -181626,13 +181627,6 @@
           "replace": "} else if arguments >= 4 {",
           "defect": "Accept a call with more than four arguments."
         },
-        "a_text_encoding_is_not_text": {
-          "function": "rtdb_sql_indexes::spatial::spatial_step::option_verdict",
-          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
-          "find": "} else if !text {",
-          "replace": "} else if text {",
-          "defect": "Refuse a text as an encoding and take what is no text."
-        },
         "a_non_bound_atom_decides": {
           "function": "rtdb_sql_indexes::spatial::spatial_step::posting_atom_step",
           "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
@@ -181695,6 +181689,69 @@
           "find": "    0 < bits && bits <= ONE\n",
           "replace": "    0 < bits && bits < ONE\n",
           "defect": "Refuse a recall of exactly one."
+        },
+        "w14_c08_spatial_option_verdict": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::option_verdict",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "Some(text) => if registered {",
+          "replace": "Some(text) => if true {",
+          "defect": "Accepts an encoding that nobody registered."
+        },
+        "spatial_option_without_text_is_unknown": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::option_verdict",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "None => OptionVerdict::NotText,",
+          "replace": "None => OptionVerdict::UnknownOption,",
+          "defect": "Reports an encoding that is no text as an unknown option."
+        },
+        "spatial_constructor_tag_envelope_as_point": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::constructor_tag",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        ConstructorKind::Envelope => 4,\n",
+          "replace": "        ConstructorKind::Envelope => 3,\n",
+          "defect": "Writes an envelope under the tag of a point."
+        },
+        "spatial_constructor_kind_point_as_envelope": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::constructor_kind",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "3 => Some(ConstructorKind::Point),",
+          "replace": "3 => Some(ConstructorKind::Envelope),",
+          "defect": "Reads a point as an envelope."
+        },
+        "spatial_radius_tag_comparison_as_dwithin": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::radius_tag",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "        RadiusKind::Comparison => 2,\n",
+          "replace": "        RadiusKind::Comparison => 1,\n",
+          "defect": "Writes a compared distance under the tag of ST_DWithin, whose null radius matches nothing."
+        },
+        "spatial_radius_kind_dwithin_as_comparison": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::radius_kind",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "1 => Some(RadiusKind::DWithin),",
+          "replace": "1 => Some(RadiusKind::Comparison),",
+          "defect": "Reads the radius of ST_DWithin as a compared distance."
+        },
+        "spatial_distance_form_ignores_reversal": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::distance_form_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "Some(known) => spatial && known && !reversed,\n    }\n}",
+          "replace": "Some(known) => spatial && known,\n    }\n}",
+          "defect": "Bounds a named metric that measures from the probe instead of the indexed column."
+        },
+        "spatial_nearest_cap_keeps_refused_radius": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::nearest_cap_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    if bounded && !valid { None } else { cap }\n}",
+          "replace": "    cap\n}",
+          "defect": "Caps the rings at a radius that the scalar has to refuse."
+        },
+        "spatial_ring_nominates_twice": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::unseen_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    visible && !seen\n}",
+          "replace": "    visible\n}",
+          "defect": "Nominates a row again for each ring and cell that holds it."
         }
       }
     },

@@ -6,12 +6,28 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What an index option comes to.
-pub(crate) enum OptionVerdict {
-    Accepted,
+/// What an index option comes to. A verdict on a text carries it.
+pub(crate) enum OptionVerdict<T> {
+    Accepted(T),
     UnknownOption,
     NotText,
-    UnknownEncoding,
+    UnknownEncoding(T),
+}
+
+/// The constructor of a probe that a claim carries with its operands.
+pub(crate) enum ConstructorKind {
+    Raw,
+    Text,
+    GeoJson,
+    Point,
+    Envelope,
+}
+
+/// The expression that a radius comes from.
+pub(crate) enum RadiusKind {
+    Match,
+    DWithin,
+    Comparison,
 }
 
 /// The literals that a claim carries.
@@ -54,6 +70,24 @@ pub(crate) open spec fn kind_of(tag: u8) -> Option<LiteralKind> {
         None
     }
 }
+
+pub(crate) open spec fn constructor_tag_of(kind: ConstructorKind) -> u8 {
+    match kind {
+        ConstructorKind::Raw => 0u8,
+        ConstructorKind::Text => 1u8,
+        ConstructorKind::GeoJson => 2u8,
+        ConstructorKind::Point => 3u8,
+        ConstructorKind::Envelope => 4u8,
+    }
+}
+
+pub(crate) open spec fn radius_tag_of(kind: RadiusKind) -> u8 {
+    match kind {
+        RadiusKind::Match => 0u8,
+        RadiusKind::DWithin => 1u8,
+        RadiusKind::Comparison => 2u8,
+    }
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -74,18 +108,18 @@ pub(crate) fn geometry_column(columns: usize, unnamed: bool, reserved: bool) -> 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is UnknownOption <==> !encoding,
-        out is NotText <==> encoding && !text,
-        out is UnknownEncoding <==> encoding && text && !registered,
+        out is NotText <==> encoding && name is None,
+        out is UnknownEncoding <==> encoding && name is Some && !registered,
+        out matches OptionVerdict::Accepted(text) ==> name == Some(text),
+        out matches OptionVerdict::UnknownEncoding(text) ==> name == Some(text),
 ))]
-pub(crate) fn option_verdict(encoding: bool, text: bool, registered: bool) -> OptionVerdict {
+pub(crate) fn option_verdict<T>(encoding: bool, name: Option<T>, registered: bool) -> OptionVerdict<T> {
     if !encoding {
-        OptionVerdict::UnknownOption
-    } else if !text {
-        OptionVerdict::NotText
-    } else if !registered {
-        OptionVerdict::UnknownEncoding
-    } else {
-        OptionVerdict::Accepted
+        return OptionVerdict::UnknownOption;
+    }
+    match name {
+        None => OptionVerdict::NotText,
+        Some(text) => if registered { OptionVerdict::Accepted(text) } else { OptionVerdict::UnknownEncoding(text) },
     }
 }
 
@@ -112,6 +146,95 @@ pub(crate) fn literal_kind(tag: u8) -> Option<LiteralKind> {
         3 => Some(LiteralKind::Null),
         _ => None,
     }
+}
+
+/// The byte of a claim that names the constructor of its probe.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == constructor_tag_of(kind),
+))]
+pub(crate) fn constructor_tag(kind: ConstructorKind) -> u8 {
+    match kind {
+        ConstructorKind::Raw => 0,
+        ConstructorKind::Text => 1,
+        ConstructorKind::GeoJson => 2,
+        ConstructorKind::Point => 3,
+        ConstructorKind::Envelope => 4,
+    }
+}
+
+/// The constructor that a byte of a claim names, which is the one that [`constructor_tag`] writes as this byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> tag <= 4,
+        out matches Some(kind) ==> constructor_tag_of(kind) == tag,
+))]
+pub(crate) fn constructor_kind(tag: u8) -> Option<ConstructorKind> {
+    match tag {
+        0 => Some(ConstructorKind::Raw),
+        1 => Some(ConstructorKind::Text),
+        2 => Some(ConstructorKind::GeoJson),
+        3 => Some(ConstructorKind::Point),
+        4 => Some(ConstructorKind::Envelope),
+        _ => None,
+    }
+}
+
+/// The byte of a claim that names where its radius comes from.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == radius_tag_of(kind),
+))]
+pub(crate) fn radius_tag(kind: RadiusKind) -> u8 {
+    match kind {
+        RadiusKind::Match => 0,
+        RadiusKind::DWithin => 1,
+        RadiusKind::Comparison => 2,
+    }
+}
+
+/// The radius that a byte of a claim names, which is the one that [`radius_tag`] writes as this byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> tag <= 2,
+        out matches Some(kind) ==> radius_tag_of(kind) == tag,
+))]
+pub(crate) fn radius_kind(tag: u8) -> Option<RadiusKind> {
+    match tag {
+        0 => Some(RadiusKind::Match),
+        1 => Some(RadiusKind::DWithin),
+        2 => Some(RadiusKind::Comparison),
+        _ => None,
+    }
+}
+
+/// Whether the postings bound a distance call. `metric` says whether the metric that the call names is one of the index, and
+/// is none where it names none. A named metric measures from the indexed column, so it does not hold with the operands reversed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match metric {
+        None => standard || spatial,
+        Some(known) => spatial && known && !reversed,
+    },
+))]
+pub(super) fn distance_form_step(standard: bool, spatial: bool, reversed: bool, metric: Option<bool>) -> bool {
+    match metric {
+        None => standard || spatial,
+        Some(known) => spatial && known && !reversed,
+    }
+}
+
+/// A claimed radius that the distance predicate refuses leaves the scalar to report it, so it caps no ring.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if bounded && !valid { None } else { cap },
+))]
+pub(super) fn nearest_cap_step<T>(cap: Option<Option<T>>, bounded: bool, valid: bool) -> Option<Option<T>> {
+    if bounded && !valid { None } else { cap }
+}
+
+/// A ring nominates a row once, and only one that the read can answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (visible && !seen),
+))]
+pub(super) fn unseen_step(visible: bool, seen: bool) -> bool {
+    visible && !seen
 }
 
 /// Whether a `spatial_match` call of so many arguments names a radius. None if it is no such call.

@@ -157,12 +157,7 @@ impl CalibratedProbe<'_> {
         let id = self.router.generation.id();
         let sections = partition.partition.router_sections(declaration, self.router).await?;
         let view = sections.read();
-        // SQL has no per-answer approximation marker. Calibration controls how
-        // many cells to open at minimum, never how many rows may be missing.
-        let calibration = self.router.calibration.as_ref().ok_or_else(invalid_record)?;
-        let leaves = self.router.model.leaves();
-        let budget = if rtdb_buggify::buggify!("sql_indexes.vector.probe_all_leaves", 120_000) { leaves }
-            else { calibration.cells(self.limit, self.recall, leaves) };
+        let budget = self.least_cells()?;
         candidates.admission.charge((self.limit * size_of::<TotalF64>()) as u64)?;
         let mut first_page = FirstPageRecall::new(self.limit);
         let prior_candidates = candidates.len();
@@ -175,14 +170,29 @@ impl CalibratedProbe<'_> {
                 break;
             }
             let range = prefix_range(vector_cell_prefix(&id.scope.place, id.staged_at.0, &cell.path));
-            for entry in entries(&view, &range, partition.bounds, now) {
-                check_cancellation(partition)?;
-                observe_candidate(
-                    partition.population, candidates, &mut first_page, Iid(entry.version.iid), score(entry, self.exact)?,
-                )?;
-            }
+            self.scan_cell(entries(&view, &range, partition.bounds, now), partition, candidates, &mut first_page)?;
         }
         Ok(())
+    }
+
+    fn scan_cell<'entry>(
+        &self, entries: impl Iterator<Item = &'entry SignedEntry>, partition: &PartitionReadContext<'_>,
+        candidates: &mut OrderedCandidates, first_page: &mut FirstPageRecall,
+    ) -> Result<()> {
+        for entry in entries {
+            check_cancellation(partition)?;
+            observe_candidate(partition.population, candidates, first_page, Iid(entry.version.iid), score(entry, self.exact)?)?;
+        }
+        Ok(())
+    }
+
+    /// How many cells are opened at least.
+    /// SQL has no per-answer approximation marker, so calibration never says how many rows may be missing.
+    fn least_cells(&self) -> Result<usize> {
+        let calibration = self.router.calibration.as_ref().ok_or_else(invalid_record)?;
+        let leaves = self.router.model.leaves();
+        Ok(if rtdb_buggify::buggify!("sql_indexes.vector.probe_all_leaves", 120_000) { leaves }
+            else { calibration.cells(self.limit, self.recall, leaves) })
     }
 }
 

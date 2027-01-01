@@ -40,6 +40,11 @@ pub(crate) fn ordered_shape(sort: &SortExpr) -> ClaimShape {
     }
 }
 
+/// Whether an expression is the column of this name.
+pub(crate) fn is_column(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> bool {
+    matches!(expr, Expr::Column { id, .. } if context.column_name(*id) == Some(column))
+}
+
 /// Every condition that a row must meet, from the first to the last, with each `AND` taken apart.
 pub(crate) fn conjuncts(predicates: &[Expr]) -> impl Iterator<Item = &Expr> {
     let mut rest: Vec<&Expr> = predicates.iter().rev().collect();

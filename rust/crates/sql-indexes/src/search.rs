@@ -80,24 +80,28 @@ fn spec_of(options: &BTreeMap<String, Value>) -> Result<SearchSpec> {
     let mut spec = SearchSpec { analyzer: Analyzer::Simple, history: false };
     for (key, value) in options {
         match key.as_str() {
-            "analyzer" => {
-                let Value::Utf8(name) = value else {
-                    return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search analyzer option must be a string"));
-                };
-                spec.analyzer = Analyzer::require(name)?;
-            }
-            "history" => {
-                let Value::Bool(flag) = value else {
-                    return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search history option must be a boolean"));
-                };
-                spec.history = *flag;
-            }
+            "analyzer" => spec.analyzer = analyzer_option(value)?,
+            "history" => spec.history = history_option(value)?,
             unknown => {
                 return Err(Anomaly::from_code(crate::errors::search::UNKNOWN_OPTION, format!("Unknown search index option: {unknown}")));
             }
         }
     }
     Ok(spec)
+}
+
+fn analyzer_option(value: &Value) -> Result<Analyzer> {
+    let Value::Utf8(name) = value else {
+        return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search analyzer option must be a string"));
+    };
+    Analyzer::require(name)
+}
+
+fn history_option(value: &Value) -> Result<bool> {
+    let Value::Bool(flag) = value else {
+        return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search history option must be a boolean"));
+    };
+    Ok(*flag)
 }
 
 pub struct SearchSpecCodec;
@@ -260,7 +264,7 @@ fn narrow_candidates(
 ) -> Result<IndexAnswer> {
     let read = held.read();
     let asked = narrow_query(query, partition.parameters)?;
-    let query = asked.text().and_then(|text| Query::analyzed(analyzer, text).ok());
+    let query = analyzed_query(&asked, analyzer);
     let required = query.as_ref().and_then(Query::posting_requirements);
     match (search_step::narrowing(asked == NarrowQuery::Null, required.is_some()), required) {
         (Narrowing::Nothing, _) => Candidates::new(partition.partition.admission()?).finish(),
@@ -270,21 +274,18 @@ fn narrow_candidates(
     }
 }
 
+/// The terms of a text. One that the analyzer refuses names none, so every document stays a candidate.
+fn analyzed_query(asked: &NarrowQuery<'_>, analyzer: Analyzer) -> Option<Query> {
+    Query::analyzed(analyzer, asked.text()?).ok()
+}
+
 /// The versions that hold each of the `required` terms as often as the query needs it.
 fn posting_candidates<'query>(
     read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64, mut admission: Box<dyn ReadCharge>,
     required: impl ExactSizeIterator<Item = (&'query str, u32)>,
 ) -> Result<IndexAnswer> {
     let width = required.len();
-    let mut hits = BTreeMap::<VersionId, usize>::new();
-    for (offset, (term, minimum)) in required.enumerate() {
-        for entry in term_entries(read, places, term, partition.bounds, now) {
-            check_cancellation(partition)?;
-            if search_step::often_enough(term_counts(entry)?.0, minimum) {
-                meet_term(&mut hits, entry.version, offset, admission.as_mut())?;
-            }
-        }
-    }
+    let hits = terms_held(read, places, partition, now, admission.as_mut(), required)?;
     let mut candidates = Candidates::new(partition.partition.admission()?);
     for (version, count) in hits {
         check_cancellation(partition)?;
@@ -293,6 +294,23 @@ fn posting_candidates<'query>(
         }
     }
     candidates.finish()
+}
+
+/// How many of the `required` terms each version holds as often as the query needs it, charged to `admission`.
+fn terms_held<'query>(
+    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64, admission: &mut dyn ReadCharge,
+    required: impl Iterator<Item = (&'query str, u32)>,
+) -> Result<BTreeMap<VersionId, usize>> {
+    let mut hits = BTreeMap::new();
+    for (offset, (term, minimum)) in required.enumerate() {
+        for entry in term_entries(read, places, term, partition.bounds, now) {
+            check_cancellation(partition)?;
+            if search_step::often_enough(term_counts(entry)?.0, minimum) {
+                meet_term(&mut hits, entry.version, offset, admission)?;
+            }
+        }
+    }
+    Ok(hits)
 }
 
 /// Counts the term at `offset` for a version, which is charged when it is first met.
@@ -318,20 +336,12 @@ fn ordered_candidates(
         return document_candidates(&read, places, partition, now);
     };
     let scores = version_scores(&read, places, partition, now, admission.as_mut(), rank)?;
-    let mut candidates = OrderedCandidates::new(Direction::new(true, nulls_first), partition.partition.admission()?);
-    for document in document_entries(&read, places, partition.bounds, now) {
-        check_cancellation(partition)?;
-        let score = scores.get(&document.version).map_or(0.0, |score| score.total);
-        if !score.is_finite() {
-            drop(candidates);
-            drop(scores);
-            drop(admission);
-            return document_candidates(&read, places, partition, now);
-        }
-        let key = document_bound(score, document.summary.length, nulls_first);
-        candidates.insert(Iid(document.version.iid), key, 0)?;
+    if let Some(candidates) = scored_documents(&read, places, partition, now, &scores, nulls_first)? {
+        return Ok(candidates.finish());
     }
-    Ok(candidates.finish())
+    drop(scores);
+    drop(admission);
+    document_candidates(&read, places, partition, now)
 }
 
 /// The score of each version that holds a term of the query, charged to `admission`.
@@ -343,22 +353,47 @@ fn version_scores(
     for (offset, term) in rank.query().terms().iter().enumerate() {
         for entry in term_entries(read, places, term, partition.bounds, now) {
             check_cancellation(partition)?;
-            let (frequency, length) = term_counts(entry)?;
-            match scores.entry(entry.version) {
-                std::collections::btree_map::Entry::Vacant(slot) => {
-                    admission.charge(search_step::version_charge(size_of::<VersionScore>() as u64, size_of::<f64>() as u64))?;
-                    slot.insert(VersionScore {
-                        last_term: offset, frequency, length,
-                        total: rank.term_score(offset, frequency, length),
-                    });
-                }
-                std::collections::btree_map::Entry::Occupied(mut slot) => {
-                    slot.get_mut().add(rank, offset, frequency, length)?;
-                }
-            }
+            score_posting(&mut scores, entry, rank, offset, admission)?;
         }
     }
     Ok(scores)
+}
+
+/// Adds the posting of the term at `offset` to the score of its version, which is charged when it is first met.
+fn score_posting(
+    scores: &mut BTreeMap<VersionId, VersionScore>, entry: &SignedEntry, rank: &rtdb_text::score::Scorer, offset: usize,
+    admission: &mut dyn ReadCharge,
+) -> Result<()> {
+    let (frequency, length) = term_counts(entry)?;
+    match scores.entry(entry.version) {
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            admission.charge(search_step::version_charge(size_of::<VersionScore>() as u64, size_of::<f64>() as u64))?;
+            slot.insert(VersionScore {
+                last_term: offset, frequency, length,
+                total: rank.term_score(offset, frequency, length),
+            });
+        }
+        std::collections::btree_map::Entry::Occupied(mut slot) => {
+            slot.get_mut().add(rank, offset, frequency, length)?;
+        }
+    }
+    Ok(())
+}
+
+/// Every document under the bound of its score, or none where a score is not finite and so bounds nothing.
+fn scored_documents(
+    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64,
+    scores: &BTreeMap<VersionId, VersionScore>, nulls_first: bool,
+) -> Result<Option<OrderedCandidates>> {
+    let mut candidates = OrderedCandidates::new(Direction::new(true, nulls_first), partition.partition.admission()?);
+    for document in document_entries(read, places, partition.bounds, now) {
+        check_cancellation(partition)?;
+        let score = scores.get(&document.version).map_or(0.0, |score| score.total);
+        if !score.is_finite() { return Ok(None); }
+        let key = document_bound(score, document.summary.length, nulls_first);
+        candidates.insert(Iid(document.version.iid), key, 0)?;
+    }
+    Ok(Some(candidates))
 }
 
 #[async_trait]

@@ -27,7 +27,7 @@ use {
 
 use crate::common::{
     Candidates, OrderedCandidates, capture, check_cancellation, claim, conjuncts, declarations, decode_fixed,
-    encode_fixed, fixed_operand, invalid_claim, ordered_shape, place_entries, posting_key,
+    encode_fixed, fixed_operand, invalid_claim, is_column, ordered_shape, place_entries, posting_key,
     read_array,
 };
 
@@ -105,15 +105,10 @@ impl OrderedBound {
     }
 }
 
-fn comparison_of(code: [u8; 1]) -> Result<Comparison> {
-    match code {
-        [0] => Ok(Comparison::Eq),
-        [1] => Ok(Comparison::Lt),
-        [2] => Ok(Comparison::LtEq),
-        [3] => Ok(Comparison::Gt),
-        [4] => Ok(Comparison::GtEq),
-        _ => Err(invalid_claim()),
-    }
+/// The comparison that [`OrderedClaimPayload::encode`] writes as this code.
+fn comparison_of([code]: [u8; 1]) -> Result<Comparison> {
+    [Comparison::Eq, Comparison::Lt, Comparison::LtEq, Comparison::Gt, Comparison::GtEq].into_iter()
+        .find(|comparison| *comparison as u8 == code).ok_or_else(invalid_claim)
 }
 
 impl OrderedClaimPayload {
@@ -163,42 +158,32 @@ impl ClaimProvider for OrderedClaimProvider {
     }
 
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
-        let mut claims = Vec::new();
-        for declaration in declarations(context, ORDERED_KIND) {
-            let Some(lead) = declaration.columns.first() else {
-                continue;
-            };
-            let bounds = OrderedClaimPayload::of(
-                conjuncts(context.predicates).filter_map(|expr| extract_ordered_predicate(expr, lead, context)),
-            );
-            let payload = bounds.encode();
-            let first = context.order_by.and_then(|order| order.first());
-            let (in_order, narrow) = ordered_step::claims(first.map(|first| is_column(&first.expr, lead, context)), bounds.0.len());
-            if in_order && let Some(first) = first {
-                claims.push(claim(declaration, ordered_shape(first), 12, payload.clone()));
-            }
-            if narrow {
-                claims.push(claim(declaration, ClaimShape::Narrow, 30, payload));
-            }
-        }
-        claims
+        declarations(context, ORDERED_KIND).filter_map(|declaration| proposals(context, declaration)).flatten().flatten().collect()
     }
 }
 
-fn is_column(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> bool {
-    matches!(expr, Expr::Column { id, .. } if context.column_name(*id) == Some(column))
+/// What one index offers a scan: an answer in order, and one that only narrows the rows.
+fn proposals(context: &ClaimContext<'_>, declaration: &IndexDeclaration) -> Option<[Option<AccessClaim>; 2]> {
+    let lead = declaration.columns.first()?;
+    let bounds = OrderedClaimPayload::of(
+        conjuncts(context.predicates).filter_map(|expr| extract_ordered_predicate(expr, lead, context)),
+    );
+    let payload = bounds.encode();
+    let first = context.order_by.and_then(|order| order.first());
+    let (in_order, narrow) = ordered_step::claims(first.map(|first| is_column(&first.expr, lead, context)), bounds.0.len());
+    let ordered = first.filter(|_| in_order).map(|first| claim(declaration, ordered_shape(first), 12, payload.clone()));
+    Some([ordered, narrow.then(|| claim(declaration, ClaimShape::Narrow, 30, payload))])
 }
 
 /// The comparison that one range of keys answers. No one range holds the values that differ from another.
 fn ranged(relation: Relation) -> Option<Comparison> {
-    match relation {
-        Relation::Eq => Some(Comparison::Eq),
-        Relation::Lt => Some(Comparison::Lt),
-        Relation::LtEq => Some(Comparison::LtEq),
-        Relation::Gt => Some(Comparison::Gt),
-        Relation::GtEq => Some(Comparison::GtEq),
-        Relation::NotEq => None,
-    }
+    [
+        (Relation::Eq, Comparison::Eq),
+        (Relation::Lt, Comparison::Lt),
+        (Relation::LtEq, Comparison::LtEq),
+        (Relation::Gt, Comparison::Gt),
+        (Relation::GtEq, Comparison::GtEq),
+    ].into_iter().find(|(asked, _)| *asked == relation).map(|(_, comparison)| comparison)
 }
 
 fn extract_ordered_predicate(

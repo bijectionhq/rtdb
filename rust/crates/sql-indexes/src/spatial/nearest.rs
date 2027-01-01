@@ -12,10 +12,7 @@ pub(super) async fn read(
     order_key: &Expr, payload: &SpatialClaimPayload, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>,
 ) -> Result<IndexAnswer> {
     let column = nearest_column(order_key, payload)?;
-    let Some(max_radius) = radius_of(payload, partition.parameters)? else { return Ok(IndexAnswer::Primary); };
-    if payload.radius.is_some() && parse_predicate("within_distance", max_radius, false).is_err() {
-        return Ok(IndexAnswer::Primary);
-    }
+    let Some(max_radius) = ring_cap(payload, partition.parameters)? else { return Ok(IndexAnswer::Primary); };
     let mut charge = partition.partition.admission()?;
     let target = Origin::prepare(&payload.region, partition.parameters, charge.as_mut())?;
     if !spatial_step::nearest_target_step(matches!(payload.region, Region::Wkb(_)), target.is_some()) {
@@ -29,12 +26,21 @@ pub(super) async fn read(
         pending: Vec::new(), next: Some(0.0), lower: 0.0,
     };
     let cancelled = Arc::clone(&partition.cancelled);
-    Ok(rings.into_answer(column, move || {
-        if cancelled() {
-            return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL spatial read cancelled"));
-        }
-        Ok(())
-    }))
+    Ok(rings.into_answer(column, move || refuse_cancelled(cancelled())))
+}
+
+fn refuse_cancelled(cancelled: bool) -> Result<()> {
+    if cancelled {
+        return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL spatial read cancelled"));
+    }
+    Ok(())
+}
+
+/// The radius at which the rings end, where null names none. None if the claimed one is no distance.
+fn ring_cap(payload: &SpatialClaimPayload, parameters: &BoundParameters) -> Result<Option<Option<f64>>> {
+    let cap = radius_of(payload, parameters)?;
+    let valid = cap.is_some_and(|radius| parse_predicate("within_distance", radius, false).is_ok());
+    Ok(spatial_step::nearest_cap_step(cap, payload.radius.is_some(), valid))
 }
 
 fn nearest_column(order_key: &Expr, payload: &SpatialClaimPayload) -> Result<rtdb_plan::ColumnId> {
@@ -50,17 +56,25 @@ fn own_filters(filters: Vec<Vec<AtomRef<'_>>>, charge: &mut dyn ReadCharge) -> R
     for list in filters {
         charge.charge((list.len() * (size_of::<Atom>() + size_of::<AtomRef<'_>>())) as u64)?;
         let mut values = Vec::with_capacity(list.len());
-        for atom in list {
-            match atom {
-                AtomRef::Text(s) => charge.charge(s.len() as u64)?,
-                AtomRef::Binary(b) => charge.charge(b.len() as u64)?,
-                _ => {}
-            }
-            values.push(atom.owned());
-        }
+        for atom in list { values.push(own_atom(atom, charge)?); }
         owned.push(values);
     }
     Ok(owned)
+}
+
+/// Copies an atom after its variable length bytes are charged.
+fn own_atom(atom: AtomRef<'_>, charge: &mut dyn ReadCharge) -> Result<Atom> {
+    match atom {
+        AtomRef::Text(s) => charge.charge(s.len() as u64)?,
+        AtomRef::Binary(b) => charge.charge(b.len() as u64)?,
+        _ => {}
+    }
+    Ok(atom.owned())
+}
+
+/// No distance is measured from an empty shape.
+fn nonempty(location: Option<Location>) -> Option<Location> {
+    location.filter(|location| !location.geometry.is_empty())
 }
 
 struct Origin {
@@ -72,8 +86,8 @@ impl Origin {
     fn prepare(region: &Region, parameters: &BoundParameters, charge: &mut dyn ReadCharge) -> Result<Option<Self>> {
         let Some(lease) = charge.budget().try_reserve(WORK_BYTES) else { return Ok(None); };
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-        let Some(location) = region.location(parameters, &mut work)? else { return Ok(None); };
-        if location.geometry.is_empty() { return Ok(None); }
+        let located = region.location(parameters, &mut work)?;
+        let Some(location) = nonempty(located) else { return Ok(None); };
         let Ok(geometry) = PreparedGeometry::new(location.geometry, Preparation::Topology, &mut work) else { return Ok(None); };
         drop(lease);
         if charge.charge(geometry.retained_bytes() as u64).is_err() { return Ok(None); }
@@ -106,6 +120,24 @@ fn join_ranges(scanned: &mut Vec<LeafRange>, ranges: &[LeafRange], charge: &mut 
         true
     });
     Ok(())
+}
+
+/// The radius of the ring behind the one at `lower`, which no cap lets grow past it.
+fn proposed_radius(lower: f64, cap: Option<f64>) -> f64 {
+    let proposed = if lower == 0.0 { 100.0 } else { lower * 4.0 };
+    cap.map_or(proposed, |cap| cap.min(proposed))
+}
+
+/// The keys at one place that a ring adds. Only the first ring reads the shapes without a cover.
+fn ring_ranges<'fresh>(place: &[u8], lower: f64, fresh: &'fresh [LeafRange]) -> impl Iterator<Item = KeyRange> + use<'fresh> {
+    let prefix = ordered_component(place);
+    let residual = (lower == 0.0).then(|| prefix_range([prefix.as_slice(), &[GEOMETRY_RESIDUAL]].concat()));
+    let cells = fresh.iter().map(move |span| {
+        let start = [prefix.as_slice(), &covering_key(span.first as i64)].concat();
+        let end = successor(&[prefix.as_slice(), &covering_key(span.last as i64)].concat());
+        (start, end)
+    });
+    residual.into_iter().chain(cells)
 }
 
 /// One passive cursor per captured partition. The first successful nomination of
@@ -162,8 +194,7 @@ impl Rings {
     }
 
     fn next_ring(&mut self, lower: f64) -> (Option<f64>, Vec<LeafRange>) {
-        let proposed = if lower == 0.0 { 100.0 } else { lower * 4.0 };
-        let radius = self.max_radius.map_or(proposed, |cap| cap.min(proposed));
+        let radius = proposed_radius(lower, self.max_radius);
         let cover = self.target.as_mut().and_then(|target| {
             if radius >= MAX_POINT_DISTANCE_METRES { return None; }
             let _workspace = self.charge.budget().try_reserve(WORK_BYTES)?;
@@ -194,20 +225,12 @@ impl Rings {
     fn scan_fresh(&mut self, lower: f64, fresh: &[LeafRange], check: &impl Fn() -> Result<()>) -> Result<()> {
         let filters: Vec<Vec<_>> = self.filters.iter().map(|list| list.iter().map(Atom::borrowed).collect()).collect();
         let read = self.held.read();
-        let seeks = |place: &[u8]| {
-            let prefix = ordered_component(place);
-            let residual = (lower == 0.0).then(|| prefix_range([prefix.as_slice(), &[GEOMETRY_RESIDUAL]].concat()));
-            let cells = fresh.iter().map(move |span| {
-                let start = [prefix.as_slice(), &covering_key(span.first as i64)].concat();
-                let end = successor(&[prefix.as_slice(), &covering_key(span.last as i64)].concat());
-                (start, end)
-            });
-            residual.into_iter().chain(cells)
-        };
+        let seeks = |place: &[u8]| ring_ranges(place, lower, fresh);
         for entry in place_entries(&read, self.held.places(), self.bounds, self.now, seeks) {
             check()?;
             let iid = Iid(entry.version.iid);
-            if self.population.may_contain(iid) && !self.seen.contains(&iid) && matches_posting(entry, &filters)? {
+            let unseen = spatial_step::unseen_step(self.population.may_contain(iid), self.seen.contains(&iid));
+            if unseen && matches_posting(entry, &filters)? {
                 self.charge.charge(64 + 2 * size_of::<Iid>() as u64)?;
                 self.seen.insert(iid);
                 self.pending.push(iid);

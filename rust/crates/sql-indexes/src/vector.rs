@@ -121,8 +121,11 @@ fn nearest_first<'a>(context: &ClaimContext<'a>) -> Option<(&'a SortExpr, &'a st
         return None;
     }
     let [Expr::Column { id, .. }, probe] = args.as_slice() else { return None; };
-    let fixed = vector_step::probe_is_fixed(matches!(probe, Expr::Literal(_)), matches!(probe, Expr::Parameter { .. }));
-    context.column_name(*id).filter(|_| fixed).map(|column| (first, column))
+    context.column_name(*id).filter(|_| is_fixed(probe)).map(|column| (first, column))
+}
+
+fn is_fixed(probe: &Expr) -> bool {
+    vector_step::probe_is_fixed(matches!(probe, Expr::Literal(_)), matches!(probe, Expr::Parameter { .. }))
 }
 
 pub fn vector_plugin() -> SideIndexPlugin {
