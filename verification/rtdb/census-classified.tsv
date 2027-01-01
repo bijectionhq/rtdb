@@ -12245,6 +12245,8 @@ rust/crates/erase-ledger/src/carried.rs	read_open_entry	shell	checks archive and
 rust/crates/erase-ledger/src/carried.rs	record	shell	create-only register CAS with idempotent equality check on conflict
 rust/crates/erase-ledger/src/carried.rs	record_unsettled_masked	shell	checks purge archive and inserts unsettled erase into resolved set
 rust/crates/erase-ledger/src/carried.rs	units_digest	shell	SHA-256 domain-separated digest over sorted unit digests
+rust/crates/erase-ledger/src/carried.rs	malformed	shell	builds a typed refusal from its message
+rust/crates/erase-ledger/src/carried.rs	name_entry	shell	loops over the erases that verified naming::names chose and records each
 rust/crates/erase-ledger/src/closed_units.rs	admits	shell	checks any run filter via verified pages::asks_for
 rust/crates/erase-ledger/src/closed_units.rs	ask	shell	mutex state transition delegated to verified kept::{step,stand,call} and fetch dispatch
 rust/crates/erase-ledger/src/closed_units.rs	bytes	shell	sums filter bit lengths with verified kept slot/line byte constants
@@ -12286,6 +12288,16 @@ rust/crates/erase-ledger/src/closed_units.rs	standing	shell	lists runs and check
 rust/crates/erase-ledger/src/closed_units.rs	stored	shell	constructs scoped object path for closed-units pages and filters
 rust/crates/erase-ledger/src/closed_units.rs	through	shell	projects reached settled position
 rust/crates/erase-ledger/src/closed_units.rs	units_between	shell	reads settled ledger entries sequentially, verifying order with retirement::window::following and gathering with pages::gather
+rust/crates/erase-ledger/src/closed_units.rs	collect_once	shell	reads the runs and the entries behind them once; is_due and retry_was_overtaken decide
+rust/crates/erase-ledger/src/closed_units.rs	gather_joined	shell	reads every page of the joined runs
+rust/crates/erase-ledger/src/closed_units.rs	keep_marker	shell	publishes the marker that opens or names the run anew
+rust/crates/erase-ledger/src/closed_units.rs	opens	shell	reads one marker and maps a lost key to false
+rust/crates/erase-ledger/src/closed_units.rs	read_run	shell	asks the filter of one run and reads its page; an unread page stays Said::Unread for verified answer
+rust/crates/erase-ledger/src/closed_units.rs	release	shell	drops the slots that verified may_leave lets go
+rust/crates/erase-ledger/src/closed_units.rs	short	shell	builds a typed refusal from its message
+rust/crates/erase-ledger/src/closed_units.rs	unheld_positions	shell	keeps the listed positions that verified runs::is_unheld admits
+rust/crates/erase-ledger/src/closed_units.rs	unread_page	shell	chooses the kept read error or the fallback refusal
+rust/crates/erase-ledger/src/closed_units.rs	write_run	shell	writes the filter and the pages of one run and collects their names
 rust/crates/erase-ledger/src/erase_ledger.rs	accounted_positions	shell	reads mark and listing; delegates prefix selection to whole and committed_prefix
 rust/crates/erase-ledger/src/erase_ledger.rs	active_erases	shell	reads mark, frontier, and listing; delegates commitment check to committed/unmarked
 rust/crates/erase-ledger/src/erase_ledger.rs	advance_ledger	shell	fetches suffix positions above frontier and delegates prefix checks to committed/unmarked
@@ -12318,7 +12330,6 @@ rust/crates/erase-ledger/src/erase_ledger.rs	entries	shell	Iterates the position
 rust/crates/erase-ledger/src/ledger_storage.rs	entries	shell	Constructs the scoped ledger entry path for the issuer.
 rust/crates/erase-ledger/src/entry_read.rs	entry	shell	reads entry object or maps None to MissingObject error
 rust/crates/erase-ledger/src/ledger_storage.rs	entry_key	shell	formats hex entry object key under entries directory
-rust/crates/erase-ledger/src/erase_ledger.rs	entry_names_table	shell	checks whether Entry tables list contains table
 rust/crates/erase-ledger/src/ledger_storage.rs	evidence_of	shell	maps MemberDischarge enum variants to verified finished::Evidence
 rust/crates/erase-ledger/src/ledger_storage.rs	expecting	shell	serde visitor error message formatter
 rust/crates/erase-ledger/src/erase_ledger.rs	extend_chain_entry	shell	reads one entry into LineageErasures and merges as own or inherited
@@ -12454,6 +12465,48 @@ rust/crates/erase-ledger/src/erase_ledger.rs	with_runs	shell	opens OpenRuns for 
 rust/crates/erase-ledger/src/erase_ledger.rs	write	shell	forwards to write_with_kept_totals with empty optional fields
 rust/crates/erase-ledger/src/erase_ledger.rs	write_entry	shell	forms pages, stores pages, CBOR-encodes Entry, and writes create-only unit
 rust/crates/erase-ledger/src/erase_ledger.rs	write_with_kept_totals	shell	checks retirement and admits entry number via marks or lost mark before write_entry
+rust/crates/erase-ledger/src/erase_ledger.rs	ancestor_suffix	shell	reads the mark and the listing of an ancestor; verified past_capture selects its entries
+rust/crates/erase-ledger/src/erase_ledger.rs	asked_by	shell	maps a puncture key to the marker of the asking database
+rust/crates/erase-ledger/src/erase_ledger.rs	chain_mark	shell	reads one mark from the source that verified mark_age::source names
+rust/crates/erase-ledger/src/erase_ledger.rs	close_birth	shell	records one family erase owed from birth and refuses one without units
+rust/crates/erase-ledger/src/erase_ledger.rs	counted_newest	shell	reads the mark and the listing and answers the newest counted position
+rust/crates/erase-ledger/src/erase_ledger.rs	covered_entry	shell	reads an entry below the mark and asks lost_entry where it is missing
+rust/crates/erase-ledger/src/erase_ledger.rs	entries_beside	shell	counts the positions other than the given one for verified may_enter
+rust/crates/erase-ledger/src/erase_ledger.rs	entry_number	shell	asks the register or the lost mark for the entry number; verified owes_entry gates a lost mark
+rust/crates/erase-ledger/src/erase_ledger.rs	entry_refusal	shell	reads one entry and maps its read error to a refusal
+rust/crates/erase-ledger/src/erase_ledger.rs	follow	shell	adopts the ledgers of the newest turn through pick_ledger
+rust/crates/erase-ledger/src/erase_ledger.rs	frontiers_stand	shell	compares each retirement frontier with the captured one
+rust/crates/erase-ledger/src/erase_ledger.rs	gather_subjects	shell	adds the subjects of one page to the maps of its table
+rust/crates/erase-ledger/src/erase_ledger.rs	give_back_runs	shell	gives back the kept answers of each open run
+rust/crates/erase-ledger/src/erase_ledger.rs	hash_exact	shell	hashes the erased versions behind their count
+rust/crates/erase-ledger/src/erase_ledger.rs	hash_places	shell	hashes the erased places behind their count
+rust/crates/erase-ledger/src/erase_ledger.rs	hash_whole	shell	hashes the rows erased whole behind their count
+rust/crates/erase-ledger/src/erase_ledger.rs	inherited_range	shell	reads the mark and the listing and cuts the committed prefix by search
+rust/crates/erase-ledger/src/erase_ledger.rs	is_numbered_later	shell	reads the number of the only listed entry; an unreadable one refuses
+rust/crates/erase-ledger/src/erase_ledger.rs	is_wanted	shell	tests a table against the optional choice of tables
+rust/crates/erase-ledger/src/erase_ledger.rs	ledger_before	shell	clones the cached ledger or opens an empty one
+rust/crates/erase-ledger/src/erase_ledger.rs	ledger_fault	shell	separates a refusal of the ledger from any other read error
+rust/crates/erase-ledger/src/erase_ledger.rs	lost_pages	shell	compares stored pages with formed ones through verified formed_page
+rust/crates/erase-ledger/src/erase_ledger.rs	marked_positions	shell	reads the whole ledger and cuts it at the mark unless it is the own one
+rust/crates/erase-ledger/src/erase_ledger.rs	names_between	shell	joins verified position_in_range with the table names of an entry
+rust/crates/erase-ledger/src/erase_ledger.rs	numbered_entry	shell	opens an entry and refuses a number that does not follow
+rust/crates/erase-ledger/src/erase_ledger.rs	read_family	shell	records the family fields of one entry in the erasures
+rust/crates/erase-ledger/src/erase_ledger.rs	read_settled	shell	reads the settled marker of each ledger and logs one that cannot be read
+rust/crates/erase-ledger/src/erase_ledger.rs	refresh_ledger	shell	reads the frontier of one ledger and advances it unless verified is_held keeps it
+rust/crates/erase-ledger/src/erase_ledger.rs	require_written	shell	reads an entry that the mark passed and refuses where it is missing
+rust/crates/erase-ledger/src/erase_ledger.rs	reservation	shell	opens the memory charge of the cache once
+rust/crates/erase-ledger/src/erase_ledger.rs	restore_page	shell	reads one page and restores it from its recovery copy
+rust/crates/erase-ledger/src/erase_ledger.rs	root_published	shell	awaits whether the root is published and logs a failed read as false
+rust/crates/erase-ledger/src/erase_ledger.rs	settled_through	shell	reads the settled position that this node holds in memory
+rust/crates/erase-ledger/src/erase_ledger.rs	standing_rows	shell	reads the pages of an entry and collects their keys and rows
+rust/crates/erase-ledger/src/erase_ledger.rs	stands_whole	shell	projects the register state for verified is_whole
+rust/crates/erase-ledger/src/erase_ledger.rs	still_reads	shell	compares the shared masks by pointer
+rust/crates/erase-ledger/src/erase_ledger.rs	store_set	shell	writes the pages under one set of names and reports a name that holds another page
+rust/crates/erase-ledger/src/erase_ledger.rs	stored_page	shell	reads one page and maps a missing object to None
+rust/crates/erase-ledger/src/erase_ledger.rs	table_digest	shell	hashes the name and the rows of one table
+rust/crates/erase-ledger/src/erase_ledger.rs	unentered	shell	chooses the refusal of an entry that verified may_enter did not admit
+rust/crates/erase-ledger/src/erase_ledger.rs	unit_answer	shell	maps what the masks say of a unit and asks the runs where they cannot tell
+rust/crates/erase-ledger/src/erase_ledger.rs	with_inherited	shell	clones the erasures and adds the inherited ones
 rust/crates/erase-ledger/src/entry_read.rs	written_entry	shell	reads and decodes entry object between retirement checks
 rust/crates/erase-ledger/src/failed_read.rs	of	shell	binds the two repairable codes and exact object kinds to FailedRead::classify under error-as-answer
 rust/crates/erase-ledger/src/looked_up.rs	ask	shell	looks up cached answer via verified closed_units::own::find or records lacking unit
@@ -12461,6 +12514,9 @@ rust/crates/erase-ledger/src/looked_up.rs	keeps	shell	merges answer into BTreeMa
 rust/crates/erase-ledger/src/looked_up.rs	look_up	shell	decides round action via verified closed_units::own::{next,goes_on} and streams page reads
 rust/crates/erase-ledger/src/looked_up.rs	pays	shell	updates MemoryReservation for tracked units and records shortage error
 rust/crates/erase-ledger/src/looked_up.rs	too_many	shell	formats Anomaly with TOO_MANY_UNITS code
+rust/crates/erase-ledger/src/looked_up.rs	lacks	shell	notes one lacked unit where verified may_note and the memory charge allow
+rust/crates/erase-ledger/src/looked_up.rs	learns	shell	keeps one answer where verified may_keep and the memory charge allow
+rust/crates/erase-ledger/src/looked_up.rs	take_lacked	shell	takes the lacked units and maps verified next to a round of reads or a refusal
 rust/crates/erase-ledger/src/masking_mark.rs	advance_masking_mark	shell	exchanges register via verified register_step::advancing and maps refusal errors
 rust/crates/erase-ledger/src/masking_mark.rs	change	shell	executes RegisterStore::exchange and maps Exchanged outcomes
 rust/crates/erase-ledger/src/masking_mark.rs	close	shell	passes the call to close_database; open callees: close_database (this file)
@@ -12477,6 +12533,7 @@ rust/crates/erase-ledger/src/masking_mark.rs	settle_instances	shell	passes the c
 rust/crates/erase-ledger/src/masking_mark.rs	skipped	shell	formats ERASE_LEDGER Anomaly for out-of-order advance
 rust/crates/erase-ledger/src/masking_mark.rs	standing	shell	reads register and projects Open or Closed MarkStanding
 rust/crates/erase-ledger/src/masking_mark.rs	unconfigured	shell	formats MASKING_MARK_MISSING Anomaly for unconfigured process
+rust/crates/erase-ledger/src/masking_mark.rs	contended	shell	builds a typed refusal from its message
 rust/crates/erase-ledger/src/purge_archive.rs	check	shell	composes native PurgeEvidence::report_at with archive address, recovery bucket and retirement via finished::receipt_is_valid
 rust/crates/erase-ledger/src/purge_archive.rs	check_entry	shell	calls covers and formats PURGE_ARCHIVE Anomaly on mismatch
 rust/crates/erase-ledger/src/purge_archive.rs	check_live	shell	check and check_entry decide; open callees: check (this file), check_entry (this file)
@@ -12497,6 +12554,9 @@ rust/crates/erase-ledger/src/purge_archive.rs	read	shell	reads Standing register
 rust/crates/erase-ledger/src/purge_archive.rs	reopen	shell	expands database list via verified log_census::opened and validates via check
 rust/crates/erase-ledger/src/purge_archive.rs	routers_match	shell	compares IndexRouters surface presence with router_models_table entry presence
 rust/crates/erase-ledger/src/purge_archive.rs	withdraw	shell	exchanges register via verified receipt_step::{beside_debts,withdrawing}
+rust/crates/erase-ledger/src/purge_archive.rs	checked	shell	projects a receipt into the facts of verified receipt_is_valid
+rust/crates/erase-ledger/src/purge_archive.rs	late_with	shell	adds one late database and keeps its first time
+rust/crates/erase-ledger/src/purge_archive.rs	reopen_for	shell	reopens a receipt and checks it against its entry
 rust/crates/erase-ledger/src/retirement.rs	admission_frontier	shell	one read of the head through observed_head; open callees: observed_head (this file)
 rust/crates/erase-ledger/src/retirement.rs	at	shell	Dispatches locate to the exact head or the requested journal slot and propagates the read failure
 rust/crates/domain/src/erase_retirement.rs	authorize	shell	refuses startup while any OPEN_CONDITIONS remain under the retirement-gate shell law
@@ -12526,6 +12586,8 @@ rust/crates/erase-ledger/src/retirement.rs	routers_settled	shell	compares router
 rust/crates/erase-ledger/src/retirement.rs	settled_mask	shell	computes family mask digest and delegates admission to verified head_step::settled_mask_admitted
 rust/crates/erase-ledger/src/retirement.rs	stage_record	shell	create-only record write checking digest agreement on Occupied
 rust/crates/erase-ledger/src/retirement.rs	stored_record	shell	reads and decodes exact retirement record verifying position match
+rust/crates/erase-ledger/src/retirement.rs	advance	shell	stages the record and moves the head by one conditional write; verified advances decides
+rust/crates/erase-ledger/src/retirement.rs	joined_head	shell	joins the observed head into the next one by maximum and window join
 rust/crates/erase-ledger/src/settled.rs	directory	shell	constructs scoped object path for settled-erase markers
 rust/crates/erase-ledger/src/settled.rs	frontier	shell	reads newest settled marker and projects Settled
 rust/crates/erase-ledger/src/settled.rs	kept_of	shell	looks up Kept or walks birth lineage to admit root via verified roots::Kept::admits
@@ -12534,6 +12596,10 @@ rust/crates/erase-ledger/src/settled.rs	newest	shell	lists settled markers desce
 rust/crates/erase-ledger/src/settled.rs	opened	shell	decodes tagged CBOR marker and verifies order via verified retirement::window::following
 rust/crates/erase-ledger/src/settled.rs	parse	shell	parses inverted-position hex settled marker filename
 rust/crates/erase-ledger/src/settled.rs	raise	shell	advances settled frontier via verified order::raised and carries roots via verified roots::carried
+rust/crates/erase-ledger/src/settled.rs	birth_root	shell	maps what a birth names to its root or to the kept roots of a birth without one
+rust/crates/erase-ledger/src/settled.rs	kept_after	shell	reads what stood before and hands the review to roots::carried
+rust/crates/erase-ledger/src/settled.rs	kept_from_birth	shell	walks the births of a database to the kept roots that the marker names
+rust/crates/erase-ledger/src/settled.rs	named_markers	shell	lists the markers and sorts them newest first
 rust/crates/erase-ledger/src/unproven.rs	check	shell	delegates validation to verified finished::unproven_erase_valid
 rust/crates/erase-ledger/src/unproven.rs	key	shell	validates domain component and formats erase-unproven register key
 rust/crates/erase-ledger/src/unproven.rs	read	shell	reads and validates UnprovenErase from register
@@ -37673,6 +37739,7 @@ rust/crates/erase-ledger/src/purge.rs	source	shell	projects each discharge into 
 rust/crates/erase-ledger/src/purge.rs	standing	shell	names the report by the time of its record and the kind of its log
 rust/crates/erase-ledger/src/purge.rs	valid_total	shell	combines kept_total_valid with typed table and index name admission
 rust/crates/erase-ledger/src/purge.rs	well_formed	shell	indexes receipt lines and dispatches inventory, volatile and durable shape checks
+rust/crates/erase-ledger/src/purge.rs	settled_bytes	shell	encodes an optional settlement time for a line digest
 rust/crates/read/src/query.rs	check_series_reduction	shell	Projects the query shape and overlap for complete_series_ids and Reduction::check_selection.
 rust/crates/read/src/query.rs	admit_group	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/read/src/query.rs	admits_expired	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step

@@ -176,8 +176,9 @@ async fn read_open_entry(
 ) -> Result<Option<Entry>> {
     if archive.read(issuer, position).await?.is_some() { return Ok(None); }
     match written_entry(store, domain, issuer, position).await {
-        Ok(Some(entry)) => Ok(Some(entry)),
-        Ok(None) => Err(Anomaly::from_code(crate::errors::ERASE_LEDGER, "An open erase lost its ledger entry while an image was made")),
+        Ok(written) => written.map(Some).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::ERASE_LEDGER, "An open erase lost its ledger entry while an image was made")
+        }),
         // Only an erase with a receipt is retired.
         Err(error) if error.code == crate::errors::ERASE_RETIRED => Ok(None),
         Err(error) => Err(error),
@@ -211,18 +212,27 @@ pub async fn open_erases(
     for position in eligible_positions(listed.to_vec(), through.0, acknowledged) {
         let archive = marks.ok_or_else(|| unmarked_domain(issuer))?.purge_archive(store);
         let Some(entry) = read_open_entry(store, domain, &archive, issuer, position).await? else { continue };
-        let place = |(database, position): ([u8; 16], u64)| answer::At { issuer: u128::from_be_bytes(database), position };
-        let resolves: Vec<_> = entry.resolves.iter().copied().map(place).collect();
-        let names = naming::names(naming::Says {
-            own: place((issuer.into_bytes(), position)), has_operation: !entry.erase_ordinals.is_empty(), closes: !entry.units.is_empty(),
-            resolves: &resolves, part_of: entry.part_of.map(place),
-        });
-        for erase in names.masked { record_unsettled_masked(&archive, erase, &mut open.resolved).await?; }
-        if names.whole_rows { whole_rows.push(WholeRows { position, erase_by: entry.erase_by }); }
-        if names.own { open.own.push(ImagedErase::of(position, entry)); }
+        name_entry(&archive, issuer, position, entry, &mut open, &mut whole_rows).await?;
     }
     let encoded = check_image_room(issuer, open.encode()?, room)?;
     Ok(OpenErases { encoded, whole_rows })
+}
+
+/// Names in an image every erase whose rows the entry of `issuer` at `position` names ([`naming::names`]).
+async fn name_entry(
+    archive: &crate::purge_archive::PurgeArchive<'_>, issuer: Uuid, position: u64, entry: Entry,
+    open: &mut ImageErases, whole_rows: &mut Vec<WholeRows>,
+) -> Result<()> {
+    let place = |(database, position): ([u8; 16], u64)| answer::At { issuer: u128::from_be_bytes(database), position };
+    let resolves: Vec<_> = entry.resolves.iter().copied().map(place).collect();
+    let names = naming::names(naming::Says {
+        own: place((issuer.into_bytes(), position)), has_operation: !entry.erase_ordinals.is_empty(), closes: !entry.units.is_empty(),
+        resolves: &resolves, part_of: entry.part_of.map(place),
+    });
+    for erase in names.masked { record_unsettled_masked(archive, erase, &mut open.resolved).await?; }
+    if names.whole_rows { whole_rows.push(WholeRows { position, erase_by: entry.erase_by }); }
+    if names.own { open.own.push(ImagedErase::of(position, entry)); }
+    Ok(())
 }
 
 fn check_image_room(issuer: Uuid, encoded: Vec<u8>, room: u64) -> Result<Vec<u8>> {

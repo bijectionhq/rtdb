@@ -24,7 +24,7 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "the ordered suffix is between the represented prefix and the exact committed endpoint": "pub async fn open_inherited_masks[\\s\\S]*?let mark = marks\\.fresh\\(database\\)\\.await\\?;\\s*if mark\\.erase < Some\\(through\\)[\\s\\S]*?if retirement::through\\(retired\\) > after[\\s\\S]*?committed_prefix\\(positions, database, mark, retired\\)\\?;\\s*let end = prefix\\.binary_search\\(&through\\)[\\s\\S]*?prefix\\[\\.\\.end\\]\\.partition_point\\(\\|position\\| Some\\(\\*position\\) <= after\\)[\\s\\S]*?for &position in &prefix\\[start\\.\\.end\\]"
+        "the ordered suffix is between the represented prefix and the exact committed endpoint": "pub\\s+async\\s+fn\\s+open_inherited_masks[\\s\\S]*?for\\s+position\\s+in\\s+self\\.inherited_range\\(database,\\s+after,\\s+through\\)\\.await\\?\\s+\\{[\\s\\S]*?async\\s+fn\\s+inherited_range\\([\\s\\S]*?let\\s+mark\\s+=\\s+marks\\.fresh\\(database\\)\\.await\\?;\\s+if\\s+mark\\.erase\\s+<\\s+Some\\(through\\)[\\s\\S]*?if\\s+retirement::through\\(retired\\)\\s+>\\s+after[\\s\\S]*?committed_prefix\\(positions,\\s+database,\\s+mark,\\s+retired\\)\\?;\\s+let\\s+end\\s+=\\s+prefix\\.binary_search\\(\\&through\\)[\\s\\S]*?prefix\\[\\.\\.end\\]\\.partition_point\\(\\|position\\|\\s+Some\\(\\*position\\)\\s+<=\\s+after\\)[\\s\\S]*?Ok\\(prefix\\[start\\.\\.end\\]\\.to_vec\\(\\)\\)"
       }
     },
     {

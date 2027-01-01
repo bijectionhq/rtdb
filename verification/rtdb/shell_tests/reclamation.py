@@ -443,7 +443,7 @@ class ReclamationShellTests(ShellCase):
              '            )),',
              "Exchanged::Refused(receipt_step::DebtExhausted) => Ok(()),"),
             ("an exhausted purge register never acknowledges another owed root",
-             "owing(held, late)", "owing(None, late)"),
+             "owing(held, late_with(held, database, at))", "owing(None, late_with(held, database, at))"),
             ("the late sweep forgets each staged payload only after its own successful cut",
              "crate::deadline_step::witnessed_past_step(verdict)", "true"),
             ("the late sweep forgets each staged payload only after its own successful cut",

@@ -329,14 +329,11 @@ impl PurgeEvidence {
     /// are malformed. Only an explicit pending line can keep an otherwise valid report open.
     pub fn report_at(&self, erased: Cut, observed: Timestamp) -> Option<PurgeReport> {
         let issuer = DatabaseId(erased.basis.database_id());
-        if !self.receipt_stands(issuer, erased, observed)
-            || self.retired.is_some_and(|retired| !step::is_retired(erased.basis.position(), retired.floor))
-            || !self.holds_stand(observed)
-            || !self.settlement_stands(issuer, erased)
-        {
-            return None;
-        }
-        Some(self.standing())
+        let misses = self.retired.is_some_and(|retired| !step::is_retired(erased.basis.position(), retired.floor));
+        let admitted = step::report_admitted(
+            self.receipt_stands(issuer, erased, observed), misses, self.holds_stand(observed), self.settlement_stands(issuer, erased),
+        );
+        admitted.then(|| self.standing())
     }
 
     /// What a report that stands says.
@@ -373,9 +370,10 @@ impl PurgeEvidence {
         let Some(settlement) = &self.durable_settlement else {
             return report_step::local_settled(self.lost_regions.len(), self.log_holds.len());
         };
-        self.databases.iter().skip(1).is_sorted() && !settlement.members.contains_key(&DatabaseId([0; 16]))
-            && settlement.settles(issuer, erased.basis.position())
-            && self.log_stands(erased)
+        step::durable_settled(
+            self.databases.iter().skip(1).is_sorted(), settlement.members.contains_key(&DatabaseId([0; 16])),
+            settlement.settles(issuer, erased.basis.position()), self.log_stands(erased),
+        )
     }
 
     /// Whether the Log line is still owed, or its frames are destroyed and nothing holds them.
@@ -399,11 +397,14 @@ impl PurgeEvidence {
     pub fn well_formed(&self) -> bool {
         let named: BTreeMap<_, _> = self.surfaces.iter().map(|line| (line.surface, line)).collect();
         let databases: BTreeSet<_> = self.databases.iter().copied().collect();
-        step::inventory(
+        let inventory = step::inventory(
             self.databases.len(), databases.len(), self.surfaces.len(), named.len(),
             StoreSurface::BASE.iter().all(|surface| named.contains_key(surface)),
-        ) && self.lines_well_formed() && self.kept_totals.iter().all(valid_total)
-            && self.settlement_well_formed(&named, &databases)
+        );
+        step::report_shape(
+            inventory, self.lines_well_formed(), self.kept_totals.iter().all(valid_total),
+            self.settlement_well_formed(&named, &databases),
+        )
     }
 
     fn settlement_well_formed(&self, named: &BTreeMap<StoreSurface, &SurfaceLine>, databases: &BTreeSet<DatabaseId>) -> bool {
@@ -478,6 +479,14 @@ pub fn destroyed_log_line(
     }
 }
 
+/// How a line digest names the time of its settlement. Zeros stand for none.
+fn settled_bytes(settled: Option<Timestamp>) -> [u8; 8] {
+    match settled {
+        Some(at) => at.0.to_be_bytes(),
+        None => [0; 8],
+    }
+}
+
 /// Reconstructible while the selector still exists. Detailed retirement versions remain in the audit commitment.
 pub fn router_line(
     erased: Cut, audit: [u8; 32], settled: Option<Timestamp>, models: impl Iterator<Item = rtdb_storage_encoding::id::Iid>,
@@ -488,7 +497,7 @@ pub fn router_line(
     hash.update(erased.basis.position().to_be_bytes());
     hash.update(erased.system_time.0.to_be_bytes());
     hash.update(audit);
-    hash.update(settled.map(|at| at.0.to_be_bytes()).unwrap_or_default());
+    hash.update(settled_bytes(settled));
     let mut deleted = 0;
     for model in models {
         hash.update(model.as_bytes());

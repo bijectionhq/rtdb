@@ -226,6 +226,27 @@ pub(super) fn receipt_stands(well_formed: bool, in_order: bool, lines: bool, reg
     well_formed && in_order && lines && regions
 }
 
+/// Whether the parts of a report have their shape: its inventory of surfaces and databases, its lines, its kept totals, and
+/// what it says of its settlement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> inventory && lines && totals && settlement))]
+pub(super) fn report_shape(inventory: bool, lines: bool, totals: bool, settlement: bool) -> bool {
+    inventory && lines && totals && settlement
+}
+
+/// Whether the settlement of a durable report is of this erase. The databases behind the issuer are in order, the settlement
+/// names no `nil` member, its sources are the positions whose keys were destroyed, and its Log line is owed or proved.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ordered && !nil && sources && log))]
+pub(super) fn durable_settled(ordered: bool, nil: bool, sources: bool, log: bool) -> bool {
+    ordered && !nil && sources && log
+}
+
+/// Whether a report says anything: its receipt stands, no retirement in it misses the erase, and its holds and its
+/// settlement stand.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> receipt && !misses && holds && settlement))]
+pub(super) fn report_admitted(receipt: bool, misses: bool, holds: bool, settlement: bool) -> bool {
+    receipt && !misses && holds && settlement
+}
+
 /// A kept total identifies an actual database (generation 0 is the initial table generation).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !database_zero))]
 pub(super) fn kept_total_valid(database_zero: bool, _generation: u64) -> bool {

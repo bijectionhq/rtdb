@@ -10,7 +10,7 @@ use rtdb_fold_core::erasure::RunsOfUnits;
 use rtdb_value::error::{Anomaly, Result};
 use std::{collections::BTreeMap, fmt, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 
-use crate::closed_units::own::{MOST_OWN, Next, OWN_BYTES, Own, find, goes_on, keep, next};
+use crate::closed_units::own::{MOST_OWN, Next, OWN_BYTES, Own, find, goes_on, keep, may_keep, may_note, next};
 
 /// How many pages one write reads at once.
 const READS_AT_ONCE: usize = 64;
@@ -50,6 +50,16 @@ impl Kept {
         let kept = keep(self.answers.get(&at).copied(), answer);
         self.answers.insert(at, kept);
     }
+
+    /// Keeps one answer more, where the write has a place and the memory for it.
+    fn learns(&mut self, at: Asked, answer: Own) {
+        if may_keep(self.answers.len()) && self.pays() { self.keeps(at, answer); }
+    }
+
+    /// Notes that the decision lacked a unit.
+    fn lacks(&mut self, at: Asked, runs: &Arc<dyn RunsOfUnits>) {
+        if may_note(self.lacked.len()) && self.pays() { self.lacked.insert(at, Arc::clone(runs)); }
+    }
 }
 
 /// What one write looked up.
@@ -76,12 +86,23 @@ impl OwnAnswers {
         let mut kept = self.kept();
         if let Some(closed) = find(kept.answers.get(&at).copied(), through) { return Some(closed); }
         if let Some(closed) = runs.kept(unit) {
-            if kept.answers.len() < MOST_OWN && kept.pays() { kept.keeps(at, Own { closed, through }); }
+            kept.learns(at, Own { closed, through });
             return Some(closed);
         }
-        // One unit too many is enough to know that they are too many.
-        if kept.lacked.len() <= MOST_OWN && kept.pays() { kept.lacked.insert(at, Arc::clone(runs)); }
+        kept.lacks(at, runs);
         None
+    }
+
+    /// Takes the units that the last decision lacked, for one round of reads. `None` says that no read helps.
+    fn take_lacked(&self) -> Result<Option<BTreeMap<Asked, Arc<dyn RunsOfUnits>>>> {
+        let mut kept = self.kept();
+        let lacked = std::mem::take(&mut kept.lacked);
+        if let Some(short) = kept.short.take() { return Err(short); }
+        match next(kept.answers.len(), lacked.len()) {
+            Next::Read => Ok(Some(lacked)),
+            Next::Divide => Err(too_many()),
+            Next::Refuse => Ok(None),
+        }
     }
 
     /// Reads the pages of the units that the last decision lacked. Answers whether the write goes on: one of them at least was
@@ -90,16 +111,7 @@ impl OwnAnswers {
     /// The caller polls the reads, so they end with the caller and need no runtime of their own. What was read before a caller
     /// stops waiting is kept.
     pub async fn look_up(&self) -> Result<bool> {
-        let lacked = {
-            let mut kept = self.kept();
-            let lacked = std::mem::take(&mut kept.lacked);
-            if let Some(short) = kept.short.take() { return Err(short); }
-            match next(kept.answers.len(), lacked.len()) {
-                Next::Read => lacked,
-                Next::Divide => return Err(too_many()),
-                Next::Refuse => return Ok(false),
-            }
-        };
+        let Some(lacked) = self.take_lacked()? else { return Ok(false) };
         let futs: Vec<_> = lacked.into_iter().map(|(at, runs)| async move {
             let read = runs.read(at.1).await;
             (at, read.map(|closed| Own { closed, through: runs.through() }))

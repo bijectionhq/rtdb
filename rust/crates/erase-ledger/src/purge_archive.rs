@@ -47,16 +47,20 @@ pub struct ArchivedPurge {
 }
 
 impl ArchivedPurge {
-    fn check(&self, issuer: Uuid, position: u64) -> Result<()> {
+    /// What the receipt says of the erase of `issuer` at `position`.
+    fn checked(&self, issuer: Uuid, position: u64) -> crate::finished::ReceiptCheck {
         let database = DatabaseId::from_uuid(issuer);
         let replica_mismatch = self.recovery_bucket.is_some() != self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Replica);
-        let valid = crate::finished::receipt_is_valid(crate::finished::ReceiptCheck {
+        crate::finished::ReceiptCheck {
             same_erase: self.erased.basis.database_id() == database.0 && self.erased.basis.position() == position,
             replica_matches: !replica_mismatch,
             not_retired: self.evidence.retired.is_none(),
             durable: matches!(self.evidence.report_at(self.erased, self.observed), Some(PurgeReport::Durable(_))),
-        });
-        if !valid {
+        }
+    }
+
+    fn check(&self, issuer: Uuid, position: u64) -> Result<()> {
+        if !crate::finished::receipt_is_valid(self.checked(issuer, position)) {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "The receipt does not settle the archived erase"));
         }
         Ok(())
@@ -83,6 +87,16 @@ impl ArchivedPurge {
     pub fn is_settled(&self) -> bool {
         self.check(Uuid::from_bytes(self.erased.basis.database_id()), self.erased.basis.position()).is_ok()
     }
+}
+
+/// The late databases of `held` with `database`, which keeps the time of its first root.
+fn late_with(held: Option<&Standing>, database: Uuid, at: Timestamp) -> Late {
+    let mut late = match held.and_then(|held| held.late.clone()) {
+        Some(late) => late,
+        None => Late::new(),
+    };
+    late.entry(database).or_insert(at);
+    late
 }
 
 /// What the archive stores of a receipt that was checked whole: its databases without the members of its settlement.
@@ -166,6 +180,13 @@ impl<'a> PurgeArchive<'a> {
         Ok(receipt)
     }
 
+    /// [`Self::reopen`] for the erase that `entry` records.
+    fn reopen_for(&self, receipt: ArchivedPurge, issuer: Uuid, position: u64, entry: &Entry) -> Result<ArchivedPurge> {
+        let receipt = self.reopen(receipt, issuer, position)?;
+        Self::check_entry(&receipt, entry)?;
+        Ok(receipt)
+    }
+
     pub async fn read(&self, issuer: Uuid, position: u64) -> Result<Option<ArchivedPurge>> {
         let Some(record) = self.registers.family::<Standing>(FAMILY).read(&self.key(issuer, position)?).await? else {
             return Ok(None);
@@ -223,9 +244,7 @@ impl<'a> PurgeArchive<'a> {
     pub async fn owe(&self, issuer: Uuid, position: u64, database: Uuid, at: Timestamp) -> Result<()> {
         let key = self.key(issuer, position)?;
         match self.registers.family::<Standing>(FAMILY).exchange(&key, Attempts::Unbounded, |held: Option<&Standing>| {
-            let mut late = held.and_then(|held| held.late.clone()).unwrap_or_default();
-            late.entry(database).or_insert(at);
-            owing(held, late)
+            owing(held, late_with(held, database, at))
         }).await? {
             Exchanged::Written(_) | Exchanged::Kept(_) => Ok(()),
             Exchanged::Refused(receipt_step::DebtExhausted) => Err(Anomaly::from_code(
@@ -273,11 +292,7 @@ impl<'a> PurgeArchive<'a> {
             self.check_live(proposed, issuer, position, entry)?;
             compact(proposed.clone())
         })? {
-            Publication::Stands(delta) => {
-                let receipt = self.reopen(delta.clone(), issuer, position)?;
-                Self::check_entry(&receipt, entry)?;
-                Ok(Some(receipt))
-            }
+            Publication::Stands(delta) => self.reopen_for(delta.clone(), issuer, position, entry).map(Some),
             Publication::Nothing => Ok(None),
             Publication::Write(published, proposed) => {
                 if self.registers.family::<Standing>(FAMILY).cas(Expected::held(&record.tag), &published).await?.applied().is_some() {

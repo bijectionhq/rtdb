@@ -77,6 +77,84 @@ pub(super) fn seal_group_valid(same_database: bool, position: u64) -> bool {
     same_database && position > 0
 }
 
+/// How the status of one erase is read under the masking mark of its issuer.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum StatusRead {
+    /// The mark did not reach the erase, so none was committed there.
+    Uncommitted,
+    /// The mark stands at the erase, so its entry has to open.
+    Newest,
+    /// The mark is past it. An entry that is missing was never there, or the ledger lost one.
+    Covered,
+}
+
+/// Only an erase that the mark reached is read, and only one below the mark may have no entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Newest <==> mark == Some(position),
+        out is Covered <==> (mark is Some && position < mark->Some_0),
+))]
+pub(super) fn status_read(mark: Option<u64>, position: u64) -> StatusRead {
+    match mark {
+        Some(through) => {
+            if through == position { return StatusRead::Newest; }
+            if through > position { StatusRead::Covered } else { StatusRead::Uncommitted }
+        }
+        None => StatusRead::Uncommitted,
+    }
+}
+
+/// What becomes of the page of an entry that its writer formed again.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum FormedPage {
+    Stands,
+    /// The store lost the page, so it is sealed anew.
+    Reseal,
+    /// This program forms the pages in another way than the writer of the entry did, so it seals none of them.
+    Foreign,
+}
+
+/// `same` says whether the stored page equals the formed one, and is `None` where the store lost it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Stands <==> same == Some(true),
+        out is Foreign <==> same == Some(false),
+        out is Reseal <==> same is None,
+))]
+pub(super) fn formed_page(same: Option<bool>) -> FormedPage {
+    match same {
+        Some(true) => FormedPage::Stands,
+        Some(false) => FormedPage::Foreign,
+        None => FormedPage::Reseal,
+    }
+}
+
+/// Whether the erase that a lost mark still owes its entry is the one at `position`. No other entry goes into such a ledger.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (owed == Some(position))))]
+pub(super) fn owes_entry(owed: Option<u64>, position: u64) -> bool {
+    match owed {
+        Some(at) => at == position,
+        None => false,
+    }
+}
+
+/// Whether the erase at `position` has to be looked at for the deadlines through `through`: each one through `known` settled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (known < position && position <= through)))]
+pub(super) fn may_be_unsettled(position: u64, known: u64, through: u64) -> bool {
+    position > known && position <= through
+}
+
+/// Whether the entry at `position` counts for a reader that stops at `through`. `None` is a reader that takes none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match through { Some(last) => position <= last, None => false },
+))]
+pub(super) fn counts_through(position: u64, through: Option<u64>) -> bool {
+    match through {
+        Some(last) => position <= last,
+        None => false,
+    }
+}
+
 /// Whether an entry at `position` lies strictly between `after` and `through`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (after < position && position < through)))]
 pub(super) fn position_in_range(position: u64, after: u64, through: u64) -> bool {

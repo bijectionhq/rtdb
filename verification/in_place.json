@@ -60110,7 +60110,19 @@
         "rtdb_erase_ledger::purge::purge_w31_step::hold_stands": "rust/crates/erase-ledger/src/purge_w31_step.rs",
         "rtdb_erase_ledger::purge::purge_w31_step::line_dated": "rust/crates/erase-ledger/src/purge_w31_step.rs",
         "rtdb_erase_ledger::purge::purge_w31_step::local_settled": "rust/crates/erase-ledger/src/purge_w31_step.rs",
-        "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
+        "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+        "rtdb_erase_ledger::erase_ledger::limits::status_read": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+        "rtdb_erase_ledger::erase_ledger::limits::formed_page": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+        "rtdb_erase_ledger::erase_ledger::limits::owes_entry": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+        "rtdb_erase_ledger::erase_ledger::limits::may_be_unsettled": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+        "rtdb_erase_ledger::erase_ledger::limits::counts_through": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+        "rtdb_erase_ledger::masking_mark::decision::ended_standing": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+        "rtdb_erase_ledger::closed_units::runs::is_unheld": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+        "rtdb_erase_ledger::closed_units::own::may_keep": "rust/crates/erase-ledger/src/closed_units/own.rs",
+        "rtdb_erase_ledger::closed_units::own::may_note": "rust/crates/erase-ledger/src/closed_units/own.rs",
+        "rtdb_erase_ledger::purge::purge_step::report_shape": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::durable_settled": "rust/crates/erase-ledger/src/purge_step.rs",
+        "rtdb_erase_ledger::purge::purge_step::report_admitted": "rust/crates/erase-ledger/src/purge_step.rs"
       },
       "controls": {
         "an_observed_frontier_retires_only_what_follows": {
@@ -61882,6 +61894,104 @@
           "find": "None => erase_by,",
           "replace": "None => i64::MAX,",
           "defect": "Postpone a removal without end when no window is stated."
+        },
+        "a_status_read_opens_the_newest_entry": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::status_read",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "if through == position { return StatusRead::Newest; }",
+          "replace": "if through == position { return StatusRead::Covered; }",
+          "defect": "Lets the entry at the mark itself be missing."
+        },
+        "a_status_read_answers_no_erase_past_the_mark": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::status_read",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "if through > position { StatusRead::Covered } else { StatusRead::Uncommitted }",
+          "replace": "if through > position { StatusRead::Covered } else { StatusRead::Newest }",
+          "defect": "Opens an entry that the mark did not reach."
+        },
+        "a_foreign_page_is_never_resealed": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::formed_page",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "Some(false) => FormedPage::Foreign,",
+          "replace": "Some(false) => FormedPage::Reseal,",
+          "defect": "Seals a page over one that another program formed."
+        },
+        "a_lost_page_does_not_stand": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::formed_page",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "None => FormedPage::Reseal,",
+          "replace": "None => FormedPage::Stands,",
+          "defect": "Takes a page that the store lost for one that stands."
+        },
+        "a_lost_mark_admits_only_the_owed_entry": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::owes_entry",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "Some(at) => at == position,",
+          "replace": "Some(at) => at <= position,",
+          "defect": "Writes an entry that the lost mark does not owe."
+        },
+        "a_settled_erase_is_not_looked_at_again": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::may_be_unsettled",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "position > known && position <= through",
+          "replace": "position >= known && position <= through",
+          "defect": "Looks at the erase that is known to be settled."
+        },
+        "a_reader_counts_through_its_bound": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::counts_through",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "Some(last) => position <= last,\n",
+          "replace": "Some(last) => position < last,\n",
+          "defect": "Leaves out the entry at the bound itself."
+        },
+        "a_mark_that_cannot_stand_is_lost": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::ended_standing",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if !whole { return lost; }",
+          "replace": "if !whole { return unwritten; }",
+          "defect": "Opens an empty mark over a ledger that lost its own."
+        },
+        "an_entry_that_a_run_holds_is_not_gathered_again": {
+          "function": "rtdb_erase_ledger::closed_units::runs::is_unheld",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "Some(reached) => position > reached && position <= settled,",
+          "replace": "Some(reached) => position >= reached && position <= settled,",
+          "defect": "Gathers the units of the last entry that the runs hold."
+        },
+        "a_write_keeps_no_more_answers_than_the_most": {
+          "function": "rtdb_erase_ledger::closed_units::own::may_keep",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "held < MOST_OWN",
+          "replace": "held <= MOST_OWN",
+          "defect": "Keeps one answer more than a write may hold."
+        },
+        "a_write_notes_one_unit_too_many": {
+          "function": "rtdb_erase_ledger::closed_units::own::may_note",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "-> bool { lacked <= MOST_OWN }",
+          "replace": "-> bool { lacked < MOST_OWN }",
+          "defect": "Never notes the unit that tells that they are too many."
+        },
+        "a_report_needs_its_kept_totals": {
+          "function": "rtdb_erase_ledger::purge::purge_step::report_shape",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    inventory && lines && totals && settlement\n}",
+          "replace": "    inventory && lines && settlement\n}",
+          "defect": "Accepts a report whose kept totals are malformed."
+        },
+        "a_durable_settlement_names_no_nil_member": {
+          "function": "rtdb_erase_ledger::purge::purge_step::durable_settled",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    ordered && !nil && sources && log\n}",
+          "replace": "    ordered && sources && log\n}",
+          "defect": "Accepts a settlement that names the nil database."
+        },
+        "a_report_refuses_a_retirement_that_misses_its_erase": {
+          "function": "rtdb_erase_ledger::purge::purge_step::report_admitted",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    receipt && !misses && holds && settlement\n}",
+          "replace": "    receipt && holds && settlement\n}",
+          "defect": "Reports an erase that the retirement does not cover."
         }
       }
     },

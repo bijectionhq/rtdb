@@ -32,7 +32,7 @@ use rtdb_unit_contract::scoped_path::ScopedObjectPath;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::{coord::DatabaseId, format_tag};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
-use std::{collections::BTreeMap, fmt, sync::{Arc, Mutex, MutexGuard, PoisonError}};
+use std::{collections::BTreeMap, fmt, ops::ControlFlow, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 use async_lock::OnceCell;
 use rtdb_unit_store::unit_store::PageReads;
 use uuid::Uuid;
@@ -220,28 +220,40 @@ impl ClosedUnits {
         self.holds(unit).await
     }
 
+    /// What one of the runs says of `unit`, and why where its page could not be read.
+    async fn read_run(&self, run: &Run, marks: &PackedBits, unit: &[u8; 32]) -> (Said, Option<Anomaly>) {
+        if !asks_for(marks, unit) { return (Said::NotAdmitted, None); }
+        match run.read_page(&self.store, &self.domain, self.issuer, page_with(unit, pages_for(run.units))).await {
+            Ok(page) => (Said::Read(is_in(&page, unit)), None),
+            Err(error) => (Said::Unread, Some(error)),
+        }
+    }
+
     async fn holds(&self, unit: &[u8; 32]) -> Result<bool> {
         let (mut said, mut unread) = (Vec::new(), None);
         for (run, marks) in self.standing.chosen.iter().zip(&self.filters) {
-            if !asks_for(marks, unit) {
-                said.push(Said::NotAdmitted);
-                continue;
-            }
-            said.push(match run.read_page(&self.store, &self.domain, self.issuer, page_with(unit, pages_for(run.units))).await {
-                Ok(page) => Said::Read(is_in(&page, unit)),
-                Err(error) => {
-                    unread = Some(error);
-                    Said::Unread
-                }
-            });
+            let (answer, refused) = self.read_run(run, marks, unit).await;
+            said.push(answer);
+            unread = refused.or(unread);
         }
         match answer(&said) {
             Answer::Closed => Ok(true),
             Answer::Open => Ok(false),
-            Answer::NotKnown => Err(unread.unwrap_or_else(|| corrupt("A page of closed units was not read"))),
+            Answer::NotKnown => Err(unread_page(unread)),
         }
     }
 }
+
+/// The refusal of a question that a page would have answered.
+fn unread_page(refused: Option<Anomaly>) -> Anomaly {
+    match refused {
+        Some(error) => error,
+        None => corrupt("A page of closed units was not read"),
+    }
+}
+
+/// Takes the slots that may leave out of `slots`.
+fn release(slots: &mut BTreeMap<[u8; 32], Slot>, now: u64) { slots.retain(|_, slot| !may_leave(*slot, now)); }
 
 /// What was asked of some runs, by unit, and the units that wait for a place.
 struct Place {
@@ -260,7 +272,7 @@ impl Place {
     /// that has none left keeps the line waiting.
     fn room(&mut self, now: u64) -> usize {
         let wanted = self.slots.len().saturating_add(self.line.len());
-        if wanted > self.paid_for(0) { self.slots.retain(|_, slot| !may_leave(*slot, now)); }
+        if wanted > self.paid_for(0) { release(&mut self.slots, now); }
         let wanted = self.slots.len().saturating_add(self.line.len()).min(self.most);
         let paid = self.pay(wanted);
         room(self.slots.len(), self.most, paid)
@@ -342,7 +354,7 @@ impl Answers {
         let Place { slots, charge, .. } = &mut *place;
         let Some(charge) = charge.as_mut().and_then(Arc::get_mut) else { return };
         if charge.bytes() == 0 { return; }
-        slots.retain(|_, slot| !may_leave(*slot, now));
+        release(slots, now);
         charge.settle_to(price(slots.len())).ok();
     }
 }
@@ -456,25 +468,56 @@ impl RunsOfUnits for OpenRuns {
     fn read(&self, unit: [u8; 32]) -> ReadingPage<'_> { Box::pin(read_once(&self.closed, self.relied, &self.answers, unit)) }
 }
 
+/// The runs that stand, the last entry that they hold, and the units of the settled entries behind it.
+type DueUnits = (Standing, u64, Vec<[u8; 32]>);
+
+/// One try of [`collect_due_units`] over the first `retired` entries. It goes on only where another pass overtook this one.
+async fn collect_once(
+    store: &UnitStore, domain: &str, issuer: Uuid, retired: u64, settled: Settled, awaited: bool,
+) -> Result<ControlFlow<Option<DueUnits>>> {
+    let standing = standing(store, domain, issuer, retired).await?;
+    let held = standing.entries();
+    if !is_due(held, settled.entries, awaited) { return Ok(ControlFlow::Break(None)); }
+    match units_between(store, domain, issuer, standing.reached, settled).await {
+        Ok(units) => Ok(ControlFlow::Break(Some((standing, held, units)))),
+        // Another pass may have written these entries into a run and retired them since. Then the runs go on further.
+        Err(missing) => {
+            let entries = self::standing(store, domain, issuer, retired).await?.entries();
+            if runs::retry_was_overtaken(entries, held) { Ok(ControlFlow::Continue(())) } else { Err(missing) }
+        }
+    }
+}
+
 async fn collect_due_units(
     store: &UnitStore, domain: &str, issuer: Uuid, settled: Settled, awaited: bool,
-) -> Result<Option<(Standing, u64, Vec<[u8; 32]>)>> {
+) -> Result<Option<DueUnits>> {
     // The units of a retired entry are in the runs only. A lost head needs no other check here: the entries that it counted are
     // missing below, and that is refused.
     let retired = retirement::entries(retirement::frontier(store, domain, issuer).await?);
-    let (standing, held, units) = loop {
-        let standing = standing(store, domain, issuer, retired).await?;
-        let held = standing.entries();
-        if !is_due(held, settled.entries, awaited) { return Ok(None); }
-        match units_between(store, domain, issuer, standing.reached, settled).await {
-            Ok(units) => break (standing, held, units),
-            // Another pass may have written these entries into a run and retired them since. Then the runs go on further.
-            Err(missing) => if !runs::retry_was_overtaken(self::standing(store, domain, issuer, retired).await?.entries(), held) {
-                return Err(missing);
-            },
-        }
-    };
-    Ok(Some((standing, held, units)))
+    loop {
+        if let ControlFlow::Break(due) = collect_once(store, domain, issuer, retired, settled, awaited).await? { return Ok(due); }
+    }
+}
+
+/// Gathers every page of the `joined` runs.
+async fn gather_joined(store: &UnitStore, domain: &str, issuer: Uuid, joined: &[Run], units: &mut Vec<[u8; 32]>) -> Result<()> {
+    for run in joined {
+        for page in 0..pages_for(run.units) { gather(units, &run.read_page(store, domain, issuer, page).await?); }
+    }
+    Ok(())
+}
+
+/// Writes the filter and the pages of `run`, and answers their names.
+async fn write_run(marking: &UnitStore, domain: &str, issuer: Uuid, run: &Run, units: &[[u8; 32]]) -> Result<Vec<ObjectKey>> {
+    let filter = run.filter(domain, issuer)?;
+    put_unit(marking, filter.clone(), Bytes::from([FILTER, &write_filter(&filter_of(units))].concat())).await?;
+    let mut names = vec![filter];
+    for (page, units) in (0..).zip(dealt(units, pages_for(run.units))) {
+        let key = run.page(domain, issuer, page)?;
+        put_unit(marking, key.clone(), Bytes::from([PAGE, units.as_flattened()].concat())).await?;
+        names.push(key);
+    }
+    Ok(names)
 }
 
 /// Writes the units of the entries that `settled` counts and no run holds yet, once enough of them stand there or an entry
@@ -490,22 +533,13 @@ pub async fn close(
     store.publish_erase_closure([entry_key(domain, issuer, settled.through)?]).await?;
     let sizes: Vec<u64> = chosen.iter().map(|run| run.units).collect();
     let joined: Vec<Run> = chosen.into_iter().skip(joined_from(&sizes, units.len() as u64)).collect();
-    for run in &joined {
-        for page in 0..pages_for(run.units) { gather(&mut units, &run.read_page(store, domain, issuer, page).await?); }
-    }
+    gather_joined(store, domain, issuer, &joined, &mut units).await?;
     // No entry lies between the joined runs, so the new one holds each entry from the first of them on.
     let from = joined.first().map_or(held + 1, |first| first.span.from);
     let run = Run {
         span: Span { from, to: settled.entries, through: settled.through }, units: units.len() as u64, run: fresh(marking.keys().entropy().as_ref())?, marker: fresh(marking.keys().entropy().as_ref())?,
     };
-    let filter = run.filter(domain, issuer)?;
-    put_unit(marking, filter.clone(), Bytes::from([FILTER, &write_filter(&filter_of(&units))].concat())).await?;
-    let mut names = vec![filter];
-    for (page, units) in (0..).zip(dealt(&units, pages_for(run.units))) {
-        let key = run.page(domain, issuer, page)?;
-        put_unit(marking, key.clone(), Bytes::from([PAGE, units.as_flattened()].concat())).await?;
-        names.push(key);
-    }
+    let names = write_run(marking, domain, issuer, &run, &units).await?;
     marks.publish().await?;
     store.publish_erase_closure(names).await?;
     name_run(store, marks, marking, domain, issuer, run).await
@@ -519,12 +553,19 @@ async fn name_run(store: &UnitStore, marks: &PublicationKeys, marking: &UnitStor
     Ok(store.publish_erase_closure([marker]).await?)
 }
 
+/// The positions of the entries behind `reached` through `settled`.
+async fn unheld_positions(store: &UnitStore, domain: &str, issuer: Uuid, reached: Option<Settled>, settled: Settled) -> Result<Vec<u64>> {
+    let reached = reached.map(|reached| reached.through);
+    let mut positions = stored_positions(store, domain, issuer).await?;
+    positions.retain(|&position| runs::is_unheld(position, reached, settled.through));
+    Ok(positions)
+}
+
 /// The units of the entries behind `reached` through `settled`, read from the ledger. Refuses where one of them is missing.
 async fn units_between(store: &UnitStore, domain: &str, issuer: Uuid, reached: Option<Settled>, settled: Settled) -> Result<Vec<[u8; 32]>> {
     let mut last = reached.map(|reached| (reached.through, reached.entries));
     let mut units = Vec::new();
-    for position in stored_positions(store, domain, issuer).await? {
-        if position > settled.through || reached.is_some_and(|reached| position <= reached.through) { continue; }
+    for position in unheld_positions(store, domain, issuer, reached, settled).await? {
         let entry = entry(store, domain, issuer, position).await?;
         let Some((_, number)) = following(last, position, entry.number) else {
             return Err(corrupt(format!("The ledger of {issuer} lacks a settled entry before {position}")));
@@ -538,6 +579,16 @@ async fn units_between(store: &UnitStore, domain: &str, issuer: Uuid, reached: O
     Ok(units)
 }
 
+/// Puts a marker of `run` that opens, one of `named` or a new one, into the recovery region.
+async fn keep_marker(
+    store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, named: &[Run], run: &Run,
+) -> Result<()> {
+    match opened_marker(store, domain, issuer, named, run.run).await? {
+        Some(marker) => Ok(store.publish_erase_closure([marker]).await?),
+        None => name_run(store, marks, marking, domain, issuer, Run { marker: fresh(marking.keys().entropy().as_ref())?, ..*run }).await,
+    }
+}
+
 /// Refuses unless `entry`, which closed `units`, may leave the ledger: the runs hold it, each of its units is found there, and
 /// the markers of the runs are in the recovery region with their pages.
 pub async fn outlives(
@@ -545,10 +596,7 @@ pub async fn outlives(
 ) -> Result<()> {
     let closed = ClosedUnits::over(store, domain, issuer, standing(store, domain, issuer, entry.entries).await?, None).await?;
     for run in &closed.standing.chosen {
-        match opened_marker(store, domain, issuer, &closed.standing.named, run.run).await? {
-            Some(marker) => store.publish_erase_closure([marker]).await?,
-            None => name_run(store, marks, marking, domain, issuer, Run { marker: fresh(marking.keys().entropy().as_ref())?, ..*run }).await?,
-        }
+        keep_marker(store, marks, marking, domain, issuer, &closed.standing.named, run).await?;
     }
     for unit in units {
         if !closed.holds(unit).await? {
@@ -558,17 +606,23 @@ pub async fn outlives(
     Ok(())
 }
 
+/// Whether `marker` opens. One whose key was never published or is gone opens for nobody.
+async fn opens(store: &UnitStore, marker: &ObjectKey) -> Result<bool> {
+    match store.read_object(marker, ObjectRead::Fresh).await {
+        Ok(_) => return Ok(true),
+        Err(BlobError::UnitKeyMissing { .. } | BlobError::KeyPunctured { .. }) => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(false)
+}
+
 /// A marker of `run` among `named` that opens. The writer of a marker may have stopped before it published the key, and then
 /// nobody opens or ships that one any more. A marker that could not be read for another reason is an error, not a lost one.
 async fn opened_marker(store: &UnitStore, domain: &str, issuer: Uuid, named: &[Run], run: Uuid) -> Result<Option<ObjectKey>> {
     let directory = markers(domain, issuer)?;
     for named in named.iter().filter(|named| named.run == run) {
         let marker = directory.object(named.name())?;
-        match store.read_object(&marker, ObjectRead::Fresh).await {
-            Ok(_) => return Ok(Some(marker)),
-            Err(BlobError::UnitKeyMissing { .. } | BlobError::KeyPunctured { .. }) => {}
-            Err(error) => return Err(error.into()),
-        }
+        if opens(store, &marker).await? { return Ok(Some(marker)); }
     }
     Ok(None)
 }

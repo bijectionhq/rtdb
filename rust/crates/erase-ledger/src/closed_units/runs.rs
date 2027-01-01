@@ -158,6 +158,17 @@ pub(crate) fn is_due(held: u64, settled: u64, awaited: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (relied <= entries)))]
 pub(crate) fn reaches(entries: u64, relied: u64) -> bool { relied <= entries }
 
+/// Whether the entry at `position` is settled and no run holds it. The runs hold each entry through `reached`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (position <= settled && (reached is Some ==> reached->Some_0 < position)),
+))]
+pub(crate) fn is_unheld(position: u64, reached: Option<u64>, settled: u64) -> bool {
+    match reached {
+        Some(reached) => position > reached && position <= settled,
+        None => position <= settled,
+    }
+}
+
 /// Whether another pass advanced the runs past `prev_entries` while this pass was collecting units.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (new_entries > prev_entries)))]
 pub(crate) fn retry_was_overtaken(new_entries: u64, prev_entries: u64) -> bool { new_entries > prev_entries }

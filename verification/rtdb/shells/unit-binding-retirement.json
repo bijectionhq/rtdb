@@ -34,7 +34,7 @@
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
-        "AD1 the retirement head commits the minimum window and maximum skew with its frontier": "w_floor: self\\.w_floor\\.min\\(other\\.w_floor\\), skew_ceil: self\\.skew_ceil\\.max\\(other\\.skew_ceil\\)[\\s\\S]*?windows = windows\\.join\\(old\\.windows\\);[\\s\\S]*?let next = Head \\{ retirement: record, windows, retired_through \\};\\s*let advanced = store\\.register_family\\(HEAD\\)\\.cas\\(expected, &next\\)\\.await\\?"
+        "AD1 the retirement head commits the minimum window and maximum skew with its frontier": "w_floor: self\\.w_floor\\.min\\(other\\.w_floor\\), skew_ceil: self\\.skew_ceil\\.max\\(other\\.skew_ceil\\)[\\s\\S]*?fn\\s+joined_head\\(record:\\s+Retirement,\\s+mut\\s+windows:\\s+RetirementWindows,\\s+keeper_lower:\\s+Timestamp,\\s+observed:\\s+Option<\\&Head>\\)\\s+\\->\\s+Head\\s+\\{\\s+let\\s+mut\\s+retired_through\\s+=\\s+Some\\(keeper_lower\\);\\s+if\\s+let\\s+Some\\(old\\)\\s+=\\s+observed\\s+\\{\\s+retired_through\\s+=\\s+retired_through\\.max\\(old\\.retired_through\\);\\s+windows\\s+=\\s+windows\\.join\\(old\\.windows\\);\\s+\\}\\s+Head\\s+\\{\\s+retirement:\\s+record,\\s+windows,\\s+retired_through\\s+\\}\\s+\\}[\\s\\S]*?let\\s+next\\s+=\\s+joined_head\\(record,\\s+windows,\\s+keeper_lower,\\s+observed\\.as_ref\\(\\)\\.map\\(\\|\\(head,\\s+_\\)\\|\\s+head\\)\\);\\s+let\\s+advanced\\s+=\\s+store\\.register_family\\(HEAD\\)\\.cas\\(expected,\\s+\\&next\\)\\.await\\?"
       }
     },
     {

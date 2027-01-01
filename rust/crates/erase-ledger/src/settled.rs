@@ -17,7 +17,7 @@
 
 use bytes::Bytes;
 use rtdb_unit_contract::{error::Error as BlobError, key::ObjectKey};
-use rtdb_lineage::Inherits;
+use rtdb_lineage::{Inherits, NamedRoot};
 use rtdb_unit_store::lineage;
 use rtdb_store::ObjectRead;
 use rtdb_unit_contract::scoped_path::ScopedObjectPath;
@@ -25,7 +25,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::format_tag;
 use {rtdb_value::error::Result, rtdb_storage_encoding::ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, ops::ControlFlow};
 use uuid::Uuid;
 
 use crate::{ledger_storage::{corrupt, fresh, put_unit}, retirement::window::following};
@@ -115,13 +115,17 @@ fn opened(key: &ObjectKey, issuer: Uuid, settled: Settled, bytes: &[u8]) -> Resu
     Ok(Marked { settled, kept: marker.kept })
 }
 
+/// Every marker under `directory` with what its name says, the newest entry first.
+async fn named_markers(store: &UnitStore, directory: &ScopedObjectPath) -> Result<Vec<(Settled, ObjectKey)>> {
+    let mut named = Vec::new();
+    for object in store.list(Some(directory.key())).await? { named.push((parse(directory, &object.key)?, object.key)); }
+    named.sort_by_key(|(settled, _)| std::cmp::Reverse(settled.through));
+    Ok(named)
+}
+
 /// The newest marker of `issuer` that opens, or `None` where no erase of it is known to be settled.
 pub(crate) async fn newest(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Option<Marked>> {
-    let directory = directory(domain, issuer)?;
-    let mut named = Vec::new();
-    for object in store.list(Some(directory.key())).await? { named.push((parse(&directory, &object.key)?, object.key)); }
-    named.sort_by_key(|(settled, _)| std::cmp::Reverse(settled.through));
-    for (settled, key) in named {
+    for (settled, key) in named_markers(store, &directory(domain, issuer)?).await? {
         match store.read_object(&key, ObjectRead::Fresh).await {
             Ok(bytes) => return opened(&key, issuer, settled, &bytes).map(Some),
             Err(BlobError::UnitKeyMissing { .. } | BlobError::KeyPunctured { .. }) => {}
@@ -145,14 +149,20 @@ impl Marked {
     /// review judges every root that a living database reads, a borrowed one among them. A fork that was born after the review
     /// has its root from a database that the review judged.
     pub(crate) async fn kept_of(&self, store: &UnitStore, database: Uuid) -> Result<Kept> {
-        if let Some(kept) = self.kept.get(database.as_bytes()) { return Ok(kept.clone()); }
+        match self.kept.get(database.as_bytes()) {
+            Some(kept) => Ok(kept.clone()),
+            None => self.kept_from_birth(store, database).await,
+        }
+    }
+
+    /// [`Self::kept_of`] for a database that the marker does not name.
+    async fn kept_from_birth(&self, store: &UnitStore, database: Uuid) -> Result<Kept> {
         let mut born = database;
         let mut seen = BTreeSet::new();
         while seen.insert(born) {
-            let root = match lineage::lineage(store, born).await?.born_of.map(|parent| parent.born_on.source) {
-                Some(Inherits::Root(root)) => root,
-                Some(Inherits::Nothing) => return Ok(Kept::born(true)),
-                Some(Inherits::Unstated) | None => return Ok(Kept::born(false)),
+            let root = match birth_root(lineage::lineage(store, born).await?.born_of.map(|parent| parent.born_on.source)) {
+                ControlFlow::Continue(root) => root,
+                ControlFlow::Break(kept) => return Ok(kept),
             };
             if let Some(kept) = self.kept.get(root.owner.as_bytes()) {
                 return Ok(Kept::born(kept.admits(&Root { at: root.at, digest: root.digest })));
@@ -161,6 +171,27 @@ impl Marked {
         }
         Err(corrupt(format!("The births of {database} lead back to {born}")))
     }
+}
+
+/// The root that a birth names, or what is known of a database whose birth names none.
+fn birth_root(source: Option<Inherits>) -> ControlFlow<Kept, NamedRoot> {
+    match source {
+        Some(Inherits::Root(root)) => ControlFlow::Continue(root),
+        Some(Inherits::Nothing) => ControlFlow::Break(Kept::born(true)),
+        Some(Inherits::Unstated) | None => ControlFlow::Break(Kept::born(false)),
+    }
+}
+
+/// What the next marker says of the roots of `database`, from what stands `before` it and what its review `read`.
+async fn kept_after(
+    store: &UnitStore, before: Option<&Marked>, database: Uuid, read: Option<(Vec<Root>, NoOlderUploads)>,
+) -> Result<Kept> {
+    Ok(match (before, read) {
+        (_, None) => Kept::born(false),
+        // No erase came before the first one.
+        (None, Some((roots, uploads))) => roots::carried(&Kept::born(true), &roots, uploads),
+        (Some(before), Some((roots, uploads))) => roots::carried(&before.kept_of(store, database).await?, &roots, uploads),
+    })
 }
 
 /// Raises what stands by the entry that `review` finished, with a marker through `marking`, a writer under the issuer's
@@ -176,13 +207,7 @@ pub async fn raise(
     let Some(next) = order::raised(standing, review) else { return Ok(standing) };
     let mut kept = BTreeMap::new();
     for ReadRoots { database, read } in family {
-        let known = match (&before, read) {
-            (_, None) => Kept::born(false),
-            // No erase came before the first one.
-            (None, Some((roots, uploads))) => roots::carried(&Kept::born(true), &roots, uploads),
-            (Some(before), Some((roots, uploads))) => roots::carried(&before.kept_of(store, database).await?, &roots, uploads),
-        };
-        kept.insert(*database.as_bytes(), known);
+        kept.insert(*database.as_bytes(), kept_after(store, before.as_ref(), database, read).await?);
     }
     let marker = Marker {
         issuer: *issuer.as_bytes(), entry: (next.through, next.entries),

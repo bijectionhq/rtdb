@@ -285,20 +285,30 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
     if rtdb_buggify::buggify!("erase_ledger.retirement.yield_before_publish", 120_000) {
         store.keys().monotonic().yield_now().await;
     }
-    let EligibleRetirement { issuer, previous, record, mut windows, keeper_lower } = eligible;
-    if let Some(record) = at(store, domain, issuer, record.through).await? { return Ok(record); }
+    if let Some(record) = at(store, domain, eligible.issuer, eligible.record.through).await? { return Ok(record); }
+    advance(store, domain, eligible).await
+}
+
+/// The head that retires `record`. It keeps the minimum window, the maximum skew and the latest time of every head before it.
+fn joined_head(record: Retirement, mut windows: RetirementWindows, keeper_lower: Timestamp, observed: Option<&Head>) -> Head {
+    let mut retired_through = Some(keeper_lower);
+    if let Some(old) = observed {
+        retired_through = retired_through.max(old.retired_through);
+        windows = windows.join(old.windows);
+    }
+    Head { retirement: record, windows, retired_through }
+}
+
+/// Stages the record and moves the head over it, by one conditional write on the head that was judged.
+async fn advance(store: &UnitStore, domain: &str, eligible: EligibleRetirement) -> Result<Retirement> {
+    let EligibleRetirement { issuer, previous, record, windows, keeper_lower } = eligible;
     let head = head_key(domain, issuer)?;
     let observed = observed_head(store, &head).await?;
     if observed.as_ref().map(|(head, _)| head.retirement) != previous { return Err(erase_retired()); }
     let record = stage_record(store, domain, issuer, record).await?;
     if !head_step::advances(observed.as_ref().map(|(head, _)| head.retirement), record) { return Err(invalid()); }
-    let mut retired_through = Some(keeper_lower);
-    if let Some((old, _)) = &observed {
-        retired_through = retired_through.max(old.retired_through);
-        windows = windows.join(old.windows);
-    }
     let expected = Expected::at(head.as_str(), observed.as_ref().map(|(_, tag)| tag))?;
-    let next = Head { retirement: record, windows, retired_through };
+    let next = joined_head(record, windows, keeper_lower, observed.as_ref().map(|(head, _)| head));
     let advanced = store.register_family(HEAD).cas(expected, &next).await?.applied().is_some();
     if advanced { Ok(record) } else { at(store, domain, issuer, record.through).await?.ok_or_else(erase_retired) }
 }

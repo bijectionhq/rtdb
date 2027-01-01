@@ -94,6 +94,15 @@ pub(crate) fn next(held: usize, lacked: usize) -> Next {
     }
 }
 
+/// Whether a write that keeps `held` answers may keep one more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held + 1 <= MOST_OWN)))]
+pub(crate) fn may_keep(held: usize) -> bool { held < MOST_OWN }
+
+/// Whether a write that noted `lacked` units notes one more. One unit too many is enough to know that they are too many
+/// ([`next`]), so the line ends there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (lacked <= MOST_OWN)))]
+pub(crate) fn may_note(lacked: usize) -> bool { lacked <= MOST_OWN }
+
 /// Whether the write is ordered again after `learnt` of its units were answered.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (learnt > 0)))]
 pub(crate) fn goes_on(learnt: usize) -> bool { learnt > 0 }

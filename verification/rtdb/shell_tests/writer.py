@@ -2166,12 +2166,9 @@ class WriterShellTests(ShellCase):
         shell = "placed-erase-receipt"
         for law, original, replacements in (
             ("erase status opens only entries covered by the live mark",
-             "match self.read(issuer).await?.erase {\n            Some(through) if through == position",
-             ("match self.leased(issuer).await?.erase {\n            Some(through) if through == position",
-              "match Some(position) {\n            Some(through) if through == position")),
+             "match limits::status_read(self.read(issuer).await?.erase, position) {", ("match limits::status_read(self.leased(issuer).await?.erase, position) {", "match limits::status_read(Some(position), position) {",)),
             ("erase status opens only entries covered by the live mark",
-             "Some(through) if through == position => entry(store, &self.domain, issuer, position).await.map(Some),",
-             ("Some(through) if through >= position => written_entry(store, &self.domain, issuer, position).await,",)),
+             "StatusRead::Newest => entry(store, &self.domain, issuer, position).await.map(Some),", ("StatusRead::Newest => written_entry(store, &self.domain, issuer, position).await,",)),
             ("a later erase counts toward a receipt only once its entry is committed (SHARD-v2 R53)",
              "let Some(committed) = self.committed(later).await? else { continue };",
              ("let Some(committed) = self.committed(position).await? else { continue };",)),
@@ -2202,8 +2199,8 @@ class WriterShellTests(ShellCase):
     def test_a_page_without_an_entry_never_stops_an_erase(self):
         law = "a page that no entry names never stops an erase, and the entry names the set that holds its own pages"
         for original, replacement in (
-            ("Err(error) if sealing.holds_another_unit(&key, &error).await? => {", "Err(Error::CorruptUnit { .. }) => {"),
-            ("continue 'sets;", "continue;"),
+            ("Err(error) if sealing.holds_another_unit(&key, &error).await? => return Ok(false),", "Err(Error::CorruptUnit { .. }) => return Ok(false),"),
+            ("while !store_set(sealing, domain, issuer, position, set, pages).await? {", "if !store_set(sealing, domain, issuer, position, set, pages).await? {"),
             ("let key = page_key(domain, issuer, position, set, *table, *page)?;", "let key = page_key(domain, issuer, position, 0, *table, *page)?;"),
             ("let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;",
              "store_pages(sealing, domain, issuer, position, &pages).await?;\n    let page_set = 0;"),

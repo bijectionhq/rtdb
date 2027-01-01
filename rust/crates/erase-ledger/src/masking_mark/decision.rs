@@ -370,6 +370,21 @@ pub fn is_whole(register: Option<Option<u64>>, entries: usize, told: bool) -> bo
     }
 }
 
+/// What the mark of an ended database comes to. `found` is its register, and `whole` says whether that can stand over the
+/// ledger ([`is_whole`]). A ledger that never had an entry has no register, and its mark is `unwritten`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !whole ==> out == lost,
+    whole && found is Some ==> out == found->Some_0,
+    whole && found is None ==> out == unwritten,
+))]
+pub(crate) fn ended_standing<T>(found: Option<T>, whole: bool, unwritten: T, lost: T) -> T {
+    if !whole { return lost; }
+    match found {
+        Some(standing) => standing,
+        None => unwritten,
+    }
+}
+
 /// Whether the entry of the next erase may be written. `after` is the erase before it, and `others` counts the entries that
 /// the ledger holds besides, asked only of a mark at no position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
