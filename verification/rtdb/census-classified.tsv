@@ -27687,30 +27687,28 @@ rust/crates/session/src/connection/control.rs	admit_frontend_prepare_arrow	shell
 rust/crates/session/src/connection/control.rs	admit_prepare	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	admitted_values	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	arrow_arg_retained_bytes	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	arrow_children_contain_regclass	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	arrow_contains_regclass	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	arrow_children_contain_regclass	shell	Visits the fields and the elements of the cell.
+rust/crates/session/src/connection/control.rs	arrow_contains_regclass	shell	Recognizes a relation name by the type of the cell and visits the children of a type that holds one.
 rust/crates/session/src/connection/control.rs	asks	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	bounded_column	shell	run_bounded_array decides; open callees: run_bounded_array (columnar/src/kernel.rs)
-rust/crates/session/src/connection/control.rs	build_selected_float_list	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	build_show_rows	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	build_show_rows_extra	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	build_show_rows_session_or_extra	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	build_selected_float_list	shell	Builds the child array of the element type and wraps it.
+rust/crates/session/src/connection/control.rs	build_show_rows	shell	Builds the row that row_shown selects for the name.
 rust/crates/session/src/connection/control.rs	cancelled	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	clock_update	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	collect_show_data	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	commit_control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	compute_show_bound	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	compute_show_bound	shell	Folds the parts of a SHOW through show_part_bound_add and show_db_bound_add and names the part that overflowed.
 rust/crates/session/src/connection/control.rs	control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	control_argument_bytes	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	control_context	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	control_requires_catalog	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	control_requires_catalog	shell	Requires the catalog for a stable or volatile expression and visits the parameters of every other one.
 rust/crates/session/src/connection/control.rs	control_session_env	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	control_string	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	control_string	shell	Takes the string that parameter_string gives and evaluates the expression otherwise.
 rust/crates/session/src/connection/control.rs	copy_control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	discard_control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	dispatch_control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	dispatch_control	shell	Hands BEGIN and SET TRANSACTION to declare_transaction and passes every other statement on.
 rust/crates/session/src/connection/control.rs	dispatch_control_protocol	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	dispatch_control_session	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	dispatch_control_session	shell	Executes the transaction ends and the closing statements and passes every other statement on.
 rust/crates/session/src/connection/control.rs	dispatch_control_show_or_protocol	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	eval	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	eval_execute_values	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
@@ -27719,7 +27717,7 @@ rust/crates/session/src/connection/control.rs	eval_optional_metadata	shell	thin 
 rust/crates/session/src/connection/control.rs	eval_optional_timestamp	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	eval_readonly_settings	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	eval_readwrite_settings	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	evaluate_transaction_settings	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	evaluate_transaction_settings	shell	Evaluates the time zone first and the access options in the session environment of that zone.
 rust/crates/session/src/connection/control.rs	evaluator	shell	passes the call on with its own arguments; open callees: as_parameters (eval/src/parameters.rs)
 rust/crates/session/src/connection/control.rs	execute_arguments	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	execute_control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
@@ -27728,9 +27726,9 @@ rust/crates/session/src/connection/control.rs	execute_control_upload	shell	thin 
 rust/crates/session/src/connection/control.rs	execute_control_with	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	execute_evaluated_argument	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	execute_list_layout	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	execute_one_argument	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	execute_one_argument	shell	Tries the bare parameter, then the selected float list, and evaluates the expression otherwise.
 rust/crates/session/src/connection/control.rs	execute_prepared_control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	execute_scalar_cell	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	execute_scalar_cell	shell	Copies a cell that execute_scalar_eligible admits under its interleave bound.
 rust/crates/session/src/connection/control.rs	execute_scalar_extension	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	execute_session_control	shell	passes the call on with its own arguments; open callees: execute_control_arrow_with (this file)
 rust/crates/session/src/connection/control.rs	execute_session_control_upload	shell	passes the call on with its own arguments; open callees: execute_control_upload (this file)
@@ -27743,7 +27741,7 @@ rust/crates/session/src/connection/control.rs	isolation_rows	shell	Renders the i
 rust/crates/session/src/connection/control.rs	list_contains_regclass	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	map_contains_regclass	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	oversized	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	packed_execute_list	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	packed_execute_list	shell	Measures the packed child and executes the verdict of packed_list_step.
 rust/crates/session/src/connection/control.rs	prepare_admission_in	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	prepare_control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	progress_asked	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
@@ -27751,18 +27749,17 @@ rust/crates/session/src/connection/control.rs	query_admission_at	shell	check_usa
 rust/crates/session/src/connection/control.rs	query_context_with	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	read_context	shell	passes the call to read_context_with_valid_at without overrides
 rust/crates/session/src/connection/control.rs	read_context_with_valid_at	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	regclass_type	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	regclass_type	shell	Visits the children of each nested type until one is a relation name.
 rust/crates/session/src/connection/control.rs	require_accepted	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	require_told	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	reset_control	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	resolve	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	scalar_str	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	selected_coalesce_cell	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	selected_execute_list	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	selected_coalesce_cell	shell	Reads the nulls of each parameter cell and executes the verdict of coalesce_step.
+rust/crates/session/src/connection/control.rs	selected_execute_list	shell	Charges the observed type and builds the list under the bound of selected_list_bound_step.
 rust/crates/session/src/connection/control.rs	selected_parameter_cell	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	session_parameter_text	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	session_parameter_text	shell	Takes the text of an Arrow parameter, or charges and formats the evaluated value.
 rust/crates/session/src/connection/control.rs	show	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	show_clock_time_rows	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	show_context	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	show_latest_completed_rows	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	show_latest_submitted_rows	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
@@ -27776,31 +27773,68 @@ rust/crates/session/src/connection/control.rs	string	shell	thin session control 
 rust/crates/session/src/connection/control.rs	timestamp	shell	Wraps the microseconds as a UTC instant value.
 rust/crates/session/src/connection/control.rs	timezone_str	shell	Lends the zone name of the session environment.
 rust/crates/session/src/connection/control.rs	transaction_settings	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	try_execute_float_list_param	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	try_execute_float_list_param	shell	Forwards the cell where its layout is the target layout and hands it to try_relayout_float_list otherwise.
 rust/crates/session/src/connection/control.rs	try_relayout_float_list	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	update	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	update_string	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control.rs	value_contains_regclass	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	value_contains_regclass	shell	Visits the children of each nested value until one names a relation.
 rust/crates/session/src/connection/control.rs	visible_show_databases	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	wrap_execute_list	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
+rust/crates/session/src/connection/control.rs	parameter_cell	shell	Looks up the Arrow cell of a bare parameter and answers none for every other expression.
+rust/crates/session/src/connection/control.rs	dispatch_control_set	shell	Hands each SET of one value to set_control and passes every other statement on.
+rust/crates/session/src/connection/control.rs	dispatch_control_settings	shell	Applies the session characteristics and RESET and passes every other statement on.
+rust/crates/session/src/connection/control.rs	show_session_cell	shell	Reads the selected cell from the session or the collected data.
+rust/crates/session/src/connection/control.rs	show_row	shell	Looks the name up in SHOW_ROWS and takes every other name as a setting.
+rust/crates/session/src/connection/control.rs	show_read_cell	shell	Reads the selected cell from the context of the read and describes an unchecked time zone as nullable.
+rust/crates/session/src/connection/control.rs	show_clock_time	shell	Converts the clock of the context to a timestamp in its time zone.
+rust/crates/session/src/connection/control.rs	show_fixed_cell	shell	Gives the two cells that no session can change.
+rust/crates/session/src/connection/control.rs	text_or_null	shell	Wraps an optional text in a value.
+rust/crates/session/src/connection/control.rs	updated_timezone	shell	Normalizes a stated zone and copies the session zone or the current zone otherwise.
+rust/crates/session/src/connection/control.rs	eval_access_settings	shell	Hands the options to the evaluator of their access mode.
+rust/crates/session/src/connection/control.rs	parameter_string	shell	Passes the nulls and the text of the cell to string_cell and charges a text before copying it.
+rust/crates/session/src/connection/control.rs	parameter_arrow_text	shell	Forwards the selected parameter cell to arrow_text.
+rust/crates/session/src/connection/control.rs	session_parameter_value	shell	Charges and formats a duration literal and evaluates every other expression.
+rust/crates/session/src/connection/control.rs	null_value	shell	Recognizes the two null values.
+rust/crates/session/src/connection/control.rs	null_literal	shell	Recognizes a literal of the two null values.
+rust/crates/session/src/connection/control.rs	any_regclass	shell	Visits values until one names a relation.
+rust/crates/session/src/connection/control.rs	list_value_contains_regclass	shell	Views the two list values and hands them to list_contains_regclass.
+rust/crates/session/src/connection/control.rs	parameter_contains_regclass	shell	Asks the value and the Arrow cell of one parameter for a relation name.
+rust/crates/session/src/connection/control.rs	any_cell_regclass	shell	Visits cells until one names a relation.
+rust/crates/session/src/connection/control.rs	any_regclass_type	shell	Visits types until one is a relation name.
+rust/crates/session/src/connection/control.rs	execute_parameter	shell	Tries the cell of a bare parameter as a float list and then as a scalar.
+rust/crates/session/src/connection/control.rs	untyped_list	shell	Recognizes a list type without an element type of its own.
+rust/crates/session/src/connection/control.rs	execute_null_column	shell	Builds the null column under its fixed bound.
+rust/crates/session/src/connection/control.rs	execute_scalar_field	shell	Builds the field of the extension type or of the source type.
+rust/crates/session/src/connection/control.rs	float_type	shell	Recognizes the two Arrow float types.
+rust/crates/session/src/connection/control.rs	selected_float_range	shell	Projects the sequence of the cell where selected_list_forwards admits it.
+rust/crates/session/src/connection/control.rs	selected_float_child	shell	Slices the selected range and copies it where the bound step asks for a compact one.
+rust/crates/session/src/connection/control.rs	packed_list	shell	Joins the declared list layout to the packed column of the two list values.
 rust/crates/session/src/connection/control/set.rs	control_catalog	shell	Opens one inspection context only when control_requires_catalog identifies a catalog read.
 rust/crates/session/src/connection/control/set.rs	declare_transaction	shell	Checks BEGIN before evaluation and installs settings under the selected command.
-rust/crates/session/src/connection/control/set.rs	evaluate_control	shell	Builds the evaluation context and dispatches to the requested evaluator.
+rust/crates/session/src/connection/control/set.rs	evaluate_control	shell	Evaluates the expression in the session environment and keeps the kind of the statement.
 rust/crates/session/src/connection/control/set.rs	evaluate_options	shell	Passes the current session inputs to transaction settings evaluation.
 rust/crates/session/src/connection/control/set.rs	expression	shell	Borrows the expression only for controls that evaluate one.
-rust/crates/session/src/connection/control/set.rs	install_control	shell	Installs a successful value and constructs the corresponding command status.
+rust/crates/session/src/connection/control/set.rs	install_control	shell	Installs each value through its own setter and builds the command status.
 rust/crates/session/src/connection/control/set.rs	set_control	shell	Captures the catalog, evaluates and installs a successful result.
 rust/crates/session/src/connection/control/set.rs	set_control_timezone	shell	Normalizes and charges the supplied zone before publishing it.
-rust/crates/session/src/session_control.rs	control_kind_session_or_query	shell	Names the session settings and DISCARD ALL, and passes every other statement on.
-rust/crates/session/src/session_control.rs	control_kind_show_or_protocol	shell	Names the SHOW, EXECUTE and COPY statements with the text that they carry, and every other one Other.
+rust/crates/session/src/connection/control/set.rs	sets_zone	shell	Projects the statement into the two inputs of sets_zone.
+rust/crates/session/src/connection/control/set.rs	install_parameter	shell	Hands a name that zone_name takes to the time zone setter, charges name_charge and reports parameter_status.
+rust/crates/session/src/session_control.rs	control_kind_session_or_query	shell	Names the statements that set one value, and passes every other statement on.
+rust/crates/session/src/session_control.rs	control_kind_show_or_protocol	shell	Names the remaining SHOW, EXECUTE and COPY statements with the text that they carry, and every other one Other.
 rust/crates/session/src/session_control.rs	control_schema	shell	Gives a schema to the three SHOW statements and none to any other. The columns of a named SHOW are those of columns_of.
 rust/crates/session/src/session_control.rs	is_show	shell	Asks the statement whether it is a SHOW.
-rust/crates/session/src/session_control.rs	kind	shell	Names the transaction statements, and passes every other statement on.
+rust/crates/session/src/session_control.rs	kind	shell	Names the statements that declare transactions, and passes every other statement on.
 rust/crates/session/src/session_control.rs	parameter_count	shell	Asks the statement for its parameter count.
 rust/crates/session/src/session_control.rs	requires_read_transaction	shell	Asks the statement whether it reads under a transaction.
 rust/crates/session/src/session_control.rs	schema	shell	Asks control_schema for the schema of its own statement.
 rust/crates/session/src/session_control.rs	show_control_schema_fields	shell	Builds the columns that columns_of chose for the name.
-rust/crates/session/src/session_control.rs	shown_name	shell	Reads each setting name that has columns of its own into its variant, and every other name as a setting.
+rust/crates/session/src/session_control.rs	shown_name	shell	Looks the name up in SHOWN_NAMES and takes every other name as a setting.
+rust/crates/session/src/session_control.rs	control_kind_end_or_session	shell	Names the transaction ends and CLOSE ALL, and passes every other statement on.
+rust/crates/session/src/session_control.rs	control_kind_reset_or_show	shell	Names RESET, DISCARD ALL and two SHOW statements with their text, and passes every other statement on.
+rust/crates/session/src/session_control.rs	column_type	shell	Gives the type of each layout with one column.
+rust/crates/session/src/session_control.rs	instant	shell	Gives the UTC timestamp type.
+rust/crates/session/src/session_control.rs	submitted_fields	shell	Lists the columns of the last submitted transaction.
+rust/crates/session/src/session_control.rs	completed_fields	shell	Lists the columns of the last completed transactions.
 rust/crates/session/src/session_write/open_write.rs	apply	shell	passes the call on with its own arguments
 rust/crates/session/src/session_write/open_write.rs	apply_returning	shell	record_returning takes the staged result intact and updates the read marker. The staged SQL validation remains open.
 rust/crates/session/src/session_write/open_write.rs	new	shell	initializes a newly staged write with no client observation

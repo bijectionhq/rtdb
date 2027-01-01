@@ -75,6 +75,23 @@ pub(crate) enum PackedListStep {
     Overflow,
 }
 
+/// What one item of a COALESCE gives while its parameters are read in place.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CoalesceStep {
+    Select,
+    Pass,
+    Evaluate,
+}
+
+/// What an Arrow parameter gives for a string option.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum StringCell<T> {
+    Null,
+    Text(T),
+    Evaluate,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -404,4 +421,54 @@ pub(crate) fn show_isolation_is_serializable(is_read_write: bool) -> bool {
 ))]
 pub(crate) fn parameter_cell_selected(is_null: bool, is_undefined: bool) -> bool {
     !(is_null && !is_undefined)
+}
+
+/// Adds `text_len * 4` for a part that the SHOW has, and nothing for one that it lacks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    text_len is None ==> out == Some(acc),
+    text_len matches Some(len) ==> (out matches Some(bytes) ==> bytes as int == acc as int + (len as int) * 4),
+    text_len matches Some(len) ==> (out is None <==> (acc as int + (len as int) * 4 > usize::MAX as int)),
+))]
+pub(crate) fn show_part_bound_add(acc: usize, text_len: Option<usize>) -> Option<usize> {
+    match text_len {
+        Some(len) => show_field_bound_add(acc, len),
+        None => Some(acc),
+    }
+}
+
+/// `cell` tells whether the item's parameter is null and whether it is undefined. An item without a parameter
+/// is passed only when it is a null literal: every other expression has to be evaluated.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Select <==> (cell matches Some((is_null, is_undefined)) && !(is_null && !is_undefined)),
+    out is Evaluate <==> (cell is None && !null_literal),
+))]
+pub(crate) fn coalesce_step(cell: Option<(bool, bool)>, null_literal: bool) -> CoalesceStep {
+    match cell {
+        Some((is_null, is_undefined)) => {
+            if parameter_cell_selected(is_null, is_undefined) { CoalesceStep::Select } else { CoalesceStep::Pass }
+        }
+        None => if null_literal { CoalesceStep::Pass } else { CoalesceStep::Evaluate },
+    }
+}
+
+/// Null wins over the text beneath it, and a cell without text is evaluated.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Null <==> (is_null && !is_undefined),
+    out matches StringCell::Text(told) ==> text == Some(told),
+    out is Evaluate <==> (!(is_null && !is_undefined) && text is None),
+))]
+pub(crate) fn string_cell<T>(is_null: bool, is_undefined: bool, text: Option<T>) -> StringCell<T> {
+    if !parameter_cell_selected(is_null, is_undefined) { return StringCell::Null; }
+    match text {
+        Some(text) => StringCell::Text(text),
+        None => StringCell::Evaluate,
+    }
+}
+
+/// Whether the selected range of a list is forwarded: a plain float list with an element.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (plain && !empty && is_float),
+))]
+pub(crate) fn selected_list_forwards(plain: bool, empty: bool, is_float: bool) -> bool {
+    plain && !empty && is_float
 }

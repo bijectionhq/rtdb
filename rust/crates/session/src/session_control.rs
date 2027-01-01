@@ -41,10 +41,7 @@ impl<'a> SessionControl<'a> {
             ControlStatement::Begin(_) => ControlKind::Begin,
             ControlStatement::SetTransaction(_) => ControlKind::SetTransaction,
             ControlStatement::SetSessionCharacteristics(_) => ControlKind::SetSessionCharacteristics,
-            ControlStatement::Commit(_) => ControlKind::Commit,
-            ControlStatement::Rollback => ControlKind::Rollback,
-            ControlStatement::CloseAll => ControlKind::CloseAll,
-            other => control_kind_session_or_query(other),
+            other => control_kind_end_or_session(other),
         }
     }
 
@@ -65,22 +62,37 @@ impl<'a> SessionControl<'a> {
     }
 }
 
+fn control_kind_end_or_session(statement: &ControlStatement) -> ControlKind<'_> {
+    match statement {
+        ControlStatement::Commit(_) => ControlKind::Commit,
+        ControlStatement::Rollback => ControlKind::Rollback,
+        ControlStatement::CloseAll => ControlKind::CloseAll,
+        other => control_kind_session_or_query(other),
+    }
+}
+
 fn control_kind_session_or_query(statement: &ControlStatement) -> ControlKind<'_> {
     match statement {
         ControlStatement::SetTimeZone(_) => ControlKind::SetTimeZone,
         ControlStatement::SetClockTime(_) => ControlKind::SetClockTime,
         ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
         ControlStatement::SetParameter { .. } => ControlKind::SetParameter,
+        other => control_kind_reset_or_show(other),
+    }
+}
+
+fn control_kind_reset_or_show(statement: &ControlStatement) -> ControlKind<'_> {
+    match statement {
         ControlStatement::Reset(_) => ControlKind::Reset,
         ControlStatement::Discard(DiscardTarget::All) => ControlKind::DiscardAll,
+        ControlStatement::Show { name } => ControlKind::Show(name),
+        ControlStatement::ShowTransactionIsolationLevel => ControlKind::ShowTransactionIsolationLevel,
         other => control_kind_show_or_protocol(other),
     }
 }
 
 fn control_kind_show_or_protocol(statement: &ControlStatement) -> ControlKind<'_> {
     match statement {
-        ControlStatement::Show { name } => ControlKind::Show(name),
-        ControlStatement::ShowTransactionIsolationLevel => ControlKind::ShowTransactionIsolationLevel,
         ControlStatement::ShowSessionParameter { .. } => ControlKind::ShowSessionParameter,
         ControlStatement::Execute { name, .. } => ControlKind::Execute(name),
         ControlStatement::CopyIn { .. } => ControlKind::CopyIn,
@@ -102,27 +114,48 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
 }
 
 fn show_control_schema_fields(name: &str, text: LogicalType) -> Vec<(&str, LogicalType)> {
-    let integer = LogicalType::Scalar(ScalarType::I64).maybe();
-    let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
-    match columns_of(shown_name(name)) {
-        Columns::Instant => vec![(name, instant)],
-        Columns::Text => vec![(name, text)],
-        Columns::MaybeFlag => vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())],
-        Columns::Submitted => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())],
-        Columns::Completed => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
-        Columns::MaybeText => vec![(name, text.maybe())],
+    let columns = columns_of(shown_name(name));
+    match columns {
+        Columns::Submitted => submitted_fields(text),
+        Columns::Completed => completed_fields(text),
+        Columns::Instant | Columns::Text | Columns::MaybeText | Columns::MaybeFlag => vec![(name, column_type(columns, text))],
     }
 }
 
-fn shown_name(name: &str) -> ShownName {
-    match name {
-        "clock_time" => ShownName::ClockTime,
-        "snapshot_token" => ShownName::SnapshotToken,
-        "timezone" => ShownName::TimeZone,
-        "rtdb_bounded_retry" => ShownName::BoundedRetry,
-        "standard_conforming_strings" => ShownName::StandardStrings,
-        "latest_submitted_tx" => ShownName::LatestSubmitted,
-        "latest_completed_txs" => ShownName::LatestCompleted,
-        _ => ShownName::Setting,
+fn column_type(columns: Columns, text: LogicalType) -> LogicalType {
+    match columns {
+        Columns::Instant => instant(),
+        Columns::Text => text,
+        Columns::MaybeFlag => LogicalType::Scalar(ScalarType::Bool).maybe(),
+        Columns::MaybeText | Columns::Submitted | Columns::Completed => text.maybe(),
     }
+}
+
+fn instant() -> LogicalType {
+    LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+}
+
+fn submitted_fields(text: LogicalType) -> Vec<(&'static str, LogicalType)> {
+    let integer = LogicalType::Scalar(ScalarType::I64).maybe();
+    vec![("tx_id", integer), ("system_time", instant().maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())]
+}
+
+fn completed_fields(text: LogicalType) -> Vec<(&'static str, LogicalType)> {
+    let integer = LogicalType::Scalar(ScalarType::I64).maybe();
+    vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant().maybe())]
+}
+
+/// The names whose SHOW has columns of its own. Every other name is that of a setting.
+const SHOWN_NAMES: [(&str, ShownName); 7] = [
+    ("clock_time", ShownName::ClockTime),
+    ("snapshot_token", ShownName::SnapshotToken),
+    ("timezone", ShownName::TimeZone),
+    ("rtdb_bounded_retry", ShownName::BoundedRetry),
+    ("standard_conforming_strings", ShownName::StandardStrings),
+    ("latest_submitted_tx", ShownName::LatestSubmitted),
+    ("latest_completed_txs", ShownName::LatestCompleted),
+];
+
+fn shown_name(name: &str) -> ShownName {
+    SHOWN_NAMES.iter().find(|(known, _)| *known == name).map_or(ShownName::Setting, |(_, shown)| *shown)
 }

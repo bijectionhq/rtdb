@@ -166140,7 +166140,13 @@
         "rtdb_session::txn::client_step::terminal_details": "rust/crates/session/src/txn/client_step.rs",
         "rtdb_session::admission::session_access::native_rights": "rust/crates/session/src/admission/session_access.rs",
         "rtdb_session::admission::admission_step::attachment_check": "rust/crates/session/src/admission/admission_step.rs",
-        "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
+        "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs",
+        "rtdb_session::connection::control::control_step::show_part_bound_add": "rust/crates/session/src/connection/control/control_step.rs",
+        "rtdb_session::connection::control::control_step::coalesce_step": "rust/crates/session/src/connection/control/control_step.rs",
+        "rtdb_session::connection::control::control_step::string_cell": "rust/crates/session/src/connection/control/control_step.rs",
+        "rtdb_session::connection::control::control_step::selected_list_forwards": "rust/crates/session/src/connection/control/control_step.rs",
+        "rtdb_session::connection::control::show_step::row_shown": "rust/crates/session/src/connection/control/show_step.rs",
+        "rtdb_session::connection::control::show_step::switch_word": "rust/crates/session/src/connection/control/show_step.rs"
       },
       "controls": {
         "session_release_denied_database": {
@@ -173815,6 +173821,48 @@
           "find": "(unresolved, reported_id(recorded, unresolved))",
           "replace": "(unresolved, reported_id(recorded, scoped))",
           "defect": "Report a recorded ID after a definite miss closes the scoped key."
+        },
+        "session_show_drops_a_part": {
+          "function": "rtdb_session::connection::control::control_step::show_part_bound_add",
+          "file": "rust/crates/session/src/connection/control/control_step.rs",
+          "find": "        Some(len) => show_field_bound_add(acc, len),\n        None => Some(acc),",
+          "replace": "        Some(_) => Some(acc),\n        None => Some(acc),",
+          "defect": "Leave a shown text out of the reservation of its SHOW."
+        },
+        "session_coalesce_passes_an_expression": {
+          "function": "rtdb_session::connection::control::control_step::coalesce_step",
+          "file": "rust/crates/session/src/connection/control/control_step.rs",
+          "find": "if null_literal { CoalesceStep::Pass } else { CoalesceStep::Evaluate }",
+          "replace": "if null_literal { CoalesceStep::Evaluate } else { CoalesceStep::Pass }",
+          "defect": "Skip an expression of a COALESCE that has to be evaluated."
+        },
+        "session_null_option_reads_its_bytes": {
+          "function": "rtdb_session::connection::control::control_step::string_cell",
+          "file": "rust/crates/session/src/connection/control/control_step.rs",
+          "find": "if !parameter_cell_selected(is_null, is_undefined) { return StringCell::Null; }",
+          "replace": "if is_null && is_undefined { return StringCell::Null; }",
+          "defect": "Read the text beneath a null option."
+        },
+        "session_annotated_list_is_forwarded": {
+          "function": "rtdb_session::connection::control::control_step::selected_list_forwards",
+          "file": "rust/crates/session/src/connection/control/control_step.rs",
+          "find": "    plain && !empty && is_float\n}",
+          "replace": "    !empty && is_float\n}",
+          "defect": "Forward a list whose elements carry metadata."
+        },
+        "session_unchecked_show_reads_the_basis": {
+          "function": "rtdb_session::connection::control::show_step::row_shown",
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "find": "if checked { named } else { ShowRow::Session(SessionCell::Setting) }",
+          "replace": "named",
+          "defect": "Show an unchecked name from a read that the session did not open."
+        },
+        "session_switch_words_swapped": {
+          "function": "rtdb_session::connection::control::show_step::switch_word",
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "find": "    if switched { on } else { off }",
+          "replace": "    if switched { off } else { on }",
+          "defect": "Show a read-only session as writable."
         }
       }
     },

@@ -28,6 +28,14 @@ impl<'s> Asked<'s> {
             Self::Clock(ControlValue::Default | ControlValue::TimestampLiteral(_)) => None,
         }
     }
+
+    fn sets_zone(self) -> bool {
+        match self {
+            Self::TimeZone(_) => step::sets_zone(true, None),
+            Self::Parameter { name, .. } => step::sets_zone(false, Some(name.as_bytes())),
+            Self::Clock(_) | Self::AwaitToken(_) => step::sets_zone(false, None),
+        }
+    }
 }
 
 /// What the expression of an [`Asked`] gave.
@@ -77,11 +85,7 @@ impl Session {
         &self, asked: Asked<'s>, arguments: Parameters<'_>, allocation: &EvaluationScope, catalog: Option<&dyn PgCatalogLookup>,
     ) -> Result<Given<'s>> {
         let entropy = self.state.service.entropy();
-        let sets_zone = step::sets_zone(
-            matches!(asked, Asked::TimeZone(_)),
-            match asked { Asked::Parameter { name, .. } => Some(name.as_bytes()), _ => None },
-        );
-        let session_env = control_session_env(self.state.effective_timezone(), sets_zone, self.state.database(), self.state.asker())?;
+        let session_env = control_session_env(self.state.effective_timezone(), asked.sets_zone(), self.state.database(), self.state.asker())?;
         let eval = self.control_context(&session_env, arguments, allocation, Some(entropy.as_ref()), catalog);
         Ok(match asked {
             Asked::TimeZone(expression) => Given::TimeZone(control_string(expression, &eval, "TIME ZONE").await?),
@@ -106,15 +110,17 @@ impl Session {
             Given::TimeZone(zone) => self.set_control_timezone(zone, "SET TIME ZONE", allocation),
             Given::Clock(instant) => { self.state.set_clock_time(instant)?; Ok(command("SET CLOCK_TIME", allocation)) }
             Given::AwaitToken(token) => { self.state.set_await_token(token)?; Ok(command("SET AWAIT_TOKEN", allocation)) }
-            Given::Parameter { name, value } if step::zone_name(name.as_bytes()) => self.set_control_timezone(value, "SET", allocation),
-            Given::Parameter { name, value } => {
-                allocation.reserve(step::name_charge(name.len()).ok_or_else(|| invalid("SET name allocation overflow"))?)?;
-                self.state.set_parameter(name, value.clone())?;
-                let told = step::parameter_status(name, value)
-                    .map(|(key, value)| (key.to_owned(), self.state.settings().told(key, value)));
-                Ok(ControlResult::Command { tag: "SET".into(), transaction: None, parameter_status: told, allocation })
-            }
+            Given::Parameter { name, value } => self.install_parameter(name, value, allocation),
         }
+    }
+
+    fn install_parameter(&mut self, name: &str, value: Option<String>, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
+        if step::zone_name(name.as_bytes()) { return self.set_control_timezone(value, "SET", allocation); }
+        allocation.reserve(step::name_charge(name.len()).ok_or_else(|| invalid("SET name allocation overflow"))?)?;
+        self.state.set_parameter(name, value.clone())?;
+        let told = step::parameter_status(name, value)
+            .map(|(key, value)| (key.to_owned(), self.state.settings().told(key, value)));
+        Ok(ControlResult::Command { tag: "SET".into(), transaction: None, parameter_status: told, allocation })
     }
 
     fn set_control_timezone(&mut self, timezone: Option<String>, tag: &str, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
