@@ -776,6 +776,13 @@ impl Retirement {
     /// The seal of each object that the record knows one of.
     pub fn recorded_seals(&self) -> BTreeMap<ObjectKey, UnitSeal> { self.seals.iter().cloned().collect() }
 
+    /// Transfer the recorded names and every captured seal in ledger order, including seals of successors.
+    pub fn into_retired_parts(self) -> (
+        impl ExactSizeIterator<Item = ObjectKey>, impl ExactSizeIterator<Item = (ObjectKey, UnitSeal)>,
+    ) {
+        (self.retired.into_iter().map(RetiredObject::into_key), self.seals.into_iter())
+    }
+
     pub fn is_empty(&self) -> bool {
         key_step::is_record_empty(self.retired.is_empty(), self.added.is_empty())
     }
@@ -3152,6 +3159,23 @@ mod tests {
         let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
         let sealed = retirement.sealed_by([(readmitted, seal), (ObjectKey::new("~objects/ab/0000000000000002").unwrap(), seal)]);
         assert_eq!(sealed.recorded_seals().into_keys().collect::<Vec<_>>(), sealed.retired_keys(), "only a retired object loses its key");
+    }
+
+    #[test]
+    fn consuming_a_retirement_moves_the_keys_and_includes_seals_left_by_a_prior_pass() {
+        let name = retired_object("retired");
+        let seal = UnitSeal { lineage: LineageId([2; 16]), keyring: [3; 16], object: 1 };
+        let mut record = Retirement::new(1, [4; 32], BTreeSet::from([name]), BTreeSet::from([retired_object("added")]));
+        record.seals.insert((retired_object("successor").into_key(), seal));
+        let name_buffer = record.retired.first().unwrap().key().as_str().as_ptr();
+        let seal_buffer = record.seals.first().unwrap().0.as_str().as_ptr();
+        let (names, seals) = record.into_retired_parts();
+        let names: Vec<_> = names.collect();
+        let seals: Vec<_> = seals.collect();
+        assert_eq!(names, [retired_object("retired").into_key()]);
+        assert_eq!(seals, [(retired_object("successor").into_key(), seal)]);
+        assert_eq!(names[0].as_str().as_ptr(), name_buffer);
+        assert_eq!(seals[0].0.as_str().as_ptr(), seal_buffer);
     }
 
     #[test]

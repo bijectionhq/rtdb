@@ -1804,6 +1804,21 @@ async fn a_retirement_of_a_foreign_database_or_object_is_refused() {
 }
 
 #[test]
+fn owner_evidence_keeps_repeated_starts_and_the_last_recorded_seal() {
+    use rtdb_keys::names::{LineageId, UnitSeal};
+
+    let key = |n| ObjectKey::new(format!("~objects/{}/{n}", CHILD.simple())).unwrap();
+    let sealed = |object| (key(2), UnitSeal { lineage: LineageId(CHILD.into_bytes()), keyring: [3; 16], object });
+    let first = Retirement::from_keys(1, [1; 32], [key(1), key(2)], [key(4)]).unwrap().sealed_by([sealed(8)]);
+    let next = Retirement::from_keys(2, [2; 32], [key(2), key(3)], []).unwrap().sealed_by([sealed(3), sealed(1)]);
+    let original = first.retired.first().unwrap().key().as_str().as_ptr();
+    let (keys, seals) = super::Reachability::retirement_evidence(vec![(key(5), first), (key(6), next)]);
+    assert_eq!(keys, [key(1), key(2), key(2), key(3)]);
+    assert_eq!(keys[0].as_str().as_ptr(), original);
+    assert_eq!(seals, std::collections::BTreeMap::from([sealed(3)]));
+}
+
+#[test]
 fn independent_names_keep_their_buffers_and_sealed_successors_still_go_first_on_retry() {
     use super::{Retiring, retirement_seals};
     use rtdb_keys::names::{LineageId, UnitSeal};

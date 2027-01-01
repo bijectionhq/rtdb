@@ -1366,14 +1366,28 @@ impl<'a> Reachability<'a> {
         let store = storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let records = collection.retirements(owner).await?;
-        let mut owed: Vec<ObjectKey> = records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
-        let seals = records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
-        if let Some(record) = collection.final_retirement(owner).await? { owed.extend(record.retired_keys()); }
+        let (mut owed, seals) = Self::retirement_evidence(records);
+        if let Some(record) = collection.final_retirement(owner).await? {
+            owed.extend(record.retired.into_iter().map(RetiredObject::into_key));
+        }
         let claims = collection.claims(owner).await?;
-        let walked = super::erasure::retirement_successors(store, storage.units(), owed, &claims, &seals).await?;
+        let mut walked = super::erasure::retirement_successors(store, storage.units(), owed, &claims, &seals).await?;
         // An object behind a gap stays unanswered.
-        answered.extend(walked.seen().objects.iter().filter(|key| wanted.contains(key)).cloned());
+        answered.extend(walked.seen_mut().objects.drain(..).filter(|key| wanted.contains(key)));
         Ok(())
+    }
+
+    /// Keep every starting occurrence, including names shared across records.
+    /// The last seal in record order answers a missing header.
+    fn retirement_evidence(records: Vec<(ObjectKey, Retirement)>) -> (Vec<ObjectKey>, BTreeMap<ObjectKey, UnitSeal>) {
+        let mut owed = Vec::with_capacity(records.iter().map(|(_, record)| record.retired.len()).sum());
+        let mut seals = BTreeMap::new();
+        for (_, record) in records {
+            let (names, captured) = record.into_retired_parts();
+            owed.extend(names);
+            seals.extend(captured);
+        }
+        (owed, seals)
     }
 }
 
@@ -4616,8 +4630,8 @@ impl Reclamation<'_> {
     async fn pending_disposal_time(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Timestamp> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
         // The final retirement waits on the objects a live database still reaches, condemned ones among them.
-        let kept: Vec<ObjectKey> = collection.final_retirement(db_id).await?
-            .map_or_else(Vec::new, |record| record.retired_keys());
+        let kept = collection.final_retirement(db_id).await?
+            .map_or_else(Vec::new, |record| record.retired.into_iter().map(RetiredObject::into_key).collect());
         let (condemned, incidents) = self.condemned_kept(family, db_id, kept).await?;
         if !incidents.is_empty() {
             return Err(super::erasure::ErasureIncident::failure(&incidents));
