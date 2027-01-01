@@ -329,13 +329,18 @@ pub enum RetiredObject {
 impl RetiredObject {
     /// Classifies a storage-root-relative `key` into its typed [`RetiredObject`] variant.
     pub fn from_key(key: ObjectKey) -> Result<Self> {
-        let family = KeyFamily::of(&key)?;
+        let (_, make) = Self::retirable_family(&key)?;
+        Ok(make(key))
+    }
+
+    fn retirable_family(key: &ObjectKey) -> Result<(KeyFamily, fn(ObjectKey) -> Self)> {
+        let family = KeyFamily::of(key)?;
         let make = key_step::unique_family(Self::data_object(family), Self::evidence_object(family))
             .ok_or_else(|| Anomaly::from_code(
                 crate::errors::RETIREMENT_RECORD,
                 format!("Key {} of family {:?} is not a retirable object", key.as_str(), family),
             ))?;
-        Ok(make(key))
+        Ok((family, make))
     }
 
     fn data_object(family: KeyFamily) -> Option<fn(ObjectKey) -> Self> {
@@ -383,8 +388,16 @@ impl RetiredObject {
     }
 
     fn validate(&self) -> Result<()> {
-        let expected = Self::from_key(self.key().clone())?;
-        if &expected != self {
+        let declared = match self {
+            Self::CatalogPage(_) => KeyFamily::CatalogPage,
+            Self::PublishedObject(_) => KeyFamily::Object,
+            Self::RootObject(_) => KeyFamily::RootOfPositions,
+            Self::AdapterEvidence(_) => KeyFamily::AdapterEvidence,
+            Self::EraseLedger(_) => KeyFamily::EraseLedger,
+            Self::ErasurePatch(_) => KeyFamily::ErasurePatch,
+        };
+        let (expected, _) = Self::retirable_family(self.key())?;
+        if expected != declared {
             return Err(malformed_retirement());
         }
         Ok(())
@@ -752,10 +765,11 @@ impl Retirement {
     /// Records what the retired ones of `seals` are sealed under. A stored object says so itself, but the store can lose it,
     /// and its key has to go all the same.
     pub fn sealed_by(mut self, seals: impl IntoIterator<Item = (ObjectKey, UnitSeal)>) -> Self {
-        let mut seals = seals.into_iter().peekable();
-        if seals.peek().is_none() { return self; }
-        let retired: BTreeSet<&ObjectKey> = self.retired.iter().map(RetiredObject::key).collect();
-        self.seals.extend(seals.filter(|(key, _)| key_step::keep_recorded_seal(retired.contains(key), rtdb_unit_contract::unit_name::is_unit(key))));
+        self.seals.extend(seals.into_iter().filter_map(|(key, seal)| {
+            let (family, make) = RetiredObject::retirable_family(&key).ok()?;
+            let object = make(key);
+            key_step::keep_recorded_seal(self.retired.contains(&object), family.sealed()).then(|| (object.into_key(), seal))
+        }));
         self
     }
 
@@ -780,7 +794,9 @@ impl Retirement {
 
     /// Whether the record adds nothing that is reserved for its erase.
     fn adds_nothing_reserved(&self) -> bool {
-        object_names::none_reserved(&self.added.iter().collect::<Vec<_>>(), &self.reserved, RetiredObject::key)
+        self.reserved.is_empty() || self.added.iter().all(|object| {
+            object_names::none_reserved(&[object], &self.reserved, RetiredObject::key)
+        })
     }
 
     /// Whether every sealed name has one seal.
@@ -3112,6 +3128,51 @@ mod tests {
         let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
         let sealed = retirement.sealed_by([(readmitted, seal), (ObjectKey::new("~objects/ab/0000000000000002").unwrap(), seal)]);
         assert_eq!(sealed.recorded_seals().into_keys().collect::<Vec<_>>(), sealed.retired_keys(), "only a retired object loses its key");
+    }
+
+    #[test]
+    fn retirement_validation_and_seals_agree_with_every_key_family_and_reject_crossed_tags() {
+        let cases: [(&str, fn(ObjectKey) -> RetiredObject); 6] = [
+            ("catalog/a/page", RetiredObject::CatalogPage),
+            ("~objects/a/file", RetiredObject::PublishedObject),
+            ("db/a/roots/r", RetiredObject::RootObject),
+            ("data/d/adapter-seals/a/run", RetiredObject::AdapterEvidence),
+            ("data/d/erase-ledger/a/record", RetiredObject::EraseLedger),
+            ("data/d/patches/a/row", RetiredObject::ErasurePatch),
+        ];
+        let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
+        let mut keys = Vec::new();
+        for (path, make) in cases {
+            let key = ObjectKey::new(path).unwrap();
+            let expected = make(key.clone());
+            assert_eq!(RetiredObject::from_key(key.clone()).unwrap(), expected);
+            for (_, other) in cases {
+                let tagged = other(key.clone());
+                assert_eq!(tagged.validate().is_ok(), tagged == expected);
+            }
+            keys.push(key);
+        }
+        let record = Retirement::from_keys(7, [1; 32], keys.clone(), []).unwrap();
+        let expected: BTreeMap<_, _> = keys.iter().filter(|key| rtdb_unit_contract::unit_name::is_unit(key))
+            .cloned().map(|key| (key, seal)).collect();
+        for path in ["collection/other", "data/d/erase-progress/a/record", "catalog/other", "unknown/x"] {
+            keys.push(ObjectKey::new(path).unwrap());
+        }
+        let record = record.sealed_by(keys.into_iter().map(|key| (key, seal)));
+        assert_eq!(record.recorded_seals(), expected);
+        assert_eq!(Retirement::decode(&record.encode().unwrap()).unwrap(), record);
+    }
+
+    #[test]
+    fn a_reserved_addition_is_refused_even_at_the_end_of_a_large_record() {
+        let mut record = Retirement::from_keys(8, [2; 32], [],
+            (0..256).map(|seq| ObjectKey::new(format!("catalog/a/{seq:04}")).unwrap())).unwrap();
+        assert!(record.adds_nothing_reserved());
+        record.reserved.insert(ObjectKey::new("catalog/a/other").unwrap());
+        assert!(record.adds_nothing_reserved());
+        record.reserved.insert(ObjectKey::new("catalog/a/0255").unwrap());
+        assert!(!record.adds_nothing_reserved());
+        assert_eq!(Retirement::decode(&record.encode().unwrap()).unwrap_err().code, crate::errors::RETIREMENT_RECORD);
     }
 
     #[test]
