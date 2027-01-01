@@ -23049,6 +23049,7 @@ rust/crates/maintenance/src/key_tables.rs	store	shell	charges the copy, joins th
 rust/crates/maintenance/src/key_tables.rs	store_past	shell	carry_step::run_to_store decides which run is stored
 rust/crates/maintenance/src/key_tables.rs	store_past_limit	shell	section_step::held_limit decides the limit; store_past stores
 rust/crates/maintenance/src/key_tables.rs	unerased	shell	carry_step::keeps_entry decides; reads the masks of each entry
+rust/crates/maintenance/src/key_tables.rs	writer	shell	section_step::is_original and earlier decide
 rust/crates/maintenance/src/lib.rs	anomaly	shell	Constructs the typed anomaly from the selected code and either the supplied detail or the closed-scope wording.
 rust/crates/maintenance/src/lib.rs	closed	shell	Supplies the two maintenance codes to closed_report and constructs its anomaly.
 rust/crates/maintenance/src/lib.rs	invalid	shell	Renders the detail and supplies the two maintenance codes to invalid_report.
@@ -23153,11 +23154,11 @@ rust/crates/maintenance/src/merge.rs	spill_events	shell	Encodes rows where no pa
 rust/crates/maintenance/src/merge.rs	retain_page	shell	stays_in_memory decides; adds the page to those in memory or gives it back.
 rust/crates/maintenance/src/merge/publication.rs	add_sections	shell	stores the sections of each output and names them in its file
 rust/crates/maintenance/src/merge/publication.rs	carried_keys	shell	carry_step::carries decides for each key that an input advertises
-rust/crates/maintenance/src/merge/publication.rs	carry_sections	shell	Checks carry_step::none_lacks for each carried key and attaches its runs only after read_carried returns the complete set
+rust/crates/maintenance/src/merge/publication.rs	carry_sections	shell	Checks supplied_by_all for each carried key and attaches its runs only after read_carried returns the complete set
 rust/crates/maintenance/src/merge/publication.rs	certified	shell	certifies the record of a job that says so
 rust/crates/maintenance/src/merge/publication.rs	finished_outputs	shell	section_step::drops_empty and key_tables_w35_step::is_published decide; finishes and orders the outputs
 rust/crates/maintenance/src/merge/publication.rs	output_key	shell	builds the trie key of one output
-rust/crates/maintenance/src/merge/publication.rs	publish_outputs	shell	key_tables_w35_step::primary_date and carry_target decide; settles the account of the rows, stores the outputs and builds the record
+rust/crates/maintenance/src/merge/publication.rs	publish_outputs	shell	settles the account of the rows, stores the outputs and builds the record
 rust/crates/maintenance/src/merge/publication.rs	put_output	shell	writes data and metadata under the pager of their format and publishes the keys of a unit last
 rust/crates/maintenance/src/merge/publication.rs	read_carried	shell	Initializes one run per output, reads advertised sections under cancellation and abandons the key on a missing object before publication
 rust/crates/maintenance/src/merge/publication.rs	refused_form	shell	names a refused graduation and blames the unread inputs
@@ -23165,16 +23166,23 @@ rust/crates/maintenance/src/merge/publication.rs	repeated_version	shell	turns th
 rust/crates/maintenance/src/merge/publication.rs	route_section	shell	Charges each open section, applies unerased and groups entries by carrier before extending the output runs
 rust/crates/maintenance/src/merge/publication.rs	store_output	shell	key_tables_w35_step::fallback_form gives the form; normalizes one output, stores it and describes the file
 rust/crates/maintenance/src/merge/publication.rs	unaccounted_inputs	shell	names each input of a job in one refusal
+rust/crates/maintenance/src/merge/publication.rs	store_outputs	shell	key_tables_w35_step::primary_date decides; stores every output in order
+rust/crates/maintenance/src/merge/publication.rs	carry_to_primary	shell	key_tables_w35_step::carry_target decides whether sections are carried
+rust/crates/maintenance/src/merge/publication.rs	carry_input	shell	reads the advertised runs of one input and answers whether all were there
+rust/crates/maintenance/src/merge/publication.rs	empty_runs	shell	opens the runs of one key with an empty section
+rust/crates/maintenance/src/merge/publication.rs	maintained_keys	shell	selects the maintained keys of one table
+rust/crates/maintenance/src/merge/publication.rs	closes_a_unit	shell	asks the mask for a closed unit
+rust/crates/maintenance/src/merge/publication.rs	supplied_by_all	shell	carry_step::none_lacks decides over the sections of the inputs
 rust/crates/maintenance/src/merge/input_io.rs	cached	shell	retains the input, reads an Arrow input in windows where the store keeps them, or downloads it
 rust/crates/maintenance/src/merge/input_io.rs	decoded_bound	shell	copied_batch and with_array of the verified input_step decide for each array
 rust/crates/maintenance/src/merge/input_io.rs	download_spill	shell	check_capacity decides; then one object is written to the spill; open callees: download_to (unit-store/src/input_io.rs)
 rust/crates/maintenance/src/merge/input_io.rs	hold_to	shell	passes an Arrow file its directory and refuses a Parquet file without a digest
 rust/crates/maintenance/src/merge/input_io.rs	if_memory_available	shell	takes a refusal for want of memory as no answer
 rust/crates/maintenance/src/merge/input_io.rs	into_reader	shell	opens a ranged input under its reservation
-rust/crates/maintenance/src/merge/input_io.rs	lend	shell	window_start, is_in_window and window_offset of the verified input_step decide
+rust/crates/maintenance/src/merge/input_io.rs	lend	shell	window_start, is_in_window and window_offset of the verified input_step decide; a window is lent once its budget admits it
 rust/crates/maintenance/src/merge/input_io.rs	new	shell	takes the reservations of one input; window_charge of the verified input_step gives their size
 rust/crates/maintenance/src/merge/input_io.rs	open	shell	lends_windows of the verified input_step decides
-rust/crates/maintenance/src/merge/input_io.rs	open_metadata	shell	is_retained of the verified input_step decides whether the object is read whole
+rust/crates/maintenance/src/merge/input_io.rs	open_metadata	shell	retained_size of the verified input_step decides whether the object is read whole
 rust/crates/maintenance/src/merge/input_io.rs	open_retained_metadata	shell	opens the bytes in place, or spills them where memory refuses
 rust/crates/maintenance/src/merge/input_io.rs	open_run_metadata	shell	passes the reader to read_reserved
 rust/crates/maintenance/src/merge/input_io.rs	open_spilled_metadata	shell	opens one spill file by its layout
@@ -23185,11 +23193,13 @@ rust/crates/maintenance/src/merge/input_io.rs	read_nodes	shell	reads one file an
 rust/crates/maintenance/src/merge/input_io.rs	read_retained	shell	names the reader of each format
 rust/crates/maintenance/src/merge/input_io.rs	read_retained_arrow	shell	decodes_in_place of the verified input_step decides; opens one file in place where memory admits it
 rust/crates/maintenance/src/merge/input_io.rs	read_retained_parquet	shell	opens one file in place where memory admits it
-rust/crates/maintenance/src/merge/input_io.rs	retained	shell	is_retained of the verified input_step decides
+rust/crates/maintenance/src/merge/input_io.rs	retained	shell	retained_size of the verified input_step decides
 rust/crates/maintenance/src/merge/input_io.rs	seek	shell	seek_from of the verified input_step decides
 rust/crates/maintenance/src/merge/input_io.rs	spill_bytes	shell	writes one spill file
 rust/crates/maintenance/src/merge/input_io.rs	stored	shell	retains the input or downloads it
 rust/crates/maintenance/src/merge/input_io.rs	primary_data_budget	shell	Opens a budget scope with the limit that retained_primary gives.
+rust/crates/maintenance/src/merge/input_io.rs	is_run_metadata	shell	asks the publication and then the first bytes of the file
+rust/crates/maintenance/src/merge/input_io.rs	reads_by_window	shell	asks the store for its scan ranges and the first bytes for the format
 rust/crates/maintenance/src/merge/layout.rs	add	shell	trie rows and levels moved at the depths and counts of layout_step
 rust/crates/maintenance/src/merge/layout.rs	add_leaf	shell	replays pages into the recency cell that layout_step visits
 rust/crates/maintenance/src/merge/layout.rs	add_row	shell	replays pages into the recency cell that layout_step visits
@@ -23220,15 +23230,25 @@ rust/crates/maintenance/src/merge/layout.rs	read_leaf	shell	page tree walk route
 rust/crates/maintenance/src/merge/layout.rs	restored_page	shell	writes one page or file through its format writer
 rust/crates/maintenance/src/merge/layout.rs	separate_entity	shell	trie rows and levels moved at the depths and counts of layout_step
 rust/crates/maintenance/src/merge/layout.rs	single_leaf	shell	writes one page or file through its format writer
-rust/crates/maintenance/src/merge/layout.rs	split	shell	trie rows and levels moved at the depths and counts of layout_step
+rust/crates/maintenance/src/merge/layout.rs	split	shell	split_route of layout_step decides
 rust/crates/maintenance/src/merge/layout.rs	split_page	shell	writes one page or file through its format writer
 rust/crates/maintenance/src/merge/layout.rs	total_rows	shell	page tree walk routed by layout_step
-rust/crates/maintenance/src/merge/layout.rs	tree	shell	page tree walk routed by layout_step
+rust/crates/maintenance/src/merge/layout.rs	tree	shell	tree_route of layout_step decides
 rust/crates/maintenance/src/merge/layout.rs	write_cells	shell	replays pages into the recency cell that layout_step visits
 rust/crates/maintenance/src/merge/layout.rs	write_event_page	shell	writes one page or file through its format writer
 rust/crates/maintenance/src/merge/layout.rs	write_metadata	shell	writes one page or file through its format writer
 rust/crates/maintenance/src/merge/layout.rs	write_ranges	shell	writes one page or file through its format writer
 rust/crates/maintenance/src/merge/layout.rs	write_undivided	shell	replays pages into the recency cell that layout_step visits
+rust/crates/maintenance/src/merge/layout.rs	new	shell	opens the format writer and the empty summary of one file
+rust/crates/maintenance/src/merge/layout.rs	observe_row	shell	adds one row to the summary, the owner and the zone map of a page
+rust/crates/maintenance/src/merge/layout.rs	measured	shell	sums the leaves through joined and asks stands_at of layout_step
+rust/crates/maintenance/src/merge/layout.rs	cut_children	shell	looks up the written node of each named child
+rust/crates/maintenance/src/merge/layout.rs	ends	shell	reads the first and the last held row
+rust/crates/maintenance/src/merge/layout.rs	split_buckets	shell	depth_fits and closed_rows of layout_step decide
+rust/crates/maintenance/src/merge/layout.rs	turn_to	shell	turn of layout_step decides what closes before a row joins
+rust/crates/maintenance/src/merge/layout.rs	leave	shell	closes the levels below the one that turn names
+rust/crates/maintenance/src/merge/layout.rs	recency_range	shell	reads the least and the greatest recency of the leaves
+rust/crates/maintenance/src/merge/layout.rs	cells_of	shell	cell_boundary of both recency bounds of a leaf
 rust/crates/maintenance/src/merge/planner.rs	branch_children	shell	Expands present children and carries unsplit leaves into the branch.
 rust/crates/maintenance/src/merge/planner.rs	bucket	shell	Reads a bucket from the format trie under the caller’s depth bound.
 rust/crates/maintenance/src/merge/planner.rs	expand	shell	Traverses recency nodes and collects trie nodes for one input.
@@ -23239,8 +23259,9 @@ rust/crates/maintenance/src/merge/planner.rs	matches_path	shell	Checks the reque
 rust/crates/maintenance/src/merge/planner.rs	new	shell	Builds the row heap from stream lengths and ordering keys.
 rust/crates/maintenance/src/merge/planner.rs	next	shell	Takes the minimum stream head and advances the heap.
 rust/crates/maintenance/src/merge/planner.rs	passed_over	shell	Counts events outside the leaf time bounds.
-rust/crates/maintenance/src/merge/planner.rs	plan	shell	Walks overlapping nonempty paths and collects one task per leaf group.
-rust/crates/maintenance/src/merge/planner.rs	roots	shell	Expands the metadata root of each input in precedence order.
+rust/crates/maintenance/src/merge/planner.rs	plan	shell	route of planner_step decides for each path; collects one task per leaf group
+rust/crates/maintenance/src/merge/planner.rs	roots	shell	valid_part of planner_step decides; expands the metadata root of each input in precedence order
+rust/crates/maintenance/src/merge/planner.rs	push_buckets	shell	can_branch of planner_step decides; pushes the four children in order
 rust/crates/maintenance/src/merge/schema.rs	batch	shell	Copies events and appends the empty origin, admission, unit and retry columns selected by schema_step::pad_column
 rust/crates/maintenance/src/merge/schema.rs	field_kind	shell	maps logical scalar variants to the retention policy input
 rust/crates/maintenance/src/merge/schema.rs	merged_put_schema	shell	joins the input put types and requires a struct result
@@ -23249,6 +23270,7 @@ rust/crates/maintenance/src/merge/schema.rs	schema	shell	appends the selected me
 rust/crates/maintenance/src/merge/schema.rs	supports_retention	shell	checks each field through retainable and combines the optional put result
 rust/crates/maintenance/src/merge/schema.rs	with_recency_layout	shell	installs the partition encoding returned by recency_layout
 rust/crates/maintenance/src/merge/schema.rs	with_unit_redaction	shell	checks the mask against present put fields and updates the locked origin layout
+rust/crates/maintenance/src/merge/schema.rs	has_masked_column	shell	looks for a redacted column among the put fields
 rust/crates/maintenance/src/typed_projections.rs	check_backfill_maintained	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
 rust/crates/maintenance/src/typed_projections.rs	check_section_publication	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
 rust/crates/maintenance/src/typed_projections.rs	collect_maintained_section_keys	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step

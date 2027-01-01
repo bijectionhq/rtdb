@@ -186,15 +186,19 @@ impl Written {
 pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>], fallback: usize) -> usize {
     if written.len() == 1 { return fallback; }
     let iid = Iid(entry.version.iid);
+    let found = writer(entry, iid, written).or_else(|| held(written, |output| output.newest(iid)).reduce(section_step::later));
+    section_step::entry_output(found.map(|(_, index)| index), fallback)
+}
+
+/// The output that holds the event which wrote `entry`, with the order of that event.
+fn writer(entry: &SignedEntry, iid: Iid, written: &[Option<Written>]) -> Option<((i64, u64, u64), usize)> {
     let version = (entry.version.system_from, entry.version.version, entry.version.ordinal);
-    let writer = if section_step::is_original(matches!(entry.sign, Sign::Plus), (entry.time, entry.at), (version.0, version.1)) {
+    if section_step::is_original(matches!(entry.sign, Sign::Plus), (entry.time, entry.at), (version.0, version.1)) {
         held(written, |output| output.events.contains(&(iid, version.0, version.1, version.2)).then_some(version)).next()
     } else {
         held(written, |output| output.first_at(iid, entry.time, entry.at).map(|ordinal| (entry.time, entry.at, ordinal)))
             .reduce(section_step::earlier)
-    };
-    let found = writer.or_else(|| held(written, |output| output.newest(iid)).reduce(section_step::later));
-    section_step::entry_output(found.map(|(_, index)| index), fallback)
+    }
 }
 
 /// Each tracked output's index with what `find` reads of it.

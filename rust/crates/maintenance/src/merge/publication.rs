@@ -9,14 +9,14 @@ use rtdb_format::{PARQUET_FILE, catalog::entry::TableEntry, ipc::pages::ARROW_FI
 use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_scratch::ScratchFile;
-use rtdb_storage_encoding::{calendar::CivilDate, id::StatsSeed, key_id::KeyId, page_layout::{FIXED, Paging}};
+use rtdb_storage_encoding::{calendar::CivilDate, id::{StatsSeed, TableRef}, key_id::KeyId, page_layout::{FIXED, Paging}};
 use rtdb_unit_store::{allocation::{FileNames, ObjectAllocator}, unit_store::UnitStore};
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use super::{MergeOutput, Merged, SegmentCompactor, layout::Normalized};
 use crate::{
-    CompactionJob, JobRank, RecencyMode, RefusedGraduation, UnaccountedFile, carry_step, compact::cold_tier::ColdTarget,
+    CompactionInput, CompactionJob, JobRank, RecencyMode, RefusedGraduation, UnaccountedFile, carry_step, compact::cold_tier::ColdTarget,
     key_tables::{SectionRuns, Written, carrier, section_step, store_past_limit, unerased},
 };
 
@@ -30,6 +30,8 @@ struct StoredOutputs {
     files: Vec<publication::File>,
     written: Vec<Option<Written>>,
     sections: Vec<Option<SectionRuns>>,
+    /// The place of the primary output, where there is one.
+    primary: Option<usize>,
 }
 
 /// What the publication says that `job` was planned as.
@@ -93,14 +95,7 @@ impl SegmentCompactor {
         let Some(rows) = accounted.written(job.inputs.len(), written as u64) else {
             return Err(unaccounted_inputs(job, format!("A rewrite of {} inputs writes {written} rows and accounts for {counted}", job.inputs.len())));
         };
-        let primary_date = step::primary_date(matches!(job.recency_mode, RecencyMode::Preserve), job.output.recency());
-        let outputs = self.finished_outputs(job, outputs, primary_date, cancellation)?;
-        let primary = outputs.iter().position(|output| output.recency == primary_date);
-        let mut stored = StoredOutputs { names: self.store.object_allocator()?, files: Vec::new(), written: Vec::new(), sections: Vec::new() };
-        for output in outputs {
-            self.store_output(job, output, &unread, stats_seed, &mut stored, cancellation).await?;
-        }
-        let StoredOutputs { names, mut files, written, sections } = stored;
+        let StoredOutputs { names, mut files, written, sections, primary } = self.store_outputs(job, outputs, &unread, stats_seed, cancellation).await?;
         // The next rewrite of these files is held to the counts they record, so those must be the rows kept here.
         let recorded = recorded_rows(&files);
         let Some(kept) = rows.recorded(recorded, self.store.claims_for().map(Into::into)) else {
@@ -109,12 +104,34 @@ impl SegmentCompactor {
             )));
         };
         add_sections(&mut files, sections, &self.store, &names).await?;
-        let carries = section_step::carries_on(job.horizon.is_some(), self.projections.is_some());
-        if let Some(primary) = step::carry_target(primary, carries) {
-            self.carry_sections(job, &mut files, (&written, primary), &names, cancellation).await
-                .map_err(|error| repeated_version(job, error))?;
-        }
+        self.carry_to_primary(job, &mut files, (&written, primary), &names, cancellation).await?;
         certified(job, PublishRecord::rewrite(kept, rewrite_of(job, entry), files)?)
+    }
+
+    /// Stores every output that is published.
+    async fn store_outputs(
+        &self, job: &CompactionJob, outputs: Vec<MergeOutput>, unread: &[UnaccountedFile], stats_seed: StatsSeed,
+        cancellation: &CancellationToken,
+    ) -> Result<StoredOutputs> {
+        let primary_date = step::primary_date(matches!(job.recency_mode, RecencyMode::Preserve), job.output.recency());
+        let outputs = self.finished_outputs(job, outputs, primary_date, cancellation)?;
+        let primary = outputs.iter().position(|output| output.recency == primary_date);
+        let mut stored = StoredOutputs { names: self.store.object_allocator()?, files: Vec::new(), written: Vec::new(), sections: Vec::new(), primary };
+        for output in outputs {
+            self.store_output(job, output, unread, stats_seed, &mut stored, cancellation).await?;
+        }
+        Ok(stored)
+    }
+
+    /// Carries the sections of the inputs to the files, where [`step::carry_target`] names the one for the entries that no
+    /// other file takes.
+    async fn carry_to_primary(
+        &self, job: &CompactionJob, files: &mut [publication::File], (written, primary): (&[Option<Written>], Option<usize>),
+        names: &ObjectAllocator, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let carries = section_step::carries_on(job.horizon.is_some(), self.projections.is_some());
+        let Some(primary) = step::carry_target(primary, carries) else { return Ok(()) };
+        self.carry_sections(job, files, (written, primary), names, cancellation).await.map_err(|error| repeated_version(job, error))
     }
 
     /// The outputs that are published, in the publication's historical-then-primary order.
@@ -137,9 +154,7 @@ impl SegmentCompactor {
     ) -> Result<()> {
         stored.written.push(output.written.take());
         stored.sections.push(output.sections.take());
-        if cancellation.is_cancelled() {
-            return Err(crate::closed());
-        }
+        crate::unless_closed(cancellation)?;
         let key = output_key(job, &output)?;
         let target = self.config.target_for_trie(&key, output.max_recency())?;
         // A graduation has no use but the cold form. Any other job goes on in the warm one, or a value that the cold form
@@ -163,9 +178,7 @@ impl SegmentCompactor {
             stats_seed,
             cancellation,
         ).map_err(|error| refused_form(graduates, error, unread))?;
-        if cancellation.is_cancelled() {
-            return Err(crate::closed());
-        }
+        crate::unless_closed(cancellation)?;
         let reserved = stored.names.reserve_file()?;
         let (data, meta) = self.put_output(compartment, format, &reserved, (data_file, meta_file), cancellation).await?;
         let unit_count = section_step::recorded_units(unit_set.len());
@@ -203,9 +216,7 @@ impl SegmentCompactor {
         }).transpose()?;
         let store = isolated.as_ref().map_or(self.store.as_ref(), |(store, _)| store);
         let data = Self::put_fresh(store, name, data_pager, data).await?;
-        if cancellation.is_cancelled() {
-            return Err(crate::closed());
-        }
+        crate::unless_closed(cancellation)?;
         let metadata = Self::put_fresh(store, reserved.metadata, &FIXED, metadata).await?;
         if let Some((_, keys)) = isolated { keys.publish().await?; }
         Ok((data, metadata))
@@ -220,8 +231,7 @@ impl SegmentCompactor {
         cancellation: &CancellationToken,
     ) -> Result<()> {
         for key in self.carried_keys(job) {
-            let lacks: Vec<_> = job.inputs.iter().map(|input| matches!(file_section(input.trie(), &key), FileSection::Missing)).collect();
-            if !carry_step::none_lacks(&lacks) { continue; }
+            if !supplied_by_all(job, &key) { continue; }
             let Some(carried) = self.read_carried(job, &key, files.len(), routing, cancellation).await? else { continue };
             for (file, runs) in files.iter_mut().zip(carried) {
                 file.sections.extend(runs.finish(&self.store, names).await?);
@@ -235,22 +245,33 @@ impl SegmentCompactor {
         &self, job: &CompactionJob, key: &SectionKey, outputs: usize, routing: (&[Option<Written>], usize),
         cancellation: &CancellationToken,
     ) -> Result<Option<Vec<SectionRuns>>> {
-        let mut carried = Vec::with_capacity(outputs);
-        for _ in 0..outputs {
-            let mut runs = SectionRuns::carried(&self.memory);
-            runs.extend(key.clone(), Section::default())?;
-            carried.push(runs);
-        }
+        let mut carried = (0..outputs).map(|_| self.empty_runs(key)).collect::<Result<Vec<_>>>()?;
         for input in &job.inputs {
             crate::unless_closed(cancellation)?;
-            let FileSection::Advertised(objects) = file_section(input.trie(), key) else { continue };
-            for object in objects {
-                let Some(section) = read_section(&self.store, object, key, input.cap(), &self.memory).await? else { return Ok(None) };
-                self.route_section(section, key, job.mask.as_deref(), routing, &mut carried)?;
-                store_past_limit(&mut carried.iter_mut().collect::<Vec<_>>(), &self.memory, &self.store).await?;
-            }
+            if !self.carry_input(input, key, job.mask.as_deref(), routing, &mut carried).await? { return Ok(None); }
         }
         Ok(Some(carried))
+    }
+
+    /// Routes the runs that `input` advertises of `key`, or answers that one of them is missing.
+    async fn carry_input(
+        &self, input: &CompactionInput, key: &SectionKey, mask: Option<&LineageErasures>, routing: (&[Option<Written>], usize),
+        carried: &mut [SectionRuns],
+    ) -> Result<bool> {
+        let FileSection::Advertised(objects) = file_section(input.trie(), key) else { return Ok(true) };
+        for object in objects {
+            let Some(section) = read_section(&self.store, object, key, input.cap(), &self.memory).await? else { return Ok(false) };
+            self.route_section(section, key, mask, routing, carried)?;
+            store_past_limit(&mut carried.iter_mut().collect::<Vec<_>>(), &self.memory, &self.store).await?;
+        }
+        Ok(true)
+    }
+
+    /// The runs of `key` in one output, which has its section even where no entry goes there.
+    fn empty_runs(&self, key: &SectionKey) -> Result<SectionRuns> {
+        let mut runs = SectionRuns::carried(&self.memory);
+        runs.extend(key.clone(), Section::default())?;
+        Ok(runs)
     }
 
     fn route_section(
@@ -273,12 +294,16 @@ impl SegmentCompactor {
         Ok(())
     }
 
+    /// The keys of `table` that a merge derives again.
+    fn maintained_keys(&self, table: &TableRef) -> BTreeSet<SectionKey> {
+        self.projections.iter().flat_map(|(projections, _)| projections.keys.iter()).filter(|key| key.table == *table).cloned().collect()
+    }
+
     /// The keys of the inputs whose sections `job` carries.
     fn carried_keys(&self, job: &CompactionJob) -> BTreeSet<SectionKey> {
-        let closes = job.mask.as_deref().is_some_and(|mask| mask.closed_units().next().is_some());
+        let closes = closes_a_unit(job.mask.as_deref());
         let routers = job.mask.as_deref().map(rtdb_fold_persisted::erasure::masked_router_sections).unwrap_or_default();
-        let maintained: BTreeSet<_> = self.projections.iter().flat_map(|(projections, _)| projections.keys.iter())
-            .filter(|key| key.table == job.table).cloned().collect();
+        let maintained = self.maintained_keys(&job.table);
         job.inputs.iter()
             .flat_map(|input| input.trie().index_sections().sections.iter().map(|((identity, generation), _)| SectionKey {
                 table: job.table.clone(), identity: *identity, generation: *generation,
@@ -289,6 +314,16 @@ impl SegmentCompactor {
             ))
             .collect()
     }
+}
+
+fn closes_a_unit(mask: Option<&LineageErasures>) -> bool {
+    mask.is_some_and(|mask| mask.closed_units().next().is_some())
+}
+
+/// Whether every input of `job` has what its output needs of `key`.
+fn supplied_by_all(job: &CompactionJob, key: &SectionKey) -> bool {
+    let lacks: Vec<_> = job.inputs.iter().map(|input| matches!(file_section(input.trie(), key), FileSection::Missing)).collect();
+    carry_step::none_lacks(&lacks)
 }
 
 /// The place of `output` among the files of its table.

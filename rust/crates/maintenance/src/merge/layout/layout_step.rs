@@ -31,6 +31,24 @@ pub(crate) enum Visit {
     Later,
 }
 
+/// What the open part of a trie does before a row joins it.
+pub(crate) enum Turn {
+    Stay,
+    /// The entity whose pages are open gets a bucket of its own.
+    Separate,
+    /// The row takes another bucket at this level of the spine.
+    Leave(usize),
+}
+
+/// How a trie gives up rows that do not fit on one page.
+pub(crate) enum SplitRoute {
+    /// One more page of the open entity.
+    Page,
+    /// The first page of an entity that fills the rows alone.
+    Entity,
+    Buckets,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn kept_whole(leaves: usize, rows: usize, fits: bool) -> bool {
@@ -80,6 +98,40 @@ pub(crate) fn tree_route(leaves: usize, rows: usize, at_depth: bool, fits: bool,
     } else {
         TreeRoute::Branch
     }
+}
+
+/// Whether the path of the first leaf, whose length is `first`, ends at `depth`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> first == Some(depth),
+))]
+pub(crate) fn stands_at(first: Option<usize>, depth: usize) -> bool {
+    match first { Some(length) => length == depth, None => false }
+}
+
+/// `left` is the first level whose bucket the row leaves, `entity` says that the pages of one entity are open, and `other`
+/// whether the held rows are of another entity than the row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Leave <==> left is Some,
+        out matches Turn::Leave(level) ==> left == Some(level),
+        out is Separate <==> left is None && entity && other == Some(true),
+))]
+pub(crate) fn turn(left: Option<usize>, entity: bool, other: Option<bool>) -> Turn {
+    match (left, other) {
+        (Some(level), _) => Turn::Leave(level),
+        (None, Some(true)) if entity => Turn::Separate,
+        (None, _) => Turn::Stay,
+    }
+}
+
+/// `entity` says that the pages of one entity are open, and `alone` that the held rows are of one entity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Page <==> entity,
+        out is Entity <==> !entity && alone,
+))]
+pub(crate) fn split_route(entity: bool, alone: bool) -> SplitRoute {
+    if entity { SplitRoute::Page } else if alone { SplitRoute::Entity } else { SplitRoute::Buckets }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

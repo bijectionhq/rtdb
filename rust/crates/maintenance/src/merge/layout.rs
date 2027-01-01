@@ -23,7 +23,7 @@ use super::planner::bucket;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout_step;
-use layout_step::{Owner, TreeRoute, Visit};
+use layout_step::{Owner, SplitRoute, TreeRoute, Turn, Visit};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Leaf {
@@ -141,7 +141,30 @@ struct FinalWriter<'a> {
     cancellation: &'a CancellationToken,
 }
 
-impl FinalWriter<'_> {
+impl<'a> FinalWriter<'a> {
+    fn new(
+        input: &'a MergeOutput, table: &'a TableRef, target: ColdTarget, memory: &'a Arc<MemoryBudget>, seed: StatsSeed,
+        cancellation: &'a CancellationToken,
+    ) -> Result<Self> {
+        let schema = &input.schema;
+        let arrow_schema = schema.schema()?;
+        let sink = input.spill.create().map_err(crate::invalid)?;
+        let unit_salt = input.unit_salt.unwrap_or_else(|| deterministic_unit_salt(seed, table, input.recency));
+        Ok(Self {
+            ownership: Ownership::Empty,
+            data: EventFileWriter::new_for_target(target, sink, &arrow_schema, memory)?,
+            metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
+            units: SegmentUnits::for_table(table),
+            table,
+            label_column: input.label_column.as_deref(),
+            zone_map_salt: derive_zone_map_salt(&unit_salt),
+            zone_maps: Vec::new(),
+            earliest_retry_horizon: None,
+            may_hold_erase: false,
+            schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
+        })
+    }
+
     fn leaf<E: rtdb_format::event::EncodedEvent>(&mut self, events: &[E]) -> Result<usize> {
         crate::unless_closed(self.cancellation)?;
         let batch = self.schema.batch(events, self.memory)?;
@@ -154,17 +177,7 @@ impl FinalWriter<'_> {
         let events = EventBatch::new(batch.clone())?;
         let is_receipts = *self.table == rtdb_fold_core::temporal::time_map::receipts_table();
         let mut zm_builder = PageZoneMapBuilder::new(&self.zone_map_salt);
-        for row in 0..events.len() {
-            let event = events.borrow_event(row)?;
-            self.may_hold_erase |= events.header(row)?.op == EventOp::Erase;
-            if is_receipts {
-                let horizon = rtdb_fold_persisted::live::receipt_horizon(&event)?;
-                self.earliest_retry_horizon = rtdb_domain::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
-            }
-            let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
-            self.ownership.observe(&units);
-            zm_builder.observe_event_ref_with_units(&event, self.label_column, &units);
-        }
+        for row in 0..events.len() { self.observe_row(&events, row, is_receipts, &mut zm_builder)?; }
         self.zone_maps.push(zm_builder.finish_indexed());
         let (leaf, metadata_charge) = self.metadata.write_leaf_reserved(batch, self.memory)?;
         self.data.write_event_page(batch, self.memory)?;
@@ -172,14 +185,24 @@ impl FinalWriter<'_> {
         Ok(leaf)
     }
 
+    /// Takes what one row adds to the summary of the file, its owner and the zone map of its page.
+    fn observe_row(&mut self, events: &EventBatch, row: usize, is_receipts: bool, zone_map: &mut PageZoneMapBuilder) -> Result<()> {
+        let event = events.borrow_event(row)?;
+        self.may_hold_erase |= events.header(row)?.op == EventOp::Erase;
+        if is_receipts {
+            let horizon = rtdb_fold_persisted::live::receipt_horizon(&event)?;
+            self.earliest_retry_horizon = rtdb_domain::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
+        }
+        let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
+        self.ownership.observe(&units);
+        zone_map.observe_event_ref_with_units(&event, self.label_column, &units);
+        Ok(())
+    }
+
     fn write_ranges(&mut self, sources: &[(&EventBatch, Range<usize>)]) -> Result<usize> {
         if sources.iter().all(|(page, _)| page.arrow().schema_ref() == &self.arrow_schema) {
-            match rtdb_format::batch::copy_spill_event_ranges(sources, self.memory) {
-                Ok(Some(batch)) => return self.page(batch.as_record_batch()),
-                Ok(None) => {}
-                Err(error) if error.is_memory_exhausted() => {}
-                Err(error) => return Err(error),
-            }
+            let copied = super::input_io::if_memory_available(rtdb_format::batch::copy_spill_event_ranges(sources, self.memory))?;
+            if let Some(batch) = copied.flatten() { return self.page(batch.as_record_batch()); }
         }
         let events = sources.iter().flat_map(|(page, rows)| rows.clone().map(|row| page.borrow_event(row)))
             .collect::<Result<Vec<_>>>()?;
@@ -197,14 +220,7 @@ impl FinalWriter<'_> {
         for cut in cuts {
             let node = match cut {
                 Cut::Page(from, to) => self.write_ranges(&[(page, from..to)])?,
-                Cut::Branch(places) => {
-                    let mut children = [None; 4];
-                    for (child, place) in children.iter_mut().zip(places) {
-                        let Some(place) = place else { continue };
-                        *child = Some(*written.get(place).ok_or_else(|| crate::invalid("A page tree names a child before it is written"))?);
-                    }
-                    self.metadata.write_iid_branch(children)?
-                }
+                Cut::Branch(places) => self.metadata.write_iid_branch(cut_children(&written, places)?)?,
             };
             written.push(node);
         }
@@ -213,15 +229,10 @@ impl FinalWriter<'_> {
 
     fn tree(&mut self, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf], depth: usize, limit: PageLimit) -> Result<usize> {
         crate::unless_closed(self.cancellation)?;
-        let total = total_rows(leaves, "Page tree row count overflow")?;
-        let bytes = leaves.iter().fold(0usize, |bytes, leaf| bytes.saturating_add(leaf.bytes));
-        let at_depth = leaves.first().is_some_and(|leaf| leaf.path.len() == depth);
+        let (total, bytes, at_depth) = measured(leaves, depth)?;
         match layout_step::tree_route(leaves.len(), total, at_depth, limit.fits(total, bytes), depth) {
             TreeRoute::Nil => self.metadata.write_nil(),
-            TreeRoute::Single => {
-                let [leaf] = leaves else { return Err(crate::invalid("A page that is kept whole is not alone")); };
-                self.single_leaf(read, leaf)
-            }
+            TreeRoute::Single => self.single_leaf(read, leaves),
             TreeRoute::Gather => self.gather(read, leaves, total, depth, limit),
             TreeRoute::Deep => Err(crate::invalid("Page tree exceeds IID width")),
             TreeRoute::Branch => self.branch(read, leaves, depth, limit),
@@ -237,8 +248,9 @@ impl FinalWriter<'_> {
         self.metadata.write_iid_branch(children)
     }
 
-    /// Writes the one page of `leaf`, which fits, without cutting it again.
-    fn single_leaf(&mut self, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaf: &Leaf) -> Result<usize> {
+    /// Writes the one page of `leaves`, which fits, without cutting it again.
+    fn single_leaf(&mut self, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf]) -> Result<usize> {
+        let [leaf] = leaves else { return Err(crate::invalid("A page that is kept whole is not alone")); };
         let page = read_leaf(read, leaf)?;
         if page.as_record_batch().schema() == self.arrow_schema { return self.page(page.as_record_batch()); }
         let _descriptors = self.memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&self.arrow_schema)?)?;
@@ -282,6 +294,23 @@ impl FinalWriter<'_> {
 /// The rows of all `leaves`, or a refusal that says `overflow`.
 fn total_rows(leaves: &[Leaf], overflow: &'static str) -> Result<usize> {
     leaves.iter().try_fold(0usize, |total, leaf| layout_step::joined(total, leaf.rows).ok_or_else(|| crate::invalid(overflow)))
+}
+
+/// The rows and the bytes of all `leaves`, and whether the path of the first one ends at `depth`.
+fn measured(leaves: &[Leaf], depth: usize) -> Result<(usize, usize, bool)> {
+    let total = total_rows(leaves, "Page tree row count overflow")?;
+    let bytes = leaves.iter().fold(0usize, |bytes, leaf| bytes.saturating_add(leaf.bytes));
+    Ok((total, bytes, layout_step::stands_at(leaves.first().map(|leaf| leaf.path.len()), depth)))
+}
+
+/// The written nodes that a cut names as the children of its branch.
+fn cut_children(written: &[usize], places: [Option<usize>; 4]) -> Result<[Option<usize>; 4]> {
+    let mut children = [None; 4];
+    for (child, place) in children.iter_mut().zip(places) {
+        let Some(place) = place else { continue };
+        *child = Some(*written.get(place).ok_or_else(|| crate::invalid("A page tree names a child before it is written"))?);
+    }
+    Ok(children)
 }
 
 /// The page of `leaf`, which has as many rows as its page tree says.
@@ -375,13 +404,23 @@ impl StreamingTrie {
     }
 
     fn split(&mut self, output: &mut FinalWriter<'_>) -> Result<()> {
-        if matches!(self.open, Open::Entity(_)) { return self.entity_page(self.limit.first_page(&self.weights), output); }
-        let (Some(first), Some(last)) = (self.rows.first(), self.rows.last()) else { return Err(crate::invalid("Cannot split empty IID page")); };
-        let (first, last) = (first.iid, last.iid);
-        if first == last {
-            self.open = Open::Entity(Vec::new());
-            return self.entity_page(self.limit.first_page(&self.weights), output);
+        let (first, last) = self.ends()?;
+        match layout_step::split_route(matches!(self.open, Open::Entity(_)), first == last) {
+            SplitRoute::Page => {}
+            SplitRoute::Entity => self.open = Open::Entity(Vec::new()),
+            SplitRoute::Buckets => return self.split_buckets(last, output),
         }
+        self.entity_page(self.limit.first_page(&self.weights), output)
+    }
+
+    /// The IIDs of the first and the last row that is held.
+    fn ends(&self) -> Result<(Iid, Iid)> {
+        let (Some(first), Some(last)) = (self.rows.first(), self.rows.last()) else { return Err(crate::invalid("Cannot split empty IID page")); };
+        Ok((first.iid, last.iid))
+    }
+
+    /// Writes every bucket before that of `last` at the next depth, and opens a level there.
+    fn split_buckets(&mut self, last: Iid, output: &mut FinalWriter<'_>) -> Result<()> {
         let depth = self.next_depth();
         if !layout_step::depth_fits(depth) { return Err(crate::invalid("Distinct IIDs exceed trie depth")); }
         let mut level = Level { depth, current: usize::from(bucket(last, depth)), children: [None; 4] };
@@ -405,17 +444,30 @@ impl StreamingTrie {
         Ok(())
     }
 
-    fn add(&mut self, event: PageEvent, output: &mut FinalWriter<'_>) -> Result<()> {
-        if let Some(index) = self.spine.iter().position(|level| usize::from(bucket(event.iid, level.depth)) != level.current) {
-            let child = self.close_open(output)?;
-            let level = self.spine.last_mut().ok_or_else(|| crate::invalid("Missing IID trie level"))?;
-            place(&mut level.children, level.current, child)?;
-            self.pop_to(index + 1, output)?;
-            let level = self.spine.last_mut().ok_or_else(|| crate::invalid("Missing IID trie level"))?;
-            level.current = usize::from(bucket(event.iid, level.depth));
-        } else if matches!(self.open, Open::Entity(_)) && self.rows.first().is_some_and(|row| row.iid != event.iid) {
-            self.separate_entity(event.iid, output)?;
+    /// Closes what a row of `iid` cannot join.
+    fn turn_to(&mut self, iid: Iid, output: &mut FinalWriter<'_>) -> Result<()> {
+        let left = self.spine.iter().position(|level| usize::from(bucket(iid, level.depth)) != level.current);
+        let other = self.rows.first().map(|row| row.iid != iid);
+        match layout_step::turn(left, matches!(self.open, Open::Entity(_)), other) {
+            Turn::Leave(index) => self.leave(index, iid, output),
+            Turn::Separate => self.separate_entity(iid, output),
+            Turn::Stay => Ok(()),
         }
+    }
+
+    /// Closes every level below the one at `index`, where `iid` takes another bucket.
+    fn leave(&mut self, index: usize, iid: Iid, output: &mut FinalWriter<'_>) -> Result<()> {
+        let child = self.close_open(output)?;
+        let level = self.spine.last_mut().ok_or_else(|| crate::invalid("Missing IID trie level"))?;
+        place(&mut level.children, level.current, child)?;
+        self.pop_to(index + 1, output)?;
+        let level = self.spine.last_mut().ok_or_else(|| crate::invalid("Missing IID trie level"))?;
+        level.current = usize::from(bucket(iid, level.depth));
+        Ok(())
+    }
+
+    fn add(&mut self, event: PageEvent, output: &mut FinalWriter<'_>) -> Result<()> {
+        self.turn_to(event.iid, output)?;
         self.charges.push(output.memory.reserve(layout_step::doubled(row_bytes(&event)?).ok_or_else(|| crate::invalid("Streaming row allocation overflow"))?)?);
         let bytes = event.stored_bytes()?;
         self.bytes = layout_step::joined(self.bytes, bytes).ok_or_else(|| crate::invalid("Streaming row allocation overflow"))?;
@@ -480,24 +532,7 @@ pub(super) fn normalize_with_target(input: &MergeOutput, table: &TableRef, targe
 fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     cancellation: &CancellationToken, pages: impl FnOnce(&mut FinalWriter<'_>) -> Result<()>,
 ) -> Result<Normalized> {
-    let schema = &input.schema;
-    let arrow_schema = schema.schema()?;
-    let sink = input.spill.create().map_err(crate::invalid)?;
-    let unit_salt = input.unit_salt.unwrap_or_else(|| deterministic_unit_salt(seed, table, input.recency));
-    let zone_map_salt = derive_zone_map_salt(&unit_salt);
-    let mut output = FinalWriter {
-        ownership: Ownership::Empty,
-        data: EventFileWriter::new_for_target(target, sink, &arrow_schema, memory)?,
-        metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
-        units: SegmentUnits::for_table(table),
-        table,
-        label_column: input.label_column.as_deref(),
-        zone_map_salt,
-        zone_maps: Vec::new(),
-        earliest_retry_horizon: None,
-        may_hold_erase: false,
-        schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
-    };
+    let mut output = FinalWriter::new(input, table, target, memory, seed, cancellation)?;
     pages(&mut output)?;
     let format = output.data.format();
     let data = output.data.finish()?.finish().map_err(crate::invalid)?;
@@ -589,13 +624,19 @@ fn normalize_pages(
         output.metadata.write_nil()?;
         return Ok(());
     }
-    let minimum = input.leaves.iter().filter_map(|leaf| leaf.min_recency).min().ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
-    let maximum = input.leaves.iter().filter_map(|leaf| leaf.max_recency).max().ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
+    let (minimum, maximum) = recency_range(&input.leaves)?;
     let rows = total_rows(&input.leaves, "Historical row count overflow")?;
     match cell_width(rows, minimum, maximum, limit.rows)? {
         Some(width) => write_cells(output, &mut read, input, limit, cell_boundary(minimum, width)?, width),
         None => write_undivided(output, &mut read, input, limit),
     }
+}
+
+/// The earliest and the latest recency of the rows of `leaves`.
+fn recency_range(leaves: &[Leaf]) -> Result<(Timestamp, Timestamp)> {
+    let minimum = leaves.iter().filter_map(|leaf| leaf.min_recency).min().ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
+    let maximum = leaves.iter().filter_map(|leaf| leaf.max_recency).max().ok_or_else(|| crate::invalid("Historical spill has no recency range"))?;
+    Ok((minimum, maximum))
 }
 
 /// Writes all rows as one trie, without recency cells.
@@ -645,9 +686,7 @@ struct Cell {
 impl Cell {
     fn add_leaf(&mut self, output: &mut FinalWriter<'_>, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaf: &Leaf) -> Result<()> {
         crate::unless_closed(output.cancellation)?;
-        let (Some(lower), Some(upper)) = (leaf.min_recency, leaf.max_recency)
-            else { return Err(crate::invalid("Historical spill has no leaf recency bounds")); };
-        let (first, last) = (cell_boundary(lower, self.width)?, cell_boundary(upper, self.width)?);
+        let (first, last) = self.cells_of(leaf)?;
         match layout_step::visit(first.0, last.0, self.boundary.0) {
             Visit::Passed => {}
             Visit::Later => self.wait_for(first),
@@ -657,6 +696,13 @@ impl Cell {
             }
         }
         Ok(())
+    }
+
+    /// The cells of the oldest and the newest row of `leaf`.
+    fn cells_of(&self, leaf: &Leaf) -> Result<(Timestamp, Timestamp)> {
+        let (Some(lower), Some(upper)) = (leaf.min_recency, leaf.max_recency)
+            else { return Err(crate::invalid("Historical spill has no leaf recency bounds")); };
+        Ok((cell_boundary(lower, self.width)?, cell_boundary(upper, self.width)?))
     }
 
     fn add_row(&mut self, event: PageEvent, output: &mut FinalWriter<'_>) -> Result<()> {

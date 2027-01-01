@@ -4469,7 +4469,8 @@ It still requires both bodies, and it requires the call that joins them with its
 | --- | --- |
 | `erasure-removal`: the closed-unit predicate runs in every merge under a mask that closes a unit | `unmasked_rows` with `mask_leaves` |
 | `erasure-removal`: mixed compaction selects a mixed position layout when input layouts differ | `merged_schema` with `output_positions` |
+| `erasure-removal`: a carried section names no erased version | `read_carried` with `carry_input` and `route_section` |
 | `held-image-erasure`: K11 persists the shared operation using the held attachment selection | `unmasked_rows` with `mask_leaves` |
 | `fold-subfolds`: a merge judges a row behind a drop before the rows of one time meet | `living_rows` with `undropped_rows` |
 | `signed-slice-replacement`: a row an archived run holds keeps every version | `deal_rows` with `kept_whole` |
-| `section-coverage`: compaction opens each selected run or discards the partial input before repair | `read_carried` with `unless_closed` |
+| `section-coverage`: compaction opens each selected run or discards the partial input before repair | `carry_sections` with `supplied_by_all` and `read_carried`, and that with `unless_closed`, `empty_runs`, `carry_input` and `route_section` |

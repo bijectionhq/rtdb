@@ -39,6 +39,17 @@ pub(super) fn is_retained(count: usize, limit: usize) -> bool {
     count > 0 && count <= limit
 }
 
+/// The length of an object of `size` bytes that is read whole into a budget of `limit`, or `None` where it is not.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(count) => count == size && 0 < count <= limit,
+        None => size == 0 || size > limit,
+    },
+))]
+pub(super) fn retained_size(size: u64, limit: usize) -> Option<usize> {
+    if size <= limit as u64 && is_retained(size as usize, limit) { Some(size as usize) } else { None }
+}
+
 /// The start of the window that holds `position`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == window_of(position), out <= position, position - out < 1048576,

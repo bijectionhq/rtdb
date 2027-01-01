@@ -3,8 +3,9 @@ use std::sync::Arc;
 use arrow_schema::{DataType, SchemaRef};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{FundedBatch, from_field};
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::{batch::{compacted_event_schema, copy_compaction_batch}, event::{EncodedEvent, EventPositionLayout}};
-use {rtdb_storage_encoding::{calendar::CivilDate, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields}, rtdb_value::error::Result};
+use {rtdb_storage_encoding::{calendar::CivilDate, id::TableRef, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields}, rtdb_value::error::Result};
 
 use crate::CompactionJob;
 use super::input_io::InputSegment;
@@ -28,15 +29,18 @@ pub(super) struct OutputSchema {
 
 impl OutputSchema {
     pub(super) fn with_unit_redaction(mut self, job: &CompactionJob) -> Self {
-        let masks_closed_units = job.mask.as_ref().is_some_and(|mask| {
-            rtdb_fold_persisted::erasure::unit_mask_columns(mask, &job.table).iter().any(|&column| {
-                self.put.as_ref().is_some_and(|fields| fields.contains_key(column))
-            })
-        });
+        let masks_closed_units = job.mask.as_ref().is_some_and(|mask| self.has_masked_column(mask, &job.table));
         self.redacted_leg |= masks_closed_units;
         self.include_origins |= self.positions == EventPositionLayout::Mixed
             || (masks_closed_units && self.positions == EventPositionLayout::Unpositioned);
         self
+    }
+
+    /// Whether a put holds a column that `mask` redacts for a closed unit.
+    fn has_masked_column(&self, mask: &LineageErasures, table: &TableRef) -> bool {
+        self.put.as_ref().is_some_and(|fields| {
+            rtdb_fold_persisted::erasure::unit_mask_columns(mask, table).iter().any(|&column| fields.contains_key(column))
+        })
     }
 
     pub(super) fn with_recency_layout(mut self, partition: Option<CivilDate>) -> Self {

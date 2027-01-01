@@ -1,7 +1,7 @@
 #[path = "planner_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod planner_step;
-use planner_step as step;
+use planner_step::{self as step, Route};
 
 use rtdb_format::event::EncodedEvent;
 use rtdb_format::{LeafTimes, event::PageEvent, metadata::MetadataNode};
@@ -43,27 +43,32 @@ pub(super) fn bucket(iid: Iid, depth: usize) -> u8 {
 }
 
 pub(super) fn plan(inputs: &[InputMetadata], part: &[u8]) -> Result<Vec<Task>> {
-    if !step::valid_part(part) { return Err(crate::invalid("Compaction IID path is invalid")); }
-    let mut stack = vec![(Vec::new(), roots(inputs)?)];
+    let mut stack = vec![(Vec::new(), roots(inputs, part)?)];
     let mut tasks = Vec::new();
     while let Some((path, nodes)) = stack.pop() {
-        if !step::visit(nodes.len(), &path, part) { continue; }
-        if has_branches(&nodes) {
-            if !step::can_branch(path.len()) { return Err(crate::invalid("Metadata trie exceeds IID width")); }
-            for bucket in (0u8..4).rev() {
-                let children = branch_children(&nodes, bucket)?;
-                let mut child_path = path.clone();
-                child_path.push(bucket);
-                stack.push((child_path, children));
-            }
-        } else {
-            tasks.push(Task { path, pages: nodes.into_iter().map(leaf_page).collect::<Result<_>>()? });
+        match step::route(nodes.len(), has_branches(&nodes), &path, part) {
+            Route::Pass => {}
+            Route::Branch => push_buckets(&mut stack, &path, &nodes)?,
+            Route::Task => tasks.push(Task { path, pages: nodes.into_iter().map(leaf_page).collect::<Result<_>>()? }),
         }
     }
     Ok(tasks)
 }
 
-fn roots(inputs: &[InputMetadata]) -> Result<Vec<Found<'_>>> {
+/// Puts the four buckets below `path` on `stack`, the first one on top.
+fn push_buckets<'a>(stack: &mut Vec<(Vec<u8>, Vec<Found<'a>>)>, path: &[u8], nodes: &[Found<'a>]) -> Result<()> {
+    if !step::can_branch(path.len()) { return Err(crate::invalid("Metadata trie exceeds IID width")); }
+    for bucket in (0u8..4).rev() {
+        let mut child_path = path.to_vec();
+        child_path.push(bucket);
+        stack.push((child_path, branch_children(nodes, bucket)?));
+    }
+    Ok(())
+}
+
+/// The root of every input, for a job at the valid path `part`.
+fn roots<'a>(inputs: &'a [InputMetadata], part: &[u8]) -> Result<Vec<Found<'a>>> {
+    if !step::valid_part(part) { return Err(crate::invalid("Compaction IID path is invalid")); }
     let mut initial = Vec::new();
     for (segment, input) in inputs.iter().enumerate() {
         expand(segment, input, input.file.root_index(), &mut initial)?;

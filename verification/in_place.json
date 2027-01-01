@@ -122925,7 +122925,12 @@
         "rtdb_maintenance::job_plan_step::joins_window": "rust/crates/maintenance/src/job_plan_step.rs",
         "rtdb_maintenance::merge_step::after_refusal": "rust/crates/maintenance/src/merge_step.rs",
         "rtdb_maintenance::merge_step::stays_in_memory": "rust/crates/maintenance/src/merge_step.rs",
-        "rtdb_maintenance::merge::merge_w33_step::reads_archive": "rust/crates/maintenance/src/merge/merge_w33_step.rs"
+        "rtdb_maintenance::merge::merge_w33_step::reads_archive": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::stands_at": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::turn": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::layout::layout_step::split_route": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+        "rtdb_maintenance::merge::input_io::input_step::retained_size": "rust/crates/maintenance/src/merge/input_io/input_step.rs",
+        "rtdb_maintenance::merge::planner_step::route": "rust/crates/maintenance/src/merge/planner_step.rs"
       },
       "controls": {
         "a_file_admitted_at_the_last_erase_waits": {
@@ -125668,6 +125673,41 @@
           "find": "fn reads_archive(paired: bool, pruning: bool, archived: bool) -> bool {\n    paired && pruning && archived\n}",
           "replace": "fn reads_archive(paired: bool, pruning: bool, archived: bool) -> bool {\n    paired && archived\n}",
           "defect": "Read the archive for a merge that resolves its predecessors from the root."
+        },
+        "c04_x1_layout_stands_at": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::stands_at",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "Some(length) => length == depth, None => false",
+          "replace": "Some(length) => length == depth, None => true",
+          "defect": "No leaf at all stands at the depth."
+        },
+        "c04_x1_layout_turn_separate": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::turn",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "(None, Some(true)) if entity => Turn::Separate",
+          "replace": "(None, Some(_)) if entity => Turn::Separate",
+          "defect": "A row of the open entity closes the pages of that entity."
+        },
+        "c04_x1_layout_split_route": {
+          "function": "rtdb_maintenance::merge::layout::layout_step::split_route",
+          "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
+          "find": "else if alone { SplitRoute::Entity } else { SplitRoute::Buckets }",
+          "replace": "else if alone { SplitRoute::Buckets } else { SplitRoute::Entity }",
+          "defect": "Rows of one entity are split into buckets that cannot part them."
+        },
+        "c04_x1_input_retained_size": {
+          "function": "rtdb_maintenance::merge::input_io::input_step::retained_size",
+          "file": "rust/crates/maintenance/src/merge/input_io/input_step.rs",
+          "find": "size <= limit as u64 && is_retained",
+          "replace": "size <= limit as u64 || is_retained",
+          "defect": "An empty object, or one longer than the budget, is read whole."
+        },
+        "c04_x1_planner_route": {
+          "function": "rtdb_maintenance::merge::planner_step::route",
+          "file": "rust/crates/maintenance/src/merge/planner_step.rs",
+          "find": "    } else if branches {\n        Route::Branch",
+          "replace": "    } else if !branches {\n        Route::Branch",
+          "defect": "A group of leaves is expanded as a branch and a branch becomes a task."
         }
       }
     },

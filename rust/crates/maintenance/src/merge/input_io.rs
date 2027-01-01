@@ -94,8 +94,7 @@ pub(crate) async fn open_metadata(
     publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
     crate::unless_closed(cancellation)?;
-    if let Ok(count) = usize::try_from(size)
-        && input_step::is_retained(count, retained_memory.limit_bytes())
+    if let Some(count) = input_step::retained_size(size, retained_memory.limit_bytes())
         && let Some(reservation) = try_reserve_input_read(store, key, count, retained_memory, memory)?
     {
         let bytes = read_input_bytes(store, key, 0, reservation, Some(sealed), cancellation).await?;
@@ -116,12 +115,17 @@ enum RetainedMetadata {
     Spilled(SpilledFile, Option<rtdb_ipc::FileLayout>),
 }
 
+/// Whether a metadata object holds a run index: its publication says so, or its first bytes do.
+fn is_run_metadata(publication: &Option<(RunIndexRef, u64)>, file: &mut (impl Read + Seek)) -> Result<bool> {
+    Ok(publication.is_some() || MetadataFile::has_point_prefix(file)?)
+}
+
 fn open_retained_metadata(
     bytes: RetainedBytes, key: &ObjectKey, spill: &Arc<SpillRegion>, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     publication: Option<(RunIndexRef, u64)>,
 ) -> Result<RetainedMetadata> {
     let mut cursor = Cursor::new(bytes.as_slice());
-    if publication.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
+    if is_run_metadata(&publication, &mut cursor)? {
         return open_run_metadata(Cursor::new(InputBytes(bytes)), memory, publication).map(RetainedMetadata::Opened);
     }
     let inspected = match if_memory_available(inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes)))? {
@@ -147,7 +151,7 @@ fn open_spilled_metadata(
 ) -> Result<InputMetadata> {
     crate::unless_closed(cancellation)?;
     let mut file = file.open().map_err(crate::invalid)?;
-    if publication.is_some() || MetadataFile::has_point_prefix(&mut file)? {
+    if is_run_metadata(&publication, &mut file)? {
         return open_run_metadata(file, memory, publication);
     }
     let layout = match inspected {
@@ -229,6 +233,19 @@ struct InputWindow {
     lent: Option<Bytes>,
 }
 
+impl InputWindow {
+    /// The bytes at `offset`, where they are aligned and `retention` admits the window for as long as they are held.
+    fn lend(&mut self, offset: Range<usize>, retention: &Arc<MemoryBudget>) -> Option<Bytes> {
+        let bytes = self.bytes.get(offset.clone())?;
+        if bytes.as_ptr().align_offset(std::mem::align_of::<u64>()) != 0 { return None; }
+        if self.lent.is_none() {
+            let charge = retention.try_reserve(self.retained_bytes)?;
+            self.lent = Some(Bytes::from_owner(LentWindow { bytes: self.bytes.clone(), _charge: charge }));
+        }
+        self.lent.as_ref().map(|bytes| bytes.slice(offset))
+    }
+}
+
 impl RangedInput {
     fn new(
         store: &Arc<UnitStore>, key: &ObjectKey, size: u64, memory: &Arc<MemoryBudget>,
@@ -289,14 +306,7 @@ impl RangedInput {
         crate::unless_closed(&self.cancellation)?;
         let offset = input_step::window_offset(start, range.start)..input_step::window_offset(start, range.end);
         let retention = Arc::clone(&self.retention);
-        let window = self.window_at(start)?;
-        let Some(bytes) = window.bytes.get(offset.clone()) else { return Ok(None); };
-        if bytes.as_ptr().align_offset(std::mem::align_of::<u64>()) != 0 { return Ok(None); }
-        if window.lent.is_none() {
-            let Some(charge) = retention.try_reserve(window.retained_bytes) else { return Ok(None); };
-            window.lent = Some(Bytes::from_owner(LentWindow { bytes: window.bytes.clone(), _charge: charge }));
-        }
-        Ok(window.lent.as_ref().map(|bytes| bytes.slice(offset)))
+        Ok(self.window_at(start)?.lend(offset, &retention))
     }
 }
 
@@ -344,6 +354,14 @@ pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudge
     memory.scope_with_limit(input_step::retained_primary(memory.limit_bytes()))
 }
 
+/// Whether `store` keeps the scan ranges of an object and its first bytes are those of an Arrow file.
+async fn reads_by_window(store: &Arc<UnitStore>, key: &ObjectKey, size: u64) -> Result<bool> {
+    if !store.keeps_scan_ranges(key) { return Ok(false); }
+    let lead = store.as_ref().clone().with_cache_hint(CacheHint::Bypass)
+        .read_object(key, ObjectRead::Range(0..size.min(ARROW_LEAD_BYTES))).await?;
+    Ok(detect_format(&lead) == Some(DataFormat::ArrowIpc))
+}
+
 impl PrimaryData {
     pub(crate) async fn stored(
         store: &UnitStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
@@ -363,12 +381,8 @@ impl PrimaryData {
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken, runtime: &Arc<dyn Monotonic>,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
-        if runtime.parallel() && store.keeps_scan_ranges(key) {
-            let lead = store.as_ref().clone().with_cache_hint(CacheHint::Bypass)
-                .read_object(key, ObjectRead::Range(0..size.min(ARROW_LEAD_BYTES))).await?;
-            if detect_format(&lead) == Some(DataFormat::ArrowIpc) {
-                return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation, runtime)?));
-            }
+        if runtime.parallel() && reads_by_window(store, key, size).await? {
+            return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation, runtime)?));
         }
         let file = download_spill(store.as_ref(), memory, key, sealed, spill, size, cancellation).await?;
         Ok(Self::Spilled { file, published: sealed.is_some() })
@@ -379,13 +393,11 @@ impl PrimaryData {
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Option<Self>> {
         crate::unless_closed(cancellation)?;
-        if let Ok(count) = usize::try_from(size)
-            && input_step::is_retained(count, retained.limit_bytes())
+        if let Some(count) = input_step::retained_size(size, retained.limit_bytes())
+            && let Some(reservation) = try_reserve_input_read(store, key, count, retained, memory)?
         {
-            if let Some(reservation) = try_reserve_input_read(store, key, count, retained, memory)? {
-                let bytes = read_input_bytes(store, key, 0, reservation, sealed, cancellation).await?;
-                return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.clone(), published: sealed.is_some() }));
-            }
+            let bytes = read_input_bytes(store, key, 0, reservation, sealed, cancellation).await?;
+            return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.clone(), published: sealed.is_some() }));
         }
         Ok(None)
     }

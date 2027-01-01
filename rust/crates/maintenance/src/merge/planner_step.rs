@@ -6,6 +6,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What a merge does with the nodes under one path.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Route {
+    /// The job has no row there.
+    Pass,
+    Branch,
+    Task,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn fits(depth: usize) -> bool { depth <= 64 }
@@ -80,6 +89,21 @@ pub(super) fn overlap(path: &[u8], part: &[u8]) -> bool {
 ))]
 pub(super) fn visit(nodes: usize, path: &[u8], part: &[u8]) -> bool {
     nodes != 0 && overlap(path, part)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Pass <==> !(nodes > 0 && agrees(path@, part@)),
+        out is Branch <==> nodes > 0 && agrees(path@, part@) && branches,
+))]
+pub(super) fn route(nodes: usize, branches: bool, path: &[u8], part: &[u8]) -> Route {
+    if !visit(nodes, path, part) {
+        Route::Pass
+    } else if branches {
+        Route::Branch
+    } else {
+        Route::Task
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
