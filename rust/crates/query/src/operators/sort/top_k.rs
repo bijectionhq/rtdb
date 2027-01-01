@@ -150,6 +150,21 @@ fn find_row(
     Ok(None)
 }
 
+/// A page ordered against the query can otherwise replace the heap on
+/// nearly every row. If its final K rows all precede every earlier row
+/// on the leading key alone, none of those earlier rows can survive.
+/// A tie across the boundary leaves the page intact.
+fn dominated_prefix(
+    len: usize, limit: usize, key: SortKey, leading: SortColumn<'_>, work: &impl BatchWork,
+) -> Result<usize> {
+    let split = len.saturating_sub(limit);
+    if split <= limit || limit == 0 { return Ok(0); }
+    let violation = find_row(&mut (0..len), work, |row| {
+        key.cells(leading, row, leading, split).is_gt() != (row < split)
+    })?;
+    Ok(if violation.is_none() { split } else { 0 })
+}
+
 fn absent_source() -> rtdb_value::error::Anomaly { super::super::broken("A Top-K row has no source page") }
 
 pub(super) struct TopKHeap {
@@ -248,11 +263,18 @@ impl TopKHeap {
             word: step::unpack_word(item.word, item.is_null),
         };
 
-        let worker_heaps = self.worker_heaps(plan, config, batch.len, (incoming, &columns), item, whole)?;
+        let key = self.keys.first().copied().ok_or_else(absent_source)?;
+        let start = dominated_prefix(batch.len, self.limit, key, leading, &plan.work)?;
+        let worker_heaps = if start == 0 {
+            self.worker_heaps(plan, config, batch.len, (incoming, &columns), item, whole)?
+        } else {
+            // The narrowed input is only K rows, too small for multiple worker heaps.
+            None
+        };
         // Worker and heap iteration order are unrelated to SQL arrival. Keep the
         // reservations with their items and compare the original occurrence last.
         let mut survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied().map(whole)).enumerate();
-        let mut rows = 0..step::serial_rows(worker_heaps.is_some(), batch.len);
+        let mut rows = start..step::serial_rows(worker_heaps.is_some(), batch.len);
         loop {
             let order = RowOrder {
                 keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, &columns)),

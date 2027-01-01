@@ -24,6 +24,8 @@
 -- Before borrowing a root array or schema header, child pointer array, child header or dictionary header, RTDB refuses an extent whose end address would wrap.
 -- Each metadata prefix and payload must fit within the addressable slice limit measured from the start of metadata and end without address wrap.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
+-- A page's final K rows can exclude its earlier rows from Top-K when all K strictly precede every earlier row on the first key.
+-- Such a skip still counts every input occurrence for later ties and K includes the offset.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
 -- ST_Distance and two-argument spatial_distance measure symmetric WGS84 distance in metres.
 -- ST_Length measures linear support in metres, ST_Perimeter measures polygonal boundary in metres and ST_Area measures polygonal support in square metres.

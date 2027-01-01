@@ -1764,6 +1764,35 @@ mod bound_tests {
     }
 
     #[test]
+    fn top_k_checks_both_sides_of_a_winning_tail_and_preserves_arrival_across_pages() {
+        let memory = MemoryBudget::new(1 << 20);
+        for (index, replacement) in [(0, 63), (0, 4), (58, -1), (63, 90)] {
+            let mut plan = integer_plan(&memory);
+            plan.limit = 5;
+            let mut fields = plan.schema.fields().to_vec();
+            fields.push(rtdb_plan::Field { id: rtdb_plan::ColumnId(1), name: "arrival".into(), ..fields[0].clone() });
+            plan.schema = Arc::new(Schema::new(fields).unwrap());
+            let types = KeyTypes::declared(&plan).unwrap();
+            let mut heap = TopKHeap::try_new(5, &types.values, &plan, &[0]).unwrap().unwrap();
+            let mut keys: Vec<i64> = (0..64).rev().collect();
+            keys[index] = replacement;
+            keys.extend([if index == 63 { 5 } else { 4 }, 8, 9]);
+            let rows: Vec<_> = keys.iter().enumerate().map(|(i, &v)| vec![Value::I64(v), Value::I64(i as i64)]).collect();
+            for chunk in rows.chunks(64) {
+                let batch = ColumnBatch::from_rows(chunk, &memory).unwrap();
+                assert!(heap.push_batch(batch, &plan, MorselConfig::default()).unwrap().is_none());
+            }
+            let mut expected: Vec<_> = (0..keys.len()).collect();
+            expected.sort_by_key(|&i| keys[i]);
+            let mut run = heap.finish(1, &plan).unwrap();
+            let page = run.next(&plan, &[1], 5).unwrap().unwrap();
+            let actual: Vec<_> = (0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect();
+            let wanted: Vec<_> = expected[1..5].iter().map(|&i| Value::I64(i as i64)).collect();
+            assert_eq!(actual, wanted);
+        }
+    }
+
+    #[test]
     fn a_null_page_widens_all_earlier_words_before_the_spill_decision() {
         let memory = MemoryBudget::new(1 << 20);
         let plan = integer_plan(&memory);
