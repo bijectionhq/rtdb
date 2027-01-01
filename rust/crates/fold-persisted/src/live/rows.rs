@@ -110,6 +110,22 @@ impl BatchHeaders<'_> {
     }
 
     #[inline]
+    pub fn plain_iids(&self) -> Option<&[[u8; 16]]> {
+        match self {
+            Self::Slice(_) => None,
+            Self::Arrow(reader) => reader.plain_iids(),
+        }
+    }
+
+    #[inline]
+    pub fn slice(&self) -> Option<&[EventHeader]> {
+        match self {
+            Self::Slice(slice) => Some(slice),
+            Self::Arrow(_) => None,
+        }
+    }
+
+    #[inline]
     pub fn get(&self, row: usize) -> Result<EventHeader> {
         match self {
             Self::Slice(slice) => slice.get(row).copied()

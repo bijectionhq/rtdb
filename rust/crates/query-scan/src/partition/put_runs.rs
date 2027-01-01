@@ -394,14 +394,43 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         &self, mut left: PutRun<'a>, mut right: PutRun<'a>, mut task: ResolvedGroups,
     ) -> Result<ResolvedScanTask> {
         let count_only = partition_step::count_only(self.filter.is_some(), self.read.scan.columns.len());
+        if count_only {
+            let count = self.count_put_pair(left, right)?;
+            return count_rows(task, count);
+        }
         let mut visited = 0;
         while let Some((run, at)) = PutRun::take_first(&mut left, &mut right)? {
             self.read.evaluator.check_cancelled_at(visited)?;
-            if !count_only { self.emit_put(run, at, &mut task)?; }
+            self.emit_put(run, at, &mut task)?;
             visited += 1;
         }
-        if count_only { return count_rows(task, visited); }
         Ok(ResolvedScanTask::Groups(task))
+    }
+
+    fn count_put_pair(&self, mut left: PutRun<'_>, mut right: PutRun<'_>) -> Result<usize> {
+        if left.every_row() && right.every_row()
+            && let (Some(a), Some(b)) = (DistinctIids::of(&left), DistinctIids::of(&right))
+        {
+            return count_distinct_union(a, b, |step| self.read.evaluator.check_cancelled_at(step));
+        }
+        let mut visited = 0;
+        loop {
+            match (left.first_iid(), right.first_iid()) {
+                (None, None) => return Ok(visited),
+                (Some(_), None) => { left.advance()?; }
+                (None, Some(_)) => { right.advance()?; }
+                (Some(a), Some(b)) => match partition_step::put_order(a, b) {
+                    Some(true) => { left.advance()?; }
+                    Some(false) => { right.advance()?; }
+                    None => {
+                        left.advance()?;
+                        right.advance()?;
+                    }
+                },
+            }
+            self.read.evaluator.check_cancelled_at(visited)?;
+            visited += 1;
+        }
     }
 
     /// Open every competing page before consuming a row. A cap, a mask, a history window or
@@ -472,4 +501,146 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 fn count_rows(mut task: ResolvedGroups, count: usize) -> Result<ResolvedScanTask> {
     let charge = task.group_reservations.pop().ok_or_else(row_past_page)?;
     Ok(ResolvedScanTask::Projected(ColumnBatch::sharing(Vec::new(), count, charge)))
+}
+
+#[derive(Clone, Copy)]
+enum DistinctIids<'a> {
+    Plain(&'a [[u8; 16]]),
+    Headers(&'a [EventHeader]),
+}
+
+impl<'a> DistinctIids<'a> {
+    fn of(run: &'a PutRun<'a>) -> Option<Self> {
+        let range = run.at..run.end;
+        if let Some(iids) = run.headers.plain_iids() {
+            iids.get(range).map(Self::Plain)
+        } else {
+            run.headers.slice().and_then(|slice| slice.get(range)).map(Self::Headers)
+        }
+    }
+
+    #[inline]
+    fn len(self) -> usize {
+        match self {
+            Self::Plain(iids) => iids.len(),
+            Self::Headers(headers) => headers.len(),
+        }
+    }
+
+    #[inline]
+    fn get(self, index: usize) -> Option<[u8; 16]> {
+        match self {
+            Self::Plain(iids) => iids.get(index).copied(),
+            Self::Headers(headers) => headers.get(index).map(|header| header.iid.0),
+        }
+    }
+
+    #[inline]
+    fn slice_from(self, start: usize) -> Self {
+        match self {
+            Self::Plain(iids) => Self::Plain(iids.get(start..).unwrap_or(&[])),
+            Self::Headers(headers) => Self::Headers(headers.get(start..).unwrap_or(&[])),
+        }
+    }
+
+    #[inline]
+    fn partition_point(self, target: &[u8; 16]) -> usize {
+        match self {
+            Self::Plain(iids) => iids.partition_point(|iid| iid < target),
+            Self::Headers(headers) => headers.partition_point(|header| &header.iid.0 < target),
+        }
+    }
+}
+
+fn count_distinct_union(
+    a: DistinctIids<'_>,
+    b: DistinctIids<'_>,
+    mut check_cancelled: impl FnMut(usize) -> Result<()>,
+) -> Result<usize> {
+    let (small, mut large) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let (small_len, large_len) = (small.len(), large.len());
+    if small_len == 0 {
+        return Ok(large_len);
+    }
+    if small_len.saturating_mul(6) < large_len {
+        let mut overlap = 0usize;
+        for i in 0..small_len {
+            check_cancelled(i)?;
+            let Some(key) = small.get(i) else { break };
+            let offset = large.partition_point(&key);
+            if large.get(offset) == Some(key) {
+                overlap += 1;
+                large = large.slice_from(offset + 1);
+            } else {
+                large = large.slice_from(offset);
+            }
+            if large.len() == 0 {
+                break;
+            }
+        }
+        return Ok(small_len + large_len - overlap);
+    }
+    let (mut i, mut j, mut count) = (0usize, 0usize, 0usize);
+    while let (Some(left), Some(right)) = (small.get(i), large.get(j)) {
+        check_cancelled(count)?;
+        match left.cmp(&right) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                i += 1;
+                j += 1;
+            }
+        }
+        count += 1;
+    }
+    Ok(count + (small_len - i) + (large_len - j))
+}
+
+#[cfg(test)]
+mod count_distinct_tests {
+    use std::collections::BTreeSet;
+
+    use rtdb_storage_encoding::time::EventOp;
+    use rtdb_value::{time::Interval, timestamp::Timestamp};
+
+    use super::*;
+
+    fn iid_bytes(value: u128) -> [u8; 16] { value.to_be_bytes() }
+
+    fn header(value: u128) -> EventHeader {
+        EventHeader {
+            position: None,
+            commit_position: 0,
+            iid: Iid(iid_bytes(value)),
+            system_from: Timestamp(1),
+            valid_time: Interval::ALL,
+            op: EventOp::Put,
+        }
+    }
+
+    #[test]
+    fn distinct_union_counts_match_set_union_for_both_merge_and_search_paths() {
+        let cases: &[(&[u128], &[u128])] = &[
+            (&[], &[]),
+            (&[], &[1, 2, 3]),
+            (&[1, 3, 5], &[2, 4, 6]),
+            (&[1, 2, 3], &[1, 2, 3]),
+            (&[1, 5, 9], &[2, 5, 8, 9, 10]),
+        ];
+        for &(left, right) in cases {
+            let expected: BTreeSet<u128> = left.iter().chain(right).copied().collect();
+            let plain_l: Vec<_> = left.iter().copied().map(iid_bytes).collect();
+            let plain_r: Vec<_> = right.iter().copied().map(iid_bytes).collect();
+            let hdr_l: Vec<_> = left.iter().copied().map(header).collect();
+            let hdr_r: Vec<_> = right.iter().copied().map(header).collect();
+            assert_eq!(count_distinct_union(DistinctIids::Plain(&plain_l), DistinctIids::Plain(&plain_r), |_| Ok(())).unwrap(), expected.len());
+            assert_eq!(count_distinct_union(DistinctIids::Plain(&plain_l), DistinctIids::Headers(&hdr_r), |_| Ok(())).unwrap(), expected.len());
+            assert_eq!(count_distinct_union(DistinctIids::Headers(&hdr_l), DistinctIids::Plain(&plain_r), |_| Ok(())).unwrap(), expected.len());
+        }
+        let large: Vec<_> = (0u128..1000).map(|v| iid_bytes(v * 2)).collect();
+        let small_hits: Vec<_> = (0u128..100).map(|v| header(v * 20)).collect();
+        let small_mixed: Vec<_> = (0u128..100).map(|v| header(v * 10 + 1)).collect();
+        assert_eq!(count_distinct_union(DistinctIids::Plain(&large), DistinctIids::Headers(&small_hits), |_| Ok(())).unwrap(), 1000);
+        assert_eq!(count_distinct_union(DistinctIids::Plain(&large), DistinctIids::Headers(&small_mixed), |_| Ok(())).unwrap(), 1100);
+    }
 }

@@ -143,6 +143,11 @@ impl EventHeaderReader<'_> {
         self.iid(row).map(|iid| u128::from_be_bytes(iid.0))
     }
 
+    #[inline]
+    pub fn plain_iids(&self) -> Option<&[[u8; 16]]> {
+        self.iids.plain_keys()
+    }
+
     pub fn get(&self, row: usize) -> Result<EventHeader> {
         if !batch_step::row_in_bounds(row, self.batch.len()) { return Err(invalid("Event row exceeds batch length")); }
         let id = self.operations.type_id(row);
