@@ -321,14 +321,13 @@ impl PreparedQuery {
 
     fn compute_projection_columns(
         &self, arguments: &FundedBatch, operator: &Arc<QueryContext>,
-    ) -> Result<Option<(Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>> {
+    ) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         let batch = arguments.as_record_batch();
         let bytes = self.allocation_bound()?
             .checked_add(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)
             .ok_or_else(parameter_projection_size)?;
         let scratch = operator.memory.reserve(bytes)?;
-        let Some(columns) = project_bound_columns(self.relation(), arguments, operator)? else { return Ok(None); };
-        Ok(Some((columns, scratch)))
+        project_bound_columns(self.relation(), arguments, operator, scratch)
     }
 
     fn finish_parameter_projection_cursor(
@@ -618,14 +617,13 @@ impl<'a> ProjectionSource<'a> {
 
 fn projection_source_at<'a>(
     projection: &ParameterProjection, arguments: &'a FundedBatch,
-    computed: Option<&'a (Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>, position: usize,
+    computed: Option<&'a rtdb_columnar::ColumnBatch>, position: usize,
 ) -> Option<(ProjectionSource<'a>, &'a ArrowField)> {
     if let Some(index) = projection.argument(position) {
         let column = arguments.columns().get(index)?;
         return Some((ProjectionSource::Argument(column), arguments.schema().fields().get(index)?.as_ref()));
     }
-    let (columns, _) = computed?;
-    match columns.get(position) {
+    match computed?.columns.get(position) {
         Some(rtdb_columnar::Column::Arrow { array, field, .. }) if array.len() == 1 => {
             Some((ProjectionSource::Computed(array), field.as_ref()))
         }
@@ -763,11 +761,8 @@ fn copy_parameter_cell(
 }
 
 fn project_bound_columns(
-    relation: &Relation, arguments: &FundedBatch, context: &QueryContext,
-) -> Result<Option<Vec<rtdb_columnar::Column>>> {
-    use rtdb_columnar::ColumnBatch;
-
-    let parameters = ColumnBatch::from_funded(arguments.slice(0, 1)?, &context.memory)?;
+    relation: &Relation, arguments: &FundedBatch, context: &QueryContext, scratch: Arc<MemoryReservation>,
+) -> Result<Option<rtdb_columnar::ColumnBatch>> {
     let types = arguments.as_record_batch().schema_ref().fields().iter()
         .map(|field| rtdb_columnar::from_field(field.as_ref()))
         .collect::<Result<Vec<_>>>()?;
@@ -783,13 +778,14 @@ fn project_bound_columns(
     );
     let Some((base_schema, base_row, layers)) = collect_projection_layers(relation) else { return Ok(None); };
     let empty = Schema::default();
-    let Some(mut columns) = eval_projection_layer(base_row.iter(), &empty, &[], &parameters, &bound_params, &eval_ctx, context)? else {
+    let unit = rtdb_columnar::ColumnBatch::sharing(Vec::new(), 1, scratch);
+    let Some(mut columns) = eval_projection_layer(base_row.iter(), &empty, &unit, &bound_params, &eval_ctx, context)? else {
         return Ok(None);
     };
     let mut schema = base_schema;
     for (output, expressions) in layers.into_iter().rev() {
         let expressions = expressions.iter().map(|named| &named.expr);
-        let Some(projected) = eval_projection_layer(expressions, schema, &columns, &parameters, &bound_params, &eval_ctx, context)? else {
+        let Some(projected) = eval_projection_layer(expressions, schema, &columns, &bound_params, &eval_ctx, context)? else {
             return Ok(None);
         };
         (schema, columns) = (output, projected);
@@ -817,38 +813,46 @@ fn collect_projection_layers(mut relation: &Relation) -> Option<(&Schema, &[Expr
 }
 
 fn eval_projection_layer<'a>(
-    expressions: impl ExactSizeIterator<Item = &'a Expr>, schema: &Schema, input: &[rtdb_columnar::Column],
-    parameters: &rtdb_columnar::ColumnBatch,
+    expressions: impl ExactSizeIterator<Item = &'a Expr>, schema: &Schema, input: &rtdb_columnar::ColumnBatch,
     bound_params: &BoundParameters, eval_ctx: &rtdb_lang::EvalContext<'_>, context: &QueryContext,
-) -> Result<Option<Vec<rtdb_columnar::Column>>> {
+) -> Result<Option<rtdb_columnar::ColumnBatch>> {
     let mut columns = Vec::with_capacity(expressions.len());
+    let mut owners = Vec::with_capacity(expressions.len());
     for expression in expressions {
-        let Some(column) = eval_bound_column(expression, schema, input, parameters, bound_params, eval_ctx, context)? else {
+        let Some((column, owner)) = eval_bound_column(expression, schema, input, bound_params, eval_ctx, context)? else {
             return Ok(None);
         };
         columns.push(column);
+        owners.push(owner);
     }
-    Ok(Some(columns))
+    // The plan and translated argument schema fund layer metadata. Each column keeps its own buffers funded.
+    Ok(Some(rtdb_columnar::ColumnBatch::from_funded_parts(columns, 1, Arc::clone(input.reservation()), owners)))
 }
 
 fn eval_bound_column(
-    expr: &Expr, schema: &Schema, input: &[rtdb_columnar::Column], parameters: &rtdb_columnar::ColumnBatch,
+    expr: &Expr, schema: &Schema, input: &rtdb_columnar::ColumnBatch,
     bound_params: &BoundParameters, eval_ctx: &rtdb_lang::EvalContext<'_>, context: &QueryContext,
-) -> Result<Option<rtdb_columnar::Column>> {
-    use rtdb_columnar::{Column, ColumnBatch};
-
+) -> Result<Option<(rtdb_columnar::Column, Arc<MemoryReservation>)>> {
     if let Expr::Parameter { index, .. } = expr {
-        return Ok(parameters.columns.get(*index).map(Column::duplicate));
+        let Some((batch, row)) = bound_params.arrow_input(*index) else { return Ok(None); };
+        let column = batch.column(*index)?;
+        let cell = if column.len() == 1 { column.clone() } else { column.slice(row, 1)? };
+        let cell = rtdb_columnar::ChargedColumn::from_funded(cell, &context.memory)?;
+        let owner = Arc::clone(cell.charge().unwrap_or(input.reservation()));
+        let Some(field) = batch.schema().fields().get(*index) else { return Ok(None); };
+        let column = rtdb_columnar::Column::Arrow {
+            array: cell.into_array(), field: Arc::clone(field), logical: bound_params.types().get(*index).cloned(),
+        };
+        return Ok(Some((column, owner)));
     }
     if let Expr::Column { id, .. } = expr {
-        return Ok(schema.position(*id).and_then(|pos| input.get(pos)).map(Column::duplicate));
+        let Some(slot) = schema.position(*id) else { return Ok(None); };
+        return Ok(input.columns.get(slot).map(|column| (column.duplicate(), Arc::clone(input.column_reservation(slot)))));
     }
     let functions = context.side_indexes().functions();
     let program = rtdb_eval::Program::bind(expr, schema, functions)?;
-    let batch = ColumnBatch::settled(input.iter().map(Column::duplicate).collect(), 1, context.memory.reserve(0)?)?;
     let mut run = rtdb_eval::ProgramRun::new(&program, functions, bound_params);
-    let (col, _owner) = run.eval_column(&batch, eval_ctx)?;
-    Ok(Some(col))
+    run.eval_column(input, eval_ctx).map(Some)
 }
 
 fn direct_parameter_type(ty: &LogicalType) -> bool {
@@ -1298,6 +1302,50 @@ mod tests {
             drop((page, cursor));
             assert_eq!(source.used_bytes(), 0);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn computed_projections_share_layer_inputs_without_charging_their_buffers_again() -> Result<()> {
+        use arrow_array::{Int64Array, StringArray};
+        use rtdb_plan::{BinaryOp, ColumnId, Field, NamedExpr};
+        let memory = MemoryBudget::new(1 << 20);
+        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), rtdb_value::timestamp::Timestamp(10), "UTC",
+            rtdb_domain::scope::ScopeFilter::Database, crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())?;
+        let initial = memory.used_bytes();
+        let field = |id, ty| Field {
+            id: ColumnId(id), name: format!("f{id}"), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ty),
+        };
+        let n = field(0, ScalarType::I64);
+        let payload = field(1, ScalarType::Utf8);
+        let input = Schema::new(vec![n.clone(), payload.clone()])?;
+        let arguments = input.fields().iter().enumerate()
+            .map(|(index, field)| Expr::Parameter { index, data_type: field.data_type.clone() }).collect();
+        let values = Arc::new(Relation::new(input, RelationNode::Values { rows: vec![arguments] })?);
+        let add = |id, delta| NamedExpr {
+            field: field(id, ScalarType::I64),
+            expr: Expr::Binary { op: BinaryOp::Add, left: Box::new(n.expression()), right: Box::new(Expr::Literal(Value::I64(delta))) },
+        };
+        let projection = values.project(vec![add(2, 1), add(3, 10)])?;
+        let source = MemoryBudget::new(1 << 23);
+        let schema = Arc::new(arrow_schema::Schema::new(vec![
+            rtdb_columnar::to_field("number", &n.data_type)?, rtdb_columnar::to_field("text", &payload.data_type)?,
+        ]));
+        let columns = vec![
+            FundedColumn::admit_raw(Arc::new(Int64Array::from(vec![4])), &source)?,
+            FundedColumn::admit_raw(Arc::new(StringArray::from(vec!["y".repeat(1 << 21)])), &source)?,
+        ];
+        let arguments = FundedBatch::from_columns(schema, columns, 1)?;
+        let bound = rtdb_plan::relation_allocation_bound(&projection)? + rtdb_columnar::ipc::schema_translation_bound(arguments.schema())?;
+        let output = project_bound_columns(&projection, &arguments, &context, memory.reserve(bound)?)?.unwrap();
+        drop(arguments);
+        assert_eq!(source.used_bytes(), 0);
+        assert_eq!(output.columns[0].value(0)?, Value::I64(5));
+        assert_eq!(output.columns[1].value(0)?, Value::I64(14));
+        assert_eq!(output.page_charges().count(), 3);
+        drop(output);
+        assert_eq!(memory.used_bytes(), initial);
         Ok(())
     }
 
