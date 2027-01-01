@@ -225,14 +225,14 @@ impl EventBatch {
         put_types: &StructFields<LogicalType>,
         put_field_types: &Arc<[LogicalType]>,
     ) {
-        if !self.layout.has_put || self.put_type.get().is_some() {
+        if !batch_step::needs_put_seed(self.layout.has_put, self.put_type.get().is_some()) {
             return;
         }
         let op_field = self.batch.schema_ref().field(self.layout.op);
         let DataType::Union(fields, _) = op_field.data_type() else { return };
         let Some((_, put_field)) = fields.iter().find(|(_, field)| field.name() == "put") else { return };
         let DataType::Struct(children) = put_field.data_type() else { return };
-        if children.len() != put_types.len() || children.len() != put_field_types.len() {
+        if !batch_step::put_seed_widths_match(children.len(), put_types.len(), put_field_types.len()) {
             return;
         }
         let base = LogicalType::Struct(put_types.clone());

@@ -88219,6 +88219,8 @@
         "rtdb_format::batch::batch_step::slab_padding": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::slab_span": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::slab_row_bytes": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::needs_put_seed": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::put_seed_widths_match": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::selected_put_leg": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::needs_commit_column": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::funded_positions": "rust/crates/format/src/batch/batch_step.rs",
@@ -97085,6 +97087,20 @@
           "find": "if general { 85usize } else { 77usize }",
           "replace": "if general { 77usize } else { 77usize }",
           "defect": "Drops the extra eight bytes reserved by the general event writer."
+        },
+        "fmt_needs_put_seed_wrong": {
+          "function": "rtdb_format::batch::batch_step::needs_put_seed",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    has_put && !cached\n}",
+          "replace": "    has_put || !cached\n}",
+          "defect": "Allows seeding a cached put or a missing put leg."
+        },
+        "fmt_put_seed_widths_match_wrong": {
+          "function": "rtdb_format::batch::batch_step::put_seed_widths_match",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    children == named && children == ordered\n}",
+          "replace": "    children == named || children == ordered\n}",
+          "defect": "Accepts a mismatch in one put type width."
         },
         "fmt_selected_put_leg_wrong": {
           "function": "rtdb_format::batch::batch_step::selected_put_leg",

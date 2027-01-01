@@ -41,6 +41,38 @@ pub enum PutEncodeMode {
     PlainBuild,
 }
 
+/// Only inspect a put schema when its logical type is still missing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (has_put && !cached),
+))]
+pub fn needs_put_seed(has_put: bool, cached: bool) -> bool {
+    has_put && !cached
+}
+
+/// Both representations of the put types must cover exactly the Arrow children.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (children == named && children == ordered),
+))]
+pub fn put_seed_widths_match(children: usize, named: usize, ordered: usize) -> bool {
+    children == named && children == ordered
+}
+
+#[cfg(test)]
+#[test]
+fn put_seed_requires_an_uncached_put_and_both_widths() {
+    assert!(needs_put_seed(true, false));
+    assert!(!needs_put_seed(true, true));
+    assert!(!needs_put_seed(false, false));
+    assert!(!needs_put_seed(false, true));
+    assert!(put_seed_widths_match(0, 0, 0));
+    assert!(put_seed_widths_match(2, 2, 2));
+    assert!(!put_seed_widths_match(2, 1, 2));
+    assert!(!put_seed_widths_match(2, 2, 3));
+    assert!(!put_seed_widths_match(2, 1, 1));
+}
+
 /// Whether a row index lies strictly within a batch of `len` rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

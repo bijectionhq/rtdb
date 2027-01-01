@@ -19378,6 +19378,7 @@ rust/crates/format/src/batch.rs	resolve_event_put_fields	shell	batch_step decide
 rust/crates/format/src/batch.rs	retry_horizon	shell	batch_step decides
 rust/crates/format/src/batch.rs	retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	schema	shell	returns the shared schema
+rust/crates/format/src/batch.rs	seed_put_types	shell	Reads the Arrow put struct and seeds both OnceLocks after needs_put_seed and put_seed_widths_match accept.
 rust/crates/format/src/batch.rs	settle_or_reserve_put	shell	batch_step decides
 rust/crates/format/src/batch.rs	slab_fixed_binary	shell	Wraps a slab_span slice as a typed Arrow column with the shared allocation owners.
 rust/crates/format/src/batch.rs	slab_null_buffer	shell	wraps the span of a null map, none for a column without one
