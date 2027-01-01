@@ -33,18 +33,6 @@ pub fn staged_projection(def: &TableDef, stage: &StagedIndex) -> Option<Projecti
 /// [`ordered_slices`] of the definition that the stage is prepared for.
 pub fn staged_slices(def: &TableDef, stage: &StagedIndex) -> bool { projection_step::needs_slices(def.valid_time(), stage.target_expires) }
 
-fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: impl Fn(&str) -> Option<&'value ColumnDef>) -> Option<[u8; 32]> {
-    let values: Vec<_> = fields.filter_map(|name| {
-        let value = field(name)?.backfill.as_ref()?;
-        (*value != Value::Null).then_some((name, value))
-    }).collect();
-    projection_step::hash_backfills(values.len()).then(|| {
-        let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.index.v1/typed-backfills\0");
-        writer.value(&values);
-        writer.finalize()
-    })
-}
-
 pub fn staged_projections(def: &TableDef, stage: &StagedIndex) -> impl Iterator<Item = Projection> {
     staged_projection(def, stage).into_iter()
 }
@@ -91,20 +79,32 @@ fn total_sums<'a>(sums: &[String], field: impl Fn(&str) -> Option<&'a ColumnDef>
 }
 
 fn typed_recipe<'a>(
-    index: &IndexDef, filters: &[String], field: impl Fn(&str) -> Option<&'a ColumnDef> + Copy,
+    index: &IndexDef, filters: &[String], field: impl Fn(&str) -> Option<&'a ColumnDef>,
 ) -> Option<[u8; 32]> {
     let (ordered, spatial) = total_step::recipe_inputs(&index.kind);
-    let retained = filters.iter().filter(|_| ordered).map(String::as_str);
-    let backfills = backfills(index.fields().chain(retained), field);
-    if projection_step::float_recipe(ordered, spatial, has_float_field(index, field)) {
+    let mut has_float = false;
+    let declared = index.fields().filter_map(|name| {
+        let column = field(name)?;
+        has_float |= column.ty == ColumnType::Float64;
+        Some((name, column))
+    });
+    // Sample measures contribute their backfills but never order a key.
+    let retained = if ordered { filters } else { &[] };
+    let values: Vec<_> = declared.chain(retained.iter().filter_map(|name| Some((name.as_str(), field(name)?))))
+        .filter_map(|(name, column)| {
+            let value = column.backfill.as_ref()?;
+            (*value != Value::Null).then_some((name, value))
+        }).collect();
+    let backfills = projection_step::hash_backfills(values.len()).then(|| {
+        let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.index.v1/typed-backfills\0");
+        writer.value(&values);
+        writer.finalize()
+    });
+    if projection_step::float_recipe(ordered, spatial, has_float) {
         Some(canonical_digest(backfills))
     } else {
         backfills
     }
-}
-
-fn has_float_field<'a>(index: &IndexDef, field: impl Fn(&str) -> Option<&'a ColumnDef>) -> bool {
-    index.fields().any(|name| field(name).is_some_and(|column| column.ty == ColumnType::Float64))
 }
 
 fn canonical_digest(backfills: Option<[u8; 32]>) -> [u8; 32] {
@@ -343,6 +343,35 @@ mod tests {
     use std::collections::BTreeMap;
     use rtdb_schema::model::F64;
     use rtdb_storage_encoding::index_key::OrderedField;
+
+    #[test]
+    fn recipes_resolve_each_field_once_and_distinguish_float_keys_from_samples() {
+        let columns = [
+            ColumnDef { name: "kind".into(), ty: ColumnType::Int64, nullable: true, backfill: Some(Value::Int64(8)) },
+            ColumnDef { name: "at".into(), ty: ColumnType::Timestamp, nullable: true, backfill: Some(Value::Null) },
+            ColumnDef { name: "temp".into(), ty: ColumnType::Float64, nullable: true, backfill: Some(Value::Float64(F64(1.5))) },
+            ColumnDef { name: "score".into(), ty: ColumnType::Float64, nullable: true, backfill: None },
+        ];
+        let calls = std::cell::Cell::new(0);
+        let field = |name: &str| {
+            calls.set(calls.get() + 1);
+            columns.iter().find(|c| c.name == name)
+        };
+        let mut writer = rtdb_storage_encoding::digest::Sha256Writer::with_prefix(b"rtdb.index.v1/typed-backfills\0");
+        writer.value(&vec![("kind", Value::Int64(8)), ("temp", Value::Float64(F64(1.5)))]);
+        let backfills = writer.finalize();
+        let mut index = IndexDef { name: "series".into(), kind: IndexKind::Ordered {
+            columns: vec!["kind".into(), "at".into()],
+        } };
+        assert_eq!(typed_recipe(&index, &["temp".into()], field), Some(backfills));
+        assert_eq!(calls.replace(0), 3);
+        index.kind = IndexKind::Ordered { columns: vec!["score".into(), "kind".into(), "at".into()] };
+        assert_eq!(typed_recipe(&index, &["temp".into()], field), Some(canonical_digest(Some(backfills))));
+        assert_eq!(calls.replace(0), 4);
+        index.kind = IndexKind::Spatial { column: "missing".into(), filter_fields: vec!["kind".into(), "temp".into()] };
+        assert_eq!(typed_recipe(&index, &["temp".into()], field), Some(canonical_digest(Some(backfills))));
+        assert_eq!(calls.get(), 3);
+    }
 
     #[test]
     fn a_named_section_is_the_first_resolved_declaration_of_that_name() {
