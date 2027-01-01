@@ -1895,6 +1895,13 @@ mod bound_tests {
         let held = heap.into_fallback_batch(&plan).unwrap().unwrap();
         let values = (0..held.len).map(|row| held.columns[0].value(row).unwrap()).collect::<Vec<_>>();
         assert_eq!(values, [Value::I64(1), Value::I64(3)]);
+        drop(held);
+
+        let mut next = TopKHeap::try_new(2, &types.values, &plan, &[0]).unwrap().unwrap();
+        assert!(next.push_batch(declined, &plan, MorselConfig::default()).unwrap().is_none());
+        let winners = next.into_fallback_batch(&plan).unwrap().unwrap();
+        assert_eq!(winners.len, 2);
+        for row in 0..winners.len { assert_eq!(winners.columns[0].value(row).unwrap(), Value::I64(-1)); }
     }
 
     #[test]
