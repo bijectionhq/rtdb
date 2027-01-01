@@ -22784,6 +22784,7 @@ rust/crates/keys-fs/src/lib.rs	create_key	shell	file calls, error texts and task
 rust/crates/keys-fs/src/lib.rs	ensure_directory	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys-fs/src/lib.rs	files	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys-fs/src/lib.rs	get	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
+rust/crates/keys-fs/src/lib.rs	io_failure	shell	Formats the file operation and I/O error with the typed KEY_FILE anomaly.
 rust/crates/keys-fs/src/lib.rs	offload	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys-fs/src/lib.rs	open	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
 rust/crates/keys-fs/src/lib.rs	parent	shell	file calls, error texts and task hand-off of the key medium; its rules on names, modes, sizes and outcomes are proved in file_step
@@ -33896,6 +33897,7 @@ rust/crates/token-issuer/src/lib.rs	check_readable	shell	refuses a destroyed gen
 rust/crates/token-issuer/src/lib.rs	create	shell	creates the generation and then wraps a key under it; open callees: create (unit-store/src/unit_store.rs), wrapped (this file)
 rust/crates/token-issuer/src/lib.rs	current	shell	unwraps the current key of the ring; open callees: unwrap_material (this file)
 rust/crates/token-issuer/src/lib.rs	decode	shell	certified: behind and wrapped_fits decide; restore reads the generation
+rust/crates/token-issuer/src/lib.rs	encode	shell	Envelops the serialized generation and wrapped key using tokens_step::enveloped.
 rust/crates/token-issuer/src/lib.rs	get	shell	compares the stored generation with the one asked for and unwraps the key
 rust/crates/token-issuer/src/lib.rs	invalid	shell	builds the refusal of a token purpose
 rust/crates/token-issuer/src/lib.rs	invalid_metadata	shell	builds one refusal
@@ -33913,11 +33915,13 @@ rust/crates/token-issuer/src/lib.rs	seal_derived_read	shell	passes the evidence 
 rust/crates/token-issuer/src/lib.rs	seal_page_in	shell	certified: reading_identity and of_reader decide; seals the page
 rust/crates/token-issuer/src/lib.rs	seal_read_token	shell	passes the payload to seal_token; open callees: seal_token (this file)
 rust/crates/token-issuer/src/lib.rs	seal_token	shell	certified: payload_fits decides; seals the payload
+rust/crates/token-issuer/src/lib.rs	stored_generation	shell	Serializes the space and generation number with the canonical image codec.
 rust/crates/token-issuer/src/lib.rs	union	shell	keeps the first result of each claim
 rust/crates/token-issuer/src/lib.rs	unwrap_material	shell	compares the space of the key with its own and unwraps it
 rust/crates/token-issuer/src/lib.rs	verify	shell	reads the result of a claim; an unknown one is refused
 rust/crates/token-issuer/src/lib.rs	verify_claims_in	shell	opens each distinct claim once under the scope
 rust/crates/token-issuer/src/lib.rs	wrapped	shell	certified: wrapped_fits decides; wraps a new key
+rust/crates/token-issuer/src/lib.rs	wrapping_context	shell	Joins the fixed context and serialized generation using tokens_step::joined.
 rust/crates/trust/src/access.rs	try_from	shell	base64-decodes SPKI bytes and delegates to PublicKey::from_spki
 rust/crates/trust/src/acl.rs	admits	shell	Projects explicit pool membership or an unrestricted ceiling for pool_allowed.
 rust/crates/trust/src/acl.rs	decision_visibility	shell	Projects the read scope and RightSet::contains(Write) into DecisionScope.
