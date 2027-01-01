@@ -1164,6 +1164,20 @@ mod range_reads {
 mod history_reads {
     use super::*;
 
+    /// Each segment already returns one contiguous vector in probe order.
+    /// Keep the leaf handles there for the duration of planning and opening.
+    struct ProbedSegment<'s> {
+        table: &'s LiveTable,
+        probes: Vec<(Option<Arc<crate::live::LocatedRows>>, std::ops::Range<usize>)>,
+    }
+
+    impl ProbedSegment<'_> {
+        fn probe(&self, index: usize) -> Result<(Option<&crate::live::LocatedRows>, std::ops::Range<usize>)> {
+            let (rows, range) = numbered(&self.probes, index, miss)?;
+            Ok((rows.as_deref(), range.clone()))
+        }
+    }
+
     impl<'a> Reader<'a> {
         /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages
         /// whose IID bounds may hold one of them, each version `versions` keeps charged to `charge`. Every page decoded is
@@ -1206,26 +1220,25 @@ mod history_reads {
         /// Choose the window closure using headers alone, preserving the segment and ordinal of each selected row.
         fn live_positions<E: HistoryEvent>(
             &self,
-            per_segment: &[(Option<Arc<crate::live::LocatedRows>>, std::ops::Range<usize>)],
+            segments: &[ProbedSegment<'_>],
+            probe: usize,
             history: &VisibleHistory<E>,
         ) -> Result<Option<BTreeSet<(usize, usize)>>> {
             if !history.is_narrow() {
                 return Ok(None);
             }
             let mut headers = Vec::new();
-            for (segment_at, (rows, range)) in per_segment.iter().enumerate() {
-                let Some(rows) = rows.as_ref() else { continue };
-                let slice = rows.headers.get(range.clone()).ok_or_else(miss)?;
-                for (ordinal, &header) in slice.iter().enumerate() {
-                    if self.admits_header(header) {
+            for (segment_at, segment) in segments.iter().enumerate() {
+                let (Some(rows), range) = segment.probe(probe)? else { continue };
+                let slice = rows.headers().get(range).ok_or_else(miss)?;
+                for (ordinal, header) in slice.iter().enumerate() {
+                    if self.admits_header(*header) {
                         headers.push((header, (segment_at, ordinal)));
                     }
                 }
             }
-            if headers.len() > 1 {
-                headers.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
-            }
-            let newest_first: Vec<_> = headers.iter().map(|(header, _)| *header).collect();
+            headers.sort_unstable_by_key(|&(header, place)| (std::cmp::Reverse(header.precedence()), place));
+            let newest_first: Vec<_> = headers.iter().map(|&(header, _)| *header).collect();
             history.live_closure(&newest_first).map(|kept| {
                 kept.into_iter().map(|position| Ok(numbered(&headers, position, miss)?.1)).collect()
             }).transpose()
@@ -1237,33 +1250,29 @@ mod history_reads {
         ) -> Result<()> {
             enum LivePlan {
                 Empty,
-                Single { segment: usize, row_index: usize, header: EventHeader, has_other_selected: bool },
+                Single { segment: usize, row_index: usize, has_other_selected: bool },
                 Closure(Option<BTreeSet<(usize, usize)>>),
             }
 
-            let segments: Vec<&LiveTable> = self.snapshot.iter_segments(table).map(Arc::as_ref).collect();
-            if segments.is_empty() || iids.is_empty() {
+            if iids.is_empty() { return Ok(()); }
+            let segments = self.snapshot.iter_segments(table).map(|segment| {
+                Ok(ProbedSegment { table: segment.as_ref(), probes: segment.batch_iid_rows(iids, &self.memory)? })
+            }).collect::<Result<Vec<_>>>()?;
+            if segments.is_empty() {
                 for history in histories { history.enter_closure(); }
                 return Ok(());
             }
             let fast_single_eligible = segments.len() == 1 || allowance.is_none();
-            let mut located_by_iid: Vec<Vec<(Option<Arc<crate::live::LocatedRows>>, std::ops::Range<usize>)>> =
-                (0..iids.len()).map(|_| Vec::with_capacity(segments.len())).collect();
-            for segment in &segments {
-                for (per_segment, entry) in located_by_iid.iter_mut().zip(segment.batch_iid_rows(iids, &self.memory)?) {
-                    per_segment.push(entry);
-                }
-            }
             let mut plans = Vec::with_capacity(iids.len());
-            for (per_segment, history) in located_by_iid.iter().zip(histories.iter()) {
+            for (probe, history) in histories.iter().enumerate() {
                 let plan = if fast_single_eligible {
-                    let mut best: Option<(usize, usize, EventHeader)> = None;
+                    let mut best: Option<(usize, usize, &EventHeader)> = None;
                     let mut admitted_count = 0usize;
-                    for (segment_at, (rows, range)) in per_segment.iter().enumerate() {
-                        let Some(rows) = rows.as_ref() else { continue };
-                        let slice = rows.headers.get(range.clone()).ok_or_else(miss)?;
-                        for (offset, &header) in slice.iter().enumerate() {
-                            if self.admits_header(header) {
+                    for (segment_at, segment) in segments.iter().enumerate() {
+                        let (Some(rows), range) = segment.probe(probe)? else { continue };
+                        let slice = rows.headers().get(range.clone()).ok_or_else(miss)?;
+                        for (offset, header) in slice.iter().enumerate() {
+                            if self.admits_header(*header) {
                                 admitted_count += 1;
                                 if best.is_none_or(|(_, _, prev)| header.precedence() > prev.precedence()) {
                                     best = Some((segment_at, range.start + offset, header));
@@ -1273,16 +1282,15 @@ mod history_reads {
                     }
                     match best {
                         None => LivePlan::Empty,
-                        Some((segment, row_index, header)) if history.single_header_settles(&header) => {
+                        Some((segment, row_index, header)) if history.single_header_settles(header) => {
                             let has_other_selected = if admitted_count <= 1 || allowance.is_none() {
                                 false
                             } else if !history.is_narrow() {
                                 true
                             } else {
                                 let (from, to) = history.window_bounds();
-                                let (rows, range) = per_segment.get(segment).ok_or_else(miss)?;
-                                let rows = rows.as_ref().ok_or_else(miss)?;
-                                let slice = rows.headers.get(range.clone()).ok_or_else(miss)?;
+                                let (rows, range) = numbered(&segments, segment, miss)?.probe(probe)?;
+                                let slice = rows.ok_or_else(miss)?.headers().get(range.clone()).ok_or_else(miss)?;
                                 slice.iter().enumerate().any(|(offset, &other)| {
                                     range.start + offset != row_index
                                         && self.admits_header(other)
@@ -1290,29 +1298,29 @@ mod history_reads {
                                             || (other.valid_time.lower().0 < to && from < other.valid_time.upper().0))
                                 })
                             };
-                            LivePlan::Single { segment, row_index, header, has_other_selected }
+                            LivePlan::Single { segment, row_index, has_other_selected }
                         }
-                        Some(_) => LivePlan::Closure(self.live_positions(per_segment, history)?),
+                        Some(_) => LivePlan::Closure(self.live_positions(&segments, probe, history)?),
                     }
                 } else {
-                    LivePlan::Closure(self.live_positions(per_segment, history)?)
+                    LivePlan::Closure(self.live_positions(&segments, probe, history)?)
                 };
                 plans.push(plan);
             }
             for (at, segment) in segments.iter().enumerate() {
-                for ((per_segment, plan), history) in located_by_iid.iter().zip(&plans).zip(histories.iter_mut()) {
-                    let (rows, range) = per_segment.get(at).ok_or_else(miss)?;
+                for (probe, (plan, history)) in plans.iter().zip(histories.iter_mut()).enumerate() {
                     match plan {
                         LivePlan::Empty => {}
-                        LivePlan::Single { segment: target, row_index, header, has_other_selected } => {
+                        LivePlan::Single { segment: target, row_index, has_other_selected } => {
                             if *target == at && reader_w48_step::examine_live(Some(true), true) {
+                                let rows = segment.probe(probe)?.0.ok_or_else(miss)?;
+                                let header = numbered(rows.headers(), *row_index, miss)?;
                                 let mut settled = false;
                                 if let Some(window) = allowance.as_deref_mut() { window.examine_history_header(); }
                                 if history.wants(header) {
-                                    let rows_ref = rows.as_ref().ok_or_else(miss)?;
-                                    let pos = *rows_ref.located.get(*row_index).ok_or_else(miss)?;
-                                    let row = segment.row_at(pos)?;
-                                    if let Some(event) = open(EventSource::from_index_batch(&row.batch), row.row, *header)? {
+                                    let pos = *numbered(rows.locations(), *row_index, miss)?;
+                                    let (batch, row) = segment.table.batch_at(pos)?;
+                                    if let Some(event) = open(EventSource::from_index_batch(batch), row as usize, *header)? {
                                         offer(history, event, &mut |event| retain_charged(event, allowance, charge))?;
                                         settled = history.settled_system_from().is_some();
                                     }
@@ -1324,12 +1332,12 @@ mod history_reads {
                                         window.examine_history_header();
                                     }
                                 } else {
-                                    // Open skipped this event (e.g. masked); fall back to full live history.
-                                    let closure = self.live_positions(per_segment, history)?;
+                                    // The newest candidate was masked. Resolve the remaining live coverage.
+                                    let closure = self.live_positions(&segments, probe, history)?;
                                     for (seg_at, seg) in segments.iter().enumerate() {
-                                        let (seg_rows, seg_range) = per_segment.get(seg_at).ok_or_else(miss)?;
+                                        let (seg_rows, seg_range) = seg.probe(probe)?;
                                         self.read_segment_history(
-                                            seg, seg_at, seg_rows.as_deref(), seg_range.clone(),
+                                            seg.table, seg_at, seg_rows, seg_range,
                                             closure.as_ref(), history, allowance, open, charge,
                                         )?;
                                     }
@@ -1337,8 +1345,9 @@ mod history_reads {
                             }
                         }
                         LivePlan::Closure(closure) => {
+                            let (rows, range) = segment.probe(probe)?;
                             self.read_segment_history(
-                                segment, at, rows.as_deref(), range.clone(), closure.as_ref(), history, allowance, open, charge,
+                                segment.table, at, rows, range, closure.as_ref(), history, allowance, open, charge,
                             )?;
                         }
                     }

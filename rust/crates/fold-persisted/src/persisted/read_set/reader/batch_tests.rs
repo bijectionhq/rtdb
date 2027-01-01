@@ -160,6 +160,60 @@ fn batch_upper_bounds_keep_overlapping_and_unbounded_predecessors_across_gaps() 
 }
 
 #[tokio::test]
+async fn history_windows_preserve_probe_slots_across_separate_and_coalesced_segments() {
+    use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
+    use rtdb_format::trie::TrieConfig;
+    use rtdb_storage_encoding::{position::{TransactionKey, TxId}, time::EventPosition};
+    use rtdb_value::time::Interval;
+
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let memory = MemoryBudget::new(1 << 24);
+    let table = TableRef::new("app", "windows");
+    let live = LiveIndex::new(None, TrieConfig::default());
+    let base = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
+    let mut layered = base.clone();
+    let mut writes = Vec::new();
+    let fields = StructFields::from([("_id".into(), Value::Binary(Vec::new()).logical_type())]);
+    let iid = |id| Iid([id; 16]);
+    for (time, ids) in [(1, [4, 2, 1]), (2, [1, 3, 2])] {
+        let tx = TransactionKey { tx_id: TxId(time), system_time: Timestamp(time) };
+        let events = ids.map(|id| StoredEvent {
+            position: Some(EventPosition { transaction: tx.tx_id, ordinal: u64::from(id) }),
+            origin: None, entity_key: None, iid: iid(id), system_from: tx.system_time, commit_position: 0,
+            valid_time: if time == 2 && id == 1 { Interval::from_micros(10, 20).unwrap() } else { Interval::ALL },
+            recency: None, operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(vec![id]))])),
+        });
+        let batch = IndexBatch::copy_events(&events, &fields, &memory).unwrap();
+        let write = TableWrite::new(fields.clone(), Some(batch));
+        let staged = Arc::new(StagedWrite::new(tx, layered.tx_basis(), BTreeMap::from([(table.clone(), write)])).unwrap());
+        layered = layered.with_staged(std::slice::from_ref(&staged)).unwrap();
+        writes.push(staged);
+    }
+
+    let probes = [1, 2, 3, 4, 5].map(iid);
+    for snapshot in [layered, base.with_staged(&writes).unwrap()] {
+        let reader = Reader::whole(snapshot, &storage, Arc::clone(&memory));
+        let project = |event: &EventRef<'_>| Ok(Some(event.header().system_from.0));
+        let open = reader.projection(&table, &project);
+        for versions in [SeekVersions::Visible, SeekVersions::VisibleWithin(rtdb_read::filter::ValidSelect::At(15))] {
+            for mut limit in [None, Some(RowWindowAllowance::new(std::num::NonZeroUsize::MIN))] {
+                let mut decoded = BTreeMap::new();
+                let histories = reader.seek_histories(
+                    &table, &[], &mut [], &probes, &mut decoded, versions, limit.as_mut(), &open, &mut |_| Ok(()),
+                ).await.unwrap();
+                let held = histories.iter().enumerate().map(|(index, history)| history.iter().map(|event| {
+                    assert_eq!(event.header.iid, probes[index]);
+                    event.put.unwrap()
+                }).collect::<Vec<_>>()).collect::<Vec<_>>();
+                let first: Vec<i64> = if versions == SeekVersions::Visible { vec![2, 1] } else { vec![2] };
+                assert_eq!(held, [first, vec![2], vec![2], vec![1], vec![]]);
+                assert!(decoded.is_empty());
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn live_history_batches_count_all_versions_and_open_only_the_settling_prefix_in_precedence_order() {
     use crate::live::{CompactCellRef, IndexBatch, LiveIndex, StagedWrite, TableWrite};
     use rtdb_format::trie::TrieConfig;
