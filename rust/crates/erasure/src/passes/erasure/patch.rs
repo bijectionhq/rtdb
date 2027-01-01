@@ -28,6 +28,8 @@ use {
     rtdb_keys::names::UnitSeal,
 };
 use uuid::Uuid;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 use super::{ErasureIncident, corrupt, retractions::Beside, sealed_object, swap::successors_over, unsealed};
 use crate::ErasureStorage;
@@ -126,17 +128,26 @@ pub fn derived_objects(file: &publication::File, incidents: &dyn rtdb_observe::I
 }
 
 /// Membership for both the lost-page check and the rewrite, over the same original page numbers.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) enum ReachedPages<'a> {
     Selected(&'a BTreeSet<u32>),
     Whole(std::ops::Range<u32>),
     Untouched,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReachedPages<'_> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> (match self {
+            Self::Selected(pages) => pages@.contains(*page),
+            Self::Whole(pages) => pages.start <= *page && *page < pages.end,
+            Self::Untouched => false,
+        }),
+    ))]
     pub(super) fn contains(&self, page: &u32) -> bool {
         match self {
             Self::Selected(pages) => pages.contains(page),
-            Self::Whole(pages) => pages.contains(page),
+            Self::Whole(pages) => pages.start <= *page && *page < pages.end,
             Self::Untouched => false,
         }
     }
@@ -653,6 +664,15 @@ mod tests {
         assert_eq!(kept.encode(), expected);
         assert_eq!(kept.entries(), &[entry(2, Sign::Plus, 2)]);
         assert_eq!(buffers(&kept.entries()[0]), original);
+    }
+
+    #[test]
+    fn whole_page_membership_respects_both_range_bounds() {
+        let reached = ReachedPages::Whole(3..5);
+        assert!(!reached.contains(&2));
+        assert!(reached.contains(&3));
+        assert!(reached.contains(&4));
+        assert!(!reached.contains(&5));
     }
 
     #[test]

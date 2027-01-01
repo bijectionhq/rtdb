@@ -62763,7 +62763,8 @@
         "rtdb_erasure::passes::collection::collection_w50_step::release_missing": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::tail_outstanding": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::expired_claim": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
-        "rtdb_erasure::passes::collection::collection_w50_step::leaf_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
+        "rtdb_erasure::passes::collection::collection_w50_step::leaf_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::erasure::patch::ReachedPages::contains": "rust/crates/erasure/src/passes/erasure/patch.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -66199,6 +66200,12 @@
           "find": "if stored || released { Some(stored) }",
           "replace": "if stored && released { Some(stored) }",
           "defect": "Withhold a stored object from owner accounting."
+        },
+        "erasure_reached_pages_includes_end": {
+          "function": "rtdb_erasure::passes::erasure::patch::ReachedPages::contains",
+          "file": "rust/crates/erasure/src/passes/erasure/patch.rs",
+          "find": "Self::Whole(pages) => pages.start <= *page && *page < pages.end,\n            Self::Untouched => false,\n        }\n",
+          "replace": "Self::Whole(pages) => pages.start <= *page && *page <= pages.end,\n            Self::Untouched => false,\n        }\n"
         }
       },
       "left_out": {
