@@ -4,8 +4,8 @@ use arrow_flight::{Action, Result as ActionResult, sql::{Any, ActionBeginTransac
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use prost::Message;
+use rtdb_budget::memory::MemoryBudget;
 use tonic::{Response, Status};
-use uuid::Uuid;
 use rtdb_grpc::flight::{arrow_error as arrow, unsupported};
 use rtdb_grpc::status::{cancelled, invalid, with_write};
 use rtdb_wire::grpc::anomaly as status;
@@ -61,7 +61,7 @@ impl Service {
         let since = native.state().told();
         let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), since, place, self.memory().reserve(512).map_err(status)?));
         self.0.transactions.insert(handle.clone(), tx, self.0.transport.transaction_idle_timeout, self.0.transport.transaction_idle_timeout, false, 16).map_err(status)?;
-        packed(&ActionBeginTransactionResult { transaction_id: handle }, self).map(Some)
+        pack_as(ActionBeginTransactionResult::type_url(), &ActionBeginTransactionResult { transaction_id: handle }, self.memory()).map(Some)
     }
 
     async fn end_transaction(&self, call: &Call, body: &Bytes) -> Result<Option<ActionResult>, Status> {
@@ -116,14 +116,14 @@ impl Service {
 
     fn prepared_reply(&self, handle: &Bytes, schema: Option<&wire::OwnedSchema>, count: usize) -> Result<ActionResult, Status> {
         let _parameters = self.memory().reserve(allocation(action_step::parameters_charge(count))?).map_err(status)?;
-        let parameters = Schema::new((0..count).map(|_| Field::new("", DataType::Null, true)).collect::<Vec<_>>());
+        let parameters = parameter_schema(count);
         let result = protocol::PreparedResult {
             prepared_statement_handle: handle.clone(),
             dataset_schema: schema.map(|schema| wire::schema_message(schema, self.memory())).transpose()?.unwrap_or_default(),
             parameter_schema: wire::schema_message(&parameters, self.memory())?,
             is_update: action_step::is_update(schema.is_some()),
         };
-        pack_as("type.googleapis.com/arrow.flight.protocol.sql.ActionCreatePreparedStatementResult", &result, self)
+        pack_as(PREPARED_RESULT, &result, self.memory())
     }
 
     fn close_prepared(&self, call: &Call, body: &Bytes) -> Result<Option<ActionResult>, Status> {
@@ -234,9 +234,52 @@ fn an_action_shares_its_input_only_until_the_prepared_scope_takes_its_handle() {
     assert!(unpack::<ActionClosePreparedStatementRequest>(&bytes).is_err());
 }
 
-fn packed<M: ProstMessageExt>(value: &M, service: &Service) -> Result<ActionResult, Status> { pack_as(M::type_url(), value, service) }
-fn pack_as<M: Message>(type_url: &str, value: &M, service: &Service) -> Result<ActionResult, Status> {
-    let charge = service.memory().reserve(allocation(action_step::envelope_charge(value.encoded_len(), type_url.len()))?).map_err(status)?;
-    Ok(ActionResult { body: wire::retain(Any { type_url: type_url.into(), value: value.encode_to_vec().into() }.encode_to_vec(), charge) })
+const PREPARED_RESULT: &str = "type.googleapis.com/arrow.flight.protocol.sql.ActionCreatePreparedStatementResult";
+
+fn parameter_schema(count: usize) -> Schema {
+    if count == 0 { return Schema::empty(); }
+    Schema::new(vec![Arc::new(Field::new("", DataType::Null, true)); count])
 }
+
+fn pack_as<M: Message>(type_url: &'static str, value: &M, memory: &Arc<MemoryBudget>) -> Result<ActionResult, Status> {
+    let peak = allocation(action_step::envelope_charge(value.encoded_len(), type_url.len()))?;
+    let body = crate::service::encode_any(type_url, value, memory, peak)?;
+    Ok(ActionResult { body })
+}
+
 fn raw<M: Message>(value: &M, service: &Service) -> Result<ActionResult, Status> { let charge = service.memory().reserve(allocation(action_step::reply_charge(value.encoded_len()))?).map_err(status)?; Ok(ActionResult { body: wire::retain(value.encode_to_vec(), charge) }) }
+
+#[test]
+fn prepared_parameters_share_one_field_without_changing_the_ipc_schema() {
+    let memory = MemoryBudget::new(1 << 20);
+    for count in [0, 1, 24] {
+        let schema = parameter_schema(count);
+        let expected = Schema::new((0..count).map(|_| Field::new("", DataType::Null, true)).collect::<Vec<_>>());
+        assert_eq!(schema, expected);
+        assert!(schema.fields().iter().all(|field| Arc::ptr_eq(field, &schema.fields()[0])));
+        assert_eq!(wire::schema_message(&schema, &memory).unwrap(), wire::schema_message(&expected, &memory).unwrap());
+    }
+}
+
+#[test]
+fn an_action_admits_its_peak_and_retains_only_the_canonical_envelope() {
+    for len in [0, 1, 125, 126, 16_384, 65_537] {
+        let result = protocol::PreparedResult {
+            dataset_schema: vec![42; len].into(),
+            parameter_schema: vec![19; len].into(),
+            is_update: len == 1,
+            ..Default::default()
+        };
+        let expected = Any { type_url: PREPARED_RESULT.into(), value: result.encode_to_vec().into() }.encode_to_vec();
+        let peak = action_step::envelope_charge(result.encoded_len(), PREPARED_RESULT.len()).unwrap();
+        let short = MemoryBudget::new(peak - 1);
+        assert!(pack_as(PREPARED_RESULT, &result, &short).is_err());
+        assert_eq!(short.used_bytes(), 0);
+        let memory = MemoryBudget::new(peak);
+        let reply = pack_as(PREPARED_RESULT, &result, &memory).unwrap();
+        assert_eq!(reply.body.as_ref(), expected);
+        assert_eq!(memory.used_bytes(), expected.len() + 128);
+        drop(reply);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}

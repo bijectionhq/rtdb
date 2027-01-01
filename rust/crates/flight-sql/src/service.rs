@@ -7,7 +7,7 @@ use std::{pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, CommandStatementQuery, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;
 use futures::Stream;
-use prost::{Message, encoding::{self as protobuf, WireType}};
+use prost::{Message, encoding as protobuf};
 use rtdb_auth::{Authenticator, Principal, Right};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_session::node_runtime::Database;
@@ -813,8 +813,16 @@ impl FlightService for Service {
 
 pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let query = TicketStatementQuery { statement_handle: ticket };
-    let type_url = Bytes::from_static(TicketStatementQuery::type_url().as_bytes());
-    let value_len = query.encoded_len();
+    encode_any(TicketStatementQuery::type_url(), &query, memory, 0)
+}
+
+/// Write the inner protobuf directly into its final Any envelope.
+/// The caller admits the working set, then only the finished envelope stays funded.
+pub(crate) fn encode_any(
+    type_url: &'static str, value: &impl Message, memory: &Arc<MemoryBudget>, working_bytes: usize,
+) -> Result<Bytes, Status> {
+    let type_url = Bytes::from_static(type_url.as_bytes());
+    let value_len = value.encoded_len();
     let type_len = protobuf::bytes::encoded_len(1, &type_url);
     let value_bound = service_step::query_ticket_value_bound(
         value_len,
@@ -824,13 +832,13 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
     .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))?;
     let (bound, charge_bytes) = service_step::query_ticket_charge_bytes(type_len, value_bound)
         .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))?;
-    let charge = memory.reserve(charge_bytes).map_err(status)?;
+    let mut charge = memory.reserve(working_bytes.max(charge_bytes)).map_err(status)?;
     let mut bytes = Vec::with_capacity(bound);
     protobuf::bytes::encode(1, &type_url, &mut bytes);
-    if value_len != 0 {
-        protobuf::encode_key(2, WireType::LengthDelimited, &mut bytes);
-        protobuf::encode_varint(value_len as u64, &mut bytes);
-        query.encode(&mut bytes).map_err(|error| Status::internal(error.to_string()))?;
+    if value_len != 0 { protobuf::message::encode(2, value, &mut bytes); }
+    if working_bytes > charge_bytes {
+        Arc::get_mut(&mut charge).ok_or_else(|| Status::internal("Flight reply's memory grant is shared"))?
+            .settle_to(charge_bytes).map_err(status)?;
     }
     Ok(wire::retain(bytes, charge))
 }

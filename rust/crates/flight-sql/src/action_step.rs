@@ -61,7 +61,7 @@ pub(super) fn parameters_charge(count: usize) -> Option<usize> {
     }
 }
 
-/// A result inside its `Any` is written twice, beside the name of its type.
+/// The working-set ceiling admitted for an action before its final `Any` is written.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == charge(encoded * 3 + type_url + 1024),
 ))]
