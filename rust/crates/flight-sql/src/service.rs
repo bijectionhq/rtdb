@@ -211,12 +211,9 @@ fn header_value(value: String) -> Result<AsciiMetadataValue, Status> {
 }
 
 fn write_session_headers(headers: &mut MetadataMap, action: ResponseCookieAction, id: &str) -> Result<(), Status> {
-    let (suffix, bearer) = match action {
-        ResponseCookieAction::ClearCookie => ("; Max-Age=0", None),
-        ResponseCookieAction::SetCookieOnly => ("", None),
-        ResponseCookieAction::SetCookieAndBearer => ("", Some(header_value(["Bearer ", id].concat())?)),
-        ResponseCookieAction::None => return Ok(()),
-    };
+    let Some((expires, bears)) = service_step::session_header_facts(action) else { return Ok(()); };
+    let bearer = if bears { Some(header_value(["Bearer ", id].concat())?) } else { None };
+    let suffix = if expires { "; Max-Age=0" } else { "" };
     let cookie = header_value([auth::COOKIE, "=", id, suffix].concat())?;
     headers.insert("set-cookie", cookie);
     if let Some(bearer) = bearer { headers.insert("authorization", bearer); }
@@ -832,11 +829,12 @@ pub(crate) fn encode_any(
     .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))?;
     let (bound, charge_bytes) = service_step::query_ticket_charge_bytes(type_len, value_bound)
         .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))?;
-    let mut charge = memory.reserve(working_bytes.max(charge_bytes)).map_err(status)?;
+    let (peak, settles) = service_step::envelope_grant(working_bytes, charge_bytes);
+    let mut charge = memory.reserve(peak).map_err(status)?;
     let mut bytes = Vec::with_capacity(bound);
     protobuf::bytes::encode(1, &type_url, &mut bytes);
     if value_len != 0 { protobuf::message::encode(2, value, &mut bytes); }
-    if working_bytes > charge_bytes {
+    if settles {
         Arc::get_mut(&mut charge).ok_or_else(|| Status::internal("Flight reply's memory grant is shared"))?
             .settle_to(charge_bytes).map_err(status)?;
     }

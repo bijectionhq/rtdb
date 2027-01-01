@@ -80,6 +80,23 @@ pub(crate) fn response_cookie_action(
     }
 }
 
+/// Whether the cookie of a response expires the session and whether the bearer token goes beside it. `None` writes no header.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (action is None) ==> (out is None),
+        (action is ClearCookie) ==> (out == Some((true, false))),
+        (action is SetCookieOnly) ==> (out == Some((false, false))),
+        (action is SetCookieAndBearer) ==> (out == Some((false, true))),
+))]
+pub(crate) fn session_header_facts(action: ResponseCookieAction) -> Option<(bool, bool)> {
+    match action {
+        ResponseCookieAction::ClearCookie => Some((true, false)),
+        ResponseCookieAction::SetCookieOnly => Some((false, false)),
+        ResponseCookieAction::SetCookieAndBearer => Some((false, true)),
+        ResponseCookieAction::None => None,
+    }
+}
+
 /// Whether any of the three published registry counts changed since the last `ServerStatus` snapshot.
 #[cfg_attr(verus_keep_ghost, verus_spec(changed =>
     ensures
@@ -257,6 +274,17 @@ pub(crate) fn query_ticket_charge_bytes(
         None => return None,
     };
     Some((bound, charge))
+}
+
+/// The grant that covers the work and the finished envelope, and whether it shrinks to the envelope once the work is done.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 >= working && out.0 >= envelope,
+        out.0 == working || out.0 == envelope,
+        out.1 <==> out.0 > envelope,
+))]
+pub(crate) fn envelope_grant(working: usize, envelope: usize) -> (usize, bool) {
+    if working > envelope { (working, true) } else { (envelope, false) }
 }
 
 /// Whether a statement query/schema request on a stateless placement must be refused as read-only

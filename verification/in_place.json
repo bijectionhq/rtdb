@@ -67817,6 +67817,8 @@
         "rtdb_flight_sql::service_step::response_cookie_action": "rust/crates/flight-sql/src/service_step.rs",
         "rtdb_flight_sql::service_step::routed_delivery_enabled": "rust/crates/flight-sql/src/service_step.rs",
         "rtdb_flight_sql::service_step::session_error_kind": "rust/crates/flight-sql/src/service_step.rs",
+        "rtdb_flight_sql::service_step::envelope_grant": "rust/crates/flight-sql/src/service_step.rs",
+        "rtdb_flight_sql::service_step::session_header_facts": "rust/crates/flight-sql/src/service_step.rs",
         "rtdb_flight_sql::service_step::session_memory_capacity": "rust/crates/flight-sql/src/service_step.rs",
         "rtdb_flight_sql::service_step::session_retire_on_revalidate_error": "rust/crates/flight-sql/src/service_step.rs",
         "rtdb_flight_sql::service_step::stateless_placement_eligible": "rust/crates/flight-sql/src/service_step.rs",
@@ -68758,6 +68760,34 @@
           "file": "rust/crates/flight-sql/src/messages_step.rs",
           "find": "        Some(raw)\n    }",
           "replace": "        None\n    }"
+        },
+        "flight_sql_header_keeps_closed_cookie": {
+          "function": "rtdb_flight_sql::service_step::session_header_facts",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "ResponseCookieAction::ClearCookie => Some((true, false)),",
+          "replace": "ResponseCookieAction::ClearCookie => Some((false, false)),",
+          "defect": "Keep the cookie of a closed session alive."
+        },
+        "flight_sql_header_drops_bearer": {
+          "function": "rtdb_flight_sql::service_step::session_header_facts",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "ResponseCookieAction::SetCookieAndBearer => Some((false, true)),",
+          "replace": "ResponseCookieAction::SetCookieAndBearer => Some((false, false)),",
+          "defect": "Mint a session without the bearer token that names it."
+        },
+        "flight_sql_envelope_grant_ignores_work": {
+          "function": "rtdb_flight_sql::service_step::envelope_grant",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    if working > envelope { (working, true) } else { (envelope, false) }",
+          "replace": "    if working > envelope { (envelope, true) } else { (envelope, false) }",
+          "defect": "Reserve less than the work of an envelope takes."
+        },
+        "flight_sql_envelope_grant_never_settles": {
+          "function": "rtdb_flight_sql::service_step::envelope_grant",
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    if working > envelope { (working, true) } else { (envelope, false) }",
+          "replace": "    if working > envelope { (working, false) } else { (envelope, false) }",
+          "defect": "Keep the working memory of an envelope charged after the work."
         }
       }
     },

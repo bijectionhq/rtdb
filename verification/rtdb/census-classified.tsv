@@ -14904,7 +14904,6 @@ rust/crates/flight-sql/src/actions.rs	get_options	shell	reads the catalog and th
 rust/crates/flight-sql/src/actions.rs	keep_settings	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/actions.rs	option_error	shell	reads the text of an option and passes its facts to action_step and flight_step
 rust/crates/flight-sql/src/actions.rs	pack_as	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
-rust/crates/flight-sql/src/actions.rs	packed	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/actions.rs	prepared_reply	shell	writes the schemas of a prepared statement with charges from action_step
 rust/crates/flight-sql/src/actions.rs	raw	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/actions.rs	schema	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
@@ -14912,6 +14911,8 @@ rust/crates/flight-sql/src/actions.rs	set_options	shell	collects the refusals th
 rust/crates/flight-sql/src/actions.rs	statement_shape	shell	asks action_step for the writer rule and prepares the statement on its session
 rust/crates/flight-sql/src/actions.rs	unpack	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/actions.rs	answer_session	shell	gives each action on the session to its handler and refuses an unknown name
+rust/crates/flight-sql/src/actions.rs	prepared_scope	shell	copies the transaction handle off the request, or keeps the name of the database where no transaction is named
+rust/crates/flight-sql/src/actions.rs	parameter_schema	shell	builds one untyped nullable field for each parameter
 rust/crates/flight-sql/src/auth.rs	authenticate	shell	`owner_of` of the verified auth_step decides; logs in, then draws the identity
 rust/crates/flight-sql/src/auth.rs	cookie	shell	takes the first header whose text `session_in` finds the session in
 rust/crates/flight-sql/src/auth.rs	draw_owner	shell	draws a caller owner from injected entropy and translates a failed draw to gRPC status
@@ -15027,9 +15028,6 @@ rust/crates/flight-sql/src/messages.rs	new	shell	wraps the generated server or c
 rust/crates/flight-sql/src/messages.rs	strings	shell	walks the fields of a frame with Prost; after_field decides what each one adds
 rust/crates/flight-sql/src/messages.rs	take_field	shell	takes the bytes off the frame that whole_field allows
 rust/crates/flight-sql/src/messages.rs	ticket_request	shell	reports the bytes refused by unsupported_encoding and asks tonic to decode a charged ticket with its metadata and trailers
-rust/crates/flight-sql/src/messages.rs	call_unary	shell	gives each method with one message and one answer by its name to a codec that charges
-rust/crates/flight-sql/src/messages.rs	call_answering	shell	gives each method that answers with a stream by its name to a codec that charges
-rust/crates/flight-sql/src/messages.rs	call_uploading	shell	gives DoPut to a codec that passes its memory on, and a method that reads no message to the generated server
 rust/crates/flight-sql/src/messages.rs	field_allocated	shell	is_descriptor decides which field counts; skips any other
 rust/crates/flight-sql/src/metadata.rs	admit_metadata	shell	refuses a cancelled call, then rechecks the retained catalog read and admits its statement again
 rust/crates/flight-sql/src/metadata.rs	append_info	shell	metadata_step::union_offset and union_slot decide; appends the value to its child
@@ -15074,7 +15072,6 @@ rust/crates/flight-sql/src/server.rs	new	shell	hands the wall clock of the sessi
 rust/crates/flight-sql/src/server.rs	register_flight	shell	registers the service with its unadmitted request memory and the default statement timeout of the node
 rust/crates/flight-sql/src/server.rs	shutdown	shell	cancels the token of the server
 rust/crates/flight-sql/src/server.rs	with_clock	shell	validates the transport, then wires the token, the status channel and the service; no decision of its own
-rust/crates/flight-sql/src/service.rs	action_result_stream	shell	next_reply decides what follows; answers refusals alone without a stream of results
 rust/crates/flight-sql/src/service.rs	admit_call	shell	reads the headers in order, takes up or opens the session that session_id names and moves the charge into the call
 rust/crates/flight-sql/src/service.rs	analytical_memory	shell	thin Flight SQL service shell delegating admission, session-budget, ticket-state, and drain-gate decisions to verified service_step
 rust/crates/flight-sql/src/service.rs	assign_slice_uris	shell	passes the call to the router; open callees: assign_slice_uris (flight-sql/src/config.rs)
@@ -15150,6 +15147,12 @@ rust/crates/flight-sql/src/service.rs	routed_delivery	shell	reads the delegation
 rust/crates/flight-sql/src/service.rs	conflict_error	shell	names each conflict of the session credentials
 rust/crates/flight-sql/src/service.rs	memory	shell	gives the memory budget of the session or the node
 rust/crates/flight-sql/src/service.rs	ticket_binding	shell	copies the keyring, the session and its owner into the sealing context
+rust/crates/flight-sql/src/service.rs	decode_value	shell	decodes a message with Prost and names its refusal
+rust/crates/flight-sql/src/service.rs	encode_any	shell	query_ticket_value_bound, query_ticket_charge_bytes and envelope_grant decide; writes the envelope with Prost
+rust/crates/flight-sql/src/service.rs	header_value	shell	moves a text into a metadata value, or hands on the refusal of tonic
+rust/crates/flight-sql/src/service.rs	short_replies	shell	next_reply decides what follows; pulls no reply after a refusal and releases the call at the end
+rust/crates/flight-sql/src/service.rs	write_headers	shell	response_cookie_action decides; write_session_headers writes the answer
+rust/crates/flight-sql/src/service.rs	write_session_headers	shell	session_header_facts decides; encodes both values before it writes either header
 rust/crates/flight-sql/src/sessions.rs	attachment	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/sessions.rs	close	shell	passes the call to close_resources; open callees: close_resources (this file)
 rust/crates/flight-sql/src/sessions.rs	close_resources	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
@@ -15230,7 +15233,6 @@ rust/crates/flight-sql/src/ticket.rs	check_partition_run	shell	partition_run_adm
 rust/crates/flight-sql/src/upload.rs	admit	shell	reserves the bytes that transport_charge answers
 rust/crates/flight-sql/src/upload.rs	all_arguments	shell	appends each batch of arguments; binds_nothing decides
 rust/crates/flight-sql/src/upload.rs	allocation	shell	turns a size that no length holds into the fixed refusal
-rust/crates/flight-sql/src/upload.rs	command_bytes	shell	reads the command of the first frame or refuses it
 rust/crates/flight-sql/src/upload.rs	decode_upload_command	shell	reserves the bytes that command_charge answers, then decodes
 rust/crates/flight-sql/src/upload.rs	ingest_batches	shell	writes each batch with put_batch and counts its rows by total_rows
 rust/crates/flight-sql/src/upload.rs	next	shell	decodes each frame until one completes a batch
@@ -15251,6 +15253,7 @@ rust/crates/flight-sql/src/upload.rs	joined_arguments	shell	appends a batch to t
 rust/crates/flight-sql/src/upload.rs	put_batch	shell	writes one batch and tells a commit from a write that its transaction holds
 rust/crates/flight-sql/src/upload.rs	target_schema	shell	reads the schema that the session writes to where the command names none
 rust/crates/flight-sql/src/upload.rs	run_command	shell	hands each command to the method of its kind
+rust/crates/flight-sql/src/upload.rs	take_command	shell	takes the command of the first frame with the grant of that frame, or refuses a frame without a descriptor
 rust/crates/outbound/src/connector.rs	remaining_budget	shell	Samples the fixed deadline and reports an expired dial_budget.
 rust/crates/outbound/src/connector.rs	resolution_error	shell	Maps port and IP changes to the corresponding egress refusal.
 rust/crates/outbound/src/connector.rs	transport_error	shell	Attaches the supplied message to OUTBOUND_TRANSPORT.
