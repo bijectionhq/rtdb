@@ -48,3 +48,10 @@ pub(super) fn readable<T, E>(built: Result<T, E>) -> Option<T> {
 pub(super) fn expands_nullable(declared: bool, nulls: usize) -> bool {
     declared || nulls != 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (null || scalar),
+))]
+pub(crate) fn document_leaf(null: bool, scalar: bool) -> bool {
+    null || scalar
+}

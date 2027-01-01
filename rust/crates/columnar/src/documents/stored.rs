@@ -55,38 +55,56 @@ fn stored_field(field: &Field, array: &dyn Array, shown: Option<&NullBuffer>) ->
     let layout = field.data_type();
     let encoded = matches!(layout, DataType::Union(..) | DataType::RunEndEncoded(..));
     if !retype_column(layout == &DataType::Null, encoded) { return Ok(field.clone()); }
+    visible_field(field, array, shown)
+}
+
+fn visible_field(field: &Field, array: &dyn Array, shown: Option<&NullBuffer>) -> Result<Field> {
+    let layout = field.data_type();
     let logical = from_field(field)?;
     let own = array.logical_nulls();
     let both = NullBuffer::union(shown, own.as_ref());
-    let hidden = shown.map_or(0, NullBuffer::null_count);
-    let combined = both.as_ref().map_or(0, NullBuffer::null_count);
-    let nullable = match visible_presence(array.len(), combined, hidden) {
-        Presence::Unseen => return Ok(Field::new(field.name(), DataType::Null, false)),
-        Presence::Null => return Ok(Field::new(field.name(), DataType::Null, true)),
-        Presence::Filled => false,
-        Presence::Nullable => true,
-    };
-    let layout = stored_layout(layout, &logical, array, both.as_ref())?;
-    Ok(field.clone().with_data_type(layout).with_nullable(nullable))
+    match stored_presence(array.len(), shown, both.as_ref()) {
+        Presence::Unseen => Ok(Field::new(field.name(), DataType::Null, false)),
+        Presence::Null => Ok(Field::new(field.name(), DataType::Null, true)),
+        presence @ (Presence::Filled | Presence::Nullable) => {
+            let layout = stored_layout(layout, &logical, array, both.as_ref())?;
+            Ok(field.clone().with_data_type(layout).with_nullable(matches!(presence, Presence::Nullable)))
+        }
+    }
+}
+
+fn stored_presence(rows: usize, shown: Option<&NullBuffer>, combined: Option<&NullBuffer>) -> Presence {
+    visible_presence(rows, masked_rows(combined), masked_rows(shown))
+}
+
+fn masked_rows(mask: Option<&NullBuffer>) -> usize {
+    match mask { Some(mask) => mask.null_count(), None => 0 }
 }
 
 fn stored_layout(layout: &DataType, logical: &LogicalType, array: &dyn Array, shown: Option<&NullBuffer>) -> Result<DataType> {
-    let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), logical => logical };
-    let own_items = matches!(logical, LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set, .. });
-    Ok(match (layout, logical) {
+    let logical = crate::nonnull(logical);
+    match (layout, logical) {
         (DataType::Struct(fields), LogicalType::Struct(_)) => {
-            DataType::Struct(fields.iter().zip(array.as_struct().columns())
-                .map(|(field, column)| stored_field(field, column.as_ref(), shown)).collect::<Result<Fields>>()?)
+            Ok(DataType::Struct(fields.iter().zip(array.as_struct().columns())
+                .map(|(field, column)| stored_field(field, column.as_ref(), shown)).collect::<Result<Fields>>()?))
         }
+        (_, LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set, .. }) =>
+            stored_items(layout, array, shown),
+        _ => Ok(layout.clone()),
+    }
+}
+
+fn stored_items(layout: &DataType, array: &dyn Array, shown: Option<&NullBuffer>) -> Result<DataType> {
+    Ok(match layout {
         // A column in its own buffers has no item outside of its lists, and none in a list that is null.
-        (DataType::List(item), _) if own_items => {
+        DataType::List(item) => {
             DataType::List(Arc::new(stored_field(item, array.as_list::<i32>().values().as_ref(), None)?))
         }
-        (DataType::FixedSizeList(item, width), _) if own_items => {
+        DataType::FixedSizeList(item, width) => {
             let items = shown.map(|rows| rows.expand(padding(Some(*width))));
             DataType::FixedSizeList(Arc::new(stored_field(item, array.as_fixed_size_list().values().as_ref(), items.as_ref())?), *width)
         }
-        (layout, _) => layout.clone(),
+        layout => layout.clone(),
     })
 }
 

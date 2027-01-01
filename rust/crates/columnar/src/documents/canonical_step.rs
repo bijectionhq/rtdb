@@ -100,3 +100,18 @@ pub(super) fn zeroed(bytes: &[u8]) -> bool {
     }
     true
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (inspect && list && numeric),
+))]
+pub(crate) fn inspect_packed(inspect: bool, list: bool, numeric: bool) -> bool {
+    inspect && packs(list, numeric)
+}
+
+#[test]
+fn packed_inspection_requires_numeric_list_and_request() {
+    assert!(inspect_packed(true, true, true));
+    assert!(!inspect_packed(false, true, true));
+    assert!(!inspect_packed(true, false, true));
+    assert!(!inspect_packed(true, true, false));
+}

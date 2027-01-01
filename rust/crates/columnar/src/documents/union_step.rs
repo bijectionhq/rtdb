@@ -22,3 +22,10 @@ pub(super) fn needs_nullable(states_nulls: bool, nulls: usize) -> bool {
 pub(super) fn replaces_children(before: bool, same: bool) -> bool {
     before || !same
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!union && !nothing),
+))]
+pub(crate) fn flat_type(union: bool, nothing: bool) -> bool {
+    !union && !nothing
+}

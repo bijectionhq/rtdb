@@ -102,3 +102,10 @@ pub(crate) fn copy_reservation(rows: usize, size: usize) -> Option<usize> {
         None => None,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (undeclared && unambiguous),
+))]
+pub(crate) fn infer_layout(undeclared: bool, unambiguous: bool) -> bool {
+    undeclared && unambiguous
+}

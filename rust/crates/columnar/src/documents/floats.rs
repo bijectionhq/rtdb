@@ -22,14 +22,21 @@ pub fn float_field(field: &Field) -> bool {
     match field.data_type() {
         DataType::List(element) | DataType::FixedSizeList(element, _) => float_field(element),
         DataType::Union(fields, UnionMode::Dense) => fields.iter().all(|(_, field)| float_field(field)),
-        other => step::float_leaf(matches!(other, DataType::Float32 | DataType::Float64), matches!(other, DataType::Null), field.is_nullable()),
+        other => float_scalar(other, field.is_nullable()),
     }
+}
+
+fn float_scalar(data_type: &DataType, nullable: bool) -> bool {
+    step::float_leaf(matches!(data_type, DataType::Float32 | DataType::Float64), data_type == &DataType::Null, nullable)
+}
+
+fn unique_children(field: &Field, fields: &UnionFields) -> bool {
+    unambiguous_union(field, fields) && fields.iter().all(|(_, child)| unambiguous_field(child))
 }
 
 pub fn unambiguous_field(field: &Field) -> bool {
     match field.data_type() {
-        DataType::Union(fields, UnionMode::Dense) =>
-            unambiguous_union(field, fields) && fields.iter().all(|(_, child)| unambiguous_field(child)),
+        DataType::Union(fields, UnionMode::Dense) => unique_children(field, fields),
         DataType::List(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _)
         | DataType::RunEndEncoded(_, child) => unambiguous_field(child),
         DataType::Struct(fields) => fields.iter().all(|child| unambiguous_field(child)),
@@ -49,16 +56,24 @@ fn fits_type(logical: &LogicalType, physical: &LogicalType) -> bool {
 
 fn compatible_union(cell: ArrowCell<'_>, fields: &UnionFields, logical: &LogicalType) -> Option<()> {
     let crate::parts::Leg { field, array, row, .. } = crate::parts::leg(fields, cell.array, cell.row).ok()?;
-    let physical = crate::from_field(field).ok()?;
-    let logical = named_leg(logical, field).unwrap_or(&physical);
+    compatible_leg(ArrowCell { field, array, row }, logical)
+}
+
+fn compatible_leg(cell: ArrowCell<'_>, union: &LogicalType) -> Option<()> {
+    let physical = crate::from_field(cell.field).ok()?;
+    let logical = match named_leg(union, cell.field) { Some(ty) => ty, None => &physical };
     if !fits_type(logical, &physical) { return None; }
-    compatible(ArrowCell { field, array, row }, logical)
+    compatible(cell, logical)
 }
 
 fn compatible(cell: ArrowCell<'_>, logical: &LogicalType) -> Option<()> {
     if let DataType::Union(fields, UnionMode::Dense) = cell.field.data_type() {
         return compatible_union(cell, fields, logical);
     }
+    compatible_plain(cell, logical)
+}
+
+fn compatible_plain(cell: ArrowCell<'_>, logical: &LogicalType) -> Option<()> {
     let physical = crate::from_field(cell.field).ok()?;
     if !fits_type(logical, &physical) { return None; }
     if cell.array.is_null(cell.row) { return Some(()); }
@@ -76,18 +91,26 @@ fn compatible_children(cell: ArrowCell<'_>, logical: &LogicalType) -> Option<()>
 
 pub fn compatible_float_cell(cell: ArrowCell<'_>, declared: Option<&LogicalType>) -> bool {
     if !float_field(cell.field) { return false; }
-    if declared.is_none() && unambiguous_field(cell.field) { return true; }
+    let unambiguous = unambiguous_field(cell.field);
+    if step::infer_layout(declared.is_none(), unambiguous) { return true; }
     let Ok(physical) = crate::from_field(cell.field) else { return false; };
-    if step::direct_layout(declared.map(|ty| *ty == physical)) && unambiguous_field(cell.field) { return true; }
-    compatible(cell, declared.unwrap_or(&physical)).is_some()
+    check_layout(cell, declared, &physical, unambiguous)
+}
+
+fn check_layout(cell: ArrowCell<'_>, declared: Option<&LogicalType>, physical: &LogicalType, unambiguous: bool) -> bool {
+    if step::direct_layout(declared.map(|ty| ty == physical)) && unambiguous { return true; }
+    let logical = match declared { Some(ty) => ty, None => physical };
+    compatible(cell, logical).is_some()
 }
 
 pub fn unambiguous_union(field: &Field, children: &UnionFields) -> bool {
     let Ok(logical) = crate::from_field(field) else { return false; };
     let LogicalType::Union(_) = &logical else { return true; };
-    children.iter().all(|(_, child)| {
-        named_leg(&logical, child).is_none_or(|ty| crate::from_field(child).is_ok_and(|actual| fits_type(ty, &actual)))
-    })
+    children.iter().all(|(_, child)| leg_agrees(&logical, child))
+}
+
+fn leg_agrees(logical: &LogicalType, child: &Field) -> bool {
+    named_leg(logical, child).is_none_or(|ty| crate::from_field(child).is_ok_and(|actual| fits_type(ty, &actual)))
 }
 
 pub fn copy_float_cells<'a>(
@@ -133,6 +156,12 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>]) -> Result<ArrayR
     match target.data_type() {
         DataType::Float32 => gather_primitive::<Float32Type>(target, cells),
         DataType::Float64 => gather_primitive::<Float64Type>(target, cells),
+        _ => gather_nested(target, cells),
+    }
+}
+
+fn gather_nested(target: &Field, cells: &[FloatCell<'_>]) -> Result<ArrayRef> {
+    match target.data_type() {
         DataType::Null => gather_nulls(cells),
         DataType::Union(legs, UnionMode::Dense) => gather_union(legs, cells),
         DataType::List(item) | DataType::FixedSizeList(item, _) => gather_list(target, item, cells),
@@ -165,17 +194,22 @@ fn matching_leg(source: Option<&DataType>, target: &DataType) -> bool {
     }
 }
 
+fn target_id(legs: &UnionFields, input: FloatCell<'_>, cell: Option<ArrowCell<'_>>) -> Result<i8> {
+    let (id, _) = if matches!(input, FloatCell::Masked) {
+        legs.iter().next()
+    } else {
+        legs.iter().find(|(_, leg)| matching_leg(cell.map(|cell| cell.field.data_type()), leg.data_type()))
+    }.ok_or_else(mismatch)?;
+    Ok(id)
+}
+
 fn gather_union(legs: &UnionFields, cells: &[FloatCell<'_>]) -> Result<ArrayRef> {
     let mut groups = LegPicks::new(crate::parts::id_count(legs), cells.len());
     for &input in cells {
         let cell = visible(input)?;
-        let (id, _) = if matches!(input, FloatCell::Masked) {
-            // Fixed-size padding uses the first union leg, as in row writes.
-            legs.iter().next()
-        } else {
-            legs.iter().find(|(_, leg)| matching_leg(cell.map(|cell| cell.field.data_type()), leg.data_type()))
-        }.ok_or_else(mismatch)?;
-        if !groups.push(id, cell.map_or(input, FloatCell::Arrow)) { return Err(overflow()); }
+        let id = target_id(legs, input, cell)?;
+        let value = match cell { Some(cell) => FloatCell::Arrow(cell), None => input };
+        if !groups.push(id, value) { return Err(overflow()); }
     }
     let (groups, tags, offsets) = groups.finish();
     let groups = crate::parts::by_leg(legs, groups);
@@ -219,9 +253,13 @@ fn gather_list(target: &Field, item: &Field, cells: &[FloatCell<'_>]) -> Result<
         }
     }
     let values = gather_float_layout(item, &children)?;
+    build_list(target, cells.len(), values, valid, offsets, width)
+}
+
+fn build_list(target: &Field, len: usize, values: ArrayRef, valid: Vec<bool>, offsets: Vec<i32>, width: Option<usize>) -> Result<ArrayRef> {
     let layout = arrow_array::new_empty_array(target.data_type()).to_data();
     let nulls = valid.iter().any(|valid| !valid).then(|| NullBuffer::from(valid));
-    let mut data = layout.into_builder().len(cells.len()).nulls(nulls).child_data(vec![values.to_data()]);
+    let mut data = layout.into_builder().len(len).nulls(nulls).child_data(vec![values.to_data()]);
     if step::needs_offsets(width) { data = data.buffers(vec![ScalarBuffer::from(offsets).into_inner()]); }
     Ok(arrow_array::make_array(data.build().map_err(crate::arrow_error)?))
 }

@@ -31,14 +31,23 @@ pub use shape::{DocumentCell, DocumentPage, RowDocuments, arrow_document_struct,
 pub use floats::{canonical_float_field, compatible_float_cell, copy_float_cells, float_field, unambiguous_field, unambiguous_union};
 
 pub fn compatible_document_field(field: &arrow_schema::Field, normalize: bool) -> bool {
-    compatible_document_metadata(field) && match field.data_type() {
+    compatible_document_metadata(field) && compatible_layout(field.data_type(), normalize)
+}
+
+fn compatible_layout(layout: &DataType, normalize: bool) -> bool {
+    match layout {
         DataType::Struct(fields) => fields.iter().all(|field| compatible_document_field(field, normalize)),
         DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
         | DataType::RunEndEncoded(_, field) => compatible_document_field(field, normalize),
+        other => compatible_leaf(other, normalize),
+    }
+}
+
+fn compatible_leaf(layout: &DataType, normalize: bool) -> bool {
+    match layout {
         DataType::Union(fields, arrow_schema::UnionMode::Dense) =>
             fields.iter().all(|(_, field)| compatible_dense_leg(field, normalize)),
-        DataType::Null => true,
-        data_type => ColumnKind::of(data_type).is_some_and(has_scalar),
+        other => documents_w34_step::document_leaf(other == &DataType::Null, ColumnKind::of(other).is_some_and(has_scalar)),
     }
 }
 
@@ -75,6 +84,12 @@ pub fn normalized_document_array(array: &ArrayRef, memory: &Arc<MemoryBudget>) -
         DataType::Struct(fields) => normalized_struct(array, fields, memory),
         DataType::List(field) => normalized_list(array, field, memory),
         DataType::FixedSizeList(field, width) => normalized_fixed_list(array, field, *width, memory),
+        _ => normalized_encoding(array, memory),
+    }
+}
+
+fn normalized_encoding(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
+    match array.data_type() {
         DataType::Map(field, sorted) => normalized_map(array, field, *sorted, memory),
         DataType::RunEndEncoded(ends, values) => normalized_runs(array, ends, values, memory),
         DataType::Union(_, arrow_schema::UnionMode::Dense) => union::normalize(array, memory),
@@ -176,10 +191,16 @@ pub fn normalized_field(field: &arrow_schema::Field, array: &ArrayRef) -> arrow_
     let nullable = match action {
         FieldAction::NewNull => return arrow_schema::Field::new(field.name(), DataType::Null, true),
         FieldAction::Declared => field.is_nullable(),
-        FieldAction::Inspect => mask_evidence(array.is_nullable(), matches!(field.data_type(), DataType::Union(..)))
-            .unwrap_or_else(|| from_field(field).is_ok_and(|ty| ty.nullable())),
+        FieldAction::Inspect => observed_nullable(field, array),
     };
     field.clone().with_data_type(target.clone()).with_nullable(nullable)
+}
+
+fn observed_nullable(field: &arrow_schema::Field, array: &ArrayRef) -> bool {
+    match mask_evidence(array.is_nullable(), matches!(field.data_type(), DataType::Union(..))) {
+        Some(nullable) => nullable,
+        None => from_field(field).is_ok_and(|ty| ty.nullable()),
+    }
 }
 
 fn signed_column<From: ArrowPrimitiveType, To: ArrowPrimitiveType>(array: &dyn Array) -> ArrayRef {

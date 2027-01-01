@@ -8271,6 +8271,10 @@ rust/crates/columnar/src/documents.rs	normalized_struct	shell	children decides f
 rust/crates/columnar/src/documents.rs	signed_array	shell	gives each unsigned width to signed_column with the signed one
 rust/crates/columnar/src/documents.rs	signed_column	shell	Reuses the original values buffer and null mask in the caller-selected signed primitive array.
 rust/crates/columnar/src/documents.rs	with_children	shell	has one arm for each answer of children
+rust/crates/columnar/src/documents.rs	compatible_layout	shell	Walks document struct and sequence children after checking metadata.
+rust/crates/columnar/src/documents.rs	compatible_leaf	shell	Checks dense legs or applies document_leaf to scalar type evidence.
+rust/crates/columnar/src/documents.rs	normalized_encoding	shell	Dispatches map, run and dense union normalization or signed conversion.
+rust/crates/columnar/src/documents.rs	observed_nullable	shell	Uses mask_evidence to decide whether to inspect the declared type.
 rust/crates/columnar/src/documents/batch.rs	admit_external_pages	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
 rust/crates/columnar/src/documents/batch.rs	align_canonical_ingest_array	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
 rust/crates/columnar/src/documents/batch.rs	canonical_argument_column	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
@@ -8358,6 +8362,10 @@ rust/crates/columnar/src/documents/canonical.rs	supported	shell	refuses the one 
 rust/crates/columnar/src/documents/canonical.rs	supported_layout	shell	masks decides what a null covers; gives each nested type to its walk
 rust/crates/columnar/src/documents/canonical.rs	supported_leg	shell	leg_stays decides; reads the type and the name of one leg
 rust/crates/columnar/src/documents/canonical.rs	supported_union	shell	refuses a union below a null and one without declared legs; asks supported_leg of each
+rust/crates/columnar/src/documents/canonical.rs	retags_encoding	shell	Dispatches run values and dense legs to recursive retag checks.
+rust/crates/columnar/src/documents/canonical.rs	selectable_child	shell	Checks map keys and packed null storage before recursive selection.
+rust/crates/columnar/src/documents/canonical.rs	supported_encoding	shell	Visits encoded children with the inherited mask or validates dense legs.
+rust/crates/columnar/src/documents/canonical.rs	zero_slot	shell	Reads the byte slice selected by value_window for zeroed.
 rust/crates/columnar/src/documents/floats.rs	append_children	shell	appends visible list children or the required masked slots
 rust/crates/columnar/src/documents/floats.rs	canonical_float_field	shell	combines the field shape and ambiguity checks
 rust/crates/columnar/src/documents/floats.rs	compatible	shell	reads the physical layout before checking nested values
@@ -8379,6 +8387,15 @@ rust/crates/columnar/src/documents/floats.rs	unambiguous_field	shell	recurses th
 rust/crates/columnar/src/documents/floats.rs	unambiguous_union	shell	checks each named union leg against its decoded field
 rust/crates/columnar/src/documents/floats.rs	visible	shell	resolves a physical Arrow cell and removes nulls
 rust/crates/columnar/src/documents/floats.rs	width_of	shell	decodes an optional checked list width from the Arrow field
+rust/crates/columnar/src/documents/floats.rs	build_list	shell	Builds Arrow list data with offsets selected by needs_offsets.
+rust/crates/columnar/src/documents/floats.rs	check_layout	shell	Checks direct_layout before recursive cell validation.
+rust/crates/columnar/src/documents/floats.rs	compatible_leg	shell	Validates named leg type evidence against physical metadata.
+rust/crates/columnar/src/documents/floats.rs	compatible_plain	shell	Applies fits_type before visiting present child cells.
+rust/crates/columnar/src/documents/floats.rs	float_scalar	shell	Projects Arrow float leaf tags and nullability for float_leaf.
+rust/crates/columnar/src/documents/floats.rs	gather_nested	shell	Dispatches null, union and list gathers.
+rust/crates/columnar/src/documents/floats.rs	leg_agrees	shell	Checks named physical children through fits_type.
+rust/crates/columnar/src/documents/floats.rs	target_id	shell	Selects the first leg for padding or searches by matching_leg.
+rust/crates/columnar/src/documents/floats.rs	unique_children	shell	Checks union names and recursively visits child fields.
 rust/crates/columnar/src/documents/shape.rs	align_document_column	shell	Delegates to shape_step::relayout_source
 rust/crates/columnar/src/documents/shape.rs	align_selection	shell	Document field and Arrow cell assembly around shape_step layout rules
 rust/crates/columnar/src/documents/shape.rs	append_page	shell	Document field and Arrow cell assembly around shape_step layout rules
@@ -8440,6 +8457,10 @@ rust/crates/columnar/src/documents/stored.rs	copied	shell	folds add_estimate ove
 rust/crates/columnar/src/documents/stored.rs	stored_field	shell	retype_column protects encoded layouts and visible_presence chooses nullability from the combined and parent masks
 rust/crates/columnar/src/documents/stored.rs	stored_layout	shell	walks structural children, passing the parent mask to records and expanding it by the funded writer's padding for fixed lists
 rust/crates/columnar/src/documents/stored.rs	stored_page	shell	validates each Arrow column, reuses only canonical_mutation_scalar buffers and delegates type decisions to stored_field
+rust/crates/columnar/src/documents/stored.rs	masked_rows	shell	Reads an optional Arrow null count.
+rust/crates/columnar/src/documents/stored.rs	stored_items	shell	Projects stored child fields and expands masks using padding.
+rust/crates/columnar/src/documents/stored.rs	stored_presence	shell	Supplies combined and hidden null counts to visible_presence.
+rust/crates/columnar/src/documents/stored.rs	visible_field	shell	Builds the field selected by visible_presence and the recursive storage layout.
 rust/crates/columnar/src/documents/union.rs	aligned_child	shell	lends an equal Arrow type or reserves the relayout bound and checks the physical result, using a one-cell null array for the synthetic source
 rust/crates/columnar/src/documents/union.rs	copy_children	shell	child_slot records each first use and identity_child requires every original offset before lending, otherwise cell_charge adds each picked cell estimate
 rust/crates/columnar/src/documents/union.rs	funded_union	shell	Copies tags and offsets into funded buffers and assembles the dense union.
@@ -8451,6 +8472,13 @@ rust/crates/columnar/src/documents/union.rs	plain_type	shell	Takes the type insi
 rust/crates/columnar/src/documents/union.rs	read_legs	shell	Normalizes each leg in order, folds record_leg and replaces_children over them, and stops at the first nested or unreadable one.
 rust/crates/columnar/src/documents/union.rs	repack	shell	Reserves the scratch bytes, copies the picked cells of each target, and unwraps a sole child.
 rust/crates/columnar/src/documents/union.rs	settle	shell	Carries out the proved union_action over the joined type of the legs.
+rust/crates/columnar/src/documents/union.rs	align_column	shell	Funds child relayout and checks the resulting Arrow type.
+rust/crates/columnar/src/documents/union.rs	align_picks	shell	Remaps source picks using child_slot and retains alignment reservations.
+rust/crates/columnar/src/documents/union.rs	checked_original	shell	Lends a compatible original document union.
+rust/crates/columnar/src/documents/union.rs	copy_aligned	shell	Charges selected cells before copying and settling retained arrays.
+rust/crates/columnar/src/documents/union.rs	flat_leg	shell	Projects normalized logical tags for flat_type.
+rust/crates/columnar/src/documents/union.rs	replace_children	shell	Rebuilds a validated union with original tags and offsets.
+rust/crates/columnar/src/documents/union.rs	review_name	shell	Updates the leg name table and delegates plan selection to record_leg.
 rust/crates/columnar/src/entity_id.rs	borrow_id_scalar	shell	reads one raw cell and borrows what id_step::leg selects
 rust/crates/columnar/src/entity_id.rs	borrow_leg	shell	borrows the payload of the leg that id_step::leg selected
 rust/crates/columnar/src/entity_id.rs	cell_form	shell	maps a raw cell to id_step::CellForm

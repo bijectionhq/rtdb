@@ -25,6 +25,12 @@ fn supported_layout(field: &Field, masked: bool) -> bool {
         DataType::Struct(fields) => fields.iter().all(|child| supported(child, covered)),
         DataType::FixedSizeList(child, _) => supported(child, covered),
         DataType::List(child) | DataType::Map(child, _) => supported(child, false),
+        _ => supported_encoding(field, masked),
+    }
+}
+
+fn supported_encoding(field: &Field, masked: bool) -> bool {
+    match field.data_type() {
         DataType::RunEndEncoded(_, child) => supported(child, masked),
         DataType::Union(fields, UnionMode::Dense) => supported_union(field, fields, masked),
         _ => true,
@@ -87,6 +93,12 @@ fn retags_undefined(source: &Field, target: &Field) -> bool {
         (DataType::List(from), DataType::List(to))
         | (DataType::FixedSizeList(from, _), DataType::FixedSizeList(to, _))
         | (DataType::Map(from, _), DataType::Map(to, _)) => retags_undefined(from, to),
+        _ => retags_encoding(source, target),
+    }
+}
+
+fn retags_encoding(source: &Field, target: &Field) -> bool {
+    match (source.data_type(), target.data_type()) {
         (DataType::RunEndEncoded(_, value), _) => retags_undefined(value, target),
         (DataType::Union(from, UnionMode::Dense), DataType::Union(to, UnionMode::Dense)) => retags_leg(from, to),
         (_, DataType::Union(to, UnionMode::Dense)) => retags_value(source, to),
@@ -139,12 +151,18 @@ fn holds_union(field: &Field) -> bool {
 
 fn selectable_elements(physical: ArrowCell<'_>, packed_null_bytes: bool) -> bool {
     let Some((field, array, range)) = physical.sequence_range() else { return true; };
-    let packed = packed_null_bytes && step::packs(is_list(physical), rtdb_storage_encoding::list_value::ListValue::supports_numeric_arrow(field));
+    let packed = step::inspect_packed(packed_null_bytes, is_list(physical),
+        rtdb_storage_encoding::list_value::ListValue::supports_numeric_arrow(field));
     let map = matches!(physical.field.data_type(), DataType::Map(..));
     range.map(|row| ArrowCell { field, array, row }).all(|child| {
-        !(map && step::refuses_key(key_is_null(child))) && (!packed || clean_packed_null(child))
-            && selectable_cell(child, packed_null_bytes)
+        selectable_child(child, map, packed, packed_null_bytes)
     })
+}
+
+fn selectable_child(child: ArrowCell<'_>, map: bool, packed: bool, packed_null_bytes: bool) -> bool {
+    if map && step::refuses_key(key_is_null(child)) { return false; }
+    if packed && !clean_packed_null(child) { return false; }
+    selectable_cell(child, packed_null_bytes)
 }
 
 fn is_list(cell: ArrowCell<'_>) -> bool {
@@ -160,6 +178,10 @@ fn clean_packed_null(cell: ArrowCell<'_>) -> bool {
     let Ok(ArrowCell { field, array, row }) = cell.physical() else { return false; };
     if !array.is_null(row) { return true; }
     let Some(width) = field.data_type().primitive_width() else { return true; };
+    zero_slot(array, row, width)
+}
+
+fn zero_slot(array: &dyn arrow_array::Array, row: usize, width: usize) -> bool {
     let data = array.to_data();
     let Some((start, end)) = step::value_window(row, data.offset(), width) else { return false; };
     // A single row-writer chunk can retain the original bytes of a packed numeric null.

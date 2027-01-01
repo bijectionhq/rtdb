@@ -24,12 +24,14 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
     let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return Ok(None); };
     match read_legs(union, fields, memory)? {
         ReadLegs::Unreadable => Ok(None),
-        ReadLegs::Nested => {
-            let field = Field::new("", union.data_type().clone(), false);
-            Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)))
-        }
+        ReadLegs::Nested => Ok(checked_original(input)),
         ReadLegs::Legs { sources, plan, changed } => settle(input, union, sources, plan, changed, memory),
     }
+}
+
+fn checked_original(input: &ArrayRef) -> Option<ArrayRef> {
+    let field = Field::new("", input.data_type().clone(), false);
+    compatible_document_field(&field, false).then(|| Arc::clone(input))
 }
 
 /// The normalized legs of a union, in the order of its fields.
@@ -53,13 +55,21 @@ fn read_legs(union: &UnionArray, fields: &UnionFields, memory: &Arc<MemoryBudget
         let field = leg_field(field, &array);
         let logical = from_field(&field)?;
         let plain = plain_type(&logical);
-        if matches!(plain, LogicalType::Union(_) | LogicalType::Nothing) { return Ok(ReadLegs::Nested); }
+        if !flat_leg(plain) { return Ok(ReadLegs::Nested); }
         let name = leg_name(plain)?;
-        let same = names.insert(name.clone(), plain.clone()).map(|previous| previous == *plain);
-        plan = record_leg(plan, same, plain == &LogicalType::Null, logical.nullable());
+        plan = review_name(&mut names, plan, &name, plain, logical.nullable());
         sources.push((tag, field, array, logical, name));
     }
     Ok(ReadLegs::Legs { sources, plan, changed })
+}
+
+fn flat_leg(plain: &LogicalType) -> bool {
+    union_step::flat_type(matches!(plain, LogicalType::Union(_)), *plain == LogicalType::Nothing)
+}
+
+fn review_name(names: &mut BTreeMap<String, LogicalType>, plan: LegPlan, name: &str, plain: &LogicalType, nullable: bool) -> LegPlan {
+    let same = names.insert(name.to_owned(), plain.clone()).map(|previous| previous == *plain);
+    record_leg(plan, same, plain == &LogicalType::Null, nullable)
 }
 
 /// The field of a normalized leg, which admits nulls where the leg holds some.
@@ -78,21 +88,21 @@ fn settle(
     input: &ArrayRef, union: &UnionArray, sources: Vec<Child>, plan: LegPlan, changed: bool, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ArrayRef>> {
     let logical = LogicalType::join_all(sources.iter().map(|(_, _, _, ty, _)| ty));
-    match union_action(plan, matches!(logical, LogicalType::Union(_)), changed) {
-        UnionAction::CheckOriginal => {
-            let field = Field::new("", union.data_type().clone(), false);
-            return Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)));
-        }
+    let action = union_action(plan, matches!(logical, LogicalType::Union(_)), changed);
+    match action {
+        UnionAction::CheckOriginal => return Ok(checked_original(input)),
         UnionAction::LendOriginal => return Ok(Some(Arc::clone(input))),
-        UnionAction::ReplaceChildren => {
-            let fields = UnionFields::try_new(sources.iter().map(|(tag, ..)| *tag), sources.iter().map(|(_, field, ..)| field.clone())).map_err(invalid)?;
-            let children = sources.into_iter().map(|(_, _, array, ..)| array).collect();
-            let array = UnionArray::try_new(fields, union.type_ids().clone(), union.offsets().cloned(), children).map_err(invalid)?;
-            return Ok(Some(Arc::new(array)));
-        }
+        UnionAction::ReplaceChildren => return replace_children(union, sources),
         UnionAction::Repack => {}
     }
     repack(union, &sources, &logical, memory)
+}
+
+fn replace_children(union: &UnionArray, sources: Vec<Child>) -> Result<Option<ArrayRef>> {
+    let fields = UnionFields::try_new(sources.iter().map(|(tag, ..)| *tag), sources.iter().map(|(_, field, ..)| field.clone())).map_err(invalid)?;
+    let children = sources.into_iter().map(|(_, _, array, ..)| array).collect();
+    let array = UnionArray::try_new(fields, union.type_ids().clone(), union.offsets().cloned(), children).map_err(invalid)?;
+    Ok(Some(Arc::new(array)))
 }
 
 /// Copies the cells of a union into the canonical layout of `logical`.
@@ -166,13 +176,7 @@ fn aligned_child(
 ) -> Result<ArrayRef> {
     match source {
         Some((_, field, array, ..)) if field.data_type() == target.data_type() => Ok(Arc::clone(array)),
-        Some((_, field, array, ..)) => {
-            let bound = arrow_relayout_bound(array.as_ref(), field, target)?;
-            reservations.push(memory.reserve(bound)?);
-            let (physical, child) = relayout_arrow_column(Arc::clone(array), field, target)?;
-            if physical.data_type() != target.data_type() { return Err(invalid("Dense union child differs from its canonical layout")); }
-            Ok(child)
-        }
+        Some((_, field, array, ..)) => align_column(field, array, target, memory, reservations),
         None => {
             let null = Field::new(target.name(), DataType::Null, true);
             let array = Arc::new(arrow_array::NullArray::new(1));
@@ -182,26 +186,46 @@ fn aligned_child(
     }
 }
 
-#[allow(clippy::indexing_slicing, reason = "`normalize` picks one of the sources or the slot after them for nulls, and each position names a pushed array.")]
+fn align_column(field: &Field, array: &ArrayRef, target: &Field, memory: &Arc<MemoryBudget>,
+    reservations: &mut Vec<Arc<MemoryReservation>>) -> Result<ArrayRef> {
+    let bound = arrow_relayout_bound(array.as_ref(), field, target)?;
+    reservations.push(memory.reserve(bound)?);
+    let (physical, child) = relayout_arrow_column(Arc::clone(array), field, target)?;
+    if physical.data_type() != target.data_type() { return Err(invalid("Dense union child differs from its canonical layout")); }
+    Ok(child)
+}
+
 fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child], memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     if picks.is_empty() { return Ok(arrow_array::new_empty_array(target.data_type())); }
     let mut arrays = Vec::new();
     let mut reservations = Vec::new();
-    // At most 128 distinct Arrow tags, plus the synthesized null child.
-    let mut positions = [None; 129];
-    for (source, _) in picks.iter_mut() {
-        let (slot, fresh) = child_slot(&mut positions[*source], arrays.len());
-        if fresh {
-            arrays.push(aligned_child(sources.get(*source), target, memory, &mut reservations)?);
-        }
-        *source = slot;
-    }
+    align_picks(target, picks, sources, memory, &mut arrays, &mut reservations)?;
     if let [array] = arrays.as_slice() && identity_child(picks, array.len(), reservations.len()) {
         return Ok(Arc::clone(array));
     }
+    copy_aligned(target, picks, &arrays, memory)
+}
+
+fn align_picks(target: &Field, picks: &mut [(usize, usize)], sources: &[Child], memory: &Arc<MemoryBudget>,
+    arrays: &mut Vec<ArrayRef>, reservations: &mut Vec<Arc<MemoryReservation>>) -> Result<()> {
+    // At most 128 distinct Arrow tags, plus the synthesized null child.
+    let mut positions = [None; 129];
+    for (source, _) in picks.iter_mut() {
+        let position = positions.get_mut(*source).ok_or_else(|| invalid("Union child index exceeds tag capacity"))?;
+        let (slot, fresh) = child_slot(position, arrays.len());
+        if fresh {
+            arrays.push(aligned_child(sources.get(*source), target, memory, reservations)?);
+        }
+        *source = slot;
+    }
+    Ok(())
+}
+
+fn copy_aligned(target: &Field, picks: &[(usize, usize)], arrays: &[ArrayRef], memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     let base = crate::rows_only::base_charge(target.size(), 0).ok_or_else(overflow)?;
     let bound = picks.iter().try_fold(base, |bytes, &(source, row)| {
-        let cell = estimate_copy_cell_bytes(target, arrays[source].as_ref(), row)?;
+        let array = arrays.get(source).ok_or_else(|| invalid("Missing aligned union child"))?;
+        let cell = estimate_copy_cell_bytes(target, array.as_ref(), row)?;
         crate::rows_only::cell_charge(bytes, cell).ok_or_else(overflow)
     })?;
     let mut reservation = memory.reserve(bound)?;

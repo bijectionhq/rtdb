@@ -42410,7 +42410,11 @@
         "rtdb_columnar::apply::apply_step::lend_page": "rust/crates/columnar/src/apply/apply_step.rs",
         "rtdb_columnar::builders::builder_step::materialize_bit": "rust/crates/columnar/src/builders/builder_step.rs",
         "rtdb_columnar::float_vectors::float_vectors_step::numeric_leg": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
-        "rtdb_columnar::cells::cells_step::period_layout": "rust/crates/columnar/src/cells_step.rs"
+        "rtdb_columnar::cells::cells_step::period_layout": "rust/crates/columnar/src/cells_step.rs",
+        "rtdb_columnar::documents::documents_w34_step::document_leaf": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+        "rtdb_columnar::documents::union::union_step::flat_type": "rust/crates/columnar/src/documents/union_step.rs",
+        "rtdb_columnar::documents::floats::floats_step::infer_layout": "rust/crates/columnar/src/documents/floats_step.rs",
+        "rtdb_columnar::documents::canonical::canonical_step::inspect_packed": "rust/crates/columnar/src/documents/canonical_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47402,6 +47406,34 @@
           "find": "    period && endpoints\n",
           "replace": "    period\n",
           "defect": "Skip endpoint storage validation."
+        },
+        "columnar_document_leaf_mutant": {
+          "function": "rtdb_columnar::documents::documents_w34_step::document_leaf",
+          "file": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+          "find": "    null || scalar\n",
+          "replace": "    scalar\n",
+          "defect": "Reject null document leaves."
+        },
+        "columnar_flat_type_mutant": {
+          "function": "rtdb_columnar::documents::union::union_step::flat_type",
+          "file": "rust/crates/columnar/src/documents/union_step.rs",
+          "find": "    !union && !nothing\n",
+          "replace": "    !union\n",
+          "defect": "Keep a bottom leg in a flat union."
+        },
+        "columnar_infer_layout_mutant": {
+          "function": "rtdb_columnar::documents::floats::floats_step::infer_layout",
+          "file": "rust/crates/columnar/src/documents/floats_step.rs",
+          "find": "    undeclared && unambiguous\n",
+          "replace": "    undeclared\n",
+          "defect": "Skip validation for ambiguous legs."
+        },
+        "columnar_inspect_packed_mutant": {
+          "function": "rtdb_columnar::documents::canonical::canonical_step::inspect_packed",
+          "file": "rust/crates/columnar/src/documents/canonical_step.rs",
+          "find": "    inspect && packs(list, numeric)\n",
+          "replace": "    packs(list, numeric)\n",
+          "defect": "Inspect packed bytes without a request."
         }
       },
       "left_out": {
