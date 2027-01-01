@@ -80,26 +80,13 @@ impl PrefetchConfig {
 
 /// Refuses a page that has something beside its rows, except for a read that no state of a page may stop: that of an erase,
 /// which clears it. A merge does not read here.
-pub fn refuse_uncleared(rows_only: bool, memory: &MemoryBudget) -> Result<()> {
+fn refuse_uncleared(rows_only: bool, memory: &MemoryBudget) -> Result<()> {
     if rows_only || memory.may_go_beyond() { return Ok(()); }
     Err(crate::errors::UNCLEARED_PAGE.because("A stored page has bytes under a null or beside its rows"))
 }
 
 fn event_batch_iids_sorted(events: &EventBatch) -> bool {
-    use arrow_array::Array as _;
-    let Ok(iids) = events.iids() else {
-        return false;
-    };
-    match iids {
-        rtdb_columnar::IidView::Plain(values) => {
-            let offset = values.offset();
-            let len = values.len();
-            let Some(raw) = values.value_data().get(offset * 16..(offset + len) * 16) else { return false };
-            let (keys, tail) = raw.as_chunks::<16>();
-            tail.is_empty() && keys.is_sorted()
-        }
-        _ => false,
-    }
+    events.iids().ok().and_then(|view| view.plain_keys()).is_some_and(|keys| keys.is_sorted())
 }
 
 /// The first and second eight bytes of a digest, as little-endian words.
@@ -260,6 +247,33 @@ pub struct OpenedLayout {
 pub enum DataProjection<'a> {
     Full,
     PutColumns(&'a [String]),
+}
+
+/// One decoded page held against the current read, including the verified order
+/// of its IID column. A point pass may keep the allocation for later gathering.
+pub struct AdmittedPage {
+    events: Arc<EventBatch>,
+    iids_sorted: bool,
+    charge: Arc<MemoryReservation>,
+}
+
+impl AdmittedPage {
+    pub fn events(&self) -> &EventBatch { &self.events }
+    pub fn charge(&self) -> &MemoryReservation { &self.charge }
+
+    pub fn ordered_iids(&self) -> Option<&[[u8; 16]]> {
+        if !self.iids_sorted { return None; }
+        self.events.iids().ok()?.plain_keys()
+    }
+
+    fn into_events(self) -> (Arc<EventBatch>, bool, Arc<MemoryReservation>) {
+        (self.events, self.iids_sorted, self.charge)
+    }
+
+    pub fn into_index_batch(self) -> Result<Arc<IndexBatch>> {
+        let budget = Arc::clone(self.charge.budget());
+        IndexBatch::from_funded(FundedBatch::admit_transport(self.events.arrow().clone(), self.charge, None)?, &budget)
+    }
 }
 
 /// Precomputed projection identity avoiding repeated SHA-256 hashing across pages of one scan.
@@ -802,19 +816,26 @@ mod decoding {
             &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
             include_builder_bound: bool,
         ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-            self.admit_event_batch_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound).await
+            self.admit_page(page, memory, PreparedProjection::new(projection), include_builder_bound).await.map(AdmittedPage::into_events)
         }
 
-        pub(super) async fn admit_event_batch_prepared(
+        /// Read the requested cells of a point page in an already opened file.
+        pub async fn point_page(&self, page: usize, memory: &Arc<MemoryBudget>, columns: &[String]) -> Result<AdmittedPage> {
+            self.storage.record_batch_requested();
+            tracing::debug!(target: "rtdb::query::point", extent = %self.key(), page, ?columns, "Read point event page");
+            self.admit_page(page, memory, PreparedProjection::new(DataProjection::PutColumns(columns)), true).await
+        }
+
+        pub(super) async fn admit_page(
             &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
             include_builder_bound: bool,
-        ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+        ) -> Result<AdmittedPage> {
             #[cfg(feature = "parquet")]
             if let Some(opened) = &self.parquet {
                 let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
                 let built = Arc::new(self.events(batch)?);
                 let sorted = event_batch_iids_sorted(&built);
-                return Ok((built, sorted, charged));
+                return Ok(AdmittedPage { events: built, iids_sorted: sorted, charge: charged });
             }
             let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None).await?;
             let (events, iids_sorted) = match &entry.events {
@@ -825,7 +846,7 @@ mod decoding {
                     (built, sorted)
                 }
             };
-            Ok((events, iids_sorted, charged))
+            Ok(AdmittedPage { events, iids_sorted, charge: charged })
         }
 
         /// Decodes an event page bypassing the decoded hot-batch cache so erasure audits verify live keys.
@@ -2607,7 +2628,7 @@ mod keyed_reads {
             &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
         ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
             self.file.storage().record_batch_requested();
-            self.file.admit_event_batch_prepared(page, memory, prepared, true).await
+            self.file.admit_page(page, memory, prepared, true).await.map(AdmittedPage::into_events)
         }
 
         #[allow(dead_code)]
@@ -2850,7 +2871,7 @@ async fn open_uncached_keyed_trie(
 }
 
 /// The bytes of `page` as its decoder takes them. [`PageDecoder::page_bound`] covers a copy.
-pub fn page_buffer(decoder: &PageDecoder, page: usize, bytes: CacheLease) -> Result<Buffer> {
+fn page_buffer(decoder: &PageDecoder, page: usize, bytes: CacheLease) -> Result<Buffer> {
     // A cached page must release the rest of a whole object when the query is done reading it.
     if bytes.is_partial_allocation() { decoder.own_page(page, bytes.as_slice()) }
     else { Ok(Buffer::from(Bytes::from_owner(bytes))) }

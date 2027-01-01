@@ -7,12 +7,11 @@ use crate::invalid;
 use std::{cmp::Reverse, collections::BTreeMap, sync::Arc};
 
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_columnar::FundedBatch;
 #[cfg(test)]
 use rtdb_columnar::IidView;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{batch::EventBatch, metadata::MetadataNode, trie::TemporalSummary};
-use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, refuse_uncleared, route_pages};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_format::{metadata::MetadataNode, trie::TemporalSummary};
+use rtdb_fold_persisted::persisted::{AdmittedPage, PageReader, RoutedPages, read_metadata, read_point_directory, route_pages};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointSettling, PointVisitor, ScanSource, SoughtPage, share_a_row, visit_buffered_pages};
@@ -59,12 +58,11 @@ impl PointPass<'_, '_, '_> {
         let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns());
         visit_buffered_pages(round.iter().map(|page| page.page), |page| Box::pin(async move {
             check_cancelled()?;
-            file.storage().record_batch_requested();
-            decode_point_page(file, page, put_columns, memory).await
-        }), |page, (batch, charge)| {
+            file.point_page(page, memory, put_columns).await
+        }), |page, batch| {
             check_cancelled()?;
             let expected = self.pages.get(&page).and_then(|(_, rows)| *rows);
-            self.accept(file, page, expected, batch, charge)
+            self.accept(file, page, expected, batch)
         }).await
     }
 
@@ -80,21 +78,22 @@ impl PointPass<'_, '_, '_> {
             if !index_source_step::within_limit(max_rows, self.inspected, count) { return Ok(false); }
         }
         let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns());
-        let (batch, charge) = serial_batch(file, page, put_columns, memory).await?;
-        if expected.is_none() && !index_source_step::within_limit(max_rows, self.inspected, batch.len()) { return Ok(false); }
-        self.accept(file, page, expected, batch, charge)
+        let batch = serial_batch(file, page, put_columns, memory).await?;
+        if expected.is_none() && !index_source_step::within_limit(max_rows, self.inspected, batch.events().len()) { return Ok(false); }
+        self.accept(file, page, expected, batch)
     }
 
     fn accept(
-        &mut self, file: &PageReader, page: usize, expected: Option<usize>, batch: EventBatch, charge: Arc<MemoryReservation>,
+        &mut self, file: &PageReader, page: usize, expected: Option<usize>, admitted: AdmittedPage,
     ) -> Result<bool> {
+        let batch = admitted.events();
         if !index_source_step::count_matches(expected, batch.len()) {
             return Err(file.damaged("Data page differs from its published row count"));
         }
         self.inspected = index_source_step::inspected_rows(self.inspected, batch.len());
         let page = u32::try_from(page).map_err(|error| invalid(crate::errors::POINT_PAGE, error.to_string()))?;
         if batch.is_empty() { return Ok(true); }
-        let asked = self.asked_rows(&batch)?;
+        let asked = self.asked_rows(&admitted)?;
         let mut matched_put = false;
         for (row, header) in asked {
             matched_put = index_source_step::matched_put(matched_put, header.op == EventOp::Put);
@@ -103,18 +102,26 @@ impl PointPass<'_, '_, '_> {
             if !(self.visit)(event, batch.entity_key(row)?)? { return Ok(false); }
         }
         if let Some(reuse) = index_source_step::reuse_page(matched_put, self.read.reuse) {
-            reuse.keep((self.read.trie.key.clone(), page), &batch, charge);
+            reuse.keep((self.read.trie.key.clone(), page), admitted);
         }
         Ok(true)
     }
 
-    fn asked_rows(&mut self, batch: &EventBatch) -> Result<Vec<(usize, EventHeader)>> {
-        let iids = batch.iids()?;
+    fn asked_rows(&mut self, page: &AdmittedPage) -> Result<Vec<(usize, EventHeader)>> {
+        let batch = page.events();
         let mut asked = Vec::new();
-        for row in 0..batch.len() {
-            if let Some(keys) = self.read.keys && !keys.contains(&iids.get(row)?) { continue; }
-            let Some(header) = self.read.trie.clip_header(batch.header(row)?) else { continue; };
-            asked.push((row, header));
+        let mut offer = |row| -> Result<()> {
+            if let Some(header) = self.read.trie.clip_header(batch.header(row)?) { asked.push((row, header)); }
+            Ok(())
+        };
+        if let (Some(keys), Some(ordered)) = (self.read.keys, page.ordered_iids()) {
+            for (_, row) in rtdb_format::matching_iid_rows(ordered, keys.iter()) { offer(row)?; }
+        } else {
+            let iids = batch.iids()?;
+            for row in 0..batch.len() {
+                if let Some(keys) = self.read.keys && !keys.contains(&iids.get(row)?) { continue; }
+                offer(row)?;
+            }
         }
         if let Some(rows) = &mut self.rows {
             for (_, header) in &asked { rows.offer(*header); }
@@ -127,14 +134,9 @@ impl PointPass<'_, '_, '_> {
 
 async fn serial_batch(
     file: &mut PageReader, page: usize, put_columns: &[String], memory: &Arc<MemoryBudget>,
-) -> Result<(EventBatch, Arc<MemoryReservation>)> {
-    if file.ensure_parquet(memory).await?.is_some() {
-        let (record, charge) = file.decode_event_page(page, memory, DataProjection::PutColumns(put_columns), true).await?;
-        return Ok((file.events(record)?, charge));
-    }
-    file.storage().record_batch_requested();
-    file.open(memory).await?;
-    decode_point_page(file, page, put_columns, memory).await
+) -> Result<AdmittedPage> {
+    if file.ensure_parquet(memory).await?.is_none() { file.open(memory).await?; }
+    file.point_page(page, memory, put_columns).await
 }
 
 async fn route_points(storage: &Arc<BufferPool>, read: &PointRead<'_>) -> Result<(RoutedPages, Vec<Vec<Iid>>)> {
@@ -181,9 +183,7 @@ async fn row_file(storage: &Arc<BufferPool>, read: &PointRowRead<'_>) -> Result<
 async fn buffered_rows(file: &PageReader, read: &PointRowRead<'_>, loaded: &mut LoadedPages) -> Result<bool> {
     let PointRowRead { trie, pages, put_columns, memory, check_cancelled, .. } = *read;
     visit_buffered_pages(pages.iter().map(|page| *page as usize), |page| Box::pin(async move {
-        file.storage().record_batch_requested();
-        let (batch, lease) = file.decode_opened_event_page(page, memory, DataProjection::PutColumns(put_columns), true).await?;
-        IndexBatch::from_funded(FundedBatch::admit_transport(batch, lease, None)?, memory)
+        file.point_page(page, memory, put_columns).await?.into_index_batch()
     }), |page, batch| {
         check_cancelled()?;
         loaded.push(((trie.key.clone(), page as u32), batch));
@@ -233,8 +233,7 @@ impl ScanSource for IndexScanSource {
         if try_buffered_rows(&mut file, &read, loaded).await? { return Ok(()); }
         let PointRowRead { trie, pages, put_columns, memory, .. } = read;
         for &page in pages {
-            let (batch, lease) = file.decode_event_page(page as usize, memory, DataProjection::PutColumns(put_columns), true).await?;
-            let batch = IndexBatch::from_funded(FundedBatch::admit_transport(batch, lease, None)?, memory)?;
+            let batch = serial_batch(&mut file, page as usize, put_columns, memory).await?.into_index_batch()?;
             loaded.push(((trie.key.clone(), page), batch));
         }
         Ok(())
@@ -280,25 +279,6 @@ async fn newest_first(
 }
 
 fn unopened() -> Anomaly { invalid(crate::errors::PAGE_ROWS, "A page is read before its data file is open") }
-
-/// A primary page for a point read, decoded under the query's budget.
-async fn decode_point_page(
-    file: &PageReader, page: usize, put_columns: &[String], memory: &Arc<MemoryBudget>,
-) -> Result<(EventBatch, Arc<MemoryReservation>)> {
-    let opened = file.opened().ok_or_else(unopened)?;
-    let reader = &opened.layout.decoder;
-    let wire = file.read_page(page, memory).await?;
-    tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
-    let bound = opened.layout.page_decode_bound(page, &wire, true).map_err(|error| file.told(error))?;
-    let charged = memory.reserve(bound)?;
-    let batch = page_buffer(reader, page, wire).and_then(|wire| reader.decode_event_page(page, wire, put_columns))
-        .and_then(|batch| {
-            refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;
-            Ok(batch)
-        })
-        .map_err(|error| file.told(error))?;
-    Ok((file.events(batch)?, charged))
-}
 
 /// Visits pages up to the row limit and returns the number of rows visited.
 /// `None` means the next page exceeded the limit after any earlier pages were visited.

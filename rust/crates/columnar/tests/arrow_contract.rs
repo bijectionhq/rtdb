@@ -256,6 +256,11 @@ fn run_end_slices_and_every_width_read_logical_rows() {
         let slice = array.slice(1, 4);
         let view = IidView::new(slice.as_ref()).unwrap();
         assert_eq!(view.len(), 4);
+        if width.is_none() {
+            assert_eq!(view.plain_keys().unwrap(), &[[1; 16], [1; 16], [2; 16], [2; 16]]);
+        } else {
+            assert!(view.plain_keys().is_none());
+        }
         assert_eq!((0..view.len()).map(|row| view.get(row).unwrap()).collect::<Vec<_>>(), iids[1..5]);
         assert_eq!((0..4).map(|row| view.iid(row).unwrap()).collect::<Vec<_>>(), iids[1..5]);
         assert!(view.get(4).is_err());

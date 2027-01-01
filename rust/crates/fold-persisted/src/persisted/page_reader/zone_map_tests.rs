@@ -694,6 +694,19 @@ use super::*;
         assert_eq!(PageReader::page_decodes(&storage), 2);
         assert_eq!(storage.budget().decoded_cache_stats().entry_count, 2);
 
+        {
+            let file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
+            let reads = data_reads.load(Ordering::SeqCst);
+            let held = file.point_page(0, &memory, &id_only).await.unwrap();
+            let header = held.events().header(0).unwrap();
+            let gathered = held.into_index_batch().unwrap();
+            assert_eq!(gathered.headers(), &[header]);
+            assert!(file.point_page(0, &MemoryBudget::new(1), &id_only).await.is_err());
+            assert_eq!(PageReader::page_decodes(&storage), 2);
+            assert_eq!(data_reads.load(Ordering::SeqCst), reads);
+        }
+        assert_eq!(memory.used_bytes(), 0);
+
         // Cryptographic erasure invalidation immediately purges BOTH full and projected cached entries and releases MemoryBudget.
         let purged = PageReader::invalidate_decoded_unit(&storage, &trie.data_key());
         assert_eq!(purged, 2);

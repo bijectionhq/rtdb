@@ -5,9 +5,8 @@ mod source_step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
-use rtdb_columnar::FundedBatch;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::batch::EventBatch;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_persisted::persisted::AdmittedPage;
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::IidScope;
@@ -102,12 +101,7 @@ type PointPageKey = (TrieKey, u32);
 
 pub struct PointPages {
     put_columns: Vec<String>,
-    pages: parking_lot::Mutex<BTreeMap<PointPageKey, PointPage>>,
-}
-
-struct PointPage {
-    batch: EventBatch,
-    charge: Arc<MemoryReservation>,
+    pages: parking_lot::Mutex<BTreeMap<PointPageKey, AdmittedPage>>,
 }
 
 impl PointPages {
@@ -117,11 +111,11 @@ impl PointPages {
 
     pub fn put_columns(&self) -> &[String] { &self.put_columns }
 
-    pub fn keep(&self, key: (TrieKey, u32), batch: &EventBatch, charge: Arc<MemoryReservation>) {
+    pub fn keep(&self, key: (TrieKey, u32), batch: AdmittedPage) {
         let mut pages = self.pages.lock();
-        let bytes = pages.values().fold(charge.bytes(), |bytes, page| source_step::total_bytes(bytes, page.charge.bytes()));
-        if source_step::fits_cache(bytes, charge.budget().limit_bytes()) {
-            pages.insert(key, PointPage { batch: batch.clone(), charge });
+        let bytes = pages.values().fold(batch.charge().bytes(), |bytes, page| source_step::total_bytes(bytes, page.charge().bytes()));
+        if source_step::fits_cache(bytes, batch.charge().budget().limit_bytes()) {
+            pages.insert(key, batch);
         }
     }
 
@@ -131,8 +125,7 @@ impl PointPages {
 
     pub fn take(&self, trie: &TrieKey, page: u32) -> Result<Option<Arc<IndexBatch>>> {
         let Some(held) = self.pages.lock().remove(&(trie.clone(), page)) else { return Ok(None); };
-        let budget = Arc::clone(held.charge.budget());
-        IndexBatch::from_funded(FundedBatch::admit_transport(held.batch.arrow().clone(), held.charge, None)?, &budget).map(Some)
+        held.into_index_batch().map(Some)
     }
 
     pub fn clear(&self) { self.pages.lock().clear(); }

@@ -47,5 +47,8 @@ mod tests {
         }
         let probes = [Iid([0x7f; 16]), Iid([0x80; 16]), Iid::MAX];
         assert_eq!(matching_iid_rows(&keys, &probes).collect::<Vec<_>>(), [(0, 4096), (1, 4097), (2, 4098)]);
+        let selection = std::collections::BTreeSet::from([Iid::MAX, Iid::MIN, Iid([0x80; 16])]);
+        assert_eq!(matching_iid_rows(&keys, selection.iter().copied()).collect::<Vec<_>>(),
+            [(0, 0), (0, 1), (0, 2), (1, 4097), (2, 4098)]);
     }
 }

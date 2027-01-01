@@ -55,6 +55,15 @@ impl<'a> IidView<'a> {
 
     pub fn is_empty(&self) -> bool { self.len() == 0 }
 
+    /// One key per logical row, where the column is plain. Respect Arrow slices.
+    pub fn plain_keys(&self) -> Option<&'a [[u8; 16]]> {
+        let Self::Plain(values) = *self else { return None };
+        let start = values.offset().checked_mul(16)?;
+        let end = start.checked_add(values.len().checked_mul(16)?)?;
+        let (keys, tail) = values.value_data().get(start..end)?.as_chunks::<16>();
+        tail.is_empty().then_some(keys)
+    }
+
     pub fn get(&self, index: usize) -> Result<Iid> {
         if crate::values_step::row_out_of_bounds(index, self.len()) {
             return Err(Anomaly::from_code(crate::errors::IID_INDEX, "IID row index exceeds array length"));
