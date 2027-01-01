@@ -42,8 +42,8 @@ pub struct Rules<'a, E> {
 
 /// The messages of some descriptors.
 pub struct Schemas<E> {
+    /// Ordered by full name, with the same indices that child fields use.
     messages: Vec<MessageSchema<E>>,
-    places: BTreeMap<String, usize>,
 }
 
 pub struct MessageSchema<E> {
@@ -113,17 +113,19 @@ impl<E> Schemas<E> {
             collect_descriptor(&mut messages, descriptor);
         }
         let sizes: BTreeMap<&str, usize> = descriptors.iter().flat_map(|(_, sizes)| sizes.iter()).copied().collect();
-        let places: BTreeMap<String, usize> = messages.keys().cloned().zip(0..).collect();
-        let maps: BTreeSet<String> = messages.iter()
+        let places: BTreeMap<&str, usize> = messages.keys().map(String::as_str).zip(0..).collect();
+        let maps: BTreeSet<&str> = messages.iter()
             .filter(|(_, message)| message.options.as_ref().is_some_and(|options| options.map_entry()))
-            .map(|(name, _)| name.clone()).collect();
+            .map(|(name, _)| name.as_str()).collect();
         let children = Children { places: &places, sizes: &sizes, maps: &maps };
-        let messages = messages.into_iter().map(|(name, message)| MessageSchema::of(&name, message, &children, rules)).collect();
-        Self { messages, places }
+        let messages = messages.iter().map(|(name, message)| MessageSchema::of(name, message, &children, rules)).collect();
+        Self { messages }
     }
 
     pub fn schema<M: Name>(&self) -> Option<&MessageSchema<E>> {
-        self.places.get(&format!(".{}", M::full_name())).and_then(|place| self.messages.get(*place))
+        let name = M::full_name();
+        let place = self.messages.binary_search_by(|message| message.name.cmp(&name)).ok()?;
+        self.messages.get(place)
     }
 
     /// Walks through a message of `schema`. The rule of each message in it is asked only if `admits`.
@@ -135,7 +137,7 @@ impl<E> Schemas<E> {
     fn check<'a>(&'a self, bytes: &[u8], schema: &'a MessageSchema<E>, admits: bool, depth: usize) -> Result<Walked, Fault<'a, E>> {
         let mut fields = bytes;
         let mut walked = Walked::default();
-        let mut entries = BTreeMap::<u32, usize>::new();
+        let mut entries = EntryCounts::default();
         while !fields.is_empty() {
             let (tag, wire) = decode_key(&mut fields).map_err(Fault::Malformed)?;
             let field = match field_at(&schema.numbers, schema.extensions, tag) {
@@ -176,21 +178,26 @@ fn collect_descriptor(messages: &mut BTreeMap<String, DescriptorProto>, descript
     }
 }
 
+/// The adapter limits a single field of a query. Keep its count on the stack, even for interleaved occurrences.
+#[derive(Default)]
+struct EntryCounts {
+    first: Option<(u32, usize)>,
+    others: BTreeMap<u32, usize>,
+}
+
 /// Charges one occurrence of `field` and counts it against the most entries that its rule permits.
-fn charge_field(walked: Walked, entries: &mut BTreeMap<u32, usize>, tag: u32, field: &FieldSchema) -> Walked {
+fn charge_field(walked: Walked, entries: &mut EntryCounts, tag: u32, field: &FieldSchema) -> Walked {
     let too_many = record_limit(entries, tag, field.most);
     fields_rule::merge_walks(walked, Walked { memory: field.memory.each, too_many })
 }
 
-fn record_limit(entries: &mut BTreeMap<u32, usize>, tag: u32, most: Option<usize>) -> bool {
-    if let Some(most) = most {
-        let count = entries.entry(tag).or_default();
-        let (next, over) = fields_rule::count_step(*count, most);
-        *count = next;
-        over
-    } else {
-        false
-    }
+fn record_limit(entries: &mut EntryCounts, tag: u32, most: Option<usize>) -> bool {
+    let Some(most) = most else { return false };
+    let (first, count) = entries.first.get_or_insert((tag, 0));
+    let count = if *first == tag { count } else { entries.others.entry(tag).or_default() };
+    let (next, over) = fields_rule::count_step(*count, most);
+    *count = next;
+    over
 }
 
 fn skip_value<'a, E>(wire: WireType, tag: u32, fields: &mut &[u8], memory: FieldMemory, total: &mut usize) -> Result<(), Fault<'a, E>> {
@@ -218,19 +225,19 @@ fn collect(messages: &mut BTreeMap<String, DescriptorProto>, parent: &str, mut m
 
 /// What the schema of a message says of the messages in its fields, by their type names.
 struct Children<'a> {
-    places: &'a BTreeMap<String, usize>,
+    places: &'a BTreeMap<&'a str, usize>,
     sizes: &'a BTreeMap<&'a str, usize>,
-    maps: &'a BTreeSet<String>,
+    maps: &'a BTreeSet<&'a str>,
 }
 
 impl<E> MessageSchema<E> {
     #[allow(clippy::expect_used, reason = "protoc declares the type of every message field in the embedded descriptors, and the build writes the size of each.")]
-    fn of(name: &str, message: DescriptorProto, children: &Children<'_>, rules: &Rules<'_, E>) -> Self {
-        let (numbers, fields) = message.field.into_iter().map(|field| {
+    fn of(name: &str, message: &DescriptorProto, children: &Children<'_>, rules: &Rules<'_, E>) -> Self {
+        let (numbers, fields) = message.field.iter().map(|field| {
             let child = (field.r#type() == Type::Message)
                 .then(|| *children.places.get(field.type_name()).expect("a message field has a declared type"));
             let size = child.map_or(0, |_| *children.sizes.get(field.type_name()).expect("a declared message has a size"));
-            let memory = field_memory(&field, size, children.maps.contains(field.type_name()));
+            let memory = field_memory(field, size, children.maps.contains(field.type_name()));
             (field.number() as u32, FieldSchema { child, memory, most: (rules.most)(name, field.name()) })
         }).unzip();
         Self {
@@ -259,6 +266,20 @@ mod tests {
     use crate::{error::v1::Error, idle_owner::v1::{MarkReply, MarkRequest}};
 
     #[test]
+    fn full_names_and_child_indices_use_the_same_sorted_table() {
+        assert!(OWN.messages.windows(2).all(|pair| pair[0].name < pair[1].name));
+        let reply = OWN.schema::<MarkReply>().unwrap();
+        let error = OWN.schema::<Error>().unwrap();
+        assert_eq!(reply.name, MarkReply::full_name());
+        assert_eq!(error.name, Error::full_name());
+        let field = field_at(&reply.numbers, reply.extensions, 15).unwrap();
+        let child = reply.fields[field].child.unwrap();
+        assert!(std::ptr::eq(error, &OWN.messages[child]));
+        let empty = Schemas::<Infallible> { messages: Vec::new() };
+        assert!(empty.schema::<MarkReply>().is_none());
+    }
+
+    #[test]
     fn an_empty_message_adds_no_charge_or_limit_violation() {
         let schema = OWN.schema::<MarkRequest>().unwrap();
         let empty = OWN.walk(schema, &[], false).unwrap();
@@ -273,7 +294,7 @@ mod tests {
 
     #[test]
     fn a_later_sibling_cannot_clear_a_limit_or_wrap_memory() {
-        let mut entries = BTreeMap::new();
+        let mut entries = EntryCounts::default();
         assert!(!record_limit(&mut entries, 1, Some(1)));
         let first = Walked { memory: usize::MAX - 1, too_many: record_limit(&mut entries, 1, Some(1)) };
         let second = Walked { memory: 2, too_many: record_limit(&mut entries, 2, None) };
@@ -282,12 +303,35 @@ mod tests {
         assert_eq!(fields_rule::merge_walks(second, first), combined);
         assert_eq!(fields_rule::charge_skipped(5, 3, true, 4), 17);
         assert_eq!(fields_rule::charge_skipped(5, 3, false, 4), 5);
-        assert_eq!(entries.get(&1), Some(&2));
-        assert!(!entries.contains_key(&2));
+        assert_eq!(entries.first, Some((1, 2)));
+        assert!(entries.others.is_empty());
         assert!(record_limit(&mut entries, 2, Some(0)));
         assert_eq!(fields_rule::count_step(usize::MAX - 1, usize::MAX), (usize::MAX, false));
         assert_eq!(fields_rule::count_step(usize::MAX, usize::MAX), (usize::MAX, false));
         assert_eq!(fields_rule::count_step(usize::MAX, usize::MAX - 1), (usize::MAX, true));
+    }
+
+    #[test]
+    fn interleaved_limited_fields_keep_independent_counts_per_message() {
+        let schemas = Schemas::<Infallible>::of(&[(crate::DESCRIPTOR, crate::MESSAGE_SIZES)], &Rules {
+            extensions: &|_| &[],
+            most: &|_, name| match name {
+                "w" => Some(2),
+                "time_micros" => Some(1),
+                _ => None,
+            },
+            admit: &|_| None,
+        });
+        let schema = schemas.schema::<MarkReply>().unwrap();
+        let mut frame = MarkReply { w: 1, time_micros: None, error: None }.encode_to_vec();
+        let time = MarkReply { w: 0, time_micros: Some(5), error: None }.encode_to_vec();
+        let w = frame.clone();
+        frame.extend_from_slice(&time);
+        frame.extend_from_slice(&w);
+        assert!(!schemas.walk(schema, &frame, true).unwrap().too_many);
+        assert!(schemas.walk(schema, &[frame.as_slice(), &w].concat(), true).unwrap().too_many);
+        assert!(schemas.walk(schema, &[frame.as_slice(), &time].concat(), true).unwrap().too_many);
+        assert!(!schemas.walk(schema, &frame, true).unwrap().too_many);
     }
 
     #[test]

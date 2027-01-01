@@ -78,6 +78,13 @@ pub fn field_at(fields: &[u32], extensions: &[u32], number: u32) -> Result<usize
     if find(extensions, number).is_some() {
         return Err(Outside::Extension);
     }
+    // Most messages declare consecutive fields starting at one. Check the actual tag even there.
+    if number > 0 {
+        let place = (number - 1) as usize;
+        if place < fields.len() && fields[place] == number {
+            return Ok(place);
+        }
+    }
     match find(fields, number) {
         Some(at) => Ok(at),
         None => Err(Outside::NoField),
@@ -87,6 +94,17 @@ pub fn field_at(fields: &[u32], extensions: &[u32], number: u32) -> Result<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dense_and_reordered_tables_give_extensions_precedence_over_the_numbered_slot() {
+        for fields in [[1, 2, 3, 4], [4, 2, 3, 7], [3, 1, 9, 2]] {
+            for number in [0, 1, 2, 3, 4, 7, 9, u32::MAX] {
+                let expected = fields.iter().position(|&tag| tag == number).ok_or(Outside::NoField);
+                assert_eq!(field_at(&fields, &[], number), expected);
+                assert_eq!(field_at(&fields, &[number], number), Err(Outside::Extension));
+            }
+        }
+    }
 
     #[test]
     fn certificate_tags_override_their_descriptor_only_in_the_named_message() {
