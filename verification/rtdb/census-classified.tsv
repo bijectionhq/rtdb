@@ -1170,6 +1170,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_utf8	shell	takes the valu
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	at_owner	shell	Copies the requested cut with the owner database identity.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	backfill_cell	shell	reads the value that a definition gives to older rows
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	bind_answers	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	bind_recordings	shell	checks every top-level and fused answer against the erasure mask, pairs each local slot with its present top-level observation in request order, and reserves the gathered handles only when there are any; open callees: check_answer_erasure, AnswerRecording::of, QueryReplay::record_parts, reserve_answers
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build	shell	passes a column to the builder of its type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_bytes	shell	gathers a column of a byte type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_column_from_slices	shell	gives an unread column as nulls, shares the stored buffers or gathers the cells
@@ -1330,6 +1331,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_base_table_access	she
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_custody	shell	Accumulates the scanned entries with counted_on under the stats lock.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_filter_column	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_index_scan	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_local_answers	shell	binds the recordings, seals each present slot through the reserved batch in request order, refuses a recording without a batch and confirms the batch last; open callees: bind_recordings, seal_answer, confirm_answers
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_plan	shell	Writes the chosen plan at the query ordinal in the optional statistics sink sized by plan_slots.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_window_erasure	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -1689,6 +1691,7 @@ rust/crates/adapter-feeds/src/read_tokens.rs	check_readable	shell	asks the issue
 rust/crates/adapter-feeds/src/read_tokens.rs	confirm_answers	shell	passes the call to the custody
 rust/crates/adapter-feeds/src/read_tokens.rs	issuer	shell	wraps the issuer of the current key
 rust/crates/adapter-feeds/src/read_tokens.rs	new	shell	Constructs answer custody with the supplied database and key material.
+rust/crates/adapter-feeds/src/read_tokens.rs	of	shell	copies the database of the witness cut beside the handle, body and recipe of one record_parts encoding; seal_answer checks that database with is_own
 rust/crates/adapter-feeds/src/read_tokens.rs	open_claim	shell	passes the claim to tokens::open_claim, which decides
 rust/crates/adapter-feeds/src/read_tokens.rs	open_count_answer	shell	opens both tokens, charges the bytes and leaves the binding to open_recorded
 rust/crates/adapter-feeds/src/read_tokens.rs	open_query_witness	shell	opens both tokens, charges the bytes and leaves the binding to into_live_witness and check_context
