@@ -782,7 +782,8 @@ impl CutUpload {
             None => Vec::new(),
             Some(frozen) => {
                 let records = upload_frozen(self.database, &frozen, &catalog, &stores, &self.memory, self.seed, &self.masked).await?;
-                let keys = records.iter().map(|(record, _)| published_keys(record)).collect::<Result<Vec<_>>>()?.concat();
+                drop(frozen);
+                let keys = publication_keys(records.iter().map(|(record, _)| record))?;
                 CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.through, &keys).await?;
                 records
             }
@@ -2931,23 +2932,32 @@ pub(super) fn prepare_job(
     Ok(Some(PublicationRequest::prepare(publication, request.ledger.clone())?))
 }
 
-/// The store keys of every object `record` adds: its outputs' data, metadata and derived files, and its derivations'.
+/// The store keys the log tail must claim for this job.
 pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
-    let mut keys = record.wire().outputs.iter().flat_map(|file| file.object_names())
-        .chain(record.derivations().iter().flat_map(rtdb_catalog::Derivation::object_names))
-        .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?) })
-        .collect::<Result<Vec<_>>>()?;
-    if let Some(cold) = record.cold_replacement() {
-        keys.push(cold.summary.manifest_key.clone());
-        keys.extend(cold.manifest.referenced_objects()?);
-    }
-    // A cold manifest's successor uploads its section objects and the successor manifest itself; the tail holds both
-    // until a root names them.
-    if let Some(cold) = record.cold_successor() {
-        for name in cold.object_names() {
+    publication_keys(std::iter::once(record))
+}
+
+/// A flush normally adds a data and a metadata object per table, with all names claimed in publication order.
+fn publication_keys<'a>(records: impl ExactSizeIterator<Item = &'a PublishRecord>) -> Result<Vec<ObjectKey>> {
+    let mut keys = Vec::with_capacity(records.len().saturating_mul(2));
+    for record in records {
+        let names = record.wire().outputs.iter().flat_map(|file| file.object_names())
+            .chain(record.derivations().iter().flat_map(rtdb_catalog::Derivation::object_names));
+        for name in names {
             keys.push(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?);
         }
-        keys.push(cold.successor_summary.manifest_key.clone());
+        if let Some(cold) = record.cold_replacement() {
+            keys.push(cold.summary.manifest_key.clone());
+            keys.extend(cold.manifest.referenced_objects()?);
+        }
+        // A successor uploads its section objects and the successor manifest itself.
+        // The tail holds both until a root names them.
+        if let Some(cold) = record.cold_successor() {
+            for name in cold.object_names() {
+                keys.push(ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?);
+            }
+            keys.push(cold.successor_summary.manifest_key.clone());
+        }
     }
     Ok(keys)
 }
@@ -2972,6 +2982,29 @@ pub(super) mod publication_tests {
         ) -> Result<JobReply> {
             unreachable!("no remote workers")
         }
+    }
+
+    #[tokio::test]
+    async fn a_flush_claims_objects_from_all_tables_in_publication_order() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+        let epoch = writer.authority().unwrap();
+        let upload = writer.flush_writer().begin_cut(epoch, Trigger::Park).await.unwrap().unwrap();
+        let through = upload.through;
+        let uploaded = upload.upload().await.unwrap();
+        assert!(uploaded.publications.len() >= 2);
+        let records = uploaded.publications.iter().map(|(record, _)| record);
+        let expected: Vec<_> = records.clone().flat_map(|record| record.added_objects().unwrap())
+            .map(|name| ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name).unwrap()).unwrap()).collect();
+        assert_eq!(publication_keys(records).unwrap(), expected);
+        let claims = CollectionRecords::new(cell.store.as_ref()).log_tail_claims(DATABASE).await.unwrap();
+        for key in expected {
+            assert!(claims.iter().any(|claim| claim.object == key && matches!(claim.claimant,
+                rtdb_unit_store::publication::claims::Claimant::LogTail { position, projected: Version(0) } if position == through.0)));
+        }
+        assert!(publication_keys(std::iter::empty()).unwrap().is_empty());
     }
 
     #[tokio::test]
