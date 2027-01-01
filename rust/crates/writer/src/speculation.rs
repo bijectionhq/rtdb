@@ -320,6 +320,9 @@ pub struct SpeculativeHead {
     max_in_flight: usize,
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
+    /// A read of the acknowledged prefix, independent of any staged writes.
+    /// The physical image, masks and witness can change even at the same cut.
+    durable_view: std::sync::OnceLock<HeadState>,
     /// Complete snapshots at the ends of the binary decomposition of the in-flight prefix.
     /// Each layer shares its predecessors and is merged only at the next power-of-two boundary.
     speculative_cache: std::sync::Mutex<Vec<(usize, HeadState)>>,
@@ -338,11 +341,13 @@ impl SpeculativeHead {
             conflicts: ConflictWindow::new(incarnation),
             max_in_flight: speculation_step::effective_max_in_flight(max_in_flight),
             erasures,
+            durable_view: std::sync::OnceLock::new(),
             speculative_cache: std::sync::Mutex::new(Vec::new()),
         })
     }
 
     fn invalidate_speculative_cache(&mut self) {
+        self.durable_view.take();
         self.speculative_cache.get_mut().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
@@ -491,9 +496,11 @@ impl SpeculativeHead {
     }
 
     fn durable_read(&self) -> Result<HeadState> {
+        if let Some(head) = self.durable_view.get() { return Ok(head.clone()); }
         let root = self.root();
-        Ok(rtdb_fold_persisted::read::read(&root, None, root.cut())?.into_head()
-            .with_applied_version(root.applied_version()))
+        let head = rtdb_fold_persisted::read::read(&root, None, root.cut())?.into_head()
+            .with_applied_version(root.applied_version());
+        Ok(self.durable_view.get_or_init(|| head).clone())
     }
 
     fn prune_speculative_prefixes(prefixes: &mut Vec<(usize, HeadState)>, len: usize) {
@@ -1095,6 +1102,34 @@ mod tests {
             let answered = Anomaly::from_code(code, "answered");
             assert_eq!(unread_status(answered.clone()), answered);
         }
+    }
+
+    #[test]
+    fn repeated_durable_reads_share_only_the_same_image_masks_and_witness() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut writer = speculative(&store);
+        let first = writer.decision_snapshot()?;
+        let again = writer.durable_read()?;
+        assert!(std::ptr::eq(first.head.snapshot(), again.snapshot()));
+
+        let same_cut = writer.durable().head().clone();
+        writer.rebase_acknowledged(same_cut)?;
+        let rebased = writer.durable_read()?;
+        assert_eq!(rebased.cut(), first.head.cut());
+        assert!(!std::ptr::eq(rebased.snapshot(), first.head.snapshot()));
+
+        let masks = Arc::new(LineageErasures::default());
+        writer.set_lineage_erasures(Arc::clone(&masks));
+        let changed = writer.durable_read()?;
+        assert!(Arc::ptr_eq(changed.snapshot().lineage_erasures(), &masks));
+        assert!(!Arc::ptr_eq(rebased.snapshot().lineage_erasures(), &masks));
+
+        writer.fold_witness(Timestamp(42))?;
+        let witnessed = writer.durable_read()?;
+        assert_eq!(witnessed.meta.witnessed_lo(), Some(Timestamp(42)));
+        assert_ne!(changed.meta.witnessed_lo(), witnessed.meta.witnessed_lo());
+        assert!(std::ptr::eq(witnessed.snapshot(), writer.decision_snapshot()?.head.snapshot()));
+        Ok(())
     }
 
     #[test]
