@@ -431,3 +431,24 @@ fn aggregate_mask_walk_keeps_the_high_lane_until_its_turn() {
     assert_eq!(mask_remainder(high), Some(0));
     assert_eq!(mask_remainder(0), None);
 }
+
+/// Settle the primitive array and its column overhead in the existing reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        array_bytes + 256 <= usize::MAX ==> out == array_bytes + 256,
+        array_bytes + 256 > usize::MAX ==> out == usize::MAX,
+))]
+pub(crate) fn primitive_charge(array_bytes: usize) -> usize {
+    match array_bytes.checked_add(256) {
+        Some(bytes) => bytes,
+        None => usize::MAX,
+    }
+}
+
+#[test]
+fn primitive_column_overhead_saturates_at_the_byte_limit() {
+    assert_eq!(primitive_charge(0), 256);
+    assert_eq!(primitive_charge(usize::MAX - 257), usize::MAX - 1);
+    assert_eq!(primitive_charge(usize::MAX - 256), usize::MAX);
+    assert_eq!(primitive_charge(usize::MAX - 255), usize::MAX);
+}

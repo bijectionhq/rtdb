@@ -316,10 +316,10 @@ impl<K: Keys> Groups<K> {
         drop(self.slots);
         let len = self.numbers.len();
         let mut present = NullBufferBuilder::new(len);
-        if let Some(null) = self.numbers.null() {
-            present.append_n_non_nulls(null);
+        if let Some((before, after)) = group_table_step::non_null_runs(len, self.numbers.null()) {
+            present.append_n_non_nulls(before);
             present.append_null();
-            present.append_n_non_nulls(len - null - 1);
+            present.append_n_non_nulls(after);
         } else {
             present.append_n_non_nulls(len);
         }

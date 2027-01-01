@@ -220,3 +220,27 @@ pub fn group_keys_header_bytes(col_count: usize, col_size: usize) -> usize {
         usize::MAX
     }
 }
+
+/// Numbers::sound places the single NULL inside the group vector.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires null matches Some(group) ==> group < len,
+    ensures
+        null is None ==> out is None,
+        null matches Some(group) ==> (out matches Some(runs)
+            && runs.0 == group && runs.0 + 1 + runs.1 == len),
+))]
+pub(crate) fn non_null_runs(len: usize, null: Option<usize>) -> Option<(usize, usize)> {
+    match null {
+        None => None,
+        Some(group) => Some((group, len - group - 1)),
+    }
+}
+
+#[test]
+fn non_null_runs_exclude_exactly_the_null_group() {
+    assert_eq!(non_null_runs(0, None), None);
+    assert_eq!(non_null_runs(4, None), None);
+    assert_eq!(non_null_runs(4, Some(0)), Some((0, 3)));
+    assert_eq!(non_null_runs(4, Some(2)), Some((2, 1)));
+    assert_eq!(non_null_runs(4, Some(3)), Some((3, 0)));
+}

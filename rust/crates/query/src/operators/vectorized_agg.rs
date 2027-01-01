@@ -795,7 +795,7 @@ fn primitive_result<T: ArrowPrimitiveType>(
     let logical = if nulls.is_some() { field.data_type.clone().maybe() } else { field.data_type.clone() };
     let arrow_field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
     let array: ArrayRef = Arc::new(PrimitiveArray::<T>::new(ScalarBuffer::from(values), nulls));
-    super::sole(&mut charge)?.settle_to(array.get_array_memory_size().saturating_add(256))?;
+    super::sole(&mut charge)?.settle_to(vectorized_agg_step::primitive_charge(array.get_array_memory_size()))?;
     Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
 }
 
