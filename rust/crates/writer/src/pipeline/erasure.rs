@@ -33,7 +33,7 @@ pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5
 /// Admits an applied head under the stream's current family erasure reading. Refuses while there is none.
 pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> Result<HeadState> {
     let read = reader.require_reading()?;
-    Ok(head.with_lineage_erasures(Arc::clone(read.erasures())).with_erasure_reader(Arc::clone(reader), read.mark().clone()))
+    Ok(head.with_lineage_erasures(Arc::clone(read.erasures())).with_erasure_reader(Arc::clone(reader), read.shared_mark()))
 }
 
 /// Leaves the rows of the settled erases of `chain` in the ledgers, as far as their markers admit `root`

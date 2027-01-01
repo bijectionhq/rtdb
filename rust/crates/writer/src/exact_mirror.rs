@@ -8,8 +8,7 @@ use exact_mirror_step as step;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use rtdb_storage_encoding::coord::Lsn;
-use rtdb_erase_ledger::erase_ledger::{EraseLedger, ErasureReader, ExactMasking};
-use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
+use rtdb_erase_ledger::erase_ledger::{EraseLedger, ErasureReader, ExactMasking, Reading};
 use rtdb_log::RtdbLog;
 use rtdb_storage_encoding::coord::Cut as Basis;
 use rtdb_value::error::Result;
@@ -30,9 +29,8 @@ struct MirrorHead {
 }
 
 struct MirrorMasks {
-    erasures: Arc<LineageErasures>,
+    read: Reading,
     reader: Arc<ErasureReader>,
-    mark: LedgerMark,
     evidence: Arc<dyn ExactMasking>,
 }
 
@@ -44,8 +42,7 @@ impl VerifiedExactState {
     ) -> Option<Self> {
         let read = reader.reading()?;
         let masks = MirrorMasks {
-            erasures: Arc::clone(read.erasures()), reader: Arc::clone(reader),
-            evidence: ledger().exact_masking(read.mark().clone()), mark: read.mark().clone(),
+            evidence: ledger().exact_masking(read.shared_mark()), reader: Arc::clone(reader), read,
         };
         Some(Self { database_id, committed_lsn, head: Arc::new(MirrorHead { applied, masks, projected: OnceLock::new() }) })
     }
@@ -60,8 +57,8 @@ impl VerifiedExactState {
 impl MirrorHead {
     fn projected(&self) -> &HeadState {
         let masks = &self.masks;
-        self.projected.get_or_init(|| self.applied.with_lineage_erasures(Arc::clone(&masks.erasures))
-            .with_erasure_reader(Arc::clone(&masks.reader), masks.mark.clone()))
+        self.projected.get_or_init(|| self.applied.with_lineage_erasures(Arc::clone(masks.read.erasures()))
+            .with_erasure_reader(Arc::clone(&masks.reader), masks.read.shared_mark()))
     }
 }
 

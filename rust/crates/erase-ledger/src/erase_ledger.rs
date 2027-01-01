@@ -1506,8 +1506,8 @@ impl EraseLedger {
 
     /// Fresh evidence that no ledger of the captured chain has advanced, independent of any ancestor mark lease.
     /// Without masking marks, every ledger is listed again and has to be empty.
-    pub fn exact_masking(&self, mark: LedgerMark) -> Arc<dyn ExactMasking> {
-        Arc::new(ExactMaskWitness { ledger: self.clone(), mark })
+    pub fn exact_masking(self, mark: Arc<LedgerMark>) -> Arc<dyn ExactMasking> {
+        Arc::new(ExactMaskWitness { ledger: self, mark })
     }
 }
 
@@ -1519,7 +1519,7 @@ pub trait ExactMasking: Send + Sync {
 
 struct ExactMaskWitness {
     ledger: EraseLedger,
-    mark: LedgerMark,
+    mark: Arc<LedgerMark>,
 }
 
 #[async_trait::async_trait]
@@ -1540,7 +1540,7 @@ impl ExactMasking for ExactMaskWitness {
 #[derive(Clone, Debug)]
 pub struct Reading {
     erasures: Arc<LineageErasures>,
-    mark: LedgerMark,
+    mark: Arc<LedgerMark>,
 }
 
 impl Reading {
@@ -1558,12 +1558,15 @@ impl Reading {
         }
         merged.extend_inherited(birth_masks);
         let mark = LedgerMark(ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
-        Self { erasures: Arc::new(merged), mark }
+        Self { erasures: Arc::new(merged), mark: Arc::new(mark) }
     }
 
     pub fn erasures(&self) -> &Arc<LineageErasures> { &self.erasures }
 
     pub fn mark(&self) -> &LedgerMark { &self.mark }
+
+    /// Retain the same immutable prefix as the masks, even across a refresh of the reader.
+    pub fn shared_mark(&self) -> Arc<LedgerMark> { Arc::clone(&self.mark) }
 }
 
 #[derive(Debug, Default)]
@@ -3219,6 +3222,7 @@ mod tests {
             let original = reader.reading().unwrap();
             let held = reader.confirmed_masks(&chain).await.unwrap().unwrap();
             assert!(Arc::ptr_eq(&initial, held.erasures()));
+            assert!(std::ptr::eq(original.mark(), held.mark()));
             assert_eq!(&initial_mark, held.mark());
             assert!(reader.confirmed_masks(&[child]).await.unwrap().is_none());
             let first_key = Raw::at(&entry_key("test", parent, 1).unwrap());
@@ -3243,6 +3247,7 @@ mod tests {
             let current = reader.reading().unwrap();
             assert!(Arc::ptr_eq(original.erasures(), &initial));
             assert_eq!(original.mark(), &initial_mark);
+            assert!(!std::ptr::eq(original.mark(), current.mark()));
             assert!(Arc::ptr_eq(current.erasures(), &refreshed));
             assert_eq!(current.mark().newest(*parent.as_bytes()), Some(4));
             assert_eq!(current.mark().newest(*child.as_bytes()), Some(7));
@@ -3364,7 +3369,7 @@ mod tests {
             let (root, fork) = (Uuid::from_u128(20), Uuid::from_u128(21));
             let ledger = EraseLedger::new(Arc::clone(&store), (*store).clone(), "test".into(), fork, Some(marks.clone()));
             let captured = LedgerMark(vec![(root.into_bytes(), None), (fork.into_bytes(), None)]);
-            let masking = ledger.exact_masking(captured);
+            let masking = ledger.exact_masking(Arc::new(captured));
             assert_eq!(marks.leased(root).await.unwrap().erase, None);
             assert!(masking.ledgers_unchanged().await.unwrap());
 

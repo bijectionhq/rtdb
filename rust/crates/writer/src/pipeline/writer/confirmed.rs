@@ -73,7 +73,7 @@ impl WriterHandle {
             return Ok(None);
         }
         let head = prefix.head.with_lineage_erasures(Arc::clone(read.erasures()))
-            .with_erasure_reader(Arc::clone(&snapshot.erasures), read.mark().clone());
+            .with_erasure_reader(Arc::clone(&snapshot.erasures), read.shared_mark());
         Ok(Some((head, read.mark().clone())))
     }
 }

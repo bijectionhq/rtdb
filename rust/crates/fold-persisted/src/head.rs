@@ -430,7 +430,7 @@ impl HeadState {
     pub fn with_erasure_reader(
         mut self,
         reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
-        ledgers: rtdb_fold_core::erasure::LedgerMark,
+        ledgers: Arc<rtdb_fold_core::erasure::LedgerMark>,
     ) -> Self {
         // The freshly masked head owns its index rows. Attaching the reader
         // changes neither the catalog nor the history projecting those masks.

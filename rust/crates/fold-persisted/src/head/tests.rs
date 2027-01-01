@@ -84,10 +84,10 @@ fn attaching_an_erasure_reader_reuses_owned_rows_and_detaches_shared_ones() {
     let rows = Arc::as_ptr(&head.rows);
     let first = reader();
     let original = Arc::downgrade(&first);
-    let head = head.with_erasure_reader(first, LedgerMark::empty());
+    let head = head.with_erasure_reader(first, Arc::new(LedgerMark::empty()));
     assert_eq!(Arc::as_ptr(&head.rows), rows);
 
-    let copy = head.clone().with_erasure_reader(reader(), LedgerMark::empty());
+    let copy = head.clone().with_erasure_reader(reader(), Arc::new(LedgerMark::empty()));
     assert!(!Arc::ptr_eq(&head.rows, &copy.rows));
     assert!(Arc::ptr_eq(head.snapshot().lineage_erasures(), copy.snapshot().lineage_erasures()));
     assert!(original.upgrade().is_some());

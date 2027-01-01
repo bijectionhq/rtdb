@@ -91,7 +91,7 @@ struct VisibleState {
 #[derive(Clone)]
 struct RemaskHandle {
     reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
-    ledgers: rtdb_fold_core::erasure::LedgerMark,
+    ledgers: Arc<rtdb_fold_core::erasure::LedgerMark>,
 }
 
 /// How many entries of a ledger one question reads at a time.
@@ -416,7 +416,7 @@ impl Snapshot {
     pub(crate) fn set_erasure_reader(
         &mut self,
         reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
-        ledgers: rtdb_fold_core::erasure::LedgerMark,
+        ledgers: Arc<rtdb_fold_core::erasure::LedgerMark>,
     ) {
         let visible = Arc::make_mut(&mut self.visible);
         visible.remask = Some(RemaskHandle { reader, ledgers });
