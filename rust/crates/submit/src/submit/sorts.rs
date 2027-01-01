@@ -157,3 +157,23 @@ mod tests {
         assert!(!answers(Sort::Plain, Ask::Append) && !answers(Sort::Sweep, Ask::Append));
     }
 }
+
+/// Maintenance pages that carry row addresses, with the original borrowed payloads.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum RowPage<S, R, B> { Sweep(S), Reclaim(R), Seed(B) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(Upkeep::Sweep)) <==> (page matches Some(RowPage::Sweep(_))),
+    (out == Some(Upkeep::Reclaim)) <==> (page matches Some(RowPage::Reclaim(_))),
+    (out == Some(Upkeep::Seed)) <==> (page matches Some(RowPage::Seed(_))),
+    (out == Some(Upkeep::ActivateStage)) <==> page is None && stage,
+    out is None <==> page is None && !stage,
+))]
+pub(super) fn page_kind<S, R, B>(page: Option<RowPage<S, R, B>>, stage: bool) -> Option<Upkeep> {
+    match page {
+        Some(RowPage::Sweep(_)) => Some(Upkeep::Sweep),
+        Some(RowPage::Reclaim(_)) => Some(Upkeep::Reclaim),
+        Some(RowPage::Seed(_)) => Some(Upkeep::Seed),
+        None => if stage { Some(Upkeep::ActivateStage) } else { None },
+    }
+}

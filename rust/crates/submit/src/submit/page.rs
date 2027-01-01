@@ -125,3 +125,14 @@ mod tests {
         assert!(!tells_only_its_cut(0, false));
     }
 }
+
+/// The metadata key precedes every nominated row, including on an empty seed page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordinal <= keys@.len(),
+    ensures
+        out is None <==> ordinal == 0,
+        out matches Some(key) ==> ordinal > 0 && *key == keys@[ordinal - 1],
+))]
+pub(super) fn seed_row<T>(keys: &[T], ordinal: usize) -> Option<&T> {
+    if ordinal == 0 { None } else { Some(&keys[ordinal - 1]) }
+}

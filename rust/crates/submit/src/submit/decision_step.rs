@@ -63,3 +63,10 @@ pub(super) fn salt_of(bytes: &[u8; 64]) -> [u8; 32] {
 pub(super) fn request_of(bytes: &[u8; 64]) -> [u8; 32] {
     half_from(bytes, 32)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if disclosed { Some(capacity) } else { None },
+))]
+pub(super) fn capacity_class<T>(disclosed: bool, capacity: T) -> Option<T> {
+    if disclosed { Some(capacity) } else { None }
+}

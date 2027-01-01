@@ -108,3 +108,46 @@ pub(super) fn vector_dims(width: i32) -> Option<u16> {
 pub(super) fn decimal_scale(scale: i8) -> Option<u32> {
     if scale >= 0 { Some(scale as u32) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    from is None ==> out == i64::MIN,
+    from matches Some(at) ==> out == at,
+))]
+pub(super) fn valid_start(from: Option<i64>) -> i64 {
+    match from { None => i64::MIN, Some(at) => at }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    result matches Ok(value) ==> out == Some(value),
+    result is Err ==> out is None,
+))]
+pub(super) fn charge_input<T, E>(result: Result<T, E>) -> Option<T> {
+    match result { Ok(value) => Some(value), Err(_) => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> !null && !admitted,
+    out == Some(true) <==> !null && admitted,
+    out == Some(false) <==> null,
+))]
+pub(super) fn include_value(null: bool, admitted: bool) -> Option<bool> {
+    if null { Some(false) } else if admitted { Some(true) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (member matches Some((_, false))),
+    out matches Some(value) ==> member == Some((value, false)),
+))]
+pub(super) fn charge_member<T>(member: Option<(T, bool)>) -> Option<T> {
+    match member {
+        Some((col, false)) => Some(col),
+        Some((_, true)) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> rows > 0,
+))]
+pub(super) fn checks_values(rows: usize) -> bool {
+    rows != 0
+}

@@ -66,10 +66,7 @@ struct SystemIndices {
 impl ColumnarSubmitBatch {
     /// Infers the untyped submit [`TableDef`] from an Arrow [`Schema`].
     pub fn infer_layout(schema: &Schema) -> Result<TableDef, &'static str> {
-        let mut names = BTreeSet::new();
-        if schema.fields().iter().any(|field| !names.insert(field.name())) {
-            return Err("typed rows repeat a column");
-        }
+        Self::check_names(schema)?;
         let columns = schema
             .fields()
             .iter()
@@ -96,20 +93,20 @@ impl ColumnarSubmitBatch {
         })
     }
 
+    fn check_names(schema: &Schema) -> Result<(), &'static str> {
+        let mut names = BTreeSet::new();
+        if schema.fields().iter().any(|field| !names.insert(field.name())) {
+            return Err("typed rows repeat a column");
+        }
+        Ok(())
+    }
+
     /// Validates `batches` directly over their Arrow column arrays against `schema` without
     /// materializing any per-row `Row` or `BTreeMap`.
     pub fn from_batches(schema: &Schema, batches: Vec<RecordBatch>) -> Result<Self, &'static str> {
         let layout = Self::infer_layout(schema)?;
         let sys = resolve_system_indices(schema, !batches.is_empty())?;
-        let declared_indices: Vec<usize> = layout
-            .columns
-            .iter()
-            .map(|col| {
-                schema
-                    .index_of(&col.name)
-                    .map_err(|_| "typed rows carry a column their table does not declare")
-            })
-            .collect::<Result<_, _>>()?;
+        let declared_indices = Self::column_indices(schema, &layout)?;
 
         let mut offsets = Vec::with_capacity(batches.len() + 1);
         offsets.push(0);
@@ -132,6 +129,12 @@ impl ColumnarSubmitBatch {
             sys,
             declared_indices,
         })
+    }
+
+    fn column_indices(schema: &Schema, layout: &TableDef) -> Result<Vec<usize>, &'static str> {
+        layout.columns.iter().map(|col| {
+            schema.index_of(&col.name).map_err(|_| "typed rows carry a column their table does not declare")
+        }).collect()
     }
 
     pub fn len(&self) -> usize {
@@ -164,9 +167,10 @@ impl ColumnarSubmitBatch {
         let key = |column: usize| bytes_at(batch.column(column).as_any().downcast_ref::<BinaryArray>()?, row);
         let (prefix, suffix) = rtdb_storage_encoding::row_key::split_key(key(self.sys.id)?)?;
         let (id, place) = (suffix.len(), charge::prefix(&prefix));
-        let units = unit_items(batch.column(self.sys.units).as_any().downcast_ref::<ListArray>()?, row).ok()?;
-        let units = charge::distinct(&items_of(&units).ok()?);
-        let expires = timestamp_at(batch, self.sys.expires, row).ok()?.is_some();
+        let array = batch.column(self.sys.units).as_any().downcast_ref::<ListArray>()?;
+        let units = step::charge_input(unit_items(array, row))?;
+        let units = charge::distinct(&step::charge_input(items_of(&units))?);
+        let expires = step::charge_input(timestamp_at(batch, self.sys.expires, row))?.is_some();
 
         Some(charge::row(place, id, units, expires, self.charged_columns(batch, row)))
     }
@@ -222,8 +226,7 @@ impl ColumnarSubmitBatch {
             let array = batch.column(col_idx);
             if !array.is_null(row) {
                 let value = arrow_value_at(&col_def.ty, array.as_ref(), row)?;
-                if !value.is_null() {
-                    if !col_def.ty.admits(&value) { return Err("a typed value does not fit its column"); }
+                if step::include_value(value.is_null(), col_def.ty.admits(&value)).ok_or("a typed value does not fit its column")? {
                     columns.insert(col_def.name.clone(), Term::Value(value));
                 }
             }
@@ -253,24 +256,29 @@ fn validate_batch(
 ) -> Result<(), &'static str> {
     let units = validate_keys(batch, sys)?;
     let num_rows = batch.num_rows();
-    if num_rows == 0 {
+    if !step::checks_values(num_rows) {
         return Ok(());
     }
     for row in 0..num_rows {
         unit_items(units, row)?;
     }
 
+    validate_times(batch, sys, num_rows)?;
+    for (col_def, &col_idx) in layout.columns.iter().zip(declared_indices) {
+        validate_column_array(&col_def.ty, batch.column(col_idx).as_ref())?;
+    }
+    Ok(())
+}
+
+fn validate_times(batch: &RecordBatch, sys: SystemIndices, num_rows: usize) -> Result<(), &'static str> {
     timestamp_at(batch, sys.expires, 0)?;
     if step::states_valid_time(sys.valid_from, sys.valid_to) {
         for row in 0..num_rows {
             let (from, to) = (timestamp_at(batch, sys.valid_from, row)?, timestamp_at(batch, sys.valid_to, row)?);
-            ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or("a typed row's valid time is empty")?;
+            ValidTime::new(step::valid_start(from), to).ok_or("a typed row's valid time is empty")?;
         }
     }
 
-    for (col_def, &col_idx) in layout.columns.iter().zip(declared_indices) {
-        validate_column_array(&col_def.ty, batch.column(col_idx).as_ref())?;
-    }
     Ok(())
 }
 
@@ -335,25 +343,65 @@ pub fn arrow_value_charged_bytes(ty: &ColumnType, array: &dyn Array, index: usiz
     if array.is_null(index) {
         return 0;
     }
+    non_null_charge(ty, array, index)
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+enum Fixed { Bool, Word, Decimal, Point, Vector(u16) }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+enum ChargePlan<'a> {
+    Fixed(Fixed),
+    Text,
+    Binary,
+    List(&'a ColumnType),
+    Struct(&'a Vec<FieldType>),
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out => ensures
+    out == match ty {
+        ColumnType::Bool => ChargePlan::Fixed(Fixed::Bool),
+        ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => ChargePlan::Fixed(Fixed::Word),
+        ColumnType::Decimal { .. } => ChargePlan::Fixed(Fixed::Decimal),
+        ColumnType::Point => ChargePlan::Fixed(Fixed::Point),
+        ColumnType::Vector { dims } => ChargePlan::Fixed(Fixed::Vector(*dims)),
+        ColumnType::Utf8 => ChargePlan::Text,
+        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => ChargePlan::Binary,
+        ColumnType::List(element) => ChargePlan::List(&**element),
+        ColumnType::Struct(fields) => ChargePlan::Struct(fields),
+    },
+))]
+fn charge_plan(ty: &ColumnType) -> ChargePlan<'_> {
     match ty {
-        ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp | ColumnType::Decimal { .. }
-        | ColumnType::Point | ColumnType::Vector { .. } => fixed_charge(ty),
-        ColumnType::Utf8 => charged_text::<Utf8Type>(array, index),
-        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => charged_text::<BinaryType>(array, index),
-        ColumnType::List(element) => charged_items(element, array, index),
-        ColumnType::Struct(fields) => charged_members(fields, array, index),
+        ColumnType::Bool => ChargePlan::Fixed(Fixed::Bool),
+        ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => ChargePlan::Fixed(Fixed::Word),
+        ColumnType::Decimal { .. } => ChargePlan::Fixed(Fixed::Decimal),
+        ColumnType::Point => ChargePlan::Fixed(Fixed::Point),
+        ColumnType::Vector { dims } => ChargePlan::Fixed(Fixed::Vector(*dims)),
+        ColumnType::Utf8 => ChargePlan::Text,
+        ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => ChargePlan::Binary,
+        ColumnType::List(element) => ChargePlan::List(element),
+        ColumnType::Struct(fields) => ChargePlan::Struct(fields),
     }
 }
 
-/// The charge of a type whose values are all of one size. The size of any other is in its array.
-fn fixed_charge(ty: &ColumnType) -> usize {
-    match ty {
-        ColumnType::Bool => wire_charge::BOOL,
-        ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => wire_charge::WORD,
-        ColumnType::Decimal { .. } => wire_charge::DECIMAL,
-        ColumnType::Point => wire_charge::POINT,
-        ColumnType::Vector { dims } => wire_charge::vector(usize::from(*dims)),
-        ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id | ColumnType::Geometry | ColumnType::List(_) | ColumnType::Struct(_) => 0,
+fn non_null_charge(ty: &ColumnType, array: &dyn Array, index: usize) -> usize {
+    match charge_plan(ty) {
+        ChargePlan::Fixed(width) => fixed_charge(width),
+        ChargePlan::Text => charged_text::<Utf8Type>(array, index),
+        ChargePlan::Binary => charged_text::<BinaryType>(array, index),
+        ChargePlan::List(element) => charged_items(element, array, index),
+        ChargePlan::Struct(fields) => charged_members(fields, array, index),
+    }
+}
+
+fn fixed_charge(width: Fixed) -> usize {
+    match width {
+        Fixed::Bool => wire_charge::BOOL,
+        Fixed::Word => wire_charge::WORD,
+        Fixed::Decimal => wire_charge::DECIMAL,
+        Fixed::Point => wire_charge::POINT,
+        Fixed::Vector(dims) => wire_charge::vector(usize::from(dims)),
     }
 }
 
@@ -375,9 +423,8 @@ fn charged_members(fields: &[FieldType], array: &dyn Array, index: usize) -> usi
     };
     let mut total = 0;
     for field_type in fields {
-        if let Some(col) = members.column_by_name(&field_type.name)
-            && !col.is_null(index)
-        {
+        let column = members.column_by_name(&field_type.name);
+        if let Some(col) = step::charge_member(column.map(|col| (col, col.is_null(index)))) {
             total = wire_charge::named(total, field_type.name.len(), arrow_value_charged_bytes(&field_type.ty, col.as_ref(), index));
         }
     }

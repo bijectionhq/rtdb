@@ -37645,7 +37645,7 @@ rust/crates/submit/src/submit.rs	untold	shell	thin variant projection or dispatc
 rust/crates/submit/src/submit.rs	upkeep	shell	Projects the writer maintenance page tag, if present, without carrying row or stage payloads.
 rust/crates/submit/src/submit.rs	valid	shell	delegates bound seed page bounds check to submit_step::valid_seed_page and page::lies_between
 rust/crates/submit/src/submit.rs	visit_put_units	shell	Streams each borrowed unit in operation order using sorts::written_units to exclude erase scopes.
-rust/crates/submit/src/submit.rs	visit_rows	shell	Streams borrowed row addresses and upkeep entries to the callback. Storage encoding and bound helpers own key construction and optional generation ends.
+rust/crates/submit/src/submit.rs	visit_rows	shell	Streams the same add_rows traversal as row_addresses, preserving order and duplicates.
 rust/crates/submit/src/write.rs	bind	shell	Moves the plan fields unchanged into Submit, projecting LogId bytes and returning the expected incarnation alongside it.
 rust/crates/submit/src/submit/columnar.rs	arrow_value_charged_bytes	shell	hands each type to its own charge
 rust/crates/submit/src/submit/columnar.rs	bytes_at	shell	columnar_step::next_row gives the range
@@ -37691,6 +37691,15 @@ rust/crates/submit/src/submit/recorded.rs	note	shell	adds the effect of one oper
 rust/crates/submit/src/submit/recorded.rs	of	shell	gathers the effects of an arm; recorded_step::named_place refuses a receipt without an edit
 rust/crates/submit/src/submit/recorded.rs	of_part	shell	hashes the value of the requester with the tag of the part
 rust/crates/submit/src/submit/recorded.rs	tag	shell	gives each part its own text
+rust/crates/submit/src/submit.rs	add_seed_rows	shell	Visits the bound seed key and each key in the supplied page.
+rust/crates/submit/src/submit.rs	page_ends	shell	Projects the ended addresses from sweep and reclamation payloads.
+rust/crates/submit/src/submit.rs	row_page	shell	Borrows the sweep, reclamation or seed payload for page_kind and row traversal.
+rust/crates/submit/src/submit.rs	row_sort	shell	Projects series and erase operations and asks writer_sort about the remaining row operations.
+rust/crates/submit/src/submit.rs	visit_named_row	shell	Passes the borrowed composite key to with_row_key.
+rust/crates/submit/src/submit/columnar.rs	check_names	shell	Reports the first repeated Arrow field name.
+rust/crates/submit/src/submit/columnar.rs	column_indices	shell	Looks up the declared names in layout order.
+rust/crates/submit/src/submit/columnar.rs	non_null_charge	shell	Routes populated values to scalar, byte, list or struct charging.
+rust/crates/submit/src/submit/columnar.rs	validate_times	shell	Checks expiry and the intervals selected by states_valid_time and valid_start.
 rust/crates/read/src/aggregate.rs	total	shell	Wraps the positional sum encoding from TotalWitness::new with its contributor digest.
 rust/crates/read/src/summary_witness.rs	commit	shell	dispatches to each witness fold and refuses a group patch when contributors differ
 rust/crates/read/src/summary_witness.rs	count_changed	shell	folds covered entries with net_count, accumulates contributor digests and returns count_moved

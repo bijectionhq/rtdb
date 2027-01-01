@@ -40,7 +40,7 @@ impl RefusalClass {
             | Refusal::Unsupported { .. } | Refusal::BoundUnread { .. }
             | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::UniqueUnread(_)
             | Refusal::IncarnationChanged
-            => refusal.bound_denial().is_some().then_some(Self::Capacity),
+            => decision_step::capacity_class(refusal.bound_denial().is_some(), Self::Capacity),
         }
     }
 }

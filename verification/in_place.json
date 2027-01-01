@@ -212661,7 +212661,16 @@
         "rtdb_submit::submit::window_step::newer_basis": "rust/crates/submit/src/submit/window_step.rs",
         "rtdb_submit::submit::window_step::valid_between": "rust/crates/submit/src/submit/window_step.rs",
         "rtdb_submit::submit::incarnation::DatabaseIncarnation::from_bytes": "rust/crates/submit/src/submit/incarnation.rs",
-        "rtdb_submit::submit::incarnation::DatabaseIncarnation::bytes": "rust/crates/submit/src/submit/incarnation.rs"
+        "rtdb_submit::submit::incarnation::DatabaseIncarnation::bytes": "rust/crates/submit/src/submit/incarnation.rs",
+        "rtdb_submit::submit::decision::decision_step::capacity_class": "rust/crates/submit/src/submit/decision_step.rs",
+        "rtdb_submit::submit::columnar::columnar_step::charge_input": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+        "rtdb_submit::submit::columnar::columnar_step::charge_member": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+        "rtdb_submit::submit::columnar::charge_plan": "rust/crates/submit/src/submit/columnar.rs",
+        "rtdb_submit::submit::columnar::columnar_step::checks_values": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+        "rtdb_submit::submit::columnar::columnar_step::include_value": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+        "rtdb_submit::submit::sorts::page_kind": "rust/crates/submit/src/submit/sorts.rs",
+        "rtdb_submit::submit::page::seed_row": "rust/crates/submit/src/submit/page.rs",
+        "rtdb_submit::submit::columnar::columnar_step::valid_start": "rust/crates/submit/src/submit/columnar/columnar_step.rs"
       },
       "areas_only": [
         "rust/crates/submit/src/submit/decision/layout.rs"
@@ -213261,6 +213270,69 @@
           "find": "answered(sort, Ask::Erase) ==> answered(sort, Ask::Round),",
           "replace": "answered(sort, Ask::Round) ==> answered(sort, Ask::Erase),",
           "defect": "Takes the settling of a counter for an erase."
+        },
+        "submit_capacity_class_mutant": {
+          "function": "rtdb_submit::submit::decision::decision_step::capacity_class",
+          "file": "rust/crates/submit/src/submit/decision_step.rs",
+          "find": "    if disclosed { Some(capacity)",
+          "replace": "    if !disclosed { Some(capacity)",
+          "defect": "Records capacity without a bound disclosure."
+        },
+        "submit_charge_input_mutant": {
+          "function": "rtdb_submit::submit::columnar::columnar_step::charge_input",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+          "find": "Ok(value) => Some(value), Err(_)",
+          "replace": "Ok(value) => None, Err(_)",
+          "defect": "Drops a valid charge input."
+        },
+        "submit_charge_member_mutant": {
+          "function": "rtdb_submit::submit::columnar::columnar_step::charge_member",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+          "find": "Some((col, false)) => Some(col)",
+          "replace": "Some((col, false)) => None",
+          "defect": "Charges null members instead of populated ones."
+        },
+        "submit_charge_plan_mutant": {
+          "function": "rtdb_submit::submit::columnar::charge_plan",
+          "file": "rust/crates/submit/src/submit/columnar.rs",
+          "find": "ColumnType::List(element) => ChargePlan::List(element)",
+          "replace": "ColumnType::List(element) => ChargePlan::Binary",
+          "defect": "Charges lists as binary payloads."
+        },
+        "submit_checks_values_mutant": {
+          "function": "rtdb_submit::submit::columnar::columnar_step::checks_values",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+          "find": "    rows != 0\n}",
+          "replace": "    rows > 1\n}",
+          "defect": "Skips single-row validation."
+        },
+        "submit_include_value_mutant": {
+          "function": "rtdb_submit::submit::columnar::columnar_step::include_value",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+          "find": "if null { Some(false) } else if admitted",
+          "replace": "if null { Some(true) } else if admitted",
+          "defect": "Materializes a null value."
+        },
+        "submit_page_kind_mutant": {
+          "function": "rtdb_submit::submit::sorts::page_kind",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
+          "find": "Some(RowPage::Seed(_)) => Some(Upkeep::Seed)",
+          "replace": "Some(RowPage::Seed(_)) => Some(Upkeep::Reclaim)",
+          "defect": "Classifies a seed page as reclamation."
+        },
+        "submit_seed_row_mutant": {
+          "function": "rtdb_submit::submit::page::seed_row",
+          "file": "rust/crates/submit/src/submit/page.rs",
+          "find": "if ordinal == 0 { None } else { Some(&keys[ordinal - 1]) }",
+          "replace": "if ordinal <= 1 { None } else { Some(&keys[ordinal - 1]) }",
+          "defect": "Repeats metadata instead of visiting the first seed row."
+        },
+        "submit_valid_start_mutant": {
+          "function": "rtdb_submit::submit::columnar::columnar_step::valid_start",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+          "find": "None => i64::MIN, Some(at)",
+          "replace": "None => 0, Some(at)",
+          "defect": "Truncates open intervals to the epoch."
         }
       },
       "features": [

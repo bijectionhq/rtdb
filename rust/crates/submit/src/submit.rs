@@ -41,7 +41,7 @@ mod window;
 pub mod window_step;
 
 use row_support::{RestsOn, tells_of_rows};
-use sorts::{Ask, Sort};
+use sorts::{Ask, RowPage, Sort};
 pub use envelope::{PreparedSubmission, SubmissionPlan, SubmitRecords};
 pub use ordinal::SubmissionOrdinals;
 #[cfg(feature = "arrow")]
@@ -66,7 +66,7 @@ use rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter};
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_read::{filter::{MembershipOperand, Predicate, WitnessSelection}, summary_witness::SummaryWitness};
 use rtdb_schema::model::{Defined, Row, TableDef, TableName, Value as TypedValue};
-use rtdb_storage_encoding::row_key::row_key;
+use rtdb_storage_encoding::row_key::with_row_key;
 use rtdb_domain::row_ends::{Ending, VersionName, ends_taken};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -378,12 +378,22 @@ impl Mutation {
     /// Project the operation onto the sorts that [`sorts::answers`] judges.
     fn sort(&self) -> Sort {
         match self {
-            Self::InstantSeries(_) => Sort::Series,
-            Self::Erase(_) => Sort::Erase,
             Self::AddOwnerCounter(_) => Sort::AddCounter,
             Self::SettleOwnerCounter(_) => Sort::SettleCounter,
             Self::SetGlobal { .. } => Sort::Global,
-            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            Self::InstantSeries(_) | Self::Erase(_) | Self::Define(_) | Self::DefineGoverned { .. }
+            | Self::DefineWithCoverage { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. }
+            | Self::Retract { .. } | Self::RequireUnique(_) | Self::AtomicAdd(_) | Self::SweepExpired(_)
+            | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::ActivateIndexStage(_) => self.row_sort(),
+        }
+    }
+
+    fn row_sort(&self) -> Sort {
+        match self {
+            Self::InstantSeries(_) => Sort::Series,
+            Self::Erase(_) => Sort::Erase,
+            Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::SetGlobal { .. }
+            | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
             | Self::RequireUnique(_) | Self::AtomicAdd(_)
             | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::ActivateIndexStage(_) => sorts::writer_sort(self.upkeep()),
@@ -391,13 +401,15 @@ impl Mutation {
     }
 
     fn upkeep(&self) -> Option<sorts::Upkeep> {
-        use sorts::Upkeep;
+        sorts::page_kind(self.row_page(), matches!(self, Self::ActivateIndexStage(_)))
+    }
+
+    fn row_page(&self) -> Option<RowPage<&[ExpiryEntry], &[LedgerRow], &BoundSeedPage>> {
         match self {
-            Self::SweepExpired(_) => Some(Upkeep::Sweep),
-            Self::ReclaimBounds(_) => Some(Upkeep::Reclaim),
-            Self::SeedBound(_) => Some(Upkeep::Seed),
-            Self::ActivateIndexStage(_) => Some(Upkeep::ActivateStage),
-            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            Self::SweepExpired(entries) => Some(RowPage::Sweep(entries)),
+            Self::ReclaimBounds(rows) => Some(RowPage::Reclaim(rows)),
+            Self::SeedBound(page) => Some(RowPage::Seed(page)),
+            Self::ActivateIndexStage(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
             | Self::RequireUnique(_) | Self::AtomicAdd(_) | Self::InstantSeries(_) | Self::Erase(_)
             | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::SetGlobal { .. } => None,
@@ -412,12 +424,19 @@ impl Mutation {
             Self::Delete { table, key, .. } | Self::Retract { table, key, .. } =>
                 vec![(table.clone(), Some(key.encoded()))],
             Self::DropTable { table, .. } => vec![(table.clone(), None)],
-            Self::SweepExpired(entries) => entries.iter().map(|entry| (entry.table.clone(), Some(entry.key.clone()))).collect(),
-            Self::ReclaimBounds(rows) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
-            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_)
+            | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::ActivateIndexStage(_) | Self::Put { .. } | Self::AtomicAdd(_) | Self::Erase(_) | Self::InstantSeries(_)
-            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::SetGlobal { .. }
-            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => Vec::new(),
+            | Self::RequireUnique(_) | Self::SetGlobal { .. }
+            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => self.page_ends(),
+        }
+    }
+
+    fn page_ends(&self) -> Vec<(TableName, Option<Vec<u8>>)> {
+        match self.row_page() {
+            Some(RowPage::Sweep(entries)) => entries.iter().map(|entry| (entry.table.clone(), Some(entry.key.clone()))).collect(),
+            Some(RowPage::Reclaim(rows)) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
+            Some(RowPage::Seed(_)) | None => Vec::new(),
         }
     }
 
@@ -543,17 +562,19 @@ pub const SUBMIT_BATCH: SubmitEnvelope = SubmitEnvelope {
 /// Physical storage addresses in this batch.
 pub fn row_addresses<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<(TableName, Vec<u8>)> {
     let mut rows = BTreeSet::new();
-    for op in ops { add_rows(op, &mut rows); }
+    for op in ops {
+        add_rows(op, &mut |table, key| { rows.insert((table.clone(), key.to_vec())); });
+    }
     rows
 }
 
 /// The one row that `op` names. The pages of the writer's upkeep name many ([`add_rows`]).
-fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
+fn named_row(op: &Mutation) -> Option<(&TableName, &[u8], &[u8])> {
     match op {
-        Mutation::Put { table, row } => Some((table.clone(), row.key.encoded())),
-        Mutation::Delete { table, key, .. } | Mutation::Retract { table, key, .. } => Some((table.clone(), key.encoded())),
-        Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
-        Mutation::AtomicAdd(d) => Some((d.table.clone(), d.key.encoded())),
+        Mutation::Put { table, row: PutRow { key, .. } } | Mutation::Delete { table, key, .. }
+        | Mutation::Retract { table, key, .. } | Mutation::AtomicAdd(AtomicAdd { table, key, .. }) =>
+            Some((table, &key.prefix, &key.suffix)),
+        Mutation::InstantSeries(edit) => Some((&edit.table, &edit.place, &edit.series_id)),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
@@ -562,29 +583,40 @@ fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
     }
 }
 
-fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
-    rows.extend(named_row(op));
-    match op {
-        Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
-        Mutation::ReclaimBounds(nominated) => add_reclaimed_rows(nominated, rows),
-        Mutation::SeedBound(page) => {
-            rows.insert((rtdb_bounds::bound::bound_seeds_table().table, rtdb_bounds::bound::seed_key(&page.table, &page.index, page.generation)));
-            rows.extend(page.keys.iter().map(|key| (page.table.clone(), key.clone())));
+fn add_rows(op: &Mutation, visit: &mut impl FnMut(&TableName, &[u8])) {
+    match op.row_page() {
+        Some(RowPage::Sweep(entries)) => entries.iter().for_each(|entry| visit(&entry.table, &entry.key)),
+        Some(RowPage::Reclaim(rows)) => add_reclaimed_rows(rows, visit),
+        Some(RowPage::Seed(page)) => add_seed_rows(page, visit),
+        None => visit_named_row(op, visit),
+    }
+}
+
+fn visit_named_row(op: &Mutation, visit: &mut impl FnMut(&TableName, &[u8])) {
+    if let Some((table, prefix, suffix)) = named_row(op) {
+        with_row_key(prefix, suffix, |key| visit(table, key));
+    }
+}
+
+fn add_seed_rows(page: &BoundSeedPage, visit: &mut impl FnMut(&TableName, &[u8])) {
+    let seeds_table = rtdb_bounds::bound::bound_seeds_table().table;
+    let seed_key = rtdb_bounds::bound::seed_key(&page.table, &page.index, page.generation);
+    for ordinal in 0..=page.keys.len() {
+        match page::seed_row(&page.keys, ordinal) {
+            None => visit(&seeds_table, &seed_key),
+            Some(key) => visit(&page.table, key),
         }
-        Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
-        | Mutation::AtomicAdd(_)
-        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-        | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
-        | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
-        => {}
     }
 }
 
 /// Each row is deleted only under the end of its generation.
-fn add_reclaimed_rows(nominated: &[LedgerRow], rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
+fn add_reclaimed_rows(nominated: &[LedgerRow], visit: &mut impl FnMut(&TableName, &[u8])) {
+    let ends_table = rtdb_bounds::bound::bound_ends_table().table;
     for row in nominated {
-        rows.insert((row.table.clone(), row.key.clone()));
-        rows.extend(rtdb_bounds::bound::end_key(&row.table, &row.key).map(|end| (rtdb_bounds::bound::bound_ends_table().table, end)));
+        visit(&row.table, &row.key);
+        if let Some(end) = rtdb_bounds::bound::end_key(&row.table, &row.key) {
+            visit(&ends_table, &end);
+        }
     }
 }
 
@@ -593,11 +625,10 @@ fn named_table(op: &Mutation) -> Option<&TableName> {
     match op {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => Some(&def.table),
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
-        | Mutation::Retract { table, .. } => Some(table),
-        Mutation::AtomicAdd(d) => Some(&d.table),
-        Mutation::InstantSeries(edit) => Some(&edit.table),
-        Mutation::ActivateIndexStage(expiry) => Some(&expiry.table),
-        Mutation::RequireUnique(condition) => Some(&condition.table),
+        | Mutation::Retract { table, .. } | Mutation::AtomicAdd(AtomicAdd { table, .. })
+        | Mutation::InstantSeries(rtdb_series::instant::Edit { table, .. })
+        | Mutation::ActivateIndexStage(rtdb_domain::typed_tables::IndexActivation { table, .. })
+        | Mutation::RequireUnique(UniqueCondition { table, .. }) => Some(table),
         Mutation::Erase(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
         | Mutation::SeedBound(_) => None,
@@ -629,10 +660,10 @@ pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Ve
 /// The units that `op` names for the rows it writes or removes, or that it closes.
 pub fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
     match op {
-        Mutation::Put { row, .. } => Some(&row.units),
-        Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
+        Mutation::Put { row: PutRow { units, .. }, .. }
+        | Mutation::Erase(EraseScope { scope_keys: units })
+        | Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
         Mutation::InstantSeries(edit) => edit.units(),
-        Mutation::Erase(erase) => Some(&erase.scope_keys),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
@@ -752,38 +783,7 @@ impl Submit {
 
     /// Visits every row address an add, put, delete, or upkeep op reads at the head without allocating a set.
     pub fn visit_rows(&self, mut f: impl FnMut(&TableName, &[u8])) {
-        use rtdb_storage_encoding::row_key::with_row_key;
-        for op in self.all_ops() {
-            match op {
-                Mutation::Put { table, row } => with_row_key(&row.key.prefix, &row.key.suffix, |k| f(table, k)),
-                Mutation::Delete { table, key, .. } | Mutation::Retract { table, key, .. } => {
-                    with_row_key(&key.prefix, &key.suffix, |k| f(table, k))
-                }
-                Mutation::InstantSeries(edit) => with_row_key(&edit.place, &edit.series_id, |k| f(&edit.table, k)),
-                Mutation::AtomicAdd(d) => with_row_key(&d.key.prefix, &d.key.suffix, |k| f(&d.table, k)),
-                Mutation::SweepExpired(entries) => {
-                    for entry in entries { f(&entry.table, &entry.key); }
-                }
-                Mutation::ReclaimBounds(nominated) => {
-                    let ends_table = rtdb_bounds::bound::bound_ends_table().table;
-                    for row in nominated {
-                        f(&row.table, &row.key);
-                        if let Some(end) = rtdb_bounds::bound::end_key(&row.table, &row.key) {
-                            f(&ends_table, &end);
-                        }
-                    }
-                }
-                Mutation::SeedBound(page) => {
-                    let seeds_table = rtdb_bounds::bound::bound_seeds_table().table;
-                    let seed_key = rtdb_bounds::bound::seed_key(&page.table, &page.index, page.generation);
-                    f(&seeds_table, &seed_key);
-                    for key in &page.keys { f(&page.table, key); }
-                }
-                Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-                | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
-                | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => {}
-            }
-        }
+        for op in self.all_ops() { add_rows(op, &mut f); }
     }
 
     /// A sweep page under `retry_key`. It is decided from the versions stored at its own time, so a page ordered again under
@@ -802,12 +802,11 @@ impl Submit {
     /// The entries of a nonempty, bounded, canonical sweep with no user operations or conditions.
     pub fn sweep_entries(&self) -> Option<&[ExpiryEntry]> {
         let [Mutation::SweepExpired(entries)] = self.ops.as_slice() else { return None };
-        let header_ok = self.is_alone() && page::is_filled(entries.len(), SWEEP_PAGE_SIZE);
         let valid_keys = entries.iter().all(|entry| rtdb_storage_encoding::row_key::split_key(&entry.key).is_some_and(|(place, id)| {
             submit_step::valid_sweep_key_parts(place.len(), id.len(), rtdb_schema::model::MAX_KEY_BYTES)
         }));
         let ok = submit_step::admits_canonical_page(
-            header_ok, true,
+            self.is_alone(), page::is_filled(entries.len(), SWEEP_PAGE_SIZE),
             page::ascends(entries, &|earlier: &ExpiryEntry, later: &ExpiryEntry| earlier < later), valid_keys,
         );
         ok.then_some(entries)
@@ -1458,7 +1457,8 @@ mod tests {
             }),
         ];
         for op in &ops {
-            assert_eq!(named_row(op), Some((table.clone(), key.encoded())));
+            assert_eq!(named_row(op), Some((&table, key.prefix.as_slice(), key.suffix.as_slice())));
+            assert_eq!(row_addresses([op]), BTreeSet::from([(table.clone(), key.encoded())]));
         }
         assert_eq!(row_addresses(&ops), BTreeSet::from([(table, key.encoded())]));
     }
