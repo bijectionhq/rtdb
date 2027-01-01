@@ -115,7 +115,12 @@ fn validate(name: &str, rows: &[Vec<Value>], scale: i64) {
         match (name, row.as_slice()) {
             ("point", [I64(0), label, I64(0)]) => assert_eq!(*label, region(0)),
             ("count" | "join", [I64(n)]) => assert_eq!(*n, scale),
-            ("sum", [I64(n)]) => assert_eq!(*n, scale * (scale - 1) / 2),
+            ("sum" | "join_sum", [I64(n)]) => assert_eq!(*n, scale * (scale - 1) / 2),
+            ("join_ids", [I64(n)]) => assert_eq!(
+                *n,
+                (0..128).map(|k| balance(balance(k * 73, scale), scale)).sum::<i64>()
+            ),
+            ("join_dup", [I64(n)]) => assert_eq!(*n, 2 * scale),
             ("group", [label, I64(n), I64(sum)]) => {
                 let id = (0..10).find(|&id| region(id) == *label).unwrap();
                 assert!(seen.insert(id));
@@ -166,6 +171,9 @@ async fn main() -> Result<()> {
     let cpu_now = || effects.cpu().map(|meter| meter.thread_cpu()).transpose();
     let ids = (0..128).map(|i| (i * 73).to_string()).collect::<Vec<_>>().join(",");
     let points = format!("SELECT _id, balance FROM accounts WHERE _id IN ({ids})");
+    let join_ids = format!(
+        "SELECT SUM(b.balance) FROM accounts a JOIN accounts b ON a.balance = b._id WHERE a._id IN ({ids})"
+    );
     let cases = [
         ("point", "SELECT _id, region, balance FROM accounts WHERE _id = $1", 1),
         ("miss", "SELECT _id, balance FROM accounts WHERE _id = $1", 0),
@@ -207,6 +215,17 @@ async fn main() -> Result<()> {
         (
             "join",
             "SELECT COUNT(*) FROM accounts a JOIN accounts b ON a.balance = b._id",
+            1,
+        ),
+        (
+            "join_sum",
+            "SELECT SUM(b.balance) FROM accounts a JOIN accounts b ON a.balance = b._id",
+            1,
+        ),
+        ("join_ids", &join_ids, 1),
+        (
+            "join_dup",
+            "SELECT COUNT(*) FROM accounts a JOIN accounts b ON a.region = b.region WHERE a._id < 20",
             1,
         ),
     ];
