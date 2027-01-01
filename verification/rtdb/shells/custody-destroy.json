@@ -22,10 +22,11 @@
       "paths": [
         "rust/crates/tx-derive/src/model.rs",
         "rust/crates/tx-derive/src/model/effects.rs",
-        "rust/crates/submit/src/submit.rs", "rust/crates/query/src/submit.rs"
+        "rust/crates/submit/src/submit.rs",
+        "rust/crates/query/src/submit.rs"
       ],
       "require": {
-        "possible erases include both native arms and the typed submit": "(?s)self\\.effect_use\\(\\)\\.erases \\|\\| self\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.erases\\(\\)\\).*?fn effect_use\\(&self\\) -> EffectUse \\{ self\\.then\\.used\\(\\)\\.and\\(self\\.otherwise\\.used\\(\\)\\) \\}",
+        "possible erases include both native arms and the typed submit": "(?s)self\\.effect_use\\(\\)\\.erases \\|\\| self\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.borrow\\(\\)\\.erases\\(\\)\\).*?fn effect_use\\(&self\\) -> EffectUse \\{ self\\.then\\.used\\(\\)\\.and\\(self\\.otherwise\\.used\\(\\)\\) \\}",
         "native effects include placed erases": "(?s)Self::Erase \\{ \\.\\. \\} \\| Self::ErasePlaced \\{ \\.\\. \\} => Does::Erases,.*?while read < self\\.rows\\.len\\(\\) \\{\\s*used = used\\.with\\(self\\.rows\\[read\\]\\.does\\(\\)\\);\\s*read \\+= 1;"
       }
     },

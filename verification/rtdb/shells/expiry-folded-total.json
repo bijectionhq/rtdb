@@ -22,12 +22,13 @@
         "rust/crates/tx/src/transact/adapter_resolve/expiry.rs"
       ],
       "require": {
-        "an expiry transfer authenticates its group as well as its source version and deadline": "(?s)fn verify_expiry_transfers.*?let Some\\(defined\\) = definitions\\(view\\)\\?\\.remove\\(table\\).*?let Some\\(mut event\\) = expired_put\\(key, ended, at\\)\\?.*?event\\.group = expiry_group\\(&defined, projection, at, ended, &event\\)\\?;\\s*if &event != claim \\{ return Ok\\(false\\); \\}"
+        "an expiry transfer authenticates its group as well as its source version and deadline": "(?s)fn verify_expiry_transfers.*?let definitions = definitions_arc\\(view\\)\\?;\\s*let Some\\(defined\\) = definitions\\.get\\(table\\).*?let Some\\(mut event\\) = expired_put\\(key, ended, at\\)\\?.*?event\\.group = expiry_group\\(&defined, projection, at, ended, &event\\)\\?;\\s*if &event != claim \\{ return Ok\\(false\\); \\}"
       }
     },
     {
       "paths": [
-        "rust/crates/read/src/read.rs", "rust/crates/query/src/sections/read.rs"
+        "rust/crates/read/src/read.rs",
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "an expiry prefix merges admitted grouped residue before narrowing its sums": "(?s)if page_policy::reads_group_carry\\(basis\\.carry == Carry::Groups, basis\\.carries_at\\(&place\\)\\) \\{\\s*let \\(carry, boundary\\) = captured\\.grouped_carries\\(key, &range\\.0, Timestamp\\(window\\.to\\), sums\\.len\\(\\)\\)\\?;\\s*grouped = grouped\\.add_expiry\\(&carry\\)\\?;.*?let total = rtdb_index::total::combine\\(&partials, sums\\.len\\(\\)\\)\\.add\\(&grouped\\);.*?rtdb_index::total::finish\\(total, \\*overflow\\)\\?;"

@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs"
+      ],
       "require": {
         "snapshot evidence opens the exact answered cut and refuses an inherited prefix or an extended frame": "(?s)let evidence = snapshot_evidence\\(&sealed, &cut\\)\\.await\\?;.*?async fn snapshot_evidence\\(.*?let answered = cut\\.told\\(\\)\\.map_err\\(\\|_\\| Reason::Internal\\(Empty \\{\\}\\)\\)\\?\\.position;\\s*if answered == 0 \\{ return Ok\\(genesis_cut_evidence\\(\\)\\); \\}.*?match sealed\\.cut_opening\\(answered\\)\\.await\\.map_err\\(\\|error\\| cut_refusal\\(&error, cut\\)\\)\\? \\{\\s*(?://[^\\n]*\\n\\s*)*Some\\(CutOpening::Birth\\(birth\\)\\) => birth_cut_evidence\\(&birth\\).*?Some\\(CutOpening::Inherited \\{ through, \\.\\. \\}\\) => Err\\(Reason::CutUnsealable\\(proto::CutUnsealable \\{\\s*cut: Some\\(cut\\.clone\\(\\)\\), inherited_through: Some\\(through\\.0\\),\\s*\\}\\)\\),\\s*Some\\(CutOpening::Frame\\(packet\\)\\) => \\{\\s*if requires_certificate\\(&packet, cut\\)\\? \\{\\s*return Err\\(Reason::CertificateRequired\\(proto::CertificateRequired \\{ cut: Some\\(cut\\.clone\\(\\)\\) \\}\\)\\);\\s*\\}\\s*frame_of_version\\(&packet, Version\\(answered\\)\\)\\.and_then\\(\\|at\\| frame_cut_evidence\\(&packet, at\\)\\.ok\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| seal_unavailable\\(cut\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-services/src/verbs/directory/directory_step.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/verbs/directory/directory_step.rs"
+      ],
       "require": {
         "a replacement must follow the same database inside the requested window": "fn replacement_fits\\(\\s*same_database: bool, next: bool, fresh: bool, at: u64, after: u64, window: u64, target: Option<u64>,\\s*\\) -> bool \\{\\s*let in_range = match target \\{ Some\\(end\\) => at <= end, None => true \\};\\s*same_database && next && fresh && in_range && within_window\\(at, after, window\\)\\s*\\}",
         "a replacement pin must be timed and carry a different full digest": "fn is_new_pin\\(timed: bool, digest: usize, same: bool\\) -> bool \\{\\s*timed && digest == 32 && !same\\s*\\}"
@@ -115,7 +119,8 @@
     },
     {
       "paths": [
-        "rust/crates/changes/src/interest.rs", "rust/crates/query/src/interest.rs"
+        "rust/crates/changes/src/interest.rs",
+        "rust/crates/query/src/interest.rs"
       ],
       "require": {
         "both frontier bounds use database scoped order": "after\\.order\\(cut\\.basis\\)\\.is_none_or\\(std::cmp::Ordering::is_gt\\)\\s*\\|\\| cut\\.basis\\.order\\(self\\.through\\.basis\\)\\.is_none_or\\(std::cmp::Ordering::is_gt\\)",
@@ -181,7 +186,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/believed.rs"
       ],
       "require": {
-        "live versions use matching row offsets before the file pass": "let located_iids = segment\\.batch_iid_rows\\(iids, &self\\.memory\\)\\?;\\s*for \\(\\(leaf, range\\), history\\) in located_iids\\.into_iter\\(\\)\\.zip\\(&mut rows\\.histories\\) \\{\\s*let Some\\(leaf\\) = leaf else \\{ continue; \\};\\s*let headers = leaf\\.headers\\.get\\(range\\.clone\\(\\)\\)\\.ok_or_else\\(miss\\)\\?;\\s*let locations = leaf\\.located\\.get\\(range\\)\\.ok_or_else\\(miss\\)\\?;\\s*let \\(located, _live\\) = live_locations\\(history, headers, opening, \\|header\\| self\\.admits_header\\(header\\), &self\\.memory\\)\\?;\\s*let read = \\|offset: usize\\| \\{\\s*let row = segment\\.row_at\\(\\*numbered\\(locations, offset, miss\\)\\?\\)\\?;\\s*let \\(event, unread, lease\\) = self\\.open_version\\(row\\.batch\\.view\\(\\), row\\.row, opening\\)\\?;\\s*Ok::<_, Anomaly>\\(\\(Some\\(event\\), unread, lease\\)\\)\\s*\\};\\s*self\\.take_wanted\\(table, history, located, opening, read, charge\\)\\?;[\\s\\S]*?self\\.take_live_rows\\(table, \\&mut rows, charge\\)\\?;\\s*if let Some\\(entry\\) = self\\.snapshot\\.table_entry\\(table\\) \\{",
+        "live versions use matching row offsets before the file pass": "let located_iids = segment\\.batch_iid_rows\\(iids, &self\\.memory\\)\\?;\\s*for \\(\\(leaf, range\\), history\\) in located_iids\\.into_iter\\(\\)\\.zip\\(&mut rows\\.histories\\) \\{\\s*let Some\\(leaf\\) = leaf else \\{ continue; \\};\\s*let headers = leaf\\.headers\\.get\\(range\\.clone\\(\\)\\)\\.ok_or_else\\(miss\\)\\?;\\s*let locations = leaf\\.located\\.get\\(range\\)\\.ok_or_else\\(miss\\)\\?;\\s*let \\(located, _live\\) = live_locations\\(history, headers, opening, \\|header\\| self\\.admits_header\\(header\\), &self\\.memory\\)\\?;\\s*let read = \\|offset: usize\\| \\{\\s*let row = segment\\.row_at\\(\\*numbered\\(locations, offset, miss\\)\\?\\)\\?;\\s*let \\(event, unread, lease\\) = self\\.open_live_version\\(&row\\.batch, row\\.row, opening\\)\\?;\\s*Ok::<_, Anomaly>\\(\\(Some\\(event\\), unread, lease\\)\\)\\s*\\};\\s*self\\.take_wanted\\(table, history, located, opening, read, charge\\)\\?;[\\s\\S]*?self\\.take_live_rows\\(table, \\&mut rows, charge\\)\\?;\\s*if let Some\\(entry\\) = self\\.snapshot\\.table_entry\\(table\\) \\{",
         "only a singleton narrows files and inherited runs use the archive floor": "let point = believed_step::sole_point\\(iids\\)\\.copied\\(\\);\\s*let mut files = self\\.files\\(table, point\\)\\?;\\s*(?://[^\\n]*\\s*)?files\\.sort_by_key\\(\\|file\\| std::cmp::Reverse\\(\\(file\\.written_through\\(\\), file\\.key\\.through\\(\\)\\)\\)\\);\\s*for file in files \\{\\s*self\\.take_file\\(table, &entry\\.slug, file, &mut rows, charge\\)\\.await\\?;\\s*\\}\\s*(?://[^\\n]*\\s*)?let inherits = self\\.snapshot\\.inherited_cold_cap\\(table, Version\\(0\\)\\)\\.is_some\\(\\);\\s*let written = Version\\(believed_step::archive_floor\\(inherits, rows\\.settled_from\\(\\)\\)\\);",
         "the archived pass visits all cold files matching any requested row": "table, self\\.effective_cold_window\\(\\), written,\\s*\\|entry\\| Ok\\(iids\\.iter\\(\\)\\.any\\(\\|&iid\\| entry\\.matches_iid\\(iid\\)\\)\\), None,\\s*\\)\\.await\\?;\\s*for file in cold\\.iter\\(\\)\\.rev\\(\\) \\{\\s*self\\.take_file\\(table, &entry\\.slug, file, &mut rows, charge\\)\\.await\\?;",
         "routing uses the open points and the retained page count": "let open = rows\\.open_to\\(file\\.key\\.part\\(\\), file\\.written_through\\(\\)\\.map\\(\\|last\\| last\\.0\\)\\);\\s*if open\\.is_empty\\(\\) \\{ return Ok\\(None\\); \\}\\s*let selected = EventSelection::Selected\\(&open\\);(?:(?!return|continue|break)[\\s\\S])*?if leaves_out\\(seen\\.partition\\(\\), seen\\.recorded\\(\\), \\|id\\| seen\\.may_hold\\(id\\), \\|lower, upper\\| selected\\.meets\\(\\*lower, \\*upper\\), selected\\.small_points\\(\\)\\) \\{ return Ok\\(None\\); \\}\\s*let mut routed = route_pages\\(self\\.storage, &self\\.memory, check, slug, file, \\|first, last\\| selected\\.meets\\(first, last\\)\\)\\.await\\?;\\s*let learning = learned_route\\(evidence, pool, selected, files, file, &routed\\);\\s*if let Some\\(route\\) = routed\\.retain_points\\(&self\\.memory, check, &open, learning\\)\\.await\\? \\{ evidence\\.publish\\(route\\); \\}\\s*Ok\\(Some\\(\\(open, routed\\)\\)\\)[\\s\\S]*?let Some\\(\\(open, mut routed\\)\\) = self\\.route_history\\(slug, file, rows\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*let check = \\|\\| self\\.check_history_read\\(\\);\\s*match believed_step::page_route\\(rows\\.opening\\.page, routed\\.pages\\.len\\(\\), open\\.len\\(\\)\\)",

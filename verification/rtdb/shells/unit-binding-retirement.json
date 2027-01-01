@@ -17,8 +17,8 @@
       ],
       "require": {
         "an ordered put reports the first closed unit and propagates an unread ledger": "open_units\\(&units,\\s+\\|unit\\|\\s+closing\\.contains\\(\\*unit\\),\\s+\\|unit\\|\\s+view\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\|\\s+match\\s+barred\\s+\\{\\s+Barred::Closed\\(unit\\)\\s+=>\\s+Refusal::Erased\\s+\\{\\s+mutation,\\s+unit:\\s+unit\\.to_vec\\(\\)\\s+\\},\\s+//\\s+A\\s+refusal\\s+is\\s+part\\s+of\\s+the\\s+recorded\\s+answer,\\s+which\\s+has\\s+no\\s+place\\s+for\\s+the\\s+cause\\s+of\\s+a\\s+read\\s+that\\s+failed\\.\\s+Barred::Unread\\(_\\)\\s+=>\\s+Refusal::EvidenceUnavailable,",
-        "the batch collects every opaque erase key before it applies the initial writes": "(?s)fn\\s+closing_units\\(ops:\\s+&\\[Mutation\\]\\)\\s+->\\s+BTreeSet<Vec<u8>>\\s+\\{\\s+ops\\.iter\\(\\)\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+Mutation::Erase\\(erase\\)\\s+=>\\s+Some\\(erase\\.scope_keys\\.iter\\(\\)\\.cloned\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\.flatten\\(\\)\\.collect\\(\\).*?let\\s+closing\\s+=\\s+closing_units\\(ops\\);\\s+let\\s+mut\\s+writes\\s+=\\s+initial_writes\\(&mut\\s+overlay,\\s+&closing,\\s+initial\\)\\?;",
-        "every emitted write is checked for closed units before entering the overlay": "for\\s+write\\s+in\\s+emitted\\s+\\{\\s+unerased\\(view,\\s+&closing,\\s+&write,\\s+mutation\\)\\?;\\s+append\\(&mut\\s+overlay,\\s+&mut\\s+writes,\\s+write\\)\\?;"
+        "the batch collects every opaque erase key before it applies the initial writes": "(?s)fn\\s+closing_units\\(ops:\\s+&\\[Mutation\\]\\)\\s+->\\s+BTreeSet<Vec<u8>>\\s+\\{\\s+ops\\.iter\\(\\)\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+Mutation::Erase\\(erase\\)\\s+=>\\s+Some\\(erase\\.scope_keys\\.iter\\(\\)\\.cloned\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\.flatten\\(\\)\\.collect\\(\\).*?let\\s+closing\\s+=\\s+closing_units\\(ops\\);\\s+let\\s+mut\\s+writes\\s+=\\s+initial_writes\\(&mut\\s+overlay,\\s+&closing,\\s+initial,\\s+ops\\.len\\(\\)\\)\\?;",
+        "every emitted write is checked for closed units before entering the overlay": "for\\s+write\\s+in\\s+emitted\\.drain\\(\\.\\.\\)\\s+\\{\\s+unerased\\(view,\\s+&closing,\\s+&write,\\s+mutation\\)\\?;\\s+append\\(&mut\\s+overlay,\\s+&mut\\s+writes,\\s+write\\)\\?;"
       }
     },
     {
@@ -47,7 +47,8 @@
     },
     {
       "paths": [
-        "rust/crates/bounds/src/client_write.rs", "rust/crates/query/src/client_write.rs"
+        "rust/crates/bounds/src/client_write.rs",
+        "rust/crates/query/src/client_write.rs"
       ],
       "require": {
         "a client must be allowed to name every supplied unit including receipt dependencies": "(?s)fn\\s+unit_name\\(unit:\\s+&\\[u8\\]\\)\\s+->\\s+UnitName\\s+\\{\\s+if\\s+names_receipt_dependency\\(unit\\)\\s+\\{\\s+return\\s+UnitName::Receipt;\\s+\\}\\s+UnitName::Free\\s+\\}.*?table\\s+&&\\s+supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\|\\s+may_name\\(unit_name\\(unit\\)\\)\\)"

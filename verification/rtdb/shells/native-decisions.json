@@ -19,7 +19,7 @@
       "require": {
         "rows reach the live tables only through the grouped install": "fn with_writes[(][^)]*[)] -> Result<Self> [{]\\s*let mut next = self[.]clone[(][)];[\\s\\S]*?install::install[(]\\s*&mut next[.]active[.]tables, &refs,\\s*[|]&staged[|] staged[.]iter[(][)][.]map[(][|][(]table, entry[)][|] [(]table, [*]entry[)][)][.]collect[(][)],[\\s\\S]*?[)][?];\\s*Ok[(]next[)]",
         "one write is applied as a group of one": "pub fn apply[(]&self, staged: &StagedWrite[)] -> Result<Self> [{] self[.]apply_group[(]&\\[staged\\][)] [}]",
-        "all grouped positions come from the stored orders": "let [(]clock, positions[)] = self[.]clock[.]group[(]staged_writes, [|]staged[|] staged[.]order[)][.]map_err[(]invalid_order[)][?];\\s*let mut next = self[.]with_writes[(]staged_writes, staged_writes[.]len[(][)] == 1[)][?];\\s*let placed: Vec<[(]&StagedWrite, u64[)]> = staged_writes[.]iter[(][)][.]copied[(][)][.]zip[(]positions[)][.]collect[(][)];[\\s\\S]*?for &[(]staged, at[)] in &placed [{][\\s\\S]*?batches[.]insert[(]at,[^;]+;\\s*batch_times[.]insert[(]at, system_time[)];\\s*[}][\\s\\S]*?[*]next_clock = clock;"
+        "all grouped positions come from the stored orders": "let [(]clock, positions[)] = self[.]clock[.]group[(]staged_writes, [|]staged[|] staged[.]order[)][.]map_err[(]invalid_order[)][?];\\s*let mut next = self[.]with_writes[(]staged_writes, staged_writes[.]len[(][)] == 1[)][?];\\s*let single_placed;\\s*let many_placed;\\s*let placed: &\\[[(]&StagedWrite, u64[)]\\] = if let [(]\\[staged\\], \\[at\\][)] = [(]staged_writes, positions[.]as_slice[(][)][)] [{]\\s*single_placed = \\[[(][*]staged, [*]at[)]\\];\\s*&single_placed\\s*[}] else [{]\\s*many_placed = staged_writes[.]iter[(][)][.]copied[(][)][.]zip[(]positions[)][.]collect::<Vec<_>>[(][)];\\s*&many_placed\\s*[}];[\\s\\S]*?for &[(]staged, at[)] in placed [{][\\s\\S]*?batches[.]insert[(]at,[^;]+;\\s*batch_times[.]insert[(]at, system_time[)];\\s*[}][\\s\\S]*?[*]next_clock = clock;"
       }
     },
     {
@@ -115,7 +115,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "a retained adapter request bypasses fresh judgment": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*request\\.validate_canonical\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*counter_epoch, answer_replays,\\s*legal_erasure_bound,\\s*\\}\\);\\s*\\}"
+        "a retained adapter request bypasses fresh judgment": "let stored = view\\.receipt_at\\(request\\.anchor, None, &request\\.key\\)\\?;\\s*request\\.validate_canonical\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*counter_epoch, answer_replays,\\s*legal_erasure_bound,\\s*\\}\\)"
       }
     },
     {
@@ -123,7 +123,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "fresh judgment checks the active receipt slot": "fn resolve_adapter<'v>\\([\\s\\S]*?if let Err\\(refusal\\) = super::receipt_admission::check_slot\\(view\\.cut, adapter, &request\\.key\\)"
+        "fresh judgment checks the active receipt slot": "fn resolve_adapter<'v, S: std::borrow::Borrow<adapter::Submit>>\\([\\s\\S]*?if let Err\\(refusal\\) = super::receipt_admission::check_slot\\(view\\.cut, adapter, &request\\.key\\)"
       }
     },
     {
@@ -131,7 +131,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
       ],
       "require": {
-        "a retry compares only at the principal's own seat and reports the observed head for foreign history": "check_seat\\(cut, &adapter\\.principal, &adapter\\.submit, key\\)[\\s\\S]*?let log = LogId::of\\(cut\\.basis\\.database\\);\\s*let same_history = !receipt_admission_step::wrong_log\\(submit\\.database_id, log\\.bytes\\(\\)\\);\\s*let same_key = same_history && \\{\\s*let expected = rtdb_submit::submit::receipt_key\\(principal, &submit\\.retry_key\\);\\s*receipt_admission_step::matches_slot\\(\\s*matches!\\(&expected, RetryIdentity::Bounded\\(_\\)\\), expected\\.as_bytes\\(\\),\\s*matches!\\(key, RetryIdentity::Bounded\\(_\\)\\), key\\.as_bytes\\(\\),\\s*\\)\\s*\\};\\s*match receipt_step::seat\\(same_history, same_key\\) \\{\\s*Seat::ForeignHistory => \\{\\s*let \\(log, through, time\\) = receipt_admission_step::regressed_head\\(log, cut\\.basis\\.version\\(\\), cut\\.system_time\\);\\s*Err\\(Refusal::HistoryRegressed \\{ head: Head \\{ cut: LogCut \\{ log, through \\}, time \\} \\}\\)\\s*\\}\\s*Seat::WrongKey => Err\\(Refusal::EvidenceUnavailable\\),\\s*Seat::Matched => Ok\\(\\(\\)\\),",
+        "a retry compares only at the principal's own seat and reports the observed head for foreign history": "check_seat\\(cut, &adapter\\.principal, adapter\\.submit\\.borrow\\(\\), key\\)[\\s\\S]*?let log = LogId::of\\(cut\\.basis\\.database\\);\\s*let same_history = !receipt_admission_step::wrong_log\\(submit\\.database_id, log\\.bytes\\(\\)\\);\\s*let same_key = same_history && \\{\\s*let expected = rtdb_submit::submit::receipt_key\\(principal, &submit\\.retry_key\\);\\s*receipt_admission_step::matches_slot\\(\\s*matches!\\(&expected, RetryIdentity::Bounded\\(_\\)\\), expected\\.as_bytes\\(\\),\\s*matches!\\(key, RetryIdentity::Bounded\\(_\\)\\), key\\.as_bytes\\(\\),\\s*\\)\\s*\\};\\s*match receipt_step::seat\\(same_history, same_key\\) \\{\\s*Seat::ForeignHistory => \\{\\s*let \\(log, through, time\\) = receipt_admission_step::regressed_head\\(log, cut\\.basis\\.version\\(\\), cut\\.system_time\\);\\s*Err\\(Refusal::HistoryRegressed \\{ head: Head \\{ cut: LogCut \\{ log, through \\}, time \\} \\}\\)\\s*\\}\\s*Seat::WrongKey => Err\\(Refusal::EvidenceUnavailable\\),\\s*Seat::Matched => Ok\\(\\(\\)\\),",
         "adapter retry checks the slot before comparison and refuses an impossible miss": "let compared = check_slot\\(cut, adapter, &request\\.key\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*SubmitJudge::compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit\\)\\)\\s*\\}\\);\\s*match compared \\{\\s*Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\),\\s*Err\\(refusal\\) => Ok\\(answer\\(&request\\.key, cut, Evidence::Unrecorded\\(refusal\\)\\)\\),\\s*Ok\\(None\\) => Err\\(invalid_record\\(\\)\\),"
       }
     },
@@ -140,7 +140,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set.rs"
       ],
       "require": {
-        "receipt history includes sought rows": "let histories = self\\.points\\.iter\\(\\)\\.chain\\(believed\\)\\.map\\([^;]+?\\.chain\\(self\\.ranges\\.iter\\(\\)\\.chain\\(&self\\.seeks\\)\\s*\\.flat_map\\([^;]+;\\s*for \\(table, events\\) in histories\\.filter\\(\\|\\(table, _\\)\\| \\*\\*table != receipts\\)",
+        "receipt history includes sought rows": "let receipts = &known\\.receipts;\\s*for \\(table, rows\\) in self\\.points\\.iter\\(\\)\\.filter\\(\\|\\(table, _\\)\\| \\*table != receipts\\) \\{\\s*for events in rows\\.values\\(\\) \\{ known\\.depend_on_history\\(read, table, events\\); \\}\\s*\\}\\s*for \\(table, rows\\) in self\\.believed\\.iter\\(\\)\\.filter\\(\\|\\(table, _\\)\\| \\*table != receipts\\) \\{\\s*for held in rows\\.values\\(\\) \\{ known\\.depend_on_history\\(read, table, &held\\.events\\); \\}\\s*\\}\\s*for \\(table, rows\\) in self\\.since\\.iter\\(\\)\\.filter\\(\\|\\(table, _\\)\\| \\*table != receipts\\) \\{\\s*for events in rows\\.values\\(\\) \\{ known\\.depend_on_history\\(read, table, events\\); \\}\\s*\\}\\s*for \\(table, spans\\) in self\\.ranges\\.iter\\(\\)\\.chain\\(&self\\.seeks\\)\\.filter\\(\\|\\(table, _\\)\\| \\*table != receipts\\) \\{\\s*for rows in spans\\.values\\(\\) \\{\\s*for \\(_, events\\) in rows\\.iter\\(\\) \\{ known\\.depend_on_history\\(read, table, events\\); \\}\\s*\\}\\s*\\}",
         "unread receipt is a miss in the read set": "let\\s*row\\s*=\\s*slot::probe\\(&self\\.receipts,\\s*anchor,\\s*namespace\\.copied\\(\\),\\s*key\\)\\s*\\.map_err\\(\\|\\(anchor,\\s*namespace,\\s*key\\)\\|\\s*ReadKey::Receipt\\s*\\{\\s*anchor,\\s*namespace,\\s*key\\s*\\}\\)\\?;\\s*Ok\\(row\\.visible\\(\\)\\)"
       }
     },
