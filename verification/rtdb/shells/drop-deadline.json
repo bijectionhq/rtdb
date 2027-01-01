@@ -230,7 +230,7 @@
       ],
       "require": {
         "the control process parses the bound its deployment states, and no other (K11)": "let\\s+legal_erasure_bound\\s*=\\s*rtdb_host_config::config::parse_duration\\(&self\\.legal_erasure_bound\\)",
-        "the control process refuses a zero bound (K11)": "if\\s+legal_erasure_bound\\.is_zero\\(\\)\\s*\\{\\s*return\\s+Err\\(",
+        "the control process refuses a zero bound (K11)": "if\\s+!config_step::erasure_bound\\(legal_erasure_bound\\.as_secs\\(\\),\\s*legal_erasure_bound\\.subsec_nanos\\(\\)\\)\\s*\\{\\s*return\\s+Err\\(",
         "the control process's bound is a required field with no default (K11)": "\\n\\s*pub\\s+legal_erasure_bound:\\s*String,"
       }
     },

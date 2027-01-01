@@ -112653,6 +112653,7 @@
     },
     "rust/crates/index": {
       "in_part": [
+        "rust/crates/index/src/projection.rs",
         "rust/crates/index/src/spatial.rs"
       ],
       "required": {

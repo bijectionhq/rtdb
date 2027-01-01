@@ -38,7 +38,7 @@
         "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
-        "a renewal installs only a later deadline, and only at the digest the owner holds (SHARD-v2 R71)": "if previous\\.lease_until\\.is_some_and\\(\\|held\\| until <= held\\) \\{ return Ok\\(\\(staged, None\\)\\); \\}\\s*if expected != Some\\(previous\\.digest\\)"
+        "a renewal installs only a later deadline, and only at the digest the owner holds (SHARD-v2 R71)": "return match directory_step::renewal\\(previous\\.lease_until\\.map\\(\\|time\\| time\\.0\\), until\\.0, expected == Some\\(previous\\.digest\\)\\) \\{\\s*Renewal::Keep => Ok\\(\\(staged, None\\)\\),\\s*Renewal::Moved => Err\\(moved\\(PublicationMoveCause::Manifest\\)\\),\\s*Renewal::Extend => self\\.renew_staged_part\\(root, id, &address, previous, until, staged, limit\\)\\.await,\\s*\\};"
       }
     },
     {
@@ -46,7 +46,7 @@
         "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
-        "no part is staged without an admitted lease, so none is held without an end": "let until = match body\\.stage_lease\\(\\) \\{\\s*Some\\(StageLease::Admitted \\{ until, witnessed_upper \\}\\) if witnessed_upper < until => until,\\s*_ => return Err\\([\\s\\S]*?part\\.lease_until = Some\\(until\\);\\s*let empty = BTreeSet::new\\(\\);"
+        "no part is staged without an admitted lease, so none is held without an end": "let until = admitted_lease\\(body\\.stage_lease\\(\\)\\)\\?;[\\s\\S]*?self\\.stage_new_part\\(root, id, address, expected, prepared, until, &mut parts, limit\\)\\.await[\\s\\S]*?part\\.lease_until = Some\\(until\\);\\s*let empty = BTreeSet::new\\(\\);[\\s\\S]*?fn admitted_lease\\(lease: Option<publication::StageLease>\\) -> Result<Timestamp> \\{\\s*use publication::StageLease;\\s*match lease \\{\\s*Some\\(StageLease::Admitted \\{ until, witnessed_upper \\}\\) => directory_step::admitted_until\\(witnessed_upper\\.0, until\\.0\\),\\s*Some\\(StageLease::Requested \\{ \\.\\. \\}\\) \\| None => None,\\s*\\}\\.map\\(Timestamp\\)\\.ok_or_else\\(\\|\\| invalid\\(\"The part's lease was not admitted\"\\)\\)\\s*\\}"
       }
     },
     {

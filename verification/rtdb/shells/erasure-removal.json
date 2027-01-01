@@ -207,7 +207,7 @@
       ],
       "require": {
         "a request that erases is never throttled, whether or not it also writes (K11)": "if\\ request\\.uses_erasure\\(\\)\\ \\{\\ Self::Never\\ \\}\\ else\\ \\{\\ Self::Always\\ \\}",
-        "an erase without unpublished room flushes in its own turn and is decided again": "if\\ Box::pin\\(async\\ \\{\\ database\\.flush_writer\\(\\)\\.flush\\(\\)\\.await\\ \\}\\)\\.await\\.is_ok\\(\\)\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ resolved\\ =\\ Box::pin\\(database\\.apply_serial_transaction\\("
+        "an erase without unpublished room flushes in its own turn and is decided again": "if !desk_step::flush_for_erase\\(request\\.uses_erasure\\(\\), full\\) \\{ return resolved; \\}\\s*cuts\\.drain\\(database, status\\)\\.await;\\s*if Box::pin\\(async \\{ database\\.flush_writer\\(\\)\\.flush\\(\\)\\.await \\}\\)\\.await\\.is_err\\(\\) \\{ return resolved; \\}\\s*Box::pin\\(database\\.apply_serial_transaction\\(request, order, premises\\)\\)\\.await"
       }
     },
     {
