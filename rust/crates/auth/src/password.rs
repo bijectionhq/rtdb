@@ -1,6 +1,6 @@
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
@@ -144,10 +144,15 @@ impl VerifiedCache {
             self.entries.remove(index);
             return false;
         }
+        self.touch(index);
+        true
+    }
+
+    /// Makes the entry at `index` the last one to go.
+    fn touch(&mut self, index: usize) {
         if let Some(entry) = self.entries.remove(index) {
             self.entries.push_back(entry);
         }
-        true
     }
 
     fn insert(&mut self, digest: [u8; 32], clock: &dyn Monotonic) {
@@ -228,7 +233,7 @@ impl PasswordAdmission {
     }
 
     fn cache_hit(&self, digest: &[u8; 32]) -> bool {
-        self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).contains(digest, self.monotonic.as_ref())
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner).contains(digest, self.monotonic.as_ref())
     }
 
     pub(crate) async fn verify(&self, hash: &PasswordHash, password: &str) -> Result<bool> {
@@ -249,7 +254,7 @@ impl PasswordAdmission {
             hash.verify(&password, &memory)
         }).await?;
         if let Some(digest) = password_step::verified_digest(verified, digest) {
-            self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(digest, self.monotonic.as_ref());
+            self.cache.lock().unwrap_or_else(PoisonError::into_inner).insert(digest, self.monotonic.as_ref());
         }
         Ok(verified)
     }

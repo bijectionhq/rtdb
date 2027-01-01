@@ -216,6 +216,32 @@ enum RefreshGrant {
     ClientCredentials { id: String, secret: Secret, _reservation: Arc<MemoryReservation> },
 }
 
+impl RefreshGrant {
+    /// The form that asks for the next token of this grant.
+    fn form(&self, token: &Token) -> Result<BTreeMap<String, Secret>> {
+        Ok(match self {
+            Self::Password => fields([
+                ("grant_type", "refresh_token"),
+                ("refresh_token", token.refresh.as_ref().ok_or_else(|| refresh_failed(None))?.expose()),
+            ]),
+            Self::ClientCredentials { id, secret, .. } => fields([
+                ("grant_type", "client_credentials"),
+                ("scope", "openid"),
+                ("client_id", id.as_str()),
+                ("client_secret", secret.expose()),
+            ]),
+        })
+    }
+
+    /// The refresh token that stays in use where the issuer returns none.
+    fn retained<'a>(&self, token: &'a Token) -> Option<&'a Secret> {
+        match self {
+            Self::Password => token.refresh.as_ref(),
+            Self::ClientCredentials { .. } => None,
+        }
+    }
+}
+
 pub(crate) struct Credentials {
     provider: Arc<Provider>,
     grant: RefreshGrant,
@@ -230,10 +256,25 @@ struct Proof {
     failed: Option<FailedRenewal>,
 }
 
+impl Proof {
+    /// The failure that answers a caller without another request: one that it waited for, or one too recent to ask again.
+    fn standing_failure(&self, waited: bool, now: Tick) -> Option<Anomaly> {
+        self.failed.as_ref().filter(|failed| oidc_step::cached_failure_blocks(waited, now < failed.again_at))
+            .map(|failed| failed.error.clone())
+    }
+}
+
 /// The last failed renewal. Those who waited for it take its answer, and nobody asks again before `again_at`.
 struct FailedRenewal {
     error: Anomaly,
     again_at: Tick,
+}
+
+impl FailedRenewal {
+    fn at(error: &Anomaly, now: Tick) -> Self {
+        let pause_secs = oidc_step::retry_backoff_secs(error.category().leaves_unjudged(), UNANSWERED_PAUSE.as_secs());
+        Self { error: error.clone(), again_at: now.saturating_add(Duration::from_secs(pause_secs)) }
+    }
 }
 
 /// How long an issuer that gave no answer is not asked again for the same proof.
@@ -250,50 +291,23 @@ impl CredentialRefresh for Credentials {
         if !proof.token.expired(clock) {
             return Ok(());
         }
-        if let Some(failed) = &proof.failed
-            && oidc_step::cached_failure_blocks(
-                self.failures.load(Ordering::Acquire) != seen,
-                clock.now() < failed.again_at,
-            )
-        {
-            return Err(failed.error.clone());
+        if let Some(error) = proof.standing_failure(self.failures.load(Ordering::Acquire) != seen, clock.now()) {
+            return Err(error);
         }
-        let Err(error) = self.renew(&mut proof.token, subject).await else {
-            proof.failed = None;
-            return Ok(());
-        };
-        let now = clock.now();
-        let pause_secs = oidc_step::retry_backoff_secs(error.category().leaves_unjudged(), UNANSWERED_PAUSE.as_secs());
-        let again_at = now.saturating_add(Duration::from_secs(pause_secs));
-        proof.failed = Some(FailedRenewal { error: error.clone(), again_at });
-        self.failures.fetch_add(1, Ordering::Release);
-        Err(error)
+        let renewed = self.renew(&mut proof.token, subject).await;
+        proof.failed = renewed.as_ref().err().map(|error| FailedRenewal::at(error, clock.now()));
+        if renewed.is_err() { self.failures.fetch_add(1, Ordering::Release); }
+        renewed
     }
 }
 
 impl Credentials {
     async fn renew(&self, token: &mut Token, subject: &str) -> Result<()> {
-        let fields = match &self.grant {
-            RefreshGrant::Password => fields([
-                ("grant_type", "refresh_token"),
-                ("refresh_token", token.refresh.as_ref().ok_or_else(|| refresh_failed(None))?.expose()),
-            ]),
-            RefreshGrant::ClientCredentials { id, secret, .. } => fields([
-                ("grant_type", "client_credentials"),
-                ("scope", "openid"),
-                ("client_id", id.as_str()),
-                ("client_secret", secret.expose()),
-            ]),
-        };
-        let (started_at, response) = self.provider.token(fields).await.map_err(|error| unrefreshed(error, None))?;
+        let (started_at, response) = self.provider.token(self.grant.form(token)?).await.map_err(|error| unrefreshed(error, None))?;
         if !oidc_step::http_status_ok(response.status) {
             return Err(refresh_failed(Some(response.status)));
         }
-        let old_refresh = match &self.grant {
-            RefreshGrant::Password => token.refresh.as_ref(),
-            RefreshGrant::ClientCredentials { .. } => None,
-        };
-        let next = Token::parse(&response.body, started_at, old_refresh, &self.provider.memory)
+        let next = Token::parse(&response.body, started_at, self.grant.retained(token), &self.provider.memory)
             .map_err(|error| unrefreshed(error, Some(response.status)))?;
         let mut next = proof_step::renewal_candidate(next.access.expose() == token.access.expose(), next)
             .ok_or_else(|| refresh_failed(None))?;
@@ -382,6 +396,11 @@ impl Provider {
             return Err(discovery_failed("Failed to discover OIDC configuration")
                 .with_context("status", response.status.into()));
         }
+        Self::endpoints_of(exchange, &response, config)
+    }
+
+    /// The endpoints that the configured issuer names, each within the egress grant of the exchange.
+    fn endpoints_of(exchange: &IssuerExchange, response: &JsonResponse, config: &OidcConfig) -> Result<DiscoveredEndpoints> {
         let issuer = string(&response.body, "issuer").ok().map(str::as_bytes);
         if !proof_step::is_text(issuer, config.issuer_url.as_bytes()) {
             return Err(discovery_failed("OIDC discovery returned a different issuer"));
@@ -472,14 +491,7 @@ impl Provider {
         let now = self.monotonic.now();
         let jwt_claims = self.jwt_claims(&token.access).await?;
         self.require_live(token)?;
-        let response = self.post_form(
-            &self.introspection_endpoint,
-            fields([("token", token.access.expose()), ("token_type_hint", "access_token")]),
-            HttpAuth::Basic {
-                username: form_component(&self.client_id),
-                password: zeroize::Zeroizing::new(form_component(self.client_secret.expose())),
-            },
-        ).await?;
+        let response = self.introspect(token).await?;
         let status = &response.body;
         let asked = proof_step::Asked { issuer: self.issuer.as_bytes(), client: client.as_bytes() };
         let active = status.get("active").and_then(Value::as_bool) == Some(true);
@@ -491,15 +503,34 @@ impl Provider {
         let proof_limit = token.started_at.tick().saturating_add(self.max_proof_age);
         token.expires_at = token.expires_at.min(self.proof_deadline(Self::token_times(status)?, now, wall, proof_limit)?);
         if let Some(claims) = jwt_claims {
-            let times = Self::token_times(&claims)?;
-            if !proof_step::claims_agree(times, self.said(&claims), asked, subject.as_str().as_bytes()) {
-                return Err(proof_refused());
-            }
-            token.expires_at = token.expires_at.min(self.proof_deadline(times, now, wall, proof_limit)?);
+            token.expires_at = token.expires_at.min(self.claims_deadline(claims, asked, &subject, now, wall, proof_limit)?);
         }
         self.require_live(token)?;
         self.verify_userinfo(token, &subject).await?;
         Ok(subject)
+    }
+
+    /// When the proof by the claims of a signed token ends. They have to agree with the status that the issuer gave it.
+    fn claims_deadline(
+        &self, claims: Value, asked: proof_step::Asked<'_>, subject: &OidcSub, now: Tick, wall: WallTime, proof_limit: Tick,
+    ) -> Result<Tick> {
+        let times = Self::token_times(&claims)?;
+        if !proof_step::claims_agree(times, self.said(&claims), asked, subject.as_str().as_bytes()) {
+            return Err(proof_refused());
+        }
+        let deadline = self.proof_deadline(times, now, wall, proof_limit)?;
+        Ok(deadline)
+    }
+
+    async fn introspect(&self, token: &Token) -> Result<JsonResponse> {
+        self.post_form(
+            &self.introspection_endpoint,
+            fields([("token", token.access.expose()), ("token_type_hint", "access_token")]),
+            HttpAuth::Basic {
+                username: form_component(&self.client_id),
+                password: zeroize::Zeroizing::new(form_component(self.client_secret.expose())),
+            },
+        ).await
     }
 
     async fn verify_userinfo(&self, token: &Token, subject: &OidcSub) -> Result<()> {
@@ -600,25 +631,21 @@ impl Provider {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Client credentials authentication failed for client: {id}"))
             .with_context("status", response.status.into()));
         }
-        let bytes = oidc_step::client_credentials_bytes(
-            id.len(),
-            secret.len(),
-            std::mem::size_of::<RefreshGrant>(),
-        )
-        .ok_or_else(|| invalid("Client credentials are too large"))?;
-        let reservation = self.memory.reserve(bytes)?;
+        let grant = self.client_grant(id, secret)?;
         let token = Token::parse(&response.body, started_at, None, &self.memory)?;
-        self.authenticate_token(
-            token,
-            RefreshGrant::ClientCredentials { id: id.into(), secret: Secret::new(secret), _reservation: reservation },
-        )
-        .await
+        self.authenticate_token(token, grant).await
     }
 
-    pub async fn device(self: &Arc<Self>, user: &str, remote_address: Option<&str>) -> Result<DeviceAuthorization> {
-        let endpoint = self.device_endpoint.as_ref().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "OIDC provider does not support device authorization flow - missing device_authorization_endpoint")
-        })?;
+    /// Keeps the credentials of a client for the renewals of its token.
+    fn client_grant(&self, id: &str, secret: &str) -> Result<RefreshGrant> {
+        let bytes = oidc_step::client_credentials_bytes(id.len(), secret.len(), std::mem::size_of::<RefreshGrant>())
+            .ok_or_else(|| invalid("Client credentials are too large"))?;
+        let reservation = self.memory.reserve(bytes)?;
+        Ok(RefreshGrant::ClientCredentials { id: id.into(), secret: Secret::new(secret), _reservation: reservation })
+    }
+
+    /// Asks the issuer for a device code. The time is that from before the request.
+    async fn device_code(&self, endpoint: &IssuerEndpoint) -> Result<(Tick, JsonResponse)> {
         let mut body = self.base_fields();
         body.insert("scope".into(), Secret::new("openid"));
         let started_at = self.monotonic.now();
@@ -627,6 +654,14 @@ impl Provider {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.0.authority()))
                 .with_context("status", response.status.into()));
         }
+        Ok((started_at, response))
+    }
+
+    pub async fn device(self: &Arc<Self>, user: &str, remote_address: Option<&str>) -> Result<DeviceAuthorization> {
+        let endpoint = self.device_endpoint.as_ref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "OIDC provider does not support device authorization flow - missing device_authorization_endpoint")
+        })?;
+        let (started_at, response) = self.device_code(endpoint).await?;
         let interval = oidc_step::device_interval_secs(response.body.get("interval").map(Value::as_u64))
             .ok_or_else(|| invalid("OIDC device polling interval is invalid"))?;
         let url = string(&response.body, "verification_uri_complete")?;
@@ -697,18 +732,8 @@ impl DeviceAuthorization {
         interval: &mut Duration,
     ) -> Result<Option<MethodOutcome>> {
         let error = response.body.get("error").and_then(Value::as_str);
-        match oidc_step::device_step_action(
-            response.status,
-            error == Some("authorization_pending"),
-            error == Some("slow_down"),
-        ) {
-            DeviceStepAction::Authorized => {
-                let token = Token::parse(&response.body, started_at, None, &self.provider.memory)?;
-                let account = self.provider.authenticate_token(token, RefreshGrant::Password).await?;
-                Ok(Some(MethodOutcome::Proved(Login::new(
-                    account, Method::DeviceAuth, Some(&self.user), self.remote_address.as_deref(),
-                ))))
-            }
+        match oidc_step::device_step_action(response.status, error == Some("authorization_pending"), error == Some("slow_down")) {
+            DeviceStepAction::Authorized => self.authorized(started_at, &response).await.map(Some),
             DeviceStepAction::WaitPending => {
                 self.wait_for_poll(*interval).await;
                 Ok(None)
@@ -725,9 +750,15 @@ impl DeviceAuthorization {
         }
     }
 
+    async fn authorized(&self, started_at: HeldSince, response: &JsonResponse) -> Result<MethodOutcome> {
+        let token = Token::parse(&response.body, started_at, None, &self.provider.memory)?;
+        let account = self.provider.authenticate_token(token, RefreshGrant::Password).await?;
+        Ok(MethodOutcome::Proved(Login::new(account, Method::DeviceAuth, Some(&self.user), self.remote_address.as_deref())))
+    }
+
     async fn wait_for_poll(&self, interval: Duration) {
         let clock = &self.provider.monotonic;
-        clock.sleep_until(clock.now().checked_add(interval).unwrap_or(self.expires_at).min(self.expires_at)).await;
+        clock.sleep_until(clock.now().saturating_add(interval).min(self.expires_at)).await;
     }
 }
 

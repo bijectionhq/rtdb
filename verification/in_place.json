@@ -14907,7 +14907,8 @@
         "rtdb_auth::token::token_step::range_has_end": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::auth_step::source_network": "rust/crates/auth/src/auth_step.rs",
-        "rtdb_auth::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs"
+        "rtdb_auth::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::refusal_step": "rust/crates/auth/src/auth_step.rs"
       },
       "controls": {
         "auth_malformed_key_restriction": {
@@ -16025,6 +16026,20 @@
           "find": "Some(end) => Some(time_until(end, now)),",
           "replace": "Some(_) => None,",
           "defect": "Read a token that states only its end as one that states no time."
+        },
+        "refused_password_login_reads_unauthenticated": {
+          "function": "rtdb_auth::auth_step::refusal_step",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    if password {\n        Refusal::Password\n",
+          "replace": "    if password {\n        Refusal::Unauthenticated\n",
+          "defect": "Tells a caller whose login was refused that its password was right."
+        },
+        "refused_client_reads_as_password": {
+          "function": "rtdb_auth::auth_step::refusal_step",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "client_credentials {\n        Refusal::Client\n",
+          "replace": "client_credentials {\n        Refusal::Password\n",
+          "defect": "Answers a refused client as an account with a wrong password."
         }
       }
     },

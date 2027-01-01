@@ -43,9 +43,9 @@ impl Signable for DatabaseClaims {
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
         if !token_step::claims_header(decoder.array()?) { return None; }
-        let cell = CellName::try_from(decoder.str()?.to_owned()).ok()?;
+        let cell = decode_cell(&mut decoder)?;
         let issued_at = Timestamp(decoder.i64()?);
-        let subject_key = decoder.bytes()?.try_into().ok()?;
+        let subject_key = decode_fixed(&mut decoder)?;
         let pool_ceiling = decode_pool_ceiling(&mut decoder)?;
         let coverage = decode_coverage(&mut decoder)?;
         let rights = RightSet::from_bits(decoder.u16()?)?;
@@ -107,6 +107,14 @@ impl DatabaseToken {
     }
 }
 
+fn decode_cell(input: &mut Reader<'_>) -> Option<CellName> {
+    CellName::try_from(input.str()?.to_owned()).ok()
+}
+
+fn decode_fixed<const N: usize>(input: &mut Reader<'_>) -> Option<[u8; N]> {
+    input.bytes()?.try_into().ok()
+}
+
 fn encode_coverage(
     encoder: &mut Writer,
     coverage: &Coverage,
@@ -117,20 +125,19 @@ fn encode_coverage(
         }
         Coverage::KeyRanges { ranges } => {
             encoder.array(2).u8(1).array(ranges.len() as u64);
-            for range in ranges {
-                match range.end() {
-                    Some(end) => {
-                        encoder.array(2).bytes(range.start()).bytes(end);
-                    }
-                    None => {
-                        encoder.array(1).bytes(range.start());
-                    }
-                }
-            }
+            for range in ranges { encode_range(encoder, range); }
         }
         Coverage::Database { id, birth_key } => {
             encoder.array(3).u8(2).bytes(id).bytes(birth_key);
         }
+    }
+}
+
+/// A range without an end is a list of its start alone.
+fn encode_range(encoder: &mut Writer, range: &KeyRange) {
+    match range.end() {
+        Some(end) => { encoder.array(2).bytes(range.start()).bytes(end); }
+        None => { encoder.array(1).bytes(range.start()); }
     }
 }
 
@@ -140,7 +147,7 @@ fn decode_coverage(input: &mut Reader<'_>) -> Option<Coverage> {
         CoverageForm::Cell => Some(Coverage::Cell),
         CoverageForm::Ranges => decode_ranges(input),
         CoverageForm::Database => Some(Coverage::Database {
-            id: input.bytes()?.try_into().ok()?,
+            id: decode_fixed(input)?,
             birth_key: input.bytes()?.to_vec(),
         }),
         CoverageForm::Invalid => None,
@@ -153,12 +160,16 @@ fn decode_ranges(input: &mut Reader<'_>) -> Option<Coverage> {
     let count = usize::try_from(count).ok()?;
     let mut ranges = Vec::with_capacity(count);
     for _ in 0..count {
-        let bounded = token_step::range_has_end(input.array()?)?;
-        let start = input.bytes()?.to_vec();
-        let end = if bounded { Some(input.bytes()?.to_vec()) } else { None };
-        ranges.push(KeyRange::new(start, end).ok()?);
+        ranges.push(decode_range(input)?);
     }
     Some(Coverage::KeyRanges { ranges })
+}
+
+fn decode_range(input: &mut Reader<'_>) -> Option<KeyRange> {
+    let bounded = token_step::range_has_end(input.array()?)?;
+    let start = input.bytes()?.to_vec();
+    let end = if bounded { Some(input.bytes()?.to_vec()) } else { None };
+    KeyRange::new(start, end).ok()
 }
 
 fn encode_pool_ceiling(
@@ -179,13 +190,18 @@ fn decode_pool_ceiling(input: &mut Reader<'_>) -> Option<PoolCeiling> {
     if !token_step::lists_pools(input.array()?, input.u8()?)? {
         return Some(PoolCeiling::CellWide);
     }
+    Some(PoolCeiling::Pools { pools: NonemptyPools::try_from(decode_pools(input)?).ok()? })
+}
+
+/// The names of a pool list, each after the one before it.
+fn decode_pools(input: &mut Reader<'_>) -> Option<Vec<PoolName>> {
     let mut pools = Vec::new();
     for _ in 0..input.array()? {
         let pool = PoolName::try_from(input.str()?.to_owned()).ok()?;
         if !token_step::pool_order(pools.last().map(|prior| prior < &pool)) { return None; }
         pools.push(pool);
     }
-    Some(PoolCeiling::Pools { pools: NonemptyPools::try_from(pools).ok()? })
+    Some(pools)
 }
 
 fn invalid() -> Anomaly {

@@ -138,17 +138,20 @@ impl MethodRule {
     /// The rule as it reads for a caller at `address`, which is none where it is not known.
     fn seen_from(&self, address: Option<IpAddr>) -> login_step::Rule<'_> {
         use login_step::Place;
-        let contains = match (&self.remote_address, address) {
-            (Some(block), Some(address)) => block.contains(address),
-            _ => false,
-        };
-        let place = match auth_step::remote_place_kind(self.remote_address.is_some(), address.is_some(), contains) {
+        let place = match auth_step::remote_place_kind(self.remote_address.is_some(), address.is_some(), self.reaches(address)) {
             auth_step::RemotePlaceKind::Anywhere => Place::Anywhere,
             auth_step::RemotePlaceKind::Unknown => Place::Unknown,
             auth_step::RemotePlaceKind::Inside => Place::Inside,
             auth_step::RemotePlaceKind::Outside => Place::Outside,
         };
         login_step::Rule { user: self.user.as_deref().map(str::as_bytes), place, gives: false }
+    }
+
+    fn reaches(&self, address: Option<IpAddr>) -> bool {
+        match (&self.remote_address, address) {
+            (Some(block), Some(address)) => block.contains(address),
+            _ => false,
+        }
     }
 }
 
@@ -220,6 +223,15 @@ fn address_of(remote_address: Option<&str>) -> Option<IpAddr> {
     remote_address.and_then(|address| address.parse().ok())
 }
 
+/// One rule for every name.
+fn every(method: Method, place: login_step::Place) -> Vec<(Method, login_step::Rule<'static>)> {
+    vec![(method, login_step::Rule { user: None, place, gives: false })]
+}
+
+fn gives_trust(rules: &[MethodRule]) -> bool {
+    rules.iter().any(|rule| rule.method == Method::Trust)
+}
+
 fn seen_from<'a>(rules: &'a [MethodRule], remote_address: Option<&str>) -> Vec<(Method, login_step::Rule<'a>)> {
     let caller = address_of(remote_address);
     rules.iter().map(|rule| (rule.method, rule.seen_from(caller))).collect()
@@ -289,6 +301,14 @@ impl AuthConfig {
         Ok(())
     }
 
+    fn collect_superuser_policy_ids(realm: &rtdb_domain::names::CellName, ids: &mut Vec<[u8; 32]>) -> Result<()> {
+        let root = rtdb_domain::tenant::PrincipalIdentity::Local {
+            realm: realm.clone(), subject: ROOT_USERNAME.to_owned(), incarnation: AccountIncarnation::ROOT,
+        };
+        ids.extend(AccessPolicy::superuser()?.grant_ids(&root));
+        Ok(())
+    }
+
     #[cfg(feature = "oidc")]
     fn collect_oidc_policy_ids(config: &OidcConfig, ids: &mut Vec<[u8; 32]>) {
         use rtdb_domain::tenant::PrincipalIdentity;
@@ -306,15 +326,9 @@ impl AuthConfig {
     /// recorded revision. A grant to a local name the configuration does not list is refused: it would belong to whoever
     /// next holds the name.
     pub fn policy_digest(&self, realm: &rtdb_domain::names::CellName) -> Result<[u8; 32]> {
-        use rtdb_domain::tenant::PrincipalIdentity;
-
         let mut ids = Vec::new();
         match (auth_step::policy_digest_route(self.mode_kind()), self) {
-            (auth_step::PolicyDigestRoute::Empty, _) => {}
-            (auth_step::PolicyDigestRoute::Superuser, _) => {
-                let root = PrincipalIdentity::Local { realm: realm.clone(), subject: ROOT_USERNAME.to_owned(), incarnation: AccountIncarnation::ROOT };
-                ids.extend(AccessPolicy::superuser()?.grant_ids(&root));
-            }
+            (auth_step::PolicyDigestRoute::Superuser, _) => Self::collect_superuser_policy_ids(realm, &mut ids)?,
             (auth_step::PolicyDigestRoute::UserList, Self::UserList { users, grants, .. }) => {
                 Self::collect_user_list_policy_ids(realm, users, grants, &mut ids)?;
             }
@@ -352,6 +366,33 @@ enum Authentication {
     },
     #[cfg(feature = "oidc")]
     OpenIdConnect(Arc<oidc::Provider>),
+}
+
+impl Authentication {
+    async fn open(
+        config: AuthConfig,
+        monotonic: Arc<dyn Monotonic>,
+        entropy: &dyn bijection_effects::Entropy,
+        #[cfg(feature = "oidc")] memory: &Arc<MemoryBudget>,
+        #[cfg(feature = "oidc")] oidc: Option<OidcTransport>,
+    ) -> Result<Self> {
+        Ok(match config {
+            AuthConfig::Disabled => Self::Disabled,
+            AuthConfig::SingleRootUser { password } => Self::SingleRootUser { password },
+            AuthConfig::InsecureLocalRoot => Self::InsecureLocalRoot,
+            AuthConfig::UserList { users, rules, grants } => Self::user_list(users, rules, grants, monotonic, entropy)?,
+            #[cfg(feature = "oidc")]
+            AuthConfig::OpenIdConnect(config) => Self::OpenIdConnect(oidc::Provider::open(config, Arc::clone(memory), monotonic, oidc).await?),
+        })
+    }
+
+    fn user_list(
+        users: BTreeMap<String, LocalAccount>, rules: Vec<MethodRule>, grants: Grants, monotonic: Arc<dyn Monotonic>,
+        entropy: &dyn bijection_effects::Entropy,
+    ) -> Result<Self> {
+        let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password), monotonic, entropy)?;
+        Ok(Self::UserList { users, rules, grants, passwords })
+    }
 }
 
 pub struct Authenticator {
@@ -397,19 +438,9 @@ impl Authenticator {
         #[cfg(feature = "oidc")] oidc: Option<OidcTransport>,
         cell: Option<Arc<CellPolicy>>,
     ) -> Result<Arc<Self>> {
-        let authentication = match config {
-            AuthConfig::Disabled => Authentication::Disabled,
-            AuthConfig::SingleRootUser { password } => Authentication::SingleRootUser { password },
-            AuthConfig::InsecureLocalRoot => Authentication::InsecureLocalRoot,
-            AuthConfig::UserList { users, rules, grants } => {
-                let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password), monotonic, entropy)?;
-                Authentication::UserList { users, rules, grants, passwords }
-            }
-            #[cfg(feature = "oidc")]
-            AuthConfig::OpenIdConnect(config) => {
-                Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), monotonic, oidc).await?)
-            }
-        };
+        let authentication = Authentication::open(
+            config, monotonic, entropy, #[cfg(feature = "oidc")] &memory, #[cfg(feature = "oidc")] oidc,
+        ).await?;
         Ok(Arc::new(Self { authentication, memory, cell }))
     }
 
@@ -419,18 +450,23 @@ impl Authenticator {
 
     /// The login rules in their order, as they read for a caller at this address. A form without rules of its own has at most one.
     fn login_rules(&self, remote_address: Option<&str>) -> Vec<(Method, login_step::Rule<'_>)> {
-        use login_step::Place;
-        let every = |method, place| vec![(method, login_step::Rule { user: None, place, gives: false })];
         match &self.authentication {
-            Authentication::Disabled => Vec::new(),
-            Authentication::SingleRootUser { .. } => every(Method::Password, Place::Anywhere),
+            Authentication::SingleRootUser { .. } => every(Method::Password, login_step::Place::Anywhere),
             Authentication::InsecureLocalRoot => {
                 let loopback = address_of(remote_address).map(|address| address.to_canonical().is_loopback());
                 every(Method::Trust, login_step::development_place(loopback))
             }
-            Authentication::UserList { rules, .. } => seen_from(rules, remote_address),
+            _ => seen_from(self.listed_rules(), remote_address),
+        }
+    }
+
+    /// The rules that the configuration lists, of which a form without rules of its own has none.
+    fn listed_rules(&self) -> &[MethodRule] {
+        match &self.authentication {
+            Authentication::Disabled | Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot => &[],
+            Authentication::UserList { rules, .. } => rules,
             #[cfg(feature = "oidc")]
-            Authentication::OpenIdConnect(provider) => seen_from(&provider.rules, remote_address),
+            Authentication::OpenIdConnect(provider) => &provider.rules,
         }
     }
 
@@ -447,12 +483,7 @@ impl Authenticator {
                  give this method. For an OIDC account the `user` of a rule is the `sub` of the provider",
             );
         }
-        let asked = entry.asked.as_deref().unwrap_or_default();
-        Err(match entry.by {
-            Method::Password => password_failed(asked),
-            Method::ClientCredentials => client_failed(asked),
-            Method::Trust | Method::DeviceAuth => authentication_required(),
-        })
+        Err(refused_login(&entry))
     }
 
     fn lets_in(&self, entry: &Entry, who: &str, from: Option<&str>) -> bool {
@@ -490,7 +521,7 @@ impl Authenticator {
         auth_step::one_password_account(match &self.authentication {
             Authentication::SingleRootUser { .. } => PasswordAccounts::SingleRoot,
             Authentication::UserList { users, rules, .. } => PasswordAccounts::Listed {
-                count: users.len(), trust: rules.iter().any(|rule| rule.method == Method::Trust),
+                count: users.len(), trust: gives_trust(rules),
             },
             Authentication::Disabled | Authentication::InsecureLocalRoot => PasswordAccounts::None,
             #[cfg(feature = "oidc")]
@@ -597,17 +628,20 @@ impl Authenticator {
     fn configured_with_proof(
         &self, account: AccountIdentity, proof: AccountProof, refresh: Option<Arc<dyn CredentialRefresh>>, entry: Option<Entry>,
     ) -> Result<Arc<Principal>> {
-        let policy = match (&self.authentication, &account) {
+        let policy = self.configured_policy(&account)?;
+        Principal::configured(ConfiguredAuthority { account, policy, proof, refresh, cell: self.cell.clone(), entry }, &self.memory)
+    }
+
+    /// What the configuration grants an account, which is nothing unless it says so.
+    fn configured_policy(&self, account: &AccountIdentity) -> Result<AccessPolicy> {
+        Ok(match (&self.authentication, account) {
             (Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot, AccountIdentity::Local { name: user, .. })
                 if self.is_superuser(user.as_str()) => AccessPolicy::superuser()?,
-            (Authentication::UserList { grants, .. }, AccountIdentity::Local { name: user, .. }) => {
-                AccessPolicy::for_account(grants.get(user.as_str()))
-            }
+            (Authentication::UserList { grants, .. }, AccountIdentity::Local { name: user, .. }) => AccessPolicy::for_account(grants.get(user.as_str())),
             #[cfg(feature = "oidc")]
             (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
             _ => AccessPolicy::for_account(None),
-        };
-        Principal::configured(ConfiguredAuthority { account, policy, proof, refresh, cell: self.cell.clone(), entry }, &self.memory)
+        })
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -658,16 +692,10 @@ impl Authenticator {
         if proof.is_keyed() {
             return Ok(ConnectionAuth::Certificate(self.admit_certificate(proof)?));
         }
-        match listener.select(self, user, peer)? {
-            Some(Method::Trust) => {
-                let outcome = self.name_trusted(user, peer)?;
-                Ok(ConnectionAuth::Trusted(self.admit_configured(outcome)?))
-            }
-            Some(Method::Password) => Ok(ConnectionAuth::Challenge(AuthChallenge::Password)),
-            Some(Method::ClientCredentials) => Ok(ConnectionAuth::Challenge(AuthChallenge::ClientCredentials)),
-            Some(Method::DeviceAuth) => Ok(ConnectionAuth::Challenge(AuthChallenge::DeviceAuth)),
-            None => Ok(ConnectionAuth::NoRule),
-        }
+        let Some(method) = listener.select(self, user, peer)? else { return Ok(ConnectionAuth::NoRule); };
+        if let Some(challenge) = challenge_of(method) { return Ok(ConnectionAuth::Challenge(challenge)); }
+        let outcome = self.name_trusted(user, peer)?;
+        Ok(ConnectionAuth::Trusted(self.admit_configured(outcome)?))
     }
 
     pub async fn admit_bearer(&self, token: &[u8], roots: &dyn PolicyLookup, now: WallTime) -> Result<Arc<Principal>> {
@@ -724,17 +752,20 @@ impl Authenticator {
         Ok(ProvedAccount { identity, refresh: None, entry: None })
     }
 
+    fn prove_root_password(configured: &Secret, user: &str, password: &str) -> Result<ProvedAccount> {
+        let expected = Sha256::digest(configured.expose().as_bytes());
+        let supplied = Sha256::digest(password.as_bytes());
+        if !auth_step::single_root_password_admits(bool::from(expected.as_slice().ct_eq(supplied.as_slice())), user == ROOT_USERNAME) {
+            return Err(password_failed(user));
+        }
+        Ok(ProvedAccount { identity: AccountIdentity::root()?, refresh: None, entry: None })
+    }
+
     /// Checks a password and no login rule. A listener asks [`Self::password_login`].
     async fn prove_password(&self, user: &str, password: &str) -> Result<ProvedAccount> {
         match (auth_step::password_auth_route(self.auth_mode_kind()), &self.authentication) {
             (auth_step::PasswordAuthRoute::SingleRoot, Authentication::SingleRootUser { password: configured }) => {
-                let expected = Sha256::digest(configured.expose().as_bytes());
-                let supplied = Sha256::digest(password.as_bytes());
-                if auth_step::single_root_password_admits(bool::from(expected.as_slice().ct_eq(supplied.as_slice())), user == ROOT_USERNAME) {
-                    Ok(ProvedAccount { identity: AccountIdentity::root()?, refresh: None, entry: None })
-                } else {
-                    Err(password_failed(user))
-                }
+                Self::prove_root_password(configured, user, password)
             }
             (auth_step::PasswordAuthRoute::UserList, Authentication::UserList { users, passwords, .. }) => {
                 Self::prove_user_list_password(users, passwords, user, password).await
@@ -774,6 +805,27 @@ impl Authenticator {
     }
 }
 
+
+/// The answer to a login that the rules refuse, under the name that it was asked for.
+fn refused_login(entry: &Entry) -> Anomaly {
+    use auth_step::Refusal;
+    let asked = entry.asked.as_deref().unwrap_or_default();
+    match auth_step::refusal_step(entry.by == Method::Password, entry.by == Method::ClientCredentials) {
+        Refusal::Password => password_failed(asked),
+        Refusal::Client => client_failed(asked),
+        Refusal::Unauthenticated => authentication_required(),
+    }
+}
+
+/// What a listener asks a caller for under this method, which is nothing where the caller is trusted.
+fn challenge_of(method: Method) -> Option<AuthChallenge> {
+    match method {
+        Method::Trust => None,
+        Method::Password => Some(AuthChallenge::Password),
+        Method::ClientCredentials => Some(AuthChallenge::ClientCredentials),
+        Method::DeviceAuth => Some(AuthChallenge::DeviceAuth),
+    }
+}
 
 fn client_failed(id: &str) -> Anomaly {
     Anomaly::from_code(errors::FAILED, format!("Client credentials authentication failed for client: {id}"))

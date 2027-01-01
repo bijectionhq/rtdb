@@ -3340,6 +3340,7 @@ rust/crates/adapter-services/src/protocol/seal_evidence.rs	at	shell	Reads the po
 rust/crates/adapter-services/src/protocol/status/write.rs	of	shell	Copies the reason; Anomaly::prior_use_unknown decides whether the write stays open.
 rust/crates/adapter-services/src/protocol/watch.rs	watch_memory	shell	Opens a scope of the node's budget with the WATCH_SESSION_BYTES limit.
 rust/crates/auth/src/admission.rs	actor_shares	shell	sole_actor of the verified auth_step decides; then one of the two constructors of Shares
+rust/crates/auth/src/admission.rs	new	shell	Splits the configured capacity into shares and builds the empty admission state.
 rust/crates/auth/src/admission.rs	source_ip	shell	source_network of the verified auth_step decides which IPv6 bits count; the rest converts std address forms
 rust/crates/auth/src/admission.rs	try_acquire	shell	takes the source's share and then a permit; the share of a refused permit drops with it
 rust/crates/auth/src/bearer.rs	admit	shell	Forwards the token, policy lookup and wall time to Authenticator::admit_bearer.
@@ -3351,72 +3352,95 @@ rust/crates/auth/src/lib.rs	admit_test_token	shell	Passes the decoded token and 
 rust/crates/auth/src/lib.rs	admits_from	shell	Replays lets_in for a login entry paired with an account and maps the resume_allowed decision to the authentication result.
 rust/crates/auth/src/lib.rs	auth_mode_kind	shell	Projects the live authentication variant to AuthModeKind without the provider or secrets.
 rust/crates/auth/src/lib.rs	authenticate_default_trust	shell	Builds a configured embedded owner only when embedded_owner accepts the mode.
+rust/crates/auth/src/lib.rs	challenge_of	shell	Maps each method that needs a credential to its challenge.
 rust/crates/auth/src/lib.rs	chosen	shell	Returns the method at the index selected by login_step::deciding_rule.
 rust/crates/auth/src/lib.rs	client_credentials	shell	Checks the listener transport and delegates the credentials to resolve_client_credentials.
+rust/crates/auth/src/lib.rs	client_failed	shell	Constructs the FAILED refusal for a client.
 rust/crates/auth/src/lib.rs	collect_oidc_policy_ids	shell	Pairs each subject with the configured issuer and appends the grant IDs supplied by AccessPolicy.
+rust/crates/auth/src/lib.rs	collect_superuser_policy_ids	shell	Appends the grant IDs of the fixed root.
 rust/crates/auth/src/lib.rs	collect_user_list_policy_ids	shell	Looks up each grantee in the account map, appends the grant IDs and records each listed account incarnation.
 rust/crates/auth/src/lib.rs	configured	shell	Passes an already proved test account to configured_proved.
 rust/crates/auth/src/lib.rs	configured_named	shell	Passes a named test account to configured_trusted with no login entry.
+rust/crates/auth/src/lib.rs	configured_policy	shell	Looks up the policy of the root, a listed account or a provider subject, and grants nothing otherwise.
 rust/crates/auth/src/lib.rs	configured_proved	shell	Carries the proved identity, refresh handle and entry into configured_with_proof.
 rust/crates/auth/src/lib.rs	configured_trusted	shell	Looks up the local incarnation and passes the named proof class without refresh credentials.
 rust/crates/auth/src/lib.rs	configured_user_names	shell	Enumerates configured local names or the fixed root for the local root modes.
-rust/crates/auth/src/lib.rs	configured_with_proof	shell	Looks up a local or provider policy, then hands the account, policy, proof, refresh handle and entry to Principal::configured.
+rust/crates/auth/src/lib.rs	configured_with_proof	shell	Hands the account with its configured policy, proof, refresh handle and entry to Principal::configured.
 rust/crates/auth/src/lib.rs	contains	shell	Canonicalizes the peer and passes matching address families to login_step::in_block at their native width.
+rust/crates/auth/src/lib.rs	every	shell	Builds the one rule of a form that names no user.
 rust/crates/auth/src/lib.rs	from_tls	shell	Maps the transport reported by the accept loop to the listener enum.
+rust/crates/auth/src/lib.rs	gives_trust	shell	Looks for a Trust rule.
 rust/crates/auth/src/lib.rs	has_one_account	shell	Projects the account source, user count and presence of Trust rules for one_password_account.
 rust/crates/auth/src/lib.rs	hash_policy_ids	shell	Feeds the configured policy domain, count and ordered grant IDs into SHA-256.
 rust/crates/auth/src/lib.rs	invalid_bearer	shell	Constructs the typed CAPABILITY refusal for an inadmissible database bearer.
 rust/crates/auth/src/lib.rs	is_superuser	shell	Passes the root mode and the supplied and configured names to policy_step::is_root.
 rust/crates/auth/src/lib.rs	known_users	shell	Collects owned copies of configured_user_names for test callers.
 rust/crates/auth/src/lib.rs	let_account_in	shell	Takes the entry returned by let_in for the proved subject and records it on the account.
-rust/crates/auth/src/lib.rs	let_in	shell	Delegates admission to lets_in, logs proved refusals and chooses the method-specific typed error.
+rust/crates/auth/src/lib.rs	let_in	shell	Delegates admission to lets_in, logs proved refusals and returns the answer of refused_login.
 rust/crates/auth/src/lib.rs	lets_in	shell	Projects the method matches and uses rule_name and login_step::lets_in to check the login.
+rust/crates/auth/src/lib.rs	listed_rules	shell	Borrows the configured login rules of a user list or provider.
 rust/crates/auth/src/lib.rs	local_incarnation	shell	Reads the optional listed incarnation and supplies the authentication mode and root name comparison to account_incarnation.
 rust/crates/auth/src/lib.rs	local_incarnation_id	shell	Hashes the local account domain, length-prefixed realm and user, and the incarnation bytes.
-rust/crates/auth/src/lib.rs	login_rules	shell	Projects configured rules in order and supplies the canonical peer loopback check to development_place for passwordless root.
+rust/crates/auth/src/lib.rs	login_rules	shell	Supplies the fixed rules of the root forms, with development_place for passwordless root, and the listed rules of the others.
 rust/crates/auth/src/lib.rs	method_for	shell	Builds the address-specific rule list and passes it and the typed name to chosen.
 rust/crates/auth/src/lib.rs	mode_kind	shell	Projects the configuration variant to AuthModeKind for policy_digest_route.
 rust/crates/auth/src/lib.rs	name_trusted	shell	Validates the name chosen by trusted_name and wraps it as a named Trust login.
-rust/crates/auth/src/lib.rs	open	shell	Supplies system entropy and no cell policy to open_with for test callers.
+rust/crates/auth/src/lib.rs	new	shell	Wraps a text or a pair of configured values.
+rust/crates/auth/src/lib.rs	open	shell	Constructs the configured authentication variant, or supplies system entropy and no cell policy for test callers.
 rust/crates/auth/src/lib.rs	open_in_cell	shell	Computes the configured policy digest and supplies open_with a cell policy callback bound to that realm and digest.
-rust/crates/auth/src/lib.rs	open_with	shell	Constructs the configured authentication variant and opens its password admission or OIDC provider as needed.
+rust/crates/auth/src/lib.rs	open_with	shell	Opens the configured authentication and stores it with the memory budget and cell policy.
 rust/crates/auth/src/lib.rs	parse	shell	Splits and canonicalizes the IP literal and passes its family and optional suffix to resolve_prefix_length.
+rust/crates/auth/src/lib.rs	password_failed	shell	Constructs the FAILED refusal for a user.
 rust/crates/auth/src/lib.rs	password_login	shell	Wraps the account returned by prove_password with its login method, typed name and peer.
 rust/crates/auth/src/lib.rs	policy_digest	shell	Collects IDs through policy_digest_route and hashes the sorted IDs.
-rust/crates/auth/src/lib.rs	prove_password	shell	Dispatches via password_auth_route and uses single_root_password_admits, the user list verifier or the OIDC provider.
+rust/crates/auth/src/lib.rs	prove_password	shell	Dispatches via password_auth_route to the root password, the user list verifier or the OIDC provider.
+rust/crates/auth/src/lib.rs	prove_root_password	shell	Compares the password digests in constant time and applies single_root_password_admits.
 rust/crates/auth/src/lib.rs	prove_user_list_password	shell	Looks up the named and first hashes for password_check, verifies the selected hash and binds only the incarnation returned by user_list_password_admits.
+rust/crates/auth/src/lib.rs	reaches	shell	Asks the block of a rule whether it holds a known address.
+rust/crates/auth/src/lib.rs	refused_login	shell	Projects the method of a login into refusal_step and builds the typed error it names.
 rust/crates/auth/src/lib.rs	require_secret_transport	shell	Translates the listener transport into success for TLS or the typed PLAIN_LISTENER_SECRET refusal.
 rust/crates/auth/src/lib.rs	resolve_client_credentials	shell	Passes the client credentials to the configured provider and wraps the resulting login, or reports unsupported authentication.
-rust/crates/auth/src/lib.rs	resolve_connection_auth	shell	a keyed proof goes to admit_certificate alone; ListenerAuth::select decides the method and each method maps to its own answer
+rust/crates/auth/src/lib.rs	resolve_connection_auth	shell	A keyed proof goes to admit_certificate alone; otherwise ListenerAuth::select decides the method, which is a challenge or a trusted login.
 rust/crates/auth/src/lib.rs	resolve_password	shell	Dispatches the method selected by method_for to name_trusted or password_login and reports missing or unsupported rules.
 rust/crates/auth/src/lib.rs	seen_from	shell	Pairs methods with address-specific login rules using remote_place_kind to classify each peer.
 rust/crates/auth/src/lib.rs	select	shell	Looks up the first matching method and enforces the listener transport when needs_secret_transport requires it.
 rust/crates/auth/src/lib.rs	start_device_auth	shell	Forwards the user and peer to the OIDC device endpoint or reports unsupported authentication.
 rust/crates/auth/src/lib.rs	trust_outcome	shell	Uses method_for to distinguish a Trust login, a missing rule and a different method.
 rust/crates/auth/src/lib.rs	try_from	shell	Delegates string conversion to AddressBlock::parse.
+rust/crates/auth/src/lib.rs	user_list	shell	Opens the password admission of the listed accounts.
 rust/crates/auth/src/lib.rs	verify_client_credentials	shell	Asks the provider to prove the client account and passes it to configured_proved for test callers.
 rust/crates/auth/src/lib.rs	verify_password	shell	Passes the account returned by prove_password to configured_proved for test callers.
 rust/crates/auth/src/oidc.rs	admit	shell	Passes each endpoint through the pinned egress policy and wraps the admitted destination or reports discovery failure.
+rust/crates/auth/src/oidc.rs	at	shell	Schedules the next attempt after a failure by retry_backoff_secs.
 rust/crates/auth/src/oidc.rs	audience_matches	shell	Projects a scalar or array into members and folds audience_member, stopping on non-text and accepting only Some(true).
-rust/crates/auth/src/oidc.rs	authenticate_client_credentials	shell	Supplies client list membership and the configured ID comparison to client_admitted before exchange, reservation and authenticate_token.
+rust/crates/auth/src/oidc.rs	authenticate_client_credentials	shell	Applies client_admitted before the exchange and http_status_ok after it, then authenticates the token under the retained grant.
 rust/crates/auth/src/oidc.rs	authenticate_password	shell	Submits the password grant and uses http_status_ok before parsing and authenticating the returned token.
 rust/crates/auth/src/oidc.rs	authenticate_token	shell	Binds the subject returned by prove to the issuer and retains the token and grant for revalidation.
+rust/crates/auth/src/oidc.rs	authorized	shell	Authenticates the token of an authorized device and wraps the login.
 rust/crates/auth/src/oidc.rs	await_login	shell	Polls under cancellation until the device deadline or an outcome from step_device_response.
 rust/crates/auth/src/oidc.rs	base_fields	shell	Wraps the configured client identifier and secret as form fields.
 rust/crates/auth/src/oidc.rs	bind	shell	Captures the configured egress policy, pinned TLS anchors, HTTP exchange and memory budget.
 rust/crates/auth/src/oidc.rs	body_limit	shell	Constructs the RESPONSE_TOO_LARGE refusal for an exchange over budget.
+rust/crates/auth/src/oidc.rs	claims_deadline	shell	Applies claims_agree to signed claims and returns their proof_deadline.
 rust/crates/auth/src/oidc.rs	client_for	shell	Borrows the configured client for password grants or the client identifier retained in the credentials grant.
+rust/crates/auth/src/oidc.rs	client_grant	shell	Reserves client_credentials_bytes and keeps the credentials for renewals.
 rust/crates/auth/src/oidc.rs	configured_policy	shell	Uses grant_subject to scope the grant lookup to this issuer and supplies the result to AccessPolicy::for_account.
-rust/crates/auth/src/oidc.rs	device	shell	Posts the device request, decodes the optional polling field through device_interval_secs and reserves device_memory_bytes for the retained authorization.
-rust/crates/auth/src/oidc.rs	discover_endpoints	shell	Checks status with http_status_ok and issuer with is_text, then sends advertised URLs to the bound exchange for admission.
+rust/crates/auth/src/oidc.rs	device	shell	Decodes the polling field through device_interval_secs and reserves device_memory_bytes for the retained text.
+rust/crates/auth/src/oidc.rs	device_code	shell	Posts the device request and checks its status with http_status_ok.
+rust/crates/auth/src/oidc.rs	discover_endpoints	shell	Fetches the discovery document and checks its status with http_status_ok.
+rust/crates/auth/src/oidc.rs	discovery_failed	shell	Constructs the OIDC_DISCOVERY refusal.
 rust/crates/auth/src/oidc.rs	discovery_url	shell	Admits and parses the issuer URL, applies issuer_url_clean and appends the discovery path.
 rust/crates/auth/src/oidc.rs	egress	shell	Projects the issuer host and additional configured hosts into EgressPolicy::exact_hosts with the configured private-address setting.
+rust/crates/auth/src/oidc.rs	endpoints_of	shell	Checks the issuer with is_text and sends each advertised URL to the bound exchange for admission.
 rust/crates/auth/src/oidc.rs	exchange	shell	Executes the HTTP request, maps issuer_status_unavailable to HTTP and passes other responses to JsonResponse::read.
 rust/crates/auth/src/oidc.rs	expired	shell	Asks HeldSince::until whether any lifetime remains on the original exchange clock.
 rust/crates/auth/src/oidc.rs	expires_at	shell	Decodes expires_in through lifetime and adds the duration to the request start with checked_add.
 rust/crates/auth/src/oidc.rs	fields	shell	Collects supplied name and secret pairs into the ordered form map.
 rust/crates/auth/src/oidc.rs	fmt	shell	Prints each field, and of the accepted clients only how many there are.
+rust/crates/auth/src/oidc.rs	form	shell	Collects the form fields of a password refresh or client credentials grant.
 rust/crates/auth/src/oidc.rs	form_component	shell	Uses the URL form serializer to encode one component of the introspection credentials.
+rust/crates/auth/src/oidc.rs	introspect	shell	Posts the access token to the introspection endpoint under the client credentials.
+rust/crates/auth/src/oidc.rs	invalid	shell	Constructs the INVALID_RESPONSE refusal.
 rust/crates/auth/src/oidc.rs	json_bytes	shell	Walks the parsed tree and passes container capacities, key sizes and recursive totals to json_storage and json_member.
 rust/crates/auth/src/oidc.rs	jwt_claims	shell	Uses read_header to distinguish opaque tokens, fetches the configured key set for signed tokens and delegates signature validation to verified_claims.
 rust/crates/auth/src/oidc.rs	open	shell	Validates configuration, binds the issuer exchange and stores the discovered endpoints and the original client list for client_admitted.
@@ -3424,13 +3448,16 @@ rust/crates/auth/src/oidc.rs	parse	shell	Reads token fields, applies expires_at 
 rust/crates/auth/src/oidc.rs	post_form	shell	Reserves form_encoded_capacity over form_capacity_step, serializes the fields and transfers the reservation with the request body.
 rust/crates/auth/src/oidc.rs	proof_deadline	shell	Applies time_left to the decoded times and caps the monotonic deadline at the proof limit.
 rust/crates/auth/src/oidc.rs	proof_refused	shell	Constructs the FAILED refusal for a token the provider did not prove.
-rust/crates/auth/src/oidc.rs	prove	shell	Collects issuer status, signed claims and UserInfo, applying vouched, claims_agree and proof_deadline before returning the proved subject.
+rust/crates/auth/src/oidc.rs	prove	shell	Collects issuer status, signed claims and UserInfo, applying vouched and the deadlines before returning the proved subject.
 rust/crates/auth/src/oidc.rs	read	shell	Checks response_within_limit before parsing JSON and reserving the retained size from json_bytes.
 rust/crates/auth/src/oidc.rs	refresh_failed	shell	Constructs REFRESH_FAILED with the issuer status when available.
 rust/crates/auth/src/oidc.rs	renew	shell	Passes the access token comparison to renewal_candidate before proof and installs only the result of renewed.
+rust/crates/auth/src/oidc.rs	request	shell	Builds a request to an admitted endpoint with the pinned transport and fixed limits.
 rust/crates/auth/src/oidc.rs	require_live	shell	Maps Token::expired on the injected clock to a FAILED refusal.
-rust/crates/auth/src/oidc.rs	revalidate	shell	Serializes renewals under the proof lock, shares failures through cached_failure_blocks and schedules retries using retry_backoff_secs.
+rust/crates/auth/src/oidc.rs	retained	shell	Borrows the refresh token of a password grant.
+rust/crates/auth/src/oidc.rs	revalidate	shell	Serializes renewals under the proof lock, answers by a standing failure and counts each failed renewal.
 rust/crates/auth/src/oidc.rs	said	shell	Projects optional issuer, client and subject text and the audience_matches result into proof_step::Said.
+rust/crates/auth/src/oidc.rs	standing_failure	shell	Asks cached_failure_blocks whether the last failure answers a caller.
 rust/crates/auth/src/oidc.rs	step_device_response	shell	Dispatches device_step_action to token authentication, waiting, device_slow_down_interval or a typed refusal.
 rust/crates/auth/src/oidc.rs	string	shell	Passes the JSON string to required_text and maps absence to a typed invalid response naming the field.
 rust/crates/auth/src/oidc.rs	token	shell	Merges request fields into the base form and records HeldSince before posting to the token endpoint.
@@ -3440,12 +3467,13 @@ rust/crates/auth/src/oidc.rs	unrefreshed	shell	Preserves errors whose category l
 rust/crates/auth/src/oidc.rs	userinfo	shell	Carries the access token to the admitted UserInfo endpoint and calls require_live before and after the exchange.
 rust/crates/auth/src/oidc.rs	validate_open_config	shell	Passes credential emptiness and the exact proof lifetime in nanoseconds to config_bounds_valid and maps refusal to OIDC_CONFIGURATION.
 rust/crates/auth/src/oidc.rs	verify_userinfo	shell	When discovery supplies a UserInfo endpoint, submits its status and claims to user_agrees with the proved subject.
-rust/crates/auth/src/oidc.rs	wait_for_poll	shell	Sleeps on the injected clock until the next checked polling instant capped by device expiry.
+rust/crates/auth/src/oidc.rs	wait_for_poll	shell	Sleeps on the injected clock until the next polling instant capped by device expiry.
 rust/crates/auth/src/oidc/jwt.rs	admits_header	shell	Projects the algorithm, both access media types, key name length and extension flags for jwt_step::header_admitted.
 rust/crates/auth/src/oidc/jwt.rs	key_use	shell	Projects algorithm, signature purpose and verification operation membership through declared_use, retaining malformed fields as refusals.
 rust/crates/auth/src/oidc/jwt.rs	read_header	shell	decodes the header; jwt_step::unreadable_refused and header_admitted decide about it
 rust/crates/auth/src/oidc/jwt.rs	signing_key	shell	Uses is_text on the published key identifiers and gives duplicate, type and use evidence to key_admitted.
 rust/crates/auth/src/oidc/jwt.rs	starts_with_object	shell	reads the first part of a token as JSON and says whether it is an object
+rust/crates/auth/src/oidc/jwt.rs	stated	shell	Borrows the bytes of a nonempty text field.
 rust/crates/auth/src/oidc/jwt.rs	verified_claims	shell	Builds the key chosen by signing_key and delegates RS256 signature verification to jsonwebtoken before provider claim checks.
 rust/crates/auth/src/password.rs	admission_error	shell	constructs typed refusal anomaly
 rust/crates/auth/src/password.rs	argon2id	shell	password_step::work_factor decides the cost; the library derives the hash
@@ -3462,6 +3490,7 @@ rust/crates/auth/src/password.rs	insert	shell	Uses forgets_all and is_spent to d
 rust/crates/auth/src/password.rs	new	shell	builds the empty state; password_step::first_room bounds what is held at once
 rust/crates/auth/src/password.rs	place_of	shell	compares every entry in constant time; password_step::last_match keeps the place
 rust/crates/auth/src/password.rs	salt	shell	fills a 16-byte salt from the supplied entropy source and maps failure to entropy_failed
+rust/crates/auth/src/password.rs	touch	shell	Moves one cache entry to the end of the eviction order.
 rust/crates/auth/src/password.rs	verification_bytes	shell	reads the parameters of an Argon2id hash; password_step::memory_bytes counts the memory
 rust/crates/auth/src/password.rs	verify	shell	The hash libraries check the password, accepts reads the bcrypt answer, and the admission task inserts only a verified_digest after offloaded work.
 rust/crates/auth/src/password.rs	with_cache	shell	password_step::turns_of, costlier and room_for decide the memory that logins share
@@ -3493,13 +3522,18 @@ rust/crates/auth/src/policy_cache/signer_watch.rs	open_signer	shell	Skips custod
 rust/crates/auth/src/policy_cache/signer_watch.rs	with_proof_clock	shell	Connects the policy cache, register reader and custody port.
 rust/crates/auth/src/token.rs	decode_base64url	shell	Applies within_limit before the base64url library and hands the result to decode_cbor.
 rust/crates/auth/src/token.rs	decode_cbor	shell	Reads fields under claims_header, access_field and complete, or checks envelope_size before passing the bytes to Signed.
+rust/crates/auth/src/token.rs	decode_cell	shell	Reads a cell name.
 rust/crates/auth/src/token.rs	decode_coverage	shell	Reads the payload selected by coverage_form and delegates range decoding to decode_ranges.
-rust/crates/auth/src/token.rs	decode_pool_ceiling	shell	Reads the form selected by lists_pools, checks each adjacent pair with pool_order and constructs NonemptyPools.
-rust/crates/auth/src/token.rs	decode_ranges	shell	Reads range_count bounded entries using range_has_end and delegates endpoint validation to KeyRange.
+rust/crates/auth/src/token.rs	decode_fixed	shell	Reads a byte string of a fixed length.
+rust/crates/auth/src/token.rs	decode_pool_ceiling	shell	Reads the form selected by lists_pools and constructs NonemptyPools.
+rust/crates/auth/src/token.rs	decode_pools	shell	Reads the pool names and checks each adjacent pair with pool_order.
+rust/crates/auth/src/token.rs	decode_range	shell	Reads the endpoints named by range_has_end and delegates their validation to KeyRange.
+rust/crates/auth/src/token.rs	decode_ranges	shell	Reads as many ranges as range_count admits.
 rust/crates/auth/src/token.rs	encode_base64url	shell	Encodes the existing signature envelope with the unpadded URL alphabet.
 rust/crates/auth/src/token.rs	encode_cbor	shell	Writes the eight signed claim fields or copies the existing signed envelope.
-rust/crates/auth/src/token.rs	encode_coverage	shell	Writes the coverage variant and its range endpoints or database binding to the CBOR writer.
+rust/crates/auth/src/token.rs	encode_coverage	shell	Writes the coverage variant with its ranges or database binding to the CBOR writer.
 rust/crates/auth/src/token.rs	encode_pool_ceiling	shell	Writes the ceiling tag and the names of the designated pools in their stored order.
+rust/crates/auth/src/token.rs	encode_range	shell	Writes the start of a range and its end where it has one.
 rust/crates/auth/src/token.rs	from_signed	shell	Applies within_limit and asks Signed to decode the unverified canonical payload.
 rust/crates/auth/src/token.rs	invalid	shell	Constructs the typed WORKLOAD_GRANT refusal for invalid bearers.
 rust/crates/auth/src/token.rs	sign	shell	Signs the claims and sends the envelope through the normal CBOR decoder.

@@ -131,7 +131,8 @@
     "proof::principal_step::local_name": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::auth_step::source_network": "rust/crates/auth/src/auth_step.rs",
-    "proof::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs"
+    "proof::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::refusal_step": "rust/crates/auth/src/auth_step.rs"
   },
   "controls": {
     "definitions_answer_below_their_events": {
@@ -1990,6 +1991,40 @@
         {
           "file": "rust/crates/auth/src/auth_step.rs",
           "function": "sole_actor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_password_login_reads_unauthenticated": {
+      "defect": "Tells a caller whose login was refused that its password was right.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    if password {\n        Refusal::Password\n",
+          "replace": "    if password {\n        Refusal::Unauthenticated\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "refusal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_client_reads_as_password": {
+      "defect": "Answers a refused client as an account with a wrong password.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "client_credentials {\n        Refusal::Client\n",
+          "replace": "client_credentials {\n        Refusal::Password\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "refusal_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -265,6 +265,32 @@ pub fn rule_name<T>(client_credentials: bool, asked: Option<T>) -> Option<T> {
     if client_credentials { None } else { asked }
 }
 
+/// What a caller is told whose login was proved and refused.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Refusal {
+    /// The same answer as to a wrong password.
+    Password,
+    /// The same answer as to a wrong client secret.
+    Client,
+    Unauthenticated,
+}
+
+/// A refused login reads like one whose secret was wrong, so its answer does not tell that the secret was right.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Password <==> password,
+        out is Client <==> (!password && client_credentials),
+))]
+pub(crate) fn refusal_step(password: bool, client_credentials: bool) -> Refusal {
+    if password {
+        Refusal::Password
+    } else if client_credentials {
+        Refusal::Client
+    } else {
+        Refusal::Unauthenticated
+    }
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PasswordAccounts {
     SingleRoot,

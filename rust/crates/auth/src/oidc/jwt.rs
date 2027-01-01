@@ -43,13 +43,18 @@ fn admits_header(header: &Header) -> bool {
 /// The one key with the name `id` that the issuer published for RS256 signatures.
 fn signing_key<'a>(jwks: &'a Value, id: &str) -> Result<&'a Value> {
     let mut keys = jwks.get("keys").and_then(Value::as_array).ok_or_else(proof_refused)?
-        .iter().filter(|key| proof_step::is_text(string(key, "kid").ok().map(str::as_bytes), id.as_bytes()));
+        .iter().filter(|key| proof_step::is_text(stated(key, "kid"), id.as_bytes()));
     let material = keys.next().ok_or_else(proof_refused)?;
-    let rsa = string(material, "kty").ok() == Some("RSA");
+    let rsa = proof_step::is_text(stated(material, "kty"), b"RSA");
     if !jwt_step::key_admitted(keys.next().is_some(), rsa, key_use(material)) {
         return Err(proof_refused());
     }
     Ok(material)
+}
+
+/// What a key says in a field, or `None` where that is no text.
+fn stated<'a>(key: &'a Value, field: &str) -> Option<&'a [u8]> {
+    string(key, field).ok().map(str::as_bytes)
 }
 
 fn key_use(material: &Value) -> KeyUse {
