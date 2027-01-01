@@ -4744,24 +4744,32 @@ impl Reclamation<'_> {
     /// Everything that the records of `leaf` name, with its sealed successors.
     async fn leaf_objects(&self, db_id: Uuid, leaf: &DisposedLeaf) -> Result<Walked<super::erasure::Replaced, Anomaly>> {
         let store = self.storage.store().as_ref();
-        let mut recorded_keys: Vec<ObjectKey> = leaf.records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
-        if let Some(final_record) = &leaf.terminal {
-            recorded_keys.extend(final_record.retired_keys());
+        let sources = leaf.records.iter().map(|(_, record)| &record.retired)
+            .chain(leaf.terminal.iter().map(|record| &record.retired));
+        let mut recorded_keys = Vec::with_capacity(sources.clone().map(BTreeSet::len).sum());
+        for names in sources {
+            recorded_keys.extend(names.iter().map(|object| object.key().clone()));
         }
         let claims = CollectionRecords::new(store).claims(db_id).await?;
         let seals = Retirement::seal_lookup(leaf.records.iter().map(|(_, record)| record));
         super::erasure::retirement_successors(store, self.storage.units(), recorded_keys, &claims, &seals).await
     }
 
-    /// Puts each of `objects` that is still stored in `kept`. Answers `false` where one of them can still arrive, or went
-    /// without a release.
-    async fn sort_leaf_objects(&self, objects: &[ObjectKey], kept: &mut Vec<ObjectKey>) -> Result<bool> {
+    /// Compact the stored names into the examined prefix in walk order.
+    /// An object that can still arrive or went without a release withholds the whole answer.
+    async fn sort_leaf_objects(&self, mut objects: Vec<ObjectKey>) -> Result<Option<Vec<ObjectKey>>> {
         let store = self.storage.store().as_ref();
-        for key in objects.iter().cloned() {
-            let Some(keep) = Self::leaf_object(store, &key).await? else { return Ok(false) };
-            if keep { kept.push(key); }
+        let (mut kept, mut examined) = (0, 0);
+        while let Some(key) = objects.get(examined) {
+            let Some(keep) = Self::leaf_object(store, key).await? else { return Ok(None) };
+            if keep {
+                if kept < examined { objects.swap(kept, examined); }
+                kept += 1;
+            }
+            examined += 1;
         }
-        Ok(true)
+        objects.truncate(kept);
+        Ok(Some(objects))
     }
 
     async fn leaf_object(store: &UnitStore, key: &ObjectKey) -> Result<Option<bool>> {
@@ -4781,10 +4789,10 @@ impl Reclamation<'_> {
     ) -> Result<bool> {
         // A changed inventory needs another pass. A missing pending row
         // cannot shrink the obligations of this attempt.
-        let mut kept = Vec::new();
         let walked = self.leaf_objects(db_id, &leaf).await?;
         if !names_all(db_id, &walked) { return Ok(false); }
-        if !self.sort_leaf_objects(&walked.seen().objects, &mut kept).await? { return Ok(false); }
+        let objects = walked.whole()?.objects;
+        let Some(kept) = self.sort_leaf_objects(objects).await? else { return Ok(false) };
         check.kept_answered_by_owner = family.answered_by_owner(owner, &kept).await?;
         if !check.ready() { return Ok(false); }
         self.leaf_stands(db_id, leaf).await

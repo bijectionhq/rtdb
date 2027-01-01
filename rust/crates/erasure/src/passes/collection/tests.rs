@@ -1697,6 +1697,33 @@ async fn a_birth_catalog_without_its_page_is_a_gap_and_a_current_root_without_it
 }
 
 #[tokio::test]
+async fn leaf_custody_compacts_the_whole_walk_in_order_and_withholds_an_unreleased_absence() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let key = |n| ObjectKey::new(format!("~objects/{}/{n}", CHILD.simple())).unwrap();
+    for n in 1..=3 { cell.publish_unit(CHILD, CHILD, &key(n), Bytes::from_static(b"bytes")).await; }
+    assert!(RetirementProbe::begin(&store, &key(2)).await.unwrap().close(&store).await.unwrap());
+    cell.erasure.object_retirement().retire(&store, &key(2)).await.unwrap();
+    let first = Retirement::from_keys(1, [1; 32], [key(1), key(2)], []).unwrap();
+    let last = FinalRetirement::from_keys(
+        CHILD, DisposalEnd::DeclaredLoss, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), [key(1), key(3)],
+    ).unwrap();
+    let leaf = super::DisposedLeaf { incoming: None, records: vec![(key(5), first)], terminal: Some(last) };
+    let pass = cell.reclamation();
+    let objects = pass.leaf_objects(CHILD, &leaf).await.unwrap().whole().unwrap().objects;
+    assert_eq!(objects, [key(1), key(2), key(1), key(3)]);
+    let buffer = objects.as_ptr() as usize;
+    let last_key = objects[3].as_str().as_ptr() as usize;
+    let kept = pass.sort_leaf_objects(objects).await.unwrap().unwrap();
+    assert_eq!(kept, [key(1), key(1), key(3)]);
+    assert_eq!(kept.as_ptr() as usize, buffer);
+    assert_eq!(kept[2].as_str().as_ptr() as usize, last_key);
+    assert_eq!(pass.sort_leaf_objects(vec![key(2)]).await.unwrap(), Some(vec![]));
+    store.admit_object(&key(4)).await.unwrap();
+    assert_eq!(pass.sort_leaf_objects(vec![key(1), key(4)]).await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear() {
     let (cell, store) = fixture();
     let store_ref = store.as_ref();
