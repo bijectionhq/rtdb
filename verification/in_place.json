@@ -42558,7 +42558,11 @@
         "rtdb_columnar::documents::documents_w34_step::document_leaf": "rust/crates/columnar/src/documents/documents_w34_step.rs",
         "rtdb_columnar::documents::union::union_step::flat_type": "rust/crates/columnar/src/documents/union_step.rs",
         "rtdb_columnar::documents::floats::floats_step::infer_layout": "rust/crates/columnar/src/documents/floats_step.rs",
-        "rtdb_columnar::documents::canonical::canonical_step::inspect_packed": "rust/crates/columnar/src/documents/canonical_step.rs"
+        "rtdb_columnar::documents::canonical::canonical_step::inspect_packed": "rust/crates/columnar/src/documents/canonical_step.rs",
+        "rtdb_columnar::documents::shape::shape_step::exact_present": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+        "rtdb_columnar::documents::shape::shape_step::gather_layout": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+        "rtdb_columnar::documents::shape::shape_step::observe_candidate": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+        "rtdb_columnar::documents::shape::shape_step::source_visible": "rust/crates/columnar/src/documents/shape/shape_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47578,6 +47582,34 @@
           "find": "    inspect && packs(list, numeric)\n",
           "replace": "    packs(list, numeric)\n",
           "defect": "Inspect packed bytes without a request."
+        },
+        "columnar_exact_present_mutant": {
+          "function": "rtdb_columnar::documents::shape::shape_step::exact_present",
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    same && !null\n",
+          "replace": "    same\n",
+          "defect": "Allow null structs in a present-only gather."
+        },
+        "columnar_gather_layout_mutant": {
+          "function": "rtdb_columnar::documents::shape::shape_step::gather_layout",
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    unencoded && arrow && (selectable || exact)\n",
+          "replace": "    unencoded && (selectable || exact)\n",
+          "defect": "Gather columns with no Arrow source."
+        },
+        "columnar_observe_candidate_mutant": {
+          "function": "rtdb_columnar::documents::shape::shape_step::observe_candidate",
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    !bottom && observable\n",
+          "replace": "    observable\n",
+          "defect": "Infer types for bottom declarations."
+        },
+        "columnar_source_visible_mutant": {
+          "function": "rtdb_columnar::documents::shape::shape_step::source_visible",
+          "file": "rust/crates/columnar/src/documents/shape/shape_step.rs",
+          "find": "    exact || selectable\n",
+          "replace": "    exact\n",
+          "defect": "Reject selectable non-struct columns."
         }
       },
       "left_out": {

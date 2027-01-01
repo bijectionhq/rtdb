@@ -8459,6 +8459,38 @@ rust/crates/columnar/src/documents/shape.rs	widen_child	shell	Delegates to shape
 rust/crates/columnar/src/documents/shape.rs	write_document_column	shell	Document field and Arrow cell assembly around shape_step layout rules
 rust/crates/columnar/src/documents/shape.rs	writer	shell	Document field and Arrow cell assembly around shape_step layout rules
 rust/crates/columnar/src/documents/shape.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/columnar/src/documents/shape.rs	adjust_struct	shell	Traverses struct children for backfill when all cells permit it.
+rust/crates/columnar/src/documents/shape.rs	adjust_writers	shell	Collects writer views for backfilled_nullability.
+rust/crates/columnar/src/documents/shape.rs	align_layout	shell	Relayouts source arrays selected by relayout_source or constructs nulls.
+rust/crates/columnar/src/documents/shape.rs	align_present	shell	Lends equal arrays or delegates to selection and layout alignment.
+rust/crates/columnar/src/documents/shape.rs	append_arrow_page	shell	Projects the declared Arrow column or extends missing positions.
+rust/crates/columnar/src/documents/shape.rs	arrow_pages	shell	Collects Arrow pages before trying arrow_document_struct.
+rust/crates/columnar/src/documents/shape.rs	backfill_cell	shell	Uses backfill_null to distinguish absent and null child positions.
+rust/crates/columnar/src/documents/shape.rs	canonical_column	shell	Joins observed cell types and applies needs_nulls before writing.
+rust/crates/columnar/src/documents/shape.rs	copy_float_picks	shell	Supplies source and evaluated float positions to copy_float_cells.
+rust/crates/columnar/src/documents/shape.rs	evaluate_column	shell	Delegates row sizing and evaluation to copy_evaluated_cells.
+rust/crates/columnar/src/documents/shape.rs	exact_struct	shell	Supplies field identity and null evidence to exact_present.
+rust/crates/columnar/src/documents/shape.rs	extend_writers	shell	Appends row and Arrow writer views for backfill.
+rust/crates/columnar/src/documents/shape.rs	gather_index	shell	Appends an admitted source and returns its checked position.
+rust/crates/columnar/src/documents/shape.rs	is_arrow_page	shell	Projects the Arrow page tag.
+rust/crates/columnar/src/documents/shape.rs	join_arrow	shell	Checks a canonical Arrow column and joins its declared type.
+rust/crates/columnar/src/documents/shape.rs	join_page	shell	Dispatches page type accumulation to Arrow and submitted row readers.
+rust/crates/columnar/src/documents/shape.rs	mixed_bound	shell	Adds checked alignment charges for Arrow pages.
+rust/crates/columnar/src/documents/shape.rs	null_bound	shell	Scales the null copy estimate by the page length.
+rust/crates/columnar/src/documents/shape.rs	observe_arrow	shell	Reserves observed type scratch and validates the declared cell before reading.
+rust/crates/columnar/src/documents/shape.rs	output_field	shell	Applies nullable_field and rewrite_union before emitting Arrow metadata.
+rust/crates/columnar/src/documents/shape.rs	present	shell	Reads the null bit and projects Arrow struct or scalar storage.
+rust/crates/columnar/src/documents/shape.rs	push_pick	shell	Emits a null, submitted row or checked Arrow source position.
+rust/crates/columnar/src/documents/shape.rs	row_value	shell	Borrows submitted values for row gathering.
+rust/crates/columnar/src/documents/shape.rs	selectable_values	shell	Checks funded row cells with canonical selectable_cell.
+rust/crates/columnar/src/documents/shape.rs	source_bound	shell	Computes charges for selection_funded and relayout_source decisions.
+rust/crates/columnar/src/documents/shape.rs	struct_has_fixed	shell	Visits each struct field for fixed size list storage.
+rust/crates/columnar/src/documents/shape.rs	supported_layout	shell	Visits supported fields through struct, list and dense union layouts.
+rust/crates/columnar/src/documents/shape.rs	supported_legs	shell	Checks leg_supported while descending union fields.
+rust/crates/columnar/src/documents/shape.rs	union_has_fixed	shell	Visits dense union legs for fixed size list storage.
+rust/crates/columnar/src/documents/shape.rs	unique_leg	shell	Records canonical leg names in first-seen order.
+rust/crates/columnar/src/documents/shape.rs	write_mixed	shell	Builds each mixed output field through write_document_column.
+rust/crates/columnar/src/documents/shape.rs	write_pages	shell	Reserves alignment space before combining each Arrow field.
 rust/crates/columnar/src/documents/stored.rs	copied	shell	folds add_estimate over copy estimates from base_charge, copies every source row in order and settles the copy's lease
 rust/crates/columnar/src/documents/stored.rs	stored_field	shell	retype_column protects encoded layouts and visible_presence chooses nullability from the combined and parent masks
 rust/crates/columnar/src/documents/stored.rs	stored_layout	shell	walks structural children, passing the parent mask to records and expanding it by the funded writer's padding for fixed lists

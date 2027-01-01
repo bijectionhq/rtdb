@@ -93,3 +93,40 @@ pub(crate) fn backfill_null(row: usize, first: usize, parent_nullable: bool) -> 
 pub(crate) fn widen_child(has_null: bool, already_optional: bool) -> bool {
     has_null && !already_optional
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (unencoded && arrow && (selectable || exact)),
+))]
+pub(crate) fn gather_layout(unencoded: bool, arrow: bool, selectable: bool, exact: bool) -> bool {
+    unencoded && arrow && (selectable || exact)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same && !null),
+))]
+pub(crate) fn exact_present(same: bool, null: bool) -> bool {
+    same && !null
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!bottom && observable),
+))]
+pub(crate) fn observe_candidate(bottom: bool, observable: bool) -> bool {
+    !bottom && observable
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (exact || selectable),
+))]
+pub(crate) fn source_visible(exact: bool, selectable: bool) -> bool {
+    exact || selectable
+}
+
+#[test]
+fn exact_structs_still_require_arrow_and_presence() {
+    assert!(gather_layout(true, true, false, true));
+    assert!(!gather_layout(true, false, false, true));
+    assert!(!gather_layout(false, true, true, true));
+    assert!(!exact_present(true, true));
+    assert!(!observe_candidate(true, true));
+}
