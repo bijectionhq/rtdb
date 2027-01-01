@@ -1037,22 +1037,17 @@ impl<T: AxisValue> AxisHistory<T> {
         result
     }
 
-    fn clocks_valid(&self, latest: Option<Timestamp>) -> bool {
+    fn valid_samples(&self, latest: Option<Timestamp>, check: impl Fn(Version, T) -> bool) -> bool {
         let mut previous: Option<Timestamp> = None;
-        self.all_samples(|_, sample| {
+        let mut valid = self.values.first().is_some();
+        self.values.visit(|at, sample| {
+            if !valid { return; }
             if let Some(clock) = sample.clock {
-                if !epochs_step::clock_in_order(previous.map(|t| t.0), clock.0, latest.map(|t| t.0)) {
-                    return false;
-                }
+                valid = epochs_step::clock_in_order(previous.map(|t| t.0), clock.0, latest.map(|t| t.0));
                 previous = Some(clock);
             }
-            true
-        })
-    }
-
-    fn all_samples(&self, mut check: impl FnMut(Version, Sampled<T>) -> bool) -> bool {
-        let mut valid = self.values.first().is_some();
-        self.values.visit(|at, sample| { valid = valid && check(at, sample); });
+            valid = valid && check(at, sample.value);
+        });
         valid
     }
 }
@@ -1391,12 +1386,11 @@ impl CorpusEpochs {
     fn histories_corrupt(&self) -> bool {
         let live_clock = self.live.as_ref().and_then(|sample| sample.clock);
         let count_history = |axis: &AxisHistory<i128>| {
-            axis.clocks_valid(live_clock)
-                && axis.all_samples(|at, sample| admitted::count_sample_holds(at.0, self.through.0, sample.value))
+            axis.valid_samples(live_clock, |at, count| admitted::count_sample_holds(at.0, self.through.0, count))
         };
         let term_history = |axis: &AxisHistory<Option<i128>>| {
-            axis.clocks_valid(live_clock) && axis.all_samples(|at, sample| {
-                admitted::frequency_sample_holds(at.0, self.through.0, sample.value, FREQUENT_TERM_THRESHOLD)
+            axis.valid_samples(live_clock, |at, count| {
+                admitted::frequency_sample_holds(at.0, self.through.0, count, FREQUENT_TERM_THRESHOLD)
             })
         };
         !epochs_step::histories_valid(count_history(&self.documents), count_history(&self.length), self.terms.values().all(term_history))
@@ -1640,6 +1634,32 @@ mod tests {
         assert!(!none.is_emptied());
         assert!(erase(&none, cut(14, 140), 3)?.is_emptied());
         Ok(())
+    }
+
+    #[test]
+    fn checkpoint_validation_checks_effective_counts_and_order_across_missing_clocks() -> Result<()> {
+        let term = [1u8; 32];
+        let corpus = CorpusDelta {
+            documents: 10_000, length: 20_000, frequencies: BTreeMap::from([(term.to_vec(), 5000)]),
+        };
+        let mut epochs = CorpusEpochs::from_corpus(cut(1, 10), corpus)?
+            .apply(cut(5, 50), CorpusDelta::default(), Version(0))?;
+        epochs.documents.publish(Version(2).into(), 10_005);
+        epochs.documents.publish(cut(4, 40).into(), 10_005);
+        epochs.documents.values.subtract(Version(2)..=Version(4), 5)?;
+        epochs.validate(Version(5))?;
+        for (at, clock, count) in [(3, 9, 10_000), (3, 41, 10_000), (4, 51, 10_000), (3, 30, -1), (6, 50, 10_000)] {
+            let mut bad = epochs.clone();
+            bad.documents.publish(cut(at, clock).into(), count);
+            assert!(bad.validate(Version(6)).is_err());
+        }
+        let mut empty = epochs.clone();
+        empty.length.values.keep(Version(2)..=Version(5));
+        assert!(empty.validate(Version(5)).is_err());
+        let mut rare = epochs.clone();
+        rare.terms.get_mut(term.as_slice()).unwrap().publish(Version(2).into(), Some(FREQUENT_TERM_THRESHOLD - 1));
+        assert!(rare.validate(Version(5)).is_err());
+        epochs.validate(Version(5))
     }
 
     #[test]
