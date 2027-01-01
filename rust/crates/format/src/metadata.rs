@@ -823,19 +823,17 @@ impl MetadataFile {
         publication: Option<(&RunIndexRef, u64)>, memory: &Arc<MemoryBudget>,
         cache_directory: impl FnOnce(usize) -> Option<Arc<MemoryReservation>>,
     ) -> Result<OpenedMetadata> {
-        if let Some((index, length)) = publication { index.verify(&mut reader, length)?; }
-        if !Self::has_point_prefix(&mut reader)? {
-            if publication.is_some() { return Err(damaged("Published run index lacks its point prefix")); }
+        let Some((length, opened)) = Self::read_point_directory(&mut reader, publication, memory, cache_directory)? else {
             return Self::read_plain_metadata(reader, memory);
-        }
-        let (length, point, opening) = Self::read_point_directory(&mut reader, publication, memory, cache_directory)?;
+        };
+        let point = &opened.directory;
         let mut suffix = StatisticsReader::new(reader, point.statistics_offset(length)?).map_err(unread)?;
         let layout = inspect_file_reserved(&mut suffix, |bytes| memory.reserve(bytes)).map_err(stored)?;
         let reservation = memory.reserve(layout.full_allocation_bound()?.checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?)?;
         let mut stats = ArrowFile::from_inspected_reader(suffix, None, layout).map_err(stored)?;
         if !metadata_step::single_batch_page_count(stats.page_count()) { return Err(damaged("Run statistics must contain exactly one Arrow record batch")); }
-        let file = Self::from_run_statistics(stats.read_page(0).map_err(stored)?, &point)?;
-        Ok(OpenedMetadata { file, point: Some(OpenedPointDirectory { directory: point, reservation: opening }), reservation })
+        let file = Self::from_run_statistics(stats.read_page(0).map_err(stored)?, point)?;
+        Ok(OpenedMetadata { file, point: Some(opened), reservation })
     }
 
     fn read_plain_metadata(mut reader: impl Read + Seek + Send + 'static, memory: &Arc<MemoryBudget>) -> Result<OpenedMetadata> {
@@ -849,11 +847,27 @@ impl MetadataFile {
         reader: &mut (impl Read + Seek),
         publication: Option<(&RunIndexRef, u64)>, memory: &Arc<MemoryBudget>,
         cache_directory: impl FnOnce(usize) -> Option<Arc<MemoryReservation>>,
-    ) -> Result<(u64, Arc<PointDirectory>, Arc<MemoryReservation>)> {
-        let length = reader.seek(SeekFrom::End(0)).map_err(unread)?;
-        reader.seek(SeekFrom::Start(0)).map_err(unread)?;
+    ) -> Result<Option<(u64, OpenedPointDirectory)>> {
         let mut header = [0; 12];
-        reader.read_exact(&mut header).map_err(unread)?;
+        let length = if let Some((index, length)) = publication {
+            // Verification checks the file size and leaves the reader at the first header byte.
+            index.verify(reader, length)?;
+            reader.read_exact(&mut header).map_err(unread)?;
+            if !run_index::has_magic(&header) { return Err(damaged("Published run index lacks its point prefix")); }
+            length
+        } else {
+            reader.seek(SeekFrom::Start(0)).map_err(unread)?;
+            let (magic, size) = header.split_at_mut(8);
+            reader.read_exact(magic).map_err(unread)?;
+            if !run_index::has_magic(magic) {
+                reader.seek(SeekFrom::Start(0)).map_err(unread)?;
+                return Ok(None);
+            }
+            let length = reader.seek(SeekFrom::End(0)).map_err(unread)?;
+            reader.seek(SeekFrom::Start(8)).map_err(unread)?;
+            reader.read_exact(size).map_err(unread)?;
+            length
+        };
         let prefix_length = run_index::prefix_length(&header)?;
         if !metadata_step::point_prefix_matches_publication(publication.map(|(index, _)| index.prefix_length), prefix_length) {
             return Err(crate::errors::RUN_INDEX_PREFIX.because("Run index prefix differs from its publication"));
@@ -869,7 +883,8 @@ impl MetadataFile {
         let bound = measured.allocation_bound();
         let opening = memory.reserve(bound)?;
         let charge = match cache_directory(bound) { Some(cached) => cached, None => Arc::clone(&opening) };
-        Ok((length, Arc::new(measured.decode(charge)?), opening))
+        let directory = Arc::new(measured.decode(charge)?);
+        Ok(Some((length, OpenedPointDirectory { directory, reservation: opening })))
     }
 
     fn from_run_statistics(batch: RecordBatch, point: &PointDirectory) -> Result<Self> {
@@ -1824,6 +1839,23 @@ mod metadata_wave_tests {
 
     #[test]
     fn a_measured_point_prefix_checks_the_cache_grant_and_retains_only_the_owned_directory() {
+        struct Traced<'a> {
+            reader: Cursor<&'a [u8]>,
+            seeks: Vec<SeekFrom>,
+            reads: Vec<(u64, usize)>,
+        }
+        impl Seek for Traced<'_> {
+            fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+                self.seeks.push(to);
+                self.reader.seek(to)
+            }
+        }
+        impl Read for Traced<'_> {
+            fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+                self.reads.push((self.reader.position(), bytes.len()));
+                self.reader.read(bytes)
+            }
+        }
         let memory = MemoryBudget::new(1 << 24);
         let cache = MemoryBudget::new(1 << 24);
         let row = StoredEvent {
@@ -1839,19 +1871,50 @@ mod metadata_wave_tests {
         let (index, publication) = file.write_run_index(&directory, Vec::new(), &memory).unwrap();
         let bound = PointDirectory::allocation_bound(&index[..publication.prefix_length as usize]).unwrap();
         let held = memory.used_bytes();
-        let open = |short: usize| MetadataFile::read_point_directory(
-            &mut Cursor::new(index.as_slice()), Some((&publication, index.len() as u64)), &memory,
-            |bytes| { assert_eq!(bytes, bound); Some(cache.reserve(bytes - short).unwrap()) },
-        );
+        let open = |short: usize| {
+            let mut reader = Traced { reader: Cursor::new(index.as_slice()), seeks: Vec::new(), reads: Vec::new() };
+            let result = MetadataFile::read_point_directory(
+                &mut reader, Some((&publication, index.len() as u64)), &memory,
+                |bytes| { assert_eq!(bytes, bound); Some(cache.reserve(bytes - short).unwrap()) },
+            );
+            assert_eq!(reader.seeks, [SeekFrom::End(0), SeekFrom::Start(0)]);
+            assert_eq!(reader.reads, [(0, 12), (12, publication.prefix_length as usize - 12)]);
+            result
+        };
         assert_eq!(open(1).err().unwrap().code, crate::errors::RUN_INDEX);
         assert_eq!((memory.used_bytes(), cache.used_bytes()), (held, 0));
-        let (length, point, opening) = open(0).unwrap();
+        let (length, opened) = open(0).unwrap().unwrap();
         assert_eq!(length, index.len() as u64);
+        let mut reader = Cursor::new(index.as_slice());
+        reader.set_position(length);
+        let (size, discovered) = MetadataFile::read_point_directory(&mut reader, None, &memory, |_| None).unwrap().unwrap();
+        assert_eq!(size, length);
+        assert_eq!(discovered.directory.pages.digest(0).unwrap(), directory.digest(0).unwrap());
+        drop(discovered);
         drop(index);
-        assert_eq!(point.pages.digest(0).unwrap(), directory.digest(0).unwrap());
+        assert_eq!(opened.directory.pages.digest(0).unwrap(), directory.digest(0).unwrap());
         assert_eq!((memory.used_bytes(), cache.used_bytes()), (held + bound, bound));
-        drop((point, opening));
+        drop(opened);
         assert_eq!((memory.used_bytes(), cache.used_bytes()), (held, 0));
+    }
+
+    #[test]
+    fn a_published_header_must_match_before_any_prefix_is_reserved() {
+        let memory = MemoryBudget::new(1);
+        let publication = RunIndexRef { prefix_length: 24 };
+        let mut bytes = [0; 48];
+        let read = |bytes: &[u8], length| MetadataFile::read_point_directory(
+            &mut Cursor::new(bytes), Some((&publication, length)), &memory, |_| panic!("unexpected admission"),
+        ).err().unwrap();
+        assert_eq!(read(&bytes, 47).code, crate::errors::CORRUPT_RUN_INDEX.code());
+        assert_eq!(read(&bytes, 48).code, crate::errors::CORRUPT_TRIE_METADATA.code());
+        let mut plain = Cursor::new(&bytes[..8]);
+        assert!(MetadataFile::read_point_directory(&mut plain, None, &memory, |_| None).unwrap().is_none());
+        assert_eq!(plain.position(), 0);
+        bytes[..8].copy_from_slice(b"RTDBIDX2");
+        bytes[8..12].copy_from_slice(&32u32.to_le_bytes());
+        assert_eq!(read(&bytes, 48).code, crate::errors::RUN_INDEX_PREFIX.code());
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
