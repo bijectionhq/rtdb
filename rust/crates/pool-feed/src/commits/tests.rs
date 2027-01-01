@@ -333,6 +333,17 @@ async fn only_the_same_store_and_position_can_reuse_a_confirmed_end() {
 }
 
 #[test]
+fn only_a_distinct_reply_started_no_earlier_can_reset_the_poll_period() {
+    assert!(page_step::keep_end(true, false));
+    assert!(page_step::keep_end(false, true));
+    assert!(page_step::keep_end(true, true));
+    assert!(!page_step::keep_end(false, false));
+    let period = COMMIT_POLL_PERIOD.as_nanos();
+    assert!(page_step::fresh_end(period - 1, period));
+    assert!(!page_step::fresh_end(period, period));
+}
+
+#[test]
 fn a_gap_a_hint_or_an_unbound_caller_never_counts_as_a_reusable_end() {
     assert!(page_step::confirmed_end(true, 0, true));
     assert!(!page_step::confirmed_end(false, 0, true));

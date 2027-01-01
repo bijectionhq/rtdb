@@ -26462,6 +26462,10 @@ rust/crates/plan/src/side_index.rs	update_claim	shell	Reuse the relation when it
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
 rust/crates/plan/src/statement.rs	retained_bytes	shell	Projects literal measurement results and timestamp capacities into retain and renders SETTINGS_SIZE on overflow.
 rust/crates/plan/src/statement.rs	returning	shell	Borrows the optional Returning payload from the three DML variants that carry one.
+rust/crates/pool-feed/src/commits.rs	new	shell	Wires the clock and commit source to empty pending reads, batches and a mutex holding the default empty KeeperEnds.
+rust/crates/pool-feed/src/commits.rs	read_for_wait	shell	Samples the clock, returns a recent keeper reply or awaits read_commits and remembers only a page_step::confirmed_end.
+rust/crates/pool-feed/src/commits.rs	recent	shell	Samples elapsed time for page_step::fresh_end, sweeps expired map entries and clones the keeper reply only on page_step::reuse_end.
+rust/crates/pool-feed/src/commits.rs	remember	shell	Projects start order and Arc identity into page_step::keep_end before inserting a shared reply and its original start time by source.
 rust/crates/pool-feed/src/commits.rs	databases	shell	Passes the cursor and limit unchanged to CommitSource::databases and awaits its page.
 rust/crates/pool-feed/src/commits.rs	feed_key	shell	Awaits CommitSource::feed_key for the supplied database without changing the result.
 rust/crates/pool-feed/src/commits.rs	keepers	shell	Forwards the roster request and result unchanged to CommitSource::keepers.

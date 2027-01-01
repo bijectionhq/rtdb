@@ -137415,7 +137415,11 @@
         "rtdb_pool_feed::page_step::key_selected": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::head_read": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::page_changes": "rust/crates/pool-feed/src/page_step.rs",
-        "rtdb_pool_feed::page_step::retire_read": "rust/crates/pool-feed/src/page_step.rs"
+        "rtdb_pool_feed::page_step::retire_read": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::confirmed_end": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::fresh_end": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::keep_end": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::reuse_end": "rust/crates/pool-feed/src/page_step.rs"
       },
       "controls": {
         "pool_feed_l2_one_store": {
@@ -137811,6 +137815,34 @@
           "find": "matches!(same_registration, Some(true))",
           "replace": "same_registration.is_some()",
           "defect": "Remove a replacement registered under an equal key."
+        },
+        "pool_feed_confirmed_end": {
+          "function": "rtdb_pool_feed::page_step::confirmed_end",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "current && hints == 0 && continued\n}",
+          "replace": "current && continued\n}",
+          "defect": "A reply containing a commit is cached as an empty end."
+        },
+        "pool_feed_fresh_end": {
+          "function": "rtdb_pool_feed::page_step::fresh_end",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "age_ns < period_ns\n}",
+          "replace": "age_ns <= period_ns\n}",
+          "defect": "A cached end survives the poll boundary."
+        },
+        "pool_feed_keep_end": {
+          "function": "rtdb_pool_feed::page_step::keep_end",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "held_newer || same_reply\n}",
+          "replace": "held_newer\n}",
+          "defect": "Sharing the same reply renews its timestamp."
+        },
+        "pool_feed_reuse_end": {
+          "function": "rtdb_pool_feed::page_step::reuse_end",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "!joined && fresh && continued\n}",
+          "replace": "fresh && continued\n}",
+          "defect": "A joined cursor reuses a reply without a bound store."
         }
       },
       "left_out": {

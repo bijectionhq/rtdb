@@ -102,7 +102,7 @@ struct KeeperEnds {
 
 impl KeeperEnds {
     fn recent(&mut self, cursor: &KeeperCursor, now: Tick) -> Option<CommitPage> {
-        let fresh = |at| now.saturating_duration_since(at) < COMMIT_POLL_PERIOD;
+        let fresh = |at| page_step::fresh_end(now.saturating_duration_since(at).as_nanos(), COMMIT_POLL_PERIOD.as_nanos());
         if !self.swept.is_some_and(fresh) {
             self.pages.retain(|_, (at, _)| fresh(*at));
             self.swept = Some(now);
@@ -114,7 +114,7 @@ impl KeeperEnds {
 
     fn remember(&mut self, started: Tick, page: &CommitPage) {
         let source = page.from.source;
-        if self.pages.get(&source).is_some_and(|(at, held)| *at > started || Arc::ptr_eq(held, page)) {
+        if self.pages.get(&source).is_some_and(|(at, held)| page_step::keep_end(*at > started, Arc::ptr_eq(held, page))) {
             return;
         }
         self.pages.insert(source, (started, Arc::clone(page)));

@@ -117,6 +117,22 @@ pub(crate) fn keeper_open(current: bool, refused: bool) -> bool {
     !current && !refused
 }
 
+/// At the poll boundary both the last sweep and the cached reply expire.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (age_ns < period_ns),
+))]
+pub(crate) fn fresh_end(age_ns: u128, period_ns: u128) -> bool {
+    age_ns < period_ns
+}
+
+/// A late reply cannot displace a newer one, and sharing a reply cannot renew it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (!held_newer && !same_reply),
+))]
+pub(crate) fn keep_end(held_newer: bool, same_reply: bool) -> bool {
+    held_newer || same_reply
+}
+
 /// Moving across even one non-commit WAL row is work for the particular cursor that asked.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (current && hints == 0 && continued),
