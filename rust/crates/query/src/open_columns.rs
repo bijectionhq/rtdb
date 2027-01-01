@@ -368,11 +368,7 @@ async fn open_ordered_or_paired(
 }
 
 async fn open_values(rows: &[Vec<Expr>], width: usize, execution: Execution) -> Opened {
-    let batch = if crate::operators::literals::supports_literal_rows(rows) {
-        crate::operators::literals::materialize_literal_rows(rows, execution.context.as_ref())?
-    } else {
-        materialize_columns(rows, width, &execution.expressions()).await?
-    };
+    let batch = materialize_columns(rows, width, &execution.expressions()).await?;
     Ok(Some(crate::operators::single_batch(batch, execution.context)))
 }
 

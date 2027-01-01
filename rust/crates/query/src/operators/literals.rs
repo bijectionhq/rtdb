@@ -20,10 +20,10 @@ use literals_step::{ColumnInput, Materialization, MeasureLimit, Packing};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::FundedArrowCell;
 
-pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
+fn supports_literal_rows(rows: &[Vec<Expr>], width: usize) -> bool {
     literals_step::literal_support_step(
         rows.first().map(Vec::len),
-        |width| rows.iter().all(|row| literals_step::gather_row(row.len(), width, |position| {
+        |first| literals_step::row_width(first, width) && rows.iter().all(|row| literals_step::gather_row(row.len(), width, |position| {
             row.get(position).and_then(literal_cell).is_some()
         })),
         |width| (0..width).all(|position| {
@@ -32,26 +32,29 @@ pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
     )
 }
 
-pub fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
+fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
     let Some(first) = rows.first() else { return Ok(None); };
+    context.check_cancelled()?;
     let memory = context.memory();
-    let batch = ColumnBatch::settled(vec![], rows.len(), memory.reserve(256)?)?;
-    literals_step::gather_columns_step(batch, first.len(), |position, mut batch| {
-        context.check_cancelled()?;
-        let cells = rows.iter().map(|row| row.get(position).and_then(literal_cell)
-            .ok_or_else(|| invalid(super::errors::COLUMN_LITERAL, "A literal table has a row without a literal cell")));
-        let bytes = literals_step::value_bytes(rows.len(), std::mem::size_of::<Value>()).ok_or_else(size_error)?;
-        let bytes = cells.clone().try_fold(bytes, |bytes, value| {
-            literals_step::plus(bytes, value?.retained_bytes()?).ok_or_else(size_error)
-        })?;
-        let scratch = memory.reserve(bytes)?;
-        let values = cells.map(|value| value.cloned()).collect::<Result<Vec<_>>>()?;
-        let ty = scalar_result_type(values.iter()).ok_or_else(|| invalid(super::errors::COLUMN_LITERAL, "An admitted literal column has mixed types"))?;
+    let batch = ColumnBatch::with_column_capacity(rows.len(), first.len(), memory)?;
+    if first.is_empty() { return Ok(Some(batch)); }
+    let bytes = literals_step::value_bytes(rows.len(), std::mem::size_of::<&Value>()).ok_or_else(size_error)?;
+    let _scratch = memory.reserve(bytes)?;
+    let values = Vec::<&Value>::with_capacity(rows.len());
+    literals_step::gather_columns_step((batch, values), first.len(), |position, (mut batch, mut values)| {
+        values.clear();
+        for (index, row) in rows.iter().enumerate() {
+            context.check_cancelled_at(index)?;
+            let value = row.get(position).and_then(literal_cell)
+                .ok_or_else(|| invalid(super::errors::COLUMN_LITERAL, "A literal table has a row without a literal cell"))?;
+            values.push(value);
+        }
+        let ty = scalar_result_type(values.iter().copied())
+            .ok_or_else(|| invalid(super::errors::COLUMN_LITERAL, "An admitted literal column has mixed types"))?;
         let (column, charge) = pack_scalar_values(&values, ty, memory)?;
-        drop((values, scratch));
-        batch.append_column(column, charge, memory)?;
-        Ok(Some(batch))
-    })
+        batch.append_funded_column(column, charge, memory)?;
+        Ok(Some((batch, values)))
+    }).map(|page| page.map(|(batch, _)| batch))
 }
 
 fn literal_cell(expression: &Expr) -> Option<&Value> {
@@ -63,6 +66,9 @@ type PendingColumn<'a> = (Vec<Value>, Arc<MemoryReservation>, ColumnInput<Funded
 pub async fn materialize_columns(
     rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution,
 ) -> Result<Option<rtdb_columnar::ColumnBatch>> {
+    if supports_literal_rows(rows, width) {
+        return materialize_literal_rows(rows, execution.context.as_ref());
+    }
     let Some(_inventory) = literals_step::reserve_table_step(
         rows.len(), width, || invalid(super::errors::TABLE_SIZE, "Table column allocation overflow"),
         |bytes| execution.context.memory().reserve(bytes),
@@ -141,7 +147,7 @@ fn finish_columns(
     use literals_step::FinishedColumn;
     use rtdb_columnar::{Column, pack_evaluated_column};
     let memory = execution.context.memory();
-    let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
+    let mut output = ColumnBatch::with_column_capacity(rows.len(), columns.len(), memory)?;
     for (position, (values, scratch, mode)) in columns.into_iter().enumerate() {
         let finished = literals_step::finish_column_step(
             mode,
@@ -268,7 +274,7 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
     let compatible = compatible_rows(rows, width, execution)?;
     if !literals_step::gather_ready_step(compatible, || prepared_rows(rows, execution))? { return Ok(None); }
     let memory = execution.context.memory();
-    let output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
+    let output = ColumnBatch::with_column_capacity(rows.len(), width, memory)?;
     literals_step::gather_columns_step(output, width, |position, page| gather_column(rows, position, execution, page))
 }
 

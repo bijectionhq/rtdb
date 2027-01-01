@@ -2668,21 +2668,22 @@ pub fn repeat_cell(value: &Value, count: usize) -> Result<Column> {
     )))
 }
 
-pub fn pack_scalar_values(values: &[Value], ty: LogicalType, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
-    pack_scalar_cells(values, ty, memory)
-}
-
-fn pack_scalar_cells<T: Borrow<Value>>(
-    values: &[T], ty: LogicalType, memory: &Arc<MemoryBudget>,
+/// The returned lease funds the column metadata and keeps the Arrow buffers' own charges alive.
+pub fn pack_scalar_values(
+    values: &[impl Borrow<Value>], ty: LogicalType, memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    let (array, scratch) = if plain_scalar(&ty) == Some(&ScalarType::Utf8) {
+    let (array, mut charge) = if plain_scalar(&ty) == Some(&ScalarType::Utf8) {
         pack_utf8_values(values, memory)?
     } else {
         let funded = crate::values_funded::copy_funded_column_slice(&ty, values, memory)?;
         (Arc::clone(funded.array()), funded.retain_backing(memory, 0)?)
     };
     let field = Arc::new(crate::to_field("value", &ty)?);
-    Ok((Column::Arrow { array, field, logical: Some(ty) }, scratch))
+    let descriptors = crate::funded_step::relayout_descriptors_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
+    let metadata = ty.retained_bytes()?.checked_add(field.size())
+        .and_then(|bytes| bytes.checked_add(descriptors)).ok_or_else(size_error)?;
+    sole_charge(&mut charge)?.extend(metadata)?;
+    Ok((Column::Arrow { array, field, logical: Some(ty) }, charge))
 }
 
 pub fn pack_utf8_values(values: &[impl Borrow<Value>], memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
@@ -2791,7 +2792,7 @@ fn next_uniform_evaluated_run<T: Borrow<Value>>(rest: &[T]) -> Result<(LogicalTy
 fn pack_evaluated_cells<T: Borrow<Value>>(
     values: &[T], memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    if let Some(ty) = scalar_result_type(values.iter().map(Borrow::borrow)) { return pack_scalar_cells(values, ty, memory); }
+    if let Some(ty) = scalar_result_type(values.iter().map(Borrow::borrow)) { return pack_scalar_values(values, ty, memory); }
     if let Some(packed) = try_pack_all_float_vectors(values, memory)? { return Ok(packed); }
     let bytes = values.len().checked_mul(
         2 * std::mem::size_of::<(usize, usize)>() + 2 * std::mem::size_of::<Option<StoredVector>>(),

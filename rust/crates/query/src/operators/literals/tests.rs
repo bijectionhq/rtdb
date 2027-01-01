@@ -6,6 +6,49 @@ use super::super::{expression_execution::OuterRows, expressions::fixtures::fixtu
 use super::*;
 
 #[tokio::test]
+async fn literal_pages_pack_borrowed_cells_with_one_payload_charge() {
+    use arrow_array::{Array, StringArray};
+    use rtdb_columnar::Column;
+    use rtdb_eval::parameters::BoundParameters;
+
+    let payload = 1 << 20;
+    let memory = MemoryBudget::new(payload + (128 << 10));
+    let execution = ExpressionExecution {
+        parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
+        outer: OuterRows::empty(&memory).unwrap(),
+        context: fixture_context(Arc::clone(&memory), "UTC", rtdb_value::timestamp::Timestamp(0)),
+    };
+    let baseline = memory.used_bytes();
+    let rows = [
+        vec![Expr::Literal(Value::Utf8("z".repeat(payload))), Expr::Literal(Value::I64(42))],
+        vec![Expr::Literal(Value::Null), Expr::Literal(Value::I64(-7))],
+        vec![Expr::Literal(Value::Utf8(String::new())), Expr::Literal(Value::I64(42))],
+    ];
+    let batch = materialize_columns(&rows, 2, &execution).await.unwrap().unwrap();
+    drop(rows);
+    let [Column::Arrow { array, field, .. }, numbers] = batch.columns.as_slice() else { panic!("Expected two columns") };
+    let strings = array.as_any().downcast_ref::<StringArray>().unwrap();
+    assert!(field.is_nullable());
+    assert_eq!(strings.value(0).len(), payload);
+    assert!(strings.is_null(1));
+    assert_eq!(strings.value(2), "");
+    for (row, value) in [42, -7, 42].into_iter().enumerate() {
+        assert_eq!(numbers.value(row).unwrap(), Value::I64(value));
+    }
+    assert!(memory.used_bytes() >= baseline + payload);
+    assert!(batch.column_reservation(0).bytes() < 4096);
+    drop(batch);
+    assert_eq!(memory.used_bytes(), baseline);
+    assert!(materialize_columns(&[], 3, &execution).await.unwrap().is_none());
+    let units = materialize_columns(&[vec![], vec![]], 0, &execution).await.unwrap().unwrap();
+    assert_eq!((units.len, units.columns.len()), (2, 0));
+    let short = [vec![Expr::Literal(Value::I64(1))]];
+    assert_eq!(materialize_columns(&short, 2, &execution).await.err().unwrap().code, super::super::errors::TABLE_WIDTH);
+    drop((units, execution));
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[tokio::test]
 async fn uniform_multi_row_values_gather_bound_cells_with_order_duplicates_and_nulls() {
     use arrow_array::{BinaryArray, RecordBatch, StringArray};
     use arrow_buffer::NullBuffer;

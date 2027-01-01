@@ -129,6 +129,8 @@
 -- This admission uses only known operands and preserves SQL unknowns, negation and row order.
 -- Ending the scan releases unread groups and their funding without projecting their payloads.
 -- Expressions evaluated when a VALUES table opens still run at open.
+-- A page of literal rows with one scalar type per column may pack its borrowed cells directly into funded Arrow arrays.
+-- The page owns the resulting buffers and keeps row order, null positions and the count of zero-column rows.
 -- A materialized WITH definition selects side-index access once in its enclosing scope, independently of any order or bound on its readers.
 -- Each lexical reference shares the selected definition, including a reference in the definition of a later binding.
 -- A same-named inner binding shadows the outer one in its body and a reference to a different definition cannot defer the outer scan.
