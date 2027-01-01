@@ -4153,10 +4153,8 @@ impl Reclamation<'_> {
         if listed.is_empty() {
             return Ok(0);
         }
-        let accounted = self.accounted_objects(db).await?;
         let listed = listed.into_iter().map(|object| object.key).collect();
-        let mut candidates = catalog_candidates::unaccounted(listed, &accounted);
-        drop(accounted);
+        let mut candidates = self.unaccounted_pages(db, listed).await?;
         if candidates.is_empty() || !self.protect_live_pages(family, db, &mut candidates).await? {
             return Ok(0);
         }
@@ -4164,17 +4162,40 @@ impl Reclamation<'_> {
         self.delete_retired_pages(family, db, ended, probed).await
     }
 
+    /// Only listed pages can survive the subtraction.
+    /// Even an empty remainder still requires the whole retirement walk to succeed.
+    async fn unaccounted_pages(&self, db: Uuid, listed: Vec<ObjectKey>) -> Result<BTreeSet<ObjectKey>> {
+        let collection = CollectionRecords::new(self.storage.store().as_ref());
+        let claimed = collection.claimed_objects(db).await?.into_value();
+        let mut candidates = catalog_candidates::unaccounted(listed, &claimed);
+        drop(claimed);
+        Self::visit_retirement_names(&collection, db, |key| { candidates.remove(&key); }).await?;
+        Ok(candidates)
+    }
+
     /// The objects of `db` that a claim or a retirement record answers for.
     async fn accounted_objects(&self, db: Uuid) -> Result<BTreeSet<ObjectKey>> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
         let mut accounted = collection.claimed_objects(db).await?.into_value();
-        for (_, record) in collection.retirements(db).await? {
-            accounted.extend(record.retired_keys().into_iter().chain(record.added_keys()));
+        Self::visit_retirement_names(&collection, db, |key| { accounted.insert(key); }).await?;
+        Ok(accounted)
+    }
+
+    async fn visit_retirement_names(
+        collection: &CollectionRecords<'_>, db: Uuid, mut visit: impl FnMut(ObjectKey) + Send,
+    ) -> Result<()> {
+        let records = collection.retirement_records(db).await?;
+        futures::pin_mut!(records);
+        while let Some(record) = records.next().await {
+            let (_, record) = record?;
+            for object in record.retired.into_iter().chain(record.added) {
+                visit(object.into_key());
+            }
         }
         if let Some(final_record) = collection.final_retirement(db).await? {
-            accounted.extend(final_record.retired_keys());
+            for object in final_record.retired { visit(object.into_key()); }
         }
-        Ok(accounted)
+        Ok(())
     }
 
     /// Takes the pages that a current root reaches out of `candidates`. Answers false where none is left, or where a root
@@ -5651,7 +5672,7 @@ impl Reclamation<'_> {
     async fn accounted_for_member(&self, db: Uuid, accounted: &mut BTreeSet<ObjectKey>, roots: &mut BTreeSet<CatalogRoot>) -> Result<()> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        accounted.extend(self.accounted_objects(db).await?);
+        accounted.append(&mut self.accounted_objects(db).await?);
         roots.extend(current_roots_unbounded(store, db, collection.is_disposed(db).await?).await?.cut.live);
         self.accounted_birth_pages(db, accounted).await
     }

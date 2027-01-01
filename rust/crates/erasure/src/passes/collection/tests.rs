@@ -2508,6 +2508,37 @@ fn catalog_candidates_shrink_on_reach_and_disappear_on_incomplete_walks() {
 }
 
 #[tokio::test]
+async fn catalog_accounting_subtracts_every_source_and_refuses_a_bad_record_after_the_last_hit() {
+    use rtdb_reclaim_ledger::collection::CollectionKey;
+    use std::collections::BTreeSet;
+
+    let (cell, store) = fixture();
+    let records = CollectionRecords::new(store.as_ref());
+    let owner = cell.reclamation();
+    let prefix = super::page_directory(super::database_id(CHILD)).unwrap();
+    let page = |n: u64| ObjectKey::new(format!("{prefix}/{n:016x}")).unwrap();
+    records.claim_log_tail(CHILD, Lsn(1), &[page(1)]).await.unwrap();
+    for (at, retired, added) in [(1, 2, 3), (2, 3, 4)] {
+        let record = Retirement::from_keys(at, [1; 32], [page(retired)], [page(added)]).unwrap();
+        records.write_retirement(CHILD, &record).await.unwrap();
+    }
+    let terminal = FinalRetirement::from_keys(
+        CHILD, DisposalEnd::DeclaredLoss, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), [page(4), page(5)],
+    ).unwrap();
+    records.write_final_retirement(&terminal).await.unwrap();
+    let all = owner.accounted_objects(CHILD).await.unwrap();
+    assert_eq!(all, (1..=5).map(page).collect());
+    let listed = [1, 6, 5, 2, 6, 3, 4].map(page);
+    assert_eq!(owner.unaccounted_pages(CHILD, listed.into()).await.unwrap(), BTreeSet::from([page(6)]));
+
+    let damaged = CollectionKey::Retirement { database: CHILD, identity: (3, [0; 32]) }.encode().unwrap();
+    store.put(&damaged, Bytes::from_static(b"bad retirement")).await.unwrap();
+    let error = owner.unaccounted_pages(CHILD, vec![page(2)]).await.unwrap_err();
+    assert_eq!(error.code, rtdb_reclaim_ledger::errors::RETIREMENT_RECORD);
+    assert_eq!(owner.accounted_objects(CHILD).await.unwrap_err().code, error.code);
+}
+
+#[tokio::test]
 async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
     use rtdb_keys::names::LineageId;
 
