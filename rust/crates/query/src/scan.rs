@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
+use rtdb_eval::Parameters;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use crate::operators::{Predicates, expressions::{BatchFilter, admitted_predicate_selection}};
@@ -36,11 +37,13 @@ pub(crate) struct ScanFilter {
 }
 
 impl ScanFilter {
-    fn new(input: &Schema, predicate: &Expr, legacy_range: bool, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    fn new(
+        input: &Schema, predicate: &Expr, legacy_range: bool, parameters: Parameters<'_>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
         if rtdb_buggify::buggify!("query.scan.disable_filter_pushdown", 120_000) {
             return Ok(None);
         }
-        let held = Self::pushable(predicate, legacy_range);
+        let held = Self::pushable(input, predicate, legacy_range, parameters);
         let text = TextPredicate::bind(predicate);
         if !may_push(held, text.is_some()) { return Ok(None); }
         let Some(schema) = Self::tested_columns(input, predicate, held)? else { return Ok(None); };
@@ -48,20 +51,36 @@ impl ScanFilter {
     }
 
     /// The reasons to push the predicate down that all its terms leave.
-    fn pushable(predicate: &Expr, takes_ranges: bool) -> Pushable {
+    fn pushable(input: &Schema, predicate: &Expr, takes_ranges: bool, parameters: Parameters<'_>) -> Pushable {
         let mut held = unseen(takes_ranges, matches!(predicate, Expr::Binary { .. } | Expr::Between { .. }));
-        predicate.visit(&mut |expr| held = after(held, Self::term(expr)));
+        predicate.visit(&mut |expr| held = after(held, Self::term(input, expr, parameters)));
         held
     }
 
-    fn term(expr: &Expr) -> Term {
+    /// Admission must never force decoding a parameter that no row may ask for.
+    fn known_operand<'a>(expr: &'a Expr, parameters: Parameters<'a>) -> Option<&'a Value> {
+        match expr {
+            Expr::Literal(value) => Some(value),
+            Expr::Parameter { index, .. } => parameters.known(*index),
+            _ => None,
+        }
+    }
+
+    fn term(input: &Schema, expr: &Expr, parameters: Parameters<'_>) -> Term {
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
         match expr {
             Expr::Between { symmetric: false, .. }
                 | Expr::Binary { op: BinaryOp::And | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, .. } => Term::Ranges,
             Expr::Column { data_type, .. } => Term::Operand { typed: true, total: Self::total_scalar(data_type) },
             Expr::Literal(value) => Term::Operand { typed: true, total: Self::total_literal(value) },
             Expr::Parameter { data_type, .. } =>
-                Term::Operand { typed: *data_type != rtdb_storage_encoding::logical::LogicalType::Nothing, total: Self::total_scalar(data_type) },
+                Term::Operand { typed: *data_type != LogicalType::Nothing, total: Self::total_scalar(data_type) },
+            Expr::In { expr, values, .. } if matches!(expr.as_ref(), Expr::Column { .. })
+                && values.iter().all(|item| Self::known_operand(item, parameters).is_some_and(Self::total_literal)) => Term::Decides,
+            Expr::Like { expr, pattern, escape: None, .. } if matches!(Self::known_operand(pattern, parameters), Some(Value::Utf8(_)))
+                && expr.direct_column_id().and_then(|id| input.get(id)).is_some_and(|field| {
+                    matches!(crate::operators::without_nullability(&field.data_type), LogicalType::Scalar(ScalarType::Utf8))
+                }) => Term::Decides,
             Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Or, .. }
                 | Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull, .. } => Term::Decides,
             _ => Term::Other,
@@ -162,7 +181,7 @@ pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragme
     };
     if scan.can_filter_before_gather()
         && let [predicate] = predicates.stages.as_ref()
-        && let Some(filter) = ScanFilter::new(&schema, predicate, false, &execution.context.memory)?
+        && let Some(filter) = ScanFilter::new(&schema, predicate, false, execution.parameters.as_parameters(), &execution.context.memory)?
     {
         scan.set_filter(Arc::new(filter));
         return Ok(Box::new(scan));
@@ -207,7 +226,7 @@ pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragme
 impl ScanCursor {
     pub(crate) fn filtered(mut self, predicates: &Predicates, execution: Execution) -> Result<BoxBatchCursor> {
         if let [predicate] = predicates.stages.as_ref()
-            && self.parts.try_filter(|memory| ScanFilter::new(&predicates.schema, predicate, true, memory))?
+            && self.parts.try_filter(|memory| ScanFilter::new(&predicates.schema, predicate, true, execution.parameters.as_parameters(), memory))?
         {
             return Ok(Box::new(self));
         }

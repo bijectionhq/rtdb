@@ -263,6 +263,58 @@ async fn cancelling_a_dispatched_fragment_consumes_the_local_alternative() {
 }
 
 #[tokio::test]
+async fn membership_and_text_filters_gather_only_the_columns_their_bound_choices_read() {
+    let text = |s: &str| Value::Utf8(s.into());
+    let (state, table, _) = live_table_with_values([text("café"), text("cake"), Value::Null]);
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
+    scan.columns.push(Field { id: ColumnId(1), name: "_id".into(), data_type: scan.table.scan_column_type("_id"), ..scan.columns[0].clone() });
+    let schema = Arc::new(Schema::new(scan.columns.clone()).unwrap());
+    let column = scan.columns[0].expression();
+    let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) };
+    let listed = |negated| Expr::In {
+        expr: Box::new(column.clone()), values: vec![parameter.clone(), Expr::Literal(Value::Null)], negated,
+    };
+    let like = |case_insensitive, negated, escape| Expr::Like {
+        expr: Box::new(column.clone()), pattern: Box::new(parameter.clone()), case_insensitive, negated, escape,
+    };
+    for (predicate, value, expected) in [
+        (listed(false), "café", vec![1]),
+        (listed(false), "cake", vec![2]),
+        (listed(true), "cake", vec![]),
+        (like(false, false, None), "%fé", vec![1]),
+        (like(true, false, None), "CA__", vec![1, 2]),
+        (like(false, true, None), "c_f%", vec![2]),
+    ] {
+        execution.parameters = Arc::new(BoundParameters::infer(vec![text(value)], &memory).unwrap());
+        let parameters = execution.parameters.as_parameters();
+        let filter = ScanFilter::new(&schema, &predicate, true, parameters, &memory).unwrap().unwrap();
+        assert_eq!(filter.schema().fields(), &scan.columns[..1]);
+        let predicates = Predicates::new(Arc::clone(&schema), vec![predicate].into()).unwrap();
+        let open = || ScanCursor::open(scan.clone(), execution.clone(), None);
+        let early = open().await.unwrap().filtered(&predicates, execution.clone()).unwrap();
+        let late: BoxBatchCursor = Box::new(BatchFilter::admitted(Box::new(open().await.unwrap()), &predicates, execution.expressions()));
+        for mut cursor in [early, late] {
+            let mut ids = Vec::new();
+            while let Some(page) = cursor.next_batch().await.unwrap() {
+                for row in 0..page.len {
+                    let Value::I64(id) = page.columns[1].value(row).unwrap() else { panic!() };
+                    ids.push(id);
+                }
+            }
+            assert_eq!(ids, expected);
+        }
+    }
+    for predicate in [listed(false), like(false, false, None)] {
+        for parameters in [Parameters::Values(&[]), Parameters::Values(&[Value::list(vec![])])] {
+            assert!(ScanFilter::new(&schema, &predicate, true, parameters, &memory).unwrap().is_none());
+        }
+    }
+    let dangling = [text("ca!")];
+    assert!(ScanFilter::new(&schema, &like(false, false, Some('!')), true, Parameters::Values(&dangling), &memory).unwrap().is_none());
+}
+
+#[tokio::test]
 async fn late_scan_reuses_all_passing_predicate_columns_and_their_charge() {
     let (state, table, _) = live_table();
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -736,7 +788,7 @@ async fn late_half_float_comparison_filters_the_visible_version() {
         unnamed: false, data_type: scan.table.scan_column_type("_id") });
     let schema = Schema::new(scan.columns.clone()).unwrap();
     let predicate = Expr::binary(BinaryOp::Eq, scan.columns[0].expression(), Expr::Literal(one.clone()));
-    assert!(ScanFilter::new(&schema, &predicate, false, &memory).unwrap().is_some());
+    assert!(ScanFilter::new(&schema, &predicate, false, execution.parameters.as_parameters(), &memory).unwrap().is_some());
     let schema = Arc::new(schema);
     let predicates = Predicates::new(Arc::clone(&schema), vec![predicate].into()).unwrap();
     let reject = Predicates::new(schema, vec![Expr::Literal(Value::Bool(false))].into()).unwrap();

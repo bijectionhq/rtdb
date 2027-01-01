@@ -17,7 +17,7 @@ pub(super) enum Term {
     Ranges,
     /// A column, a literal or a parameter. `total`: no value of its type makes a comparison fail.
     Operand { typed: bool, total: bool },
-    /// An equality, a disjunction, a negation or a test for null.
+    /// An equality, disjunction, negation, null test, total membership test or total text match.
     Decides,
     Other,
 }
