@@ -211022,6 +211022,10 @@
         "rust/crates/tx/src/transact/held.rs"
       ],
       "required": {
+        "rtdb_tx::transact::adapter_resolve::rows::rows_step::image_result": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+        "rtdb_tx::transact::adapter_resolve::rows::rows_step::prefix_matches": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+        "rtdb_tx::transact::adapter_resolve::rows::rows_step::source_position": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+        "rtdb_tx::transact::adapter_resolve::rows::rows_step::validated_span": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::admit_parent": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::needs_index": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
         "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::next_slot": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
@@ -211887,6 +211891,34 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
+        "tx_image_result_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::image_result",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    if known { Ok(()) } else { Err(untold) }\n",
+          "replace": "    if known { Err(untold) } else { Ok(()) }\n",
+          "defect": "Certify an unknown set of images."
+        },
+        "tx_prefix_matches_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::prefix_matches",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    eligible && same_mask\n",
+          "replace": "    eligible\n",
+          "defect": "Reuse an absence prefix after an erasure."
+        },
+        "tx_source_position_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::source_position",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    match header { Some(at) => Some(at), None => written }\n",
+          "replace": "    match written { Some(at) => Some(at), None => header }\n",
+          "defect": "Give a cell precedence over the event header."
+        },
+        "tx_validated_span_mutant": {
+          "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::validated_span",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "    if same_mask { Some(span) } else { None }\n",
+          "replace": "    Some(span)\n",
+          "defect": "Narrow change reads after the mask changed."
+        },
         "tx_admit_parent_mutant": {
           "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_step::admit_parent",
           "file": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",

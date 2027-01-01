@@ -156,3 +156,43 @@ fn a_prefix_narrows_only_the_scan_and_a_restore_cancels_the_absence() {
     assert!(!absence_prefix(4, 9, true, false, false));
     assert!(!absence_prefix(10, 9, true, true, false));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (eligible && same_mask),
+))]
+pub(crate) fn prefix_matches(eligible: bool, same_mask: bool) -> bool {
+    eligible && same_mask
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_mask { Some(span) } else { None },
+))]
+pub(crate) fn validated_span(span: (u64, u64), same_mask: bool) -> Option<(u64, u64)> {
+    if same_mask { Some(span) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match header { Some(at) => Some(at), None => written },
+))]
+pub(crate) fn source_position(header: Option<u64>, written: Option<u64>) -> Option<u64> {
+    match header { Some(at) => Some(at), None => written }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures known ==> out == Ok(()), !known ==> out == Err(untold),
+))]
+pub(crate) fn image_result<E>(known: bool, untold: E) -> Result<(), E> {
+    if known { Ok(()) } else { Err(untold) }
+}
+
+#[cfg(test)]
+#[test]
+fn prefix_reuse_and_image_evidence_are_bound_to_the_read() {
+    assert!(!prefix_matches(true, false));
+    assert!(!prefix_matches(false, true));
+    assert_eq!(validated_span((3, 5), false), None);
+    assert_eq!(validated_span((3, 5), true), Some((3, 5)));
+    assert_eq!(source_position(Some(7), Some(4)), Some(7));
+    assert_eq!(source_position(None, Some(4)), Some(4));
+    assert_eq!(image_result(false, 9), Err(9));
+}

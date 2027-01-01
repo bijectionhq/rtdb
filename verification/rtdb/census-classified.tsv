@@ -31848,6 +31848,23 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	visible_points	shell	collect
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	witnesses_change	shell	decodes the index key and checks its coordinates and row evidence with rows_step
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	mark_of	shell	Projects the system time, version and ordinal of a stored event.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	tombstone	shell	Copies the identity, times and positions of the event under a delete operation without a payload.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	absence_reusable	shell	Checks prefix_matches before reading the basis time.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	first_redefinition	shell	Finds the first registry change through change_position and first_of.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	history_basis	shell	Resolves the cut and checks inherited erasure before the scan.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	image_explained	shell	Combines the three masks with told and image_known.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	ledger_masks	shell	Applies each ledger replacement within the selected image window.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	ledger_row_erase	shell	Projects ledger boundaries into exact or whole-row erasure evidence.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	masked_event	shell	Materializes the erasure slot as a retained event, tombstone or absence.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	matching_prefix	shell	Binds prefix_span to the retained erasure fingerprint using validated_span.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	obsolete_event	shell	Checks predates_generation while preserving unreadable basis fields.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	place_versions	shell	Visits visible unmasked versions at the requested places.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	put_version	shell	Checks standing_in before reading expiry and masks.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	read_image	shell	Combines a retained version and its edit position into one history image.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	record_erases	shell	Combines first_after with the first recorded redaction.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	retained_event	shell	Dispatches stored operations to generation and erasure checks.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	stored_position	shell	Extracts the written position from a stored put.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	unplaced_error	shell	Distinguishes unavailable erases from missing positions using erase_known.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	witnessed_keys	shell	Checks each selected change entry against its events before collecting keys.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	changes_clear	shell	Applies review_changes before all_clear and checks spatial nonmatches only inside the image_in_window interval.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	check_staged_guards	shell	Records the original ordinal of each certified absence or unchanged guard and attaches the mask at the same predecessor.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_staging_units_open	shell	Requests all marker reads before applying closed_reference in unit order and returning the first lookup error or erased unit.
