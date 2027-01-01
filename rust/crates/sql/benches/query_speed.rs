@@ -2,6 +2,7 @@
 //! Run with `cargo bench --locked -p rtdb-sql --bench query_speed`.
 //! Optional arguments after `--` are the row count, comma-separated cases and sample count.
 //! Add `--updates` to replace a tenth of the accounts or `--chunked` to commit every 1,000 inserts.
+//! CPU measures the calling thread only. Wall time includes work the query awaits on other threads.
 use std::{collections::BTreeMap, hint::black_box, sync::Arc, time::Instant};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -161,6 +162,8 @@ async fn main() -> Result<()> {
     let scale = args.first().map_or(100_000, |arg| arg.parse::<i64>().unwrap());
     assert!(matches!(scale, 10_000 | 100_000));
     let context = fixture(scale, updates, chunked)?;
+    let effects = rtdb_effects::system::effects();
+    let cpu_now = || effects.cpu().map(|meter| meter.thread_cpu()).transpose();
     let ids = (0..128).map(|i| (i * 73).to_string()).collect::<Vec<_>>().join(",");
     let points = format!("SELECT _id, balance FROM accounts WHERE _id IN ({ids})");
     let cases = [
@@ -230,6 +233,7 @@ async fn main() -> Result<()> {
             });
         assert!(samples > 0);
         let mut times = Vec::with_capacity(samples);
+        let mut cpu_times = Vec::with_capacity(samples);
         measured += 1;
         for i in 0..samples + 4 {
             let args = match name {
@@ -238,20 +242,29 @@ async fn main() -> Result<()> {
                 _ => vec![],
             };
             let mut captured = Vec::new();
+            let cpu_start = cpu_now()?;
             let start = Instant::now();
             let rows = run(&context, &query, args, (i == 0).then_some(&mut captured)).await?;
             let elapsed = start.elapsed();
+            let cpu_end = cpu_now()?;
             assert_eq!(rows, expected, "{sql}");
             if i == 0 {
                 validate(name, &captured, scale);
             }
             if i >= 4 {
                 times.push(elapsed);
+                if let (Some(begin), Some(end)) = (cpu_start, cpu_end) {
+                    cpu_times.push(end.saturating_sub(begin));
+                }
             }
         }
         times.sort_unstable();
+        cpu_times.sort_unstable();
+        let cpu = cpu_times
+            .get(samples / 2)
+            .map_or_else(|| "n/a".to_string(), |t| format!("{:10.1} us", t.as_secs_f64() * 1e6));
         println!(
-            "{scale:6} rows  updates={updates} chunked={chunked}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us",
+            "{scale:6} rows  updates={updates} chunked={chunked}  {name:8}  n={samples:4}  p50={:10.1} us  p95={:10.1} us  cpu50={cpu}",
             times[samples / 2].as_secs_f64() * 1e6,
             times[(samples * 95).div_ceil(100) - 1].as_secs_f64() * 1e6
         );
