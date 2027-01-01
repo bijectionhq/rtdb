@@ -620,18 +620,20 @@ fn same_member(stored: &Value, expected: &typed::Value) -> bool {
         typed::Value::Vector(values) => {
             let Value::List(list) = stored else { return false; };
             let view = list.view();
-            view.len() == values.len() && values.iter().enumerate().all(|(i, v)| {
+            record_step::member_width(view.len(), values.len()) && values.iter().enumerate().all(|(i, v)| {
                 matches!(view.typed_float(i), Some(FloatComponent::F32(actual)) if actual == v.0)
             })
         }
         typed::Value::Point { lon, lat } => {
             let Value::Struct(fields) = stored else { return false; };
-            fields.len() == 2 && fields.get(LONGITUDE) == Some(&Value::F64(lon.0)) && fields.get(LATITUDE) == Some(&Value::F64(lat.0))
+            record_step::member_width(fields.len(), 2)
+                && fields.get(LONGITUDE) == Some(&Value::F64(lon.0))
+                && fields.get(LATITUDE) == Some(&Value::F64(lat.0))
         }
         typed::Value::List(values) => same_list(stored, values),
         typed::Value::Struct(fields) => {
             let Value::Struct(actual) = stored else { return false; };
-            same_fields(actual, fields).is_some_and(|count| count == actual.len())
+            same_fields(actual, fields).is_some_and(|count| record_step::member_width(actual.len(), count))
         }
     }
 }
@@ -639,7 +641,7 @@ fn same_member(stored: &Value, expected: &typed::Value) -> bool {
 fn same_list(stored: &Value, values: &[typed::Value]) -> bool {
     let Value::List(list) = stored else { return false; };
     let view = list.view();
-    view.len() == values.len() && values.iter().enumerate().all(|(i, value)| match value {
+    record_step::member_width(view.len(), values.len()) && values.iter().enumerate().all(|(i, value)| match value {
         typed::Value::Utf8(text) => view.utf8(i) == Some(text.as_str()),
         typed::Value::Binary(bytes) | typed::Value::Id(bytes) | typed::Value::Geometry(bytes) =>
             view.binary(i) == Some(bytes.as_slice()),
@@ -650,9 +652,8 @@ fn same_list(stored: &Value, values: &[typed::Value]) -> bool {
 fn same_fields(actual: &StructFields<Value>, fields: &BTreeMap<String, typed::Value>) -> Option<usize> {
     let mut count = 0;
     for (name, value) in fields {
-        if value.is_null() { continue; }
-        if !same_member(actual.get(name)?, value) { return None; }
-        count += 1;
+        let agrees = (!value.is_null()).then(|| actual.get(name).is_some_and(|cell| same_member(cell, value)));
+        count = record_step::count_field(count, agrees)?;
     }
     Some(count)
 }

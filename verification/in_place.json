@@ -222198,7 +222198,9 @@
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::maintenance": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
         "rtdb_tx::transact::candidate_step::needs_meta_advance": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::submission_step::recorded_premises": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
-        "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
+        "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::count_field": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::record_step::member_width": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs"
       },
       "controls": {
         "tx_rows_names_one_place_mutant": {
@@ -228930,6 +228932,20 @@
           "find": "if kept(answered) && !guarded",
           "replace": "if kept(answered)",
           "defect": "Expose a guarded submission as a sole arm."
+        },
+        "tx_nested_missing_field": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::count_field",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "Some(false) => None,\n        Some(true) => count.checked_add(1),",
+          "replace": "Some(false) => Some(count),\n        Some(true) => count.checked_add(1),",
+          "defect": "Skip a missing non-null field as if it were null."
+        },
+        "tx_nested_extra_member": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::member_width",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+          "find": "    stored == expected\n}",
+          "replace": "    stored >= expected\n}",
+          "defect": "Accept a nested image with extra stored members."
         }
       }
     },

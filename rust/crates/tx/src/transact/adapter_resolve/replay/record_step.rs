@@ -103,6 +103,28 @@ pub(super) fn typed_row_width(stored: usize, expires: bool, columns: usize) -> b
     stored >= system && stored - system == columns
 }
 
+/// Nested images must account for every stored member.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (stored == expected),
+))]
+pub(super) fn member_width(stored: usize, expected: usize) -> bool {
+    stored == expected
+}
+
+/// A null field has no stored member. A missing or unequal non-null field refuses the image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some <==> (agrees == None || (agrees == Some(true) && count < usize::MAX))),
+        out matches Some(n) ==> n == count + (if agrees == None { 0int } else { 1int }),
+))]
+pub(super) fn count_field(count: usize, agrees: Option<bool>) -> Option<usize> {
+    match agrees {
+        None => Some(count),
+        Some(false) => None,
+        Some(true) => count.checked_add(1),
+    }
+}
+
 /// Whether a stored index entry is the one that its row asks for. `place` tells whether the entry of a placed table names
 /// its row's place, and is none where the table is not placed. An entry holds no cell that was not compared.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -294,6 +316,17 @@ mod replay_tests {
         assert!(!direct_batch(false, true));
         assert!(!put_target(true, true, true));
         assert!(!put_interval(true, true));
+    }
+
+    #[test]
+    fn nested_images_count_only_matching_non_null_fields() {
+        assert_eq!(count_field(1, None), Some(1));
+        assert_eq!(count_field(1, Some(false)), None);
+        assert_eq!(count_field(1, Some(true)), Some(2));
+        assert_eq!(count_field(usize::MAX, Some(true)), None);
+        assert!(member_width(2, 2));
+        assert!(!member_width(1, 2));
+        assert!(!member_width(3, 2));
     }
 
     #[test]

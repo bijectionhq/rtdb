@@ -35305,6 +35305,10 @@ rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained	shell	
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retry_adapter	shell	reads the retained row at the witnessed cutoff and passes the checked slot to SubmitJudge::compare_receipt as bound by reservation-order and native-decisions
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained_row	shell	Maps a retained row to what the judge compares.
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	is_own_key	shell	Derives the receipt key and runs matches_slot.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	binary_parts	shell	Borrows the binary cell and strips each expected slice in order with strip_prefix, requiring an empty remainder for exact byte equality.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_fields	shell	Projects nulls and recursive field lookups into record_step::count_field for each requested field.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_list	shell	Checks record_step::member_width before comparing borrowed strings and bytes or recursively comparing decoded members in order.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	same_member	shell	Dispatches typed values to physical cell comparisons and checks vector, point and struct cardinality through record_step::member_width.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	add	shell	notes the rows and versions that one write ends
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	allow	shell	applies the licence and the ruling of one write; licence::licensed and ruling decide
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	apply_definition	shell	Tracks the table definition and placement in force at each lowered operation.
