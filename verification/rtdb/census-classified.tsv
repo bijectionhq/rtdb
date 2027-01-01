@@ -10570,6 +10570,9 @@ rust/crates/crypto/src/sign.rs	serialize	shell	serde Serialize adapter for Publi
 rust/crates/crypto/src/sign.rs	verify	shell	thin aws-lc-rs UnparsedPublicKey::verify boundary
 rust/crates/crypto/src/sign.rs	verify_cose_signature	shell	selects fixed-width aws-lc-rs algorithm and calls verify
 rust/crates/crypto/src/sign.rs	verify_der_signature	shell	Passes the key’s DER verification algorithm, message and signature to the provider through verify.
+rust/crates/crypto/src/sign.rs	eq	shell	Arc identity establishes identical immutable SPKI bytes. Distinct allocations compare through envelope_step::same_encoding.
+rust/crates/crypto/src/sign.rs	fmt	shell	Formats only the canonical public SPKI bytes through std::fmt::Debug, excluding provider caches.
+rust/crates/crypto/src/sign.rs	verifier	shell	Binds der_step::needs_fixed_p256 to the matching aws-lc algorithm and OnceLock. Caches only successful parses and reads back the winning key.
 rust/crates/crypto/src/signed.rs	attach	shell	Prepared forwards its header and payload to from_envelope. Signed parses detached parts with envelope_step::parts and checks the encoded payload with sign_step::payload_fits before calling from_envelope.
 rust/crates/crypto/src/signed.rs	attach_der	shell	checks algorithm via verified sign_step::der_signature_allowed and converts DER via verified der_step::raw_signature
 rust/crates/crypto/src/signed.rs	check_size	shell	delegates envelope length bound to verified sign_step::envelope_fits
@@ -10583,6 +10586,7 @@ rust/crates/crypto/src/signed.rs	protected	shell	encodes COSE protected header v
 rust/crates/crypto/src/signed.rs	sign	shell	Passes the signing bytes from prepare to sign_cose once and attaches the returned signature to that prepared statement.
 rust/crates/crypto/src/signed.rs	unverified_payload	shell	finds claim via verified envelope_step::claimed and decodes canonical payload
 rust/crates/crypto/src/signed.rs	verify	shell	Checks the claim under the domain header, submits its COSE signing bytes to the key provider and decodes only on success.
+rust/crates/crypto/src/signed.rs	from_vec	shell	Runs check_size before moving the original envelope buffer into Signed without decoding it.
 rust/crates/crypto/src/signing_domain.rs	as_bytes	shell	gives the bytes of the name
 rust/crates/crypto/src/signing_domain.rs	as_str	shell	static macro-generated mapping from SigningDomain to domain string
 rust/crates/crypto/src/signing_domain.rs	is_raw	shell	macro-generated match on the raw domains

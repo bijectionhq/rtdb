@@ -5,7 +5,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
-use crate::{ConnectionProof, KeyDigest, SignatureAlgorithm, der_step};
+use crate::{ConnectionProof, KeyDigest, SignatureAlgorithm, der_step::{self, SignatureEncoding}, envelope_step};
 
 impl ConnectionProof {
     pub fn from_x509_der(cert_der: &[u8]) -> Result<Self> {
@@ -58,13 +58,11 @@ impl std::fmt::Debug for SharedSpki {
 
 impl PartialEq for SharedSpki {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || self.0.bytes == other.0.bytes
+        Arc::ptr_eq(&self.0, &other.0) || envelope_step::same_encoding(&self.0.bytes, &other.0.bytes)
     }
 }
 
 impl Eq for SharedSpki {}
-
-enum SignatureEncoding { Der, Cose }
 
 impl PublicKey {
     pub fn from_spki(spki: &[u8]) -> Result<Self> {
@@ -115,12 +113,12 @@ impl PublicKey {
 
     fn verifier(&self, encoding: SignatureEncoding) -> Option<&ParsedPublicKey> {
         let keys = &self.spki.0;
-        let (slot, algorithm): (_, &'static dyn VerificationAlgorithm) = match (self.algorithm, encoding) {
-            (SignatureAlgorithm::EcdsaP256Sha256, SignatureEncoding::Cose) =>
-                (&keys.p256_fixed, &signature::ECDSA_P256_SHA256_FIXED),
-            (SignatureAlgorithm::EcdsaP256Sha256, SignatureEncoding::Der) | (SignatureAlgorithm::Ed25519, _) =>
-                (&keys.der, self.algorithm.der_signature()),
-        };
+        let (slot, algorithm): (_, &'static dyn VerificationAlgorithm) =
+            if der_step::needs_fixed_p256(self.algorithm, encoding) {
+                (&keys.p256_fixed, &signature::ECDSA_P256_SHA256_FIXED)
+            } else {
+                (&keys.der, self.algorithm.der_signature())
+            };
         if let Some(key) = slot.get() { return Some(key); }
         // A provider failure must not poison future attempts. A concurrent first use may have filled the slot.
         let parsed = ParsedPublicKey::new(algorithm, self.spki()).ok()?;
@@ -212,7 +210,9 @@ mod tests {
         ));
         assert!(key.spki.0.p256_fixed.get().is_none());
         assert!(separate.spki.0.der.get().is_none());
+        assert_eq!(key, &copy);
         assert_eq!(copy, separate);
+        assert_ne!(key, crate::SigningKey::from_ed25519_seed(&[13; 32]).public_key());
         assert_eq!(format!("{copy:?}"), format!("{separate:?}"));
     }
 

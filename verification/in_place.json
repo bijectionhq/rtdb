@@ -50417,6 +50417,7 @@
     },
     "rust/crates/crypto": {
       "required": {
+        "rtdb_crypto::der_step::needs_fixed_p256": "rust/crates/crypto/src/der_step.rs",
         "rtdb_crypto::der_step::has_version": "rust/crates/crypto/src/der_step.rs",
         "rtdb_crypto::cbor::Kind::base": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Reader::absent": "rust/crates/crypto/src/cbor.rs",
@@ -50530,6 +50531,13 @@
         "rtdb_crypto::signing_key::signing_key_w45_step::next_draw": "rust/crates/crypto/src/signing_key/signing_key_w45_step.rs"
       },
       "controls": {
+        "p256_cose_uses_der_verifier": {
+          "function": "rtdb_crypto::der_step::needs_fixed_p256",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "(SignatureAlgorithm::EcdsaP256Sha256, SignatureEncoding::Cose) => true,",
+          "replace": "(SignatureAlgorithm::EcdsaP256Sha256, SignatureEncoding::Cose) => false,",
+          "defect": "Routes fixed-width P-256 COSE signatures to the DER verifier."
+        },
         "cbor_invert_boolean": {
           "function": "rtdb_crypto::cbor::Writer::bool",
           "file": "rust/crates/crypto/src/cbor.rs",

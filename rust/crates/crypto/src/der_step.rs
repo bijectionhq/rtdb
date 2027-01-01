@@ -65,6 +65,21 @@ pub enum SignatureAlgorithm {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum SignatureEncoding { Der, Cose }
+
+/// Only P-256 changes signature format between DER and COSE.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (algorithm is EcdsaP256Sha256 && encoding is Cose),
+))]
+pub(crate) fn needs_fixed_p256(algorithm: SignatureAlgorithm, encoding: SignatureEncoding) -> bool {
+    match (algorithm, encoding) {
+        (SignatureAlgorithm::EcdsaP256Sha256, SignatureEncoding::Cose) => true,
+        (SignatureAlgorithm::EcdsaP256Sha256, SignatureEncoding::Der)
+        | (SignatureAlgorithm::Ed25519, SignatureEncoding::Der | SignatureEncoding::Cose) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SignatureAlgorithm {
     /// P-256 has an uncompressed point marker before its two coordinates.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
