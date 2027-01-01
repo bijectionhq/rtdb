@@ -1178,10 +1178,9 @@ impl KeyWork for TestJoinWork {
 }
 
 impl JoinProbe for TestJoinWork {
-    fn default_database(&self) -> &str { "rtdb" }
     fn table_rows(&self, _table: &rtdb_plan::QualifiedTable) -> Option<u64> { None }
     fn table_iids(&self, _table: &rtdb_plan::QualifiedTable) -> Option<TableIids> { None }
-    fn stats_seed(&self, _database: &str) -> Option<StatsSeed> { None }
+    fn page_seed(&self, _: Option<&rtdb_plan::QualifiedTable>) -> Option<StatsSeed> { None }
 }
 
 #[async_trait]

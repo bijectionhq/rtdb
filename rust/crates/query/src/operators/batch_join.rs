@@ -502,11 +502,12 @@ impl Spec {
     }
 
     fn build_pushdowns(&self, table: &Table, layout: &JoinLayout, probe: &ProbeInput, rows: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<Pushdowns>>> {
-        let blooms = rtdb_plan::condition_moves(self.kind, self.swapped);
+        let moves = rtdb_plan::condition_moves(self.kind, self.swapped);
         let mut filters = PushdownBuilder::new(layout.condition.as_ref().filter(|_| self.failed.is_empty()), &layout.left.schema, &layout.right.original,
-            probe.runtime.relation(), i64::try_from(rows).map_err(|_| size_error())?, blooms, self.work.as_ref())?;
-        if blooms {
+            probe.runtime.relation(), i64::try_from(rows).map_err(|_| size_error())?, moves, self.work.as_ref())?;
+        if moves {
             for batch in &table.batches {
+                if !filters.needs_rows() { break; }
                 for row in 0..batch.len {
                     self.work.check_cancelled_at(row)?;
                     filters.insert_arrow(&layout.left.schema, batch, row, memory)?;

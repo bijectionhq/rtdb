@@ -350,6 +350,10 @@ const PENDING_POSITIONS: usize = 16 * 1024;
 const DENSE_WORDS: usize = (1usize << rtdb_format::bloom::BLOOM_BITS) / 64;
 enum Pending { Sorted(Vec<u32>), Dense(Vec<u64>) }
 impl Key {
+    fn needs_rows(&self) -> bool {
+        self.filter.bloom.is_some() || !matches!(self.filter.iids, None | Some(IidCandidates::LimitExceeded(_)))
+    }
+
     #[allow(clippy::indexing_slicing, reason = "The dense words hold a bit for each Bloom position.")]
     fn add(&mut self, positions: [u32; rtdb_format::bloom::BLOOM_K as usize]) {
         match &mut self.pending {
@@ -375,10 +379,10 @@ impl Key {
     }
 }
 pub trait JoinProbe: BatchWork {
-    fn default_database(&self) -> &str;
     fn table_rows(&self, table: &rtdb_plan::QualifiedTable) -> Option<u64>;
     fn table_iids(&self, table: &rtdb_plan::QualifiedTable) -> Option<TableIids>;
-    fn stats_seed(&self, database: &str) -> Option<StatsSeed>;
+    /// Only persisted pages use Blooms. An unidentified probe may still reach such a page.
+    fn page_seed(&self, table: Option<&rtdb_plan::QualifiedTable>) -> Option<StatsSeed>;
 }
 
 fn pushdown_bound(condition: Option<&Expr>) -> Result<usize> {
@@ -410,12 +414,7 @@ impl PushdownBuilder {
             let scan = probe_scan(probe_relation);
             let iid_limit = iid_candidate_limit(scan.and_then(|scan| context.table_rows(&scan.table.name)));
             let probe_iids = scan.and_then(|scan| context.table_iids(&scan.table.name));
-            // Without the probe's database to seed them, the keys go unfiltered by blooms rather than hashed under
-            // a seed no page of it was written under.
-            let blooms = join_filters_step::probe_seed_step(blooms, || {
-                let database = scan.map_or(context.default_database(), |scan| scan.table.name.database.as_str());
-                context.stats_seed(database)
-            });
+            let blooms = join_filters_step::probe_seed_step(blooms, || context.page_seed(scan.map(|scan| &scan.table.name)));
             let holds_uri = |data_type: &LogicalType| data_type.any_scalar_leg(|leg| matches!(leg, ScalarType::Uri));
             visit_join_keys(condition, build, probe, |expression, field| {
                 let blooms = blooms.filter(|_| join_filters_step::bloom_compatible(
@@ -463,15 +462,15 @@ impl PushdownBuilder {
         Ok(())
     }
 
-    fn add_indirect(key: &mut Key, column: &Column, row: usize, seed: StatsSeed, memory: &Arc<MemoryBudget>) -> Result<()> {
+    fn add_indirect(key: &mut Key, column: &Column, row: usize, seed: Option<StatsSeed>, memory: &Arc<MemoryBudget>) -> Result<()> {
         let scope = rtdb_budget::allocation::AllocationScope::new(memory)?;
-        if let Some((xxhash, murmur3)) = decimal_bloom_hashes(column, row, seed, &scope)? {
+        if let Some(seed) = seed && let Some((xxhash, murmur3)) = decimal_bloom_hashes(column, row, seed, &scope)? {
             key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
             key.filter.iids = key.filter.iids.take().filter(|iids| matches!(iids, IidCandidates::LimitExceeded(_)));
             return Ok(());
         }
         let value = rtdb_columnar::expression_value(column, row, true, Some(&scope))?;
-        key.add(BloomFilter::value_positions(&value, seed)?);
+        if let Some(seed) = seed { key.add(BloomFilter::value_positions(&value, seed)?); }
         if !matches!(value, Value::Null | Value::Undefined)
             && let Some(iids) = &mut key.filter.iids && !iids.insert(&value, &scope, memory)? {
             key.filter.iids = None;
@@ -479,16 +478,21 @@ impl PushdownBuilder {
         Ok(())
     }
 
+    pub fn needs_rows(&self) -> bool { self.keys.iter().any(Key::needs_rows) }
+
     pub fn insert_arrow(&mut self, schema: &Schema, batch: &ColumnBatch, row: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         for key in &mut self.keys {
-            let Some(seed) = key.filter.bloom.as_ref().map(|bloom| bloom.seed) else { continue; };
+            if !key.needs_rows() { continue; }
             let Expr::Column { id, .. } = &key.expression else {
                 return Err(invalid(super::errors::PUSHDOWN_KEY, "Arrow join filter requires a column key"));
             };
             let column = schema.position(*id).and_then(|position| batch.columns.get(position))
                 .ok_or_else(|| invalid(super::errors::PUSHDOWN_KEY, "Build key column is outside its batch"))?;
-            if let Some(direct) = direct_bloom_hashes(column, row, seed) {
+            let seed = key.filter.bloom.as_ref().map(|bloom| bloom.seed);
+            if let Some(seed) = seed && let Some(direct) = direct_bloom_hashes(column, row, seed) {
                 Self::add_direct(key, direct, seed, memory)?;
+            } else if seed.is_none() && let Some(scalar) = column.arrow_cell(row).and_then(ScalarKey::read) {
+                Self::retain_candidates(key, Some(scalar), false, memory)?;
             } else {
                 Self::add_indirect(key, column, row, seed, memory)?;
             }
@@ -773,6 +777,34 @@ mod tests {
     }
 
     #[test]
+    fn an_iid_only_build_stops_after_the_first_distinct_key_over_the_limit() {
+        let memory = MemoryBudget::new(1 << 20);
+        let field = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64) };
+        let schema = Schema::new(vec![field.clone()]).unwrap();
+        let (column, charge) = rtdb_columnar::pack_evaluated_column(&[Value::I64(2), Value::I64(2), Value::I64(3)], &memory).unwrap();
+        let batch = ColumnBatch::settled(vec![column], 3, charge).unwrap();
+        let mut builder = PushdownBuilder {
+            keys: vec![Key {
+                expression: field.expression(), probe: field.id,
+                filter: ColumnFilter { bloom: None, iids: IidCandidates::for_probe(&field, 1, Some(&probe_iids())),
+                    _reservation: memory.reserve(256).unwrap() },
+                pending: Pending::Sorted(Vec::new()), recorded: RecordedIntegers::default(),
+            }],
+            _reservation: memory.reserve(1024).unwrap(),
+        };
+        for row in 0..3 {
+            assert!(builder.needs_rows());
+            builder.insert_arrow(&schema, &batch, row, &memory).unwrap();
+        }
+        assert!(!builder.needs_rows());
+        let filters = builder.finish(&memory).unwrap().unwrap();
+        assert!(filters.iid_filter(schema.fields(), true).is_none());
+        let evidence = filters.iid_evidence(schema.fields(), true, false).unwrap();
+        assert_eq!((evidence.build_distinct, evidence.complete, evidence.admitted), (2, false, 0));
+    }
+
+    #[test]
     fn large_join_drops_the_entire_iid_filter_and_keeps_adding_to_the_bloom() {
         use arrow_array::Int64Array;
         use rtdb_columnar::Column;
@@ -880,10 +912,9 @@ mod tests {
     }
 
     impl JoinProbe for SeededProbe {
-        fn default_database(&self) -> &str { "rtdb" }
         fn table_rows(&self, _: &rtdb_plan::QualifiedTable) -> Option<u64> { None }
         fn table_iids(&self, _: &rtdb_plan::QualifiedTable) -> Option<TableIids> { None }
-        fn stats_seed(&self, _: &str) -> Option<StatsSeed> { Some(seed()) }
+        fn page_seed(&self, _: Option<&rtdb_plan::QualifiedTable>) -> Option<StatsSeed> { Some(seed()) }
     }
 
     #[test]

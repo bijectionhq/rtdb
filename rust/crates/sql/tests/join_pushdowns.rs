@@ -53,7 +53,7 @@ fn filters(row: &StructFields<Value>) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn api_test_join_iid_and_bloom_descriptors_follow_the_actual_probe_scan() {
+async fn live_probe_gets_exact_iids_without_a_page_bloom() {
     let context = context();
     let measured = rows(&context, "EXPLAIN ANALYZE SELECT f.v, b.w FROM foo f JOIN bar b ON f._id = b._id").await.unwrap();
     assert_eq!(scan(&measured, "foo")["pushdowns"], Value::Null);
@@ -62,19 +62,18 @@ async fn api_test_join_iid_and_bloom_descriptors_follow_the_actual_probe_scan() 
     let filters = filters(probe); assert_eq!(filters.len(), 1);
     assert_eq!(entry(&filters[0], "column"), Some(&Value::Utf8("_id".into())));
     assert_eq!(entry(entry(&filters[0], "iids").unwrap(), "count"), Some(&Value::I64(2)));
-    assert!(matches!(entry(entry(&filters[0], "bloom_filter").unwrap(), "cardinality"), Some(Value::I64(value)) if *value > 0));
+    assert_eq!(entry(&filters[0], "bloom_filter"), None);
     let result = rows(&context, "SELECT f.v, b.w FROM foo f JOIN bar b ON f._id = b._id ORDER BY f.v").await.unwrap();
     assert_eq!(result, [BTreeMap::from([("v".into(), Value::Utf8("x".into())), ("w".into(), Value::Utf8("x".into()))]), BTreeMap::from([("v".into(), Value::Utf8("y".into())), ("w".into(), Value::Utf8("z".into()))])]);
     assert_eq!(context.memory.used_bytes(), 0); assert_eq!(context.spill_bytes(), 0);
 }
 
 #[tokio::test]
-async fn renamed_non_id_keys_have_blooms_without_iids_and_unadvanced_join_has_neither() {
+async fn live_non_id_keys_and_unadvanced_joins_have_no_page_filters() {
     let context = context();
     let measured = rows(&context, "EXPLAIN ANALYZE SELECT f.v, b.x FROM foo f JOIN (SELECT w AS x FROM bar) b ON f.v = b.x").await.unwrap();
-    let filters = filters(scan(&measured, "bar"));
-    assert_eq!(entry(&filters[0], "column"), Some(&Value::Utf8("w".into())));
-    assert_eq!(entry(&filters[0], "iids"), None);
+    assert_eq!(scan(&measured, "bar")["pushdowns"], Value::Null);
+    assert_eq!(scan(&measured, "bar")["row_count"], Value::I64(3));
     for sql in ["EXPLAIN ANALYZE SELECT * FROM foo", "EXPLAIN ANALYZE SELECT f.v FROM foo f JOIN bar b ON f._id = b._id LIMIT 0"] {
         assert!(rows(&context, sql).await.unwrap().iter().all(|row| row["pushdowns"] == Value::Null));
     }

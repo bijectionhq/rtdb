@@ -180,8 +180,6 @@ fn an_empty_partition_adds_no_rows_rather_than_hiding_the_others() {
 }
 
 impl crate::operators::join_filters::JoinProbe for crate::QueryContext {
-    fn default_database(&self) -> &str { &self.catalog.default_database }
-
     fn table_rows(&self, table: &QualifiedTable) -> Option<u64> {
         table_rows(&self.catalog, table)
     }
@@ -190,7 +188,14 @@ impl crate::operators::join_filters::JoinProbe for crate::QueryContext {
         self.catalog.database(&table.database).ok()?.iids(&table.table).ok()
     }
 
-    fn stats_seed(&self, database: &str) -> Option<rtdb_storage_encoding::id::StatsSeed> {
-        self.catalog.database(database).ok()?.stats_seed().ok()
+    fn page_seed(&self, table: Option<&QualifiedTable>) -> Option<rtdb_storage_encoding::id::StatsSeed> {
+        let name = table.map_or(&self.catalog.default_database, |table| &table.database);
+        let database = self.catalog.database(name).ok()?;
+        if let Some(table) = table && !database.snapshots().any(|partition| {
+            partition.trie_catalog().has_current_tries(&table.table) || partition.cold_archive(&table.table).is_some()
+        }) {
+            return None;
+        }
+        database.stats_seed().ok()
     }
 }
