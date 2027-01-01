@@ -68,7 +68,7 @@ pub struct RangeWalk<'k, L> {
 #[path = "walk/model.rs"]
 mod model;
 #[cfg(verus_keep_ghost)]
-pub use model::*;
+pub(super) use model::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
