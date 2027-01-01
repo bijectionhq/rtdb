@@ -23,9 +23,12 @@ use rtdb_domain::feed_key::FeedInterval;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{FeedChange, FeedPage, FeedPageEnd, FeedPollError, errors, page_step, ring_step};
+use super::{FeedChange, FeedChanges, FeedPage, FeedPageEnd, FeedPollError, errors, page_step, ring_step};
 use super::page_step::Poll;
 use super::position::{FeedPosition, KeeperCursor, KeeperPoint};
+
+mod pending;
+use pending::Pending;
 
 /// How often a reader that has read everything asks the keepers again.
 pub const COMMIT_POLL_PERIOD: Duration = Duration::from_millis(250);
@@ -86,7 +89,7 @@ pub trait CommitSource: Send + Sync {
 }
 
 /// The databases that a reader may be told of.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FeedSelection {
     Intervals(Vec<FeedInterval>),
     Database(Uuid),
@@ -118,7 +121,7 @@ pub enum CommitWait {
 }
 
 /// The commits of one database on one page.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Named {
     keeper: SourceId,
     wal_seq: u64,
@@ -217,10 +220,15 @@ impl Reading {
 pub struct PoolFeed {
     pub(crate) clock: Arc<dyn bijection_effects::Monotonic>,
     source: Arc<dyn CommitSource>,
+    heads: Arc<Observations>,
+    batches: Arc<Pending<Batch, std::result::Result<FeedChanges, FeedPollError>>>,
 }
 
 impl PoolFeed {
-    pub fn new(clock: Arc<dyn bijection_effects::Monotonic>, source: Arc<dyn CommitSource>) -> Self { Self { clock, source } }
+    pub fn new(clock: Arc<dyn bijection_effects::Monotonic>, source: Arc<dyn CommitSource>) -> Self {
+        let heads = Arc::new(Observations { reader: Arc::clone(&source), pending: Pending::new() });
+        Self { clock, source, heads, batches: Pending::new() }
+    }
 
     /// Reads one page of at most `max` commits. A page that goes backwards or holds more is no answer.
     async fn read_commits(&self, cursor: &KeeperCursor, max: usize) -> std::result::Result<CommitPage, StorageRefusal> {
@@ -354,27 +362,18 @@ impl PoolFeed {
     /// Reads the heads of the `wanted` databases that `selection` tells of.
     async fn tell(
         &self, selection: &FeedSelection, wanted: BTreeMap<Uuid, Option<Named>>,
-    ) -> std::result::Result<Vec<FeedChange>, FeedPollError> {
+    ) -> std::result::Result<FeedChanges, FeedPollError> {
+        if wanted.is_empty() {
+            return Ok(FeedChanges::default());
+        }
         let wanted: Vec<(Uuid, Option<Named>)> = wanted.into_iter().collect();
-        let mut changes = Vec::new();
-        for some in wanted.chunks(HEADS_AT_ONCE) {
-            let told = try_join_all(some.iter().map(|(db, named)| self.tell_one(selection, *db, *named))).await;
-            changes.extend(told.map_err(FeedPollError::Unread)?.into_iter().flatten());
+        if wanted.iter().any(|(_, named)| named.and_then(|named| named.claim).is_none()) {
+            return BatchReader { source: &self.heads, selection, wanted: &wanted }.read().await.map(FeedChanges::new);
         }
-        Ok(changes)
-    }
-
-    async fn tell_one(&self, selection: &FeedSelection, db: Uuid, named: Option<Named>) -> Result<Option<FeedChange>> {
-        let Some(feed_key) = self.source.feed_key(db).await? else { return Ok(None) };
-        if !selection.tells(db, &feed_key) {
-            return Ok(None);
-        }
-        let mut change = self.source.observe(db, feed_key, named.and_then(|named| named.claim)).await?;
-        if let (Some(change), Some(named)) = (change.as_mut(), named) {
-            change.source_id = keeper_name(named.keeper);
-            change.source_seq = named.wal_seq;
-        }
-        Ok(change)
+        let source = Arc::clone(&self.heads);
+        self.batches.join(Batch { wanted, selection: selection.clone() }, move |batch| async move {
+            BatchReader { source: &source, selection: &batch.selection, wanted: &batch.wanted }.read().await.map(FeedChanges::new)
+        }).await
     }
 
     /// Waits until a page after `position` has something to tell, at most for `bound`. Meanwhile `position` moves past the
@@ -486,6 +485,65 @@ impl PoolFeed {
     async fn selected_key(&self, selection: &FeedSelection, db: Uuid) -> std::result::Result<bool, FeedPollError> {
         let feed_key = self.source.feed_key(db).await.map_err(FeedPollError::Unread)?;
         Ok(feed_key.is_some_and(|feed_key| selection.tells(db, &feed_key)))
+    }
+}
+
+/// Sharing a complete answer requires the same selection and the same keeper diagnostics.
+/// Each caller still computes its own cursor, gap debt and page end.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Batch {
+    wanted: Vec<(Uuid, Option<Named>)>,
+    selection: FeedSelection,
+}
+
+struct BatchReader<'a> {
+    source: &'a Observations,
+    selection: &'a FeedSelection,
+    wanted: &'a [(Uuid, Option<Named>)],
+}
+
+impl BatchReader<'_> {
+    async fn read(&self) -> std::result::Result<Vec<FeedChange>, FeedPollError> {
+        let selection = self.selection;
+        let wanted = self.wanted;
+        let mut changes = Vec::with_capacity(wanted.len().min(HEADS_AT_ONCE));
+        for some in wanted.chunks(HEADS_AT_ONCE) {
+            let told = try_join_all(some.iter().map(|(db, named)| self.tell_one(selection, *db, *named))).await;
+            changes.extend(told.map_err(FeedPollError::Unread)?.into_iter().flatten());
+        }
+        Ok(changes)
+    }
+
+    async fn tell_one(&self, selection: &FeedSelection, db: Uuid, named: Option<Named>) -> Result<Option<FeedChange>> {
+        let Some(feed_key) = self.source.feed_key(db).await? else { return Ok(None) };
+        if !selection.tells(db, &feed_key) {
+            return Ok(None);
+        }
+        let mut change = self.source.observe(db, feed_key, named.and_then(|named| named.claim)).await?;
+        if let (Some(change), Some(named)) = (change.as_mut(), named) {
+            change.source_id = keeper_name(named.keeper);
+            change.source_seq = named.wal_seq;
+        }
+        Ok(change)
+    }
+}
+
+/// Even different batches can ask about one commit.
+/// A claim bounds how early a shared read may have begun. A gap without one needs a fresh read.
+struct Observations {
+    reader: Arc<dyn CommitSource>,
+    pending: Arc<Pending<(Uuid, Lsn, Bytes), Result<Option<FeedChange>>>>,
+}
+
+impl Observations {
+    async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> { self.reader.feed_key(db).await }
+
+    async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>> {
+        let Some(at) = claim else { return self.reader.observe(db, feed_key, None).await };
+        let reader = Arc::clone(&self.reader);
+        self.pending.join((db, at, feed_key), move |key| async move {
+            reader.observe(db, key.2.clone(), Some(at)).await
+        }).await
     }
 }
 

@@ -4,6 +4,7 @@ use rtdb_log::{CommitHint, FeedCursor, State, StoreId};
 use rtdb_storage_encoding::coord::DatabaseId;
 use parking_lot::Mutex;
 use rtdb_domain::placement::{PoolId, Scope};
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::{COMMIT_WAIT, FeedChangeKind, FeedEnd, FeedSubscription, SubscriptionConfig};
@@ -54,6 +55,7 @@ struct Pool {
     heads: Mutex<BTreeMap<Uuid, (&'static [u8], u64)>>,
     asked_keys: Mutex<Vec<Uuid>>,
     unread: Mutex<Option<Anomaly>>,
+    pause: Mutex<Option<Arc<Notify>>>,
     observed: Mutex<Vec<(Uuid, Option<Lsn>)>>,
     reads: AtomicUsize,
 }
@@ -68,6 +70,7 @@ impl Pool {
             heads: Mutex::new(heads.iter().map(|(db, key)| (*db, (*key, 0))).collect()),
             asked_keys: Mutex::new(Vec::new()),
             unread: Mutex::new(None),
+            pause: Mutex::new(None),
             observed: Mutex::new(Vec::new()),
             reads: AtomicUsize::new(0),
         })
@@ -91,6 +94,10 @@ impl Pool {
     }
 
     fn observed(&self) -> Vec<Uuid> { std::mem::take(&mut *self.observed.lock()).into_iter().map(|(db, _)| db).collect() }
+
+    fn pause_heads(&self) { *self.pause.lock() = Some(Arc::new(Notify::new())); }
+
+    fn release_heads(&self) { self.pause.lock().take().unwrap().notify_waiters(); }
 }
 
 #[async_trait]
@@ -117,10 +124,14 @@ impl CommitSource for Pool {
     }
 
     async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>> {
+        self.observed.lock().push((db, claim));
+        let pause = self.pause.lock().clone();
+        if let Some(pause) = pause {
+            pause.notified().await;
+        }
         if let Some(error) = self.unread.lock().clone() {
             return Err(error);
         }
-        self.observed.lock().push((db, claim));
         let Some((_, version)) = self.heads.lock().get(&db).copied() else { return Ok(None) };
         Ok(Some(FeedChange {
             db: Scope {
@@ -223,6 +234,141 @@ async fn a_poll_reads_each_relevant_birth_once_in_database_order() {
     assert!(page_step::is_due(feed.poll_once(&only_c, &mut at).await.unwrap()));
     assert_eq!(&*pool.asked_keys.lock(), &[B, C]);
     assert_eq!(at, start);
+}
+
+#[tokio::test]
+async fn subscribers_share_the_complete_change_vector_only_while_the_read_is_pending() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a"), (B, b"b")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let start = feed.lookup().await.unwrap();
+    let selection = everything();
+    pool.commit(&[FIRST], A);
+    pool.commit(&[FIRST], B);
+    pool.pause_heads();
+    let mut first = Box::pin(feed.read_page(&selection, Some(&start), 10));
+    let mut second = Box::pin(feed.read_page(&selection, Some(&start), 10));
+    assert!(futures::poll!(&mut first).is_pending());
+    assert!(futures::poll!(&mut second).is_pending());
+    assert_eq!(pool.observed(), vec![A, B]);
+    assert_eq!(&*pool.asked_keys.lock(), &[A, B]);
+    pool.release_heads();
+    let first = first.await.unwrap();
+    assert!(feed.heads.pending.is_empty());
+    assert!(feed.batches.is_empty());
+    let fresh = feed.read_page(&selection, Some(&start), 10).await.unwrap();
+    assert_eq!(pool.observed(), vec![A, B]);
+    let second = second.await.unwrap();
+    let slice: &[FeedChange] = &first.changes;
+    assert_eq!(told(&second), vec![(A, 1), (B, 1)]);
+    assert!(std::ptr::eq(slice, &*second.changes));
+    assert!(!std::ptr::eq(slice, &*fresh.changes));
+    assert_eq!(first, second);
+    assert_eq!((&first.changes).into_iter().count(), 2);
+}
+
+#[tokio::test]
+async fn different_selections_share_only_the_head_of_the_same_commit() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a"), (B, b"b")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let start = feed.lookup().await.unwrap();
+    let all = everything();
+    let only_a = FeedSelection::Database(A);
+    pool.commit(&[FIRST], A);
+    pool.commit(&[FIRST], B);
+    pool.pause_heads();
+    let mut both = Box::pin(feed.read_page(&all, Some(&start), 10));
+    let mut prefix = Box::pin(feed.read_page(&only_a, Some(&start), 1));
+    assert!(futures::poll!(&mut both).is_pending());
+    assert!(futures::poll!(&mut prefix).is_pending());
+    assert_eq!(&*pool.observed.lock(), &[(A, Some(Lsn(1))), (B, Some(Lsn(1)))]);
+    pool.commit(&[FIRST], A);
+    let mut later = Box::pin(feed.read_page(&only_a, Some(&start), 10));
+    assert!(futures::poll!(&mut later).is_pending());
+    assert_eq!(pool.observed.lock().last(), Some(&(A, Some(Lsn(2)))));
+    pool.release_heads();
+    let prefix = prefix.await.unwrap();
+    let both = both.await.unwrap();
+    let later = later.await.unwrap();
+    assert_eq!(told(&prefix), vec![(A, 2)]);
+    assert_eq!(told(&both), vec![(A, 2), (B, 1)]);
+    assert_eq!([prefix.changes[0].source_seq, both.changes[0].source_seq, later.changes[0].source_seq], [1, 2, 3]);
+    assert_eq!(prefix.position.cursors()[0].since(), 1);
+    assert_eq!(both.position.cursors()[0].since(), 2);
+    assert_eq!(later.position.cursors()[0].since(), 3);
+}
+
+#[tokio::test]
+async fn subscribers_can_retry_a_failed_batch_from_the_same_position() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let start = feed.lookup().await.unwrap();
+    let selection = everything();
+    pool.commit(&[FIRST], A);
+    pool.pause_heads();
+    let mut first = Box::pin(feed.read_page(&selection, Some(&start), 10));
+    let mut second = Box::pin(feed.read_page(&selection, Some(&start), 10));
+    assert!(futures::poll!(&mut first).is_pending());
+    assert!(futures::poll!(&mut second).is_pending());
+    let error = Anomaly::from_code(errors::UNAVAILABLE, "no register");
+    *pool.unread.lock() = Some(error.clone());
+    pool.release_heads();
+    assert_eq!(first.await, Err(FeedPollError::Unread(error.clone())));
+    assert!(feed.heads.pending.is_empty());
+    assert!(feed.batches.is_empty());
+    *pool.unread.lock() = None;
+    let retry = feed.read_page(&selection, Some(&start), 10).await.unwrap();
+    assert_eq!(told(&retry), vec![(A, 1)]);
+    assert_eq!(second.await, Err(FeedPollError::Unread(error)));
+    assert_eq!(pool.observed(), vec![A, A]);
+}
+
+#[tokio::test]
+async fn unclaimed_gap_reads_never_share_an_earlier_observation() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let mut start = feed.lookup().await.unwrap();
+    start.owe_heads();
+    let selection = everything();
+    pool.pause_heads();
+    let mut first = Box::pin(feed.read_page(&selection, Some(&start), 1));
+    let mut second = Box::pin(feed.read_page(&selection, Some(&start), 1));
+    assert!(futures::poll!(&mut first).is_pending());
+    assert!(futures::poll!(&mut second).is_pending());
+    assert_eq!(&*pool.observed.lock(), &[(A, None), (A, None)]);
+    assert!(feed.heads.pending.is_empty());
+    assert!(feed.batches.is_empty());
+    pool.release_heads();
+    assert_eq!(told(&first.await.unwrap()), vec![(A, 0)]);
+    assert_eq!(told(&second.await.unwrap()), vec![(A, 0)]);
+}
+
+#[tokio::test]
+async fn cancellation_releases_a_read_only_after_its_last_subscriber_leaves() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let start = feed.lookup().await.unwrap();
+    let selection = everything();
+    pool.commit(&[FIRST], A);
+    pool.pause_heads();
+    let read = || Box::pin(feed.read_page(&selection, Some(&start), 10));
+    let mut first = read();
+    let mut second = read();
+    assert!(futures::poll!(&mut first).is_pending());
+    assert!(futures::poll!(&mut second).is_pending());
+    drop(first);
+    assert!(!feed.heads.pending.is_empty());
+    assert!(!feed.batches.is_empty());
+    drop(second);
+    assert!(feed.heads.pending.is_empty());
+    assert!(feed.batches.is_empty());
+    let mut retry = read();
+    let mut survivor = read();
+    assert!(futures::poll!(&mut retry).is_pending());
+    assert!(futures::poll!(&mut survivor).is_pending());
+    drop(retry);
+    pool.release_heads();
+    assert_eq!(told(&survivor.await.unwrap()), vec![(A, 1)]);
+    assert_eq!(pool.observed(), vec![A, A]);
 }
 
 #[tokio::test]

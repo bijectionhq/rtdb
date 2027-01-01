@@ -155,10 +155,34 @@ pub enum FeedPageEnd {
     More,
 }
 
+/// The immutable heads of a page.
+/// Readers of the same batch share the vector and its backing allocations.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FeedChanges(Option<Arc<Vec<FeedChange>>>);
+
+impl FeedChanges {
+    fn new(changes: Vec<FeedChange>) -> Self {
+        Self((!changes.is_empty()).then(|| Arc::new(changes)))
+    }
+}
+
+impl std::ops::Deref for FeedChanges {
+    type Target = [FeedChange];
+
+    fn deref(&self) -> &[FeedChange] { self.0.as_deref().map_or(&[], Vec::as_slice) }
+}
+
+impl<'a> IntoIterator for &'a FeedChanges {
+    type Item = &'a FeedChange;
+    type IntoIter = std::slice::Iter<'a, FeedChange>;
+
+    fn into_iter(self) -> Self::IntoIter { self.iter() }
+}
+
 /// One page of the feed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedPage {
-    pub changes: Vec<FeedChange>,
+    pub changes: FeedChanges,
     pub position: FeedPosition,
     pub end: FeedPageEnd,
 }
