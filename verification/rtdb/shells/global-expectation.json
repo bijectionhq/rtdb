@@ -35,7 +35,7 @@
         "rust/crates/tx-derive/src/publication.rs"
       ],
       "require": {
-        "a staged global mutation is restricted to the Home part (R94)": "(?s)if scope != PartCell::HOME && ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op,.*?Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);",
+        "a staged global mutation is restricted to the Home part (R94)": "(?s)if\\s*publication_step::refuses_home_only\\(scope\\s*==\\s*PartCell::HOME,\\s*ops\\.iter\\(\\)\\.any\\(\\|op\\|\\s*is_home_only\\(op\\)\\)\\)\\s*\\{\\s*return\\s*Err\\(PartError::CellMismatch\\);\\s*\\}.*?fn is_home_only\\(op: &Mutation\\) -> bool \\{\\s*matches!\\(op,[^{}]*(?:\\{ \\.\\. \\}[^{}]*)*Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\}\\)\\s*\\}",
         "only incarnation-bound common global guards join a publication (R94)": "(?s)if self\\.expected_incarnation\\.is_none\\(\\) && self\\.guards\\.iter\\(\\)\\.any\\(\\|guard\\| matches!\\(guard, Guard::Global \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::MissingIncarnation\\);.*?for part in &parts \\{ part\\.require_expected_incarnation\\(\\)\\?; \\}\\s*Ok\\(Submit \\{[\\s\\S]*?guards: gather\\(&parts, \\|part\\| part\\.guards\\.as_slice\\(\\)\\),"
       }
     },

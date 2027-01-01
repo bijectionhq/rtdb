@@ -50,10 +50,28 @@ pub struct KeptCount {
 
 /// Whether two images of a row are one. `==` would find a row with a NaN to differ from itself, so its record would be refused.
 pub fn same_image(one: &StructFields<Value>, other: &StructFields<Value>) -> bool {
-    one.len() == other.len() && one.iter().all(|(name, value)| other.get(name).is_some_and(|other| match (value, other) {
+    one.len() == other.len() && one.iter().all(|(name, value)| other.get(name).is_some_and(|other| same_value(value, other)))
+}
+
+fn same_value(one: &Value, other: &Value) -> bool {
+    match (one, other) {
         (Value::Struct(one), Value::Struct(other)) => same_image(one, other),
-        _ => value == other || value.is_same(other),
-    }))
+        _ => one == other || one.is_same(other),
+    }
+}
+
+fn binary_cell(cell: &Value) -> Option<&[u8]> {
+    match cell {
+        Value::Binary(bytes) => Some(bytes),
+        _ => None,
+    }
+}
+
+fn binary_key(id: &EntityId) -> Option<&[u8]> {
+    match id {
+        EntityId::Binary(key) => Some(key),
+        _ => None,
+    }
 }
 
 #[test]
@@ -93,16 +111,10 @@ impl Effect {
     /// counts, places and the closure of a family. A series edit is no effect: the metadata carries it.
     pub fn changed_row(&self) -> Option<(&TableRef, &[u8])> {
         match self {
-            Self::Put { table, cells, .. } => match cells.get("_id") {
-                Some(Value::Binary(key)) => Some((table, key)),
-                _ => None,
-            },
+            Self::Put { table, cells, .. } => Some((table, binary_cell(cells.get("_id")?)?)),
             Self::EraseVersions { versions, .. } if versions.is_empty() => None,
             Self::Delete { table, id, .. } | Self::DeletePlaced { table, id, .. } | Self::Erase { table, id }
-            | Self::EraseIid { table, id, .. } | Self::EraseVersions { table, id, .. } => match id {
-                EntityId::Binary(key) => Some((table, key)),
-                _ => None,
-            },
+            | Self::EraseIid { table, id, .. } | Self::EraseVersions { table, id, .. } => Some((table, binary_key(id)?)),
             Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
             | Self::FoldExpired { .. } => None,
         }
@@ -118,9 +130,7 @@ impl Effect {
             (LedgerPart::Closes, Self::Put { .. }) => {
                 LedgerChange::Closes(self.row_key().and_then(|(_, id)| KeyId::of_marker_id(&id)).into_iter().collect())
             }
-            (LedgerPart::Closes, Self::FamilyErase { units, .. }) => {
-                LedgerChange::Closes(units.iter().map(|unit| KeyId(*unit)).collect())
-            }
+            (LedgerPart::Closes, Self::FamilyErase { units, .. }) => LedgerChange::Closes(units.iter().copied().map(KeyId).collect()),
             (LedgerPart::Versions, Self::EraseVersions { table, iid, versions, .. }) => LedgerChange::Versions { table, iid: *iid, versions },
             (LedgerPart::Places, Self::Place { table, placement }) => LedgerChange::Places { table, placement },
             (LedgerPart::Keeps | LedgerPart::Closes | LedgerPart::Versions | LedgerPart::Places, _) => LedgerChange::Keeps,
@@ -158,32 +168,35 @@ impl Effect {
 /// The leader's resolve and every replica's apply stage the same record over the same head, so they advance alike.
 pub fn version_change(defines: &[(TableRef, BranchTable)], effects: &[Effect], instant_edits: &[Edit]) -> VersionMask {
     let mut mask = VersionMask::default();
-    let mut record = |entry: Entry, table: Option<&TableRef>| mask.record(entry, table.filter(|table| keeps_version(table)));
-    for (table, _) in defines {
-        record(Entry::Defines, Some(table));
-    }
-    for edit in instant_edits {
-        record(Entry::Row, Some(&edit.table.table_ref()));
-    }
+    for (table, _) in defines { record_version(&mut mask, Entry::Defines, Some(table)); }
+    for edit in instant_edits { record_version(&mut mask, Entry::Row, Some(&edit.table.table_ref())); }
     for effect in effects {
         let (entry, table) = version_entry(effect);
-        record(entry, table);
+        record_version(&mut mask, entry, table);
     }
     mask
+}
+
+fn record_version(mask: &mut VersionMask, entry: Entry, table: Option<&TableRef>) {
+    mask.record(entry, table.filter(|table| keeps_version(table)));
+}
+
+/// The table of the row that `effect` names, and whether it names it by a key that can be read.
+fn named_row(effect: &Effect) -> Option<(&TableRef, bool)> {
+    match effect {
+        Effect::Put { table, .. } => Some((table, effect.has_row_key())),
+        Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } | Effect::Erase { table, .. }
+        | Effect::EraseIid { table, .. } | Effect::EraseVersions { table, .. } => Some((table, true)),
+        Effect::Place { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. }
+        | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } => None,
+    }
 }
 
 /// What `effect` is to the versions, with the table of the row that it names ([`EffectKind::version_entry`]). The marker of a
 /// closed unit names no row here.
 fn version_entry(effect: &Effect) -> (Entry, Option<&TableRef>) {
     let marks = effect.marks_a_closure();
-    let row = match effect {
-        Effect::Put { .. } if marks => None,
-        Effect::Put { table, .. } => Some((table, effect.has_row_key())),
-        Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } | Effect::Erase { table, .. }
-        | Effect::EraseIid { table, .. } | Effect::EraseVersions { table, .. } => Some((table, true)),
-        Effect::Place { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. }
-        | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } => None,
-    };
+    let row = if marks { None } else { named_row(effect) };
     let keyed = effect_step::is_keyed(row.map(|(_, keyed)| keyed));
     (effect.kind().version_entry(marks, keyed), row.map(|(table, _)| table))
 }

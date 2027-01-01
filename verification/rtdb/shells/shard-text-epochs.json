@@ -6,7 +6,7 @@
       ],
       "require": {
         "each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36)": "let epoch_eligible = !defined\\.def\\.valid_time\\(\\);",
-        "a placed owner republishes an erased place's epochs only where it holds the place (SHARD-v2 ix-stats, R36)": "if meta\\.placed\\(\\) && rows\\.is_empty\\(\\) && !held\\.contains\\(&\\(table, place\\.clone\\(\\)\\)\\) \\{ continue; \\}"
+        "a placed owner republishes an erased place's epochs only where it holds the place (SHARD-v2 ix-stats, R36)": "let\\s*held\\s*=\\s*held\\.contains\\(\\&\\(table,\\s*place\\.to_vec\\(\\)\\)\\);\\s*if\\s*derive_step::leaves_unheld_place\\(meta\\.placed\\(\\),\\s*rows\\.is_empty\\(\\),\\s*held\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(rows\\)\\)[\\s\\S]*?let\\s*Some\\(rows\\)\\s*=\\s*rows_to_recount\\(table,\\s*place,\\s*held,\\s*write,\\s*snapshot,\\s*histories,\\s*meta\\)\\?\\s*else\\s*\\{\\s*continue\\s*\\};"
       },
       "forbid": {
         "text epoch publication is never gated on the database being unplaced (SHARD-v2 ix-stats, R36)": "epoch_eligible = [^;]*(?:shard_placement|\\.placed\\()",

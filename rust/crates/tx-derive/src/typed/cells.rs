@@ -29,7 +29,7 @@ use {rtdb_value::{
 }};
 
 use rtdb_schema::model::{
-    ColumnType, Defined, EXPIRES, F32, F64, KEY_PREFIX, Row, TableDef, TableName, UNITS, ValidTime, Value,
+    ColumnDef, ColumnType, Defined, EXPIRES, F32, F64, FieldType, KEY_PREFIX, Row, TableDef, TableName, UNITS, ValidTime, Value,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -103,16 +103,23 @@ fn nested_value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
     Ok(match (ty, cell) {
         (ColumnType::Vector { .. }, Stored::List(values) | Stored::FixedSizeList(values)) => Value::Vector(values.iter()
             .map(|value| float(value.as_ref()).map(|float| F32(float as f32)).ok_or_else(mismatch)).collect::<Result<_>>()?),
-        (ColumnType::Point, Stored::Struct(fields)) => {
-            let coordinate = |name: &str| fields.get(name).and_then(float).map(F64).ok_or_else(mismatch);
-            Value::Point { lon: coordinate(LONGITUDE)?, lat: coordinate(LATITUDE)? }
-        }
+        (ColumnType::Point, Stored::Struct(fields)) => point_value(ty, fields)?,
         (ColumnType::List(item), Stored::List(values)) => Value::List(values.iter().map(|value| self::value(item, value.as_ref())).collect::<Result<_>>()?),
-        (ColumnType::Struct(fields), Stored::Struct(cells)) => Value::Struct(fields.iter().filter_map(|field| {
-            cells.get(&field.name).map(|cell| Ok((field.name.clone(), self::value(&field.ty, cell)?)))
-        }).collect::<Result<BTreeMap<_, _>>>()?),
+        (ColumnType::Struct(fields), Stored::Struct(cells)) => struct_value(fields, cells)?,
         _ => return Err(mismatch()),
     })
+}
+
+fn point_value(ty: &ColumnType, fields: &StructFields<Stored>) -> Result<Value> {
+    let coordinate = |name: &str| fields.get(name).and_then(float).map(F64).ok_or_else(|| type_mismatch(ty));
+    Ok(Value::Point { lon: coordinate(LONGITUDE)?, lat: coordinate(LATITUDE)? })
+}
+
+/// The declared fields that the stored struct holds. One that it does not hold is left out.
+fn struct_value(fields: &[FieldType], cells: &StructFields<Stored>) -> Result<Value> {
+    fields.iter().filter_map(|field| {
+        cells.get(&field.name).map(|cell| Ok((field.name.clone(), value(&field.ty, cell)?)))
+    }).collect::<Result<BTreeMap<_, _>>>().map(Value::Struct)
 }
 
 /// The cells a typed row is stored with, `_id` excluded: the writer adds it from the entity id.
@@ -346,21 +353,28 @@ fn read_columns(
     let mut columns = BTreeMap::new();
     for column in &defined.def.columns {
         if !cells_step::is_wanted(selected.map(|names| names.contains(&column.name))) { continue; }
-        let default = column.backfill.as_ref();
-        let source = cells_step::column_source(defined.predates(&column.name, written), default.map(|value| value.is_null()));
-        let cell = match (source, default) {
-            (ColumnSource::Stored, _) => value(&column.name, &column.ty)?,
-            (ColumnSource::Default, Some(default)) => {
-                admit_default(rtdb_budget::row_bytes::checked_field_bytes(&column.name, default)?)?;
-                default.clone()
-            }
-            (ColumnSource::Default | ColumnSource::Absent, _) => continue,
-        };
+        let Some(cell) = read_column(defined, column, written, &mut admit_default, &value)? else { continue };
         if !cell.is_null() {
             columns.insert(column.name.clone(), cell);
         }
     }
     Ok(columns)
+}
+
+fn read_column(
+    defined: &Defined, column: &ColumnDef, written: Option<u64>, admit_default: &mut impl FnMut(u64) -> Result<()>,
+    value: &impl Fn(&str, &ColumnType) -> Result<Value>,
+) -> Result<Option<Value>> {
+    let default = column.backfill.as_ref();
+    let source = cells_step::column_source(defined.predates(&column.name, written), default.map(|value| value.is_null()));
+    match (source, default) {
+        (ColumnSource::Stored, _) => value(&column.name, &column.ty).map(Some),
+        (ColumnSource::Default, Some(default)) => {
+            admit_default(rtdb_budget::row_bytes::checked_field_bytes(&column.name, default)?)?;
+            Ok(Some(default.clone()))
+        }
+        (ColumnSource::Default | ColumnSource::Absent, _) => Ok(None),
+    }
 }
 
 /// The stored typed row encoding's payload-free kept groups (SHARD-v2 R44): the version is read as a typed row under its
@@ -406,40 +420,53 @@ fn newest_visible<'e>(
     Ok(Some((event, read(event, Interval::from_micros(lo, hi)?, stored)?)))
 }
 
-/// [`visible_versions`], each put read by `read` over the valid time that it shows.
-pub fn visible_versions_as<'e>(
-    defined: &Defined, mut events: impl Iterator<Item = &'e StoredEvent>, admits: impl Fn(&StructFields<Stored>) -> bool,
+fn admitted_put<'e>(event: &'e StoredEvent, admits: &impl Fn(&StructFields<Stored>) -> bool) -> Option<&'e StructFields<Stored>> {
+    match &event.operation {
+        StoredOperation::Put(stored) => Some(stored).filter(|stored| admits(stored)),
+        StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
+    }
+}
+
+/// Takes the slices of an event from the timeline, and gives them where it is an admitted put.
+fn shown_slices<'e>(
+    timeline: &mut Timeline, event: &'e StoredEvent, admits: &impl Fn(&StructFields<Stored>) -> bool,
+) -> Option<(&'e StructFields<Stored>, Vec<(i64, i64)>)> {
+    let stored = admitted_put(event, admits);
+    let shown = timeline.take(Edit {
+        lo: event.valid_time.lower().0, hi: event.valid_time.upper().0,
+        shows: stored.is_some(), erases: matches!(event.operation, StoredOperation::Erase),
+    });
+    Some((stored?, shown))
+}
+
+/// The rows of a table with valid time, newest first. The rows of a bound hold from their commits on. What an older one still
+/// covers has ended, and it is no row.
+fn timeline_versions<'e>(
+    defined: &Defined, events: impl Iterator<Item = &'e StoredEvent>, admits: impl Fn(&StructFields<Stored>) -> bool,
     mut read: impl FnMut(&StoredEvent, Interval, &StructFields<Stored>) -> Result<Row>,
 ) -> Result<Vec<(&'e StoredEvent, Row)>> {
-    if !defined.def.valid_time() {
-        return Ok(events.next().map(|event| newest_visible(event, admits, read)).transpose()?.flatten().into_iter().collect());
-    }
-    let mut timeline = Timeline::new();
-    let mut rows = Vec::new();
+    let (mut timeline, mut rows) = (Timeline::new(), Vec::new());
     for event in events {
-        let stored = match &event.operation {
-            StoredOperation::Put(stored) => Some(stored).filter(|stored| admits(stored)),
-            StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
-        };
-        let shown = timeline.take(Edit {
-            lo: event.valid_time.lower().0, hi: event.valid_time.upper().0,
-            shows: stored.is_some(), erases: matches!(event.operation, StoredOperation::Erase),
-        });
-        if let Some(stored) = stored {
-            for (from, to) in shown {
-                rows.push((event, read(event, Interval::from_micros(from, to)?, stored)?));
-            }
+        if let Some((stored, shown)) = shown_slices(&mut timeline, event, &admits) {
+            for (from, to) in shown { rows.push((event, read(event, Interval::from_micros(from, to)?, stored)?)); }
         }
-        // The rows of a bound hold from their commits on. What an older one still covers has ended, and it is no row.
         if cells_step::ends_versions(defined.def.valid_time(), timeline.settled(i64::MIN, i64::MAX)) { break; }
     }
     Ok(rows)
 }
 
+/// [`visible_versions`], each put read by `read` over the valid time that it shows.
+pub fn visible_versions_as<'e>(
+    defined: &Defined, mut events: impl Iterator<Item = &'e StoredEvent>, admits: impl Fn(&StructFields<Stored>) -> bool,
+    read: impl FnMut(&StoredEvent, Interval, &StructFields<Stored>) -> Result<Row>,
+) -> Result<Vec<(&'e StoredEvent, Row)>> {
+    if defined.def.valid_time() { return timeline_versions(defined, events, admits, read); }
+    Ok(events.next().map(|event| newest_visible(event, admits, read)).transpose()?.flatten().into_iter().collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_schema::model::{ColumnDef, FieldType};
 
     fn def() -> TableDef {
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };

@@ -198,13 +198,7 @@ impl Part {
         }
         self.validate_cell(snapshot, scope)?;
         let mut units = BTreeSet::new();
-        for op in self.ops() {
-            match op {
-                Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
-                Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
-                _ => {}
-            }
-        }
+        for op in self.ops() { add_carried_units(op, &mut units); }
         Ok(StageUnits { units, looked_up: None })
     }
 
@@ -220,21 +214,41 @@ impl Part {
         class: impl Fn(&TableRef) -> &'a PlacementClass,
     ) -> Result<(), PartError> {
         let ops: Vec<_> = ops.into_iter().collect();
-        if scope != PartCell::HOME && ops.iter().any(|op| matches!(op,
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-            | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SetGlobal { .. })) {
+        if publication_step::refuses_home_only(scope == PartCell::HOME, ops.iter().any(|op| is_home_only(op))) {
             return Err(PartError::CellMismatch);
         }
-        let keys = snapshot.lineage_keys();
         for (table, key) in rtdb_submit::submit::row_addresses(ops) {
             let table = table.table_ref();
-            rtdb_storage_encoding::row_key::split_key(&key).ok_or(PartError::InvalidEncoding)?;
-            let cell = crate::typed::placer::cell_for_key(keys, class(&table), &table, &key);
-            if !scope.contains(cell) {
-                return Err(PartError::CellMismatch);
-            }
+            check_address(snapshot, scope, &table, class(&table), &key)?;
         }
         Ok(())
+    }
+}
+
+/// Whether only the Home part may carry the mutation.
+fn is_home_only(op: &Mutation) -> bool {
+    matches!(op,
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SetGlobal { .. })
+}
+
+fn check_address(
+    snapshot: &Snapshot, scope: PartCell, table: &TableRef, class: &PlacementClass, key: &[u8],
+) -> Result<(), PartError> {
+    rtdb_storage_encoding::row_key::split_key(key).ok_or(PartError::InvalidEncoding)?;
+    let cell = crate::typed::placer::cell_for_key(snapshot.lineage_keys(), class, table, key);
+    if !scope.contains(cell) {
+        return Err(PartError::CellMismatch);
+    }
+    Ok(())
+}
+
+/// Adds the units that a put, delete or retract carries.
+fn add_carried_units(op: &Mutation, units: &mut BTreeSet<Vec<u8>>) {
+    match op {
+        Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
+        Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
+        _ => {}
     }
 }
 

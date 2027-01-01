@@ -26,6 +26,15 @@ pub(crate) fn writer_control(sweep: bool, reclaim: bool, seed: bool, expire: boo
     sweep || reclaim || seed || expire
 }
 
+/// Whether a part carries a mutation that only the Home part may carry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out <==> (home || !home_only),
+))]
+pub(crate) fn refuses_home_only(home: bool, home_only: bool) -> bool {
+    !home && home_only
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (known || home),

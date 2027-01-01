@@ -225206,7 +225206,11 @@
         "rtdb_tx_derive::family::request::recorded::recorded_step::written_end": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::family::request::recorded::recorded_step::kept_part": "rust/crates/tx-derive/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx_derive::typed::derive_step::derives_images": "rust/crates/tx-derive/src/typed/derive_step.rs",
-        "rtdb_tx_derive::typed::cells::cells_step::shows_newest": "rust/crates/tx-derive/src/typed/cells/cells_step.rs"
+        "rtdb_tx_derive::typed::cells::cells_step::shows_newest": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+        "rtdb_tx_derive::typed::derive_step::ends_rows_without_write": "rust/crates/tx-derive/src/typed/derive_step.rs",
+        "rtdb_tx_derive::typed::derive_step::rebuilds_erased_place": "rust/crates/tx-derive/src/typed/derive_step.rs",
+        "rtdb_tx_derive::typed::derive_step::leaves_unheld_place": "rust/crates/tx-derive/src/typed/derive_step.rs",
+        "rtdb_tx_derive::publication::publication_step::refuses_home_only": "rust/crates/tx-derive/src/publication/publication_step.rs"
       },
       "controls": {
         "an_unreadable_put_names_a_key": {
@@ -227292,6 +227296,34 @@
           "find": "    admitted && lower < upper\n",
           "replace": "    admitted && lower <= upper\n",
           "defect": "Show a row that holds over no time."
+        },
+        "tx_derive_ends_rows_without_write_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::ends_rows_without_write",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "    erases_typed_rows && has_registry\n",
+          "replace": "    erases_typed_rows || has_registry\n",
+          "defect": "End rows of a write that erases no typed row."
+        },
+        "tx_derive_rebuilds_erased_place_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::rebuilds_erased_place",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "    !corrected && !held_as_partials\n",
+          "replace": "    !held_as_partials\n",
+          "defect": "Rebuild a place whose sources the evidence already retired."
+        },
+        "tx_derive_leaves_unheld_place_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::leaves_unheld_place",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "    placed && no_rows && !held\n",
+          "replace": "    placed && no_rows\n",
+          "defect": "Leave the counts of a held place behind after its last row is erased."
+        },
+        "tx_derive_refuses_home_only_mutant": {
+          "function": "rtdb_tx_derive::publication::publication_step::refuses_home_only",
+          "file": "rust/crates/tx-derive/src/publication/publication_step.rs",
+          "find": "    !home && home_only\n",
+          "replace": "    home && home_only\n",
+          "defect": "Admit a definition in a part outside Home."
         }
       },
       "areas_only": [

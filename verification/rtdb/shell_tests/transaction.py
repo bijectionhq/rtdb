@@ -1275,7 +1275,7 @@ class TransactionShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
-            "erasures.erase_version(table, *iid, *version, (cut.system_time, cut.basis.position()));",
+            "erasures.erase_version(table, iid, version, (cut.system_time, cut.basis.position()));",
             ("",),
         )
         self.check_rejected_replacements(
@@ -1295,8 +1295,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "an erase with complete source evidence never clears or rebuilds its typed place",
-            "if corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) { continue; }",
-            ("", "if corrected.is_some() { continue; }"),
+            "let corrected = corrected.is_some_and(|evidence| evidence.covers_place(table, &place));",
+            ("let corrected = false;", "let corrected = corrected.is_some();"),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
@@ -1494,7 +1494,7 @@ class TransactionShellTests(ShellCase):
              "before.prepare_text_erase(cut, retiring)",
              ("Ok(TextEraseCorrections::new(cut, BTreeMap::new())?)",)),
             ("same-cut writes at a corrected place join the source evidence before publication",
-             "join_erase(&mut text_publication, &target.key, &place, changes);", ("",)),
+             "join_erase(text_publication, &target.key, place, changes);", ("",)),
             ("same-cut writes at a corrected place join the source evidence before publication",
              "edit.changes = changes;", ("edit.changes = SourceDeltas::new();",)),
             ("the erase of the same decision gets the changes of the place that it corrects, for both engines",
@@ -3561,8 +3561,8 @@ class TransactionShellTests(ShellCase):
              "let epoch_eligible = !defined.def.valid_time();",
              (f"let epoch_eligible = !defined.def.valid_time() && {placed};", "let epoch_eligible = false;")),
             (f"a placed owner republishes an erased place's epochs only where it holds the place ({r36})",
-             "if meta.placed() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
-             ("", "if false { continue; }", "if meta.placed() && rows.is_empty() { continue; }")),
+             "if derive_step::leaves_unheld_place(meta.placed(), rows.is_empty(), held) { return Ok(None); }",
+             ("", "if false { return Ok(None); }", "if derive_step::leaves_unheld_place(meta.placed(), rows.is_empty(), false) { return Ok(None); }")),
             (f"a read that admits more text partitions than its limit takes no published statistics ({r36})",
              "if admitted::exceeds_budget(selected.len(), limit) { return Err(PartitionLimit); }",
              ("if admitted::exceeds_budget(0, limit) { return Err(PartitionLimit); }", "")),
@@ -5595,8 +5595,8 @@ class TransactionShellTests(ShellCase):
         shell = "global-expectation"
         self.check_rejected_replacements(
             shell, "a staged global mutation is restricted to the Home part (R94)",
-            "Mutation::Erase(_) | Mutation::SetGlobal { .. }))",
-            ("Mutation::Erase(_)))",),
+            "Mutation::Erase(_) | Mutation::SetGlobal { .. })",
+            ("Mutation::Erase(_))",),
         )
         self.check_rejected_replacements(
             shell, "the selected global shares the publication's transaction metadata and row effects (R94)",

@@ -101,6 +101,33 @@ pub fn empty_typed_replay_valid(has_replay: bool, replay_empty: bool) -> bool {
     !has_replay || replay_empty
 }
 
+/// Whether a write of no typed table ends rows: it erases rows of typed tables, and a registry says which of them expire.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out <==> (!erases_typed_rows || !has_registry),
+))]
+pub fn ends_rows_without_write(erases_typed_rows: bool, has_registry: bool) -> bool {
+    erases_typed_rows && has_registry
+}
+
+/// Whether the counts of an erased place are rebuilt from its rows: nothing else retires the sources that the erase took.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out <==> (corrected || held_as_partials),
+))]
+pub fn rebuilds_erased_place(corrected: bool, held_as_partials: bool) -> bool {
+    !corrected && !held_as_partials
+}
+
+/// Whether an owner leaves an erased place uncounted: the head is placed, no row is left there, and it held no counts of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (placed && no_rows && !held),
+))]
+pub fn leaves_unheld_place(placed: bool, no_rows: bool, held: bool) -> bool {
+    placed && no_rows && !held
+}
+
 /// Whether automatic expiry tracking runs for a table write.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -280,6 +307,28 @@ pub fn derives_images(indexes: usize, track_expiry: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_write_without_typed_tables_ends_rows_only_by_an_erase_under_a_registry() {
+        assert!(super::ends_rows_without_write(true, true));
+        assert!(!super::ends_rows_without_write(true, false));
+        assert!(!super::ends_rows_without_write(false, true));
+    }
+
+    #[test]
+    fn an_erased_place_is_rebuilt_unless_evidence_or_a_partial_retires_its_sources() {
+        assert!(super::rebuilds_erased_place(false, false));
+        assert!(!super::rebuilds_erased_place(true, false));
+        assert!(!super::rebuilds_erased_place(false, true));
+    }
+
+    #[test]
+    fn only_a_placed_owner_leaves_an_empty_place_that_it_did_not_hold() {
+        assert!(super::leaves_unheld_place(true, true, false));
+        assert!(!super::leaves_unheld_place(false, true, false));
+        assert!(!super::leaves_unheld_place(true, false, false));
+        assert!(!super::leaves_unheld_place(true, true, true));
+    }
+
     #[test]
     fn images_are_derived_for_an_index_or_an_end() {
         assert!(!super::derives_images(0, false));
