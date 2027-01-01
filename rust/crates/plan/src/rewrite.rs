@@ -31,13 +31,7 @@ pub fn over_children(relation: &Relation, mut f: impl FnMut(&Arc<Relation>) -> R
 
 /// Fresh ids and column pruning both account for local and correlated reads.
 pub(crate) fn visit_references(node: &Relation, mut read: impl FnMut(ColumnId)) {
-    node.for_each_expression(|expression| {
-        expression.visit(&mut |sub| {
-            if let crate::Expr::Column { id, .. } | crate::Expr::Correlated { id, .. } = sub {
-                read(*id);
-            }
-        });
-    });
+    node.for_each_expression(|expression| expression.visit_column_ids(true, &mut read));
 }
 
 /// Column ids no field or expression of the plan uses, for the columns the optimizer adds.
@@ -230,11 +224,32 @@ mod tests {
     }
 
     #[test]
+    fn pruning_keeps_nested_row_copy_fields_and_drops_other_projection_outputs() {
+        use crate::{Binder, Expr, NamedExpr};
+        use rtdb_storage_encoding::value::Value;
+
+        let mut binder = Binder::default();
+        let literal = Expr::Literal(Value::I64(7));
+        let kept = binder.field("kept", None, literal.data_type()).unwrap();
+        let unused = binder.field("unused", None, literal.data_type()).unwrap();
+        let input = Arc::new(Relation::unit()).project(vec![
+            NamedExpr { field: kept.clone(), expr: literal.clone() }, NamedExpr { field: unused, expr: literal },
+        ]).unwrap();
+        let expr = Expr::List(vec![Expr::RowCopy(vec![kept.clone()])]);
+        let field = binder.field("docs", None, expr.data_type()).unwrap();
+        let projected = Arc::new(input).project(vec![NamedExpr { field, expr }]).unwrap();
+        let plan = crate::optimize::prepare(Arc::new(projected), true).unwrap();
+        let crate::RelationNode::Project { input, .. } = plan.node() else { panic!("expected projection") };
+        assert_eq!(input.schema().fields(), &[kept]);
+    }
+
+    #[test]
     fn fresh_columns_account_for_references_outside_the_local_schema() {
         use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
         let predicate = crate::Expr::Correlated {
             depth: 1, id: ColumnId(8), data_type: LogicalType::Scalar(ScalarType::Bool),
         };
+        assert!(predicate.referenced_columns().is_empty());
         let filtered = Arc::new(Relation::unit()).filter(predicate).unwrap();
         assert_eq!(Ids::after(&filtered).unwrap().next().unwrap(), ColumnId(9));
     }

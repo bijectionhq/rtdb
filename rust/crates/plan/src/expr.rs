@@ -604,12 +604,18 @@ impl Expr {
 
     pub fn referenced_columns(&self) -> BTreeSet<ColumnId> {
         let mut columns = BTreeSet::new();
-        self.visit(&mut |expr| { match expr {
-            Self::Column { id, .. } => { columns.insert(*id); }
-            Self::RowCopy(fields) => columns.extend(fields.iter().map(|field| field.id)),
-            _ => {}
-        } });
+        self.visit_column_ids(false, &mut |id| { columns.insert(id); });
         columns
+    }
+
+    /// A raw row copy stores the fields it reads directly, without child column expressions.
+    pub(crate) fn visit_column_ids(&self, include_correlated: bool, read: &mut impl FnMut(ColumnId)) {
+        self.visit(&mut |expr| match expr {
+            Self::Column { id, .. } => read(*id),
+            Self::Correlated { id, .. } if include_correlated => read(*id),
+            Self::RowCopy(fields) => for field in fields { read(field.id); },
+            _ => {}
+        });
     }
 
     fn for_each_branch_child_rev<'a>(&'a self, f: &mut impl FnMut(&'a Self)) {

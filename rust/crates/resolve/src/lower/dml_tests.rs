@@ -189,6 +189,24 @@ async fn collect_rows(relation: Arc<Relation>, context: Arc<QueryContext>) -> Re
 }
 
 #[tokio::test]
+async fn insert_without_returning_keeps_the_renamed_columns_of_each_copied_document() {
+    let context = period_context();
+    for sql in [
+        "INSERT INTO foo (_id,v) VALUES (-1,'first'), (2,'second')",
+        "INSERT INTO foo (_id,v) SELECT * FROM (VALUES (-1,'first'), (2,'second')) AS t(id,name)",
+    ] {
+        let lowered = lower_sql(sql, &context.catalog, &PrepareOptions::default()).unwrap();
+        let Lowered::Rows(RowWrite { input, returning: None, .. }) = lowered else { panic!("expected insert") };
+        let rows = collect_rows(input, Arc::clone(&context)).await.unwrap().1;
+        assert_eq!(rows.len(), 2);
+        for (row, (id, value)) in rows.iter().zip([(-1, "first"), (2, "second")]) {
+            let V::Struct(doc) = &row[2] else { panic!("expected document") };
+            assert_eq!(doc, &BTreeMap::from([("_id".into(), V::I64(id)), ("v".into(), V::Utf8(value.into()))]));
+        }
+    }
+}
+
+#[tokio::test]
 async fn dml_period_names_keep_physical_null_scan_and_never_become_document_fields() {
     let context = period_context();
     let mutation = lower_sql("UPDATE foo SET v=LOWER(_valid_time)", &context.catalog, &PrepareOptions::default()).unwrap();

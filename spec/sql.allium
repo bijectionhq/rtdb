@@ -451,6 +451,7 @@
 -- An order on a column that mixes text, keywords, binary values or UUIDs does not, because the shared order compares two values of one kind as unsigned bytes and two of different kinds as signed bytes.
 -- An outer slice may fuse with an unfetched sort through a chain of positional projections and renames when at most one offset is present.
 -- Each output copies an input column in the requested position, including repeated columns and zero-width rows.
+-- Column pruning retains every input field named by a raw row copy, including renamed fields of an INSERT without RETURNING.
 -- A computed expression can observe a skipped row or fail on it, so it blocks this rewrite even when immutable.
 -- Filters, merge inputs and earlier fetches keep their own boundaries.
 -- A bounded answer preserves ordered occurrences and every cursor suffix under the same visibility, residual and tie order.
