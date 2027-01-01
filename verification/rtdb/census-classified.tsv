@@ -8516,6 +8516,48 @@ rust/crates/columnar/src/float_vector.rs	value_component	shell	Arrow vector conv
 rust/crates/columnar/src/float_vector.rs	vector_components	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	vector_masks	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	vector_width	shell	Arrow vector conversion and builder dispatch around float_vector_step
+rust/crates/columnar/src/float_vector.rs	accepts_masks	shell	Applies mask_leg across union children.
+rust/crates/columnar/src/float_vector.rs	append_end	shell	Appends a checked list_end to the variable offset buffer.
+rust/crates/columnar/src/float_vector.rs	append_missing	shell	Appends missing components to the designated union builder.
+rust/crates/columnar/src/float_vector.rs	build_primitive	shell	Streams projected values and permitted nulls into an Arrow builder.
+rust/crates/columnar/src/float_vector.rs	checked_vectors	shell	Applies retain_masks before building vector buffers.
+rust/crates/columnar/src/float_vector.rs	compatible_child	shell	Checks the decoded type against the named leg with leg_matches.
+rust/crates/columnar/src/float_vector.rs	dense_array	shell	Delegates dense array construction to the Arrow validator.
+rust/crates/columnar/src/float_vector.rs	fixed_width	shell	Converts list lengths through checked i32 conversion.
+rust/crates/columnar/src/float_vector.rs	float32_leg	shell	Reads a single precision child while preserving its mask.
+rust/crates/columnar/src/float_vector.rs	float64_leg	shell	Reads a double precision child while preserving its mask.
+rust/crates/columnar/src/float_vector.rs	float_child	shell	Applies float_null_leg or float_leaf to a union child.
+rust/crates/columnar/src/float_vector.rs	float_type	shell	Projects the two Arrow float tags.
+rust/crates/columnar/src/float_vector.rs	funded_gather	shell	Reserves estimated buffers and settles completed array memory.
+rust/crates/columnar/src/float_vector.rs	gather_leg	shell	Constructs a null child or recursively gathers its rows.
+rust/crates/columnar/src/float_vector.rs	gather_present	shell	Dispatches nonempty Arrow outputs to their layout builders.
+rust/crates/columnar/src/float_vector.rs	gather_struct_child	shell	Collects struct child rows before recursive gathering.
+rust/crates/columnar/src/float_vector.rs	is_float_value	shell	Projects the accepted Value tags for unpacked floats.
+rust/crates/columnar/src/float_vector.rs	is_masked	shell	Projects masked component tags.
+rust/crates/columnar/src/float_vector.rs	nested_target	shell	Projects nonnull nested type pairs for nested_leg.
+rust/crates/columnar/src/float_vector.rs	nonvector_row	shell	Dispatches physical containers and scalars after vector recognition.
+rust/crates/columnar/src/float_vector.rs	normalize_mask	shell	Keeps masked tags only for mask preserving layouts.
+rust/crates/columnar/src/float_vector.rs	null_components	shell	Applies component_missing before constructing a null array.
+rust/crates/columnar/src/float_vector.rs	packed_component	shell	Reads a validated position from the concrete Arrow view.
+rust/crates/columnar/src/float_vector.rs	packed_legs	shell	Supplies numeric and name evidence to packed_union before downcasting.
+rust/crates/columnar/src/float_vector.rs	packed_primitive	shell	Downcasts Arrow float arrays to their matching list views.
+rust/crates/columnar/src/float_vector.rs	packed_values	shell	Maps Arrow element equality to packed_layout and wraps the resulting view.
+rust/crates/columnar/src/float_vector.rs	primitive_null	shell	Projects component tags and nullability for primitive_absent.
+rust/crates/columnar/src/float_vector.rs	raw_component	shell	Pairs raw cell variants with their declared float widths.
+rust/crates/columnar/src/float_vector.rs	relayout_target	shell	Supplies Arrow container and scalar tags to supports_relayout.
+rust/crates/columnar/src/float_vector.rs	route_union	shell	Finds an accepting field and records each row with LegPicks.
+rust/crates/columnar/src/float_vector.rs	scalar_position	shell	Records source positions or the converted singleton for copy_scalars.
+rust/crates/columnar/src/float_vector.rs	select_sequence	shell	Accumulates selected children and offsets through append_sequence_row and list_end.
+rust/crates/columnar/src/float_vector.rs	selected_values	shell	Checks selected_component for each position before borrowing the array.
+rust/crates/columnar/src/float_vector.rs	sequence_child	shell	Projects a child and assigns UTC microseconds to range timestamps.
+rust/crates/columnar/src/float_vector.rs	sequence_kind	shell	Decodes a list kind from Arrow field metadata.
+rust/crates/columnar/src/float_vector.rs	source_child	shell	Finds the named source field and borrows its corresponding array.
+rust/crates/columnar/src/float_vector.rs	struct_present	shell	Combines missing row handling with checked struct admission.
+rust/crates/columnar/src/float_vector.rs	valid_sequence	shell	Supplies map entry and key null counts to valid_entries.
+rust/crates/columnar/src/float_vector.rs	valid_struct	shell	Supplies logical and field coverage evidence to struct_source.
+rust/crates/columnar/src/float_vector.rs	validate_scalar	shell	Validates URI scalar payloads with the storage parser.
+rust/crates/columnar/src/float_vector.rs	vector_extent	shell	Accumulates row counts, validity and checked list ends.
+rust/crates/columnar/src/float_vector.rs	vector_length	shell	Gets vector length or checked padding for a missing row.
 rust/crates/columnar/src/float_vectors.rs	append	shell	Appends a float or first-leg padding to the builder paired with its tag, passing through the explicit null tag chosen by float_null.
 rust/crates/columnar/src/float_vectors.rs	build	shell	Dispatches each physical child layout to the matching Arrow builder and forwards a component of the wrong width as a layout error.
 rust/crates/columnar/src/float_vectors.rs	dense_child	shell	Supplies Arrow tags to float_null, passes each appended tag to UnionPlaces and uses the resulting offsets to assemble the dense array.

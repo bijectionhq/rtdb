@@ -42394,7 +42394,19 @@
         "rtdb_columnar::read_check::read_check_step::numeric_sequence": "rust/crates/columnar/src/read_check/read_check_step.rs",
         "rtdb_columnar::read_check::read_check_step::reject_stored_null": "rust/crates/columnar/src/read_check/read_check_step.rs",
         "rtdb_columnar::read_check::read_check_step::requires_read": "rust/crates/columnar/src/read_check/read_check_step.rs",
-        "rtdb_columnar::read_allocation::allocation_step::single_payload": "rust/crates/columnar/src/read_allocation/allocation_step.rs"
+        "rtdb_columnar::read_allocation::allocation_step::single_payload": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::component_missing": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::float_leaf": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::leg_matches": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::nested_leg": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::packed_layout": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::packed_union": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::primitive_absent": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::retain_masks": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::scalar_conversion": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::sequence_element": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::sequence_padding": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+        "rtdb_columnar::float_vector::float_vector_step::struct_source": "rust/crates/columnar/src/float_vector/float_vector_step.rs"
       },
       "controls": {
         "texts_pass_the_last_offset": {
@@ -47274,6 +47286,90 @@
           "find": "    copy && !view\n",
           "replace": "    copy\n",
           "defect": "Undercharge variable-width views."
+        },
+        "columnar_component_missing_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::component_missing",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    null_component || padding\n",
+          "replace": "    null_component\n",
+          "defect": "Reject padding in a null leg."
+        },
+        "columnar_float_leaf_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::float_leaf",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    !extended && (float || null_type)\n",
+          "replace": "    float || null_type\n",
+          "defect": "Accept extended float leaves."
+        },
+        "columnar_leg_matches_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::leg_matches",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    !named || equal\n",
+          "replace": "    !named && equal\n",
+          "defect": "Reject matching named legs."
+        },
+        "columnar_nested_leg_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::nested_leg",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    both_struct || (both_list && same_kind)\n",
+          "replace": "    both_struct || both_list\n",
+          "defect": "Admit lists of different kinds."
+        },
+        "columnar_packed_layout_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::packed_layout",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    vector && same_element\n",
+          "replace": "    vector\n",
+          "defect": "Accept a different physical element."
+        },
+        "columnar_packed_union_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::packed_union",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    numeric || unambiguous\n",
+          "replace": "    numeric\n",
+          "defect": "Reject unambiguous nonnumeric unions."
+        },
+        "columnar_primitive_absent_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::primitive_absent",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    padding || (null_value && nullable)\n",
+          "replace": "    padding || null_value\n",
+          "defect": "Write null into a required primitive."
+        },
+        "columnar_retain_masks_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::retain_masks",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    !masked || compatible\n",
+          "replace": "    compatible\n",
+          "defect": "Require compatible masks for ordinary vectors."
+        },
+        "columnar_scalar_conversion_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::scalar_conversion",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    !same_type && !fixed\n",
+          "replace": "    !same_type\n",
+          "defect": "Reinterpret fixed binary storage."
+        },
+        "columnar_sequence_element_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::sequence_element",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    empty || !nothing\n",
+          "replace": "    !nothing\n",
+          "defect": "Refuse an empty bottom sequence."
+        },
+        "columnar_sequence_padding_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::sequence_padding",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "match width { Some(n) => n, None => 0 }",
+          "replace": "match width { Some(n) => n, None => 1 }",
+          "defect": "Pad variable lists with one row."
+        },
+        "columnar_struct_source_mutant": {
+          "function": "rtdb_columnar::float_vector::float_vector_step::struct_source",
+          "file": "rust/crates/columnar/src/float_vector/float_vector_step.rs",
+          "find": "    logical_struct && fields_fit\n",
+          "replace": "    logical_struct\n",
+          "defect": "Ignore discarded source fields."
         }
       },
       "left_out": {
