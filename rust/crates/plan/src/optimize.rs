@@ -9,6 +9,7 @@ use {rtdb_storage_encoding::{logical::LogicalType, value::Value}, rtdb_value::er
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, with_children};
 use crate::can_fail::decides;
+use crate::expr::boolean_terms;
 use crate::row_estimate::{group_product, join_cardinality, joined_rows, share, smaller_estimate};
 use crate::rules::{self, EqualityClasses, Rewrite, has_volatile_input, reorderable_join};
 #[path = "optimize_step.rs"]
@@ -311,13 +312,19 @@ fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> 
 }
 
 fn estimate_scan(scan: &Scan, relation: &Relation, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
+    use crate::TemporalFilter::{At, Default};
     let table = statistics.row_count(&scan.table.name)?
         .filter(|_| !rtdb_buggify::buggify!("plan::missing_row_estimate"));
     let mut rows = table;
     for predicate in &scan.predicates {
         rows = smaller_estimate(rows, filtered_rows(table, predicate, &mut |id| column_distinct(relation, id, statistics))?);
     }
-    Ok(step::scan_estimate(scan.access.points().is_some_and(BTreeSet::is_empty), rows))
+    let points = scan.access.points();
+    // Default valid time may select a statement-wide interval. Default system time is the cut.
+    if matches!(scan.valid_time, At(_)) && matches!(scan.system_time, At(_) | Default) {
+        rows = smaller_estimate(rows, points.map(|keys| keys.len() as u64));
+    }
+    Ok(step::scan_estimate(points.is_some_and(BTreeSet::is_empty), rows))
 }
 
 fn estimate_operator(relation: &Relation, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
@@ -381,17 +388,63 @@ fn literal_bound(bound: Option<&Expr>) -> Option<u64> {
     step::fetch_count(rtdb_storage_encoding::numeric_list::NumericCell::from_value(value)?.integer()?)
 }
 
-/// `rows` filtered by `predicate`: an equality with a constant keeps a row per one of the column's `distinct` values,
-/// where its sketch gives them. A conjunction is discounted by its strongest term.
+/// A conjunction is discounted by its strongest term, each measured against the same input.
 fn filtered_rows(rows: Option<u64>, predicate: &Expr, distinct: &mut dyn FnMut(ColumnId) -> Result<Option<u64>>) -> Result<Option<u64>> {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match predicate {
-        Expr::Literal(Value::Bool(false) | Value::Null) => Ok(Some(0)),
-        Expr::Binary { op: BinaryOp::And, left, right } =>
-            Ok(smaller_estimate(filtered_rows(rows, left, distinct)?, filtered_rows(rows, right, distinct)?)),
-        Expr::Binary { op, left, right } =>
-            estimate_comparison(rows, step::selectivity(*op, filter_operand(left), filter_operand(right)), distinct),
-        _ => Ok(rows),
-    })
+    let mut best = rows;
+    for term in boolean_terms(predicate, BinaryOp::And) {
+        let kept = match term {
+            Expr::Literal(Value::Bool(false) | Value::Null) => Some(0),
+            Expr::In { negated: false, .. } | Expr::Binary { op: BinaryOp::Or, .. } =>
+                estimate_membership(rows, term, distinct)?,
+            Expr::Between { operand, low, high, .. } if operand.direct_column_id().is_some()
+                && matches!(filter_operand(low), step::FilterOperand::Constant)
+                && matches!(filter_operand(high), step::FilterOperand::Constant) =>
+                estimate_comparison(rows, step::Selectivity::Half, distinct)?,
+            Expr::Binary { op, left, right } =>
+                estimate_comparison(rows, step::selectivity(*op, filter_operand(left), filter_operand(right)), distinct)?,
+            _ => rows,
+        };
+        best = smaller_estimate(best, kept);
+    }
+    Ok(best)
+}
+
+/// A positive list and the equivalent OR of equalities request one sketch for the whole column.
+/// Count parameter slots without sampling a binding. A literal NULL cannot supply a match.
+fn estimate_membership(
+    rows: Option<u64>, predicate: &Expr, distinct: &mut dyn FnMut(ColumnId) -> Result<Option<u64>>,
+) -> Result<Option<u64>> {
+    let mut tests = boolean_terms(predicate, BinaryOp::Or);
+    let Some((id, mut choices)) = tests.next().and_then(equality_choices) else { return Ok(rows) };
+    for test in tests {
+        let Some((next, count)) = equality_choices(test) else { return Ok(rows) };
+        if id != next { return Ok(rows); }
+        choices = choices.saturating_add(count);
+    }
+    if choices == 0 { return Ok(Some(0)); }
+    let divisor = step::equality_divisor(distinct(id)?);
+    if choices >= divisor { return Ok(rows); }
+    Ok(joined_rows(rows, Some(choices), true, Some(divisor)))
+}
+
+fn equality_choices(test: &Expr) -> Option<(ColumnId, u64)> {
+    let count = |value: &Expr| match value {
+        Expr::Literal(Value::Null | Value::Undefined) => Some(0u64),
+        Expr::Parameter { .. } | Expr::Literal(_) => Some(1),
+        _ => None,
+    };
+    match test {
+        Expr::In { expr, values, negated: false } => {
+            let id = expr.direct_column_id()?;
+            let choices = values.iter().try_fold(0u64, |sum, value| Some(sum.saturating_add(count(value)?)))?;
+            Some((id, choices))
+        }
+        Expr::Binary { op: BinaryOp::Eq, left, right } => {
+            if let Some(id) = left.direct_column_id() { Some((id, count(right)?)) }
+            else { Some((right.direct_column_id()?, count(left)?)) }
+        }
+        _ => None,
+    }
 }
 
 fn filter_operand(expr: &Expr) -> step::FilterOperand<ColumnId> {
@@ -811,6 +864,89 @@ mod tests {
         let columns = Expr::binary(BinaryOp::Eq, column, field(8).expression());
         assert_eq!(filtered_rows(Some(9), &columns, &mut sketch).unwrap(), Some(9));
         assert_eq!(requested, [ColumnId(7), ColumnId(7)]);
+    }
+
+    #[test]
+    fn membership_costs_one_sketch_and_only_for_a_complete_single_column_list() {
+        let [a, b] = [7, 8].map(field);
+        let parameter = Expr::Parameter { index: 0, data_type: a.data_type.clone() };
+        let list = |values, negated| Expr::In { expr: Box::new(a.expression()), values, negated };
+        let either = |x, y| Expr::binary(BinaryOp::Or, x, y);
+        let null = Expr::Literal(Value::Null);
+        let one = Expr::Literal(Value::I64(1));
+        let mut requested = Vec::new();
+        let mut sketch = |id| {
+            requested.push(id);
+            Ok(Some(3))
+        };
+        let written = list(vec![one.clone(), null.clone(), parameter.clone()], false);
+        let expanded = either(equals(&a, 1), Expr::binary(BinaryOp::Eq, parameter, a.expression()));
+        for predicate in [written, expanded] {
+            assert_eq!(filtered_rows(Some(10), &predicate, &mut sketch).unwrap(), Some(7));
+        }
+        let saturated = list(vec![one.clone(); 4], false);
+        assert_eq!(filtered_rows(Some(10), &saturated, &mut sketch).unwrap(), Some(10));
+        assert_eq!(filtered_rows(None, &list(vec![null], false), &mut sketch).unwrap(), Some(0));
+        for predicate in [
+            list(vec![one], true), list(vec![b.expression()], false),
+            either(equals(&a, 1), equals(&b, 1)),
+            either(equals(&a, 1), Expr::binary(BinaryOp::Eq, a.expression(), b.expression())),
+        ] {
+            assert_eq!(filtered_rows(Some(10), &predicate, &mut sketch).unwrap(), Some(10));
+        }
+        assert_eq!(requested, [a.id; 3]);
+    }
+
+    #[test]
+    fn two_list_choices_can_make_the_larger_table_the_smaller_build() {
+        let [a, b] = [0, 1].map(field);
+        let filter = Expr::In {
+            expr: Box::new(a.expression()), values: vec![Expr::Literal(Value::I64(3)), Expr::Literal(Value::I64(7))],
+            negated: false,
+        };
+        let filtered = Arc::new(named_scan("a", &a).filter(filter).unwrap());
+        let join = equijoin(named_scan("b", &b), filtered, &b, &a);
+        let mut stats = Sketched { rows: BTreeMap::from([("a", 100), ("b", 20)]), distinct: BTreeMap::from([("a", 50)]) };
+        let planned = prepare_with_statistics(join, &mut stats).unwrap();
+        let hash = physical_join(&planned);
+        assert_eq!(hash.children()[0].schema().ids(), BTreeSet::from([a.id]));
+        assert_eq!(join_evidence(hash).unwrap().build_rows, Some(4));
+    }
+
+    #[test]
+    fn only_a_single_bitemporal_instant_limits_a_nonempty_point_estimate() {
+        use crate::TemporalFilter::{All, At, Default};
+        use rtdb_storage_encoding::{id::Iid, logical::TimeUnit};
+        let full = base_scan(vec![field(1)]);
+        let RelationNode::Scan(scan) = full.node() else { unreachable!() };
+        let at = || At(Box::new(Expr::Literal(Value::instant(100, TimeUnit::Microsecond, "UTC"))));
+        for (valid, system, expected) in [
+            (at(), at(), 2), (at(), Default, 2), (at(), All, 30), (All, at(), 30), (Default, Default, 30),
+        ] {
+            let mut selected = scan.clone();
+            selected.valid_time = valid;
+            selected.system_time = system;
+            let mut counts = TableCounts(BTreeMap::from([("docs", 30)]));
+            selected.access.restrict([Iid([1; 16]), Iid([2; 16])].into());
+            assert_eq!(estimate_scan(&selected, &full, &mut counts).unwrap(), Some(expected));
+            selected.access.restrict(BTreeSet::new());
+            assert_eq!(estimate_scan(&selected, &full, &mut counts).unwrap(), Some(0));
+        }
+    }
+
+    #[test]
+    fn shared_between_bounds_cost_the_same_as_their_two_inline_inequalities() {
+        let column = field(1).expression();
+        let low = Expr::Literal(Value::I64(5));
+        let high = Expr::Parameter { index: 0, data_type: column.data_type() };
+        let inline = Expr::between(column.clone(), low.clone(), high.clone(), false);
+        let shared = Expr::Between {
+            operand: Box::new(column), low: Box::new(low), high: Box::new(high), symmetric: false,
+            order: rtdb_storage_encoding::order::PredicateOrder::Sql,
+        };
+        for predicate in [inline, shared] {
+            assert_eq!(filtered_rows(Some(101), &predicate, &mut |_| unreachable!()).unwrap(), Some(51));
+        }
     }
 
     #[test]

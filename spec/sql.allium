@@ -80,6 +80,11 @@
 -- Routing and claims use the same bound as the scan, which still tests the entire predicate.
 -- For a join implemented by Apply, EXPLAIN preserves the written condition, omits hash join evidence and shows the driving input before the dependent scan.
 -- An inner equijoin estimates a bounded input after a known offset and then a known fetch.
+-- A scan of explicit IIDs at a single valid and system instant estimates at most one row per IID.
+-- The default valid time may cover a range.
+-- A positive membership list or equivalent disjunction on one column can use one distinct count for all literal and parameter choices.
+-- Literal nulls contribute no choices, and the estimate cannot exceed the input.
+-- A direct BETWEEN with constant bounds carries the same range estimate as its two inequalities.
 -- For a compound equality it can use the largest available distinct count of a key component, including when another component has no sketch.
 -- An equijoin estimate divides the full number of pairs by the known distinct count, using one for a zero count, before rounding up and capping the result.
 -- Among connected equijoins with known input sizes it can prefer the candidate with the fewest estimated input and output rows combined.
