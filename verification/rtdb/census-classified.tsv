@@ -22007,28 +22007,38 @@ rust/crates/lang/src/series.rs	timestamp	shell	Unpacks timestamp ticks or asks T
 rust/crates/lang/src/text_kernel.rs	eval_column	shell	Passes the selected text operand to the funded text or integer builder, reserving text_scratch per present value. Unreadable operands use the same lift_rows path as scalar callbacks.
 rust/crates/lang/src/text_kernel.rs	eval_row	shell	Projects a single text or missing constant through constant_cell, invokes the declared callback and wraps counts through functions::count.
 rust/crates/lang/src/arrow_kernel.rs	text_input	shell	Passes a UTF-8 constant projection to ArrowInput::new.
+rust/crates/lang/src/types.rs	arithmetic_leg	shell	Pass present scalar pairs to arithmetic_scalar and propagate null legs.
+rust/crates/lang/src/types.rs	arithmetic_legs	shell	Collect each arithmetic leg pair and stop on the first unsupported pair.
 rust/crates/lang/src/types.rs	arithmetic_result	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	arithmetic_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	bind_precision_timezone	shell	Rebuild precision wrappers around timezone-bound targets.
 rust/crates/lang/src/types.rs	bind_timezone	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	boolean_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	cast_timezone_string	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	catalog_or_temporal_logical_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	check_interval_family	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	coalesce_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	composite_names_object	shell	Visit object names held in record fields and union members.
 rust/crates/lang/src/types.rs	consumes_temporal_precision	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	decimal	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	decimal_default_leg	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	default_decimal_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	execution	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	family_error	shell	Select the mismatch wording for the actual source interval family.
+rust/crates/lang/src/types.rs	finish_lub	shell	Materialize the nullability selected by lub_finalize_nullability.
 rust/crates/lang/src/types.rs	fixed	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	fixed_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	fixed_temporal_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	fixed_timestamp	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	float_or_decimal_number_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	float_scalar	shell	Materialize the native real or double storage type.
 rust/crates/lang/src/types.rs	fractional_precision	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	integer_number_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	interval_default_leg	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	interval_kind_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	interval_result_leg	shell	Delegate to the interval qualifier or materialize the fixed target type.
+rust/crates/lang/src/types.rs	interval_scalar	shell	Read the operator span as its storage interval unit.
+rust/crates/lang/src/types.rs	invalid_units	shell	Attach both unit names to the interval_units_verdict refusal.
 rust/crates/lang/src/types.rs	is_float_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	is_integer_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	is_null_only	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
@@ -22037,22 +22047,28 @@ rust/crates/lang/src/types.rs	is_scalar_or_null	shell	thin type interval/precisi
 rust/crates/lang/src/types.rs	is_signed_integer	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	is_temporal_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	join_nonnull_legs	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	joined_date	shell	Read both date representations and materialize the required precision.
+rust/crates/lang/src/types.rs	joined_timezone	shell	Materialize the local, named or UTC zone selected by common_zone.
 rust/crates/lang/src/types.rs	kind_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	least_upper_bound	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	list_cast_inner_source	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	logical_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	lub_fold_legs	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	lub_fold_maybe	shell	Merge a nullable scalar directly and flatten composite alternatives through legs.
 rust/crates/lang/src/types.rs	lub_fold_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	lub_merge_nonnull	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	lub_nonnull	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	malformed	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	missing_interval_fraction	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	mixed_text_number	shell	Project text and numeric membership for scalar_comparison_mixes_text_and_number.
+rust/crates/lang/src/types.rs	named_compare_class	shell	Read identifier and byte storage classes before temporal and numeric comparison.
 rust/crates/lang/src/types.rs	names_object	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	number_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	parse	shell	Map interval_named failure to INVALID_INTERVAL_UNITS.
 rust/crates/lang/src/types.rs	planning	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	promote_non_numeric_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	promote_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	qualified_logical_type	shell	Obtain the interval result for a text source or project a scalar target.
 rust/crates/lang/src/types.rs	reads_session_zone	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	reject_multi_field_int_cast	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	reject_unsupported_duration_interval	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
@@ -22061,10 +22077,12 @@ rust/crates/lang/src/types.rs	resolve	shell	thin type interval/precision/decimal
 rust/crates/lang/src/types.rs	resolve_fractional_precision	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	resolve_leading_precision	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	resolve_precisions	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	resolve_units_and_leading	shell	Preserve unit error precedence for text and leading precision precedence otherwise.
 rust/crates/lang/src/types.rs	result_leg_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	result_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	result_unit	shell	Projects integer and UTF-8 source kinds and passes both qualifier fields and precision to interval_result_unit for type inference and execution.
 rust/crates/lang/src/types.rs	retained_bytes	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	retained_payload	shell	Read the owned timezone capacity or recursively charged target payload.
 rust/crates/lang/src/types.rs	scalar_compare_class	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	scalar_compare_interval_class	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	scalar_compare_temporal_or_numeric	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
@@ -22075,14 +22093,18 @@ rust/crates/lang/src/types.rs	scalar_type	shell	thin type interval/precision/dec
 rust/crates/lang/src/types.rs	signed_number_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	signed_scalar_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	sql	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	sql_non_integer	shell	Project SQL real and text targets before fixed storage types.
 rust/crates/lang/src/types.rs	sql_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	sql_temporal	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	storage_logical_type	shell	Materialize decimal defaults or the explicit precision, scale and storage width.
 rust/crates/lang/src/types.rs	temporal_kind_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	temporal_logical_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	time_scalar	shell	Construct the time scalar with the storage width selected by time_unit_bit_width.
 rust/crates/lang/src/types.rs	try_coalesce_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	unify_temporal	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	unsigned_number_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	unsigned_scalar_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	unsupported_precision	shell	Render the precision supplied to decimal_cast_spec for a typed refusal.
 rust/crates/lang/src/types.rs	validate_comparable_pair	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	validate_comparison_leg_pairs	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	validate_comparison_pairs	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
@@ -22101,6 +22123,8 @@ rust/crates/lang/src/types.rs	validate_scalar_comparison_types	shell	thin type i
 rust/crates/lang/src/types.rs	validate_sort_key_types	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	validate_source	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	validate_struct_equality	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	validate_structural_source	shell	Delegate written logical and list element validation.
+rust/crates/lang/src/types.rs	validate_text_elements	shell	Validate a concrete element cast against nullable array literal text.
 rust/crates/lang/src/types.rs	validate_time_source	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	validate_timestamp_source	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	validate_units	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step

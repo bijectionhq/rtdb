@@ -536,3 +536,70 @@ pub(crate) fn lub_finalize_nullability(has_current: bool, nullable: bool) -> Lub
         (true, true) => LubFinalize::Maybe,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(millis =>
+    ensures !millis <==> (!left_millis && !right_millis),
+))]
+pub(crate) fn date_needs_millis(left_millis: bool, right_millis: bool) -> bool {
+    left_millis || right_millis
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(refused =>
+    ensures !refused <==> (!nullable_target && !identity),
+))]
+pub(crate) fn explicit_leg_refused(nullable_target: bool, identity: bool) -> bool {
+    nullable_target || identity
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ComparisonRoute { Skip, Direct, Legs }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(route =>
+    requires !(left_null && left_scalar), !(right_null && right_scalar),
+    ensures
+        route is Skip <==> (left_null || right_null),
+        route is Direct <==> (left_scalar && right_scalar),
+        route is Legs <==> (!left_null && !right_null && !(left_scalar && right_scalar)),
+))]
+pub(crate) fn comparison_route(
+    left_null: bool, right_null: bool, left_scalar: bool, right_scalar: bool,
+) -> ComparisonRoute {
+    if left_null || right_null {
+        ComparisonRoute::Skip
+    } else if left_scalar && right_scalar {
+        ComparisonRoute::Direct
+    } else {
+        ComparisonRoute::Legs
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(class =>
+    requires !(numeric && temporal),
+    ensures
+        class is Numeric <==> numeric,
+        class is Temporal <==> temporal,
+        class is Other <==> (!numeric && !temporal),
+))]
+pub(crate) fn comparison_family(numeric: bool, temporal: bool) -> ScalarCompareClass {
+    if numeric { ScalarCompareClass::Numeric }
+    else if temporal { ScalarCompareClass::Temporal }
+    else { ScalarCompareClass::Other }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn comparison_checks_only_present_pairs_and_date_join_keeps_milliseconds() {
+    assert_eq!(comparison_route(true, false, false, true), ComparisonRoute::Skip);
+    assert_eq!(comparison_route(false, false, true, true), ComparisonRoute::Direct);
+    assert_eq!(comparison_route(false, false, true, false), ComparisonRoute::Legs);
+    assert_eq!(comparison_family(true, false), ScalarCompareClass::Numeric);
+    assert_eq!(comparison_family(false, true), ScalarCompareClass::Temporal);
+    assert_eq!(comparison_family(false, false), ScalarCompareClass::Other);
+    assert!(date_needs_millis(true, false));
+    assert!(date_needs_millis(false, true));
+    assert!(!date_needs_millis(false, false));
+    assert!(explicit_leg_refused(false, true));
+    assert!(explicit_leg_refused(true, false));
+    assert!(!explicit_leg_refused(false, false));
+}

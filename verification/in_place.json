@@ -117408,7 +117408,11 @@
         "rtdb_lang::cast_table::span_kind": "rust/crates/lang/src/cast_table.rs",
         "rtdb_lang::cast_step::float_route": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_step::integer_truth": "rust/crates/lang/src/cast_step.rs",
-        "rtdb_lang::cast_step::signed_common_integer": "rust/crates/lang/src/cast_step.rs"
+        "rtdb_lang::cast_step::signed_common_integer": "rust/crates/lang/src/cast_step.rs",
+        "rtdb_lang::types_step::comparison_family": "rust/crates/lang/src/types_step.rs",
+        "rtdb_lang::types_step::comparison_route": "rust/crates/lang/src/types_step.rs",
+        "rtdb_lang::types_step::date_needs_millis": "rust/crates/lang/src/types_step.rs",
+        "rtdb_lang::types_step::explicit_leg_refused": "rust/crates/lang/src/types_step.rs"
       },
       "controls": {
         "eight_bits_read_as_sixteen": {
@@ -121205,6 +121209,34 @@
           "find": "    if target_signed && actual_signed { number } else { None }",
           "replace": "    if target_signed || actual_signed { number } else { None }",
           "defect": "Treat a mixed signed and unsigned pair as two signed integers."
+        },
+        "lang_comparison_family_mutant": {
+          "function": "rtdb_lang::types_step::comparison_family",
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "    else if temporal { ScalarCompareClass::Temporal }",
+          "replace": "    else if temporal { ScalarCompareClass::Numeric }",
+          "defect": "Treat dates and timestamps as numbers."
+        },
+        "lang_comparison_route_mutant": {
+          "function": "rtdb_lang::types_step::comparison_route",
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "    } else if left_scalar && right_scalar {",
+          "replace": "    } else if left_scalar || right_scalar {",
+          "defect": "Skip leg expansion for one composite operand."
+        },
+        "lang_date_needs_millis_mutant": {
+          "function": "rtdb_lang::types_step::date_needs_millis",
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "    left_millis || right_millis",
+          "replace": "    left_millis && right_millis",
+          "defect": "Drop milliseconds in mixed date joins."
+        },
+        "lang_explicit_leg_refused_mutant": {
+          "function": "rtdb_lang::types_step::explicit_leg_refused",
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "    nullable_target || identity",
+          "replace": "    nullable_target && identity",
+          "defect": "Accept identity casts to explicit non-null targets."
         }
       }
     },
