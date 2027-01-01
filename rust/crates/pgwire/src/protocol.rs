@@ -454,7 +454,7 @@ impl ProtocolSession {
     fn rollback(&mut self) -> Result<()> { self.session.state_mut().rollback_tx()?; self.end_transaction(); Ok(()) }
 
     pub async fn handle<W: AsyncWrite + Unpin>(&mut self, frame: Frame, writer: &mut Writer<W>) -> Step<()> {
-        let result = Box::pin(self.dispatch(frame, writer)).await;
+        let result = self.dispatch(frame, writer).await;
         self.retired.clear();
         result
     }
@@ -484,9 +484,12 @@ impl ProtocolSession {
             Err(protocol("Unexpected message during COPY IN").into())
         } else {
             let time = self.time_of(frame.tag);
-            let result = match time {
-                Some(time) => time.run_retold_with(retold_failure, Box::pin(self.message(&frame, writer))).await,
-                None => Box::pin(self.message(&frame, writer)).await,
+            let result = {
+                let message = std::pin::pin!(self.message(&frame, writer));
+                match time {
+                    Some(time) => time.run_retold_with(retold_failure, message).await,
+                    None => message.await,
+                }
             };
             if matches!(frame.tag, b'Q' | b'E' | b'S') && !self.copy.is_streaming() || matches!(frame.tag, b'c' | b'f') { self.time = None; }
             result
@@ -535,11 +538,11 @@ impl ProtocolSession {
     async fn message<W: AsyncWrite + Unpin>(&mut self, frame: &Frame, writer: &mut Writer<W>) -> Step<()> {
         let mut input = Input::new(&frame.body);
         match frame.tag {
-            b'Q' => { let sql = input.string()?; input.end()?; Box::pin(self.simple(sql, writer)).await?; }
+            b'Q' => { let sql = input.string()?; input.end()?; self.simple(sql, writer).await?; }
             b'P' => {
                 self.extended = true;
                 let (name, sql, oids) = parse_frontend_definition(&frame.body)?;
-                let prepared = Box::pin(self.prepare_client(sql, oids, None)).await.inspect_err(|_| { if self.session.state().is_read_write() { self.record_transaction_error(); } })?;
+                let prepared = self.prepare_client(sql, oids, None).await.inspect_err(|_| { if self.session.state().is_read_write() { self.record_transaction_error(); } })?;
                 Self::planning_warnings(&prepared, writer).await?;
                 self.register_statement(Cow::Borrowed(name), prepared)?;
                 writer.empty(b'1').await?;
@@ -701,7 +704,6 @@ impl ProtocolSession {
     }
 
     async fn prepare_client_once(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
-        Box::pin(async move {
         let mut options = self.options();
         if let Some(settings) = settings { options = StatementOptions::with_search_path(settings.search_path.to_vec()); }
         let lexical_bytes = original.len().saturating_mul(4).saturating_add(256);
@@ -753,7 +755,6 @@ impl ProtocolSession {
             sql_shape(prepared.with_runtime_decimal_layout(), oids.len(), dynamic_pg)?
         };
         self.retain_prepared(source, oids, shape)
-        }).await
     }
 
     /// Prepares one command of a batch, again on the newest root while a file its planning reads has gone.
@@ -899,7 +900,6 @@ impl ProtocolSession {
     async fn bind(&mut self, prepared: Arc<Prepared>, arguments: Option<BoundSqlArguments>, mut charges: Vec<Arc<MemoryReservation>>,
         formats: &[Format], read: Option<(StatementAdmission, CancellationToken)>,
     ) -> Result<Portal> {
-        Box::pin(async move {
         let (read, token) = match read {
             Some((context, token)) => (Some(context), token),
             None => (None, self.token()),
@@ -957,7 +957,6 @@ impl ProtocolSession {
             portal.state = PortalState::Query(QueryPortal::new(cursor));
         }
         Ok(portal)
-        }).await
     }
     /// Opens the portal's query and pulls its first batch, opening it again on the newest root while a file it reads
     /// has gone. Nothing reaches the client before the first batch, so a restart never shows part of an answer.
@@ -986,7 +985,7 @@ impl ProtocolSession {
             Some(context) => context,
             None => self.session.admit_statement_read(token).await?,
         };
-        token.run_until_cancelled(Box::pin(async {
+        token.run_until_cancelled(std::pin::pin!(async {
             let cursor = match opened {
                 Opened::CopyOut => context.execute_columns(query, arguments).await?,
                 Opened::Rows => context.execute_rows(query, arguments).await?,
@@ -1007,7 +1006,6 @@ impl ProtocolSession {
     async fn description<W: AsyncWrite + Unpin>(columns: Option<&[Column]>, fallback: PgType, writer: &mut Writer<W>) -> Step<()> { match columns { Some(columns) => writer.columns(columns, fallback).await, None => writer.empty(b'n').await } }
 
     async fn execute<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, limit: usize, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Step<()> {
-        Box::pin(async move {
         let prepared = Arc::clone(&portal.prepared);
         let control = prepared.control();
         self.session.require_accepted(control, self.control_options())?;
@@ -1027,7 +1025,7 @@ impl ProtocolSession {
                     self.begin_implicit(Lone::Reads)?;
                 }
                 let token = portal.cancellation.clone(); let _active = self.cancellations.enter(&token);
-                Box::pin(self.stream(portal, command, limit, writer)).await
+                self.stream(portal, command, limit, writer).await
                     .map_err(|failure| cancellation_wins(&token, failure))
             }
             (PreparedKind::CopyOut(_), _) => {
@@ -1056,15 +1054,15 @@ impl ProtocolSession {
                     let _active = self.cancellations.enter(&token);
                     if matches!(portal.state, PortalState::Ready) {
                         let (rows, read) = self.session.execute_bound_returning(statement, portal.arguments.clone(), &token).await?;
-                        if commit_dml_before_reply { Box::pin(self.commit()).await?; }
+                        if commit_dml_before_reply { self.commit().await?; }
                         portal.state = PortalState::Returning(ReturningPortal { rows, read, layout: None, batch: 0, row: 0, sent: 0 });
                     }
-                    return Box::pin(self.stream_returning(portal, command, limit, writer)).await
+                    return self.stream_returning(portal, command, limit, writer).await
                         .map_err(|failure| cancellation_wins(&token, failure))
                         .map_err(|failure| failure.with_write(if commit_dml_before_reply { WriteState::Committed } else { WriteState::NotSent }));
                 }
                 self.session.state_mut().execute_bound_dml(statement, portal.arguments.clone(), portal.reuse_dml_plan).await?;
-                if commit_dml_before_reply { Box::pin(self.commit()).await?; }
+                if commit_dml_before_reply { self.commit().await?; }
                 match statement.ordered_index_command_tag() {
                     Some(tag) => writer.string(b'C', tag).await,
                     None => writer.string(b'C', dml_tag(command)).await,
@@ -1113,7 +1111,6 @@ impl ProtocolSession {
                 }
             }
         }
-        }).await
     }
 
     async fn execute_sql_prepare<W: AsyncWrite + Unpin>(
@@ -1237,6 +1234,8 @@ impl ProtocolSession {
         if !self.copy.is_streaming() { self.report_ready(writer).await?; }
         Ok(())
     }
+    // Reuse the simple query's frame for binding, execution and settlement in turn.
+    // Extended messages box each of these operations at dispatch.
     async fn simple_statements<W: AsyncWrite + Unpin>(
         &mut self, original: &str, writer: &mut Writer<W>,
     ) -> Step<()> {
@@ -1269,7 +1268,7 @@ impl ProtocolSession {
             let single_autocommit = self.session.state().status() == TransactionStatus::Idle;
             self.begin_implicit(Lone::Unknown)?;
             let time = self.begin_statement();
-            let result = time.run_retold_with(retold_failure, Box::pin(self.run_cached_simple_read(&cached, single_autocommit, writer))).await;
+            let result = time.run_retold_with(retold_failure, std::pin::pin!(self.run_cached_simple_read(&cached, single_autocommit, writer))).await;
             self.simple_statement_result(result, writer).await?;
             self.retired.clear();
             return self.settle_simple_transaction().await.map_err(Into::into);
@@ -1283,7 +1282,7 @@ impl ProtocolSession {
             };
             if start_transaction { self.begin_implicit(Lone::Unknown)?; }
             let time = self.begin_statement();
-            let result = time.run_retold_with(retold_failure, Box::pin(self.run_simple_statement(statement, single_autocommit, writer))).await;
+            let result = time.run_retold_with(retold_failure, std::pin::pin!(self.run_simple_statement(statement, single_autocommit, writer))).await;
             self.simple_statement_result(result, writer).await?;
             self.retired.clear();
         }
@@ -2048,6 +2047,23 @@ mod tests {
             assert!(charge.is_some());
             assert_eq!(memory.used_bytes(), portal_descriptor_bytes(&columns).unwrap());
         }
+    }
+
+    #[test]
+    fn idle_connections_and_frontend_messages_keep_statement_buffers_out_of_their_frames() {
+        fn check<A, F: Future>(name: &str, limit: usize, _build: impl FnOnce(A) -> F) {
+            let bytes = std::mem::size_of::<F>();
+            assert!(bytes <= limit, "{name} holds {bytes} bytes, limit {limit}");
+        }
+        type Protocol = &'static mut ProtocolSession;
+        type Output = &'static mut Writer<tokio::io::Sink>;
+        check("connection", 24 * 1024, crate::connection::ConnectionDriver::run);
+        check("message", 8 * 1024, |(session, frame, output): (Protocol, Frame, Output)| {
+            session.handle(frame, output)
+        });
+        check("simple query", 24 * 1024, |(session, output): (Protocol, Output)| {
+            session.simple_statements("SELECT 1", output)
+        });
     }
 
     #[test]

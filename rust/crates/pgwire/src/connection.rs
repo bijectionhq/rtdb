@@ -158,7 +158,7 @@ impl ConnectionDriver {
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    let release = protocol.release_held(tokio::time::Instant::from_std(monotonic.now().into_std()));
+                    let release = std::pin::pin!(protocol.release_held(tokio::time::Instant::from_std(monotonic.now().into_std())));
                     if self.cancellation.run_until_cancelled(release).await.is_none() { break Ok(()); }
                     continue;
                 },
