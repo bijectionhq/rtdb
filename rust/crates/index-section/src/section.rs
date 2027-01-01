@@ -703,13 +703,17 @@ impl Section {
     /// The stored form of this section, which [`Section::decode`] reads back: a format tag, the entry count, each entry
     /// in order, then the restart directory.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = SECTION_FORMAT.to_vec();
-        out.extend_from_slice(&(self.entries().len() as u64).to_be_bytes());
+        // Two tags, the key and sum widths, the version and four fixed-width numbers.
+        const FIXED: usize = 2 + 2 * size_of::<u32>() + VersionId::ENCODED + 4 * size_of::<u64>();
+        let entries = self.entries();
+        let mut out = Vec::with_capacity(ENTRIES_START + FIXED * entries.len() + size_of::<u64>());
+        out.extend_from_slice(SECTION_FORMAT);
+        out.extend_from_slice(&(entries.len() as u64).to_be_bytes());
         let mut previous: &[u8] = &[];
         let mut block = BlockWriter::default();
         let mut restarts = RestartPlan::default();
-        let mut directory = Vec::new();
-        for (index, entry) in self.entries().iter().enumerate() {
+        let mut directory = Vec::with_capacity(entries.len().div_ceil(RESTART_INTERVAL));
+        for (index, entry) in entries.iter().enumerate() {
             let continuing = block.frame.continuing(&entry.key);
             let restart = restarts.restarts(index, continuing);
             if restart { directory.push((index as u64, out.len() as u64)); }
@@ -1173,11 +1177,14 @@ struct BlockFrame {
 
 impl BlockFrame {
     fn continuing(&mut self, key: &[u8]) -> bool {
-        let matches_place = self.remaining != 0 && key.starts_with(&self.place);
+        let matches_place = !self.place.is_empty() && key.starts_with(&self.place);
         let place = (!matches_place).then(|| place_prefix(key)).flatten();
-        let (cont, next_remaining) = section_step::block_frame_next(self.remaining, matches_place, place.is_some());
+        let (cont, next_remaining) = section_step::block_frame_next(self.remaining, matches_place, matches_place || place.is_some());
         self.remaining = next_remaining;
-        if let Some(place) = place { self.place = place.to_vec(); }
+        if let Some(place) = place {
+            self.place.clear();
+            self.place.extend_from_slice(place);
+        }
         cont
     }
 }
@@ -1212,7 +1219,14 @@ impl<'a> BlockWriter<'a> {
             self.anchor = payload;
             return write_literal_payload(payload, out);
         }
-        match section_step::delta_plan(change_mask(payload, self.anchor), change_mask(payload, previous)) {
+        let anchor = change_mask(payload, self.anchor);
+        // A mask with no changes is already as short as any delta of this width.
+        let prior = if matches!(anchor, Some((0, _))) || std::ptr::eq(self.anchor, previous) {
+            None
+        } else {
+            change_mask(payload, previous)
+        };
+        match section_step::delta_plan(anchor, prior) {
             None => write_literal_payload(payload, out),
             Some((prior, mask)) => write_delta_payload(if prior { PREVIOUS } else { 0 }, mask, payload, out),
         }
@@ -2412,6 +2426,51 @@ mod tests {
         assert_eq!(Section::decode(&surviving.encode()).unwrap(), surviving);
         let rebuilt = (1..35).map(|slot| sample(1, slot)).chain([sample(2, 0)]);
         assert_eq!(surviving.encode(), Section::new(rebuilt.collect()).encode());
+    }
+
+    #[test]
+    fn place_scratch_survives_rollovers_and_unframed_keys_without_extending_a_block() {
+        use rtdb_storage_encoding::index_key::ordered_component;
+
+        let mut frame = BlockFrame::default();
+        let first = ordered_component(&[0; 100]);
+        assert!(!frame.continuing(&first));
+        let storage = frame.place.as_ptr();
+        for slot in 1..96 {
+            assert_eq!(frame.continuing(&first), slot % 32 != 0);
+        }
+        let next = ordered_component(b"a\0b");
+        assert!(!frame.continuing(&next));
+        assert!(frame.continuing(&next));
+        assert!(!frame.continuing(b"a\0\x02"));
+        assert!(!frame.continuing(&next));
+        assert!(frame.continuing(&next));
+        assert_eq!(frame.place.as_ptr(), storage);
+        assert_eq!(frame.place, next);
+    }
+
+    #[test]
+    fn payload_shortcuts_preserve_the_two_base_plan_for_every_width() {
+        for width in 0..=65 {
+            let anchor = vec![3; width];
+            let mut changed = anchor.clone();
+            if let Some(first) = changed.first_mut() { *first = 4; }
+            let mut output = Vec::new();
+            let mut expected = Vec::new();
+            let mut block = BlockWriter::default();
+            block.write(false, &anchor, &mut output);
+            write_literal_payload(&anchor, &mut expected);
+            let mut previous = &anchor;
+            for value in [&changed, &anchor, &anchor, &changed, &changed] {
+                block.write(true, value, &mut output);
+                match section_step::delta_plan(change_mask(value, &anchor), change_mask(value, previous)) {
+                    None => write_literal_payload(value, &mut expected),
+                    Some((prior, mask)) => write_delta_payload(if prior { PREVIOUS } else { 0 }, mask, value, &mut expected),
+                }
+                previous = value;
+            }
+            assert_eq!(output, expected);
+        }
     }
 
     #[test]
