@@ -66,7 +66,7 @@ pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef
         let iids: BTreeSet<Iid> = events.iter()
             .filter(|event| step::is_unnamed(matches!(event.operation, StoredOperation::Put(_)), named.contains_key(&event.iid)))
             .map(|event| event.iid).collect();
-        if !iids.is_empty() { unnamed.insert(table.clone(), iids); }
+        unnamed.extend(step::nonempty_group(iids.is_empty(), iids).map(|ids| (table.clone(), ids)));
     }
     Ok(unnamed)
 }
@@ -99,19 +99,17 @@ fn catalog_effects(staged: &StagedWrite) -> Result<Vec<CatalogEffect>> {
 }
 
 /// The declaration that one edit of the index `name` stands for.
+fn ordered_index(name: &str, columns: &[String]) -> Result<Declaration> {
+    let mut columns = columns.iter().cloned();
+    let column = columns.next().ok_or_else(|| {
+        Anomaly::from_code(crate::errors::INDEX_DECLARATION, "An ordered index declaration has no column")
+    })?;
+    Ok(Declaration::Index(IndexDefinition { name: name.to_owned(), column, additional_columns: columns.collect() }))
+}
+
 fn index_edit(name: &str, change: &SqlIndexEdit) -> Result<Declaration> {
     Ok(match change {
-        SqlIndexEdit::Install(decl) if decl.kind == ORDERED_KIND => {
-            let mut columns = decl.columns.iter().cloned();
-            let column = columns.next().ok_or_else(|| {
-                Anomaly::from_code(crate::errors::INDEX_DECLARATION, "An ordered index declaration has no column")
-            })?;
-            Declaration::Index(IndexDefinition {
-                name: name.to_owned(),
-                column,
-                additional_columns: columns.collect(),
-            })
-        }
+        SqlIndexEdit::Install(decl) if decl.kind == ORDERED_KIND => ordered_index(name, &decl.columns)?,
         SqlIndexEdit::Install(decl) => Declaration::SideIndex(SideIndexDeclaration {
             name: decl.name.clone(),
             kind: decl.kind.clone(),
@@ -143,6 +141,7 @@ fn push_event(
     rows: &mut Vec<RowEffect>, table: &TableRef, event: StoredEvent, resolved_at: Timestamp,
     id_of: &impl Fn(&Iid) -> Result<EntityId>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
 ) -> Result<()> {
+    let locality = || localities.get(table).and_then(|values| values.get(&event.iid)).cloned();
     match event.operation {
         StoredOperation::Put(document) => {
             let id = id_of(&event.iid)?;
@@ -152,29 +151,24 @@ fn push_event(
         StoredOperation::Delete(_) => {
             let id = id_of(&event.iid)?;
             let valid = valid_time(event.valid_time, resolved_at)?;
-            match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
-                Some(locality) => {
-                    let row = PlacedEntity { id, locality };
-                    push_placed_delete(rows, table, row, valid);
-                }
-                None => push_delete(rows, table, id, valid),
-            }
+            push_removal(rows, table, id, locality(), Some(valid));
         }
-        StoredOperation::Erase => {
-            let id = id_of(&event.iid)?;
-            match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
-                Some(locality) => {
-                    let row = PlacedEntity { id, locality };
-                    push_placed_erase(rows, table, row);
-                }
-                None => push_erase(rows, table, id),
-            }
-        }
+        StoredOperation::Erase => push_removal(rows, table, id_of(&event.iid)?, locality(), None),
         StoredOperation::Redacted => {
             return Err(Anomaly::from_code(crate::errors::SESSION_REDACTED, "A session write staged a redacted event"));
         }
     }
     Ok(())
+}
+
+fn push_removal(rows: &mut Vec<RowEffect>, table: &TableRef, id: EntityId, locality: Option<EntityId>, valid: Option<ValidTime>) {
+    use step::Removal;
+    match step::removal(locality, valid) {
+        Removal::DeletePlaced(locality, valid) => push_placed_delete(rows, table, PlacedEntity { id, locality }, valid),
+        Removal::Delete(valid) => push_delete(rows, table, id, valid),
+        Removal::ErasePlaced(locality) => push_placed_erase(rows, table, PlacedEntity { id, locality }),
+        Removal::Erase => push_erase(rows, table, id),
+    }
 }
 
 fn row_cells(document: StructFields<Value>) -> StructFields<Cell> {
@@ -227,12 +221,7 @@ pub(super) fn put_localities(
     for (table, write) in staged.tables() {
         let class = if write.placement().is_home() { placed(table) } else { write.placement().clone() };
         let Some(column) = class.column().filter(|column| *column != "_id") else { continue; };
-        let mut values = BTreeMap::new();
-        for event in table_events(write)? {
-            if let StoredOperation::Put(document) = &event.operation && let Some(value) = document.get(column) {
-                values.insert(event.iid, value.owned_entity_id()?);
-            }
-        }
+        let values = put_values(&table_events(write)?, column)?;
         localities.insert(table.clone(), values);
     }
     Ok(localities)
@@ -244,10 +233,14 @@ fn table_events(write: &TableWrite) -> Result<Vec<StoredEvent>> {
 }
 
 fn put_ids(events: &[StoredEvent]) -> Result<BTreeMap<Iid, EntityId>> {
+    put_values(events, "_id")
+}
+
+fn put_values(events: &[StoredEvent], column: &str) -> Result<BTreeMap<Iid, EntityId>> {
     let mut ids = BTreeMap::new();
     for event in events {
         if let StoredOperation::Put(document) = &event.operation
-            && let Some(id) = document.get("_id")
+            && let Some(id) = document.get(column)
         {
             ids.insert(event.iid, id.owned_entity_id()?);
         }

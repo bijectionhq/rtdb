@@ -126,7 +126,7 @@ fn old_patch_rows(
     iids: Option<BTreeSet<Iid>>, from_expr: &Expr, to_expr: &Expr,
 ) -> Result<Arc<Relation>> {
     let binding = catalog.table(table)?;
-    let mut columns = binding.as_ref().map(|binding| binding.columns.clone()).unwrap_or_default();
+    let mut columns = match &binding { Some(table) => table.columns.clone(), None => Default::default() };
     columns.retain(|name, _| step::content_column(SystemColumn::from_name(name).map(|column| column == SystemColumn::Id)));
     let content: Vec<_> = columns.keys().cloned().collect();
     columns.insert("_iid".into(), LogicalType::Scalar(ScalarType::FixedSizeBinary(16)));
@@ -137,7 +137,7 @@ fn old_patch_rows(
         Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: Box::new(from_expr.clone()), to: Box::new(to_expr.clone()) }, system_time: TemporalFilter::Default, clamp_valid_time: true, access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, })?),
         None => Arc::new(Relation::empty(Schema::new(fields)?)),
     };
-    let find = |name: &str| old.schema().fields().iter().find(|field| field.name == name).map(Field::expression).ok_or_else(|| invalid("PATCH old column is absent"));
+    let find = |name: &str| write_field(&old, name, None).map(Field::expression).ok_or_else(|| invalid("PATCH old column is absent"));
     let old_doc = Expr::Struct(content.into_iter().map(|name| Ok((name.clone(), find(&name)?))).collect::<Result<_>>()?);
     let old = Arc::new(old.clone().project([("_iid", find("_iid")?), ("_valid_from", find("_valid_from")?), ("_valid_to", find("_valid_to")?), ("doc", old_doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?)?);
     Ok(old)
@@ -163,19 +163,27 @@ fn patch_endpoints(valid_time: TemporalFilter) -> Result<(PatchEndpoint, PatchEn
 
 fn bind_patch_endpoint(expression: Expr, unbounded: i64) -> Result<PatchEndpoint> {
     match expression {
-        Expr::Literal(Value::Null) => Ok(PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(unbounded))),
-        Expr::Literal(value @ (Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. })) => {
-            Ok(PatchEndpoint::At(rtdb_plan::PatchDateTime::from_value(&value)?))
-        }
+        Expr::Literal(value) => literal_endpoint(value, unbounded),
         Expr::Parameter { index, .. } => Ok(PatchEndpoint::parameter(index)),
-        Expr::Call { dispatch, args, .. }
-            if step::current_call(dispatch.scalar_id() == rtdb_plan::ScalarId::CurrentTimestamp, args.len()) =>
-        {
-            Ok(PatchEndpoint::CurrentTime)
-        }
-        Expr::Cast { expr, plan } if current_cast(&plan.target, &expr) => Ok(PatchEndpoint::CurrentTime),
-        _ => Err(rtdb_value::error::Anomaly::from_code(rtdb_plan::errors::PATCH_ENDPOINT, "Patch gap endpoints require a datetime literal, parameter or current timestamp")),
+        other => clock_endpoint(&other),
     }
+}
+
+fn literal_endpoint(value: Value, unbounded: i64) -> Result<PatchEndpoint> {
+    match value {
+        Value::Null => Ok(PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(unbounded))),
+        value => rtdb_plan::PatchDateTime::from_value(&value).map(PatchEndpoint::At),
+    }
+}
+
+fn clock_endpoint(expression: &Expr) -> Result<PatchEndpoint> {
+    let current = match expression {
+        Expr::Call { dispatch, args, .. } => step::current_call(dispatch.scalar_id() == ScalarId::CurrentTimestamp, args.len()),
+        Expr::Cast { expr, plan } => current_cast(&plan.target, expr),
+        _ => false,
+    };
+    if current { return Ok(PatchEndpoint::CurrentTime); }
+    Err(Anomaly::from_code(rtdb_plan::errors::PATCH_ENDPOINT, "Patch gap endpoints require a datetime literal, parameter or current timestamp"))
 }
 
 fn current_cast(target: &CastTarget, expr: &Expr) -> bool {
@@ -191,12 +199,11 @@ fn current_cast(target: &CastTarget, expr: &Expr) -> bool {
 /// The put of the row image, including an update's read IID and the fields returned to a caller.
 fn put_columns(input: Arc<Relation>, read_at: bool, returning: Option<&Returning>) -> Result<(Arc<Relation>, Option<ColumnId>)> {
     let mut allocator = allocator(&input)?;
-    let find = |name: &str| input.schema().fields().iter()
-        .find(|field| field.name == name && is_write_column(field, returning)).map(Field::expression);
+    let find = |name: &str| write_field(&input, name, returning).map(Field::expression);
     let (from, to) = put_bounds(&find)?;
     let fields = input.schema().fields().iter().filter(|field| {
-        is_write_column(field, returning)
-            && !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to", "_valid_time", "_system_time"].contains(&field.name.as_str())
+        let temporal_or_key = ["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to", "_valid_time", "_system_time"].contains(&field.name.as_str());
+        step::document_field(is_write_column(field, returning), temporal_or_key)
     }).cloned().collect();
     let mut expressions = [("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))].into_iter()
         .map(|(name, expr)| Ok(NamedExpr { field: allocator.field(name, None, expr.data_type())?, expr })).collect::<Result<Vec<_>>>()?;
@@ -223,11 +230,15 @@ fn put_bounds(find: impl Fn(&str) -> Option<Expr>) -> Result<(Expr, Expr)> {
 fn instant_cast(expr: Expr) -> Expr { Expr::cast_target(expr, rtdb_plan::CastTarget::fixed(instant_type())) }
 fn select(input: Arc<Relation>, names: &[&str], returning: Option<&Returning>) -> Result<Arc<Relation>> {
     let mut expressions = names.iter().map(|name| {
-        let field = input.schema().fields().iter().find(|field| step::selected(field.name == *name, is_write_column(field, returning))).ok_or_else(|| invalid(format!("A row statement's input has no {name}")))?;
+        let field = write_field(&input, name, returning).ok_or_else(|| invalid(format!("A row statement's input has no {name}")))?;
         Ok(NamedExpr { field: field.clone().unqualified(), expr: field.expression() })
     }).collect::<Result<Vec<_>>>()?;
     expressions.extend(returned_expressions(returning));
     Ok(Arc::new(input.project(expressions)?))
+}
+
+fn write_field<'a>(input: &'a Relation, name: &str, returning: Option<&Returning>) -> Option<&'a Field> {
+    input.schema().fields().iter().find(|field| step::selected(field.name == name, is_write_column(field, returning)))
 }
 
 fn is_write_column(field: &Field, returning: Option<&Returning>) -> bool {

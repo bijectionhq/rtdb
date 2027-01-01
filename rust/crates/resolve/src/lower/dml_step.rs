@@ -76,3 +76,10 @@ pub(crate) fn current_cast(zoned: bool, precision: bool, clock: bool) -> bool {
 pub(crate) fn selected(named: bool, writable: bool) -> bool {
     writable && named
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (writable && !metadata),
+))]
+pub(crate) fn document_field(writable: bool, metadata: bool) -> bool {
+    writable && !metadata
+}

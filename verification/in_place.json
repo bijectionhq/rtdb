@@ -163663,7 +163663,10 @@
         "rtdb_resolve::resolver::writer_batch::writer_batch_step::require_stage": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
         "rtdb_resolve::resolver::writer_batch::writer_batch_step::stage_after": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
         "rtdb_resolve::resolver::writer_batch::writer_batch_step::writer_assigns": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
-        "rtdb_resolve::resolver::writer_batch::writer_batch_w50_step::located": "rust/crates/resolve/src/resolver/writer_batch_w50_step.rs"
+        "rtdb_resolve::resolver::writer_batch::writer_batch_w50_step::located": "rust/crates/resolve/src/resolver/writer_batch_w50_step.rs",
+        "rtdb_resolve::lower::lower_step::removal": "rust/crates/resolve/src/lower/lower_step.rs",
+        "rtdb_resolve::lower::lower_step::nonempty_group": "rust/crates/resolve/src/lower/lower_step.rs",
+        "rtdb_resolve::lower::dml::dml_step::document_field": "rust/crates/resolve/src/lower/dml_step.rs"
       },
       "controls": {
         "a_document_is_dropped": {
@@ -164259,6 +164262,27 @@
           "file": "rust/crates/resolve/src/resolver/mutation_encoding_w50_step.rs",
           "find": "    supplied && !has_previous",
           "replace": "    supplied && has_previous"
+        },
+        "resolve_l2_removal": {
+          "function": "rtdb_resolve::lower::lower_step::removal",
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "(Some(l), None) => Removal::ErasePlaced(l)",
+          "replace": "(Some(l), None) => Removal::Erase",
+          "defect": "Drop the known locality on erase."
+        },
+        "resolve_l2_nonempty_group": {
+          "function": "rtdb_resolve::lower::lower_step::nonempty_group",
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "if empty { None } else { Some(group) }\n}",
+          "replace": "if empty { Some(group) } else { None }\n}",
+          "defect": "Keep only empty IID groups."
+        },
+        "resolve_l2_document_field": {
+          "function": "rtdb_resolve::lower::dml::dml_step::document_field",
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "    writable && !metadata\n",
+          "replace": "    writable || !metadata\n",
+          "defect": "Copy metadata into writable documents."
         }
       }
     },

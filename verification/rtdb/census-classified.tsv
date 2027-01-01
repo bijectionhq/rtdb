@@ -28868,7 +28868,7 @@ rust/crates/resolve/src/lower.rs	declared_schema	shell	strips the null leg of th
 rust/crates/resolve/src/lower.rs	index_edit	shell	translates one index edit to its declaration and refuses an ordered index without a column
 rust/crates/resolve/src/lower.rs	push_delete	shell	adds an id to the last batch where lower_step::joins_batch allows it
 rust/crates/resolve/src/lower.rs	push_erase	shell	adds an id to the last erase of its table or starts one
-rust/crates/resolve/src/lower.rs	push_event	shell	sends each kind of event to its batch, by place where a locality is known, and refuses a redacted one
+rust/crates/resolve/src/lower.rs	push_event	shell	projects put data and passes the locality and valid interval of each removal to push_removal
 rust/crates/resolve/src/lower.rs	push_placed_delete	shell	adds a placed row to the last batch where lower_step::joins_batch allows it
 rust/crates/resolve/src/lower.rs	push_placed_erase	shell	adds a placed row to the last erase of its table or starts one
 rust/crates/resolve/src/lower.rs	push_put	shell	adds a row to the last put of its table or starts one
@@ -28881,6 +28881,9 @@ rust/crates/resolve/src/lower.rs	table_effects	shell	states the placement and th
 rust/crates/resolve/src/lower.rs	table_events	shell	reads the events of a staged batch, none without one
 rust/crates/resolve/src/lower.rs	unnamed_entities	shell	collects by table the iids that lower_step::is_unnamed keeps
 rust/crates/resolve/src/lower.rs	valid_time	shell	translates both bounds by lower_step::literal_bound
+rust/crates/resolve/src/lower.rs	ordered_index	shell	binds the required first column and collects the remaining ordered columns
+rust/crates/resolve/src/lower.rs	put_values	shell	collects one named entity value from each put by IID
+rust/crates/resolve/src/lower.rs	push_removal	shell	appends the placed or unplaced delete or erase chosen by removal
 rust/crates/resolve/src/lower/dml.rs	allocator	shell	starts a binder after the input schema
 rust/crates/resolve/src/lower/dml.rs	bind_patch_endpoint	shell	maps supported expressions to typed patch endpoints
 rust/crates/resolve/src/lower/dml.rs	current_cast	shell	projects cast and call metadata into the endpoint test
@@ -28891,10 +28894,15 @@ rust/crates/resolve/src/lower/dml.rs	old_patch_rows	shell	binds the previous tab
 rust/crates/resolve/src/lower/dml.rs	patch	shell	projects gap rows into a left join and applies the patch
 rust/crates/resolve/src/lower/dml.rs	patch_endpoints	shell	binds both sides of the valid time clause
 rust/crates/resolve/src/lower/dml.rs	put_bounds	shell	coalesces absent validity expressions with the current time and the maximum timestamp
-rust/crates/resolve/src/lower/dml.rs	put_columns	shell	projects write fields and returned expressions with the source IID selected by read_iid
+rust/crates/resolve/src/lower/dml.rs	put_columns	shell	projects document_field and read_iid selections and appends the returning expressions
 rust/crates/resolve/src/lower/dml.rs	returned_expressions	shell	maps returning fields to named expressions
 rust/crates/resolve/src/lower/dml.rs	select	shell	projects named write columns and returning fields
 rust/crates/resolve/src/lower/dml.rs	statement	shell	routes statements to the transaction lowering ports
+rust/crates/resolve/src/lower/dml.rs	timestamp_literal	shell	constructs a UTC microsecond timestamp literal
+rust/crates/resolve/src/lower/dml.rs	invalid	shell	wraps a planner diagnostic in SQL_ERROR
+rust/crates/resolve/src/lower/dml.rs	literal_endpoint	shell	converts null to the supplied bound and delegates datetime validation to PatchDateTime
+rust/crates/resolve/src/lower/dml.rs	clock_endpoint	shell	checks clock calls and casts through current_call and current_cast
+rust/crates/resolve/src/lower/dml.rs	write_field	shell	looks up the first field accepted by selected
 rust/crates/resolve/src/resolver.rs	apply	shell	opens the span of the operation, runs it, and gives back the span above; resolver_w29_step::nearest_span picks the parent
 rust/crates/resolve/src/resolver.rs	apply_inner	shell	hands each operation to the method of its own kind after the cancellation and document checks
 rust/crates/resolve/src/resolver.rs	apply_sql	shell	binds the statement, runs it with or without arguments, and names its text in a failure
@@ -28911,6 +28919,9 @@ rust/crates/resolve/src/resolver.rs	query_context_over	shell	gathers the catalog
 rust/crates/resolve/src/resolver.rs	table_ref_context	shell	names the schema and the table of a refusal
 rust/crates/resolve/src/resolver.rs	transaction_span	shell	starts a span when the tracer observes transactions
 rust/crates/resolve/src/resolver.rs	write_arrow	shell	hands Arrow documents to the put, insert or patch that the write names
+rust/crates/resolve/src/resolver.rs	sql	shell	borrows the transaction ports and current decision time for SQL
+rust/crates/resolve/src/resolver.rs	decision_time	shell	projects system time from the transaction key
+rust/crates/resolve/src/resolver.rs	time_value	shell	wraps a UTC microsecond timestamp
 rust/crates/resolve/src/resolver/mutation_encoding.rs	alternating_document_run	shell	locates the first incompatible or repeating source using same_layout_run
 rust/crates/resolve/src/resolver/mutation_encoding.rs	buffered_put_batch	shell	collects page headers and reserves the checked copy bound
 rust/crates/resolve/src/resolver/mutation_encoding.rs	copy_put_documents	shell	copies nullable document cells and owns the resulting put
@@ -28985,6 +28996,7 @@ rust/crates/resolve/src/resolver/transaction_reads.rs	open_query	shell	opens the
 rust/crates/resolve/src/resolver/transaction_reads.rs	read	shell	applies the transaction buffer to the base read
 rust/crates/resolve/src/resolver/transaction_reads.rs	scan_insert_intervals	shell	records missing points or executes the ordered scan and records its footprint
 rust/crates/resolve/src/resolver/transaction_reads.rs	statement_context	shell	supplies statement options and the selected side indexes
+rust/crates/resolve/src/resolver/transaction_reads.rs	asker_in_public	shell	constructs the public query identity from the submit user
 rust/crates/resolve/src/resolver/transaction_sql.rs	argument_fields	shell	finds the document of the argument; document_fields reads it
 rust/crates/resolve/src/resolver/transaction_sql.rs	cell_state	shell	transaction_sql_step::empty_cell and stored_cell decide; follows a union to its leg
 rust/crates/resolve/src/resolver/transaction_sql.rs	check_argument_count	shell	transaction_sql_step::argument_count decides; names the refusal
@@ -29026,6 +29038,7 @@ rust/crates/resolve/src/resolver/transaction_sql.rs	stage_batches	shell	splits e
 rust/crates/resolve/src/resolver/transaction_sql.rs	stage_mutation	shell	passes a batch to the put or the tombstone encoding
 rust/crates/resolve/src/resolver/transaction_sql.rs	vector_options	shell	puts each option under its name
 rust/crates/resolve/src/resolver/transaction_sql.rs	write_rows	shell	runs the input and names its tombstone; stage_batches stages
+rust/crates/resolve/src/resolver/transaction_sql.rs	assert_failed	shell	constructs the typed assertion failure
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	answers_by_row	shell	reads a plan node for is_row_local
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	argument_column	shell	takes_columns and argument_column of the step choose the column
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	argument_put_document	shell	finds the document column without nulls
@@ -29050,6 +29063,8 @@ rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	starts_ta
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	try_argument_table	shell	orders the checks, the run and the write of a page, held by the shell law placed-row-keys
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	write_argument_rows	shell	encodes the rows and appends them
 rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	wrote_page	shell	names what each outcome of the batch means; raised_by_a_row judges an error
+rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	at_argument	shell	attaches the argument index to a refusal
+rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs	in_statement	shell	attaches the bound SQL text to a refusal
 rust/crates/resolve/src/resolver/transaction_writes.rs	append	shell	check_cancelled and check_writer_table decide; then the event is appended; open callees: check_cancelled (resolve/src/resolver.rs), check_writer_table (resolve/src/resolver.rs)
 rust/crates/resolve/src/resolver/transaction_writes.rs	declare_table	shell	check_table decides; then the table is declared; open callees: check_table (resolve/src/resolver.rs)
 rust/crates/resolve/src/resolver/transaction_writes.rs	document_iid	shell	placing decides; reads the locality value and keys the row
@@ -29058,6 +29073,8 @@ rust/crates/resolve/src/resolver/transaction_writes.rs	locality_value	shell	stat
 rust/crates/resolve/src/resolver/transaction_writes.rs	placed_iid	shell	keys the row and names a missing locality value; open callees: of (value/src/id.rs)
 rust/crates/resolve/src/resolver/transaction_writes.rs	row_iids	shell	pairs the iids of a table with its placement; open callees: placement (fold-persisted/src/live/transaction.rs)
 rust/crates/resolve/src/resolver/transaction_writes.rs	snapshot	shell	hands on the snapshot of the buffer; open callees: snapshot (fold-persisted/src/live/transaction.rs)
+rust/crates/resolve/src/resolver/transaction_writes.rs	tx_key	shell	reads the buffer transaction key
+rust/crates/resolve/src/resolver/transaction_writes.rs	iids	shell	reads the buffer table IID mapping
 rust/crates/resolve/src/resolver/writer_batch.rs	apply	shell	runs one operation with the batch attachments and returns the stage selected by complete
 rust/crates/resolve/src/resolver/writer_batch.rs	apply_returning	shell	executes bound SQL and restores the stage only on success through complete
 rust/crates/resolve/src/resolver/writer_batch.rs	failed	shell	constructs the typed session failure

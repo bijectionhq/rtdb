@@ -64,3 +64,36 @@ pub(super) fn states_cell(id: bool, undefined: bool) -> bool {
 pub(super) fn literal_bound(at: i64, resolved_at: i64) -> Option<i64> {
     if at != resolved_at { Some(at) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if empty { None } else { Some(group) },
+))]
+pub(super) fn nonempty_group<T>(empty: bool, group: T) -> Option<T> {
+    if empty { None } else { Some(group) }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum Removal<L, V> {
+    DeletePlaced(L, V),
+    Delete(V),
+    ErasePlaced(L),
+    Erase,
+}
+
+/// A delete keeps the valid interval. Both operations preserve a known locality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Removal::DeletePlaced(l, v) => locality == Some(l) && valid == Some(v),
+        Removal::Delete(v) => locality is None && valid == Some(v),
+        Removal::ErasePlaced(l) => locality == Some(l) && valid is None,
+        Removal::Erase => locality is None && valid is None,
+    },
+))]
+pub(super) fn removal<L, V>(locality: Option<L>, valid: Option<V>) -> Removal<L, V> {
+    match (locality, valid) {
+        (Some(l), Some(v)) => Removal::DeletePlaced(l, v),
+        (None, Some(v)) => Removal::Delete(v),
+        (Some(l), None) => Removal::ErasePlaced(l),
+        (None, None) => Removal::Erase,
+    }
+}
