@@ -500,8 +500,6 @@ fn publish_collected<T: Clone>(out: Option<&mut T>, collected: Option<&std::sync
     }
 }
 
-static DEFINITIONS_TABLE: std::sync::LazyLock<TableRef> = std::sync::LazyLock::new(cells::definitions);
-
 /// The registry and the answer schemas derived from that same set of rows.
 struct TypedDefinitions {
     definitions: Arc<BTreeMap<TableName, Defined>>,
@@ -700,7 +698,7 @@ async fn open_typed_sections<'a>(
     let cut = head.selected();
     let mut opened: BTreeSet<TableRef> = names.iter()
         .filter(|_| scope.access() != RowAccess::Hidden).map(TableName::table_ref).collect();
-    let defs_table = &*DEFINITIONS_TABLE;
+    let defs_table = cells::definitions_table_ref();
     // Every read opens the definitions, so a memoized answer passes the same pending-erasure check as a decoded one.
     opened.insert(defs_table.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
@@ -1594,7 +1592,7 @@ fn register_visible_definition(
 async fn registry_at(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, budget: &mut ReadBudget,
 ) -> Result<Arc<TypedDefinitions>> {
-    let table = &*DEFINITIONS_TABLE;
+    let table = cells::definitions_table_ref();
     let captured = OrderedRanges::open(head, storage, cut, &BTreeSet::from([table.clone()])).await?;
     definitions_at_cut(&head.read_at(cut), storage, &captured, table, budget).await
 }

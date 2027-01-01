@@ -12,19 +12,19 @@ use crate::{engine::Engine, fold_step};
 
 impl Engine {
     async fn definitions(&self) -> Result<TypedDerivation> {
-        let (registry, cut) = (cells::definitions(), self.cut());
-        if !self.head().live().table_names().any(|table| *table == registry) {
+        let (registry, cut) = (cells::definitions_table_ref(), self.cut());
+        if !self.head().live().table_names().any(|table| table == registry) {
             return Ok(TypedDerivation { cut_time: cut.system_time, definitions: Default::default() });
         }
         let stored = whole_rows_at_cut(
-            self.head(), self.buffers(), self.state.memory(), &registry, cut.basis.position(), cut.system_time,
+            self.head(), self.buffers(), self.state.memory(), registry, cut.basis.position(), cut.system_time,
         ).await?;
         Ok(TypedDerivation { cut_time: cut.system_time, definitions: std::sync::Arc::new(registry_live_definitions(&stored.rows)?) })
     }
 
     /// Whether the newest decision changed a definition.
     pub(crate) fn redefined(&self) -> bool {
-        let last = self.head().live().last_writes().get(&cells::definitions())
+        let last = self.head().live().last_writes().get(cells::definitions_table_ref())
             .and_then(|write| write.version()).map(|at| at.0);
         fold_step::definition_changed(last, self.cut().basis.position())
     }

@@ -100,7 +100,7 @@ fn require_units_open(view: &View<'_>, units: &crate::publication::StageUnits) -
 
 impl TransactState {
     /// Read only the definition registry in the first round, since only public non-expiring guards are eligible.
-    pub fn staged_guard_reads() -> BTreeSet<ReadKey> { BTreeSet::from([whole_table(&cells::definitions())]) }
+    pub fn staged_guard_reads() -> BTreeSet<ReadKey> { BTreeSet::from([whole_table(cells::definitions_table_ref())]) }
 
     pub fn check_staged_guards(
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,

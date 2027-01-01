@@ -530,9 +530,9 @@ fn check_visibility(tx: &ResolvedTransact, write: &adapter::Write) -> Result<()>
 
 fn definition_grounds(tx: &ResolvedTransact) -> BTreeMap<&[u8], &StructFields<Value>> {
     let mut grounds = BTreeMap::<&[u8], &StructFields<Value>>::new();
-    let catalog = cells::definitions();
+    let catalog = cells::definitions_table_ref();
     for effect in &tx.effects {
-        if let Effect::Put { table, cells, .. } = effect && *table == catalog && let Some(Value::Binary(key)) = cells.get("_id") {
+        if let Effect::Put { table, cells, .. } = effect && table == catalog && let Some(Value::Binary(key)) = cells.get("_id") {
             grounds.entry(key).or_insert(cells);
         }
     }

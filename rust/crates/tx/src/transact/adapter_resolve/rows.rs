@@ -815,8 +815,8 @@ impl RowHistory<'_, '_> {
     }
 
     fn first_redefinition(&self) -> Result<std::result::Result<Option<u64>, ChangeError>> {
-        let registry = cells::definitions();
-        let iid = self.view.reads.binary_iid(&registry, &cells::definition_id(&self.defined.def.table))?;
+        let registry = cells::definitions_table_ref();
+        let iid = self.view.reads.binary_iid(registry, &cells::definition_id(&self.defined.def.table))?;
         let mut redefined = None;
         for event in self.view.reads.since(&registry, iid, self.basis.basis.position())? {
             match change_position(event, self.basis, self.latest) {

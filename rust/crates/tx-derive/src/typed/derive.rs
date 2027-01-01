@@ -269,13 +269,32 @@ enum DefinitionsView {
     Shared(DefinitionsMap),
 }
 
-impl DefinitionsView {
-    fn get(&self, name: &TableName) -> Option<&Defined> {
-        match self {
-            Self::Owned(map) => map.get(name).map(Arc::as_ref),
-            Self::Shared(map) => map.get(name),
-        }
-    }
+/// Probe either registry with storage names in the schema-then-name order of `TableName`.
+trait RegistryName {
+    fn schema_and_name(&self) -> (&str, &str);
+}
+impl RegistryName for TableName {
+    fn schema_and_name(&self) -> (&str, &str) { (&self.schema, &self.name) }
+}
+impl RegistryName for TableRef {
+    fn schema_and_name(&self) -> (&str, &str) { (&self.schema, &self.table) }
+}
+impl PartialEq for dyn RegistryName + '_ {
+    fn eq(&self, other: &Self) -> bool { self.schema_and_name() == other.schema_and_name() }
+}
+impl Eq for dyn RegistryName + '_ {}
+impl PartialOrd for dyn RegistryName + '_ {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
+}
+impl Ord for dyn RegistryName + '_ {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.schema_and_name().cmp(&other.schema_and_name()) }
+}
+impl<'a> Borrow<dyn RegistryName + 'a> for TableName {
+    fn borrow(&self) -> &(dyn RegistryName + 'a) { self }
+}
+
+fn typed_table_key(table: &TableRef) -> Option<&dyn RegistryName> {
+    rtdb_schema::model::typed_table(&table.schema, &table.table).then_some(table as &dyn RegistryName)
 }
 
 /// The generation of `table`, and zero before its first definition.
@@ -284,10 +303,12 @@ fn generation_of(meta: &rtdb_fold_persisted::history::DbHead, table: &TableRef) 
 }
 
 /// The name and the definition of a typed table that `definitions` holds.
-fn typed_definition<'d>(definitions: &'d DefinitionsView, table: &TableRef) -> Option<(TableName, &'d Defined)> {
-    let name = TableName::new(&table.schema, &table.table)?;
-    let defined = definitions.get(&name)?;
-    Some((name, defined))
+fn typed_definition<'d>(definitions: &'d DefinitionsView, table: &TableRef) -> Option<(&'d TableName, &'d Defined)> {
+    let key = typed_table_key(table)?;
+    match definitions {
+        DefinitionsView::Owned(map) => map.get_key_value(key).map(|(name, defined)| (name, defined.as_ref())),
+        DefinitionsView::Shared(map) => map.user.get_key_value(key).or_else(|| ledger_definitions_base().get_key_value(key)),
+    }
 }
 
 fn staged_batch<'w>(write: &'w StagedWrite, table: &TableRef) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
@@ -309,7 +330,7 @@ fn newest_put(events: &[StoredEvent]) -> Option<(Iid, &rtdb_storage_encoding::or
 
 /// The definitions that the registry held before the write.
 fn registry_before(histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Arc<Defined>>> {
-    registry_definitions_shared(histories.catalog_rows(&cells::definitions())?.into_iter().filter_map(|events| events.first()))
+    registry_definitions_shared(histories.catalog_rows(cells::definitions_table_ref())?.into_iter().filter_map(|events| events.first()))
 }
 
 #[derive(Clone)]
@@ -326,13 +347,13 @@ pub fn cached_registry_parts(
     meta: &rtdb_fold_persisted::history::DbHead,
     snapshot: &Snapshot,
 ) -> Option<CachedRegistry> {
-    let registry = cells::definitions();
-    let generation = generation_of(meta, &registry);
+    let registry = cells::definitions_table_ref();
+    let generation = generation_of(meta, registry);
     let database_id = meta.head().basis.database_id();
     let guard = meta.registry_memo_slot().lock();
     let memo = guard.as_deref()?.downcast_ref::<CrossCommitRegistryMemo>()?;
     if derive_step::registry_memo_current(
-        memo.database_id == database_id, memo.generation, generation, memo.identity.matches(snapshot, &registry),
+        memo.database_id == database_id, memo.generation, generation, memo.identity.matches(snapshot, registry),
     ) {
         return Some(memo.cached.clone());
     }
@@ -357,9 +378,9 @@ pub fn store_cached_registry(
         max_version,
         max_system_time,
     };
-    let registry = cells::definitions();
-    if let Some(identity) = snapshot.table_identity(&registry) {
-        let generation = generation_of(meta, &registry);
+    let registry = cells::definitions_table_ref();
+    if let Some(identity) = snapshot.table_identity(registry) {
+        let generation = generation_of(meta, registry);
         let entry = CrossCommitRegistryMemo {
             database_id: meta.head().basis.database_id(),
             generation,
@@ -375,14 +396,14 @@ pub fn store_cached_registry(
 fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Arc<Defined>>> {
     let mut definitions = BTreeMap::new();
     let mut named: BTreeMap<Iid, TableName> = BTreeMap::new();
-    for events in histories.catalog_rows(&cells::definitions())? {
+    for events in histories.catalog_rows(cells::definitions_table_ref())? {
         if let Some((iid, stored)) = newest_put(events) {
             let defined = cells::decode_definition_shared(stored)?;
             named.insert(iid, defined.def.table.clone());
             definitions.insert(defined.def.table.clone(), defined);
         }
     }
-    if let Some(batch) = staged_batch(write, &cells::definitions()) {
+    if let Some(batch) = staged_batch(write, cells::definitions_table_ref()) {
         apply_written_definitions(batch, &mut definitions, &mut named)?;
     }
     Ok(definitions)
@@ -394,14 +415,14 @@ fn definitions_shared(
     write: &StagedWrite,
     histories: &dyn RowHistories,
 ) -> Result<DefinitionsView> {
-    let registry = cells::definitions();
-    if staged_batch(write, &registry).is_some() {
+    let registry = cells::definitions_table_ref();
+    if staged_batch(write, registry).is_some() {
         return definitions(write, histories).map(DefinitionsView::Owned);
     }
     if let Some(cached) = cached_registry(base) {
         return Ok(DefinitionsView::Shared(cached.definitions));
     }
-    let decoded = decode_registry(histories, &registry)?;
+    let decoded = decode_registry(histories, registry)?;
     let stored = store_cached_registry(
         &base.meta, base.snapshot(), decoded.max_version, decoded.max_system_time, Arc::new(decoded.user),
     );
@@ -697,7 +718,7 @@ fn begin_text_statistics(
 pub fn begun_text_tables(
     write: &StagedWrite, histories: &dyn RowHistories, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
 ) -> Result<Vec<Defined>> {
-    if staged_batch(write, &cells::definitions()).is_none() { return Ok(Vec::new()); }
+    if staged_batch(write, cells::definitions_table_ref()).is_none() { return Ok(Vec::new()); }
     let previous = registry_before(histories)?;
     Ok(definitions(write, histories)?.into_iter().filter(|(name, next)| {
         let generation = generation_of(meta, &name.table_ref());
@@ -1365,8 +1386,8 @@ fn finish_empty_typed_write(
 
 /// Whether the registry has rows, at the base or from this write.
 fn holds_registry(write: &StagedWrite, base: &HeadState) -> bool {
-    let registry = cells::definitions();
-    base.snapshot().contains_table(&registry) || write.tables().contains_key(&registry)
+    let registry = cells::definitions_table_ref();
+    base.snapshot().contains_table(registry) || write.tables().contains_key(registry)
 }
 
 fn end_rows_without_typed_write(
@@ -1453,7 +1474,7 @@ impl<'a> ExpiryChanges<'a> {
     }
 
     fn erases_typed_rows(&self) -> bool {
-        self.erased.keys().any(|table| TableName::new(&table.schema, &table.table).is_some())
+        self.erased.keys().any(|table| typed_table_key(table).is_some())
     }
 
     fn move_row(&mut self, table: &TableRef, iid: Iid, before: &RowEnds, after: &RowEnds) {
@@ -1520,10 +1541,10 @@ fn record_wholesale_definition_changes(
     write: &StagedWrite, at_version: rtdb_storage_encoding::coord::Version, histories: &dyn RowHistories,
     changes: &mut BTreeMap<TableName, rtdb_submit::submit::TableChanges>,
 ) -> Result<()> {
-    let registry = cells::definitions();
-    let Some(batch) = staged_batch(write, &registry) else { return Ok(()); };
+    let registry = cells::definitions_table_ref();
+    let Some(batch) = staged_batch(write, registry) else { return Ok(()); };
     for row in 0..batch.len() {
-        if let Some(defined) = changed_definition(&registry, &batch.view().borrow_event(row)?, histories)? {
+        if let Some(defined) = changed_definition(registry, &batch.view().borrow_event(row)?, histories)? {
             changes.entry(defined.def.table.clone()).or_default().wholesale = Some(at_version);
         }
     }
@@ -1568,7 +1589,7 @@ pub fn candidate_changes(
         let Some((name, defined)) = typed_definition(&definitions, table) else { continue };
         let Some(batch) = written.batch() else { continue };
         let generation = generation_of(&base.meta, table);
-        let change = changes.entry(name).or_default();
+        let change = changes.entry(name.clone()).or_default();
         collect_table_candidate_images(defined, table, generation, batch, at_version, histories, erasures, change)?;
     }
     Ok(changes)
@@ -2069,8 +2090,7 @@ impl SectionDerivation for TypedDerivation {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         if occupancy::is_occupancy(key) { return occupancy_section(file); }
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
-        let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
-        let defined = self.definitions.get(&name).ok_or_else(missing)?;
+        let defined = typed_table_key(&key.table).and_then(|name| self.definitions.get(name)).ok_or_else(missing)?;
         let target = index_targets(defined, key.generation, self.cut_time.0).find(|held| held.key == *key).ok_or_else(missing)?;
         derive_file(&target, file, histories, |event| retained_image(defined, key.generation, event))
     }
@@ -2088,8 +2108,7 @@ impl SectionDerivation for RoutedDerivation {
             return self.base.derive(key, file, histories);
         };
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
-        let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
-        let defined = self.base.definitions.get(&name).ok_or_else(missing)?;
+        let defined = typed_table_key(&key.table).and_then(|name| self.base.definitions.get(name)).ok_or_else(missing)?;
         let target = router_target(defined, router, self.base.cut_time.0)?.ok_or_else(missing)?;
         derive_file(&target, file, histories, |event| retained_image(defined, key.generation, event))
     }
@@ -2146,6 +2165,31 @@ mod tests {
             expires: false,
             primary_key: vec!["_id".into()], partition_by: None,
         })
+    }
+
+    #[test]
+    fn storage_names_borrow_registry_keys_in_typed_table_order() {
+        let names = [("a", "z"), ("aa", "a"), ("aa", "b"), ("app", "parts"), ("rtdb", "bounds")];
+        let user: Arc<BTreeMap<_, _>> = Arc::new(names.into_iter().map(|(schema, name)| {
+            let mut def = parts();
+            def.def.table = TableName::new(schema, name).unwrap();
+            (def.def.table.clone(), def)
+        }).collect());
+        let owned = DefinitionsView::Owned(user.iter().map(|(name, def)| (name.clone(), Arc::new(def.clone()))).collect());
+        let shared = DefinitionsView::Shared(DefinitionsMap::from_user(Arc::clone(&user)));
+        for (name, def) in user.iter() {
+            let table = name.table_ref();
+            let (found, held) = typed_definition(&shared, &table).unwrap();
+            assert!(std::ptr::eq(found, name));
+            assert!(std::ptr::eq(held, def));
+            assert_eq!(typed_definition(&owned, &table), Some((name, def)));
+        }
+        let intrinsic = TableRef::new("rtdb", "bound_blocks");
+        assert!(typed_definition(&shared, &intrinsic).is_some());
+        assert!(typed_definition(&owned, &intrinsic).is_none());
+        assert!(typed_table_key(cells::definitions_table_ref()).is_none());
+        assert!(typed_table_key(&TableRef::new("public", "parts")).is_none());
+        assert!(typed_definition(&shared, &TableRef::new("aa", "z")).is_none());
     }
 
     #[test]

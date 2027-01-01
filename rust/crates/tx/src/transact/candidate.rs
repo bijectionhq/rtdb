@@ -654,7 +654,7 @@ impl<'a> Candidate<'a> {
         use rtdb_schema::model::TableName;
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
         let id = EntityId::Binary(cells::definition_id(&name));
-        let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells) else { return Ok(None); };
+        let Some(stored) = self.row(cells::definitions_table_ref(), &id, self.cut.system_time)?.and_then(|row| row.cells) else { return Ok(None); };
         let defined = cells::decode_definition(&stored)?;
         Ok(self.has_kept_projection(&defined).then_some(defined))
     }

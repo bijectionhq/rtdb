@@ -47,6 +47,13 @@ pub use rtdb_fold_persisted::typed_cell::stored;
 use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE, end_of, micros, timestamp};
 pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, decode_definition_bytes, decode_definition_bytes_shared, decode_definition_shared, definition_id, definitions, encode_definition};
 
+/// The immutable registry address for a lookup.
+/// Writes that own their table use [`definitions`].
+pub fn definitions_table_ref() -> &'static rtdb_storage_encoding::id::TableRef {
+    static TABLE: std::sync::LazyLock<rtdb_storage_encoding::id::TableRef> = std::sync::LazyLock::new(definitions);
+    &TABLE
+}
+
 pub fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
     end_of(cells).map_err(|_| invalid("A stored expiry is not a timestamp"))
 }
@@ -558,6 +565,12 @@ pub fn append_visible<'e, T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_lookups_share_the_address_that_writes_own() {
+        assert_eq!(definitions_table_ref(), &definitions());
+        assert!(std::ptr::eq(definitions_table_ref(), definitions_table_ref()));
+    }
 
     fn def() -> TableDef {
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };

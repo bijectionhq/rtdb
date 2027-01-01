@@ -654,7 +654,7 @@ impl WitnessRead<'_, '_> {
 
     /// Where the selected table was defined again since the witness.
     fn definition_causes(&self) -> Result<Vec<Option<u64>>> {
-        let definition_id = self.view.reads.binary_iid(&cells::definitions(), &cells::definition_id(&self.predicate.table))?;
+        let definition_id = self.view.reads.binary_iid(cells::definitions_table_ref(), &cells::definition_id(&self.predicate.table))?;
         let mut causes = definition_changes(self.view, definition_id, self.at)?;
         causes.extend(self.view.meta().defined_after(&self.table, self.at.basis.version()).map(|version| Some(version.0)));
         Ok(causes)
@@ -1066,7 +1066,7 @@ impl WitnessRead<'_, '_> {
 
 /// The positions at which the definition of a typed table, at `definition` in the registry, changed after `since`.
 fn definition_changes(view: &View<'_>, definition: rtdb_storage_encoding::id::Iid, since: Cut) -> Result<Vec<Option<u64>>> {
-    Ok(view.reads.point(&cells::definitions(), definition)?.iter().filter(|event| event_after(event, since)).map(event_version).collect())
+    Ok(view.reads.point(cells::definitions_table_ref(), definition)?.iter().filter(|event| event_after(event, since)).map(event_version).collect())
 }
 
 pub(super) fn ledger_erase_after(
@@ -1268,7 +1268,7 @@ fn standing_registry<'d>(
     memberships: &[&rtdb_index_witness::witness::MembershipRange], at: Cut,
 ) -> Result<std::result::Result<(&'d Defined, u64), Vec<Option<u64>>>> {
     let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(Err(vec![None])); };
-    let definition_id = view.reads.binary_iid(&cells::definitions(), &cells::definition_id(&name))?;
+    let definition_id = view.reads.binary_iid(cells::definitions_table_ref(), &cells::definition_id(&name))?;
     let redefined = definition_changes(view, definition_id, at)?;
     if !redefined.is_empty() { return Ok(Err(redefined)); }
     let Some(defined) = definitions.get(&name) else { return Ok(Err(vec![None])); };

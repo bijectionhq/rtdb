@@ -1032,14 +1032,14 @@ struct CachedDefinitions(std::sync::OnceLock<(u64, crate::typed::derive::Definit
 /// via [`crate::typed::derive::cached_registry`] while `sys.definitions` is unchanged, falling
 /// back to the snapshot-local memo and full decode when needed.
 pub(in crate::transact) fn definitions_arc(view: &View<'_>) -> Result<crate::typed::derive::DefinitionsMap> {
-    let registry = cells::definitions();
+    let registry = cells::definitions_table_ref();
     if !view_step::definitions_cache_eligible(view.cut == view.head.cut(), view.reads.cut() == view.head.cut()) {
-        return read_definitions(view, view.cut, &registry);
+        return read_definitions(view, view.cut, registry);
     }
     if let Some(cached) = crate::typed::derive::cached_registry(view.head) {
         return Ok(cached.definitions);
     }
-    snapshot_definitions(view, &registry)
+    snapshot_definitions(view, registry)
 }
 
 fn snapshot_definitions(view: &View<'_>, registry: &TableRef) -> Result<crate::typed::derive::DefinitionsMap> {
@@ -1075,7 +1075,7 @@ fn cached_at(view: &View<'_>, cut: Cut) -> Option<crate::typed::derive::Definiti
 
 pub(super) fn definitions_at(view: &View<'_>, cut: Cut) -> Result<crate::typed::derive::DefinitionsMap> {
     if let Some(definitions) = cached_at(view, cut) { return Ok(definitions); }
-    read_definitions(view, cut, &cells::definitions())
+    read_definitions(view, cut, cells::definitions_table_ref())
 }
 
 fn registry_definition(view: &View<'_>, cut: Cut, registry: &TableRef, events: &[StoredEvent]) -> Result<Option<Defined>> {
