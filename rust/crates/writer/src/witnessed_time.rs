@@ -3,7 +3,7 @@
 //! The log answers an append without a time, so each bound comes from a reading that the writer asked for. A bound that the
 //! log does not record yet goes into the next entry, so the writer that comes after this one decides under no earlier time.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, PoisonError, atomic::{AtomicU64, Ordering}};
 
 use rtdb_domain::{lapse::{DurableTimeFact, SafeLowerBound, WitnessedLower}, time::TimeWindow};
 use rtdb_storage_encoding::coord::Lsn;
@@ -17,6 +17,8 @@ use witnessed_time_step as step;
 #[derive(Default)]
 pub struct WitnessedTime {
     state: Mutex<State>,
+    /// Positions excluded by this word can neither take nor put back a reading.
+    fold_hint: AtomicU64,
 }
 
 #[derive(Default)]
@@ -59,59 +61,87 @@ impl State {
 }
 
 impl WitnessedTime {
-    fn state(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(PoisonError::into_inner) }
+    fn state(&self) -> impl std::ops::Deref<Target = State> + '_ {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Publish every transition before releasing the same lock that orders the readings.
+    /// A miss takes effect at the load, while a hit always rechecks the exact state under the lock.
+    fn update<T>(&self, edit: impl FnOnce(&mut State) -> T) -> T {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let result = edit(&mut state);
+        let pending = state.pending.as_ref().map(|pending| pending.carried_at.map(|lsn| lsn.0));
+        self.fold_hint.store(step::fold_hint(pending), Ordering::Release);
+        result
+    }
+
+    fn may_carry(&self, at: Lsn) -> bool {
+        step::may_carry(self.fold_hint.load(Ordering::Acquire), at.0)
+    }
 
     /// Takes a reading that was asked for after `through` was acknowledged. The bound never falls: a later reading can only
     /// know less.
     pub(crate) fn observe(&self, through: Lsn, window: TimeWindow) {
         let Some(folded) = FoldedWitness::sampled(through, window) else { return };
-        let mut state = self.state();
-        if !step::advances(state.latest.map(SafeLowerBound::as_micros), folded.safe_lower().as_micros()) { return; }
-        state.raise(Some(folded.safe_lower()));
-        state.pending = Some(Pending { folded, carried_at: None });
+        self.update(|state| {
+            if !step::advances(state.latest.map(SafeLowerBound::as_micros), folded.safe_lower().as_micros()) { return; }
+            state.raise(Some(folded.safe_lower()));
+            state.pending = Some(Pending { folded, carried_at: None });
+        });
     }
 
     /// The reading that an entry sealed at `at` folds. An entry that is sealed again folds the same one.
     pub(crate) fn unfolded(&self, at: Lsn) -> UnfoldedWitness {
-        let mut state = self.state();
-        let Some(pending) = state.pending.as_mut().filter(|pending| step::can_fold(pending.carried_at.map(|lsn| lsn.0), at.0))
-            else { return UnfoldedWitness(None) };
-        pending.carried_at = Some(at);
-        UnfoldedWitness(Some(pending.folded.clone()))
+        if !self.may_carry(at) { return UnfoldedWitness(None); }
+        self.update(|state| {
+            let Some(pending) = state.pending.as_mut().filter(|pending| step::can_fold(pending.carried_at.map(|lsn| lsn.0), at.0))
+                else { return UnfoldedWitness(None) };
+            pending.carried_at = Some(at);
+            UnfoldedWitness(Some(pending.folded.clone()))
+        })
     }
 
     /// The entries at `from..=through` committed.
     pub(crate) fn committed(&self, from: Lsn, through: Lsn) {
-        let mut state = self.state();
-        let carrier = state.pending.as_ref().and_then(|pending| pending.carried_at);
-        if step::committed(carrier.map(|lsn| lsn.0), from.0, through.0) {
-            state.pending = None;
-        }
+        let candidate = self.fold_hint.load(Ordering::Acquire);
+        if !step::committed(Some(candidate), from.0, through.0) { return; }
+        self.update(|state| {
+            let carrier = state.pending.as_ref().and_then(|pending| pending.carried_at);
+            if step::committed(carrier.map(|lsn| lsn.0), from.0, through.0) {
+                state.pending = None;
+            }
+        });
     }
 
     /// The entry at `at` was sealed again without a reading.
     pub(crate) fn uncarry(&self, at: Lsn) {
-        if let Some(pending) = &mut self.state().pending {
-            pending.carried_at = step::after_reseal(pending.carried_at.map(|lsn| lsn.0), at.0).map(Lsn);
-        }
+        if !self.may_carry(at) { return; }
+        self.update(|state| {
+            if let Some(pending) = &mut state.pending {
+                pending.carried_at = step::after_reseal(pending.carried_at.map(|lsn| lsn.0), at.0).map(Lsn);
+            }
+        });
     }
 
     /// The entries above `head` were withdrawn. Their reading goes into a later one.
     pub(crate) fn discard_carried_above(&self, head: Lsn) {
-        if let Some(pending) = &mut self.state().pending {
-            pending.carried_at = step::after_withdrawal(pending.carried_at.map(|lsn| lsn.0), head.0).map(Lsn);
-        }
+        self.update(|state| {
+            if let Some(pending) = &mut state.pending {
+                pending.carried_at = step::after_withdrawal(pending.carried_at.map(|lsn| lsn.0), head.0).map(Lsn);
+            }
+        });
     }
 
     /// Resumes from what a replay of the committed log knows of time. A reading that the log records already is not folded
     /// again.
     pub(crate) fn resume(&self, replayed: Option<DurableTimeFact>, head: Option<WitnessedLower>) {
-        let mut state = self.state();
-        state.resume(replayed, head);
-        let recorded = step::recorded_floor(replayed.map(|fact| fact.safe_lower_us()), head.map(WitnessedLower::as_micros));
-        state.pending = state.pending.take()
-            .filter(|pending| step::still_pending(recorded, pending.folded.safe_lower().as_micros()))
-            .map(|pending| Pending { carried_at: None, ..pending });
+        self.update(|state| {
+            state.resume(replayed, head);
+            let recorded = step::recorded_floor(replayed.map(|fact| fact.safe_lower_us()), head.map(WitnessedLower::as_micros));
+            state.pending = state.pending.take()
+                .filter(|pending| step::still_pending(recorded, pending.folded.safe_lower().as_micros()))
+                .map(|pending| Pending { carried_at: None, ..pending });
+        });
     }
 
     /// The bound that the next entry folds.
@@ -129,6 +159,52 @@ mod tests {
     fn reading(lower: u64) -> TimeWindow { TimeWindow::from_bound(lower, 50).unwrap() }
 
     fn pending(time: &WitnessedTime) -> Option<i64> { time.pending_lower().map(SafeLowerBound::as_micros) }
+
+    #[test]
+    fn only_a_possible_carrier_needs_the_lock_and_both_extremes_remain_exact() {
+        let positions = [0, 1, 5, 6, 512, u64::MAX - 1, u64::MAX].map(Lsn);
+        for at in positions {
+            let time = WitnessedTime::default();
+            assert!(!time.may_carry(Lsn(5)));
+            assert!(time.unfolded(at).is_empty());
+            time.observe(Lsn(0), reading(1_000));
+            assert!(positions.iter().all(|pos| time.may_carry(*pos)));
+            assert_eq!(time.unfolded(at).len(), 1);
+            for other in positions {
+                if other == at { continue; }
+                if at.0 != u64::MAX { assert!(!time.may_carry(other)); }
+                time.committed(other, other);
+                assert!(time.unfolded(other).is_empty());
+                time.uncarry(other);
+                assert!(time.unfolded(other).is_empty());
+                assert_eq!(time.unfolded(at).len(), 1);
+            }
+            time.uncarry(at);
+            assert_eq!(time.unfolded(Lsn(5)).len(), 1);
+            time.discard_carried_above(Lsn(4));
+            assert_eq!(time.unfolded(Lsn(6)).len(), 1);
+            time.resume(None, None);
+            assert_eq!(time.unfolded(at).len(), 1);
+            time.committed(Lsn(at.0.saturating_sub(1)), Lsn(at.0.saturating_add(1)));
+            assert!(!time.may_carry(Lsn(5)));
+            assert!(time.unfolded(at).is_empty());
+        }
+    }
+
+    #[test]
+    fn replacing_an_in_flight_witness_exposes_the_new_reading_to_the_next_frame() {
+        let time = WitnessedTime::default();
+        time.observe(Lsn(4), reading(1_000));
+        assert_eq!(time.unfolded(Lsn(5)).len(), 1);
+        time.observe(Lsn(4), reading(900));
+        assert!(!time.may_carry(Lsn(6)));
+        time.observe(Lsn(4), reading(2_000));
+        time.committed(Lsn(5), Lsn(5));
+        assert_eq!(time.unfolded(Lsn(6))[0].safe_lower().as_micros(), 2_000);
+        time.resume(DurableTimeFact::from_persisted(2_000, None, rtdb_domain::lapse::ClockBounds::DEFAULT), None);
+        assert!(!time.may_carry(Lsn(6)));
+        assert!(time.unfolded(Lsn(6)).is_empty());
+    }
 
     #[test]
     fn the_inline_reading_belongs_to_the_capture_that_took_it() {

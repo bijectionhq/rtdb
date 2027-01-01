@@ -8,6 +8,23 @@ use vstd::prelude::*;
 ))]
 pub(super) fn advances(latest: Option<i64>, sample: i64) -> bool { match latest { None => true, Some(bound) => sample > bound } }
 
+/// No reading, an unassigned reading, or the position carrying it.
+/// A carrier at either extreme only adds a possible check under the lock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    pending is None ==> out == 0,
+    pending matches Some(None) ==> out == u64::MAX,
+    pending matches Some(Some(at)) ==> out == at,
+))]
+pub(super) fn fold_hint(pending: Option<Option<u64>>) -> u64 {
+    match pending { None => 0, Some(None) => u64::MAX, Some(Some(at)) => at }
+}
+
+/// Every unassigned reading and every carrier at this position needs the exact check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (hint == u64::MAX || hint == at),
+))]
+pub(super) fn may_carry(hint: u64, at: u64) -> bool { hint == u64::MAX || hint == at }
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (carrier is None || carrier == Some(at)),
 ))]
