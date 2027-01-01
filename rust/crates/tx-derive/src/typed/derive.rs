@@ -1086,8 +1086,9 @@ fn derive_table_batch(
     }
     if track_expiry && let Some(changes) = automatic_expiries {
         for (iid, row) in single.into_iter().chain(rows) {
-            let before = row.before.ok_or_else(crate::errors::invalid_record)?;
-            changes.move_row(table, iid, &before, &RowEnds::of(&row.held));
+            let mut before = row.before.ok_or_else(crate::errors::invalid_record)?;
+            let after = endings(&row.held, &mut before.row_key);
+            changes.move_row(table, iid, before, &after);
         }
     }
     Ok(labels)
@@ -1499,16 +1500,16 @@ fn check_recorded_consumed(
 pub struct ExpiryChanges<'a> {
     changes: &'a mut BTreeMap<ExpiryDeadline, bool>,
     /// By row, and without the rows whose changes are derived already.
-    erased: BTreeMap<TableRef, BTreeMap<Iid, Vec<VersionName>>>,
+    erased: BTreeMap<&'a TableRef, BTreeMap<Iid, Vec<VersionName>>>,
 }
 
 impl<'a> ExpiryChanges<'a> {
     pub fn beside(
-        changes: &'a mut BTreeMap<ExpiryDeadline, bool>, masked: &[(&TableRef, Iid, &[EraseMark])],
+        changes: &'a mut BTreeMap<ExpiryDeadline, bool>, masked: &[(&'a TableRef, Iid, &[EraseMark])],
     ) -> Self {
-        let mut erased: BTreeMap<TableRef, BTreeMap<Iid, Vec<VersionName>>> = BTreeMap::new();
+        let mut erased: BTreeMap<&TableRef, BTreeMap<Iid, Vec<VersionName>>> = BTreeMap::new();
         for (table, iid, versions) in masked {
-            erased.entry((*table).clone()).or_default().entry(*iid).or_default().extend(versions.iter().map(|mark| {
+            erased.entry(*table).or_default().entry(*iid).or_default().extend(versions.iter().map(|mark| {
                 VersionName { time: mark.time.0, version: mark.version, ordinal: mark.ordinal }
             }));
         }
@@ -1519,37 +1520,55 @@ impl<'a> ExpiryChanges<'a> {
         self.erased.keys().any(|table| typed_table_key(table).is_some())
     }
 
-    fn move_row(&mut self, table: &TableRef, iid: Iid, before: &RowEnds, after: &RowEnds) {
+    fn move_row(&mut self, table: &TableRef, iid: Iid, before: RowEnds, after: &[Ending]) {
         let erased = self.erased.get_mut(table).and_then(|rows| rows.remove(&iid)).unwrap_or_default();
-        let Some(row_key) = before.row_key.as_ref().or(after.row_key.as_ref()) else { return };
-        self.changes.extend(row_ends::end_changes(&before.ends, &after.ends, &erased).into_iter().map(|change| {
-            (ExpiryDeadline::row(RowAddress { table: table.clone(), row_key: row_key.clone() }, change.at), change.armed)
-        }));
+        record_deadlines(self.changes, table, before.row_key, &before.ends, after, &erased);
     }
 
     /// Moves the rows that lose versions and of which the record writes none. No table of the staged write names them.
     fn end_unwritten_rows(
-        mut self, definitions: &DefinitionsView, histories: &dyn RowHistories, base: &HeadState,
+        self, definitions: &DefinitionsView, histories: &dyn RowHistories, base: &HeadState,
         meta: &rtdb_fold_persisted::history::DbHead,
     ) -> Result<()> {
-        let left: Vec<(TableRef, Iid, &Defined)> = self.erased.iter().filter_map(|(table, rows)| {
-            let (_, defined) = typed_definition(definitions, table)?;
-            defined.def.expires.then_some((table, rows, defined))
-        }).flat_map(|(table, rows, defined)| rows.keys().map(move |iid| (table.clone(), *iid, defined))).collect();
-        // A decision learns of each history it did not read before it decides again, so that one more round reads them all.
-        // The record erases versions of each of these rows, so a cell that no reader decodes keeps none of them. Where that
-        // cell is the end itself the index goes on naming the row, and the review of the erase finds it there.
-        let asked = left.iter().map(|(table, iid, _)| histories.standing(table, *iid, Timestamp::MIN)).collect::<Vec<_>>();
-        for ((table, iid, defined), history) in left.iter().zip(asked) {
-            let held = asserted(defined, table, generation_of(meta, table), history?, base.snapshot().lineage_erasures())?;
-            let stood = RowEnds::of(&held);
-            self.move_row(table, *iid, &stood, &stood);
+        let Self { changes, erased } = self;
+        let mut result = Ok(());
+        for (table, rows) in erased {
+            if rows.is_empty() { continue; }
+            let Some((_, defined)) = typed_definition(definitions, table) else { continue };
+            if !defined.def.expires { continue; }
+            let generation = generation_of(meta, table);
+            for (iid, erased) in rows {
+                // Ask for every missing history in this round, keeping the first error in table and row order.
+                let history = histories.standing(table, iid, Timestamp::MIN);
+                if result.is_err() { continue; }
+                result = history.and_then(|events| {
+                    let held = asserted(defined, table, generation, events, base.snapshot().lineage_erasures())?;
+                    let RowEnds { row_key, ends } = RowEnds::of(&held);
+                    record_deadlines(changes, table, row_key, &ends, &ends, &erased);
+                    Ok(())
+                });
+            }
         }
-        Ok(())
+        result
     }
 }
 
-/// The ends of the versions of one row that stand, and the row's key where one has an end.
+fn record_deadlines(
+    changes: &mut BTreeMap<ExpiryDeadline, bool>, table: &TableRef, row_key: Option<Vec<u8>>,
+    before: &[Ending], after: &[Ending], erased: &[VersionName],
+) {
+    let Some(row_key) = row_key else { return };
+    let mut edits = row_ends::end_changes(before, after, erased);
+    let Some(last) = edits.pop() else { return };
+    for edit in edits {
+        let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
+        changes.insert(ExpiryDeadline::row(row, edit.at), edit.armed);
+    }
+    let row = RowAddress { table: table.clone(), row_key };
+    changes.insert(ExpiryDeadline::row(row, last.at), last.armed);
+}
+
+/// The ends that stand before a write, and the key shared by both sides of the change.
 struct RowEnds {
     row_key: Option<Vec<u8>>,
     ends: Vec<Ending>,
@@ -1557,14 +1576,18 @@ struct RowEnds {
 
 impl RowEnds {
     fn of(held: &[Asserted<Image>]) -> Self {
-        let mut of = Self { row_key: None, ends: Vec::new() };
-        for Asserted { image: Image { row, version }, .. } in held {
-            let Some(at) = row.expires else { continue };
-            of.row_key.get_or_insert_with(|| row.key());
-            of.ends.push(Ending { name: VersionName { time: version.system_from, version: version.version, ordinal: version.ordinal }, at });
-        }
-        of
+        let mut row_key = None;
+        let ends = endings(held, &mut row_key);
+        Self { row_key, ends }
     }
+}
+
+fn endings(held: &[Asserted<Image>], row_key: &mut Option<Vec<u8>>) -> Vec<Ending> {
+    held.iter().filter_map(|Asserted { image: Image { row, version }, .. }| {
+        let at = row.expires?;
+        row_key.get_or_insert_with(|| row.key());
+        Some(Ending { name: VersionName { time: version.system_from, version: version.version, ordinal: version.ordinal }, at })
+    }).collect()
 }
 
 /// The definition that a registry event writes, or the newest that its row held where it writes none.
@@ -2267,12 +2290,63 @@ mod tests {
         let changed = |erased: &[u64], before: &[(u64, i64)], after: &[(u64, i64)]| {
             let marks: Vec<_> = erased.iter().map(|&version| mark(version)).collect();
             let mut changes = BTreeMap::new();
-            ExpiryChanges::beside(&mut changes, &[(&table, iid, marks.as_slice())]).move_row(&table, iid, &ends(before), &ends(after));
+            let (mut before, after) = (ends(before), ends(after));
+            before.row_key = before.row_key.or(after.row_key);
+            ExpiryChanges::beside(&mut changes, &[(&table, iid, marks.as_slice())]).move_row(&table, iid, before, &after.ends);
             changes.into_iter().map(|(deadline, armed)| (deadline.at_micros, armed)).collect::<Vec<_>>()
         };
         assert_eq!(changed(&[1], &[(1, 50)], &[(1, 50)]), [(50, false)], "the last version of the row");
         assert!(changed(&[1], &[(1, 50), (2, 50)], &[(1, 50), (2, 50)]).is_empty(), "another version has the same end");
         assert_eq!(changed(&[1], &[(1, 50), (2, 60)], &[(2, 60), (3, 70)]), [(50, false), (70, true)], "beside a change of the row");
+        assert_eq!(changed(&[], &[], &[(1, 70)]), [(70, true)]);
+        let before = ends(&[(1, 50)]);
+        let address = before.row_key.as_ref().unwrap().as_ptr();
+        let mut changes = BTreeMap::new();
+        ExpiryChanges::beside(&mut changes, &[]).move_row(&table, iid, before, &[]);
+        assert_eq!(changes.keys().next().unwrap().row.row_key.as_ptr(), address);
+    }
+
+    #[test]
+    fn erased_rows_borrow_the_table_and_request_all_missing_histories_in_one_round() {
+        struct Missing(std::cell::RefCell<Vec<Iid>>);
+        impl RowHistories for Missing {
+            fn believed(&self, _: &TableRef, _: Iid, _: Timestamp) -> Result<&[StoredEvent]> { unreachable!() }
+            fn standing(&self, _: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
+                assert_eq!(from, Timestamp::MIN);
+                self.0.borrow_mut().push(iid);
+                if iid == Iid([1; 16]) {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::READ_SET_MISS, "Missing first history"));
+                }
+                Err(crate::errors::invalid_record())
+            }
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { unreachable!() }
+            fn shown(&self, _: &ShownRead) -> Result<&Shown> { unreachable!() }
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> { unreachable!() }
+            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<&[StoredEvent]>> { unreachable!() }
+        }
+        let store = rtdb_unit_store::memory::writer();
+        let head = HeadState::empty(
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let mut defined = parts();
+        defined.def.expires = true;
+        let table = defined.def.table.table_ref();
+        let definitions = DefinitionsView::Owned([(defined.def.table.clone(), Arc::new(defined))].into());
+        let marks = [EraseMark { time: Timestamp(10), version: 1, ordinal: 0 }];
+        let mut changed = BTreeMap::new();
+        let mut expiries = ExpiryChanges::beside(&mut changed, &[
+            (&table, Iid([3; 16]), &marks), (&table, Iid([1; 16]), &marks),
+            (&table, Iid([2; 16]), &marks), (&table, Iid([3; 16]), &marks),
+        ]);
+        assert!(std::ptr::eq(*expiries.erased.keys().next().unwrap(), &table));
+        expiries.move_row(&table, Iid([2; 16]), RowEnds::of(&[]), &[]);
+        let histories = Missing(Default::default());
+        let error = expiries.end_unwritten_rows(&definitions, &histories, &head, &head.meta).unwrap_err();
+        assert!(error.code.is(&rtdb_fold_persisted::errors::READ_SET_MISS));
+        assert_eq!(histories.0.into_inner(), [Iid([1; 16]), Iid([3; 16])]);
+        assert!(changed.is_empty());
     }
 
     fn row(id: &[u8], part: &[u8]) -> Row {
