@@ -225,7 +225,9 @@ pub fn gather_column_rows(
     sources: &[ColumnBatch], rows: &[(usize, usize)], position: usize, memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
     let held = picks::all_held(rows, sources.len(), |page| {
-        sources.get(page).filter(|batch| position < batch.columns.len()).map_or(0, |batch| batch.len)
+        sources.get(page)
+            .filter(|batch| picks::columns_fit(&[position], batch.columns.len()))
+            .map_or(0, |batch| batch.len)
     });
     if !held { return Err(invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch")); }
     gather_column(sources, rows, position, GatherCustody::Compact, memory)

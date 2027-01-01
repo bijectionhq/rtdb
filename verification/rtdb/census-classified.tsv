@@ -9559,6 +9559,7 @@ rust/crates/columnar/src/funded.rs	wrap_relayout	shell	Look up backing owners an
 rust/crates/columnar/src/gather.rs	detached	shell	copies a selection of one layout whole, or each fragment on its own; gather_step counts the rows of a fragment
 rust/crates/columnar/src/gather.rs	gather_batch_spans	shell	unwraps the sole whole_source or funds gather_scratch before passing laid_out picks to gather_rows
 rust/crates/columnar/src/gather.rs	gather_column	shell	Route compact gathers through gather_step::try_scalars and otherwise borrow the selected Arrow cells.
+rust/crates/columnar/src/gather.rs	gather_column_rows	shell	Supply picks::all_held with each referenced batch length, zero when picks::columns_fit rejects the column, then delegate to compact gather.
 rust/crates/columnar/src/gather.rs	gather_scalars	shell	Read Arrow layouts for uniform_source, reserve scalar_descriptors and validity_bytes, and interleave funded arrays.
 rust/crates/columnar/src/gather.rs	byte_payload	shell	Downcast Arrow arrays and read selected slots through row_span or long_row_span. Check null payloads with hides_bytes and accumulate scalar_offsets plus slot lengths with visible_after.
 rust/crates/columnar/src/gather.rs	scalar_payload	shell	Dispatch variable-width Arrow types to byte_payload and charge fixed-width rows with arguments_step::all_of.
