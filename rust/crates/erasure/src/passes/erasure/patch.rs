@@ -138,6 +138,10 @@ pub(super) enum ReachedPages<'a> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReachedPages<'_> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires match self {
+            Self::Selected(pages) => vstd::std_specs::btree::btree_set_inv(pages),
+            Self::Whole(_) | Self::Untouched => true,
+        },
         ensures out <==> (match self {
             Self::Selected(pages) => pages@.contains(*page),
             Self::Whole(pages) => pages.start <= *page && *page < pages.end,
@@ -146,7 +150,18 @@ impl ReachedPages<'_> {
     ))]
     pub(super) fn contains(&self, page: &u32) -> bool {
         match self {
-            Self::Selected(pages) => pages.contains(page),
+            Self::Selected(pages) => {
+                let found = pages.contains(page);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    reveal(vstd::laws_cmp::obeys_cmp);
+                    reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+                    reveal(vstd::laws_cmp::obeys_cmp_ord);
+                    reveal(vstd::laws_cmp::obeys_cmp_concrete_eq);
+                    vstd::std_specs::btree::lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq(pages, page, found);
+                }
+                found
+            }
             Self::Whole(pages) => pages.start <= *page && *page < pages.end,
             Self::Untouched => false,
         }

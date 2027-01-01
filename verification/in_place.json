@@ -62308,6 +62308,9 @@
       }
     },
     "rust/crates/erasure": {
+      "in_part": [
+        "rust/crates/erasure/src/passes/erasure/patch.rs"
+      ],
       "required": {
         "rtdb_erasure::asked_step::asked_at": "rust/crates/erasure/src/asked_step.rs",
         "rtdb_erasure::audits::Audits::default": "rust/crates/erasure/src/audits.rs",
