@@ -87576,9 +87576,9 @@
         "put_span_duplicate": {
           "function": "rtdb_fold_persisted::live::state::table_step::extend_put_span",
           "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
-          "find": "Ordering::Equal => row.0 == 0 && span.distinct",
-          "replace": "Ordering::Equal => span.distinct",
-          "defect": "Forget repeated IIDs."
+          "find": "Ordering::Equal => span.iid_count,",
+          "replace": "Ordering::Equal => span.iid_count.saturating_add(1),",
+          "defect": "Count repeated IIDs as distinct."
         },
         "put_span_interval": {
           "function": "rtdb_fold_persisted::live::state::table_step::extend_put_span",
@@ -87597,9 +87597,9 @@
         "put_span_seed": {
           "function": "rtdb_fold_persisted::live::state::table_step::initial_put_span",
           "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
-          "find": "through: 0, distinct: true",
-          "replace": "through: 0, distinct: false",
-          "defect": "Treat a single put as a duplicate."
+          "find": "through: 0, iid_count: 1",
+          "replace": "through: 0, iid_count: 0",
+          "defect": "Seed the initial put span with zero distinct IIDs."
         },
         "put_span_tie": {
           "function": "rtdb_fold_persisted::live::state::table_step::extend_put_span",
