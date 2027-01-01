@@ -1,7 +1,7 @@
 use rtdb_value::error::public;
 use futures::{future::{Either, join_all, select}, lock::Mutex};
 use tokio_util::sync::CancellationToken;
-use std::{collections::{BTreeMap, BTreeSet, VecDeque}, ops::ControlFlow, sync::{Arc, OnceLock}};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, VecDeque}, ops::ControlFlow, sync::{Arc, OnceLock}};
 
 use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField};
@@ -146,6 +146,15 @@ pub trait ScanEvaluator: BatchWork + Clone + Send + 'static {
     fn zone(&self) -> ZoneId;
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value>;
     async fn select_filter(&self, filter: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection>;
+}
+
+/// Page tests need a literal only for the lifetime of the scan description.
+async fn page_operand<'a>(execution: &impl ScanEvaluator, expression: &'a Expr) -> Result<Cow<'a, Value>> {
+    if let Expr::Literal(value) = expression {
+        execution.check_cancelled()?;
+        return Ok(Cow::Borrowed(value));
+    }
+    execution.evaluate_constant(expression).await.map(Cow::Owned)
 }
 
 #[derive(Clone, Copy)]
@@ -796,9 +805,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let read = Arc::clone(&self.read);
         let execution = &read.evaluator;
         let seed = read.snapshot.stats_seed();
-        let predicate_test = PageTest::for_scan(&read.scan, seed, execution.zone(), |expression| async move {
-            execution.evaluate_constant(expression).await
-        }).await?;
+        let predicate_test = PageTest::for_scan(&read.scan, seed, execution.zone(), |expr| page_operand(execution, expr)).await?;
         let visibility_test = PageTest::for_visibility(&self.visibility, seed);
         let zone_map_query = self.scan_zone_map_query();
         let table = &read.scan.table.name.table;
@@ -2110,6 +2117,16 @@ mod pruning_tests {
             PredicateSelection::from_bits(std::iter::repeat_n(true, input.len), &self.0)
         }
         fn cancellation(&self) -> Option<[&tokio_util::sync::CancellationToken; 2]> { None }
+    }
+
+    #[tokio::test]
+    async fn page_operands_borrow_literals_and_keep_execution_values_in_the_current_binding() {
+        let work = TestEval(MemoryBudget::new(1 << 20));
+        let literal = Expr::Literal(Value::Utf8("v".repeat(8192)));
+        let Expr::Literal(value) = &literal else { unreachable!() };
+        assert!(matches!(page_operand(&work, &literal).await.unwrap(), Cow::Borrowed(v) if std::ptr::eq(v, value)));
+        let parameter = Expr::Parameter { index: 0, data_type: value.logical_type() };
+        assert!(matches!(page_operand(&work, &parameter).await.unwrap(), Cow::Owned(Value::Null)));
     }
 
     struct RecordingObservation(parking_lot::Mutex<ScanCounts>);

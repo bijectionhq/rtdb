@@ -5,7 +5,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_metadata_step;
 
-use std::{convert::Infallible, future::Future, ops::Bound};
+use std::{borrow::Cow, convert::Infallible, future::Future, ops::Bound};
 use rtdb_columnar::may_have_date64;
 
 use rtdb_format::{
@@ -81,7 +81,7 @@ impl PageTest {
     /// `seed` is the stats seed the scanned database's meta-file blooms were written under.
     /// `zone` is the session zone, in which the residual filter places a date or local timestamp beside a zoned one.
     pub async fn for_scan<'scan, F>(scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: impl Fn(&'scan Expr) -> F) -> Result<Self>
-    where F: Future<Output = Result<Value>> {
+    where F: Future<Output = Result<Cow<'scan, Value>>> {
         let mut tests = Vec::with_capacity(scan.predicates.len());
         for predicate in &scan.predicates { tests.push(Box::pin(Self::build(predicate, scan, seed, zone, &evaluate)).await?); }
         Ok(all(tests))
@@ -92,7 +92,7 @@ impl PageTest {
     }
 
     async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
-    where F: Future<Output = Result<Value>> {
+    where F: Future<Output = Result<Cow<'scan, Value>>> {
         if let Some(decided) = Self::constant(expr, evaluate).await { return Ok(decided); }
         match expr {
             Expr::Unary { op: UnaryOp::IsNull, expr } =>
@@ -111,7 +111,7 @@ impl PageTest {
         op: BinaryOp, left: &'scan Expr, right: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId,
         evaluate: &impl Fn(&'scan Expr) -> F,
     ) -> Result<Self>
-    where F: Future<Output = Result<Value>> {
+    where F: Future<Output = Result<Cow<'scan, Value>>> {
         if is_ordering(op) { return Self::sided(op, left, right, scan, seed, zone, evaluate).await; }
         if !matches!(op, BinaryOp::And | BinaryOp::Or) { return Ok(Self::Always); }
         let left = Box::pin(Self::build(left, scan, seed, zone, evaluate)).await?;
@@ -123,9 +123,9 @@ impl PageTest {
     /// The test of a comparison between constants, or `None` for any other predicate. A comparison that fails is left to the
     /// rows, since a table without rows never makes it.
     async fn constant<'scan, F>(expr: &'scan Expr, evaluate: &impl Fn(&'scan Expr) -> F) -> Option<Self>
-    where F: Future<Output = Result<Value>> {
+    where F: Future<Output = Result<Cow<'scan, Value>>> {
         if !compares_constants(expr) { return None; }
-        let truth = page_metadata_step::known_truth(evaluate(expr).await.map(|value| matches!(value, Value::Bool(true))));
+        let truth = page_metadata_step::known_truth(evaluate(expr).await.map(|value| matches!(value.as_ref(), Value::Bool(true))));
         Some(if page_metadata_step::leaves_rows(truth) { Self::Always } else { Self::Never })
     }
 
@@ -144,7 +144,7 @@ impl PageTest {
     async fn like<'scan, F>(
         column: Option<&'scan Field>, pattern: &'scan Expr, seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F,
     ) -> Result<Self>
-    where F: Future<Output = Result<Value>> {
+    where F: Future<Output = Result<Cow<'scan, Value>>> {
         let Some(column) = column else { return Ok(Self::Always) };
         let ty = match &column.data_type { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
         if *ty != LogicalType::Scalar(ScalarType::Utf8) { return Ok(Self::Always); }
@@ -153,7 +153,7 @@ impl PageTest {
             Expr::Literal(value) => value,
             Expr::Parameter { .. } => {
                 bound = evaluate(pattern).await?;
-                &bound
+                bound.as_ref()
             }
             _ => return Ok(Self::Always),
         };
@@ -173,20 +173,16 @@ impl PageTest {
     async fn member<'scan, F>(
         column: Option<&'scan Field>, values: &'scan [Expr], seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F,
     ) -> Result<Self>
-    where F: Future<Output = Result<Value>> {
+    where F: Future<Output = Result<Cow<'scan, Value>>> {
         let Some(column) = column else { return Ok(Self::Always) };
         if !values.iter().all(is_constant) { return Ok(Self::Always); }
         let mut tests = Vec::with_capacity(values.len());
         for item in values {
             let value = evaluate(item).await?;
-            tests.push(Self::member_value(Compared::of(column, zone), value, seed)?);
+            if matches!(value.as_ref(), Value::Null | Value::Undefined) { continue; }
+            tests.push(Self::equality(Compared::of(column, zone), &value, seed)?);
         }
         Ok(any(tests))
-    }
-
-    fn member_value(compared: Compared<'_>, value: Value, seed: StatsSeed) -> Result<Self> {
-        if matches!(value, Value::Null | Value::Undefined) { return Ok(Self::Never); }
-        Self::comparison(BinaryOp::Eq, compared, value, true, seed)
     }
 
     /// The test of `left op right`, where one of them is a column and the other a constant.
@@ -194,7 +190,7 @@ impl PageTest {
         op: BinaryOp, left: &'scan Expr, right: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId,
         evaluate: &impl Fn(&'scan Expr) -> F,
     ) -> Result<Self>
-    where F: Future<Output = Result<Value>> {
+    where F: Future<Output = Result<Cow<'scan, Value>>> {
         let (first, second) = (tested_column(scan, left), tested_column(scan, right));
         let side = page_metadata_step::tested_side(first.is_some(), second.is_some(), is_constant(left), is_constant(right));
         let (column, value, column_first) = match side {
@@ -208,7 +204,7 @@ impl PageTest {
     }
 
     /// The test of `column op value`, or of `value op column`.
-    fn comparison(op: BinaryOp, compared: Compared<'_>, value: Value, column_first: bool, seed: StatsSeed) -> Result<Self> {
+    fn comparison(op: BinaryOp, compared: Compared<'_>, value: Cow<'_, Value>, column_first: bool, seed: StatsSeed) -> Result<Self> {
         // The summary of a page says nothing against `<>`.
         let Some(relation) = op.relation().filter(|relation| *relation != Relation::NotEq) else { return Ok(Self::Always) };
         let relation = if column_first { relation } else { mirrored(relation) };
@@ -227,7 +223,7 @@ impl PageTest {
     }
 
     /// The test of `column relation value`, where the relation is not equality.
-    fn ordered(relation: Relation, compared: Compared<'_>, value: Value) -> Self {
+    fn ordered(relation: Relation, compared: Compared<'_>, value: Cow<'_, Value>) -> Self {
         let Some(bytes) = ordered_bytes(&value) else { return Self::numeric(relation, compared, &value) };
         // Two kinds of bytes compare as signed bytes in the shared order, which no stored bound orders.
         if compared.data_type.any_scalar_leg(|leg| is_byte_backed(leg) && !same_byte_kind(leg, &value)) { return Self::Always; }
@@ -239,7 +235,7 @@ impl PageTest {
         let column = compared.name.to_owned();
         Ok(match (byte_slice(value), presence_leg(value)) {
             (Some(bytes), _) => Self::Column(ColumnTest::ByteEq {
-                column, bytes: bytes.to_vec(), positions: BloomFilter::byte_value_positions(value, seed)?,
+                column, bytes: byte_bound_prefix(bytes).to_vec(), positions: BloomFilter::byte_value_positions(value, seed)?,
             }),
             (None, Some(leg)) => Self::Column(ColumnTest::Presence { column, leg }),
             (None, None) => Self::numeric(Relation::Eq, compared, value),
@@ -262,7 +258,7 @@ impl PageTest {
         let digest = page_metadata_step::digest_element(column == COL_UNITS, matches!(item, Value::Binary(_)));
         Ok(Self::Column(ColumnTest::ListElementByteEq {
             column: column.to_owned(),
-            bytes: bytes.to_vec(),
+            bytes: byte_bound_prefix(bytes).to_vec(),
             positions: BloomFilter::byte_value_positions(item, seed)?,
             unit_digest: digest.then(|| KeyId::of(bytes).0),
         }))
@@ -575,7 +571,7 @@ mod tests {
     use rtdb_storage_encoding::{id::Keyword, ordered::StructFields};
 
     fn comparison(op: BinaryOp, name: &str, data_type: &LogicalType, value: Value, column_first: bool) -> PageTest {
-        PageTest::comparison(op, Compared { name, data_type, zone: ZoneId::utc() }, value, column_first,
+        PageTest::comparison(op, Compared { name, data_type, zone: ZoneId::utc() }, Cow::Owned(value), column_first,
             rtdb_keys::memory::stats_seed()).unwrap()
     }
 
@@ -589,7 +585,7 @@ mod tests {
         let seed = rtdb_keys::memory::stats_seed();
         rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, true, seed, &mut columns).unwrap();
         let page = LeafColumns::new(columns);
-        let kept = PageTest::comparison(op, Compared { name: "x", data_type: &ty, zone }, value.clone(), true, seed).unwrap()
+        let kept = PageTest::comparison(op, Compared { name: "x", data_type: &ty, zone }, Cow::Borrowed(value), true, seed).unwrap()
             .matches(&page.statistics().unwrap()).unwrap();
         let accepts = |cell: &Value| {
             if matches!(cell, Value::Null) { return false; }
@@ -673,14 +669,13 @@ mod tests {
                 access: ScanAccess::Full { claim: None }, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
                 clamp_valid_time: false, predicates: vec![Expr::binary(BinaryOp::Or, equal(stored.expression(), wanted), missing)],
             };
-            let evaluate = |expr: &Expr| {
-                let value = match expr {
-                    Expr::Literal(value) => value.clone(),
-                    Expr::Binary { left, right, .. } => Value::Bool(left == right),
+            async fn evaluate(expr: &Expr) -> Result<Cow<'_, Value>> {
+                Ok(match expr {
+                    Expr::Literal(value) => Cow::Borrowed(value),
+                    Expr::Binary { left, right, .. } => Cow::Owned(Value::Bool(left == right)),
                     other => panic!("{other:?}"),
-                };
-                async move { Ok(value) }
-            };
+                })
+            }
             let test = PageTest::for_scan(&scan, seed, ZoneId::utc(), evaluate).await.unwrap();
             assert_eq!(test.matches(&summary(&cells).statistics().unwrap()).unwrap(), kept, "{cells:?} = {wanted}");
         }
@@ -804,7 +799,7 @@ mod tests {
             access: ScanAccess::Full { claim: None }, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, predicates,
         };
-        let evaluate = |_: &Expr| std::future::ready(Ok(Value::Null));
+        async fn evaluate(_: &Expr) -> Result<Cow<'_, Value>> { unreachable!() }
         let count = |name: &str, root: Value, cells: Value| Value::Struct(StructFields::from([
             ("col-name".into(), Value::Utf8(name.into())), ("root-col?".into(), root), ("count".into(), cells),
         ]));
@@ -860,10 +855,10 @@ mod tests {
             LeafColumns::new(columns)
         };
         let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let evaluate = |expr: &Expr| {
+        async fn evaluate(expr: &Expr) -> Result<Cow<'_, Value>> {
             assert!(matches!(expr, Expr::Parameter { index: 0, .. }));
-            async { Ok(Value::Utf8("café_%".into())) }
-        };
+            Ok(Cow::Owned(Value::Utf8("café_%".into())))
+        }
         let long = "x".repeat(BYTE_BOUND_PREFIX - 1);
         for (pattern, cells) in [
             (literal("ab%cd"), vec![("aa", false), ("ab", true), ("ab-cd", true), ("ac", false)]),
@@ -899,6 +894,7 @@ mod tests {
         let miss = LeafColumns::new(vec![byte_statistics("payload", Some(empty))]);
         for value in [
             Value::Utf8("café".into()),
+            Value::Utf8("a".repeat(BYTE_BOUND_PREFIX + 1)),
             Value::Binary(vec![0, 255, 8]),
             Value::FixedSizeBinary(vec![7, 0, 255]),
             Value::Keyword(Keyword::from_name("ns/café")),
@@ -914,6 +910,9 @@ mod tests {
             assert!(stats.root_column("payload").unwrap().bloom().is_some(), "{value:?}");
             for column_first in [false, true] {
                 let test = comparison(BinaryOp::Eq, "payload", &ty, value.clone(), column_first);
+                let PageTest::Column(ColumnTest::ByteEq { bytes, positions, .. }) = &test else { panic!() };
+                assert_eq!(bytes.as_slice(), byte_bound_prefix(byte_slice(&value).unwrap()));
+                assert_eq!(*positions, BloomFilter::byte_value_positions(&value, rtdb_keys::memory::stats_seed()).unwrap());
                 assert!(test.matches(&stats).unwrap(), "{value:?}");
                 assert!(!test.matches(&miss.statistics().unwrap()).unwrap(), "{value:?}");
             }
@@ -1063,10 +1062,10 @@ mod tests {
             clamp_valid_time: false,
             predicates,
         };
-        let eval_const = |expr: &Expr| {
-            let val = match expr { Expr::Literal(v) => v.clone(), _ => Value::Null };
-            async move { Ok(val) }
-        };
+        async fn eval_const(expr: &Expr) -> Result<Cow<'_, Value>> {
+            let Expr::Literal(value) = expr else { unreachable!() };
+            Ok(Cow::Borrowed(value))
+        }
 
         for column in [SystemColumn::ValidFrom, SystemColumn::ValidTo, SystemColumn::SystemTo] {
             let field = Field { name: column.name().into(), data_type: column.logical_type().unwrap(), ..place_col.clone() };
