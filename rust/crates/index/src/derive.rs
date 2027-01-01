@@ -296,7 +296,11 @@ fn assert_put<I: ProjectableImage>(
         if let Some(stamp) = stamp {
             for target in indexes {
                 let change = entry_changes::put(holding(&target.projection), replaced);
-                write_changes(target, stamp, &image, &[change], delta.entry(target.key.clone()).or_default());
+                let entries = match delta.get_mut(&target.key) {
+                    Some(entries) => entries,
+                    None => delta.entry(target.key.clone()).or_default(),
+                };
+                write_changes(target, stamp, &image, &[change], entries);
             }
         }
         held.push(Asserted { image, remaining: vec![replaced] });
@@ -349,6 +353,34 @@ mod tests {
         type Backfill = ();
         fn project<'a>(&'a self, _: &'a [()]) -> impl RowImage + 'a { self }
         fn expires(&self) -> Option<i64> { Some(71) }
+    }
+
+    #[test]
+    fn a_batch_of_puts_reuses_sections_by_table_and_generation_including_empty_projections() {
+        let target = |schema: &str, generation, kind| IndexTarget::unrouted(TableRef::new(schema, "docs"), generation, Projection {
+            kind, partitions: vec![], filters: vec![], sums: vec![], typed_recipe: None,
+        });
+        let rows = || Kind::Ordered(Ordered::Rows { columns: vec!["value".into()] });
+        let indexes = [
+            target("app", 1, rows()), target("app", 2, rows()), target("archive", 1, rows()),
+            target("app", 1, Kind::Vector {
+                column: "missing".into(), dimensions: 2, encoding: crate::projection::VectorEncoding::Typed { model: None },
+                router: crate::projection::RouterScheme::LearnedPerPartition,
+            }),
+        ];
+        let mut delta = IndexDelta::new();
+        for at in 1..=64 {
+            let mut held = Vec::new();
+            derive_event(&mut held, (0, 100), Some(Image), Some((at, 10)), &indexes, &mut delta);
+            assert_eq!(held.len(), 1);
+        }
+        assert_eq!(delta.len(), indexes.len());
+        for target in &indexes[..3] {
+            let entries = &delta[&target.key];
+            assert!(entries.iter().all(|entry| entry.sign == Sign::Plus));
+            assert!(entries.iter().map(|entry| entry.at).eq(1..=64));
+        }
+        assert!(delta[&indexes[3].key].is_empty());
     }
 
     #[test]
