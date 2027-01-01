@@ -131823,11 +131823,11 @@
       }
     },
     "rust/crates/catalog": {
-      "revision": "240d400570bedc878f365c2c42ef8dd9068e902a",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "9347ceb476b1ee0e3e202ced36776b8da3323903bf5788911924947154b42639",
-      "interface": "b83fdab942658d7933b29f048a1e459e3dfb12c7f9d78f4b64db2cabf1984838",
-      "proof_interface": "5499c6284fd6a210f7248782b42eeed757005b01addfd799cd62d2d459c82cb2",
+      "source": "c7384312ba3211e666f1c155c03ae4d56c666fa7930bfd911abb59a672542968",
+      "interface": "3ac2e487e60867d745d685431d3ee8fb0dc628d232165afe60e8c0ad045b089e",
+      "proof_interface": "dd0da291d7bc794afe1dcb3a0b0b3c727211b3a9d73c892faefb40f77be3e2bb",
       "modules": {
         "account": {
           "body": "1dcf1c40b4c5ad7e3a2ee18d87698e97b08898800bbf45837e87ca72d524a768",
@@ -132968,6 +132968,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -134145,6 +134146,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -134207,6 +134209,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -134558,6 +134561,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -134632,6 +134636,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "add",
@@ -137082,6 +137088,7 @@
           "LeafTimes",
           "Ledger",
           "Leg",
+          "LegCounts",
           "LegFault",
           "LegKind",
           "LegName",
@@ -137239,6 +137246,7 @@
           "PageLeaves",
           "PageLimit",
           "PageProjection",
+          "PageSchema",
           "PageSummary",
           "PageTimes",
           "PageZoneMap",
@@ -137565,6 +137573,7 @@
           "Writer",
           "WriterProperties",
           "WriterPropertiesBuilder",
+          "Written",
           "WrongForm",
           "Xor",
           "Yes",
@@ -345196,11 +345205,11 @@
       }
     },
     "rust/crates/columnar": {
-      "revision": "ff28e308e2ee62553be14c247e84fcd4631bacab",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "65ec629c6bfd4d9b878cca72b30241e6cc5843d99f9dfe831c5864bbf4347981",
-      "interface": "62cdbf7bc88890ab0e8c1384ffb02bbe642aedced4c4d3888daacd5b06894dce",
-      "proof_interface": "6c8c06cc06a30290fbd3082e7ac2f59ae4c3c54ed365907b37c1144fc365b53c",
+      "source": "da4ca87c5a8a36eb2d563849912132a32fb66b5a4ee04362c10b62a33721afb2",
+      "interface": "7f7594180baee623c1e63efecdd115aa9a14d7b622d17086525220be49688802",
+      "proof_interface": "89ba8002d61ff827380d6dee5b561472591385f0180c2f2480bc98c600dad82b",
       "modules": {
         "apply::apply_step": {
           "body": "b481d6c3acc4770ac31fcbaacbc3e73f924a73cf31b0c4eadd080cf78393ae39",
@@ -346144,8 +346153,8 @@
           }
         },
         "hash::family": {
-          "body": "c607b1ba0077c33212f49caa1b63c481cbc457457aef8353d7c6001d4769871d",
-          "mod_interface": "ff5493ce9a67539a29006a3720a070bc89a4f0b3b45f9e3e7cb899a78dc89da6",
+          "body": "cc69812462959d2a33163c9882fb22dac0c26efa87a52f788f2c4399159c0e09",
+          "mod_interface": "b6d2587bf40f861474deaa4c9f6612afcf8de9be57198e398904db04bc9ff648",
           "fn_bodies": {
             "rust/crates/columnar/src/hash/family.rs::entry_part_spec": "e4044bcb53210f3b8158944a80505fc17b6abb501e2f271e716aaa9a2b81a9ae",
             "rust/crates/columnar/src/hash/family.rs::entry_part": "7f3479b6a35770539d2f62031aab4de693a8d2580dcf0801131cb2209c9f333b",
@@ -346164,8 +346173,8 @@
               "96": "rtdb_columnar::hash::family::child_count",
               "107": "rtdb_columnar::hash::family::child_position",
               "121": "rtdb_columnar::hash::family::family",
-              "127": "rtdb_columnar::hash::family::Family::count",
-              "135": "rtdb_columnar::hash::family::Family::member"
+              "133": "rtdb_columnar::hash::family::Family::count",
+              "148": "rtdb_columnar::hash::family::Family::member"
             }
           }
         },
@@ -347017,8 +347026,8 @@
           }
         },
         "schema_step": {
-          "body": "8d393c84015f54ca38b26450ceb4769adb2188c4a1e990b43541464ca3b275f2",
-          "mod_interface": "4aacd3453f71dc578d94572508067386d2ab68f86021219ea2cf33d10a61bc62",
+          "body": "f963e273e00446faa1ecd199ae3df24febe5bfe8b9477f66a9f412582a1c08c5",
+          "mod_interface": "0a7a6fb659aa302a6561294ea22c0ac445cf751a20024cf130d1d8068586ef21",
           "fn_bodies": {
             "rust/crates/columnar/src/schema_step.rs::dense": "5ee6d25a016d88c17d98514bafaca82681829142d3382e514d31f9379d67f678",
             "rust/crates/columnar/src/schema_step.rs::has_null": "fb630c775e4c8082f5e920e0dbe3b1d92b51fa306e661f988c7a4f2c994a4611",
@@ -347035,7 +347044,8 @@
             "rust/crates/columnar/src/schema_step.rs::non_null_count": "4d4249c08a4533c463e4a4de22c6e2853838b13e4f4a394073965d54e58240d4",
             "rust/crates/columnar/src/schema_step.rs::initial_null": "8609d6dcbaaacf48f8569c5e487d2e81d5795b58de975b3cec177a12a94931c2",
             "rust/crates/columnar/src/schema_step.rs::same_legs": "bb33c50b2b3ebab1d8d37778dca28a90d5a2cf12de1431d14ecdd20b1b1c57b5",
-            "rust/crates/columnar/src/schema_step.rs::run_layout": "0fbb9f33c114540837a9615419e0c8cd8898dd511220990e7eaf4feb243cf2ea"
+            "rust/crates/columnar/src/schema_step.rs::run_layout": "0fbb9f33c114540837a9615419e0c8cd8898dd511220990e7eaf4feb243cf2ea",
+            "rust/crates/columnar/src/schema_step.rs::struct_build": "97e193161ddc5f68cb02949aafa836ad16dead26e737926343ac545186ed0856"
           },
           "functions": {
             "rust/crates/columnar/src/schema_step.rs": {
@@ -347051,7 +347061,8 @@
               "84": "rtdb_columnar::schema::schema_step::non_null_count",
               "91": "rtdb_columnar::schema::schema_step::initial_null",
               "98": "rtdb_columnar::schema::schema_step::same_legs",
-              "105": "rtdb_columnar::schema::schema_step::run_layout"
+              "105": "rtdb_columnar::schema::schema_step::run_layout",
+              "137": "rtdb_columnar::schema::schema_step::struct_build"
             }
           }
         },
@@ -347748,8 +347759,8 @@
           "96": "rtdb_columnar::hash::family::child_count",
           "107": "rtdb_columnar::hash::family::child_position",
           "121": "rtdb_columnar::hash::family::family",
-          "127": "rtdb_columnar::hash::family::Family::count",
-          "135": "rtdb_columnar::hash::family::Family::member"
+          "133": "rtdb_columnar::hash::family::Family::count",
+          "148": "rtdb_columnar::hash::family::Family::member"
         },
         "rust/crates/columnar/src/hash/family_step.rs": {
           "23": "rtdb_columnar::hash::family::family_step::is_key",
@@ -348056,7 +348067,8 @@
           "84": "rtdb_columnar::schema::schema_step::non_null_count",
           "91": "rtdb_columnar::schema::schema_step::initial_null",
           "98": "rtdb_columnar::schema::schema_step::same_legs",
-          "105": "rtdb_columnar::schema::schema_step::run_layout"
+          "105": "rtdb_columnar::schema::schema_step::run_layout",
+          "137": "rtdb_columnar::schema::schema_step::struct_build"
         },
         "rust/crates/columnar/src/selection_step.rs": {
           "12": "rtdb_columnar::selection_step::indices_fit",
@@ -348182,6 +348194,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -592218,11 +592231,11 @@
       }
     },
     "rust/crates/erase-ledger": {
-      "revision": "240d400570bedc878f365c2c42ef8dd9068e902a",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "a9d3a4f1be7b74c6494556a8ccf900e6ccaaa4faf4fe56930e8a7f3e1dde3842",
-      "interface": "590de9e0c0a0969b5be8a14cfbf5a72be091ef296b3dc6ccb97ff04bafe8672a",
-      "proof_interface": "f14a70df08c4b85896a5ed464f9ad8bd3bb774af073563afd87ebf4d598ec4c4",
+      "source": "79de02fce04b529cb431c41f31b606f188c8b532fbca6e070082cc739e5383df",
+      "interface": "d8c6fad35b8bdaa36cc650baf62c4ad936253787a5667c88c27eb558f83a54ae",
+      "proof_interface": "6c5f11fbf7176357dccab5579eafb8020b05bf878b0cab523aab7e1be7c6814b",
       "modules": {
         "carried::answer": {
           "body": "127eb7c0a6ef7166bc7f2c99fd0e6d6e6bd904fc9292228f9d3cfc4aac966dd9",
@@ -593244,6 +593257,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -594420,6 +594434,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -594482,6 +594497,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -594833,6 +594849,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -594907,6 +594924,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "add",
@@ -597845,6 +597864,7 @@
           "LeafTimes",
           "Ledger",
           "Leg",
+          "LegCounts",
           "LegFault",
           "LegKind",
           "LegName",
@@ -598002,6 +598022,7 @@
           "PageLeaves",
           "PageLimit",
           "PageProjection",
+          "PageSchema",
           "PageSummary",
           "PageTimes",
           "PageZoneMap",
@@ -598328,6 +598349,7 @@
           "Writer",
           "WriterProperties",
           "WriterPropertiesBuilder",
+          "Written",
           "WrongForm",
           "Xor",
           "Yes",
@@ -638321,11 +638343,11 @@
       }
     },
     "rust/crates/eval": {
-      "revision": "ff28e308e2ee62553be14c247e84fcd4631bacab",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "bed06f1d095ea188db83aab69df4a31b492c833d554ccbef163c56648bdb5594",
-      "interface": "a6dd205b1f09d22f08d947544edeaad3fec3e3595d19db9eb1c7e46182e7c58b",
-      "proof_interface": "ae6b5cbb005040e3d7f877fc5cf12d5272d8064a1b059de68801841394b829a4",
+      "source": "47839e5c09e411d8a6c5482fe48a697bddd2808724a439bd2d8eee32eb8a76ae",
+      "interface": "4b86f516800934cca36be6807338f5739c19370d5c322af3aa957096fe1b84a0",
+      "proof_interface": "f5a51040eb50288125b24b5ff163c1d9f92db7c22261832ee44fdc3ceb3621b2",
       "modules": {
         "draws": {
           "body": "e1791e95fdff2256f5922433c4d5c61a6a65a9c07c74c839db5b44f717b78611",
@@ -639010,6 +639032,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -639750,6 +639773,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -639812,6 +639836,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -640162,6 +640187,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -640236,6 +640262,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "add",
@@ -755279,11 +755307,11 @@
       }
     },
     "rust/crates/format": {
-      "revision": "ff28e308e2ee62553be14c247e84fcd4631bacab",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "7bb360e5af39bbc20e2a4f7ea7708f8ed237023f34a71f784cc90be6cb978fdb",
-      "interface": "1f01c7266fe90a60e1ffe7ab1501941e4cfdd30d4225c9b13c18c5b33357e4b9",
-      "proof_interface": "35d932809d39b17519ae70bbfb235f8edf818c1d9e017e4ce3d78fa042e13325",
+      "source": "611cf8835aad9ecadb26a8133844f7786ae93eed8c7158316512db9fc0e94887",
+      "interface": "5a811a30cc9bc26677bf70abff572671ebed9b8e74573f5f1db15e9bc1c70357",
+      "proof_interface": "150a4a887efce8205a2f3d968176a911be56251958656917c7155ca52b4a2e2c",
       "modules": {
         "alp::alp_step": {
           "body": "01fe2b26248b0ebb00b70d7896b12a7fa071f5cc0f3f08e8da135ee713dc71d2",
@@ -755338,8 +755366,8 @@
           }
         },
         "batch::batch_step": {
-          "body": "48187e9184596588293c395546efd5575aa08ccddb780fcedf25d7b8ed03381d",
-          "mod_interface": "cc72b99e512c2dc0d2a290b49af7e3bd125ffffbc2a054a92fe355c78de6cdfe",
+          "body": "29a62d98e9a1fd8b23ccd619946ccdc49dbfae623add3beaabf83377eee1cc5d",
+          "mod_interface": "f8047c1e4ce4ede79db3051b7f62a595aab1d6b0b10f7b738cda89daee585ce5",
           "fn_bodies": {
             "rust/crates/format/src/batch/batch_step.rs::row_in_bounds": "399d7ae0218fe564a59d82d8d28da1bd1a2ad7cdc31c96a442633693c0ba4577",
             "rust/crates/format/src/batch/batch_step.rs::event_charges_bound": "ec94c37c9c5d1de8032c8222d5ddd8d14bf9a67721a7c3d02324a14cf520cb14",
@@ -755367,6 +755395,7 @@
             "rust/crates/format/src/batch/batch_step.rs::slab_span": "3d696f22cfa7258dcadd07269b534630c8c0059cd8986581251e680da257a0b9",
             "rust/crates/format/src/batch/batch_step.rs::slab_row_bytes": "9c1a087dd5ea476f93ce43bb3aecfba5978c258218af1a9062ee15453d65889a",
             "rust/crates/format/src/batch/batch_step.rs::selected_put_leg": "3a26b28638c21e0e2ea39b1bdc12a1e7fe9fb616268e752b8c6e0620b91973b8",
+            "rust/crates/format/src/batch/batch_step.rs::keeps_schema": "10eb076e0393726b3ca383485c00168587dcd612895f09bbf9171a3c530aec7f",
             "rust/crates/format/src/batch/batch_step.rs::needs_commit_column": "3d437bfdf21e830fe9cca7e14d50338a051d27c6406b85aeb74d7d905a39cf3c",
             "rust/crates/format/src/batch/batch_step.rs::funded_positions": "b915faddcfec1d71bbace9e6cc530cf2d1a20b09d3d29fb3894413fbbf667392"
           },
@@ -755398,8 +755427,9 @@
               "519": "rtdb_format::batch::batch_step::slab_span",
               "533": "rtdb_format::batch::batch_step::slab_row_bytes",
               "543": "rtdb_format::batch::batch_step::selected_put_leg",
-              "550": "rtdb_format::batch::batch_step::needs_commit_column",
-              "572": "rtdb_format::batch::batch_step::funded_positions"
+              "553": "rtdb_format::batch::batch_step::keeps_schema",
+              "560": "rtdb_format::batch::batch_step::needs_commit_column",
+              "582": "rtdb_format::batch::batch_step::funded_positions"
             }
           }
         },
@@ -755472,30 +755502,39 @@
           }
         },
         "batch::legs": {
-          "body": "c73ca5740f53f093609ab89c36c2f53abbba4a3c63aa84c4377f7439a8f0636a",
-          "mod_interface": "2184c6c8eb7c5a6192e9f193f94ae78ef36c97f69145bda6d4b87d05ec01c598",
+          "body": "e0fc4cf7ec94eb7dce7e0b5da71c68a69444d0c7f5bc76fc61fcce88d2d33326",
+          "mod_interface": "6d1309b1ef28c4b225ba17ccbcdc59756983083daa3b4283ef9c33f42d7b03b1",
           "fn_bodies": {
             "rust/crates/format/src/batch/legs.rs::tag_of": "ad5b125a5a42c46815d440e490b10d2bd3e36972151e534b90dff2282a72ae5f",
             "rust/crates/format/src/batch/legs.rs::rank_grows": "539e65e0a276bbe22645f1e8e5be8b31400dfb5caa5d8e5150ace2a43cfb80db",
             "rust/crates/format/src/batch/legs.rs::leg": "d65b5ce127b25bd33a171eecca54211aa966f00542e99ba5c029ef85fec327b4",
-            "rust/crates/format/src/batch/legs.rs::Legs::has_put": "9e8e23febde31c2f97e2eb5e78a9f346f65688ac54d129d90677f36e517b8aad",
-            "rust/crates/format/src/batch/legs.rs::Legs::length": "ad02eed9f1416200a37d25482d2806e7c12b5079de27b6483619bdf39d30aac5",
+            "rust/crates/format/src/batch/legs.rs::LegCounts::has_put": "9e8e23febde31c2f97e2eb5e78a9f346f65688ac54d129d90677f36e517b8aad",
+            "rust/crates/format/src/batch/legs.rs::LegCounts::length": "ad02eed9f1416200a37d25482d2806e7c12b5079de27b6483619bdf39d30aac5",
+            "rust/crates/format/src/batch/legs.rs::Legs::has_put": "5d5e9c49fb2dfaf4f702671bbc5ebfeb320ac60bf01515aa586ead7ef964017d",
+            "rust/crates/format/src/batch/legs.rs::Legs::length": "db15ba5858cb39541329f7ff5597b1ba3023a49760381342330ad306038e30b8",
             "rust/crates/format/src/batch/legs.rs::Legs::tags": "da7223cb2dca4325967fd100f03af02cf6040fda5def70e17b25b2db9fd77b4c",
             "rust/crates/format/src/batch/legs.rs::Legs::offsets": "169f78476b00a27d7271481bcf8b44edeb92fa455f21135705213682b110c342",
             "rust/crates/format/src/batch/legs.rs::Legs::holds": "468aa8fa84d6c3c3e497dfc799a0d55193ef6e1073460094e69051ff63c43ac1",
-            "rust/crates/format/src/batch/legs.rs::Legs::new": "915284a7174e366c191d75771eab7a4b25a3108448a917511c936f0bdc7c3388",
-            "rust/crates/format/src/batch/legs.rs::Legs::place": "f840ddbb4ad21bed9c5cdb9f50f6fad1d1d40b2de1c059424f3dc7d3dbcaaab7",
-            "rust/crates/format/src/batch/legs.rs::Legs::columns": "6b88d5861e21014fd23391dbaf7b671f5c5f30fbb67abed1d9867560680b3fb8"
+            "rust/crates/format/src/batch/legs.rs::LegCounts::new": "f74fe7c90fef964f1b412a5e176b8823ca245ecd6fb4b2dc278d1cf7e20e6132",
+            "rust/crates/format/src/batch/legs.rs::LegCounts::place": "1da34540292f15b2c8b99d91874b04af9132fe9b5acbb5a081c88a6c27a59dff",
+            "rust/crates/format/src/batch/legs.rs::LegCounts::held": "088fbeb0973d9cb7d8564d1f92b167fb262606f2d26a38cc5bbd4abeaaab09e4",
+            "rust/crates/format/src/batch/legs.rs::Legs::new": "d20f1d567e16bf7b94d135c610b85bad99309e1f4b58dcb0c8ab16fbfd8e928c",
+            "rust/crates/format/src/batch/legs.rs::Legs::place": "6ec42eb060cb075e2acecf0840ca111209d1170161ed7ae29b00763b41ed6dc4",
+            "rust/crates/format/src/batch/legs.rs::Legs::columns": "f1c379d75ed40e476d86491df23150427aabe9e030e539d54b9a7e5e73da42b3"
           },
           "functions": {
             "rust/crates/format/src/batch/legs.rs": {
               "45": "rtdb_format::batch::legs::rank_grows",
               "62": "rtdb_format::batch::legs::leg",
-              "116": "rtdb_format::batch::legs::Legs::new",
-              "132": "rtdb_format::batch::legs::Legs::place",
-              "181": "rtdb_format::batch::legs::Legs::columns"
+              "127": "rtdb_format::batch::legs::LegCounts::new",
+              "146": "rtdb_format::batch::legs::LegCounts::place",
+              "168": "rtdb_format::batch::legs::LegCounts::held",
+              "183": "rtdb_format::batch::legs::Legs::new",
+              "198": "rtdb_format::batch::legs::Legs::place",
+              "235": "rtdb_format::batch::legs::Legs::columns"
             }
-          }
+          },
+          "fn_granular": false
         },
         "batch::page_rules": {
           "body": "c87723fcc58bd55f125db9260517b8cadc9a114b9a9550edbdbfc41c080b0d75",
@@ -759825,8 +759864,9 @@
           "519": "rtdb_format::batch::batch_step::slab_span",
           "533": "rtdb_format::batch::batch_step::slab_row_bytes",
           "543": "rtdb_format::batch::batch_step::selected_put_leg",
-          "550": "rtdb_format::batch::batch_step::needs_commit_column",
-          "572": "rtdb_format::batch::batch_step::funded_positions"
+          "553": "rtdb_format::batch::batch_step::keeps_schema",
+          "560": "rtdb_format::batch::batch_step::needs_commit_column",
+          "582": "rtdb_format::batch::batch_step::funded_positions"
         },
         "rust/crates/format/src/batch/cell_rules.rs": {
           "80": "rtdb_format::batch::cell_rules::walk_of",
@@ -759853,9 +759893,12 @@
         "rust/crates/format/src/batch/legs.rs": {
           "45": "rtdb_format::batch::legs::rank_grows",
           "62": "rtdb_format::batch::legs::leg",
-          "116": "rtdb_format::batch::legs::Legs::new",
-          "132": "rtdb_format::batch::legs::Legs::place",
-          "181": "rtdb_format::batch::legs::Legs::columns"
+          "127": "rtdb_format::batch::legs::LegCounts::new",
+          "146": "rtdb_format::batch::legs::LegCounts::place",
+          "168": "rtdb_format::batch::legs::LegCounts::held",
+          "183": "rtdb_format::batch::legs::Legs::new",
+          "198": "rtdb_format::batch::legs::Legs::place",
+          "235": "rtdb_format::batch::legs::Legs::columns"
         },
         "rust/crates/format/src/batch/page_rules.rs": {
           "45": "rtdb_format::batch::page_rules::leg_spelling",
@@ -761271,6 +761314,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -762021,6 +762065,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -762084,6 +762129,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -762439,6 +762485,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -762514,6 +762561,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "absolute",
@@ -1274384,11 +1274433,11 @@
       }
     },
     "rust/crates/reclaim-ledger": {
-      "revision": "240d400570bedc878f365c2c42ef8dd9068e902a",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "f004f6349dfe6c3089859e3c7056acd888e92ec46938b345f0f62b5bad683e18",
-      "interface": "2a53ef25b75d612d601c79376577ab928fa12c01e4511d3dc36e775f950d200d",
-      "proof_interface": "99a268635152b56a3fbecc556b0f2bf5f2960057468a6c4edd7477f51dea10e9",
+      "source": "c6f3491efc8120636366578c449f4d2e62830d79236b9529d929555762763cf8",
+      "interface": "562c847bf20ad84ca8df34c0721b64c5bb96cf2c1842fea76da361cbfe8e05e2",
+      "proof_interface": "07eb48541613f7e5c911e00f6484403f0c97a8a0c7a017b019c9f26d16d57136",
       "modules": {
         "collection::basis": {
           "body": "1525b34d1a3a4dac09e634242a31a2e73f45bca40130f9f35e2e1b0e97711b0c",
@@ -1276189,6 +1276238,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -1277360,6 +1277410,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -1277422,6 +1277473,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -1277773,6 +1277825,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -1277847,6 +1277900,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "add",
@@ -1279857,6 +1279912,7 @@
           "LeafTimes",
           "Ledger",
           "Leg",
+          "LegCounts",
           "LegFault",
           "LegKind",
           "LegName",
@@ -1280014,6 +1280070,7 @@
           "PageLeaves",
           "PageLimit",
           "PageProjection",
+          "PageSchema",
           "PageSummary",
           "PageTimes",
           "PageZoneMap",
@@ -1280340,6 +1280397,7 @@
           "Writer",
           "WriterProperties",
           "WriterPropertiesBuilder",
+          "Written",
           "WrongForm",
           "Xor",
           "Yes",
@@ -1465225,11 +1465283,11 @@
       }
     },
     "rust/crates/submit": {
-      "revision": "ff28e308e2ee62553be14c247e84fcd4631bacab",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "de559c4645fea73ee56c36ec8f28ed194a33774c59a379af8ec013e82af6225b",
-      "interface": "339a45aca7970b2a034b7dacc7724a15d8ef1629150ea7106912b3e179e656d6",
-      "proof_interface": "6cf1c978fed26e3155eb3c5523c6e3ea8f276a1c53c284f193e0bd5d0d4d49fb",
+      "source": "f4f99cba2caa6642970e5f8a0ffaacfacde0da550369545200a4501a568c3c9e",
+      "interface": "9d5fdf8479f432162384c0ea934f65c3cdc46d5d79f3056c6b9adcb2671791e3",
+      "proof_interface": "76d0f361a7def24c9bcb117ac02de36ec93bd7a8e44baabb9b00c847e1916e33",
       "modules": {
         "submit::columnar::columnar_step": {
           "body": "1b3a1fae9c47d38e22f5f29e18f343ef04711851ba0b0ae846625661aeefd361",
@@ -1465799,6 +1465857,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -1466827,6 +1466886,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -1466888,6 +1466948,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -1467236,6 +1467297,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -1467310,6 +1467372,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "add",
@@ -1538146,11 +1538210,11 @@
       }
     },
     "rust/crates/tx-contract": {
-      "revision": "240d400570bedc878f365c2c42ef8dd9068e902a",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "1f67230a1fc0848023ca4d277cdd1db7fcb94dfb99a31bed1b3b54cb1a235c2c",
-      "interface": "5ca15e6faba866fce618b966d621cfc93c7eab5b4bd5234797e95f1c87163893",
-      "proof_interface": "868f5fdf3fba54f14b4290509a11755fe469ee5b49d6ac389ff45af75cac0403",
+      "source": "bc83f6e5f6ec5638f28157c1290134103305156ac660712f83e92dd58dfc5eb8",
+      "interface": "5c9afbfc600c44a9f05113a9d6f94959beb643d3699fde4910ba837f1acc4e3b",
+      "proof_interface": "be3034adbf033d2395e2827041bb6abd0faa8c3d3aa49078e75ab02ac6105b08",
       "modules": {
         "adapter::clock": {
           "body": "0e7b0db7fc40ccc2f8b12abd8428b3b6d3121a3d58de0fdd97291a84995dbaca",
@@ -1538952,6 +1539016,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -1539984,6 +1540049,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -1540045,6 +1540111,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -1540394,6 +1540461,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -1540468,6 +1540536,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "add",
@@ -1549830,11 +1549900,11 @@
       }
     },
     "rust/crates/tx-derive": {
-      "revision": "240d400570bedc878f365c2c42ef8dd9068e902a",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "4d27a935666a62a9911776dc81f74d6232ab626dd96cc0e3d51589f924a7cc09",
-      "interface": "311b256dabc136f0cbc484d56c4f3361c37e668c209e83f75bfe15791d8477e6",
-      "proof_interface": "65256bf2a504e87bf56cb277f1a94fb80a5befad47414d3c64a5071a439a0dcb",
+      "source": "d4ff96cc9a3d561cbe7e64b4dc5d29fcf2a55a18e602607b0f3eabe73c86e4bf",
+      "interface": "148e8508808a755eb74fe52fc51a4531b142ea35cbeebaf5b181cf71bed72f83",
+      "proof_interface": "4dd8a5f52c6af4ba9e00a9739040edb258a6b0d8d2c1dce35fe68a599ce909e7",
       "modules": {
         "adapter::fingerprint_step": {
           "body": "3d97f00061a686a9693aa14de6086079ec74e1d0f76147693ff58da55b6d646d",
@@ -1550118,13 +1550188,14 @@
           "fn_granular": false
         },
         "family::request::kept_arm": {
-          "body": "02efcc08b9965467ae6e873ae5ba361096433504bdc59963382180fdd498481a",
-          "mod_interface": "f28badd1b5f22ee8063a533d94864f327c534756e035f8cdaa3e1b0b49a5909f",
+          "body": "c6e60917392fd6f35596717936393984c0e1d70fe63f0d50e57d49487f10bd02",
+          "mod_interface": "ecbda15d6a814da941a9bcd4f69d594c6796c8c367650118079d2c7217517a4c",
           "fn_bodies": {
             "rust/crates/tx-derive/src/family/request/kept_arm.rs::was_applied": "bdef15d61e32e79e888721e5920fbcc020269d59e44e14b5b38ea86eeb734c0f",
             "rust/crates/tx-derive/src/family/request/kept_arm.rs::sole_spec": "16afd5ceb7f913c4b443bea03a2095745e5aaccd476621dc73b49325bb909c29",
             "rust/crates/tx-derive/src/family/request/kept_arm.rs::kind": "c5098a3cad727cc728d22f9cb139f02028d81fda4ab0422af02f9b2dcb48b89f",
             "rust/crates/tx-derive/src/family/request/kept_arm.rs::Answered::kept": "3857e7224005d45e0eb1db7d38b1524932c3908085d15e40a5e8a5b09dd3990e",
+            "rust/crates/tx-derive/src/family/request/kept_arm.rs::Answered::arm_field": "33d22d2173901c23ab940b95788fd40a1c3064906730536854c36bc5d49b5707",
             "rust/crates/tx-derive/src/family/request/kept_arm.rs::applied": "e8c0b1af2791c7d9b5dcbe9545d45488639c82f20178d18135d8dc9e98a1c725",
             "rust/crates/tx-derive/src/family/request/kept_arm.rs::sole": "829e77230611b53bc8432f766bf441053ed22655def9f1fb09da4da215ea095e",
             "rust/crates/tx-derive/src/family/request/kept_arm.rs::kind_of": "d1d6902a07ef183d47b2788a64205902d00b1a07bf3da46a555a4ec44d43c85b"
@@ -1550132,9 +1550203,10 @@
           "functions": {
             "rust/crates/tx-derive/src/family/request/kept_arm.rs": {
               "78": "rtdb_tx_derive::family::request::kept_arm::Answered::kept",
-              "87": "rtdb_tx_derive::family::request::kept_arm::applied",
-              "98": "rtdb_tx_derive::family::request::kept_arm::sole",
-              "107": "rtdb_tx_derive::family::request::kept_arm::kind_of"
+              "89": "rtdb_tx_derive::family::request::kept_arm::Answered::arm_field",
+              "102": "rtdb_tx_derive::family::request::kept_arm::applied",
+              "113": "rtdb_tx_derive::family::request::kept_arm::sole",
+              "122": "rtdb_tx_derive::family::request::kept_arm::kind_of"
             }
           }
         },
@@ -1550627,8 +1550699,8 @@
           }
         },
         "record_effect::kind": {
-          "body": "9708a51b2c401d804058d22f24f4cfb4a705f00e3a9367f5ed0b753bf5df1e9b",
-          "mod_interface": "3fb3ef3d23beae495050b73a2bff95d845774583727bc936c6c84975fd3390f7",
+          "body": "a2fc0af5853adec56cf7e2301918d9d6d1c725a8817a07b7b6dda97ed86dd61b",
+          "mod_interface": "26147b4a2a1cf842842638e0adc80805cec5e190d663c0ae1c7e1f5b590a9e22",
           "fn_bodies": {
             "rust/crates/tx-derive/src/record_effect/kind.rs::change_of": "1b39d19a1de33432f741cefa752567feef74925f7a552d06c1126dabf383a951",
             "rust/crates/tx-derive/src/record_effect/kind.rs::unnamed": "06c41f595cb5f4607bb2582b37ebc2b419546e295732792a1967e4d09fa6fcf3",
@@ -1550638,10 +1550710,12 @@
             "rust/crates/tx-derive/src/record_effect/kind.rs::erasing": "baa629761013b816eb157633214c60326834001e9d031af05dc667a84ac5e608",
             "rust/crates/tx-derive/src/record_effect/kind.rs::tally": "ec248daeb9934d0ee11f68fa4cb9fb81cb35a9e23c302cf436487171bddf1a1e",
             "rust/crates/tx-derive/src/record_effect/kind.rs::passes_a_suspension": "0de711809888ec3724407068c13ce928871193eed3f14eef0b95a2eee23feb92",
+            "rust/crates/tx-derive/src/record_effect/kind.rs::names_a_key": "6ee41f47888184373e1010c7a10809bfcea7c5a820b7e1c955e37773f78518ee",
             "rust/crates/tx-derive/src/record_effect/kind.rs::has_event": "fdcf2231ce74703aa6ca88b6c62478700b96014564c4086aec8451ce9f87d679",
             "rust/crates/tx-derive/src/record_effect/kind.rs::unsigned": "ee65127a81cf4a0f9adec97c8c2c98befcc2a08f955cbf9be25c45ae06e019fd",
             "rust/crates/tx-derive/src/record_effect/kind.rs::owed": "6fadde1a368ac7aab266807775a68270395f97b63f2c1f263d0a4fb967040d07",
             "rust/crates/tx-derive/src/record_effect/kind.rs::EffectKind::row_change": "9cf28889e8c737d3061f67d97618fd7485a709b0238816c595c852a29c878ca7",
+            "rust/crates/tx-derive/src/record_effect/kind.rs::EffectKind::keys_its_row": "4870cbb0d2c6207f58accaef3999b861bb69e1dcea1214d745af8eb24b866783",
             "rust/crates/tx-derive/src/record_effect/kind.rs::EffectKind::version_entry": "7c2e1485b5762fdd4cde9a4501d3b0e861fb25faa1eb400d2905ed686c600676",
             "rust/crates/tx-derive/src/record_effect/kind.rs::EffectKind::ledger_part": "629eca4b9e4314a5da4362af28548688975a9c8da1aeb29440fefbcc170e5099",
             "rust/crates/tx-derive/src/record_effect/kind.rs::EffectKind::stages_row": "f90c50c562a46b64e32b3c5ce5c58aa7d45703a5a71dd69341aa7aef326a2bdd",
@@ -1550655,17 +1550729,18 @@
           },
           "functions": {
             "rust/crates/tx-derive/src/record_effect/kind.rs": {
-              "151": "rtdb_tx_derive::record_effect::kind::EffectKind::row_change",
-              "167": "rtdb_tx_derive::record_effect::kind::EffectKind::version_entry",
-              "180": "rtdb_tx_derive::record_effect::kind::EffectKind::ledger_part",
-              "193": "rtdb_tx_derive::record_effect::kind::EffectKind::stages_row",
-              "203": "rtdb_tx_derive::record_effect::kind::EffectKind::erases",
-              "213": "rtdb_tx_derive::record_effect::kind::EffectKind::ends_unnamed_rows",
-              "223": "rtdb_tx_derive::record_effect::kind::EffectKind::is_tally",
-              "233": "rtdb_tx_derive::record_effect::kind::EffectKind::commits_beyond_erasure",
-              "245": "rtdb_tx_derive::record_effect::kind::RowChange::stages_event",
-              "255": "rtdb_tx_derive::record_effect::kind::RowChange::is_unsigned",
-              "264": "rtdb_tx_derive::record_effect::kind::RowChange::owes_an_address"
+              "156": "rtdb_tx_derive::record_effect::kind::EffectKind::row_change",
+              "168": "rtdb_tx_derive::record_effect::kind::EffectKind::keys_its_row",
+              "183": "rtdb_tx_derive::record_effect::kind::EffectKind::version_entry",
+              "196": "rtdb_tx_derive::record_effect::kind::EffectKind::ledger_part",
+              "209": "rtdb_tx_derive::record_effect::kind::EffectKind::stages_row",
+              "219": "rtdb_tx_derive::record_effect::kind::EffectKind::erases",
+              "229": "rtdb_tx_derive::record_effect::kind::EffectKind::ends_unnamed_rows",
+              "239": "rtdb_tx_derive::record_effect::kind::EffectKind::is_tally",
+              "249": "rtdb_tx_derive::record_effect::kind::EffectKind::commits_beyond_erasure",
+              "261": "rtdb_tx_derive::record_effect::kind::RowChange::stages_event",
+              "271": "rtdb_tx_derive::record_effect::kind::RowChange::is_unsigned",
+              "280": "rtdb_tx_derive::record_effect::kind::RowChange::owes_an_address"
             }
           }
         },
@@ -1551013,9 +1551088,10 @@
         },
         "rust/crates/tx-derive/src/family/request/kept_arm.rs": {
           "78": "rtdb_tx_derive::family::request::kept_arm::Answered::kept",
-          "87": "rtdb_tx_derive::family::request::kept_arm::applied",
-          "98": "rtdb_tx_derive::family::request::kept_arm::sole",
-          "107": "rtdb_tx_derive::family::request::kept_arm::kind_of"
+          "89": "rtdb_tx_derive::family::request::kept_arm::Answered::arm_field",
+          "102": "rtdb_tx_derive::family::request::kept_arm::applied",
+          "113": "rtdb_tx_derive::family::request::kept_arm::sole",
+          "122": "rtdb_tx_derive::family::request::kept_arm::kind_of"
         },
         "rust/crates/tx-derive/src/family/request/placed.rs": {
           "46": "rtdb_tx_derive::family::request::placed::bind",
@@ -1551172,17 +1551248,18 @@
           "25": "rtdb_tx_derive::record_effect::effect_step::newest_version"
         },
         "rust/crates/tx-derive/src/record_effect/kind.rs": {
-          "151": "rtdb_tx_derive::record_effect::kind::EffectKind::row_change",
-          "167": "rtdb_tx_derive::record_effect::kind::EffectKind::version_entry",
-          "180": "rtdb_tx_derive::record_effect::kind::EffectKind::ledger_part",
-          "193": "rtdb_tx_derive::record_effect::kind::EffectKind::stages_row",
-          "203": "rtdb_tx_derive::record_effect::kind::EffectKind::erases",
-          "213": "rtdb_tx_derive::record_effect::kind::EffectKind::ends_unnamed_rows",
-          "223": "rtdb_tx_derive::record_effect::kind::EffectKind::is_tally",
-          "233": "rtdb_tx_derive::record_effect::kind::EffectKind::commits_beyond_erasure",
-          "245": "rtdb_tx_derive::record_effect::kind::RowChange::stages_event",
-          "255": "rtdb_tx_derive::record_effect::kind::RowChange::is_unsigned",
-          "264": "rtdb_tx_derive::record_effect::kind::RowChange::owes_an_address"
+          "156": "rtdb_tx_derive::record_effect::kind::EffectKind::row_change",
+          "168": "rtdb_tx_derive::record_effect::kind::EffectKind::keys_its_row",
+          "183": "rtdb_tx_derive::record_effect::kind::EffectKind::version_entry",
+          "196": "rtdb_tx_derive::record_effect::kind::EffectKind::ledger_part",
+          "209": "rtdb_tx_derive::record_effect::kind::EffectKind::stages_row",
+          "219": "rtdb_tx_derive::record_effect::kind::EffectKind::erases",
+          "229": "rtdb_tx_derive::record_effect::kind::EffectKind::ends_unnamed_rows",
+          "239": "rtdb_tx_derive::record_effect::kind::EffectKind::is_tally",
+          "249": "rtdb_tx_derive::record_effect::kind::EffectKind::commits_beyond_erasure",
+          "261": "rtdb_tx_derive::record_effect::kind::RowChange::stages_event",
+          "271": "rtdb_tx_derive::record_effect::kind::RowChange::is_unsigned",
+          "280": "rtdb_tx_derive::record_effect::kind::RowChange::owes_an_address"
         },
         "rust/crates/tx-derive/src/text_erase_step.rs": {
           "46": "rtdb_tx_derive::text_erase::text_erase_step::mark_version",
@@ -1551285,6 +1551362,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -1553666,6 +1553744,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -1553728,6 +1553807,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -1554079,6 +1554159,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -1554153,6 +1554234,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "add",
@@ -1557591,6 +1557674,7 @@
           "Absence",
           "Absent",
           "AbsorbRead",
+          "Absorbed",
           "AbsorbedSketches",
           "Absorption",
           "Account",
@@ -1559280,6 +1559364,7 @@
           "Tainted",
           "Taken",
           "Task",
+          "TemplateMatch",
           "TemporalBasis",
           "Tenure",
           "TenureFault",
@@ -1561391,6 +1561476,7 @@
           "LeafTimes",
           "Ledger",
           "Leg",
+          "LegCounts",
           "LegFault",
           "LegKind",
           "LegName",
@@ -1561549,6 +1561635,7 @@
           "PageLeaves",
           "PageLimit",
           "PageProjection",
+          "PageSchema",
           "PageSummary",
           "PageTimes",
           "PageZoneMap",
@@ -1561877,6 +1561964,7 @@
           "Writer",
           "WriterProperties",
           "WriterPropertiesBuilder",
+          "Written",
           "WrongForm",
           "Xor",
           "Yes",
@@ -1585496,11 +1585584,11 @@
       }
     },
     "rust/crates/unit-store": {
-      "revision": "240d400570bedc878f365c2c42ef8dd9068e902a",
+      "revision": "daf01a46801b54700d0d8056c54938ef9fb60926",
       "verus": "0.2026.11.20.9da409b",
-      "source": "973810d78c830fb58dc2ca0d462c43eed22ce728db94d453ee2461b0d55c5d59",
-      "interface": "28a01daa20324da685a85dcdc74a19e6ef48e46fce442aa3d2041cfc3600fdcf",
-      "proof_interface": "6eb6c2abb6c933267a4909d1f0ad8035a796e06e7a11fc642451b73b67abce1b",
+      "source": "11a162c44ecc88d838d27832cdbba23533b9a1955cc52dd3d21265eb35db0e84",
+      "interface": "8535e19f8b15b75803176e6c62bc1d62a6ef8040a58feff7c02f0e3b1614c031",
+      "proof_interface": "a8322230cf5bf8c9df8b67ce08acd463c834ae6cb7f77b208cde6a13b047cc23",
       "modules": {
         "allocation_step": {
           "body": "67a577f63e73c5e4590ac69a85b21ba9f61342ca163f0004538bc96b9c8cf77c",
@@ -1587523,6 +1587611,7 @@
           "ArrayRef",
           "ArrowError",
           "ArrowNativeType",
+          "BTreeMap",
           "Binary",
           "BinaryArgs",
           "BinaryBuilder",
@@ -1588697,6 +1588786,7 @@
           "BoxBatchCursor",
           "Buffer",
           "BufferAllocator",
+          "ByData",
           "ByteArrayType",
           "ByteSum",
           "ByteView",
@@ -1588759,6 +1588849,7 @@
           "Dictionary",
           "DictionaryArray",
           "Digest",
+          "Direct",
           "Display",
           "DocumentBatch",
           "DocumentBuilder",
@@ -1589110,6 +1589201,7 @@
           "StringViewArray",
           "Struct",
           "StructArray",
+          "StructBuild",
           "StructFields",
           "Submitted",
           "TIME_OVERFLOW",
@@ -1589184,6 +1589276,8 @@
           "Wide",
           "Width",
           "WriterCell",
+          "WrongChild",
+          "WrongNulls",
           "Zero",
           "_",
           "add",
@@ -1591189,6 +1591283,7 @@
           "LeafTimes",
           "Ledger",
           "Leg",
+          "LegCounts",
           "LegFault",
           "LegKind",
           "LegName",
@@ -1591346,6 +1591441,7 @@
           "PageLeaves",
           "PageLimit",
           "PageProjection",
+          "PageSchema",
           "PageSummary",
           "PageTimes",
           "PageZoneMap",
@@ -1591671,6 +1591767,7 @@
           "Writer",
           "WriterProperties",
           "WriterPropertiesBuilder",
+          "Written",
           "WrongForm",
           "Xor",
           "Yes",
