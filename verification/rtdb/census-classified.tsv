@@ -10924,6 +10924,7 @@ rust/crates/deploy-config/src/secret.rs	file_value	shell	splits the original tex
 rust/crates/deploy-config/src/secret.rs	from_entry	shell	passes the sole key to keyed_source and forwards its source and payload with the mapping diagnostic
 rust/crates/deploy-config/src/secret.rs	from_tagged	shell	forwards the tagged_source result and tag payload with the source-specific diagnostic
 rust/crates/deploy-config/src/secret.rs	from_yaml	shell	dispatches the reference verdict to the tag or entry reader or returns its plain or invalid outcome
+rust/crates/deploy-config/src/secret.rs	invalid	shell	builds the INVALID_SECRET_REF anomaly from the given wording
 rust/crates/deploy-config/src/secret.rs	named	shell	renders the scalar payload and constructs the selected source after names_something checks the trimmed length
 rust/crates/deploy-config/src/secret.rs	node	shell	projects each serde_yaml variant to Node with its borrowed payload or mapping size
 rust/crates/deploy-config/src/secret.rs	reject_entries	shell	walks mapping values while formatting the diagnostic path for each key
@@ -10931,8 +10932,11 @@ rust/crates/deploy-config/src/secret.rs	reject_items	shell	walks sequence elemen
 rust/crates/deploy-config/src/secret.rs	reject_secret_tags	shell	dispatches recursive tag inspection over the YAML container variants
 rust/crates/deploy-config/src/secret.rs	reject_tagged	shell	reports the forbidden source identified by tagged_source or descends into the payload
 rust/crates/deploy-config/src/secret.rs	visit_authn	shell	passes a provider tag and its contents to the field walker and scans untagged values for forbidden tags
-rust/crates/deploy-config/src/secret.rs	visit_engine_secrets	shell	walks the sections selected by engine_root and dispatches each name according to is_authn
-rust/crates/deploy-config/src/secret.rs	visit_mapping_secrets	shell	visits parsed references where secret_field permits the provider and field pair and scans all other values
+rust/crates/deploy-config/src/secret.rs	visit_engine_secrets	shell	hands the engine value to the reader that step::engine_root selects
+rust/crates/deploy-config/src/secret.rs	visit_field	shell	hands a field to the reader that its step::field verdict names
+rust/crates/deploy-config/src/secret.rs	visit_mapping_secrets	shell	walks the fields of a provider and classifies each with step::field
+rust/crates/deploy-config/src/secret.rs	visit_secret	shell	hands a parsed reference to the visitor and leaves a plain value as it is
+rust/crates/deploy-config/src/secret.rs	visit_sections	shell	walks the sections and hands each to the reader that step::section selects
 rust/crates/deploy/src/config.rs	agent	shell	copies settings over the defaults; config_step::chosen decides
 rust/crates/deploy/src/config.rs	configuration	shell	adds the disk cache where config_step::takes_cache says so
 rust/crates/deploy/src/config.rs	configure_metrics	shell	adds the sink of a cloud deployment

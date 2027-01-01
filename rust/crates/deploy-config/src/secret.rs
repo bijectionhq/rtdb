@@ -10,7 +10,7 @@ use serde_yaml::{Mapping, Value as Yaml, value::TaggedValue};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod secret_step;
 
-use secret_step::{self as step, Node, Reference, Root, Scalar, Source};
+use secret_step::{self as step, Field, Node, Reference, Root, Scalar, Section, Source};
 
 pub const INVALID_SECRET_REF: Code = Code::new("rtdb.deploy/secret-ref", Kind::Incorrect(IncorrectKind::Invalid));
 
@@ -83,20 +83,19 @@ pub fn visit_engine_secrets(engine: &mut Yaml, visitor: &impl SecretVisitor) -> 
         Yaml::Mapping(root) => Some(root),
         _ => None,
     };
-    let root = match step::engine_root(null, mapping) {
-        Root::Empty => return Ok(()),
-        Root::CheckTags => return reject_secret_tags(engine, "engine"),
-        Root::Sections(root) => root,
-    };
+    match step::engine_root(null, mapping) {
+        Root::Empty => Ok(()),
+        Root::CheckTags => reject_secret_tags(engine, "engine"),
+        Root::Sections(root) => visit_sections(root, visitor),
+    }
+}
+
+fn visit_sections(root: &mut Mapping, visitor: &impl SecretVisitor) -> Result<()> {
     for (key, value) in root.iter_mut() {
-        let Some(name) = key.as_str() else {
-            reject_secret_tags(value, "engine")?;
-            continue;
-        };
-        if step::is_authn(name) {
-            visit_authn(value, visitor)?;
-        } else {
-            reject_secret_tags(value, name)?;
+        match step::section(key.as_str()) {
+            Section::Authn => visit_authn(value, visitor)?,
+            Section::Named(name) => reject_secret_tags(value, name)?,
+            Section::Unnamed => reject_secret_tags(value, "engine")?,
         }
     }
     Ok(())
@@ -114,19 +113,24 @@ fn visit_mapping_secrets(value: &mut Yaml, tag: &str, visitor: &impl SecretVisit
         return reject_secret_tags(value, "authn");
     };
     for (key, entry) in entries.iter_mut() {
-        let Some(field) = key.as_str() else {
-            reject_secret_tags(entry, "authn")?;
-            continue;
-        };
-        if step::secret_field(tag, field) {
-            if let Some(secret_ref) = SecretRef::from_yaml(entry)? {
-                visitor.visit(&secret_ref, entry)?;
-            }
-        } else {
-            reject_secret_tags(entry, &format!("authn.{field}"))?;
-        }
+        visit_field(step::field(tag, key.as_str()), entry, visitor)?;
     }
     Ok(())
+}
+
+fn visit_field(field: Field<'_>, entry: &mut Yaml, visitor: &impl SecretVisitor) -> Result<()> {
+    match field {
+        Field::Secret => visit_secret(entry, visitor),
+        Field::Named(name) => reject_secret_tags(entry, &format!("authn.{name}")),
+        Field::Unnamed => reject_secret_tags(entry, "authn"),
+    }
+}
+
+fn visit_secret(entry: &mut Yaml, visitor: &impl SecretVisitor) -> Result<()> {
+    match SecretRef::from_yaml(entry)? {
+        Some(reference) => visitor.visit(&reference, entry),
+        None => Ok(()),
+    }
 }
 
 fn reject_secret_tags(value: &Yaml, path: &str) -> Result<()> {
@@ -242,6 +246,8 @@ mod tests {
             "other: !SingleRootUser {password: !Env NAME}",
             "other: [!Wrapper {nested: !File path}]",
             "[!Env NAME]",
+            "{1: !Env NAME}",
+            "authn: !SingleRootUser {1: !Env NAME}",
         ] {
             let mut engine: Yaml = serde_yaml::from_str(document).unwrap();
             assert_eq!(visit_engine_secrets(&mut engine, &WriteName).unwrap_err().code, INVALID_SECRET_REF, "{document}");

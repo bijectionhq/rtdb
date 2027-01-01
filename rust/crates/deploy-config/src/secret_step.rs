@@ -211,6 +211,51 @@ pub(super) fn secret_field(tag: &str, field: &str) -> bool {
         || (tag == "!OpenIdConnect" && field == "clientSecret")
 }
 
+/// What a section of the engine mapping may hold. Only the provider section may hold secrets.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Section<'a> {
+    Authn,
+    Named(&'a str),
+    /// Its key is no string.
+    Unnamed,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match name {
+        Some(name) => if name@ == "authn"@ { Section::Authn } else { Section::Named(name) },
+        None => Section::Unnamed,
+    },
+))]
+pub(super) fn section(name: Option<&str>) -> Section<'_> {
+    match name {
+        Some(name) => if is_authn(name) { Section::Authn } else { Section::Named(name) },
+        None => Section::Unnamed,
+    }
+}
+
+/// What a field of a provider may hold.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Field<'a> {
+    Secret,
+    Named(&'a str),
+    /// Its key is no string.
+    Unnamed,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match name {
+        Some(name) => if (tag@ == "!SingleRootUser"@ && name@ == "password"@)
+            || (tag@ == "!OpenIdConnect"@ && name@ == "clientSecret"@) { Field::Secret } else { Field::Named(name) },
+        None => Field::Unnamed,
+    },
+))]
+pub(super) fn field<'a>(tag: &str, name: Option<&'a str>) -> Field<'a> {
+    match name {
+        Some(name) => if secret_field(tag, name) { Field::Secret } else { Field::Named(name) },
+        None => Field::Unnamed,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match first {
         Some((Some(key), value)) => match keyed(key@) {

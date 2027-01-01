@@ -53207,7 +53207,9 @@
         "rtdb_deploy_config::secret::secret_step::secret_field": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::secret_length": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::tag_expectation": "rust/crates/deploy-config/src/secret_step.rs",
-        "rtdb_deploy_config::secret::secret_step::tagged_source": "rust/crates/deploy-config/src/secret_step.rs"
+        "rtdb_deploy_config::secret::secret_step::tagged_source": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::section": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::field": "rust/crates/deploy-config/src/secret_step.rs"
       },
       "controls": {
         "a_longer_key_names_the_environment": {
@@ -53387,6 +53389,34 @@
           "find": "Node::Null | Node::Text(_) => Reference::Plain,",
           "replace": "Node::Null | Node::Text(_) => Reference::Invalid,",
           "defect": "Refuse a plain value as an invalid reference."
+        },
+        "a_provider_section_is_checked_as_plain": {
+          "function": "rtdb_deploy_config::secret::secret_step::section",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "if is_authn(name) { Section::Authn }",
+          "replace": "if !is_authn(name) { Section::Authn }",
+          "defect": "Reads secrets in every section but the provider."
+        },
+        "an_unnamed_section_is_the_provider": {
+          "function": "rtdb_deploy_config::secret::secret_step::section",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "None => Section::Unnamed,\n    }\n}",
+          "replace": "None => Section::Authn,\n    }\n}",
+          "defect": "Reads secrets in a section whose key is no string."
+        },
+        "a_secret_field_is_checked_as_plain": {
+          "function": "rtdb_deploy_config::secret::secret_step::field",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "if secret_field(tag, name) { Field::Secret }",
+          "replace": "if secret_field(name, tag) { Field::Secret }",
+          "defect": "Swaps the provider and the field, so no field may hold a secret."
+        },
+        "an_unnamed_field_is_a_secret": {
+          "function": "rtdb_deploy_config::secret::secret_step::field",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "None => Field::Unnamed,\n    }\n}",
+          "replace": "None => Field::Secret,\n    }\n}",
+          "defect": "Resolves a reference in a field whose key is no string."
         }
       }
     },
