@@ -162,13 +162,10 @@ fn insert_records_selects_named_fields_in_column_list_order() {
     assert_eq!(fields.iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["Where", "_id", "absent"]);
     assert_eq!(fields[2].data_type, LogicalType::Null);
     let RelationNode::Values { rows } = input.node() else { panic!("Expected record rows"); };
-    for (row, names) in rows.iter().zip([&["_id", "Where"][..], &["_id"][..]]) {
-        for field in row {
-            let Expr::Field { expr, .. } = field else { panic!("Expected a field projection"); };
-            let Expr::Struct(entries) = expr.as_ref() else { panic!("Expected a record"); };
-            assert_eq!(entries.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), names);
-        }
-    }
+    assert_eq!(rows.as_slice(), [
+        vec![Expr::Literal(Value::I64(2)), Expr::Literal(Value::I64(1)), Expr::Literal(Value::Null)],
+        vec![Expr::Literal(Value::Null), Expr::Literal(Value::I64(3)), Expr::Literal(Value::Null)],
+    ]);
 
     let parameters = PrepareOptions { parameter_types: BTreeMap::from([(0, LogicalType::Struct(StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
@@ -179,6 +176,38 @@ fn insert_records_selects_named_fields_in_column_list_order() {
     };
     assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["_id"]);
     assert_eq!(input.parameter_count(), 1);
+}
+
+#[test]
+fn literal_records_keep_first_seen_order_and_patch_field_presence() {
+    let sql = "PATCH INTO foo RECORDS {_id: 1, price: NULL}, {region: 'eu', _id: 2}";
+    let Statement::Dml(Dml::Patch { input, records, .. }) = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement else {
+        panic!("Expected a PATCH");
+    };
+    assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["_id", "price", "region"]);
+    assert_eq!(records, [
+        RecordFields::Literal(BTreeSet::from(["_id".into(), "price".into()])),
+        RecordFields::Literal(BTreeSet::from(["_id".into(), "region".into()])),
+    ]);
+    let RelationNode::Values { rows } = input.node() else { panic!("Expected record rows"); };
+    assert_eq!(rows.as_slice(), [
+        vec![Expr::Literal(Value::I64(1)), Expr::Literal(Value::Null), Expr::Literal(Value::Null)],
+        vec![Expr::Literal(Value::I64(2)), Expr::Literal(Value::Null), Expr::Literal(Value::Utf8("eu".into()))],
+    ]);
+}
+
+#[test]
+fn computed_records_keep_whole_record_evaluation_and_parameter_binding() {
+    for cell in ["$1", "1 / 0"] {
+        let input = query(&format!("RECORDS {{a: 1, b: 2}}, {{b: {cell}, a: 3}}"));
+        let RelationNode::Values { rows } = input.node() else { panic!("Expected record rows"); };
+        assert_eq!(rows.len(), 2);
+        assert_eq!(input.parameter_count(), usize::from(cell == "$1"));
+        for row in rows {
+            assert_eq!(row.len(), 2);
+            assert!(row.iter().all(|field| matches!(field, Expr::Field { expr, .. } if matches!(expr.as_ref(), Expr::Struct(_)))));
+        }
+    }
 }
 
 #[test]

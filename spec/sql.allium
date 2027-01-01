@@ -133,6 +133,8 @@
 -- This admission uses only known operands and preserves SQL unknowns, negation and row order.
 -- Ending the scan releases unread groups and their funding without projecting their payloads.
 -- Expressions evaluated when a VALUES table opens still run at open.
+-- Literal SQL RECORDS may supply cells directly in column list order or, without a list, in first appearance order.
+-- Each missing cell is null and PATCH keeps the names each record supplied, including fields explicitly set to null.
 -- Consecutive literal XTQL documents may share a VALUES table, with a null for each missing field.
 -- A computed document keeps its own expression scope and its place among the literal rows.
 -- A page of literal rows with one scalar type per column may pack its borrowed cells directly into funded Arrow arrays.

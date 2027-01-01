@@ -5,6 +5,7 @@ use rtdb_plan::*;
 use rtdb_sql_syntax::ast;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
+    ordered::StructFields,
     value::Value,
 }};
 
@@ -243,62 +244,71 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn bind_records_register(
-        types: &mut BTreeMap<String, LogicalType>,
-        order: &mut Vec<String>,
-        explicit: bool,
-        name: String,
-        ty: LogicalType,
+        types: &mut StructFields<LogicalType>, explicit: bool, name: &str, ty: LogicalType,
     ) {
-        match types.entry(name) {
-            std::collections::btree_map::Entry::Occupied(mut entry) => {
-                let joined = entry.get().join(&ty);
-                entry.insert(joined);
-            }
-            std::collections::btree_map::Entry::Vacant(entry) if !explicit => {
-                order.push(entry.key().clone());
-                entry.insert(ty);
-            }
-            std::collections::btree_map::Entry::Vacant(_) => (),
+        if let Some(column) = types.get_mut(name) {
+            *column = column.join(&ty);
+        } else if !explicit {
+            types.insert(name.to_owned(), ty);
         }
     }
 
     fn register_record_leg(
-        leg: LogicalType, types: &mut BTreeMap<String, LogicalType>, order: &mut Vec<String>, explicit: bool,
+        leg: LogicalType, types: &mut StructFields<LogicalType>, explicit: bool,
     ) -> Result<()> {
         let LogicalType::Struct(fields) = leg else { return Err(error("RECORDS requires document values")); };
-        for (name, ty) in fields { Self::bind_records_register(types, order, explicit, name, ty); }
+        for (name, ty) in fields { Self::bind_records_register(types, explicit, &name, ty); }
         Ok(())
     }
 
-    fn collect_record_types(expressions: &[Expr], types: &mut BTreeMap<String, LogicalType>, order: &mut Vec<String>, explicit: bool) -> Result<()> {
+    fn collect_record_types(expressions: &[Expr], types: &mut StructFields<LogicalType>, explicit: bool) -> Result<()> {
         for expression in expressions {
             if let Expr::Struct(fields) = expression {
-                fields.iter().for_each(|(name, value)| Self::bind_records_register(types, order, explicit, name.clone(), value.data_type()));
+                for (name, value) in fields {
+                    Self::bind_records_register(types, explicit, name, value.data_type());
+                }
                 continue;
             }
             for leg in expression.data_type().legs() {
-                Self::register_record_leg(leg, types, order, explicit)?;
+                Self::register_record_leg(leg, types, explicit)?;
             }
         }
         Ok(())
     }
 
-    fn records(&mut self, mut expressions: Vec<Expr>, mut order: Vec<String>) -> Result<Arc<Relation>> {
+    fn records(&mut self, mut expressions: Vec<Expr>, order: Vec<String>) -> Result<Arc<Relation>> {
         let explicit = !order.is_empty();
-        let mut types: BTreeMap<_, _> = order.iter().cloned().map(|name| (name, LogicalType::Nothing)).collect();
-        for expression in &mut expressions {
-            if let Expr::Struct(entries) = expression {
-                entries.retain(|(name, _)| query_bind_step::keep_record_entry(explicit, types.contains_key(name)));
+        let mut types: StructFields<_> = order.into_iter().map(|name| (name, LogicalType::Nothing)).collect();
+        if explicit {
+            for expression in &mut expressions {
+                if let Expr::Struct(entries) = expression {
+                    entries.retain(|(name, _)| query_bind_step::keep_record_entry(explicit, types.contains_key(name)));
+                }
             }
         }
-        Self::collect_record_types(&expressions, &mut types, &mut order, explicit)?;
-        let fields = order.into_iter().map(|name| {
-            let ty = types.remove(&name).ok_or_else(|| error("A RECORDS column has no type"))?;
-            self.expressions.ids.field(name, None, ty.maybe())
+        Self::collect_record_types(&expressions, &mut types, explicit)?;
+        let fields = types.iter().map(|(name, ty)| {
+            self.expressions.ids.field(name.clone(), None, ty.clone().maybe())
         }).collect::<Result<Vec<_>>>()?;
-        let rows = expressions.into_iter().map(|expr| {
-            fields.iter().map(|field| Expr::Field { expr: Box::new(expr.clone()), name: field.name.clone(), data_type: field.data_type.clone() }).collect()
-        }).collect();
+        // A parameter can change the runtime type of a whole record. Keep field evaluation
+        // for the entire input in that case, and for expressions that may fail or vary.
+        let literals = expressions.iter().all(|expr| matches!(expr,
+            Expr::Struct(entries) if entries.iter().all(|(_, value)| matches!(value, Expr::Literal(_)))
+        ));
+        let rows = expressions.into_iter().map(|expr| match expr {
+            Expr::Struct(entries) if literals => {
+                let mut row = vec![Expr::Literal(Value::Null); fields.len()];
+                for (name, value) in entries {
+                    let cell = types.get_index_of(&name).and_then(|index| row.get_mut(index))
+                        .ok_or_else(|| error("A RECORDS column has no type"))?;
+                    *cell = value;
+                }
+                Ok(row)
+            }
+            record => Ok(fields.iter().map(|field| Expr::Field {
+                expr: Box::new(record.clone()), name: field.name.clone(), data_type: field.data_type.clone(),
+            }).collect()),
+        }).collect::<Result<Vec<_>>>()?;
         Ok(Arc::new(Relation::new(Schema::new(fields)?, RelationNode::Values { rows })?))
     }
 
