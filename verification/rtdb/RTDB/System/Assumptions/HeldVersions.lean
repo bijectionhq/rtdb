@@ -34,6 +34,7 @@ inductive Clamps (state : State Holder) : Option Nat → Prop where
 def raise (state : State Holder) (requested : Nat) (clamp : Option Nat) : State Holder :=
   { state with floor := Writer.FloorRaise.target requested clamp }
 
+omit [DecidableEq Holder] in
 theorem target_spares_every_hold {state : State Holder} {clamp : Option Nat} (clamps : Clamps state clamp)
     (requested : Nat) {holder : Holder} {first : Nat} (held : state.held holder = some first) :
     Writer.FloorRaise.target requested clamp ≤ first := by
