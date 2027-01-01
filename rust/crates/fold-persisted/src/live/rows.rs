@@ -226,7 +226,7 @@ impl IndexBatch {
     /// As `from_funded`, with the headers charged to a reservation the caller already holds for `header_bytes`.
     pub fn from_funded_with_headers(funded: FundedBatch, header_reservation: Arc<MemoryReservation>) -> Result<Arc<Self>> {
         let events = EventBatch::new(funded.as_record_batch().clone())?;
-        let headers = (0..events.len()).map(|row| events.header(row)).collect::<Result<Vec<_>>>()?;
+        let headers = (0..events.len()).map(events.prepare_headers()?).collect::<Result<Vec<_>>>()?;
         Self::with_decoded_headers(funded, events, Headers::from_vec(headers), header_reservation)
     }
 
@@ -249,9 +249,10 @@ impl IndexBatch {
                 let mut ordered = true;
                 let mut previous = None;
                 let operations = events.operations()?;
+                let header_at = events.prepare_headers()?;
                 let mut consecutive_operations = true;
                 for at in 0..events.len() {
-                    let header = events.header(at)?;
+                    let header = header_at(at)?;
                     if at != 0 && consecutive_operations {
                         consecutive_operations = rows_step::operation_at_offset(
                             operations.type_id(at) == operations.type_id(0),

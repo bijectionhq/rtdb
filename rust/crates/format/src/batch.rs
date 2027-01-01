@@ -487,13 +487,6 @@ impl EventBatch {
             .ok_or_else(|| invalid("Event origin array type changed"))).transpose()
     }
 
-    fn event_position(&self, row: usize) -> Result<Option<EventPosition>> {
-        let Some(index) = self.layout.event_positions else { return Ok(None); };
-        let positions = self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
-            .ok_or_else(|| invalid("Event position array type changed"))?;
-        Self::decode_position(Some(positions), row)
-    }
-
     fn decode_position(column: Option<&FixedSizeBinaryArray>, row: usize) -> Result<Option<EventPosition>> {
         column.filter(|positions| positions.is_valid(row)).map(|positions| {
             positions.value(row).try_into().map(EventPosition::from_bytes).map_err(invalid)
@@ -545,25 +538,39 @@ impl EventBatch {
     }
 
     pub fn header(&self, row: usize) -> Result<EventHeader> {
-        if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
-        let id = self.operations()?.type_id(row);
-        let op = (id >= 0 && id < self.layout.leg_count)
-            .then(|| legs::leg(id, self.layout.has_put))
-            .flatten()
-            .map(leg_op)
-            .ok_or_else(|| invalid("Event operation type ID has no leg"))?;
-        let valid_time = Interval::new(self.timestamp(self.layout.valid_from, row)?, self.timestamp(self.layout.valid_to, row)?)?;
-        let position = self.event_position(row)?;
-        if op == EventOp::Redacted {
-            Self::require_redacted_position(op, self.origin(row)?, position, valid_time)?;
-        }
-        Ok(EventHeader {
-            position,
-            commit_position: self.positions().map_or(0, |positions| positions.value(row)),
-            iid: self.iid(row)?,
-            system_from: self.timestamp(self.layout.system_from, row)?,
-            valid_time,
-            op,
+        self.prepare_headers()?(row)
+    }
+
+    /// Bind the typed views once per page. Decoding the headers does not touch the put document.
+    pub fn prepare_headers(&self) -> Result<impl Fn(usize) -> Result<EventHeader> + '_> {
+        let operations = self.operations()?;
+        let valid_from = self.timestamp_values(self.layout.valid_from)?;
+        let valid_to = self.timestamp_values(self.layout.valid_to)?;
+        let system_from = self.timestamp_values(self.layout.system_from)?;
+        let event_positions = self.fixed_column(self.layout.event_positions, "Event position array type changed")?;
+        let commits = self.positions();
+        let iids = self.iids()?;
+        Ok(move |row| {
+            if !batch_step::row_in_bounds(row, self.len()) { return Err(invalid("Event row exceeds batch length")); }
+            let id = operations.type_id(row);
+            let op = (id >= 0 && id < self.layout.leg_count)
+                .then(|| legs::leg(id, self.layout.has_put))
+                .flatten()
+                .map(leg_op)
+                .ok_or_else(|| invalid("Event operation type ID has no leg"))?;
+            let valid_time = Interval::new(timestamp_at(valid_from, row)?, timestamp_at(valid_to, row)?)?;
+            let position = Self::decode_position(event_positions, row)?;
+            if op == EventOp::Redacted {
+                Self::require_redacted_position(op, self.origin(row)?, position, valid_time)?;
+            }
+            Ok(EventHeader {
+                position,
+                commit_position: commits.map_or(0, |positions| positions.value(row)),
+                iid: iids.get(row)?,
+                system_from: timestamp_at(system_from, row)?,
+                valid_time,
+                op,
+            })
         })
     }
 

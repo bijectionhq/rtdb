@@ -172,6 +172,11 @@ fn every_iid_run_row_survives_arrow_file_and_stream_roundtrips() {
         let decoded = EventBatch::new(file.read_page(0).unwrap()).unwrap();
         assert_eq!(decoded.header(0).unwrap().op, EventOp::Erase);
         assert_eq!(decoded.header(1).unwrap().op, EventOp::Delete);
+        {
+            let header = decoded.prepare_headers().unwrap();
+            for (at, event) in events.iter().enumerate() { assert_eq!(header(at).unwrap(), event.header()); }
+            assert!(header(events.len()).is_err());
+        }
         for (row, event) in events.iter().enumerate() { assert_eq!(&decoded.read_event(row).unwrap(), event); }
         let bytes = rtdb_ipc::write_stream(batch.schema().as_ref(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(&bytes[bytes.len() - 4..], &[0, 0, 0, 0]);
