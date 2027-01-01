@@ -157,7 +157,17 @@ fn borrowed_prefetch_preserves_the_cut_order_projection_and_observations() {
     keys.query.shape = Shape::PrimaryRows {
         project: Projection::Columns(Default::default()), after: None, limit: 1, include_system_from: false,
     };
-    let asks = vec![point(2), point(3), point(1), keys, point(2)];
+    let mut bounded = point(2);
+    bounded.query.predicate.filter = Some(Filter::And(vec![
+        Filter::Compare { column: Column::Id, op: Compare::Lt, value: Value::Id(vec![2, 0]) },
+        Filter::Compare { column: Column::Id, op: Compare::Ge, value: Value::Id(vec![2]) },
+    ]));
+    let mut residual = point(2);
+    residual.query.predicate.filter = Some(Filter::And(vec![
+        Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![2]) },
+        Filter::Compare { column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("other".into()) },
+    ]));
+    let asks = vec![point(2), point(3), point(1), keys, point(2), bounded, residual];
     for at in [ReadAt::Exact(old), ReadAt::Head] {
         for record in [false, true] {
             let batch = ReadRequest { at, asks: asks.clone(), record, verify: Verify::Record, ..Default::default() };
@@ -175,6 +185,8 @@ fn borrowed_prefetch_preserves_the_cut_order_projection_and_observations() {
             }
             assert!(matches!(&page.answers[1].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
             assert!(matches!(&page.answers[3].answer, Answer::Rows { rows, resume: None } if rows.len() == 1 && rows[0].0.columns.is_empty()));
+            assert_eq!(page.answers[5].answer, page.answers[0].answer);
+            assert!(matches!(&page.answers[6].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
         }
     }
 

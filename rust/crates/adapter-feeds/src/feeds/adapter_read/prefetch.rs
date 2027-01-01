@@ -224,13 +224,20 @@ impl PrimaryOutput for Point {
     }
 }
 
+/// The filter is exactly ID equality, written directly or as the equivalent pair of bounds.
+struct PointPlan<'q> {
+    primary: engine_read::PrimaryColumnarPlan<'q>,
+    id: &'q [u8],
+}
+
 impl DurableSections<'_> {
-    fn point_plan<'q>(&self, query: &'q Query, def: &'q Defined) -> Result<Option<engine_read::PrimaryColumnarPlan<'q>>> {
+    fn point_plan<'q>(&self, query: &'q Query, def: &'q Defined) -> Result<Option<PointPlan<'q>>> {
         let predicate = &query.predicate;
         let access = self.scope.access();
+        let id = predicate.point_id();
         if !read_policy::point_candidate(
             access == RowAccess::All, def.def.valid_time(), def.def.instant_series(),
-            predicate.closed_partitions().map(BTreeSet::len), predicate.point_id().is_some(),
+            predicate.closed_partitions().map(BTreeSet::len), id.is_some(),
         ) {
             return Ok(None);
         }
@@ -239,14 +246,15 @@ impl DurableSections<'_> {
         let Some(plan) = engine_read::PrimaryColumnarPlan::try_new(query, def, placed, None, access) else { return Ok(None); };
         let Some((range, _)) = plan.walk()?.current() else { return Ok(None); };
         if !rtdb_format::key_bound::is_point(&range.keys.0, &range.keys.1) { return Ok(None); }
-        Ok(Some(plan))
+        Ok(id.map(|id| PointPlan { primary: plan, id }))
     }
 
     /// Once the primary planner has proved this is a single physical key, the row can move straight
     /// to its answer. The normal history walk still checks the key, mask, expiry and committed origin.
     async fn prefetch_point(
-        &self, plan: &engine_read::PrimaryColumnarPlan<'_>, pruning: &mut PointPruning<'_>, budget: &mut ReadBudget,
+        &self, point_plan: &PointPlan<'_>, pruning: &mut PointPruning<'_>, budget: &mut ReadBudget,
     ) -> Result<TypedAnswer> {
+        let plan = &point_plan.primary;
         let def = plan.defined();
         let predicate = plan.predicate();
         let access = self.scope.access();
@@ -283,8 +291,7 @@ impl DurableSections<'_> {
             && plan.admits_slice(&range.keys.0, &row.key.prefix, &row.valid)
         {
             erasure.add_version(table, version, &row.units, budget)?;
-            let tests = rtdb_read::filter::SpatialTests::new(predicate).map_err(read::invalid_predicate)?;
-            if tests.check(&row)? {
+            if row.key.suffix.as_slice() == point_plan.id {
                 if let Some(times) = &mut row_system_from { times.push(Some(version.system_from)); }
                 rows = vec![(plan.project().apply(row), origin)];
             }
