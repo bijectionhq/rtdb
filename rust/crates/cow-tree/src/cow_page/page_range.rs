@@ -160,20 +160,20 @@ pub(super) fn in_order<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, f
 
 /// How many keys of a page are below `key`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(keys): Ghost<Seq<Seq<u8>>>
     requires
-        ascending(keys), keys.len() == count,
-        forall|row: usize| row < count ==> #[trigger] call_requires(key_at, (row,)),
-        forall|row: usize, stored: &'a [u8]| row < count && #[trigger] call_ensures(key_at, (row,), stored)
-            ==> stored@ == keys[row as int],
+        total_keys(count, key_at),
+        ascending(keys_of(count, key_at)),
     ensures
         out <= count,
-        forall|i: int| 0 <= i < out ==> lex::before(#[trigger] keys[i], key@),
-        forall|i: int| out <= i < count ==> !lex::before(#[trigger] keys[i], key@),
+        forall|i: int| 0 <= i < out ==> lex::before(#[trigger] keys_of(count, key_at)[i], key@),
+        forall|i: int| out <= i < count ==> !lex::before(#[trigger] keys_of(count, key_at)[i], key@),
 ))]
-fn below<'a, F: Fn(usize) -> &'a [u8] + Copy>(count: usize, key_at: F, key: &[u8]) -> usize {
+pub(super) fn below<'a, F: Fn(usize) -> &'a [u8] + Copy>(count: usize, key_at: F, key: &[u8]) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost keys = keys_of(count, key_at); }
     #[cfg(verus_keep_ghost)]
     proof! {
+        total_keys_projects(count, key_at);
         assert forall|i: int, j: int| 0 <= i < j < count && lex::before(keys[(#[trigger] cut::places(count as int)[j]) as int], key@)
             implies lex::before(keys[(#[trigger] cut::places(count as int)[i]) as int], key@) by {
             let places = cut::places(count as int);
@@ -216,15 +216,7 @@ fn below<'a, F: Fn(usize) -> &'a [u8] + Copy>(count: usize, key_at: F, key: &[u8
         forall|row: int| 0 <= row < count ==> (out.0 <= row < out.1) == within(#[trigger] keys_of(count, key_at)[row], start@, end@),
 ))]
 pub(super) fn rows_in<'a, F: Fn(usize) -> &'a [u8] + Copy>(count: usize, key_at: F, start: &[u8], end: &[u8]) -> (usize, usize) {
-    #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost keys = keys_of(count, key_at); }
-    #[cfg(verus_keep_ghost)]
-    proof! { total_keys_projects(count, key_at); }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(keys) }
     let first = below(count, key_at, start);
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(keys) }
     let past = below(count, key_at, end);
     (first, past)
 }

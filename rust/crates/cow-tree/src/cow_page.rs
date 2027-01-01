@@ -30,6 +30,8 @@ use rtdb_budget::prefetch::prefetch_read_l1;
 use rtdb_ipc::{arrow_tail::footer_in, block_header, file_block};
 use rtdb_storage_encoding::field;
 
+use crate::Keys;
+
 #[allow(clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reference;
@@ -179,6 +181,18 @@ fn validate_reference(height: u8, length: u64) -> Result<()> {
 pub struct Row {
     pub key: Vec<u8>,
     pub value: Vec<u8>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RowRef<'a> {
+    pub(super) key: &'a [u8],
+    pub(super) value: &'a [u8],
+}
+
+impl RowRef<'_> {
+    pub(super) fn into_owned(self) -> Row {
+        Row { key: self.key.to_vec(), value: self.value.to_vec() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -352,18 +366,34 @@ impl LeafRows {
         if let Some(byte) = self.values.value(next).first() { prefetch_read_l1(byte); }
     }
 
-    pub fn into_rows(self, range: Option<&Range<Vec<u8>>>) -> Vec<Row> {
+    pub(super) fn selected(&self, keys: Keys<'_>) -> Range<usize> {
         let count = self.keys.len();
-        // `decode` admitted the order of the keys.
-        let (first, end) = range.map_or((0, count), |range| {
-            page_range::rows_in(count, |row| self.keys.value(row), &range.start, &range.end)
-        });
-        (first..end)
-            .map(|row| {
-                self.prefetch(row, end);
-                Row { key: self.keys.value(row).to_vec(), value: self.values.value(row).to_vec() }
-            })
-            .collect()
+        let key_at = |row| self.keys.value(row);
+        match keys {
+            Keys::All => 0..count,
+            Keys::From(start) => page_range::below(count, key_at, start)..count,
+            Keys::In(range) => {
+                let (first, end) = page_range::rows_in(count, key_at, &range.start, &range.end);
+                first..end
+            }
+        }
+    }
+
+    pub(super) fn row(&self, row: usize) -> RowRef<'_> {
+        RowRef { key: self.keys.value(row), value: self.values.value(row) }
+    }
+
+    pub(super) fn rows(&self, keys: Keys<'_>) -> impl DoubleEndedIterator<Item = RowRef<'_>> + ExactSizeIterator {
+        let rows = self.selected(keys);
+        let end = rows.end;
+        rows.map(move |row| {
+            self.prefetch(row, end);
+            self.row(row)
+        })
+    }
+
+    pub fn into_rows(self, range: Option<&Range<Vec<u8>>>) -> Vec<Row> {
+        self.rows(range.map_or(Keys::All, Keys::In)).map(RowRef::into_owned).collect()
     }
 }
 
@@ -378,27 +408,39 @@ pub struct BranchRows {
 }
 
 impl BranchRows {
-    pub fn into_edges(self, range: Option<&Range<Vec<u8>>>) -> Vec<Edge> {
-        self.addresses.iter().zip(&self.digests).enumerate()
-            .filter_map(|(row, (address, digest))| {
+    fn root(&self, row: usize, address: PhysicalObjectName, digest: PageDigest) -> RootRef {
+        // `decode` admitted the address, height and length of every row.
+        RootRef(RootParts {
+            address,
+            digest,
+            length: self.lengths.value(row),
+            height: self.child_height,
+            summary: self.summaries.value(row).to_vec(),
+        })
+    }
+
+    pub(super) fn edges(&self, keys: Keys<'_>) -> impl DoubleEndedIterator<Item = Edge> + ExactSizeIterator {
+        // Ordered, disjoint fences make each column ascending.
+        // The last key is inclusive, the upper limit on the first key is exclusive.
+        let count = self.addresses.len();
+        let first = |start: &[u8]| page_range::below(count, |row| self.lasts.value(row), start);
+        let (start, end) = match keys {
+            Keys::All => (0, count),
+            Keys::From(start) => (first(start), count),
+            Keys::In(range) => (first(&range.start), page_range::below(count, |row| self.firsts.value(row), &range.end)),
+        };
+        self.addresses.iter().zip(&self.digests).enumerate().take(end).skip(start)
+            .map(move |(row, (&address, &digest))| {
                 let (first, last) = (self.firsts.value(row), self.lasts.value(row));
-                if range.is_some_and(|range| !page_range::reaches(first, last, &range.start, &range.end)) {
-                    return None;
+                if let Keys::In(range) = keys {
+                    debug_assert!(page_range::reaches(first, last, &range.start, &range.end));
                 }
-                Some(Edge {
-                    first: first.to_vec(),
-                    last: last.to_vec(),
-                    // `decode` admitted the address, the height and the length of each row.
-                    root: RootRef(RootParts {
-                        address: *address,
-                        digest: *digest,
-                        length: self.lengths.value(row),
-                        height: self.child_height,
-                        summary: self.summaries.value(row).to_vec(),
-                    }),
-                })
+                Edge { first: first.to_vec(), last: last.to_vec(), root: self.root(row, address, digest) }
             })
-            .collect()
+    }
+
+    pub fn into_edges(self, range: Option<&Range<Vec<u8>>>) -> Vec<Edge> {
+        self.edges(range.map_or(Keys::All, Keys::In)).collect()
     }
 }
 
@@ -569,11 +611,8 @@ fn decode_described(bytes: Bytes, page: PageDescriptor) -> Result<DecodedPage> {
 pub fn page_children(bytes: Bytes, page: PageDescriptor) -> Result<Vec<RootRef>> {
     match decode_described(bytes, page)? {
         DecodedPage::Leaf(_) => Ok(Vec::new()),
-        DecodedPage::Branch(children) => Ok(children
-            .into_edges(None)
-            .into_iter()
-            .map(|edge| edge.root)
-            .collect()),
+        DecodedPage::Branch(children) => Ok(children.addresses.iter().zip(&children.digests).enumerate()
+            .map(|(row, (&address, &digest))| children.root(row, address, digest)).collect()),
     }
 }
 
@@ -689,6 +728,12 @@ mod tests {
         let edges = spans.map(|(first, last)| Edge { first: key(first), last: key(last), root: child.clone() }).to_vec();
         let (_, bytes) = encode(&Page::Branch(edges), 1).unwrap();
         for start in 0..11 {
+            let DecodedPage::Branch(rows) = decode(bytes.clone(), 1).unwrap() else { panic!("expected a branch") };
+            let lower = key(start);
+            let suffix = rows.edges(Keys::From(&lower));
+            let expected: Vec<_> = spans.iter().rev().filter(|(_, last)| *last >= start).map(|(first, _)| key(*first)).collect();
+            assert_eq!(suffix.len(), expected.len());
+            assert_eq!(suffix.rev().map(|edge| edge.first).collect::<Vec<_>>(), expected);
             for end in 0..11 {
                 let DecodedPage::Branch(rows) = decode(bytes.clone(), 1).unwrap() else { panic!("expected a branch") };
                 let read: Vec<_> = rows.into_edges(Some(&(key(start)..key(end)))).into_iter().map(|edge| edge.first).collect();
@@ -716,6 +761,17 @@ mod tests {
         };
         assert!(file.contains(&(leaf.keys.value(1).as_ptr() as usize)));
         assert!(file.contains(&(leaf.values.value(1).as_ptr() as usize)));
+        {
+            let lower = key(2);
+            let mut suffix = leaf.rows(Keys::From(&lower));
+            assert_eq!(suffix.len(), 2);
+            let first = suffix.next().unwrap();
+            assert_eq!(first.key.as_ptr(), leaf.keys.value(2).as_ptr());
+            assert_eq!(first.value.as_ptr(), leaf.values.value(2).as_ptr());
+            assert_eq!(suffix.next_back().unwrap().key, key(3).as_slice());
+            assert_eq!(suffix.len(), 0);
+        }
+        assert_eq!(leaf.rows(Keys::From(&key(4))).len(), 0);
         assert_eq!(
             leaf.into_rows(Some(&(key(1)..key(3)))),
             [

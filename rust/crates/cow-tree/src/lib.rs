@@ -546,24 +546,9 @@ impl<'a> Keys<'a> {
     fn of(range: &'a Range<Vec<u8>>) -> Option<Self> {
         match cow_tree_step::keys_range_mode(range.end.is_empty(), range.start < range.end) {
             cow_tree_step::KeysRangeMode::Empty => None,
+            cow_tree_step::KeysRangeMode::FromStart if range.start.is_empty() => Some(Self::All),
             cow_tree_step::KeysRangeMode::FromStart => Some(Self::From(&range.start)),
             cow_tree_step::KeysRangeMode::Bounded => Some(Self::In(range)),
-        }
-    }
-
-    fn rows(self, leaf: LeafRows) -> Vec<Row> {
-        match self {
-            Self::All => leaf.into_rows(None),
-            Self::In(range) => leaf.into_rows(Some(range)),
-            Self::From(start) => leaf.into_rows(None).into_iter().filter(|row| row.key.as_slice() >= start).collect(),
-        }
-    }
-
-    fn edges(self, branch: BranchRows) -> Vec<Edge> {
-        match self {
-            Self::All => branch.into_edges(None),
-            Self::In(range) => branch.into_edges(Some(range)),
-            Self::From(start) => branch.into_edges(None).into_iter().filter(|child| child.last.as_slice() >= start).collect(),
         }
     }
 }
@@ -588,28 +573,28 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
     Box::pin(async move {
         let (page, _charge) = load(store, root, edge, Some(memory)).await?;
         match page {
-            DecodedPage::Leaf(rows) => visit_rows(keys.rows(rows), row),
-            DecodedPage::Branch(children) => visit_children(store, keys.edges(children), keys, memory, row).await,
+            DecodedPage::Leaf(rows) => visit_rows(&rows, keys, row),
+            DecodedPage::Branch(children) => visit_children(store, children, keys, memory, row).await,
         }
     })
 }
 
-fn visit_rows(rows: Vec<Row>, row: &mut impl FnMut(Row) -> Result<bool>) -> Result<bool> {
-    for value in rows {
-        if !row(value)? { return Ok(false); }
+fn visit_rows(rows: &LeafRows, keys: Keys<'_>, row: &mut impl FnMut(Row) -> Result<bool>) -> Result<bool> {
+    for value in rows.rows(keys) {
+        if !row(value.into_owned())? { return Ok(false); }
     }
     Ok(true)
 }
 
 async fn visit_children(
-    store: &dyn PageReader, children: Vec<Edge>, keys: Keys<'_>, memory: &Arc<MemoryBudget>,
+    store: &dyn PageReader, children: BranchRows, keys: Keys<'_>, memory: &Arc<MemoryBudget>,
     row: &mut (impl FnMut(Row) -> Result<bool> + Send),
 ) -> Result<bool> {
     if rtdb_buggify::buggify!("cow_tree::pause_branch_descent") {
         rtdb_effects::yield_now().await;
     }
-    for child in &children {
-        if !visit_page(store, &child.root, Some(child), keys, memory, row).await? { return Ok(false); }
+    for child in children.edges(keys) {
+        if !visit_page(store, &child.root, Some(&child), keys, memory, row).await? { return Ok(false); }
     }
     Ok(true)
 }
@@ -833,14 +818,14 @@ impl DiffCursor {
     fn push_page(&mut self, page: DecodedPage, charge: Option<Arc<MemoryReservation>>, keys: Keys<'_>) {
         match page {
             DecodedPage::Branch(children) => {
-                self.pending.extend(keys.edges(children).into_iter().rev().map(DiffItem::Subtree));
+                self.pending.extend(children.edges(keys).rev().map(DiffItem::Subtree));
             }
             DecodedPage::Leaf(rows) => {
-                let rows = keys.rows(rows);
-                if !rows.is_empty() {
+                let selected = rows.rows(keys);
+                if selected.len() > 0 {
                     self.leaf = charge;
                 }
-                self.pending.extend(rows.into_iter().rev().map(DiffItem::Row));
+                self.pending.extend(selected.rev().map(|row| DiffItem::Row(row.into_owned())));
             }
         }
     }
@@ -852,7 +837,7 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
 
 async fn queue_children(store: &dyn PageReader, reference: &RootRef, edge: Option<&Edge>, pending: &mut Vec<(RootRef, Option<Edge>)>) -> Result<()> {
     if let (DecodedPage::Branch(children), _) = load(store, reference, edge, None).await? {
-        pending.extend(children.into_edges(None).into_iter().map(|edge| (edge.root.clone(), Some(edge))));
+        pending.extend(children.edges(Keys::All).map(|edge| (edge.root.clone(), Some(edge))));
     }
     Ok(())
 }
@@ -912,7 +897,7 @@ impl ReachablePages {
         let (page, _) = load(store, &root, edge.as_ref(), None).await?;
         let rows = match page {
             DecodedPage::Branch(children) => {
-                self.pending.extend(children.into_edges(None).into_iter().rev());
+                self.pending.extend(children.edges(Keys::All).rev());
                 None
             }
             DecodedPage::Leaf(rows) => Some(rows),
@@ -1462,6 +1447,29 @@ mod tests {
 
     fn reads(store: &AllocatedPages) -> u64 {
         store.reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    #[tokio::test]
+    async fn an_open_ended_visit_seeks_the_first_leaf_and_stops_before_the_next() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let root = apply(&store, None, (0..3 * MAX_LEAF_ROWS).map(put).collect(), &memory).await.unwrap().unwrap();
+        let first = 2 * MAX_LEAF_ROWS - 2;
+        let before = reads(&store);
+        let mut seen = Vec::new();
+        visit(&store, &root, key(first)..Vec::new(), &memory, |row| {
+            seen.push(row.key);
+            Ok(false)
+        }).await.unwrap();
+        assert_eq!(seen, [key(first)]);
+        assert_eq!(reads(&store) - before, 2);
+        assert_eq!(memory.used_bytes(), 0);
+
+        let before = reads(&store);
+        let past = key(3 * MAX_LEAF_ROWS)..Vec::new();
+        visit(&store, &root, past, &memory, |_| panic!("unexpected row")).await.unwrap();
+        assert_eq!(reads(&store) - before, 1);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]
