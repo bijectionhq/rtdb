@@ -191,3 +191,18 @@ pub(crate) fn non_negative_duration_nanos_parts(nanos: i128) -> Option<(u64, u32
 pub(crate) fn ratio_bounds_valid(is_gt_zero: bool, is_le_one: bool) -> bool {
     is_gt_zero && is_le_one
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures stated is None ==> out == default_value,
+            stated matches Some(value) ==> out == value,
+))]
+pub(crate) fn configured<T>(stated: Option<T>, default_value: T) -> T {
+    match stated { Some(value) => value, None => default_value }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !reader || !(memory matches Some(bytes) && bytes > usize::MAX),
+))]
+pub(crate) fn memory_fits(reader: bool, memory: Option<u64>) -> bool {
+    match memory { Some(bytes) => !reader || bytes <= usize::MAX as u64, None => true }
+}

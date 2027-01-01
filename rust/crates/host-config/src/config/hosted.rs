@@ -66,16 +66,11 @@ fn shape(value: &Yaml) -> Shape<&Mapping, &[Yaml], &TaggedValue> {
 
 /// An entry of the table that is no rule takes nothing: a list must hold exactly one entry.
 fn rule(fields: &Value) -> Rule<&Map<String, Value>, &Value, &Value> {
-    if let Some(tags) = fields.get("$tags") { return Rule::Tags(tags); }
-    match fields {
-        Value::Bool(true) => Rule::Scalar,
-        Value::Object(keys) => Rule::Fields(keys),
-        Value::Array(items) => match items.as_slice() {
-            [item] => Rule::Items(item),
-            _ => Rule::Nothing,
-        },
-        Value::Null | Value::Bool(false) | Value::Number(_) | Value::String(_) => Rule::Nothing,
-    }
+    let item = fields.as_array().and_then(|items| match items.as_slice() {
+        [item] => Some(item),
+        _ => None,
+    });
+    hosted_step::table_rule(fields.get("$tags"), fields.as_bool() == Some(true), fields.as_object(), item)
 }
 
 #[cfg(test)]

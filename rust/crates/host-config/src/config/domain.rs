@@ -2,6 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod domain_step;
 use domain_step as step;
+use super::config_step::configured;
 #[path = "domain_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod domain_w29_step;
@@ -108,11 +109,19 @@ fn patch_budget(fields: &mut YamlFields, default: u16) -> Result<u16> {
         .ok_or_else(|| invalid("domainStorage.coldTier.maxPatchRatioBps must be between 0 and 10000"))
 }
 
+fn cold_reason(fault: step::ColdFault) -> &'static str {
+    match fault {
+        step::ColdFault::Indexed => "domainStorage.coldTier.indexedRowGroupRows must be positive",
+        step::ColdFault::Archive => "domainStorage.coldTier.archiveRowGroupRows must be positive",
+        step::ColdFault::Ratio => "domainStorage.coldTier.maxPatchRatioBps must not exceed 10000",
+    }
+}
+
 impl ColdTierSettings {
     fn decode(value: Yaml) -> Result<Self> {
         let mut fields = YamlFields::new(value, "domainStorage.coldTier")?;
         let defaults = Self::default();
-        let enabled = fields.boolean("enabled")?.unwrap_or(defaults.enabled);
+        let enabled = configured(fields.boolean("enabled")?, defaults.enabled);
         let warm_window_days = match fields.string("warmWindowDays")? {
             Some(text) => text
                 .parse::<u32>()
@@ -135,14 +144,8 @@ impl ColdTierSettings {
     }
 
     pub(crate) fn build_validated_policy(&self) -> Result<rtdb_maintenance::ColdTierPolicy> {
-        if !step::row_count(self.indexed_row_group_rows) {
-            return Err(invalid("domainStorage.coldTier.indexedRowGroupRows must be positive"));
-        }
-        if !step::row_count(self.archive_row_group_rows) {
-            return Err(invalid("domainStorage.coldTier.archiveRowGroupRows must be positive"));
-        }
-        if !step::patch_ratio(self.max_patch_ratio_bps) {
-            return Err(invalid("domainStorage.coldTier.maxPatchRatioBps must not exceed 10000"));
+        if let Some(fault) = step::cold_fault(self.indexed_row_group_rows, self.archive_row_group_rows, self.max_patch_ratio_bps) {
+            return Err(invalid(cold_reason(fault)));
         }
         let warm_secs = step::warm_seconds(self.warm_window_days);
         let policy = rtdb_maintenance::ColdTierPolicy {
@@ -154,7 +157,7 @@ impl ColdTierSettings {
         };
         policy
             .validate()
-            .map_err(|error| invalid(format!("domainStorage.coldTier: {}", error.message.unwrap_or_default())))?;
+            .map_err(|error| refused_by("domainStorage.coldTier", error))?;
         Ok(policy)
     }
 
@@ -250,7 +253,7 @@ impl DomainSettings {
         let erase_rewrite_throughput = rewrite_throughput(&mut fields)?;
         let erase_ledger_bytes = ledger_bytes(&mut fields)?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
-        let cold_tier = fields.take_nullable("coldTier").map(ColdTierSettings::decode).transpose()?.unwrap_or_default();
+        let cold_tier = configured(fields.take_nullable("coldTier").map(ColdTierSettings::decode).transpose()?, ColdTierSettings::default());
         let cold_tier_policy = cold_tier.to_policy()?;
         let erase_retirement = fields.take_nullable("eraseRetirement").map(EraseRetirementSettings::decode).transpose()?;
         if let Some(retirement) = &erase_retirement { retirement.authorize()?; }
@@ -295,11 +298,11 @@ impl PlaintextCacheSettings {
             .ok_or_else(|| invalid("domainStorage.plaintextCache.memoryBytes is required"))?;
         let memory_bytes = usize::try_from(memory_bytes).map_err(|_| invalid("domainStorage.plaintextCache.memoryBytes is too large"))?;
         let spill_path = fields.string("spillPath")?.map(PathBuf::from);
-        let spill_bytes = cache_size(&mut fields, "spillBytes")?.unwrap_or(0);
+        let spill_bytes = configured(cache_size(&mut fields, "spillBytes")?, 0);
         if !step::spill_bound(spill_path.is_some(), spill_bytes) {
             return Err(invalid("domainStorage.plaintextCache.spillPath and spillBytes go together"));
         }
-        let swap_encrypted = fields.boolean("swapEncrypted")?.unwrap_or(false);
+        let swap_encrypted = configured(fields.boolean("swapEncrypted")?, false);
         fields.finish()?;
         Ok(Self { memory_bytes, spill_path, spill_bytes, swap_encrypted })
     }

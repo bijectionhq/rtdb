@@ -26,13 +26,9 @@ impl YamlFields {
 
     fn mapping(value: Yaml, context: String, tagged: bool) -> Result<Self> {
         let null = value == Yaml::Null;
-        if !yaml_step::mapping_allowed(matches!(value, Yaml::Mapping(_)), tagged, null) {
-            return Err(invalid(format!("{context} must be a mapping")));
-        }
-        let mapping = match value {
-            Yaml::Mapping(mapping) => mapping,
-            _ => Default::default(),
-        };
+        let mapping = match value { Yaml::Mapping(mapping) => Some(mapping), _ => None };
+        let mapping = yaml_step::take_mapping(mapping, tagged, null, Default::default())
+            .ok_or_else(|| invalid(format!("{context} must be a mapping")))?;
         let mut fields = BTreeMap::new();
         for (key, value) in mapping {
             let key = scalar_string(&key, &context)?;

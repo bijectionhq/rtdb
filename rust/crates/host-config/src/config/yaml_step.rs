@@ -72,3 +72,13 @@ pub(super) fn fresh(replaced: bool) -> bool {
 pub(super) fn negative(no: bool) -> Option<bool> {
     if no { Some(false) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        mapping matches Some(m) ==> out == Some(m),
+        mapping is None ==> out == if tagged && null { Some(empty) } else { None },
+))]
+pub(super) fn take_mapping<T>(mapping: Option<T>, tagged: bool, null: bool, empty: T) -> Option<T> {
+    if !mapping_allowed(mapping.is_some(), tagged, null) { return None; }
+    match mapping { Some(m) => Some(m), None => Some(empty) }
+}

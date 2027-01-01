@@ -49,7 +49,7 @@ pub(super) fn decode(value: Yaml, parse_roles: RoleParser) -> Result<AuthConfig>
 }
 
 fn single_root(fields: &mut YamlFields) -> Result<AuthConfig> {
-    let insecure_local = fields.boolean("insecureLocal")?.unwrap_or(false);
+    let insecure_local = step::enabled(fields.boolean("insecureLocal")?);
     let password = fields.nullable_string("password")?;
     Ok(match (insecure_local, password) {
         (true, None) => AuthConfig::InsecureLocalRoot,
@@ -66,15 +66,15 @@ fn user_list(fields: &mut YamlFields, parse_roles: RoleParser) -> Result<AuthCon
         users.insert(name, account);
     }
     let grants = configured_roles(fields, &users, parse_roles)?;
-    let config = AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants };
-    names_only_accounts(&config)?;
-    Ok(config)
+    let rules = rules(fields.sequence("rules")?)?;
+    names_only_accounts(&users, &rules, &grants)?;
+    Ok(AuthConfig::UserList { users, rules, grants })
 }
 
 fn open_id_connect(fields: &mut YamlFields) -> Result<AuthConfig> {
     let issuer_url = issuer_url(fields)?;
     let issuer_anchors = issuer_anchors(fields)?;
-    let endpoint_hosts = fields.sequence("endpointHosts")?.unwrap_or_default().into_iter().map(endpoint_host).collect::<Result<_>>()?;
+    let endpoint_hosts = fields.sequence("endpointHosts")?.into_iter().flatten().map(endpoint_host).collect::<Result<_>>()?;
     let audience = required_audience(fields)?;
     let max_proof_age = authentication_w35_step::proof_age(fields.integer("maxProofAgeSeconds")?).map(Duration::from_secs)
         .ok_or_else(|| invalid("OIDC maxProofAgeSeconds must be in 1 through 86400"))?;
@@ -134,11 +134,11 @@ fn required_audience(fields: &mut YamlFields) -> Result<String> {
 
 fn accepted_clients(fields: &mut YamlFields) -> Result<BTreeSet<String>> {
     let mut accepted = BTreeSet::new();
-    let Some(clients) = fields.sequence("acceptedClientCredentialIds")? else { return Ok(accepted); };
-    if clients.is_empty() {
+    let clients = fields.sequence("acceptedClientCredentialIds")?;
+    if !step::client_list(clients.as_ref().map(Vec::len)) {
         return Err(invalid("OIDC acceptedClientCredentialIds needs at least one client"));
     }
-    for id in clients {
+    for id in clients.into_iter().flatten() {
         let id = scalar_string(&id, "acceptedClientCredentialIds")?;
         let blank = id.trim().is_empty();
         if !authentication_w35_step::names_a_client(blank, accepted.insert(id)) {
@@ -151,12 +151,11 @@ fn accepted_clients(fields: &mut YamlFields) -> Result<BTreeSet<String>> {
 /// Refuses a grant or a login rule for a name that is no account of the list. The grant would belong to nobody, or to
 /// whoever a trust rule lets in under that name. A misspelled name in a rule would send the real account to a later rule.
 /// A list of local accounts has no issuer, so a rule for one of its methods lets nobody in, and it is refused too.
-fn names_only_accounts(config: &AuthConfig) -> Result<()> {
-    let AuthConfig::UserList { users, rules, grants } = config else { return Ok(()) };
-    if let Some(name) = grants.keys().find(|name| !users.contains_key(*name)) {
+fn names_only_accounts(users: &BTreeMap<String, LocalAccount>, rules: &[MethodRule], grants: &Grants) -> Result<()> {
+    if let Some(name) = grants.keys().find_map(|name| step::unknown(users.contains_key(name), name)) {
         return Err(invalid(format!("The grants name '{name}', which is no account in 'users'")));
     }
-    if let Some(name) = rules.iter().filter_map(|rule| rule.user.as_ref()).find(|name| !users.contains_key(*name)) {
+    if let Some(name) = rules.iter().flat_map(|rule| &rule.user).find_map(|name| step::unknown(users.contains_key(name), name)) {
         return Err(invalid(format!("An authentication rule names '{name}', which is no account in 'users'")));
     }
     check_local_methods(rules)
@@ -205,7 +204,7 @@ fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccou
 fn merge_roles(grants: &mut Grants, roles: &Grants, members: BTreeSet<(String, String)>) -> Result<()> {
     for (user, role) in members {
         let policy = grants.entry(user).or_default();
-        let Some(role) = roles.get(&role) else { return Err(invalid("Unknown configured role")); };
+        let role = roles.get(&role).ok_or_else(|| invalid("Unknown configured role"))?;
         for (database, grant) in role {
             if !step::disjoint(policy.contains_key(database), policy.contains_key("*"), database == "*") {
                 return Err(invalid("Role grants require disjoint, explicit databases without wildcard grants"));
@@ -220,15 +219,14 @@ fn edit_membership(
     edit: MembershipEdit, users: &BTreeMap<String, LocalAccount>,
     roles: &Grants, members: &mut BTreeSet<(String, String)>,
 ) -> Result<()> {
-    let (member, role) = match &edit {
-        MembershipEdit::Grant { member, role } | MembershipEdit::Revoke { member, role } => (member, role),
+    let (member, role, grant) = match edit {
+        MembershipEdit::Grant { member, role } => (member, role, true),
+        MembershipEdit::Revoke { member, role } => (member, role, false),
     };
-    if !users.contains_key(member) { return Err(invalid("Unknown local role member")); }
-    if !roles.contains_key(role) { return Err(invalid("Unknown configured role")); }
-    match edit {
-        MembershipEdit::Grant { member, role } => { members.insert((member, role)); }
-        MembershipEdit::Revoke { member, role } => { members.remove(&(member, role)); }
-    }
+    let known = users.contains_key(&member);
+    let insert = step::membership(known, roles.contains_key(&role), grant)
+        .ok_or_else(|| invalid(if known { "Unknown configured role" } else { "Unknown local role member" }))?;
+    if insert { members.insert((member, role)); } else { members.remove(&(member, role)); }
     Ok(())
 }
 
@@ -246,7 +244,7 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let mut grant = YamlFields::new(value, "database grant")?;
     let access = grant_access(&grant.required_string("access")?)?;
     let tables = grant.sequence("tables")?;
-    let control = step::enabled(grant.boolean("control")?) || matches!(access, Access::Admin);
+    let control = stated_grant::controls(access, step::enabled(grant.boolean("control")?));
     let erase = step::enabled(grant.boolean("erase")?);
     if grant.take("export").is_some() {
         return Err(invalid("A database grant has no 'export': copy grants require a capability"));
@@ -255,9 +253,12 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     if let Some(tables) = tables {
         return table_grant(access, control, erase, tables);
     }
-    let given = stated_grant::give(Stated {
-        access, control, erase,
-    }).map_err(|why| invalid(why.reason()))?;
+    database_grant(Stated { access, control, erase })
+}
+
+fn database_grant(stated: Stated) -> Result<PolicyGrant> {
+    let control = stated.control;
+    let given = stated_grant::give(stated).map_err(|why| invalid(why.reason()))?;
     let rights: RightSet = [
         (given.read, Right::Read), (given.write, Right::Write), (given.handoff, Right::HandoffWriter),
         (given.footprint, Right::ReadFootprint),
@@ -279,15 +280,10 @@ fn table_grant(access: Access, control: bool, erase: bool, tables: Vec<Yaml>) ->
 }
 
 fn grant_access(name: &str) -> Result<Access> {
-    match name {
-        "DENY" => Ok(Access::Deny),
-        "READ" => Ok(Access::Read),
-        "READ_AND_HANDOFF_WRITER" => Ok(Access::ReadAndHandoffWriter),
-        "ADMIN" => Ok(Access::Admin),
-        "ERASE" => Ok(Access::Erase),
-        "READ_WRITE" => Ok(Access::ReadWrite),
-        _ => Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER, READ_WRITE, ADMIN or ERASE")),
-    }
+    stated_grant::named_access(
+        name == "DENY", name == "READ", name == "READ_AND_HANDOFF_WRITER",
+        name == "ADMIN", name == "ERASE", name == "READ_WRITE",
+    ).ok_or_else(|| invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER, READ_WRITE, ADMIN or ERASE"))
 }
 
 

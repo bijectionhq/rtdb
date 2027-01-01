@@ -128,3 +128,17 @@ pub(crate) fn entry<T>(own: Option<T>, any: Option<T>) -> Option<T> {
         None => any,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures tags matches Some(t) ==> out == Rule::Tags(t),
+        tags is None && scalar ==> out is Scalar,
+        tags is None && !scalar && (fields matches Some(f)) ==> out == Rule::Fields(fields->0),
+        tags is None && !scalar && fields is None && item is Some ==> out == Rule::Items(item->0),
+        out is Nothing <==> tags is None && !scalar && fields is None && item is None,
+))]
+pub(crate) fn table_rule<F, I, G>(tags: Option<G>, scalar: bool, fields: Option<F>, item: Option<I>) -> Rule<F, I, G> {
+    if let Some(t) = tags { return Rule::Tags(t); }
+    if scalar { return Rule::Scalar; }
+    if let Some(f) = fields { return Rule::Fields(f); }
+    match item { Some(i) => Rule::Items(i), None => Rule::Nothing }
+}

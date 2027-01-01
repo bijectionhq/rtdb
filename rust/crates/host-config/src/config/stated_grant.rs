@@ -103,3 +103,29 @@ pub(super) const fn give(stated: Stated) -> Result<Given, Contradiction> {
         erase: stated.erase || matches!(stated.access, Access::Erase),
     })
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if deny { Some(Access::Deny) }
+        else if read { Some(Access::Read) }
+        else if handoff { Some(Access::ReadAndHandoffWriter) }
+        else if admin { Some(Access::Admin) }
+        else if erase { Some(Access::Erase) }
+        else if write { Some(Access::ReadWrite) }
+        else { None },
+))]
+pub(super) fn named_access(deny: bool, read: bool, handoff: bool, admin: bool, erase: bool, write: bool) -> Option<Access> {
+    if deny { Some(Access::Deny) }
+    else if read { Some(Access::Read) }
+    else if handoff { Some(Access::ReadAndHandoffWriter) }
+    else if admin { Some(Access::Admin) }
+    else if erase { Some(Access::Erase) }
+    else if write { Some(Access::ReadWrite) }
+    else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> requested || access is Admin,
+))]
+pub(super) fn controls(access: Access, requested: bool) -> bool {
+    requested || matches!(access, Access::Admin)
+}

@@ -209,24 +209,15 @@ fn default_node_id() -> String {
 }
 
 fn decode_shared_fields(fields: &mut YamlFields) -> Result<SharedConfigFields> {
-    let memory_cache = match fields.take("memoryCache").map(memory_cache).transpose()? {
-        Some(v) => v,
-        None => MemoryCacheSettings::default(),
-    };
+    let memory_cache = config_step::configured(fields.take("memoryCache").map(memory_cache).transpose()?, MemoryCacheSettings::default());
     let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
-    let peer_cache = match fields.take("peerCache").map(peer_cache).transpose()? {
-        Some(v) => v,
-        None => PeerCacheSettings::default(),
-    };
+    let peer_cache = config_step::configured(fields.take("peerCache").map(peer_cache).transpose()?, PeerCacheSettings::default());
     let node_id = match fields.string("nodeId")? {
         Some(id) => id,
         None => default_node_id(),
     };
     let query_spill_limit_bytes = query_spill_limit(fields.take("query"))?;
-    let domain_storage = match fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()? {
-        Some(v) => v,
-        None => DomainSettings::default(),
-    };
+    let domain_storage = config_step::configured(fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()?, DomainSettings::default());
     Ok(SharedConfigFields { memory_cache, disk_cache, peer_cache, node_id, query_spill_limit_bytes, domain_storage })
 }
 
@@ -270,11 +261,14 @@ fn decode_serving_config(
         fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?,
     )?;
     #[cfg(not(feature = "servers"))]
-    let _ = (fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?);
+    {
+        fields.sequence("databaseAdminPrincipals")?;
+        fields.sequence("databaseCreatePrincipals")?;
+    }
     let tracing = tracing(fields.take("tracer"))?;
     let (modules, read_only_databases) = decode_serving_modules(fields)?;
     let config = NodeConfiguration {
-        scratch_parent: fields.string("scratchParent")?.map(PathBuf::from).unwrap_or_else(|| rtdb_scratch::SCRATCH_PARENT.into()),
+        scratch_parent: config_step::configured(fields.string("scratchParent")?.map(PathBuf::from), rtdb_scratch::SCRATCH_PARENT.into()),
         playground: false, pgwire, grpc,
         #[cfg(feature = "servers")]
         database_admin,
@@ -393,18 +387,18 @@ fn analytical(value: Option<Yaml>) -> Result<AnalyticalSettings<Option<u64>>> {
     }) {
         return Err(invalid(fault.reason()));
     }
-    if reader {
-        if let Some(bytes) = analytical_memory_bytes {
-            usize::try_from(bytes).map_err(|_| invalid("analytical.analyticalMemoryBytes exceeds addressable memory"))?;
-        }
-        Ok(AnalyticalSettings::StatelessReader { analytical_memory_bytes })
-    } else {
-        for uri in &analytical_endpoints { validate_analytical_endpoint_uri(uri)?; }
-        Ok(AnalyticalSettings::ReadWrite {
-            parallel_slices: node::node_step::slice_count(parallel_slices),
-            endpoints: analytical_endpoints,
-        })
+    if !config_step::memory_fits(reader, analytical_memory_bytes) {
+        return Err(invalid("analytical.analyticalMemoryBytes exceeds addressable memory"));
     }
+    analytical_mode(reader, analytical_memory_bytes, parallel_slices, analytical_endpoints)
+}
+
+fn analytical_mode(reader: bool, analytical_memory_bytes: Option<u64>, slices: Option<u32>, endpoints: Vec<String>)
+    -> Result<AnalyticalSettings<Option<u64>>>
+{
+    if reader { return Ok(AnalyticalSettings::StatelessReader { analytical_memory_bytes }); }
+    for uri in &endpoints { validate_analytical_endpoint_uri(uri)?; }
+    Ok(AnalyticalSettings::ReadWrite { parallel_slices: node::node_step::slice_count(slices), endpoints })
 }
 
 fn memory_cache(value: Yaml) -> Result<MemoryCacheSettings> {
@@ -434,8 +428,8 @@ fn cache_size(fields: &mut YamlFields, section: &str, default_ratio: f64) -> Res
 fn peer_cache(value: Yaml) -> Result<PeerCacheSettings> {
     let mut fields = YamlFields::new(value, "peerCache")?;
     let defaults = PeerCacheSettings::default();
-    let enabled = fields.boolean("enabled")?.unwrap_or(defaults.enabled);
-    let timeout = fields.string("timeout")?.map(|value| parse_duration(&value)).transpose()?.unwrap_or(defaults.timeout);
+    let enabled = config_step::configured(fields.boolean("enabled")?, defaults.enabled);
+    let timeout = config_step::configured(fields.string("timeout")?.map(|value| parse_duration(&value)).transpose()?, defaults.timeout);
     if !config_step::duration_is_positive(timeout.as_secs(), timeout.subsec_nanos()) {
         return Err(invalid("peerCache.timeout must be positive"));
     }

@@ -80,3 +80,19 @@ pub(crate) fn default_ledger(memory: u64, cap: u64) -> u64 {
 pub(crate) fn stated_ledger(memory: u64, bytes: u64) -> bool {
     bytes <= memory / 2
 }
+
+pub(crate) enum ColdFault { Indexed, Archive, Ratio }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(ColdFault::Indexed) <==> indexed == 0,
+        out == Some(ColdFault::Archive) <==> indexed > 0 && archive == 0,
+        out == Some(ColdFault::Ratio) <==> indexed > 0 && archive > 0 && bps > 10000,
+        out is None <==> indexed > 0 && archive > 0 && bps <= 10000,
+))]
+pub(crate) fn cold_fault(indexed: usize, archive: usize, bps: u16) -> Option<ColdFault> {
+    if !row_count(indexed) { Some(ColdFault::Indexed) }
+    else if !row_count(archive) { Some(ColdFault::Archive) }
+    else if !patch_ratio(bps) { Some(ColdFault::Ratio) }
+    else { None }
+}

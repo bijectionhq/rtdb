@@ -111,15 +111,14 @@ impl NodeConfiguration {
     #[cfg(feature = "flight-sql")]
     fn reader_endpoints(&self, dynamic: &[String]) -> Result<Vec<String>> {
         let mut endpoints = Vec::new();
-        for uri in dynamic {
-            if uri.trim().is_empty() {
-                return Err(invalid("Live analytical endpoint URI must be non-empty"));
+        let live = dynamic.iter().map(|uri| (true, uri));
+        let configured = self.analytical.endpoints().iter().map(|uri| (false, uri));
+        for (is_live, uri) in live.chain(configured) {
+            if !is_live { validate_analytical_endpoint_uri(uri)?; }
+            if node_step::endpoint(is_live, uri.trim().is_empty(), endpoints.contains(uri))
+                .ok_or_else(|| invalid("Live analytical endpoint URI must be non-empty"))? {
+                endpoints.push(uri.clone());
             }
-            if !endpoints.contains(uri) { endpoints.push(uri.clone()); }
-        }
-        for uri in self.analytical.endpoints() {
-            validate_analytical_endpoint_uri(uri)?;
-            if !endpoints.contains(uri) { endpoints.push(uri.clone()); }
         }
         Ok(endpoints)
     }

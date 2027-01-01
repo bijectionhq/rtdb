@@ -108470,6 +108470,17 @@
         "servers"
       ],
       "required": {
+        "rtdb_host_config::config::config_step::configured": "rust/crates/host-config/src/config/config_step.rs",
+        "rtdb_host_config::config::config_step::memory_fits": "rust/crates/host-config/src/config/config_step.rs",
+        "rtdb_host_config::config::domain::domain_step::cold_fault": "rust/crates/host-config/src/config/domain_step.rs",
+        "rtdb_host_config::config::yaml::yaml_step::take_mapping": "rust/crates/host-config/src/config/yaml_step.rs",
+        "rtdb_host_config::config::hosted::hosted_step::table_rule": "rust/crates/host-config/src/config/hosted_step.rs",
+        "rtdb_host_config::config::node::node_step::endpoint": "rust/crates/host-config/src/config/node_step.rs",
+        "rtdb_host_config::config::stated_grant::named_access": "rust/crates/host-config/src/config/stated_grant.rs",
+        "rtdb_host_config::config::stated_grant::controls": "rust/crates/host-config/src/config/stated_grant.rs",
+        "rtdb_host_config::config::authentication::authentication_step::membership": "rust/crates/host-config/src/config/authentication_step.rs",
+        "rtdb_host_config::config::authentication::authentication_step::unknown": "rust/crates/host-config/src/config/authentication_step.rs",
+        "rtdb_host_config::config::authentication::authentication_step::client_list": "rust/crates/host-config/src/config/authentication_step.rs",
         "rtdb_host_config::config::authentication::authentication_step::membership_edit": "rust/crates/host-config/src/config/authentication_step.rs",
         "rtdb_host_config::config::setting_step::engine_document": "rust/crates/host-config/src/config/setting_step.rs",
         "rtdb_host_config::config::authentication::authentication_step::table_reader_step": "rust/crates/host-config/src/config/authentication_step.rs",
@@ -108558,6 +108569,72 @@
         "rtdb_host_config::spec::listener_step::outsider": "rust/crates/host-config/src/spec/listener_step.rs"
       },
       "controls": {
+        "l2_host_config_configured": {
+          "function": "rtdb_host_config::config::config_step::configured",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
+          "find": "Some(value) => value, None => default_value",
+          "replace": "Some(_) => default_value, None => default_value"
+        },
+        "l2_host_config_memory_fits": {
+          "function": "rtdb_host_config::config::config_step::memory_fits",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
+          "find": "!reader || bytes <= usize::MAX",
+          "replace": "reader || bytes <= usize::MAX"
+        },
+        "l2_host_config_cold_fault": {
+          "function": "rtdb_host_config::config::domain::domain_step::cold_fault",
+          "file": "rust/crates/host-config/src/config/domain_step.rs",
+          "find": "if !row_count(indexed)",
+          "replace": "if row_count(indexed)"
+        },
+        "l2_host_config_take_mapping": {
+          "function": "rtdb_host_config::config::yaml::yaml_step::take_mapping",
+          "file": "rust/crates/host-config/src/config/yaml_step.rs",
+          "find": "if !mapping_allowed(mapping.is_some()",
+          "replace": "if mapping_allowed(mapping.is_some()"
+        },
+        "l2_host_config_table_rule": {
+          "function": "rtdb_host_config::config::hosted::hosted_step::table_rule",
+          "file": "rust/crates/host-config/src/config/hosted_step.rs",
+          "find": "if scalar { return Rule::Scalar;",
+          "replace": "if !scalar { return Rule::Scalar;"
+        },
+        "l2_host_config_endpoint": {
+          "function": "rtdb_host_config::config::node::node_step::endpoint",
+          "file": "rust/crates/host-config/src/config/node_step.rs",
+          "find": "if live && blank { None }",
+          "replace": "if live || blank { None }"
+        },
+        "l2_host_config_named_access": {
+          "function": "rtdb_host_config::config::stated_grant::named_access",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
+          "find": "    if deny { Some(Access::Deny) }\n",
+          "replace": "    if deny { Some(Access::Read) }\n"
+        },
+        "l2_host_config_controls": {
+          "function": "rtdb_host_config::config::stated_grant::controls",
+          "file": "rust/crates/host-config/src/config/stated_grant.rs",
+          "find": "    requested || matches!(access, Access::Admin)",
+          "replace": "    requested && matches!(access, Access::Admin)"
+        },
+        "l2_host_config_membership": {
+          "function": "rtdb_host_config::config::authentication::authentication_step::membership",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
+          "find": "if member && role { Some(grant)",
+          "replace": "if member || role { Some(grant)"
+        },
+        "l2_host_config_unknown": {
+          "function": "rtdb_host_config::config::authentication::authentication_step::unknown",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
+          "find": "    if known { None } else { Some(name) }",
+          "replace": "    if !known { None } else { Some(name) }"
+        },
+        "l2_host_config_client_list": {
+          "function": "rtdb_host_config::config::authentication::authentication_step::client_list",
+          "file": "rust/crates/host-config/src/config/authentication_step.rs",
+          "find": "Some(n) => n > 0, None => true",
+          "replace": "Some(n) => n > 1, None => true"
+        },
         "revoke_as_grant": {
           "function": "rtdb_host_config::config::authentication::authentication_step::membership_edit",
           "file": "rust/crates/host-config/src/config/authentication_step.rs",

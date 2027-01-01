@@ -77,3 +77,13 @@ pub(crate) fn slice_count(stated: Option<u32>) -> u32 {
 pub(crate) fn admits_page(budget: usize, layout: usize) -> bool {
     budget >= layout
 }
+
+#[cfg_attr(not(feature = "flight-sql"), allow(dead_code))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> live && blank,
+        out == Some(true) <==> !(live && blank) && !seen,
+        out == Some(false) <==> !(live && blank) && seen,
+))]
+pub(crate) fn endpoint(live: bool, blank: bool, seen: bool) -> Option<bool> {
+    if live && blank { None } else { Some(!seen) }
+}

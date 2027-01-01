@@ -89,3 +89,26 @@ pub(super) fn held_right<T>(held: bool, right: T) -> Option<T> {
 pub(super) fn database_admin_enabled(administrators: usize, creators: usize) -> bool {
     administrators != 0 || creators != 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> !member || !role,
+        out == Some(true) <==> member && role && grant,
+        out == Some(false) <==> member && role && !grant,
+))]
+pub(super) fn membership(member: bool, role: bool, grant: bool) -> Option<bool> {
+    if member && role { Some(grant) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if known { None } else { Some(name) },
+))]
+pub(super) fn unknown<T>(known: bool, name: T) -> Option<T> {
+    if known { None } else { Some(name) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count != Some(0usize),
+))]
+pub(super) fn client_list(count: Option<usize>) -> bool {
+    match count { Some(n) => n > 0, None => true }
+}
