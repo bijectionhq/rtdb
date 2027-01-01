@@ -447,11 +447,18 @@ mod tests {
         assert!(query.used_bytes() > 0);
         let small = MemoryBudget::new(query.used_bytes() - 1);
         assert!(compiled.emit(&physical, &integers, &small, EmissionMode::Execution).is_err());
+        assert!(compiled.emit_schema(&physical, &integers, &small, EmissionMode::ArrowFields).is_err());
         assert_eq!(small.used_bytes(), 0);
         for (types, mode) in [(&texts, EmissionMode::Execution), (&integers, EmissionMode::ArrowFields)] {
             let emitted = compiled.emit(&physical, types, &query, mode).unwrap();
             let fresh = EmittedRelation::emit(Arc::clone(&physical), types, &query, mode).unwrap();
             assert_eq!(emitted.schema(), fresh.schema());
+            let fields_only = MemoryBudget::new(1 << 24);
+            let schema = compiled.emit_schema(&physical, types, &fields_only, mode).unwrap();
+            assert_eq!(schema.schema(), emitted.schema());
+            assert!(fields_only.used_bytes() > 0);
+            drop(schema);
+            assert_eq!(fields_only.used_bytes(), 0);
         }
         let template = first.operators().template(|| Ok(OperatorTemplate::Other)).unwrap();
         let again = first.operators().template(|| panic!("template is built once per emission")).unwrap();

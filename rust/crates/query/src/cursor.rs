@@ -197,9 +197,9 @@ impl PreparedQuery {
     }
     fn emit_result_schema(&self, binding: QueryBinding<'_>, parameter_fields: &[LogicalType]) -> Result<Arc<RuntimeSchema>> {
         binding.check_cancelled()?;
-        let emitted = self.emit(parameter_fields, binding.memory, EmissionMode::ArrowFields)?;
+        let emitted = self.compiled.emit_schema(&self.physical, parameter_fields, binding.memory, EmissionMode::ArrowFields)?;
         match &self.output {
-            QueryOutput::Rows => Ok(emitted.output()),
+            QueryOutput::Rows => Ok(emitted),
             QueryOutput::Plan(plan) => RuntimeSchema::fixed(&plan.schema, binding.memory),
             QueryOutput::Analyze(schema) => RuntimeSchema::fixed(schema, binding.memory),
         }
@@ -278,7 +278,7 @@ impl PreparedQuery {
         let context = context.execution_child_with_memory(Arc::clone(&context.memory));
         let operator = projection_operator_context(&context);
         let schema = self.emit_result_schema(operator.binding(), types)?;
-        let runtime_schema = self.emit(types, &operator.memory, EmissionMode::Execution)?.output();
+        let runtime_schema = self.compiled.emit_schema(&self.physical, types, &operator.memory, EmissionMode::Execution)?;
         let Some(projected) = self.build_parameter_projection_batch(projection, arguments, &operator, runtime_schema.schema())? else {
             return Ok(None);
         };

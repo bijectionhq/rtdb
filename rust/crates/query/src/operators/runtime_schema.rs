@@ -23,7 +23,14 @@ impl super::compiled::CompiledQuery {
     /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
     pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
-        emit_in(physical, self.allocation_bound(physical.logical())?, parameters, memory, mode)
+        emit_in(physical, self.allocation_bound(physical.logical())?, parameters, memory, mode).map(|(root, _)| root)
+    }
+
+    /// Validate every node in the same scope as execution, retaining only the requested fields.
+    pub(crate) fn emit_schema(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
+        mode: EmissionMode) -> Result<Arc<RuntimeSchema>> {
+        let (schema, reservation) = emit_in(physical, self.allocation_bound(physical.logical())?, parameters, memory, mode)?;
+        Ok(Arc::new(RuntimeSchema { schema, _reservation: reservation }))
     }
 }
 
@@ -143,18 +150,19 @@ impl EmittedRelation {
     }
 
     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
-        emit_in(&physical, rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory, mode)
+        emit_in(&physical, rtdb_plan::relation_allocation_bound(physical.logical())?, parameters, memory, mode).map(|(root, _)| root)
     }
 }
 
-fn emit_in(physical: &Arc<PhysicalNode>, relation_bytes: usize, parameters: &[L], memory: &Arc<MemoryBudget>,
-    mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
+fn emit_in<T: EmissionOutput>(physical: &Arc<PhysicalNode>, relation_bytes: usize, parameters: &[L], memory: &Arc<MemoryBudget>,
+    mode: EmissionMode) -> Result<(T, Arc<MemoryReservation>)> {
     let bound = parameters.iter().try_fold(relation_bytes, |bytes, ty| {
         schema_step::with_parameter(bytes, ty.retained_bytes()?)
             .ok_or_else(|| invalid(super::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory"))
     })?;
     let reservation = memory.reserve(bound)?;
-    relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation: &reservation, memory })
+    let root = relation_types(physical, &Emitter { mode, parameters, locals: &BTreeMap::new(), outer: &[], reservation: &reservation, memory })?;
+    Ok((root, reservation))
 }
 
 impl RuntimeSchema {
@@ -166,17 +174,44 @@ impl RuntimeSchema {
 }
 
 fn field_type(field: &Field, data_type: L) -> Field { let mut field = field.clone(); field.data_type = data_type; field }
-fn relation_types(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
+
+/// The schema rules are common to both consumers.
+/// Only an executable plan needs to keep the child nodes, reduction types and operator slots.
+trait EmissionOutput: Sized {
+    type Aggregate;
+    fn schema(&self) -> &Schema;
+    fn retain_type(types: super::AggregateTypes) -> Self::Aggregate;
+    fn finish(physical: &Arc<PhysicalNode>, schema: Schema, node: EmittedNode<Self, Vec<Self::Aggregate>>, emitter: &Emitter<'_>) -> Self;
+}
+
+impl EmissionOutput for Schema {
+    type Aggregate = ();
+    fn schema(&self) -> &Schema { self }
+    fn retain_type(_: super::AggregateTypes) {}
+    fn finish(_: &Arc<PhysicalNode>, schema: Schema, _: EmittedNode<Self, Vec<()>>, _: &Emitter<'_>) -> Self { schema }
+}
+
+impl EmissionOutput for Arc<EmittedRelation> {
+    type Aggregate = super::AggregateTypes;
+    fn schema(&self) -> &Schema { self.output.schema() }
+    fn retain_type(types: super::AggregateTypes) -> Self::Aggregate { types }
+    fn finish(physical: &Arc<PhysicalNode>, schema: Schema, node: EmittedNode<Self, Vec<Self::Aggregate>>, emitter: &Emitter<'_>) -> Self {
+        let output = Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) });
+        Arc::new(EmittedRelation { physical: Arc::clone(physical), output, node, operators: Default::default() })
+    }
+}
+
+fn relation_types<T: EmissionOutput>(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<T> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || relation_types_at(physical, emitter))
 }
 
-fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
-    let mut children = Vec::new();
-    let mut aggregates = None;
+fn relation_types_at<T: EmissionOutput>(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<T> {
     let inputs = physical.children();
+    let mut children = Vec::<T>::with_capacity(inputs.len());
+    let mut aggregates = None;
     let absent = || invalid(super::errors::RUNTIME_PLAN, "Runtime relation child is absent");
     let mut child = || schema_step::emit_child_step(inputs, &mut children, |input| {
-        let runtime = relation_types(input, emitter)?;
+        let runtime = relation_types::<T>(input, emitter)?;
         let schema = runtime.schema().clone();
         Ok((runtime, schema))
     }, absent);
@@ -185,9 +220,10 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         SchemaRule::Map(rule) => mapped_schema(rule, child()?, physical.schema(), emitter)?,
         SchemaRule::Append(rule) => appended_schema(rule, child()?, emitter)?,
         SchemaRule::Aggregate(groups, expressions) => schema_step::emit_aggregate_step(child(), &mut aggregates,
-            |input| aggregate_schema(groups, expressions, &input, emitter))?,
+            |input| aggregate_schema::<T>(groups, expressions, &input, emitter))?,
         SchemaRule::Pair(rule) => pair_schema(rule, schema_step::emit_pair_step(child(), child)?, physical.schema(), emitter)?,
         SchemaRule::Dependent(arguments, rule) => {
+            let dependent_relation = dependent_relation::<T>;
             let input = child()?;
             schema_step::emit_child_step(inputs, &mut children, |second| {
                 let dependent = dependent_relation(second, emitter, &input, arguments);
@@ -199,13 +235,12 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
     };
     let (schema, node) = schema_step::finish_emission_step(schema, schema_step::emitted_step(children, aggregates),
         || invalid(super::errors::RUNTIME_PLAN, "A physical node has more than two inputs"))?;
-    Ok(Arc::new(EmittedRelation { physical: Arc::clone(physical), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
-        operators: Default::default() }))
+    Ok(T::finish(physical, schema, node, emitter))
 }
 
-fn dependent_relation(
+fn dependent_relation<T: EmissionOutput>(
     second: &Arc<PhysicalNode>, emitter: &Emitter<'_>, input: &Schema, arguments: &[(usize, Expr)],
-) -> Result<Arc<EmittedRelation>> {
+) -> Result<T> {
     let mut bound = emitter.locals.clone();
     rtdb_storage_encoding::walks::each(&mut bound, arguments.iter(), |bound, (index, expr)| -> Result<()> {
         bound.insert(*index, expression_type(expr, input, emitter)?);
@@ -224,7 +259,7 @@ fn source_schema(
         SchemaSource::Values(rows) => literal_schema(declared, std::slice::from_ref(rows), emitter),
         SchemaSource::Pages(pages) => literal_schema(declared, pages, emitter),
         SchemaSource::Scan(scan) => scan_schema(scan, declared, emitter),
-        SchemaSource::Reference(binding) => Ok(relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone()),
+        SchemaSource::Reference(binding) => relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter),
         SchemaSource::Elements(expr, element) => {
             let types = expression_type(expr, &Schema::default(), emitter)?.legs().into_iter().map(|ty| match ty.unencoded() {
                 L::List { kind: rtdb_storage_encoding::logical::ListKind::List | rtdb_storage_encoding::logical::ListKind::Set | rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), element } => *element,
@@ -296,15 +331,15 @@ fn appended_schema(
     Schema::new(fields)
 }
 
-fn aggregate_schema(
+fn aggregate_schema<T: EmissionOutput>(
     groups: &[rtdb_plan::NamedExpr], expressions: &[rtdb_plan::AggregateExpr], input: &Schema, emitter: &Emitter<'_>,
-) -> Result<(Schema, Vec<super::AggregateTypes>)> {
+) -> Result<(Schema, Vec<T::Aggregate>)> {
     let mut fields = groups.iter().map(|group| Ok(field_type(&group.field, expression_type(&group.expr, input, emitter)?))).collect::<Result<Vec<_>>>()?;
-    let mut aggregates = Vec::new();
+    let mut aggregates = Vec::with_capacity(expressions.len());
     for expression in expressions {
         let types = aggregate_types(expression, input, groups.is_empty(), emitter)?;
         fields.push(field_type(&expression.field, types.output_type().clone()));
-        aggregates.push(types);
+        aggregates.push(T::retain_type(types));
     }
     Ok((Schema::new(fields)?, aggregates))
 }
@@ -641,6 +676,33 @@ mod parameter_tests {
     }
 
     #[test]
+    fn fields_only_check_retyped_aggregate_arguments_even_if_the_output_is_fixed() {
+        let memory = MemoryBudget::new(1 << 20);
+        let integer = L::Scalar(ScalarType::I64);
+        let input = parameter(0, integer.clone());
+        let aggregate = rtdb_plan::AggregateExpr {
+            field: field(1, integer.clone()), function: rtdb_plan::AggregateFunction::Count,
+            argument: Some(Expr::unary(UnaryOp::BitNot, input.schema().fields()[0].expression())),
+            distinct: false, filter: None, order_by: vec![],
+        };
+        let schema = Schema::new(vec![aggregate.field.clone()]).unwrap();
+        let relation = Relation::new(schema, RelationNode::Aggregate { input, groups: vec![], aggregates: vec![aggregate] }).unwrap();
+        let physical = PhysicalNode::lower(Arc::new(relation));
+        let compiled = super::super::compiled::CompiledQuery::new();
+        for mode in [EmissionMode::ArrowFields, EmissionMode::Execution] {
+            let valid = std::slice::from_ref(&integer);
+            let fields = compiled.emit_schema(&physical, valid, &memory, mode).unwrap();
+            let tree = compiled.emit(&physical, valid, &memory, mode).unwrap();
+            assert_eq!(fields.schema(), tree.schema());
+            assert_eq!(tree.aggregates().unwrap()[0].input(), &integer);
+            let invalid = [L::Scalar(ScalarType::Utf8)];
+            let error = compiled.emit(&physical, &invalid, &memory, mode).err().unwrap();
+            assert_eq!(compiled.emit_schema(&physical, &invalid, &memory, mode).err(), Some(error));
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
     fn sparse_declarations_join_in_use_order_and_do_not_retain_a_bind_row() {
         let unsigned = L::Scalar(ScalarType::U32);
         let text = L::Scalar(ScalarType::Utf8);
@@ -727,9 +789,20 @@ mod parameter_tests {
         let output = field(2, L::Scalar(ScalarType::Bool).maybe());
         let schema = input.schema().concat(&Schema::new(vec![output.clone()]).unwrap()).unwrap();
         let mark = Relation::new(schema, RelationNode::Mark { input, dependent, arguments, condition: None, comparison: Expr::Literal(Value::Bool(true)), output }).unwrap();
-        for relation in [&apply, &mark] {
-            assert_eq!(parameter_types(relation, &[Value::I64(-1)], EmissionMode::Execution), [L::Scalar(ScalarType::I64).maybe()]);
+        let memory = MemoryBudget::new(1 << 20);
+        for relation in [apply, mark] {
+            assert_eq!(parameter_types(&relation, &[Value::I64(-1)], EmissionMode::Execution), [L::Scalar(ScalarType::I64).maybe()]);
+            let compiled = super::super::compiled::CompiledQuery::new();
+            let physical = PhysicalNode::lower(Arc::new(relation));
+            for mode in [EmissionMode::ArrowFields, EmissionMode::Execution] {
+                let parameters = [L::Scalar(ScalarType::I64)];
+                let fields = compiled.emit_schema(&physical, &parameters, &memory, mode).unwrap();
+                let tree = compiled.emit(&physical, &parameters, &memory, mode).unwrap();
+                assert_eq!(fields.schema(), tree.schema());
+                assert_eq!(tree.child(1).unwrap().schema().fields()[0].data_type, parameters[0]);
+            }
         }
+        assert_eq!(memory.used_bytes(), 0);
     }
 }
 
