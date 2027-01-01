@@ -62363,7 +62363,9 @@
         "rtdb_erasure::joins::Collected::into_roots": "rust/crates/erasure/src/joins.rs",
         "rtdb_erasure::joins::ListedRoot::is_readable": "rust/crates/erasure/src/joins.rs",
         "rtdb_erasure::joins::StagingCheck::finish": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::AskedRoots::finish": "rust/crates/erasure/src/joins.rs",
         "rtdb_erasure::joins::all_judged": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::ask_first": "rust/crates/erasure/src/joins.rs",
         "rtdb_erasure::joins::audit_judged": "rust/crates/erasure/src/joins.rs",
         "rtdb_erasure::joins::collect": "rust/crates/erasure/src/joins.rs",
         "rtdb_erasure::joins::inspect_image": "rust/crates/erasure/src/joins.rs",
@@ -63091,6 +63093,27 @@
           "file": "rust/crates/erasure/src/pending_retirements/late.rs",
           "find": "as u64 } else { 0 }",
           "replace": "as u64 } else { LATE }"
+        },
+        "a_receipt_skips_a_published_root_whose_job_runs": {
+          "function": "rtdb_erasure::joins::ask_first",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "if all_judged(judged) { Some(AskedRoots(())) } else { None }",
+          "replace": "Some(AskedRoots(()))",
+          "defect": "Let a receipt pass a root between its RootPublish and its RootCovered that no audit judged."
+        },
+        "a_receipt_passes_a_failed_audit": {
+          "function": "rtdb_erasure::joins::AskedRoots::finish",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "        if reached { LaterReading::Unaudited }\n        else if",
+          "replace": "        if",
+          "defect": "Let a receipt go out after an audit that failed while the review read."
+        },
+        "a_receipt_passes_an_unjudged_later_root": {
+          "function": "rtdb_erasure::joins::AskedRoots::finish",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "else if all_judged(judged) { LaterReading::Judged }\n        else { LaterReading::Unjudged }",
+          "replace": "else { LaterReading::Judged }",
+          "defect": "Let a receipt go out while a pending or owed root of its later reading is unjudged."
         },
         "a_failed_staging_read_is_clean": {
           "function": "rtdb_erasure::joins::StagingCheck::finish",

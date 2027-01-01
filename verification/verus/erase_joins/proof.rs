@@ -94,6 +94,17 @@ fn a_judged_root_was_opened_or_replaced(opened: bool, at: u64, newest: Option<u6
     if production::audit_judged(opened, at, newest) && !opened { assert(newest matches Some(newest) && at <= newest); }
 }
 
+/// A receipt that goes out judged each root of both of its readings (`RTDB.Erase.DroppedRoot.Receipt`).
+fn a_receipt_judged_both_readings(first: &[bool], reached: bool, later: &[bool], Ghost(i): Ghost<int>, Ghost(j): Ghost<int>)
+    requires 0 <= i < first@.len(), 0 <= j < later@.len(),
+{
+    if let Some(asked) = production::ask_first(first) {
+        if let production::LaterReading::Judged = asked.finish(reached, later) {
+            assert(first@[i] && later@[j] && !reached);
+        }
+    }
+}
+
 /// `first` is the owed root whose files a later root at `at` still names (`RTDB.Erase.PendingRoot`, field `told`).
 fn a_walk_that_tells_knew_the_first_owed_root(owed: &[production::OwedRoot], at: u64, Ghost(first): Ghost<int>)
     requires 0 <= first < owed@.len(), owed@[first].at <= at,

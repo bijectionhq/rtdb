@@ -22,6 +22,7 @@ use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, Version};
 
 use super::super::collection::{Covered, MemberRoots, covered_root, current_roots_unbounded, db_root, live_relative_reads, pending_roots, reach_catalogs_in};
 use super::{frames::{Drive, Standing}, holders::RootHolder, retained::{Retained, Root}, upload_claim::{self, Holder}, *};
+use crate::joins::LaterReading;
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 #[path = "images_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -844,18 +845,20 @@ impl Collector {
         // Read after the claims: a later erase's upload is claimed only once the failure before it is recorded.
         // The claims pass by the roots of the first reading, so its pending roots are asked too: a takeover can have
         // dropped one from the register since, and the next writer can register the same root again.
-        if !super::joins::all_judged(&judged_before.judged(member, &retained.pending)) { return Ok(Err(ImagesHeld::Root)); }
+        let Some(first) = super::joins::ask_first(&judged_before.judged(member, &retained.pending)) else { return Ok(Err(ImagesHeld::Root)) };
         let mut unread = pending_roots(store.as_ref(), member).await?;
         let evidence = progress.evidence(issuer, position).await?;
-        // An audit can fail while the review reads.
-        if evidence.audits.still_reached() { return Ok(Err(ImagesHeld::Unaudited)); }
         // The kept roots reflect the erase by their history. That says nothing of files written under older masks: a claim
         // of one is passed because the root reaches it. So a pending root and an owed one hold the erase until an audit
         // read their files. The records are read after the register, and a root is owed before it is published.
         unread.extend(evidence.owed_of(member));
         let judged = evidence.judged(member, &unread);
-        if !super::joins::all_judged(&judged) { return Ok(Err(ImagesHeld::Root)); }
-        Ok(Ok((judged, !evidence.audits.failures().is_empty())))
+        // An audit can fail while the review reads.
+        match first.finish(evidence.audits.still_reached(), &judged) {
+            LaterReading::Unaudited => Ok(Err(ImagesHeld::Unaudited)),
+            LaterReading::Unjudged => Ok(Err(ImagesHeld::Root)),
+            LaterReading::Judged => Ok(Ok((judged, !evidence.audits.failures().is_empty()))),
+        }
     }
 
     /// What an object of `unproven` holds that none of `roots` names and that can still hold what the erase covers.

@@ -37,6 +37,47 @@ pub(crate) fn all_judged(judged: &[bool]) -> bool {
     true
 }
 
+/// The roots that the claims of a receipt passed by were all judged before that reading. Only [`ask_first`] makes one, so a
+/// receipt cannot ask its later reading alone: a takeover can drop a pending root between the two, and the next writer can
+/// register it again (Lean `RTDB.Erase.DroppedRoot`).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) struct AskedRoots(());
+
+/// What the later reading of a receipt says of the roots that are still pending or owed.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) enum LaterReading {
+    Judged,
+    Unjudged,
+    /// An audit of the erase failed, and none that passed has answered it.
+    Unaudited,
+}
+
+/// Asks each pending root of the first reading. A root is pending from before its `RootPublish` until its `RootCovered`, so a
+/// published root whose erase job still runs is among them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) == (forall|i: int| 0 <= i < judged@.len() ==> #[trigger] judged@[i]),
+))]
+pub(crate) fn ask_first(judged: &[bool]) -> Option<AskedRoots> {
+    if all_judged(judged) { Some(AskedRoots(())) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AskedRoots {
+    /// Asks each pending and each owed root of the later reading. The caller relies on `Judged` to let a receipt go out: no
+    /// root of the database then names a row of the erase, published or not
+    /// (Lean `RTDB.System.Assumptions.ReceiptRoots.emitted_receipt_leaves_no_row`).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Unaudited <==> reached,
+            out is Judged <==> !reached && (forall|i: int| 0 <= i < judged@.len() ==> #[trigger] judged@[i]),
+    ))]
+    pub(crate) fn finish(self, reached: bool, judged: &[bool]) -> LaterReading {
+        if reached { LaterReading::Unaudited }
+        else if all_judged(judged) { LaterReading::Judged }
+        else { LaterReading::Unjudged }
+    }
+}
+
 /// Whether a pass has to look at a database again. `covered` is the newest root through which a pass covered it, `through`
 /// the position of its newest covered root now, and `judged` tells of each root that is pending or owed whether an audit
 /// judged it. The caller relies on `false` meaning that no root of the database can hold what the erase covers: the
@@ -348,6 +389,17 @@ mod tests {
         assert!(!needs_listing(false, true));
         assert!(!needs_listing(true, false));
         assert!(needs_listing(true, true));
+    }
+
+    #[test]
+    fn a_receipt_asks_the_roots_of_both_readings_and_every_failed_audit() {
+        assert!(ask_first(&[true, false]).is_none(), "a published root whose job still runs is pending and unjudged");
+        let later = |reached, judged: &[bool]| ask_first(&[true]).map(|first| first.finish(reached, judged));
+        assert!(matches!(later(false, &[]), Some(LaterReading::Judged)));
+        assert!(matches!(later(false, &[true, true]), Some(LaterReading::Judged)));
+        assert!(matches!(later(false, &[true, false]), Some(LaterReading::Unjudged)));
+        assert!(matches!(later(true, &[true]), Some(LaterReading::Unaudited)));
+        assert!(matches!(later(true, &[false]), Some(LaterReading::Unaudited)));
     }
 
     #[test]

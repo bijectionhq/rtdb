@@ -1,3 +1,4 @@
+import RTDB.Erase.PendingRoot
 import RTDB.Erase.Physical
 import RTDB.System.Assumptions
 import RTDB.System.Assumptions.ErasureSettlement
@@ -100,5 +101,141 @@ theorem terminal_disposal_precludes_replica_recovery
     settledKeys key listed
   obtain ⟨destroyedAt, ordered, destroyedKey⟩ := destructionConfirmed prior emitted before (after.trans advanced)
   exact shared.aKeys.2 destroyedAt observed (registeredKey key) ordered destroyedKey readable
+
+/-! ## The roots that an emitted receipt speaks for
+
+A root has two records in the log. `RootPublish` names it, and `RootCovered` follows once its erase jobs ran or were recorded
+as owed. The register keeps the root pending from before the first record until the second. So a published root whose jobs
+still run is pending, and a receipt asks for it by that (`rtdb_erasure::joins::ask_first`, `AskedRoots::finish`).
+
+`RTDB.Erase.PendingRoot` has the register alone. `RootLog` adds the log, with the two records as two steps.
+
+Premises are those of `PendingRoot`: a passed audit read the files of every root that it judges, and a claim holds an upload
+that no root names yet. The law is about one database at the time its receipt goes out. -/
+
+namespace ReceiptRoots
+
+open Erase.PendingRoot (Rules both)
+
+/-- The register of one database, and the roots whose `RootPublish` its log holds. -/
+structure RootLog where
+  roots : Erase.PendingRoot.State
+  landed : Nat → Bool
+
+def start : RootLog := ⟨Erase.PendingRoot.start, fun _ => false⟩
+
+def RootLog.write (s : RootLog) (f : Nat) (masked : Bool) : RootLog := ⟨s.roots.write f masked, s.landed⟩
+
+def RootLog.register (s : RootLog) (r : Nat) (carried : Nat → Bool) : RootLog := ⟨s.roots.register r carried, s.landed⟩
+
+def RootLog.pass (s : RootLog) : RootLog := ⟨s.roots.pass, s.landed⟩
+
+def RootLog.owe (s : RootLog) (r : Nat) : RootLog := ⟨s.roots.owe r, s.landed⟩
+
+/-- `RootPublish` lands. The register does not change. -/
+def RootLog.publish (s : RootLog) (r : Nat) : RootLog := ⟨s.roots, fun q => q == r || s.landed q⟩
+
+/-- `RootCovered` lands, and the register promotes the root. -/
+def RootLog.cover (s : RootLog) (r : Nat) : RootLog := ⟨s.roots.publish r, s.landed⟩
+
+inductive Step (rules : Rules) : RootLog → RootLog → Prop where
+  | write {s : RootLog} (f : Nat) (masked : Bool) (fresh : ∀ r, s.roots.names r f = false) : Step rules s (s.write f masked)
+  | register {s : RootLog} (r : Nat) (carried : Nat → Bool) (unnamed : ∀ f, s.roots.names r f = false)
+      (unjudged : s.roots.judged r = false) (uncovered : s.roots.covered r = false) : Step rules s (s.register r carried)
+  | pass {s : RootLog} : Step rules s s.pass
+  | owe {s : RootLog} (r : Nat) : Step rules s (s.owe r)
+  | publish {s : RootLog} (r : Nat) (waits : s.roots.pending r = true) : Step rules s (s.publish r)
+  | cover {s : RootLog} (r : Nat) (landed : s.landed r = true) (waits : s.roots.pending r = true)
+      (paid : Erase.PendingRoot.Paid rules s.roots r) : Step rules s (s.cover r)
+
+inductive Reach (rules : Rules) : RootLog → Prop where
+  | start : Reach rules start
+  | step {s t : RootLog} (before : Reach rules s) (next : Step rules s t) : Reach rules t
+
+theorem register_reached {rules : Rules} {s : RootLog} (reached : Reach rules s) :
+    Erase.PendingRoot.Reach rules s.roots := by
+  induction reached with
+  | start => exact Erase.PendingRoot.Reach.start
+  | step _ next kept =>
+    cases next with
+    | write f masked fresh => exact Erase.PendingRoot.Reach.step kept (Erase.PendingRoot.Step.write f masked fresh)
+    | register r carried unnamed unjudged uncovered =>
+      exact Erase.PendingRoot.Reach.step kept (Erase.PendingRoot.Step.register r carried unnamed unjudged uncovered)
+    | pass => exact Erase.PendingRoot.Reach.step kept Erase.PendingRoot.Step.pass
+    | owe r => exact Erase.PendingRoot.Reach.step kept (Erase.PendingRoot.Step.owe r)
+    | publish r _ => exact kept
+    | cover r _ waits paid => exact Erase.PendingRoot.Reach.step kept (Erase.PendingRoot.Step.publish r waits paid)
+
+/-- A published root is in the register, pending until its `RootCovered`. -/
+theorem published_root_is_registered {rules : Rules} {s : RootLog} (reached : Reach rules s) :
+    ∀ r, s.landed r = true → s.roots.pending r = true ∨ s.roots.covered r = true := by
+  induction reached with
+  | start => exact fun _ landed => (both landed rfl).elim
+  | @step s _ _ next kept =>
+    cases next with
+    | write f masked _ => exact kept
+    | register r carried _ _ _ =>
+      intro q landed
+      rcases kept q landed with waits | covered
+      · refine Or.inl ?_
+        show (q == r || s.roots.pending q) = true
+        rw [waits, Bool.or_true]
+      · exact Or.inr covered
+    | pass => exact kept
+    | owe r => exact kept
+    | publish r waits =>
+      intro q landed
+      have now : (q == r || s.landed q) = true := landed
+      by_cases same : q = r
+      · subst same
+        exact Or.inl waits
+      · exact kept q (by simpa [same] using now)
+    | cover r _ _ _ =>
+      intro q landed
+      by_cases same : q = r
+      · refine Or.inr ?_
+        show (q == r || s.roots.covered q) = true
+        simp [same]
+      · rcases kept q landed with waits | covered
+        · refine Or.inl ?_
+          show (s.roots.pending q && !(q == r)) = true
+          simp [waits, same]
+        · refine Or.inr ?_
+          show (q == r || s.roots.covered q) = true
+          simp [covered]
+
+/-- **When a receipt goes out, no root names a file that holds a row of the erase**, whether the root is registered,
+published or covered. -/
+theorem emitted_receipt_leaves_no_row {rules : Rules} (sound : rules.Sound) {s : RootLog} (reached : Reach rules s)
+    (receipt : Erase.PendingRoot.Receipt rules s.roots) {r f : Nat} (named : s.roots.names r f = true) :
+    s.roots.dirty f = false :=
+  Erase.PendingRoot.a_receipt_is_final sound (register_reached reached) receipt named
+
+/-- **A receipt does not overtake a job between `RootPublish` and `RootCovered`.** An audit judged that root before the
+receipt went out, and none of its files holds a row. -/
+theorem emitted_receipt_judged_each_running_job {rules : Rules} (sound : rules.Sound) {s : RootLog} (reached : Reach rules s)
+    (receipt : Erase.PendingRoot.Receipt rules s.roots) {r : Nat} (landed : s.landed r = true)
+    (running : s.roots.covered r = false) :
+    s.roots.judged r = true ∧ ∀ f, s.roots.names r f = true → s.roots.dirty f = false := by
+  refine ⟨?_, fun f named => emitted_receipt_leaves_no_row sound reached receipt named⟩
+  rcases published_root_is_registered reached r landed with waits | covered
+  · exact receipt.2 sound.receiptAsks r (Or.inl waits)
+  · exact (both covered running).elim
+
+/-- A cut writes file 0 under the older mask after the pass. Root 2 names it and is published, and its job still runs. -/
+def runningJob : RootLog := (((start.pass).write 0 false).register 2 Erase.PendingRoot.none).publish 2
+
+/-- **Control: a receipt that does not ask the pending roots** goes out over the published root, whose file holds the row. -/
+theorem a_receipt_over_a_running_job_leaves_a_row :
+    Reach ⟨true, true, false⟩ runningJob ∧ Erase.PendingRoot.Receipt ⟨true, true, false⟩ runningJob.roots ∧
+      runningJob.landed 2 = true ∧ runningJob.roots.covered 2 = false ∧
+      runningJob.roots.names 2 0 = true ∧ runningJob.roots.dirty 0 = true := by
+  refine ⟨?_, ⟨rfl, ?_⟩, rfl, rfl, rfl, rfl⟩
+  · exact .step (.step (.step (.step .start .pass) (.write 0 false (fun _ => rfl)))
+      (.register 2 Erase.PendingRoot.none (fun _ => rfl) rfl rfl)) (.publish 2 rfl)
+  · intro off
+    exact Bool.noConfusion off
+
+end ReceiptRoots
 
 end RTDB.System.Assumptions

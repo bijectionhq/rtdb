@@ -13730,7 +13730,7 @@ rust/crates/erasure/src/passes/erasure/images.rs	inherited_entries	shell	Reads l
 rust/crates/erasure/src/passes/erasure/images.rs	issued_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	issuer_entries	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	judge_kept	shell	Checks turns_before only for kept history and returns the outstanding hold or records image retirement.
-rust/crates/erasure/src/passes/erasure/images.rs	judged_roots	shell	reads the audits of pending and owed roots for joins::all_judged, pinned by purge-receipt
+rust/crates/erasure/src/passes/erasure/images.rs	judged_roots	shell	reads the audits of pending and owed roots for joins::ask_first and AskedRoots::finish, pinned by purge-receipt
 rust/crates/erasure/src/passes/erasure/images.rs	kept_images	shell	gathers the answers of the readings for NoOlderUploads::of, pinned by predicate-erasure
 rust/crates/erasure/src/passes/erasure/images.rs	kept_roots	shell	opens each root and passes its bounds to Retained::of
 rust/crates/erasure/src/passes/erasure/images.rs	keys_or_model_hold	shell	passes the retired key leases to key_leases and the model to stored_model

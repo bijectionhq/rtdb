@@ -20,6 +20,9 @@
     "proof::a_missed_debt_requires_direct_evidence": "verification/verus/erase_joins/proof.rs",
     "proof::production::starts_clean": "rust/crates/erasure/src/joins.rs",
     "proof::production::all_judged": "rust/crates/erasure/src/joins.rs",
+    "proof::production::ask_first": "rust/crates/erasure/src/joins.rs",
+    "proof::production::AskedRoots::finish": "rust/crates/erasure/src/joins.rs",
+    "proof::a_receipt_judged_both_readings": "verification/verus/erase_joins/proof.rs",
     "proof::production::pass_due": "rust/crates/erasure/src/joins.rs",
     "proof::production::audit_judged": "rust/crates/erasure/src/joins.rs",
     "proof::a_judged_root_was_opened_or_replaced": "verification/verus/erase_joins/proof.rs",
@@ -70,6 +73,26 @@
       "defect": "Claim that the walk knew an owed root above the position it was asked for.",
       "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "requires 0 <= first < owed@.len(), owed@[first].at <= at,", "replace": "requires 0 <= first < owed@.len(),"}],
       "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "a_walk_that_tells_knew_the_first_owed_root", "category": "assertion failed"}]
+    },
+    "a_receipt_speaks_for_a_root_it_did_not_read": {
+      "defect": "Claim that the later reading judged a root that it does not hold.",
+      "mutate": [{"file": "verification/verus/erase_joins/proof.rs", "find": "requires 0 <= i < first@.len(), 0 <= j < later@.len(),", "replace": "requires 0 <= i < first@.len(),"}],
+      "expect": [{"file": "verification/verus/erase_joins/proof.rs", "function": "a_receipt_judged_both_readings", "category": "assertion failed"}]
+    },
+    "skip_a_published_root_whose_job_runs": {
+      "defect": "Let a receipt pass a pending root of its first reading that no audit judged.",
+      "mutate": [{"file": "rust/crates/erasure/src/joins.rs", "find": "if all_judged(judged) { Some(AskedRoots(())) } else { None }", "replace": "Some(AskedRoots(()))"}],
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "ask_first", "category": "postcondition not satisfied"}]
+    },
+    "issue_over_a_failed_audit": {
+      "defect": "Let a receipt go out after an audit that failed while the review read.",
+      "mutate": [{"file": "rust/crates/erasure/src/joins.rs", "find": "        if reached { LaterReading::Unaudited }\n        else if", "replace": "        if"}],
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "finish", "category": "postcondition not satisfied"}]
+    },
+    "issue_over_an_unjudged_later_root": {
+      "defect": "Let a receipt go out while a pending or owed root of its later reading is unjudged.",
+      "mutate": [{"file": "rust/crates/erasure/src/joins.rs", "find": "else if all_judged(judged) { LaterReading::Judged }\n        else { LaterReading::Unjudged }", "replace": "else { LaterReading::Judged }"}],
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "finish", "category": "postcondition not satisfied"}]
     },
     "an_unclosed_image_needs_staging": {
       "defect": "Require a clean staging read even where the image closed no unit.",
