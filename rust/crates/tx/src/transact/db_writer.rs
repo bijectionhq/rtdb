@@ -1698,7 +1698,7 @@ impl<'a> ReceiptRow<'a> {
     pub(super) fn append<P: PutDocument>(&self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot, P>) -> Result<()> {
         let table = receipts_table_ref();
         let id = self.id();
-        let iid = buffer.iids(table).at(self.anchor, &id);
+        let iid = buffer.lineage_keys().row_iid_at(table, self.anchor, &id);
         let cells = self.cells(id)?;
         buffer.append_to(
             table,

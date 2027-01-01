@@ -324,9 +324,9 @@ impl<B: ReadBasis> Prefetch<'_, '_, B> {
         let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
         let at = reader.cut;
         charge.hold(slot::retained_bytes::<rtdb_storage_encoding::id::Place, ReceiptRead>(key))?;
-        let table = receipts_table();
-        let iid = reader.snapshot.iids(&table).at(anchor, &anchored_receipt_id(anchor, namespace, key));
-        let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
+        let table = time_map::receipts_table_ref();
+        let iid = reader.snapshot.lineage_keys().row_iid_at(table, anchor, &anchored_receipt_id(anchor, namespace, key));
+        let events = reader.events(table, (iid, iid), &mut |event| charge.event(event)).await?;
         slot::store(&mut set.receipts, anchor, namespace, key, ReceiptRead { iid, events, at: at.system_time });
         Ok(())
     }

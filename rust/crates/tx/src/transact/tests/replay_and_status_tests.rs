@@ -440,6 +440,47 @@ async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() 
 }
 
 #[tokio::test]
+async fn placed_receipts_are_staged_and_fetched_at_the_same_anchor_only() -> Result<()> {
+    use rtdb_fold_core::temporal::time_map::receipts_table_ref;
+    use rtdb_fold_persisted::persisted::{prefetch, read_admission};
+    let store = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let database = [7; 16];
+    let head = HeadState::empty(
+        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis(database), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
+    );
+    let mut placed = stored(&[4; 16]);
+    placed.anchor = Place::At([1, 2, 3, 4]);
+    placed.receipt.basis = Basis::new(database, 1);
+    let cut = placed.receipt.timed_cut();
+    let mut buffer = rtdb_fold_persisted::live::TransactionBuffer::new(
+        head.snapshot().clone(), db_writer::tx_key(cut)?, Arc::clone(&budget),
+    )?;
+    let units = BTreeSet::new();
+    let row = placed.row(&units)?;
+    row.append(cut, &mut buffer)?;
+    let table = receipts_table_ref();
+    let expected = head.snapshot().iids(table).at(placed.anchor, &row.id());
+    assert_eq!(buffer.last_buffered_event(table).unwrap().iid, expected);
+
+    let live = head.live().apply(&buffer.stage()?)?;
+    let meta = Arc::new(head.meta.advance(cut)?);
+    let head = HeadState::from_parts((**head.catalog()).clone(), meta, live, head.snapshot().lineage_keys().clone())?;
+    let key = &placed.receipt.key;
+    let namespace = placed.receipt_namespace;
+    let anchors = [Place::Home, placed.anchor, Place::At([1, 2, 3, 5])];
+    let keys = anchors.into_iter().map(|anchor| ReceiptRow::read_key_at(anchor, namespace, key)).collect();
+    let mut admission = read_admission(4 << 20)?;
+    let reads = prefetch(&head, &buffers, &keys, cut, &mut admission).await?;
+    for anchor in anchors {
+        assert_eq!(reads.receipt(anchor, namespace.as_ref(), key.as_bytes()).unwrap().is_some(), anchor == placed.anchor);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence() -> Result<()> {
     use rtdb_fold_persisted::{history::Restore, persisted::{ReadSet, prefetch, read_admission}};
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
