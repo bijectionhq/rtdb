@@ -1107,25 +1107,25 @@ impl Service {
         cursor.check_delivery().await.map_err(|error| page_status(continues, read.told(error), rtdb_database::read_progress::page_refusal))?;
         let headers = call.delivery_headers().await?;
         let service = self.clone();
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+        let stream = async_stream::try_stream! {
             let _call = call;
             let schema_data = wire::schema_data(&schema, &stream_memory)?;
             // The client may poll the stream long after the call was answered, so the caller is admitted here.
             cursor.check_delivery().await.map_err(|error| read.told(error))?;
             read.admit(&service, &_call).await?;
             yield schema_data;
-            let mut encoder = wire::Encoder::new(&schema, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
+            let mut encoder = wire::AnswerEncoder::new(schema, stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
             let mut first = Some(first);
             loop {
-                let Some(encoded) = next_data(&service, &_call, &read, &mut cursor, &mut encoder, &schema, &stream_memory, &mut first).await? else { break; };
+                let Some(encoded) = next_data(&service, &_call, &read, &mut cursor, &mut encoder, &mut first).await? else { break; };
                 for data in encoded {
                     check_frame(&service, &_call, &read, &mut cursor).await?;
                     yield data;
                 }
             }
             finish_answer(&service, &_call, &read).await?;
-        });
-        let stream: Output<FlightData> = Box::pin(stream.map_err(move |error| page_status(continues, error, rtdb_database::read_progress::page_refusal)));
+        };
+        let stream: Output<FlightData> = Box::pin(stream.map_err(move |error: Status| page_status(continues, error, rtdb_database::read_progress::page_refusal)));
         let mut response = Response::new(Answer::new(stream, answer_memory)); *response.metadata_mut() = headers; Ok(response)
     }
 }
@@ -1196,24 +1196,19 @@ fn inline_show(ticket: &Ticket, statement: SessionControl<'_>) -> bool {
         matches!(statement.kind(), ControlKind::Show(name) if name.starts_with("rtdb_")))
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn next_data(
-    service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor, encoder: &mut wire::Encoder,
-    schema: &wire::OwnedSchema, stream_memory: &Arc<MemoryBudget>, first: &mut Option<Option<FundedBatch>>,
+    service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor, encoder: &mut wire::AnswerEncoder,
+    first: &mut Option<Option<FundedBatch>>,
 ) -> Result<Option<Vec<FlightData>>, Status> {
     check_fetch(service, call, read).await?;
-    let encode = |batch: &FundedBatch| -> Result<_, Status> {
-        let batch = rtdb_columnar::conform_batch(batch.clone(), schema, stream_memory).map_err(status)?;
-        encoder.declared_batch(&batch, stream_memory)
-    };
     let encoded = match first.take() {
         Some(batch) => {
-            let encoded = batch.as_ref().map(encode);
+            let encoded = batch.map(|batch| encoder.owned(batch));
             cursor.check_delivery().await.map_err(|error| read.told(error))?;
             encoded
         }
         None => call.cancellation.run_until_cancelled(read.time.run_retold_with(retold_status, async {
-            match cursor.encode_next_batch(encode).await {
+            match cursor.encode_next_batch(|batch| encoder.borrowed(batch)).await {
                 Ok(encoded) => Ok(encoded),
                 Err(lost) => Err(read.told(judged_loss(lost, &cursor.statement_read()).await)),
             }

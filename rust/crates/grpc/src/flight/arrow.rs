@@ -10,9 +10,9 @@ use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
 #[cfg(test)]
 use arrow_ipc::writer::{IpcWriteContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
-use arrow_schema::Schema;
+use arrow_schema::{DataType, Schema};
 #[cfg(test)]
-use arrow_schema::{DataType, SchemaRef};
+use arrow_schema::SchemaRef;
 use bytes::Bytes;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -96,6 +96,48 @@ impl Encoder {
 
 fn flight_data(data_header: Bytes, data_body: Bytes) -> FlightData {
     FlightData { data_header, data_body, ..Default::default() }
+}
+
+/// One advertised declaration and one IPC encoder for the lifetime of a query answer.
+pub struct AnswerEncoder {
+    declared: rtdb_columnar::DeclaredSchema,
+    encoder: Encoder,
+    memory: Arc<MemoryBudget>,
+}
+
+impl AnswerEncoder {
+    pub fn new(schema: OwnedSchema, memory: Arc<MemoryBudget>) -> Result<Self, Status> {
+        let encoder = Encoder::new(&schema, &memory)?;
+        let declared = rtdb_columnar::DeclaredSchema::with_reservation(schema.schema, schema.reservation);
+        Ok(Self { declared, encoder, memory })
+    }
+
+    /// The prefetched batch can give its column owners directly to conformance.
+    pub fn owned(&mut self, batch: FundedBatch) -> Result<Vec<FlightData>, Status> {
+        let declared = self.declared.conform(batch, &self.memory).map_err(status)?;
+        self.encoder.declared_batch(&declared, &self.memory)
+    }
+
+    /// A cursor lends a batch only during its CPU accounting interval.
+    pub fn borrowed(&mut self, batch: &FundedBatch) -> Result<Vec<FlightData>, Status> {
+        if let Some(record) = self.exact_flat(batch) {
+            return self.encoder.batch(record, &self.memory);
+        }
+        self.owned(batch.clone())
+    }
+
+    /// Only a matching flat page can discharge every required field from top-level validity alone.
+    /// Nested, encoded and relaid pages always pass through the IPC declaration checker.
+    fn exact_flat<'a>(&self, batch: &'a FundedBatch) -> Option<&'a RecordBatch> {
+        let record = batch.as_record_batch();
+        let schema = self.declared.schema();
+        if record.schema_ref() != schema { return None; }
+        schema.fields().iter().zip(record.columns()).all(|(field, column)| {
+            !matches!(field.data_type(), DataType::Dictionary(..) | DataType::RunEndEncoded(..))
+                && !field.data_type().is_nested()
+                && (field.is_nullable() || column.null_count() == 0)
+        }).then_some(record)
+    }
 }
 
 /// Maps the format decoder's Arrow frame results to the Flight protobuf envelope.
@@ -403,23 +445,77 @@ mod tests {
         assert_eq!(arguments.rows().map(|row| row.unwrap().to_vec()).collect::<Vec<_>>(), expected);
     }
     #[test]
-    fn declared_flight_schema_keeps_nonnullable_timestamp_with_conformed_null_buffers() {
+    fn a_flat_slice_borrows_the_record_and_uses_one_declaration_across_batches() {
+        let memory = MemoryBudget::new(1 << 22);
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int64, false), Field::new("v", DataType::Int64, true),
+        ]));
+        let record = RecordBatch::try_new(Arc::clone(&schema), vec![
+            Arc::new(Int64Array::from(vec![1, 2, 3])), Arc::new(Int64Array::from(vec![Some(4), None, Some(6)])),
+        ]).unwrap().slice(1, 2);
+        let batch = FundedBatch::admit_raw(record, &memory).unwrap();
+        let owned = OwnedSchema::build(schema_bound(&schema).unwrap(), &memory, || Ok((*schema).clone())).unwrap();
+        let mut encoder = AnswerEncoder::new(owned, Arc::clone(&memory)).unwrap();
+        assert!(std::ptr::eq(encoder.exact_flat(&batch).unwrap(), batch.as_record_batch()));
+        let pressure = memory.reserve(memory.available_bytes()).unwrap();
+        let declared = encoder.declared.conform(batch.clone(), &memory).unwrap();
+        assert!(Arc::ptr_eq(declared.declared_schema(), encoder.declared.schema()));
+        drop((pressure, declared));
+        let borrowed = encoder.borrowed(&batch).unwrap();
+        let first = encoder.owned(batch).unwrap();
+        assert_eq!(borrowed, first);
+        drop((first, borrowed, encoder));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn nested_and_reordered_pages_follow_the_advertised_declaration() {
+        let memory = MemoryBudget::new(1 << 22);
+        let nested = arrow_array::StructArray::from(vec![(
+            Arc::new(Field::new("item", DataType::Int64, false)), Arc::new(Int64Array::from(vec![7])) as ArrayRef,
+        )]);
+        let nested = RecordBatch::try_from_iter([("v", Arc::new(nested) as ArrayRef)]).unwrap();
+        let ordered = RecordBatch::try_from_iter([
+            ("a", Arc::new(Int64Array::from(vec![11])) as ArrayRef),
+            ("b", Arc::new(Int64Array::from(vec![22])) as ArrayRef),
+        ]).unwrap();
+        let reversed = ordered.project(&[1, 0]).unwrap();
+        for (page, expected) in [(nested.clone(), nested), (reversed, ordered)] {
+            let schema = expected.schema_ref();
+            let owned = OwnedSchema::build(schema_bound(schema).unwrap(), &memory, || Ok(schema.as_ref().clone())).unwrap();
+            let mut answer = AnswerEncoder::new(owned, Arc::clone(&memory)).unwrap();
+            let funded = FundedBatch::admit_raw(page, &memory).unwrap();
+            assert!(answer.exact_flat(&funded).is_none());
+            let encoded = answer.borrowed(&funded).unwrap();
+            let mut decoder = Decoder::new(Arc::clone(&memory));
+            decoder.decode(schema_data(schema, &memory).unwrap()).unwrap();
+            let output = decoder.decode(encoded.into_iter().next().unwrap()).unwrap().unwrap();
+            assert_eq!(output.as_record_batch(), &expected);
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_required_timestamp_refuses_a_conformed_null_before_sending_a_batch() {
         let memory = MemoryBudget::new(1 << 22);
         let target = Schema::new(vec![Field::new("v", DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into())), false)]);
         let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Null, true)])), vec![Arc::new(arrow_array::NullArray::new(1))]).unwrap();
-        let page = rtdb_columnar::conform_batch(rtdb_columnar::FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
+        let batch = FundedBatch::admit_raw(source, &memory).unwrap();
         let header = schema_data(&target, &memory).unwrap();
         let message = arrow_ipc::root_as_message(&header.data_header).unwrap();
         assert!(!message.header_as_schema().unwrap().fields().unwrap().get(0).nullable());
-        let mut encoder = Encoder::new(&target, &memory).unwrap();
-        assert!(encoder.batch(page.batch(), &memory).is_err());
-        let data = encoder.declared_batch(&page, &memory).unwrap();
-        let message = arrow_ipc::root_as_message(&data[0].data_header).unwrap();
-        let record = message.header_as_record_batch().unwrap();
-        assert_eq!(record.length(), 1);
-        assert_eq!(record.nodes().unwrap().get(0).null_count(), 1);
-        assert_eq!(record.buffers().unwrap().len(), 2);
-        drop(page); drop(data); drop(header); drop(encoder);
+        let owned = OwnedSchema::build(schema_bound(&target).unwrap(), &memory, || Ok(target)).unwrap();
+        let mut encoder = AnswerEncoder::new(owned, Arc::clone(&memory)).unwrap();
+        let page = encoder.declared.conform(batch.clone(), &memory).unwrap();
+        assert!(encoder.encoder.batch(page.batch(), &memory).is_err());
+        let refusal = rtdb_ipc::funded::check_declared_nulls(&page).unwrap_err();
+        assert_eq!(refusal.code, rtdb_ipc::errors::NULL_IN_REQUIRED_COLUMN);
+        let expected = status(refusal);
+        for error in [encoder.borrowed(&batch).unwrap_err(), encoder.owned(batch).unwrap_err()] {
+            assert_eq!(error.code(), expected.code());
+            assert_eq!(error.message(), expected.message());
+        }
+        drop((page, header, encoder));
         assert_eq!(memory.used_bytes(), 0);
     }
     #[test]
