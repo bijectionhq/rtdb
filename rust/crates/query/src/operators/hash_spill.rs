@@ -11,7 +11,7 @@ use rtdb_value::error::Result;
 use super::{
     keys::{KeyWork, partition_hashes},
     frame_fill::{FRAME_ROWS, Fill, overfull},
-    hash_split::{Hashes, Split},
+    hash_split::{Deal, Hashes, Split},
     spill::{SpillAccess, SpillFile, SpillPosition, SpillReader, SpillWriter},
 };
 
@@ -184,31 +184,44 @@ impl HashWriter {
         let memory = work.memory();
         let _fields = memory.reserve(step::product(batch.columns.len(), size_of::<usize>()))?;
         let fields: Vec<_> = (0..batch.columns.len()).collect();
+        if batch.len <= FRAME_ROWS { return self.append_window(batch, &fields, work).await; }
         for start in (0..batch.len).step_by(FRAME_ROWS) {
             let count = step::window_rows(batch.len, start, FRAME_ROWS);
             let window = batch.try_clone(memory)?.slice(start, count, memory)?;
-            self.append_window(&window, count, &fields, work).await?;
+            self.append_window(window, &fields, work).await?;
         }
         Ok(())
     }
 
-    /// Deals the `count` rows of one window to their parts.
+    /// Deals one window to its parts.
     async fn append_window(
-        &mut self, window: &ColumnBatch, count: usize, fields: &[usize], work: &(dyn KeyWork + Send),
+        &mut self, window: ColumnBatch, fields: &[usize], work: &(dyn KeyWork + Send),
     ) -> Result<()> {
+        let count = window.len;
         let scratch = step::rows_cost(
             PARTITIONS * size_of::<Vec<(usize, usize)>>(), count, size_of::<u32>() + 4 * size_of::<(usize, usize)>(),
         );
         let _reservation = work.memory().reserve(scratch)?;
         let mut hashes = vec![0; count];
-        partition_hashes(window, self.layout.positions.as_deref(), self.layout.shape, &mut hashes, work)?;
+        partition_hashes(&window, self.layout.positions.as_deref(), self.layout.shape, &mut hashes, work)?;
         for hash in &mut hashes { *hash = step::mixed(*hash); }
-        for (index, positions) in self.split.deal(0, &hashes).into_iter().enumerate() {
+        let parts = match self.split.deal(0, &hashes) {
+            Deal::Whole(index) => return self.append_part(index, hashes.into_iter(), || {
+                let complete = window.columns.iter().all(|column| {
+                    matches!(column, rtdb_columnar::Column::Arrow { array, .. } if array.len() == count)
+                });
+                if complete && window.filter_slice_fits(0..count, work.memory()) { return Ok(window); }
+                let positions = (0..count).map(|row| (0, row)).collect::<Vec<_>>();
+                gather_rows(&[&window], &positions, fields, GatherCustody::Compact, work.memory())
+            }, work).await,
+            Deal::Rows(parts) => parts,
+        };
+        for (index, positions) in parts.into_iter().enumerate() {
             if positions.is_empty() { continue; }
             #[allow(clippy::indexing_slicing, reason = "The split names only rows with a hash.")]
             let keys = positions.iter().map(|&(_, row)| hashes[row]);
             self.append_part(index, keys, || {
-                gather_rows(&[window], &positions, fields, GatherCustody::Compact, work.memory())
+                gather_rows(&[&window], &positions, fields, GatherCustody::Compact, work.memory())
             }, work).await?;
         }
         Ok(())
@@ -402,6 +415,44 @@ mod tests {
     use super::super::aggregate::{AggregateWork, fixtures::{TestExecution, TestOptions}};
     use rtdb_plan::{ColumnId, Field};
     use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
+
+    #[tokio::test]
+    async fn whole_parts_keep_proportionate_arrow_pages_and_detach_oversized_slices() {
+        use arrow_array::{ArrayRef, Int64Array};
+        use rtdb_columnar::Column;
+
+        let work = TestExecution::new(TestOptions::default(), 1 << 26);
+        let logical = LogicalType::Scalar(ScalarType::I64);
+        let schema = Arc::new(Schema::new(vec![Field {
+            id: ColumnId(0), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: logical.clone(),
+        }]).unwrap());
+        let spill = work.spill_access();
+        let layout = HashLayout::set(schema, BatchShape::Native);
+        for rows in [64, 8192] {
+            let mut writer = HashWriter::new(layout.clone(), &spill, work.memory()).await.unwrap();
+            let array: ArrayRef = Arc::new(Int64Array::from(vec![5; rows]));
+            let field = Arc::new(rtdb_columnar::to_field("key", &logical).unwrap());
+            let column = Column::Arrow { array: Arc::clone(&array), field, logical: Some(logical.clone()) };
+            let page = ColumnBatch::settled(vec![column], rows, work.memory().reserve(1 << 17).unwrap()).unwrap();
+            let window = page.slice(0, 64, work.memory()).unwrap();
+            assert_eq!(window.filter_slice_fits(0..64, work.memory()), rows == 64);
+            writer.append(window, &work).await.unwrap();
+            let retained = writer.pages.iter().find_map(|pages| pages.first()).unwrap();
+            let [Column::Arrow { array: stored, .. }] = retained.columns.as_slice() else { panic!("Expected an integer column") };
+            assert_eq!(Arc::ptr_eq(&array, stored), rows == 64);
+            assert_eq!(stored.len(), 64);
+            if rows > 64 { assert!(stored.get_buffer_memory_size() < array.get_buffer_memory_size()); }
+            let file = writer.finish(&work).await.unwrap();
+            let part = file.manifest.partitions.iter().position(|part| !part.offsets.is_empty()).unwrap();
+            let mut replay = file.partition(part).open(&spill, &work);
+            let read = replay.next_batch().await.unwrap().unwrap();
+            assert_eq!(read.len, 64);
+            assert_eq!(read.columns[0].value(63).unwrap(), Value::I64(5));
+            assert!(replay.next_batch().await.unwrap().is_none());
+        }
+        work.context.spill_release().await;
+    }
 
     #[tokio::test]
     async fn small_partition_writes_accumulate_to_full_frames_and_flush_the_tail() {

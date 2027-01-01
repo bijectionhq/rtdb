@@ -77,6 +77,14 @@ pub struct Split {
     mask: u32,
 }
 
+/// A whole nonempty page for one part, or the positions of each part in page order.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub enum Deal {
+    Whole(usize),
+    Rows(Vec<Vec<(usize, usize)>>),
+}
+
 /// A build split, and a probe split that cuts the same bits as fine or finer.
 #[derive(Clone, Copy)]
 pub struct Nesting {
@@ -405,12 +413,30 @@ impl Split {
     /// hash and in no other (`laws.rs` `a_row_is_in_the_part_of_its_hash`), and a part keeps the order of the page.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.sound(),
-        ensures
-            out@.len() == self.count(),
-            forall|part: int| 0 <= part < out@.len() ==>
-                #[trigger] out@[part]@ == self.dealt(page, hashes@, part as nat, hashes@.len() as int),
+        ensures match out {
+            Deal::Whole(part) => hashes@.len() > 0 && part < self.count()
+                && (forall|i: int| 0 <= i < hashes@.len() ==> #[trigger] self.part_of(hashes@[i]) == part),
+            Deal::Rows(rows) => rows@.len() == self.count()
+                && (forall|part: int| 0 <= part < rows@.len() ==>
+                    #[trigger] rows@[part]@ == self.dealt(page, hashes@, part as nat, hashes@.len() as int)),
+        },
     ))]
-    pub fn deal(self, page: usize, hashes: &[u32]) -> Vec<Vec<(usize, usize)>> {
+    pub fn deal(self, page: usize, hashes: &[u32]) -> Deal {
+        if !hashes.is_empty() {
+            let part = self.part(hashes[0]);
+            let mut prefix = 0usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    self.sound(), 0 < hashes@.len(), part < self.count(), prefix <= hashes@.len(),
+                    forall|i: int| 0 <= i < prefix ==> #[trigger] self.part_of(hashes@[i]) == part,
+                decreases hashes@.len() - prefix,
+            ))]
+            while prefix < hashes.len() {
+                if self.part(hashes[prefix]) != part { break; }
+                prefix += 1;
+            }
+            if prefix == hashes.len() { return Deal::Whole(part); }
+        }
         let parts = self.parts();
         let mut dealt: Vec<Vec<(usize, usize)>> = Vec::with_capacity(parts);
         #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -452,7 +478,7 @@ impl Split {
             }
             row += 1;
         }
-        dealt
+        Deal::Rows(dealt)
     }
 }
 
@@ -622,8 +648,14 @@ mod tests {
     #[test]
     fn a_page_is_dealt_whole_and_in_order() {
         let split = Split::of(4, 0).unwrap();
-        assert_eq!(split.deal(7, &[2, 6, 1, 2]), [vec![], vec![(7, 2)], vec![(7, 0), (7, 1), (7, 3)], vec![]]);
-        assert_eq!(split.deal(0, &[]), vec![vec![]; 4]);
+        assert_eq!(split.deal(7, &[2, 6, 1, 2]), Deal::Rows(vec![vec![], vec![(7, 2)], vec![(7, 0), (7, 1), (7, 3)], vec![]]));
+        assert_eq!(split.deal(0, &[]), Deal::Rows(vec![vec![]; 4]));
+        assert_eq!(split.deal(9, &[2, 6, 10]), Deal::Whole(2));
+        assert_eq!(split.deal(9, &[u32::MAX]), Deal::Whole(3));
+        assert_eq!(Split::of(1, 0).unwrap().deal(3, &HASHES), Deal::Whole(0));
+        let next = split.next().unwrap();
+        assert_eq!(next.deal(4, &[4, 5, 6]), Deal::Whole(1));
+        assert_eq!(next.deal(4, &[4, 5, 8]), Deal::Rows(vec![vec![], vec![(4, 0), (4, 1)], vec![(4, 2)], vec![]]));
     }
 
     #[test]

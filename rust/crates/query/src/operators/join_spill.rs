@@ -13,7 +13,7 @@ use {
     super::{operator_work::JoinWork, invalid, join_key::hash_join_page, keys::KeyHash, spill::{BlockingReader, BlockingWriter, SpillFile, SpillPosition, SpillReader, SpillWriter}},
     rtdb_columnar::{Column, ColumnBatch, relayout_output},
 };
-use super::hash_split::{Nesting, Split};
+use super::hash_split::{Deal, Nesting, Split};
 use super::join_storage::partition_count;
 
 const FRAME_ROWS: usize = 1024;
@@ -333,10 +333,22 @@ impl SpilledBlocks {
         let mut input = context.spill_reader(&self.file).await?;
         let mut writer = context.create_spill().await?;
         while let Some(batch) = self.schema.read(&mut input, None).await? {
-            let _picks = memory.reserve(deal_scratch(count, batch.len)?)?;
+            let scratch = memory.reserve(deal_scratch(count, batch.len)?)?;
             let mut hashes = Vec::with_capacity(batch.len);
             hash_join_page(&batch, keys, shape, hashing, context, &mut hashes)?;
-            for (picks, offsets) in split.deal(0, &hashes).into_iter().zip(&mut offsets) {
+            let parts = split.deal(0, &hashes);
+            drop(hashes);
+            let parts = match parts {
+                Deal::Whole(index) => {
+                    drop(scratch);
+                    context.check_cancelled()?;
+                    let part = offsets.get_mut(index).ok_or_else(|| super::broken("A spill page has no destination part"))?;
+                    self.schema.write_indexed_part(batch, &mut writer, context, part, &mut reservation).await?;
+                    continue;
+                }
+                Deal::Rows(parts) => parts,
+            };
+            for (picks, offsets) in parts.into_iter().zip(&mut offsets) {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
                 let selected = gather_rows(&[&batch], &picks, &positions, GatherCustody::Compact, memory)?;
