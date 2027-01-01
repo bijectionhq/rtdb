@@ -219,3 +219,31 @@ fn reduction_requires_the_complete_ascending_input() {
     assert_eq!(complete_series_ids(2, false, true, 1, false), None);
     assert_eq!(complete_series_ids(2, false, true, 0, true), None);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out { Some(n) => n == entries, None => entries > i64::MAX },
+))]
+pub(super) fn distinct_total(entries: usize) -> Option<i64> {
+    if entries as u64 > i64::MAX as u64 { None } else { Some(entries as i64) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if overflow { None } else { Some(value) },
+))]
+pub(super) fn decimal_output<T>(overflow: bool, value: T) -> Option<T> {
+    if overflow { None } else { Some(value) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!has_copy && earlier),
+))]
+pub(super) fn copy_written(has_copy: bool, earlier: bool) -> bool {
+    earlier && !has_copy
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if held >= limit { None } else { Some(bytes as u64) },
+))]
+pub(super) fn vacant_charge(held: usize, limit: usize, bytes: usize) -> Option<u64> {
+    if group_count_at_limit(held, limit) { None } else { Some(bytes as u64) }
+}

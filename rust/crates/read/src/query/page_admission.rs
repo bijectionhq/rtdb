@@ -91,19 +91,25 @@ impl<'a> Fusion<'a> {
         &self, rows: &'a [R], served: &[Option<VectorServed>], truncated: &[bool], resume: Option<&RankedCursor>,
         project: impl Fn(&'a R) -> Hit<'a>, origin: impl Fn(&R, usize) -> bool,
     ) -> bool {
-        let tables: Vec<_> = self.components.iter().map(|component| component.table).collect();
         self.admits_header(rows.len(), served, truncated)
-            && fused_rows(&tables, served, rows.iter().map(&project))
-            && self.components.iter().zip(served).all(|(component, report)| component.answered(report.as_ref()))
+            && self.admits_reports(served, rows.iter().map(&project))
             && rows.iter().all(|row| self.admits_score(project(row), |leg| origin(row, leg)))
             && RankedPageOrder::Fused.admits_page(self.after, rows.iter().map(|row| project(row).key), resume)
     }
 
+    fn admits_reports(&self, served: &[Option<VectorServed>], hits: impl Iterator<Item = Hit<'a>>) -> bool {
+        let tables: Vec<_> = self.components.iter().map(|component| component.table).collect();
+        fused_rows(&tables, served, hits)
+            && self.components.iter().zip(served).all(|(component, report)| component.answered(report.as_ref()))
+    }
+
     fn admits_header(&self, rows: usize, served: &[Option<VectorServed>], truncated: &[bool]) -> bool {
         let legs = self.components.len();
-        bounds::fused_page_header_valid(rows, RankedPageOrder::Fused.limit(self.limit), served.len(), truncated.len(), legs)
-            && step::fused_width(legs, served.len(), MAX_FUSE_COMPONENTS)
-            && valid_weights(self.components.iter().map(|component| component.weight))
+        let header = bounds::fused_page_header_valid(
+            rows, RankedPageOrder::Fused.limit(self.limit), served.len(), truncated.len(), legs,
+        );
+        let weights = valid_weights(self.components.iter().map(|component| component.weight));
+        step::fusion_ready(header, legs, served.len(), MAX_FUSE_COMPONENTS, weights)
     }
 
     fn admits_score(&self, hit: Hit<'_>, origin: impl Fn(usize) -> bool) -> bool {
@@ -129,29 +135,35 @@ impl<'a, R> JoinPage<'a, R> {
         &self, after: Option<&JoinCursor>, limit: u32,
         admit_left: impl FnOnce(Option<&JoinLeft>) -> Option<u32>,
         side: impl Fn(&'a R) -> (usize, Option<&'a RankedCursor>),
-        mut admits: impl FnMut(&R, Option<&RankedCursor>) -> bool,
+        admits: impl FnMut(&R, Option<&RankedCursor>) -> bool,
     ) -> bool {
         // Only a page boundary supplies an end position for ordinary left
         // admission. Within a page the cursor repeats its starting position.
         let boundary = step::boundary_step(self.resume.map(|c| (c.skip, c.right.is_some(), c.left.as_ref())));
-        let Some(rows) = admit_left(boundary) else { return false };
-        if !bounds::join_limit(rows, JOIN_LEFT_ROWS) || !step::probes_fit(self.right.len(), rows) { return false; }
+        let Some(rows) = step::probe_header(admit_left(boundary), JOIN_LEFT_ROWS, self.right.len()) else { return false };
+        let Some((pairs, pending, last_nonempty)) = self.probes(after, limit, side, admits) else { return false };
+        bounds::spatial_join_page_bounds(
+            limit, MAX_ANSWER_ROWS, self.left_resume.is_some(), self.left_len, self.right.len(),
+            rows, pairs, last_nonempty,
+        ) && JoinCursor::admits_progress(rows, after, self.resume, pending, self.right.len(), pairs, limit)
+    }
+
+    fn probes(
+        &self, after: Option<&JoinCursor>, limit: u32,
+        side: impl Fn(&'a R) -> (usize, Option<&'a RankedCursor>),
+        mut admits: impl FnMut(&R, Option<&RankedCursor>) -> bool,
+    ) -> Option<(usize, Option<&'a RankedCursor>, bool)> {
         let mut pairs = 0usize;
         let mut pending = None;
         let mut last_nonempty = false;
         let mut prior = after.and_then(|c| c.right.as_ref());
         for right in self.right {
             let (size, resume) = side(right);
-            let Some(count) = step::joined_pairs(pending.is_some(), pairs, size, limit) else { return false };
-            if !admits(right, prior.take()) { return false; }
-            pairs = count;
-            last_nonempty = size != 0;
+            (pairs, last_nonempty) = step::probe_total(pending.is_some(), pairs, size, limit)?;
+            if !admits(right, prior.take()) { return None; }
             pending = resume;
         }
-        bounds::spatial_join_page_bounds(
-            limit, MAX_ANSWER_ROWS, self.left_resume.is_some(), self.left_len, self.right.len(),
-            rows, pairs, last_nonempty,
-        ) && JoinCursor::admits_progress(rows, after, self.resume, pending, self.right.len(), pairs, limit)
+        Some((pairs, pending, last_nonempty))
     }
 
     pub fn nearest(&self, after: Option<&JoinCursor>, exact: bool, limit: u32, per: u32, radius: Option<F64>) -> bool {
@@ -189,12 +201,16 @@ impl RankedSelection<'_> {
         match self {
             Self::Text => (RankedPageOrder::Text, f64::INFINITY),
             Self::Vector(within) => (RankedPageOrder::Vector, within.map_or(2.0, |distance| distance.0)),
-            Self::Spatial(area) => (RankedPageOrder::spatial(area), match area {
-                SpatialArea::Within { .. } | SpatialArea::CoveredByBox { .. } | SpatialArea::Intersects { .. } => 0.0,
-                SpatialArea::Near { radius_m, .. } | SpatialArea::NearGeometry { radius_m: Some(radius_m), .. } => radius_m.0,
-                SpatialArea::Knn { .. } | SpatialArea::NearGeometry { radius_m: None, .. } => f64::INFINITY,
-            }),
+            Self::Spatial(area) => (RankedPageOrder::spatial(area), spatial_ceiling(area)),
         }
+    }
+}
+
+fn spatial_ceiling(area: &SpatialArea) -> f64 {
+    match area {
+        SpatialArea::Within { .. } | SpatialArea::CoveredByBox { .. } | SpatialArea::Intersects { .. } => 0.0,
+        SpatialArea::Near { radius_m, .. } | SpatialArea::NearGeometry { radius_m: Some(radius_m), .. } => radius_m.0,
+        SpatialArea::Knn { .. } | SpatialArea::NearGeometry { radius_m: None, .. } => f64::INFINITY,
     }
 }
 
@@ -232,25 +248,43 @@ pub fn mergeable(measure: &super::Measure, term: &super::MeasureFragment) -> boo
 pub fn groups(
     width: usize, measures: &[super::Measure], groups: &[super::Group], values: impl Fn(&[rtdb_schema::model::Value]) -> bool,
 ) -> bool {
-    groups.iter().all(|group| {
-        step::group_shape(group.key.len(), group.measures.len(), width, measures.len())
-            && values(&group.key) && values(&group.measures)
-            && measures.iter().zip(&group.measures).all(|(measure, value)| super::group_limits::accepts(operation(measure), scalar(value), false))
-    }) && groups.is_sorted_by(|left, right| super::tuple_expr::compare_key(&left.key, &right.key).is_lt())
+    groups.iter().all(|group| completed_group(width, measures, group, &values))
+        && groups.is_sorted_by(|left, right| super::tuple_expr::compare_key(&left.key, &right.key).is_lt())
+}
+
+fn completed_group(
+    width: usize, measures: &[super::Measure], group: &super::Group, values: &impl Fn(&[super::Value]) -> bool,
+) -> bool {
+    step::group_shape(group.key.len(), group.measures.len(), width, measures.len())
+        && values(&group.key) && values(&group.measures)
+        && measures.iter().zip(&group.measures).all(|(measure, value)| {
+            super::group_limits::accepts(operation(measure), scalar(value), false)
+        })
 }
 
 pub fn fragments(
     width: usize, measures: &[super::Measure], groups: &[super::GroupFragment], values: impl Fn(&[rtdb_schema::model::Value]) -> bool,
 ) -> bool {
-    groups.iter().all(|group| {
-        step::group_shape(group.key.len(), group.measures.len(), width, measures.len()) && values(&group.key)
-            && measures.iter().zip(&group.measures).all(|(measure, term)| {
-                mergeable(measure, term) && match term {
-                    super::MeasureFragment::Value(value) => values(std::slice::from_ref(value)),
-                    super::MeasureFragment::IntegerSum(_) => true,
-                }
-            })
-    }) && groups.is_sorted_by(|left, right| super::tuple_expr::compare_key(&left.key, &right.key).is_lt())
+    groups.iter().all(|group| partial_group(width, measures, group, &values))
+        && groups.is_sorted_by(|left, right| super::tuple_expr::compare_key(&left.key, &right.key).is_lt())
+}
+
+fn partial_group(
+    width: usize, measures: &[super::Measure], group: &super::GroupFragment, values: &impl Fn(&[super::Value]) -> bool,
+) -> bool {
+    step::group_shape(group.key.len(), group.measures.len(), width, measures.len()) && values(&group.key)
+        && measures.iter().zip(&group.measures).all(|(measure, term)| visible_term(measure, term, values))
+}
+
+fn visible_term(
+    measure: &super::Measure, term: &super::MeasureFragment, values: &impl Fn(&[super::Value]) -> bool,
+) -> bool {
+    let fits = mergeable(measure, term);
+    let scalar = match term {
+        super::MeasureFragment::Value(value) if fits => Some(values(std::slice::from_ref(value))),
+        super::MeasureFragment::Value(_) | super::MeasureFragment::IntegerSum(_) => None,
+    };
+    step::fragment_visible(fits, scalar)
 }
 
 #[cfg(test)]

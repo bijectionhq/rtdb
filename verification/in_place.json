@@ -148889,6 +148889,20 @@
         "arrow"
       ],
       "required": {
+        "rtdb_read::query::page_admission::page_admission_step::fragment_visible": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
+        "rtdb_read::query::page_admission::page_admission_step::fusion_ready": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
+        "rtdb_read::query::page_admission::page_admission_step::probe_header": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
+        "rtdb_read::query::page_admission::page_admission_step::probe_total": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
+        "rtdb_read::query::query_step::copy_written": "rust/crates/read/src/query/query_step.rs",
+        "rtdb_read::query::query_step::decimal_output": "rust/crates/read/src/query/query_step.rs",
+        "rtdb_read::query::query_step::distinct_total": "rust/crates/read/src/query/query_step.rs",
+        "rtdb_read::query::query_step::vacant_charge": "rust/crates/read/src/query/query_step.rs",
+        "rtdb_read::query::routing::column_issue": "rust/crates/read/src/query/routing.rs",
+        "rtdb_read::query::routing::cursor_rule": "rust/crates/read/src/query/routing.rs",
+        "rtdb_read::query::routing::recall_fits": "rust/crates/read/src/query/routing.rs",
+        "rtdb_read::query::routing::route": "rust/crates/read/src/query/routing.rs",
+        "rtdb_read::query::routing::unit_named": "rust/crates/read/src/query/routing.rs",
+        "rtdb_read::query::routing::moving_frame": "rust/crates/read/src/query/routing.rs",
         "rtdb_read::query::series_step::affected_extent": "rust/crates/read/src/query/series_step.rs",
         "rtdb_read::read::series::range::range_step::check_closed": "rust/crates/read/src/read/series/range/range_step.rs",
         "rtdb_read::read::series::pages::cover_fold": "rust/crates/read/src/read/series/pages.rs",
@@ -149444,6 +149458,104 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "read_column_issue": {
+          "defect": "Report missing columns as grouping failures.",
+          "file": "rust/crates/read/src/query/routing.rs",
+          "find": "        _ if missing => ColumnIssue::Missing,\n",
+          "function": "rtdb_read::query::routing::column_issue",
+          "replace": "        _ if missing => ColumnIssue::Group,\n"
+        },
+        "read_copy_written": {
+          "defect": "Charge a second written copy twice.",
+          "file": "rust/crates/read/src/query/query_step.rs",
+          "find": "    earlier && !has_copy\n",
+          "function": "rtdb_read::query::query_step::copy_written",
+          "replace": "    earlier\n"
+        },
+        "read_cursor_rule": {
+          "defect": "Skip validation of a non-primary cursor.",
+          "file": "rust/crates/read/src/query/routing.rs",
+          "find": "        Some(key) => CursorRule::Ordered(key),\n",
+          "function": "rtdb_read::query::routing::cursor_rule",
+          "replace": "        Some(_) => CursorRule::Absent,\n"
+        },
+        "read_decimal_output": {
+          "defect": "Publish an overflowed decimal sum.",
+          "file": "rust/crates/read/src/query/query_step.rs",
+          "find": "    if overflow { None } else { Some(value) }\n",
+          "function": "rtdb_read::query::query_step::decimal_output",
+          "replace": "    Some(value)\n"
+        },
+        "read_distinct_total": {
+          "defect": "Reject the largest representable distinct count.",
+          "file": "rust/crates/read/src/query/query_step.rs",
+          "find": "    if entries as u64 > i64::MAX as u64 { None } else { Some(entries as i64) }\n",
+          "function": "rtdb_read::query::query_step::distinct_total",
+          "replace": "    if entries as u64 >= i64::MAX as u64 { None } else { Some(entries as i64) }\n"
+        },
+        "read_fragment_visible": {
+          "defect": "Ignore the host boundary on fragment scalars.",
+          "file": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
+          "find": "    mergeable && scalar.unwrap_or(true)\n",
+          "function": "rtdb_read::query::page_admission::page_admission_step::fragment_visible",
+          "replace": "    mergeable\n"
+        },
+        "read_fusion_ready": {
+          "defect": "Accept a fusion with invalid weights.",
+          "file": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
+          "find": "    header && fused_width(legs, reports, max) && weights\n",
+          "function": "rtdb_read::query::page_admission::page_admission_step::fusion_ready",
+          "replace": "    header && fused_width(legs, reports, max)\n"
+        },
+        "read_probe_header": {
+          "defect": "Allow more right probes than left rows.",
+          "file": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
+          "find": "        Some(n) if n != 0 && n <= max && probes_fit(probes, n) => Some(n),\n",
+          "function": "rtdb_read::query::page_admission::page_admission_step::probe_header",
+          "replace": "        Some(n) if n != 0 && n <= max => Some(n),\n"
+        },
+        "read_probe_total": {
+          "defect": "Use the entire page count instead of the last probe size.",
+          "file": "rust/crates/read/src/query/page_admission/page_admission_step.rs",
+          "find": "        Some(total) => Some((total, size > 0)),\n",
+          "function": "rtdb_read::query::page_admission::page_admission_step::probe_total",
+          "replace": "        Some(total) => Some((total, total > 0)),\n"
+        },
+        "read_recall_fits": {
+          "defect": "Require a recall target for exact search.",
+          "file": "rust/crates/read/src/query/routing.rs",
+          "find": "    approximate.unwrap_or(true)\n",
+          "function": "rtdb_read::query::routing::recall_fits",
+          "replace": "    approximate.unwrap_or(false)\n"
+        },
+        "read_route": {
+          "defect": "Apply series premises to a description.",
+          "file": "rust/crates/read/src/query/routing.rs",
+          "find": "    match shape {\n        Shape::Describe => Route::Known(Kind::Describe),\n",
+          "function": "rtdb_read::query::routing::route",
+          "replace": "    match shape {\n        Shape::Describe => Route::Known(Kind::Series),\n"
+        },
+        "read_unit_named": {
+          "defect": "Admit unit rows without an identified posting.",
+          "file": "rust/crates/read/src/query/routing.rs",
+          "find": "    posting.unwrap_or(false)\n",
+          "function": "rtdb_read::query::routing::unit_named",
+          "replace": "    posting.is_some()\n"
+        },
+        "read_vacant_charge": {
+          "defect": "Charge a new group when no slot remains.",
+          "file": "rust/crates/read/src/query/query_step.rs",
+          "find": "    if group_count_at_limit(held, limit) { None } else { Some(bytes as u64) }\n",
+          "function": "rtdb_read::query::query_step::vacant_charge",
+          "replace": "    Some(bytes as u64)\n"
+        },
+        "read_moving_frame": {
+          "function": "rtdb_read::query::routing::moving_frame",
+          "file": "rust/crates/read/src/query/routing.rs",
+          "find": "    matches!(shape, Shape::Total { frame: Some(frame), .. } if frame.moving_valid_time)\n",
+          "replace": "    matches!(shape, Shape::Total { frame: Some(_), .. })\n",
+          "defect": "Treat a fixed total frame as moving."
+        },
         "read_affected_extent": {
           "function": "rtdb_read::query::series_step::affected_extent",
           "file": "rust/crates/read/src/query/series_step.rs",

@@ -41657,3 +41657,30 @@ rust/crates/read/src/read/series/range.rs	append_seen	shell	Flushes preceding st
 rust/crates/read/src/read/series/range.rs	descend	shell	Visits the left and right children in order.
 rust/crates/read/src/read/series/range.rs	offer	shell	Presents a uniform run to the visitor and descends on request.
 rust/crates/read/src/read/series/range.rs	put_below	shell	Rebuilds the selected child path or replaces a leaf according to insert_left.
+rust/crates/read/src/query.rs	check_ordered_key	shell	Reports failed cursor tie or operand checks to its author.
+rust/crates/read/src/query.rs	check_ordered_rows	shell	Validates the projection and ordering before the requested cursor.
+rust/crates/read/src/query.rs	check_rows	shell	Supplies row projections and cursors to their respective checks.
+rust/crates/read/src/query.rs	check_scan	shell	Checks cell bounds before the strict scan projection.
+rust/crates/read/src/query.rs	check_shape	shell	Dispatches each request to the corresponding operator admission.
+rust/crates/read/src/query.rs	check_spatial_shape	shell	Checks the projection and index before preparing the spatial premise.
+rust/crates/read/src/query.rs	check_text_shape	shell	Checks the requested projection and text index.
+rust/crates/read/src/query.rs	check_vector_probe	shell	Checks probe coordinates, recall and declared column dimensions.
+rust/crates/read/src/query.rs	finish_count	shell	Converts the admitted count or distinct cardinality to the answer value.
+rust/crates/read/src/query.rs	finish_decimal	shell	Narrows only the decimal state retained by decimal_output.
+rust/crates/read/src/query.rs	first_written	shell	Clones the earlier written element as selected by is_written_before.
+rust/crates/read/src/query.rs	format_probe_issue	shell	Formats the origin or vector type refusal.
+rust/crates/read/src/query.rs	include_projection	shell	Applies combine_projections and unions the requested field sets.
+rust/crates/read/src/query.rs	insert_group	shell	Charges the vacant group only when admitted and releases the temporary key charge on refusal.
+rust/crates/read/src/query.rs	push_count	shell	Updates a non-null count via checked_count_add or charges a distinct key.
+rust/crates/read/src/query.rs	push_run	shell	Admits a single section group and applies each live count.
+rust/crates/read/src/query.rs	replace_earlier	shell	Replaces each displayed key element when is_written_before selects the incoming value.
+rust/crates/read/src/query.rs	requires_copy	shell	Compares incoming spellings only before the group retains its first written copy.
+rust/crates/read/src/query.rs	section_value	shell	Borrows the held value or the null used for an absent group key.
+rust/crates/read/src/query.rs	total_result	shell	Formats the grouping issue returned by misgrouped.
+rust/crates/read/src/query/group_total/coverage.rs	apply_edit	shell	Applies count_patch to the unpublished candidate map.
+rust/crates/read/src/query/page_admission.rs	admits_reports	shell	Checks ranks against the served tables before visiting component reports.
+rust/crates/read/src/query/page_admission.rs	completed_group	shell	Visits host values and measure domains after group_shape.
+rust/crates/read/src/query/page_admission.rs	partial_group	shell	Checks group_shape before sending each fragment through visible_term.
+rust/crates/read/src/query/page_admission.rs	probes	shell	Applies probe_total and visits right cursors in order, consuming the prior cursor once.
+rust/crates/read/src/query/page_admission.rs	spatial_ceiling	shell	Projects the region zero, supplied distance or unbounded ceiling.
+rust/crates/read/src/query/page_admission.rs	visible_term	shell	Consults the host only for a mergeable scalar and applies fragment_visible.

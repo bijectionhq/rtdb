@@ -19,14 +19,18 @@ pub fn patch_counts<K: Ord + Clone>(
     let mut next = inputs.clone();
     for (key, delta) in deltas {
         let Ok(edit) = count_patch(inputs.get(&key).copied(), delta) else { return false; };
-        match edit {
-            CountPatch::Unchanged => {}
-            CountPatch::Remove => { next.remove(&key); }
-            CountPatch::Store(rows) => { next.insert(key, rows); }
-        }
+        apply_edit(&mut next, key, edit);
     }
     let accepted = accept(&next);
     install_patch(inputs, next, accepted)
+}
+
+fn apply_edit<K: Ord + Clone>(next: &mut SharedMap<K, i64>, key: K, edit: CountPatch) {
+    match edit {
+        CountPatch::Unchanged => {}
+        CountPatch::Remove => { next.remove(&key); }
+        CountPatch::Store(rows) => { next.insert(key, rows); }
+    }
 }
 
 #[cfg(test)]

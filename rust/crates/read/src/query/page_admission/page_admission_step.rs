@@ -159,3 +159,44 @@ pub(super) fn page_fits(rows: usize, limit: usize, cursor_beyond: bool) -> bool 
 pub(super) fn group_shape(key: usize, held: usize, width: usize, measures: usize) -> bool {
     key == width && held == measures
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match rows {
+        Some(n) => if 0 < n <= max && probes <= n { Some(n) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn probe_header(rows: Option<u32>, max: u32, probes: usize) -> Option<u32> {
+    match rows {
+        Some(n) if n != 0 && n <= max && probes_fit(probes, n) => Some(n),
+        Some(_) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some((total, nonempty)) => grown(pending, pairs as int, size as int, limit as int) == Some(total as int)
+            && nonempty == (size != 0),
+        None => grown(pending, pairs as int, size as int, limit as int) is None,
+    },
+))]
+pub(super) fn probe_total(pending: bool, pairs: usize, size: usize, limit: u32) -> Option<(usize, bool)> {
+    match joined_pairs(pending, pairs, size, limit) {
+        Some(total) => Some((total, size > 0)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (mergeable && scalar != Some(false)),
+))]
+pub(super) fn fragment_visible(mergeable: bool, scalar: Option<bool>) -> bool {
+    mergeable && scalar.unwrap_or(true)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (header && 2 <= legs <= max && reports == legs && weights),
+))]
+pub(super) fn fusion_ready(header: bool, legs: usize, reports: usize, max: usize, weights: bool) -> bool {
+    header && fused_width(legs, reports, max) && weights
+}

@@ -44,6 +44,8 @@ pub mod binding;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod premise;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod routing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod query_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod query_w35_step;
@@ -117,17 +119,21 @@ impl Projection {
         let mut sources = BTreeMap::new();
         for (table, project) in legs {
             let combined = sources.entry(table.clone()).or_insert_with(|| Self::Columns(BTreeSet::new()));
-            match query_step::combine_projections(combined.kind_tag(), project.kind_tag()) {
-                query_step::ProjectionKind::Expiry => *combined = Self::Expiry,
-                query_step::ProjectionKind::All => *combined = Self::All,
-                query_step::ProjectionKind::Columns => {
-                    if let (Self::Columns(fields), Self::Columns(more)) = (combined, project) {
-                        fields.extend(more.iter().cloned());
-                    }
+            combined.include_projection(project);
+        }
+        sources
+    }
+
+    fn include_projection(&mut self, project: &Self) {
+        match query_step::combine_projections(self.kind_tag(), project.kind_tag()) {
+            query_step::ProjectionKind::Expiry => *self = Self::Expiry,
+            query_step::ProjectionKind::All => *self = Self::All,
+            query_step::ProjectionKind::Columns => {
+                if let (Self::Columns(fields), Self::Columns(more)) = (self, project) {
+                    fields.extend(more.iter().cloned());
                 }
             }
         }
-        sources
     }
 
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
@@ -369,12 +375,19 @@ pub fn check_probe(vector: impl Iterator<Item = f32>) -> Result<(), &'static str
 }
 
 fn format_unserved_column(table: &TableName, missing: bool, used: Use, name: &str) -> String {
-    match used {
-        Use::Grouped => format!("Table {table} cannot group by {name}"),
-        _ if missing => format!("Table {table} has no column {name}"),
-        Use::Shown | Use::Extreme | Use::Summed => format!("Column {name} of {table} cannot be measured that way"),
-        Use::Nearest(len) => format!("Column {name} of {table} holds no vectors of length {len}"),
-        Use::Origin => format!("Column {name} of {table} holds no points or geometries"),
+    use routing::ColumnIssue;
+    match routing::column_issue(used, missing) {
+        ColumnIssue::Group => format!("Table {table} cannot group by {name}"),
+        ColumnIssue::Missing => format!("Table {table} has no column {name}"),
+        ColumnIssue::Measure => format!("Column {name} of {table} cannot be measured that way"),
+        ColumnIssue::Probe(issue) => format_probe_issue(table, issue, name),
+    }
+}
+
+fn format_probe_issue(table: &TableName, issue: routing::ProbeIssue, name: &str) -> String {
+    match issue {
+        routing::ProbeIssue::Vector(len) => format!("Column {name} of {table} holds no vectors of length {len}"),
+        routing::ProbeIssue::Origin => format!("Column {name} of {table} holds no points or geometries"),
     }
 }
 
@@ -454,17 +467,10 @@ impl Query {
     }
 
     pub fn kind(&self) -> Kind {
-        match &self.shape {
-            Shape::Describe => Kind::Describe,
-            Shape::InstantSeries { .. } => Kind::Series,
-            Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::UnitRows { .. } | Shape::StrictScan { .. } =>
-                self.row_page_kind(),
-            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
-                self.fold_kind(),
-            Shape::CountContributors(_) => Kind::CountContributors,
-            Shape::Total { .. } => Kind::Total,
-            Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => Kind::Ranked,
-            Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } => Kind::Composed,
+        match routing::route(&self.shape) {
+            routing::Route::Known(kind) => kind,
+            routing::Route::Rows => self.row_page_kind(),
+            routing::Route::Fold => self.fold_kind(),
         }
     }
 
@@ -525,11 +531,11 @@ impl Query {
             members: predicate.has_membership(),
             every_place: predicate.every_place(),
             filtered,
-            names_unit: matches!(self.shape, Shape::UnitRows { .. }) && query_posting(self).is_some(),
+            names_unit: routing::unit_named(matches!(self.shape, Shape::UnitRows { .. }).then(|| query_posting(self).is_some())),
             times: self.valid_times(),
             expired: self.reads_expiry(),
             allowed_expiry_order,
-            moving: matches!(self.shape, Shape::Total { frame: Some(frame), .. } if frame.moving_valid_time),
+            moving: routing::moving_frame(&self.shape),
             expires: def.expires,
             series: def.instant_series(),
         }
@@ -562,20 +568,21 @@ impl Query {
 
     /// Holds the cursor of a page in `order` against the selected places and the definition.
     fn check_position(&self, order: &[OrderKey], cursor: Option<&Keyset>, author: Author, def: &TableDef) -> Result<(), String> {
-        if primary::primary_order(&self.predicate, order) {
-            return primary::check_cursor(&self.predicate, cursor, def.valid_time());
+        match routing::cursor_rule(primary::primary_order(&self.predicate, order), cursor) {
+            routing::CursorRule::Primary => primary::check_cursor(&self.predicate, cursor, def.valid_time()),
+            routing::CursorRule::Absent => Ok(()),
+            routing::CursorRule::Ordered(key) => self.check_ordered_key(order, key, author, def),
         }
-        let Some(cursor) = cursor else { return Ok(()) };
+    }
+
+    fn check_ordered_key(&self, order: &[OrderKey], cursor: &Keyset, author: Author, def: &TableDef) -> Result<(), String> {
         if !self.cursor_fits_position(order, cursor, author, def) {
             return Err(match author {
                 Author::Request => "A row cursor holds the order values and id, optionally followed by the place and valid start",
                 Author::Page => "A returned row cursor holds the order values, the id and each tie of the table, at a selected place",
             }.to_owned());
         }
-        match cursor.mistyped(order, def) {
-            Some(operand) => Err(operand.to_string()),
-            None => Ok(()),
-        }
+        cursor.mistyped(order, def).map_or(Ok(()), |operand| Err(operand.to_string()))
     }
 
     fn check_row_projection(projection: &Projection, def: &TableDef) -> Result<(), String> {
@@ -650,7 +657,11 @@ impl Query {
             return Err("A total selects its group by its group values".to_owned());
         }
         let given = group.iter().zip(group_by).map(|(value, col)| Self::total_group_given(def, value, col)).collect();
-        match names::misgrouped(&given, group.len(), group_by.len()) {
+        Self::total_result(name, names::misgrouped(&given, group.len(), group_by.len()))
+    }
+
+    fn total_result(name: &str, issue: Option<Misgrouped>) -> Result<(), String> {
+        match issue {
             None => Ok(()),
             Some(Misgrouped::Unfit) => Err(format!("The group values do not fit the total projection {name}")),
             Some(Misgrouped::NotANumber) => Err("A total selects no group by a NaN".to_owned()),
@@ -666,31 +677,42 @@ impl Query {
         let Some(IndexKind::Vector { column, .. }) = def.index(name).map(|index| &index.kind) else {
             return Err(OTHER_SHAPE.into());
         };
+        Self::check_vector_probe(name, vector, near, column, def)
+    }
+
+    fn check_vector_probe(name: &str, vector: &[F32], near: &Option<Nearness>, column: &str, def: &TableDef) -> Result<(), String> {
         check_probe(vector.iter().map(|component| component.0))?;
-        if let Some(Nearness::Approximate { recall }) = near && !rtdb_schema::vector::valid_recall(recall.0.to_bits()) {
+        let recall = match near {
+            Some(Nearness::Approximate { recall }) => Some(rtdb_schema::vector::valid_recall(recall.0.to_bits())),
+            Some(Nearness::Exact) | None => None,
+        };
+        if !routing::recall_fits(recall) {
             return Err("A vector recall target must lie in (0, 1]".into());
         }
-        check_names(def, [(Use::Nearest(vector.len()), column.as_str())])
+        check_names(def, [(Use::Nearest(vector.len()), column)])
             .map_err(|_| format!("The query vector does not fit index {name} of {}", def.table))
     }
 
     fn check_ranked_shape(&self, def: &TableDef) -> Result<(), String> {
         match &self.shape {
-            Shape::Text { index: name, project: projection, .. } => {
-                projection.check(def)?;
-                Self::check_index_kind(def, name, |kind| matches!(kind, IndexKind::Text { .. }))
-            }
+            Shape::Text { index, project, .. } => Self::check_text_shape(def, index, project),
             Shape::Vector { index: name, vector, near, project: projection, within, .. } => {
                 Self::check_vector_shape(name, vector, near, projection, within, def)
             }
-            Shape::Spatial { index: name, project: projection, .. } => {
-                projection.check(def)?;
-                Self::check_index_kind(def, name, |kind| matches!(kind, IndexKind::Spatial { .. }))?;
-                spatial::SpatialPremise::of(def, self)?;
-                Ok(())
-            }
+            Shape::Spatial { index, project, .. } => self.check_spatial_shape(def, index, project),
             _ => Ok(()),
         }
+    }
+
+    fn check_text_shape(def: &TableDef, index: &str, project: &Projection) -> Result<(), String> {
+        project.check(def)?;
+        Self::check_index_kind(def, index, |kind| matches!(kind, IndexKind::Text { .. }))
+    }
+
+    fn check_spatial_shape(&self, def: &TableDef, index: &str, project: &Projection) -> Result<(), String> {
+        project.check(def)?;
+        Self::check_index_kind(def, index, |kind| matches!(kind, IndexKind::Spatial { .. }))?;
+        spatial::SpatialPremise::of(def, self).map(drop)
     }
 
     fn check_ranked_or_composed(&self, def: &TableDef) -> Result<(), String> {
@@ -701,7 +723,6 @@ impl Query {
                 project.check(def)
             }
             Shape::CorrelatedSpatialJoin { relation, distance_m, .. } => relation.check_distance(*distance_m).map_err(String::from),
-            Shape::NearestJoin { .. } => Ok(()),
             _ => self.check_ranked_shape(def),
         }
     }
@@ -712,14 +733,16 @@ impl Query {
                 Self::check_aggregate_shape(group_by, measures, def)
             }
             Shape::Total { index: name, group, frame: _ } => self.check_total_shape(name, group, def),
-            Shape::StrictScan { cells, project, .. } => {
-                if !query_step::strict_scan_cells_valid(cells.start, cells.end_wide()) {
-                    return Err(Refusal::StrictScan.text().into());
-                }
-                project.check(def)
-            }
+            Shape::StrictScan { cells, project, .. } => Self::check_scan(cells, project, def),
             _ => self.check_ranked_or_composed(def),
         }
+    }
+
+    fn check_scan(cells: &rtdb_domain::cell::CellRange, project: &Projection, def: &TableDef) -> Result<(), String> {
+        if !query_step::strict_scan_cells_valid(cells.start, cells.end_wide()) {
+            return Err(Refusal::StrictScan.text().into());
+        }
+        project.check(def)
     }
 
     /// Checks the query against its table's definition.
@@ -727,21 +750,33 @@ impl Query {
         if let Some(refusal) = premise::refused(self.asked(def)) { return Err(refusal.text().into()); }
         self.predicate.check_read(def)?;
         self.staged.check(&self.predicate, def)?;
+        self.check_shape(def)
+    }
+
+    fn check_shape(&self, def: &TableDef) -> Result<(), String> {
         match &self.shape {
             Shape::InstantSeries { ids, prefix, limit, .. } => self.check_instant_series(ids, prefix, *limit),
             Shape::Describe | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) => Ok(()),
-            Shape::Rows { project: projection, order, after, .. } => {
-                Self::check_row_projection(projection, def)?;
-                check_order(order, def)?;
-                self.check_position(order, after.as_ref(), Author::Request, def)
-            }
-            Shape::UnitRows { project: projection, after, .. } => self.check_unit_rows(projection, after.as_ref(), def),
-            Shape::PrimaryRows { project: projection, after, .. } => {
-                Self::check_row_projection(projection, def)?;
-                primary::check_cursor(&self.predicate, after.as_ref(), def.valid_time())
-            }
+            _ => self.check_rows(def),
+        }
+    }
+
+    fn check_rows(&self, def: &TableDef) -> Result<(), String> {
+        match &self.shape {
+            Shape::Rows { project, order, after, .. } => self.check_ordered_rows(project, order, after.as_ref(), def),
+            Shape::UnitRows { project, after, .. } => self.check_unit_rows(project, after.as_ref(), def),
+            Shape::PrimaryRows { project, after, .. } => Self::check_row_projection(project, def)
+                .and_then(|_| primary::check_cursor(&self.predicate, after.as_ref(), def.valid_time())),
             _ => self.check_summary_or_scan(def),
         }
+    }
+
+    fn check_ordered_rows(
+        &self, project: &Projection, order: &[OrderKey], after: Option<&Keyset>, def: &TableDef,
+    ) -> Result<(), String> {
+        Self::check_row_projection(project, def)?;
+        check_order(order, def)?;
+        self.check_position(order, after, Author::Request, def)
     }
 
     pub fn spatial_ranking(&self, cut: TimedCut, limit: u32) -> rtdb_value::error::Result<[u8; 32]> {
@@ -828,10 +863,12 @@ impl<'a> AggregateFold<'a> {
 
     fn same_section_keys(keys: &[String], left: &BTreeMap<String, Value>, right: &BTreeMap<String, Value>) -> bool {
         keys.iter().all(|key| {
-            let l = left.get(key).unwrap_or(&NULL);
-            let r = right.get(key).unwrap_or(&NULL);
-            tuple_expr::compare_written(l, r).is_eq()
+            tuple_expr::compare_written(Self::section_value(left, key), Self::section_value(right, key)).is_eq()
         })
+    }
+
+    fn section_value<'v>(fields: &'v BTreeMap<String, Value>, key: &str) -> &'v Value {
+        fields.get(key).unwrap_or(&NULL)
     }
 
     /// One group lookup per consecutive key run, folding each live count with
@@ -840,12 +877,18 @@ impl<'a> AggregateFold<'a> {
     pub fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, LiveRows)], budget: &mut impl Admission) -> error::Result<()> {
         let keys = self.keys;
         for run in rows.chunk_by(|(fields, _), (next, _)| Self::same_section_keys(keys, fields, next)) {
-            let [(first, _), ..] = run else { continue };
-            let key = self.keys.iter().map(|name| first.get(name).unwrap_or(&NULL));
-            let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.ok_or_else(rtdb_budget::workspace::exhausted)?;
-            for (fields, count) in run {
-                Self::push_measures(self.measures, group, fields, *count, budget)?;
-            }
+            if let Some((first, _)) = run.first() { self.push_run(first, run, budget)?; }
+        }
+        Ok(())
+    }
+
+    fn push_run(
+        &mut self, first: &BTreeMap<String, Value>, run: &[(&BTreeMap<String, Value>, LiveRows)], budget: &mut impl Admission,
+    ) -> error::Result<()> {
+        let key = self.keys.iter().map(|name| Self::section_value(first, name));
+        let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.ok_or_else(rtdb_budget::workspace::exhausted)?;
+        for (fields, count) in run {
+            Self::push_measures(self.measures, group, fields, *count, budget)?;
         }
         Ok(())
     }
@@ -917,6 +960,24 @@ impl OpenGroup {
 }
 
 #[cfg(feature = "execution")]
+fn requires_copy<'v>(has_copy: bool, held: &[Value], incoming: impl Iterator<Item = &'v Value>) -> bool {
+    let earlier = !has_copy && held.iter().zip(incoming).any(|(a, b)| tuple_expr::is_written_before(b, a));
+    query_step::copy_written(has_copy, earlier)
+}
+
+#[cfg(feature = "execution")]
+fn first_written((held, value): (&Value, &Value)) -> Value {
+    if tuple_expr::is_written_before(value, held) { value.clone() } else { held.clone() }
+}
+
+#[cfg(feature = "execution")]
+fn replace_earlier<'v>(written: &mut [Value], key: impl Iterator<Item = &'v Value>) {
+    for (held, value) in written.iter_mut().zip(key) {
+        if tuple_expr::is_written_before(value, held) { *held = value.clone(); }
+    }
+}
+
+#[cfg(feature = "execution")]
 fn update_occupied_group<'g, 'v>(
     mut entry: std::collections::btree_map::OccupiedEntry<'g, tuple_expr::GroupKey, OpenGroup>,
     key: impl Iterator<Item = &'v Value> + Clone,
@@ -924,17 +985,13 @@ fn update_occupied_group<'g, 'v>(
     shown_bytes: u64,
     budget: &mut impl Admission,
 ) -> &'g mut Vec<MeasureFold> {
-    let first = |held: &Value, value: &Value| tuple_expr::is_written_before(value, held);
-    let mut needs_written_copy = false;
-    if !entry.get().written.is_empty() {
-        for (held, value) in entry.get_mut().written.iter_mut().zip(key) {
-            if first(held, value) { *held = value.clone(); }
-        }
-    } else if entry.key().held().iter().zip(key.clone()).any(|(held, value)| first(held, value)) {
-        let written = entry.key().held().iter().zip(key)
-            .map(|(held, value)| if first(held, value) { value.clone() } else { held.clone() }).collect();
+    let has_copy = !entry.get().written.is_empty();
+    let needs_written_copy = requires_copy(has_copy, entry.key().held(), key.clone());
+    if has_copy {
+        replace_earlier(&mut entry.get_mut().written, key);
+    } else if needs_written_copy {
+        let written = entry.key().held().iter().zip(key).map(first_written).collect();
         entry.get_mut().written = written;
-        needs_written_copy = true;
     }
     budget.release(query_step::admit_group_release_bytes(key_bytes, shown_bytes, needs_written_copy));
     &mut entry.into_mut().measures
@@ -961,38 +1018,51 @@ pub fn admit_group<'g, 'v>(
     };
     match groups.entry(name) {
         Entry::Occupied(entry) => Ok(Some(update_occupied_group(entry, key, key_bytes, shown_bytes, budget))),
-        Entry::Vacant(_) if query_step::group_count_at_limit(held, limit) => {
-            budget.release(key_bytes);
-            Ok(None)
-        }
-        Entry::Vacant(entry) => {
-            if let Err(refusal) = budget.charge(group_bytes(empty.len()) as u64) {
-                budget.release(key_bytes);
-                return Err(refusal);
-            }
-            Ok(Some(&mut entry.insert(OpenGroup::new(empty)).measures))
-        }
+        Entry::Vacant(entry) => insert_group(entry, empty, held, limit, key_bytes, budget),
     }
 }
 
 #[cfg(feature = "execution")]
+fn insert_group<'g>(
+    entry: std::collections::btree_map::VacantEntry<'g, tuple_expr::GroupKey, OpenGroup>,
+    empty: &[MeasureFold], held: usize, limit: usize, key_bytes: u64, budget: &mut impl Admission,
+) -> error::Result<Option<&'g mut Vec<MeasureFold>>> {
+    let Some(charge) = query_step::vacant_charge(held, limit, group_bytes(empty.len())) else {
+        budget.release(key_bytes);
+        return Ok(None);
+    };
+    if let Err(refusal) = budget.charge(charge) {
+        budget.release(key_bytes);
+        return Err(refusal);
+    }
+    Ok(Some(&mut entry.insert(OpenGroup::new(empty)).measures))
+}
+
+#[cfg(feature = "execution")]
+#[derive(Clone)]
+pub enum CountFold {
+    /// Both counters hold None once a checked addition overflowed.
+    Rows(Option<i64>),
+    NonNull(Option<i64>),
+    /// Distinct non-null values and their transient charge to the request budget.
+    Distinct { seen: BTreeSet<Vec<u8>>, bytes: u64 },
+}
+
+#[cfg(feature = "execution")]
+#[derive(Clone, Copy)]
+pub enum Extremum { Minimum, Maximum }
+
+#[cfg(feature = "execution")]
 #[derive(Clone)]
 pub enum MeasureFold {
-    /// None once a checked addition overflowed.
-    Count(Option<i64>),
-    /// Non-null value count; increments only when the measured value is present.
-    CountNonNull(Option<i64>),
-    /// Distinct non-null value count by [`tuple_expr::distinct_bytes`], tracking the transient bytes charged to the
-    /// request [`Admission`] budget.
-    CountDistinct { seen: BTreeSet<Vec<u8>>, bytes: u64 },
+    Count(CountFold),
     /// Integer and floating contributors share one exact state. See [`LinearSum`].
     Sum(LinearSum),
     /// Exact decimal sum at a uniform declared scale backed by 256-bit
     /// [`group_total::DecimalGroup`] so order-dependent partial
     /// cancellations stay exact; finishes `Null` on overflow or empty.
     DecimalSum { acc: group_total::DecimalGroup, overflow: bool },
-    Min(Option<Value>),
-    Max(Option<Value>),
+    Extreme(Extremum, Option<Value>),
 }
 
 #[cfg(feature = "execution")]
@@ -1004,7 +1074,7 @@ pub struct RunningMeasure(MeasureFold);
 impl RunningMeasure {
     pub fn new(measure: &Measure) -> Self { Self(MeasureFold::start(measure)) }
 
-    pub fn count_non_null() -> Self { Self(MeasureFold::CountNonNull(Some(0))) }
+    pub fn count_non_null() -> Self { Self(MeasureFold::Count(CountFold::NonNull(Some(0)))) }
 
     pub fn push(&mut self, value: &Value, budget: &mut impl Admission) -> error::Result<()> {
         self.0.push((!value.is_null()).then_some(value), LiveRows::ONE, budget)
@@ -1017,10 +1087,10 @@ impl RunningMeasure {
 impl MeasureFold {
     pub fn start(measure: &Measure) -> Self {
         match measure {
-            Measure::Count => MeasureFold::Count(Some(0)),
+            Measure::Count => MeasureFold::Count(CountFold::Rows(Some(0))),
             Measure::Sum(_) => MeasureFold::Sum(LinearSum::default()),
-            Measure::Min(_) => MeasureFold::Min(None),
-            Measure::Max(_) => MeasureFold::Max(None),
+            Measure::Min(_) => MeasureFold::Extreme(Extremum::Minimum, None),
+            Measure::Max(_) => MeasureFold::Extreme(Extremum::Maximum, None),
         }
     }
 
@@ -1080,20 +1150,30 @@ impl MeasureFold {
 
     fn push_present(&mut self, value: &Value, count: i64, budget: &mut impl Admission) -> error::Result<()> {
         match self {
-            Self::CountNonNull(total) => *total = query_step::checked_count_add(*total, count),
-            Self::CountDistinct { seen, bytes } => Self::push_distinct(seen, bytes, value, budget)?,
-            Self::Sum(sum) => Self::push_sum(sum, value, count, budget)?,
-            Self::DecimalSum { acc, overflow } => Self::push_decimal(acc, overflow, value, count),
-            Self::Min(best) => take_extremum(best, value, true, budget)?,
-            Self::Max(best) => take_extremum(best, value, false, budget)?,
-            Self::Count(_) => {}
+            Self::Count(state) => Self::push_count(state, value, count, budget),
+            Self::Sum(sum) => Self::push_sum(sum, value, count, budget),
+            Self::DecimalSum { acc, overflow } => {
+                Self::push_decimal(acc, overflow, value, count);
+                Ok(())
+            }
+            Self::Extreme(kind, best) => take_extremum(best, value, matches!(kind, Extremum::Minimum), budget),
         }
-        Ok(())
+    }
+
+    fn push_count(state: &mut CountFold, value: &Value, count: i64, budget: &mut impl Admission) -> error::Result<()> {
+        match state {
+            CountFold::Rows(_) => Ok(()),
+            CountFold::NonNull(total) => {
+                *total = query_step::checked_count_add(*total, count);
+                Ok(())
+            }
+            CountFold::Distinct { seen, bytes } => Self::push_distinct(seen, bytes, value, budget),
+        }
     }
 
     pub fn push(&mut self, value: Option<&Value>, count: LiveRows, budget: &mut impl Admission) -> error::Result<()> {
         let count = count.get();
-        if let Self::Count(total) = self {
+        if let Self::Count(CountFold::Rows(total)) = self {
             *total = query_step::checked_count_add(*total, count);
             return Ok(());
         }
@@ -1105,20 +1185,31 @@ impl MeasureFold {
 
     pub fn finish(self) -> Value {
         match self {
-            Self::Count(count) | Self::CountNonNull(count) => count.map_or(Value::Null, Value::Int64),
-            Self::CountDistinct { seen, .. } => i64::try_from(seen.len()).map_or(Value::Null, Value::Int64),
+            Self::Count(state) => Self::finish_count(state),
             Self::Sum(sum) => fresh_sum(sum.total()),
-            Self::DecimalSum { acc, overflow } => if overflow { Value::Null } else { acc.answer_value() },
-            Self::Min(best) | Self::Max(best) => best.map_or(Value::Null, |v| v),
+            Self::DecimalSum { acc, overflow } => Self::finish_decimal(acc, overflow),
+            Self::Extreme(_, best) => best.map_or(Value::Null, |v| v),
         }
     }
 
+    fn finish_count(state: CountFold) -> Value {
+        let total = match state {
+            CountFold::Rows(total) | CountFold::NonNull(total) => total,
+            CountFold::Distinct { seen, .. } => query_step::distinct_total(seen.len()),
+        };
+        total.map_or(Value::Null, Value::Int64)
+    }
+
+    fn finish_decimal(acc: group_total::DecimalGroup, overflow: bool) -> Value {
+        query_step::decimal_output(overflow, acc).map_or(Value::Null, |acc| acc.answer_value())
+    }
+
     /// Finish this accumulator and return any transient state bytes (such as a
-    /// [`Self::CountDistinct`] set) to `budget`.
+    /// [`CountFold::Distinct`] set) to `budget`.
     pub fn finish_releasing(self, budget: &mut impl Admission) -> Value {
         match self {
-            Self::CountDistinct { seen, bytes } => {
-                let count = i64::try_from(seen.len()).map_or(Value::Null, Value::Int64);
+            Self::Count(CountFold::Distinct { seen, bytes }) => {
+                let count = query_step::distinct_total(seen.len()).map_or(Value::Null, Value::Int64);
                 drop(seen);
                 if query_step::transient_bytes_release_needed(bytes) {
                     budget.release(bytes);
@@ -1131,7 +1222,7 @@ impl MeasureFold {
 
     /// Release transient accumulator bytes on early abort without finishing.
     pub fn release_transient(&mut self, budget: &mut impl Admission) {
-        if let Self::CountDistinct { seen, bytes } = self {
+        if let Self::Count(CountFold::Distinct { seen, bytes }) = self {
             seen.clear();
             if query_step::transient_bytes_release_needed(*bytes) {
                 budget.release(*bytes);
