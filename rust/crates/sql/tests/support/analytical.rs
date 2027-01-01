@@ -83,7 +83,7 @@ impl Fixture {
         state.apply(&write.stage()?)?;
         let clock = rtdb_effects::system::monotonic();
         let storage = if persisted {
-            let store = rtdb_unit_store::memory::writer();
+            let store = test_storage::fixed_lease_writer();
             test_storage::persist(&state, &store, test_storage::Pages::Leaves, true).await;
             BufferPool::new(store, 128 << 20, clock)
         } else {
