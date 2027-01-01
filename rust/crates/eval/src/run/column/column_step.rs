@@ -11,6 +11,64 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A list has a child too, but its elements are not values of the outer column.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum OuterLayer<T> {
+    Maybe(T),
+    RunEnd(T),
+    List(T),
+    Terminal,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        layer matches OuterLayer::Maybe(child) ==> out == Some(child),
+        layer matches OuterLayer::RunEnd(child) ==> out == Some(child),
+        (layer is List || layer is Terminal) ==> out is None,
+))]
+pub(crate) fn outer_child<T>(layer: OuterLayer<T>) -> Option<T> {
+    match layer {
+        OuterLayer::Maybe(child) | OuterLayer::RunEnd(child) => Some(child),
+        OuterLayer::List(_) | OuterLayer::Terminal => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum LayoutPlan {
+    Reuse,
+    Relayout,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(plan =>
+    ensures (plan is Reuse) <==> same_physical_type,
+))]
+pub(crate) fn layout_plan(same_physical_type: bool) -> LayoutPlan {
+    if same_physical_type { LayoutPlan::Reuse } else { LayoutPlan::Relayout }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum PredicatePlan {
+    Null,
+    Compare,
+    Fallback,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(plan =>
+    ensures
+        (plan is Null) <==> has_null,
+        (plan is Compare) <==> (!has_null && same_type && comparable),
+        (plan is Fallback) <==> (!has_null && (!same_type || !comparable)),
+))]
+pub(crate) fn predicate_plan(has_null: bool, same_type: bool, comparable: bool) -> PredicatePlan {
+    if has_null {
+        PredicatePlan::Null
+    } else if same_type && comparable {
+        PredicatePlan::Compare
+    } else {
+        PredicatePlan::Fallback
+    }
+}
+
 /// Plan chosen when materializing a scalar `BatchValue` to `len` rows.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

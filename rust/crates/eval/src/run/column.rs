@@ -16,7 +16,7 @@ mod nested;
 mod scalars;
 mod selection;
 mod text;
-use column_step::{MaterializeScalarPlan, WidenSourceTag, WidenTargetTag};
+use column_step::{LayoutPlan, MaterializeScalarPlan, OuterLayer, PredicatePlan, WidenSourceTag, WidenTargetTag};
 pub(super) use drawn::Kept;
 use scalars::evaluate_rows;
 use selection::{SelectedPiece, filtered_mask, merge_vectors};
@@ -51,7 +51,13 @@ impl Vector {
     /// Nullability and run lengths leave the set of non-null outer types unchanged.
     fn outer_value_type(&self) -> &LogicalType {
         let mut ty = &self.logical;
-        while let LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } = ty {
+        while let Some(value) = column_step::outer_child(match ty {
+            LogicalType::Maybe(value) => OuterLayer::Maybe(value.as_ref()),
+            LogicalType::RunEndEncoded { value, .. } => OuterLayer::RunEnd(value.as_ref()),
+            LogicalType::List { element, .. } => OuterLayer::List(element.as_ref()),
+            LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_)
+            | LogicalType::Struct(_) | LogicalType::Union(_) => OuterLayer::Terminal,
+        }) {
             ty = value;
         }
         ty
@@ -83,8 +89,9 @@ impl Vector {
     }
 
     fn into_layout(self, field: &Field, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
-        if self.column.array().data_type() == field.data_type() {
-            return Ok(self.column);
+        match column_step::layout_plan(self.column.array().data_type() == field.data_type()) {
+            LayoutPlan::Reuse => return Ok(self.column),
+            LayoutPlan::Relayout => {}
         }
         let array = self.column.into_array();
         let bound = rtdb_columnar::arrow_relayout_bound(array.as_ref(), &self.field, field)?;
@@ -793,11 +800,13 @@ impl ProgramRun<'_> {
             return Ok(Some(BatchValue::Scalar(Value::Null)));
         }
         let rhs = right.physical_type()?;
-        if rhs == DataType::Null {
-            return Ok(Some(BatchValue::Scalar(Value::Null)));
+        let same_type = lhs == rhs;
+        let comparable = same_type && arrow_comparable(left, right);
+        match column_step::predicate_plan(rhs == DataType::Null, same_type, comparable) {
+            PredicatePlan::Null => Ok(Some(BatchValue::Scalar(Value::Null))),
+            PredicatePlan::Fallback => Ok(None),
+            PredicatePlan::Compare => compare_physical(relation, &lhs, left, right, len, ctx),
         }
-        if lhs != rhs || !arrow_comparable(left, right) { return Ok(None); }
-        compare_physical(relation, &lhs, left, right, len, ctx)
     }
 
     #[allow(clippy::too_many_arguments)]

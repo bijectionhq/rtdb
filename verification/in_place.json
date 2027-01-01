@@ -66350,6 +66350,9 @@
     },
     "rust/crates/eval": {
       "required": {
+        "rtdb_eval::run::column::column_step::layout_plan": "rust/crates/eval/src/run/column/column_step.rs",
+        "rtdb_eval::run::column::column_step::outer_child": "rust/crates/eval/src/run/column/column_step.rs",
+        "rtdb_eval::run::column::column_step::predicate_plan": "rust/crates/eval/src/run/column/column_step.rs",
         "rtdb_eval::run::column::selection::selection_step::admits_literal_index": "rust/crates/eval/src/run/column/selection/selection_step.rs",
         "rtdb_eval::run::column::selection::selection_step::linear_lookup": "rust/crates/eval/src/run/column/selection/selection_step.rs",
         "rtdb_eval::run_step::plain_row_inputs": "rust/crates/eval/src/run_step.rs",
@@ -66513,6 +66516,24 @@
         "rtdb_eval::run::column::column_step::refresh_argument": "rust/crates/eval/src/run/column/column_step.rs"
       },
       "controls": {
+        "eval_column_layout_plan_mutant": {
+          "function": "rtdb_eval::run::column::column_step::layout_plan",
+          "file": "rust/crates/eval/src/run/column/column_step.rs",
+          "find": "if same_physical_type { LayoutPlan::Reuse }",
+          "replace": "if !same_physical_type { LayoutPlan::Reuse }"
+        },
+        "eval_column_outer_child_mutant": {
+          "function": "rtdb_eval::run::column::column_step::outer_child",
+          "file": "rust/crates/eval/src/run/column/column_step.rs",
+          "find": "OuterLayer::List(_) | OuterLayer::Terminal => None,",
+          "replace": "OuterLayer::List(element) => Some(element),\n        OuterLayer::Terminal => None,"
+        },
+        "eval_column_predicate_plan_mutant": {
+          "function": "rtdb_eval::run::column::column_step::predicate_plan",
+          "file": "rust/crates/eval/src/run/column/column_step.rs",
+          "find": "} else if same_type && comparable {",
+          "replace": "} else if same_type || comparable {"
+        },
         "either_bit_is_lowered_to_one_of_them": {
           "function": "rtdb_eval::program::program_w42_step::lower_binary",
           "file": "rust/crates/eval/src/program/program_w42_step.rs",
