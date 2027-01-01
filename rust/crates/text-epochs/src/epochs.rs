@@ -952,7 +952,7 @@ impl PlaceEpochs {
 /// A history of one integer axis. A term's None entry ends the previous
 /// published interval when that term becomes rare.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(from = "AxisLayout<T>", into = "AxisLayout<T>")]
+#[serde(from = "AxisLayout<T>", rename(serialize = "AxisLayout"))]
 #[serde(bound(serialize = "T: AxisValue + Serialize", deserialize = "T: AxisValue + Deserialize<'de>"))]
 struct AxisHistory<T: AxisValue> {
     values: Samples<T>,
@@ -966,14 +966,6 @@ struct AxisLayout<T: Clone> {
 
 impl<T: AxisValue> From<AxisLayout<T>> for AxisHistory<T> {
     fn from(layout: AxisLayout<T>) -> Self { Self { values: layout.values.into_iter().collect() } }
-}
-
-impl<T: AxisValue> From<AxisHistory<T>> for AxisLayout<T> {
-    fn from(axis: AxisHistory<T>) -> Self {
-        let mut values = OrdMap::new();
-        axis.values.visit(|at, sample| { values.insert(at, sample); });
-        Self { values }
-    }
 }
 
 /// A pre-clock checkpoint has no authoritative sample time for its old values.
@@ -1636,6 +1628,31 @@ mod tests {
         let documents = &rewound.images.partitions[&label].documents;
         assert_eq!(documents.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(100)));
         assert_eq!(documents.at(Version(10)), Some((Version(10), 4998)));
+        Ok(())
+    }
+
+    #[test]
+    fn sample_checkpoints_stream_ordered_effective_values_and_clocks() -> Result<()> {
+        let mut axis = AxisHistory::new(Version(0).into(), None);
+        for at in (1..=129).rev() {
+            axis.publish(cut(at, at as i64 * 10).into(), Some(4096 + i128::from(at)));
+        }
+        axis.values.subtract(Version(1)..=Version(100), 5)?;
+        let mut expected = OrdMap::unit(Version(0), Sampled { clock: None, value: None });
+        for at in 1..=129 {
+            let count = 4096 + i128::from(at) - if at <= 100 { 5 } else { 0 };
+            let value = (count >= 4096).then_some(count);
+            expected.insert(Version(at), Sampled { clock: Some(Timestamp(at as i64 * 10)), value });
+        }
+        let bytes = bincode::serialize(&axis).unwrap();
+        assert_eq!(bytes, bincode::serialize(&AxisLayout { values: expected }).unwrap());
+        let reopened: AxisHistory<Option<i128>> = bincode::deserialize(&bytes).unwrap();
+        assert_eq!(bincode::serialize(&reopened).unwrap(), bytes);
+        let mut short = vec![0; bytes.len() / 2];
+        assert!(bincode::serialize_into(&mut short[..], &axis).is_err());
+        axis.values.keep(Version(130)..=Version(u64::MAX));
+        let empty = AxisLayout::<Option<i128>> { values: OrdMap::new() };
+        assert_eq!(bincode::serialize(&axis).unwrap(), bincode::serialize(&empty).unwrap());
         Ok(())
     }
 

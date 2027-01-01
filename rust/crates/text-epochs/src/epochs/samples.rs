@@ -4,6 +4,7 @@ use std::{ops::RangeInclusive, sync::Arc};
 
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Result;
+use serde::{Serialize, ser::SerializeMap};
 
 use super::{FREQUENT_TERM_THRESHOLD, Sampled, invalid};
 use crate::epochs_step::{self, NodeOverlap};
@@ -156,6 +157,13 @@ impl<T: AxisValue> Node<T> {
         if at < left.last { left.first_after(at) } else { right.first_after(at) }
     }
 
+    fn sample_count(&self) -> usize {
+        match &self.contents {
+            Contents::Sample(_) => 1,
+            Contents::Branch(left, right) => left.sample_count() + right.sample_count(),
+        }
+    }
+
     fn visit(&self, removed: i128, visit: &mut impl FnMut(Version, Sampled<T>)) {
         let removed = removed + self.removed;
         match &self.contents {
@@ -207,6 +215,21 @@ impl<T: AxisValue> Samples<T> {
 
     pub(super) fn visit(&self, mut visit: impl FnMut(Version, Sampled<T>)) {
         if let Some(node) = &self.0 { node.visit(0, &mut visit); }
+    }
+}
+
+impl<T: AxisValue + Serialize> Serialize for Samples<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        // The checkpoint needs the entry count before the first sample.
+        // Count leaves without building a second ordered tree or adding a field to every node.
+        let count = self.0.as_ref().map_or(0, |node| node.sample_count());
+        let mut map = serializer.serialize_map(Some(count))?;
+        let mut result = Ok(());
+        self.visit(|at, sample| {
+            if result.is_ok() { result = map.serialize_entry(&at, &sample); }
+        });
+        result?;
+        map.end()
     }
 }
 
