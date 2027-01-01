@@ -337,32 +337,28 @@ pub struct ResolvedScanTask {
     pub selected: Vec<usize>,
     pub groups: Vec<Vec<ResolvedRow<(u32, u32)>>>,
     pub batches: Vec<Arc<IndexBatch>>,
-    reservation: Arc<MemoryReservation>,
+    _reservation: Arc<MemoryReservation>,
     _group_reservations: Vec<Arc<MemoryReservation>>,
 }
 
-struct FilteredScan<F> {
-    filter: Arc<F>,
-    pending: Option<(ResolvedScanTask, usize)>,
+struct FilteredScan<'a, W: ScanEvaluator> {
+    filter: &'a W::Filter,
+    evaluator: &'a W,
 }
 
-impl<F: PartitionFilter> FilteredScan<F> {
-    fn new(filter: Arc<F>) -> Self {
-        Self { filter, pending: None }
-    }
-
-    async fn evaluate_group_filter<W: ScanEvaluator<Filter = F>>(
-        &self, scan: &mut PartitionScan<W>, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
+impl<W: ScanEvaluator> FilteredScan<'_, W> {
+    async fn evaluate_group_filter(
+        &self, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     ) -> Result<(PredicateSelection, Option<ColumnBatch>)> {
-        let filter = &self.filter;
-        let memory = scan.read.evaluator.memory();
+        let filter = self.filter;
+        let memory = self.evaluator.memory();
         let compressed = match (filter.text_predicate(), filter.schema().fields()) {
             (Some(test), [field]) => test.select(&field.name, rows, batches, memory),
             _ => None,
         };
         if let Some(selection) = compressed { return Ok((selection, None)); }
         let input = gather(rows, batches, filter.schema().fields(), memory, |_| Ok(None))?;
-        let selection = scan.read.evaluator.select_filter(filter, &input).await?;
+        let selection = self.evaluator.select_filter(filter, &input).await?;
         selection.validate_len(rows.len())?;
         Ok((selection, Some(input)))
     }
@@ -381,39 +377,14 @@ impl<F: PartitionFilter> FilteredScan<F> {
         None
     }
 
-    async fn resume_filter<W: ScanEvaluator<Filter = F>>(
-        &mut self, scan: &mut PartitionScan<W>,
-    ) -> Result<Option<(ResolvedScanTask, usize)>> {
-        if let Some(pending) = self.pending.take() { return Ok(Some(pending)); }
-        Ok(scan.next_resolved_task().await?.map(|task| (task, 0)))
-    }
-
-    async fn filter_group<W: ScanEvaluator<Filter = F>>(
-        &self, scan: &mut PartitionScan<W>, rows: &mut Vec<ResolvedRow<(u32, u32)>>, batches: &[Arc<IndexBatch>],
-    ) -> Result<Option<ColumnBatch>> {
-        let mut rows = std::mem::take(rows);
-        if rows.is_empty() { return Ok(None); }
-        let (selection, input) = self.evaluate_group_filter(scan, &rows, batches).await?;
-        scan.read.evaluator.check_cancelled()?;
-        if selection.is_empty() { return Ok(None); }
-        let predicate_page = Self::apply_selection(selection, input, &mut rows);
-        let output = scan.gather_group(&rows, batches, true,
-            predicate_page.as_ref().map(|input| (self.filter.schema(), input))).await?;
-        scan.read.evaluator.check_cancelled()?;
-        Ok(Some(output))
-    }
-
-    async fn next_batch<W: ScanEvaluator<Filter = F>>(&mut self, scan: &mut PartitionScan<W>) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-        loop {
-            scan.read.evaluator.check_cancelled()?;
-            let Some((mut task, mut group)) = self.resume_filter(scan).await? else { return Ok(None); };
-            while let Some(rows) = task.groups.get_mut(group) {
-                group += 1;
-                let Some(output) = self.filter_group(scan, rows, &task.batches).await? else { continue; };
-                self.pending = Some((task, group));
-                return Ok(Some(output));
-            }
-        }
+    async fn next_batch<'r>(
+        &self, rows: &'r mut Vec<ResolvedRow<(u32, u32)>>, batches: &[Arc<IndexBatch>],
+    ) -> Result<(&'r [ResolvedRow<(u32, u32)>], Option<ColumnBatch>)> {
+        let (selection, input) = self.evaluate_group_filter(rows, batches).await?;
+        self.evaluator.check_cancelled()?;
+        if selection.is_empty() { return Ok((&[], None)); }
+        let page = Self::apply_selection(selection, input, rows);
+        Ok((rows, page))
     }
 }
 
@@ -448,9 +419,8 @@ pub struct PartitionScan<W: ScanEvaluator> {
     prefetched: VecDeque<Result<ResolvedScanTask>>,
     retry: VecDeque<ScanTask>,
     loaded: BTreeMap<usize, LoadedPage>,
-    output: VecDeque<rtdb_columnar::ColumnBatch>,
-    output_reservation: Option<Arc<MemoryReservation>>,
-    filter: Option<FilteredScan<W::Filter>>,
+    pending: Option<(ResolvedScanTask, usize)>,
+    filter: Option<Arc<W::Filter>>,
     observation: Arc<dyn ScanObservation>,
     join_filter: Option<Arc<dyn JoinFilterObservation>>,
     read_any_rows: bool,
@@ -478,11 +448,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let visibility = RowVisibility::for_scan(&read.snapshot, &read.scan, read.bounds, &read.visibility);
         Self { read: Arc::new(read), visibility, candidate_iids, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
-            output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter, read_any_rows: false }
+            pending: None, filter: None, observation, join_filter, read_any_rows: false }
     }
 
     pub fn set_filter(&mut self, filter: Arc<W::Filter>) {
-        self.filter = Some(FilteredScan::new(filter));
+        self.filter = Some(filter);
     }
 
     pub fn pages(&self) -> &[Page] { &self.pages.entries }
@@ -493,7 +463,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn page_descriptor_bytes(&self) -> Option<usize> { self.pages._reservation.as_ref().map(|lease| lease.bytes()) }
     pub fn has_task_plan(&self) -> bool { self.tasks.is_some() }
     pub fn take_task_plan(&mut self) -> Option<ScanTaskPlan> { self.tasks.take() }
-    pub fn buffered_pages(&self) -> usize { self.output.len() }
+    pub fn buffered_pages(&self) -> usize {
+        self.pending.as_ref().map_or(0, |(task, at)| task.groups.iter().skip(*at).filter(|rows| !rows.is_empty()).count())
+    }
 
 }
 
@@ -1051,17 +1023,32 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(())
     }
     pub async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-        if let Some(mut filter) = self.filter.take() {
-            let result = filter.next_batch(self).await;
-            self.filter = Some(filter);
-            return result;
-        }
         loop {
             self.read.evaluator.check_cancelled()?;
-            if let Some(page) = self.output.pop_front() { return Ok(Some(page)); }
-            self.output_reservation = None;
-            let Some(task) = self.next_resolved_task().await? else { return Ok(None); };
-            self.buffer_task(task).await?;
+            let (mut task, mut at) = match self.pending.take() {
+                Some(pending) => pending,
+                None => {
+                    let Some(task) = self.next_resolved_task().await? else { return Ok(None); };
+                    (task, 0)
+                }
+            };
+            // Resolve competing versions together, then gather only the next requested group.
+            while let Some(group) = task.groups.get_mut(at) {
+                at += 1;
+                if group.is_empty() { continue; }
+                let mut rows = std::mem::take(group);
+                let output = if let Some(filter) = self.filter.as_deref() {
+                    let selection = FilteredScan { filter, evaluator: &self.read.evaluator };
+                    let (kept, input) = selection.next_batch(&mut rows, &task.batches).await?;
+                    if kept.is_empty() { continue; }
+                    self.gather_group(kept, &task.batches, true, input.as_ref().map(|page| (filter.schema(), page)))?
+                } else {
+                    self.gather_group(&rows, &task.batches, false, None)?
+                };
+                self.read.evaluator.check_cancelled()?;
+                if at < task.groups.len() { self.pending = Some((task, at)); }
+                return Ok(Some(output));
+            }
         }
     }
 
@@ -1261,8 +1248,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Self {
             read: Arc::clone(&self.read), visibility: self.visibility.clone(), initialized: true,
             files: Arc::clone(&self.files), pages: Arc::clone(&self.pages), tasks: None, read_ahead: None,
-            prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(), output: VecDeque::new(),
-            output_reservation: None, filter: None, observation: Arc::clone(&self.observation),
+            prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
+            pending: None, filter: None, observation: Arc::clone(&self.observation),
             join_filter: self.join_filter.clone(), read_any_rows: false, candidate_iids: None,
         }
     }
@@ -1636,17 +1623,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         )?;
         // A page is kept for the tasks still to come that read it: those above this one.
         self.loaded.retain(|index, _| self.pages.page(*index).upper > task.range.upper);
-        Ok(ResolvedScanTask { selected, groups, batches, reservation, _group_reservations: group_reservations })
-    }
-
-    async fn buffer_task(&mut self, task: ResolvedScanTask) -> Result<()> {
-        let ResolvedScanTask { groups, batches, reservation, .. } = task;
-        for rows in groups.iter().filter(|rows| !rows.is_empty()) {
-            let output = self.gather_group(rows, &batches, false, None).await?;
-            self.output.push_back(output);
-        }
-        self.output_reservation = Some(reservation);
-        Ok(())
+        Ok(ResolvedScanTask { selected, groups, batches, _reservation: reservation, _group_reservations: group_reservations })
     }
 
     fn gather_nullness_column(
@@ -1684,7 +1661,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         self.observation.record_scan(ScanCounts { gathered_bytes: bytes, selected_rows, ..ScanCounts::default() });
     }
 
-    async fn gather_group(&mut self, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
+    fn gather_group(&self, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
         filtered: bool, predicate_page: Option<(&Schema, &ColumnBatch)>,
     ) -> Result<ColumnBatch> {
         let evidence = self.read.policy.range_event_positions;
@@ -2202,6 +2179,72 @@ mod pruning_tests {
             );
         }
         fields
+    }
+
+    fn scan_with_groups(memory: &Arc<MemoryBudget>, groups: &[&[u32]]) -> PartitionScan<TestEval> {
+        let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(LiveIndex::new(None, Default::default())),
+            rtdb_keys::memory::lineage_keys());
+        let field = Field { id: ColumnId(0), name: "val".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64) };
+        let table = QualifiedTable { database: "db".into(), table: TableRef::new("public", "groups") };
+        let read = PartitionRead {
+            snapshot,
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            scan: Scan {
+                table: TableBinding::new(table, None, StructFields::new()), columns: vec![field], nullness: BTreeSet::new(),
+                includes_expired: false, access: ScanAccess::Full { claim: None }, valid_time: TemporalFilter::Default,
+                system_time: TemporalFilter::Default, clamp_valid_time: false, predicates: Vec::new(),
+            },
+            evaluator: TestEval(Arc::clone(memory)),
+            source: Arc::new(CountingSource { files: BTreeMap::new(), decodes: Arc::default() }),
+            policy: ScanPolicy { basis: None, range_event_positions: false, bypass_temporal_pruning: false },
+            bounds: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL },
+            pushdowns: None, canonical_entity_iids: false, visibility: StatementScope::Query(ScopeFilter::Database),
+            confined: None, asked: Arc::default(),
+        };
+        let mut scan = PartitionScan::new(read, crate::discarding_scan_observation());
+        scan.initialized = true;
+        let events = [1, 2, 3].map(|i| put_event(make_iid(0, i), 1, (0, 10), b"a", i64::from(i), &[]));
+        let batch = IndexBatch::copy_events_with_put_schema(&events, &schema_fields(false), memory).unwrap();
+        scan.prefetched.push_back(Ok(ResolvedScanTask {
+            selected: (0..groups.len()).collect(),
+            groups: groups.iter().map(|rows| rows.iter().map(|&row| ResolvedRow {
+                source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL,
+            }).collect()).collect(),
+            batches: vec![batch], _reservation: memory.reserve(4096).unwrap(),
+            _group_reservations: vec![memory.reserve(256).unwrap()],
+        }));
+        scan
+    }
+
+    #[tokio::test]
+    async fn a_pull_gathers_only_its_group_and_keeps_unread_handles_funded() {
+        let memory = MemoryBudget::new(1 << 22);
+        for filtered in [false, true] {
+            let mut scan = scan_with_groups(&memory, &[&[], &[1, 1], &[], &[2, 0]]);
+            if filtered {
+                let schema = Schema::new(scan.read.scan.columns.clone()).unwrap();
+                scan.set_filter(Arc::new(TestFilter(schema)));
+            }
+            let first = scan.next_batch().await.unwrap().unwrap();
+            assert_eq!(scan.buffered_pages(), 1);
+            assert_eq!(first.len, 2);
+            assert_eq!(first.columns[0].value(1).unwrap(), Value::I64(2));
+            let (task, _) = scan.pending.as_ref().unwrap();
+            let charge = Arc::downgrade(&task._group_reservations[0]);
+            let second = scan.next_batch().await.unwrap().unwrap();
+            assert!(charge.upgrade().is_none());
+            assert_eq!(second.columns[0].value(0).unwrap(), Value::I64(3));
+            assert_eq!(second.columns[0].value(1).unwrap(), Value::I64(1));
+            assert!(scan.next_batch().await.unwrap().is_none());
+            drop((first, second, scan));
+            assert_eq!(memory.used_bytes(), 0);
+        }
+        let mut scan = scan_with_groups(&memory, &[&[0], &[3]]);
+        assert_eq!(scan.next_batch().await.unwrap().unwrap().len, 1);
+        assert!(scan.next_batch().await.is_err());
+        drop(scan);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

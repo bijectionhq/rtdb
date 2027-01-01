@@ -83,6 +83,8 @@
 -- Such a scan reads no rows or side-index postings.
 -- A materialized reference under this demand admits its input without polling it, retaining pages or opening spill replay.
 -- A later reference that needs rows materializes the binding once and shares that replay with other readers.
+-- A local partition scan resolves competing versions together and gathers output columns one surviving group per pull.
+-- Ending the scan releases unread groups and their funding without projecting their payloads.
 -- Expressions evaluated when a VALUES table opens still run at open.
 -- A materialized WITH definition selects side-index access once in its enclosing scope, independently of any order or bound on its readers.
 -- Each lexical reference shares the selected definition, including a reference in the definition of a later binding.
