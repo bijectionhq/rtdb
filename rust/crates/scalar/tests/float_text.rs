@@ -9,3 +9,14 @@ fn java_float_spelling_preserves_thresholds_signed_zero_and_subnormal_exponents(
     assert_eq!(java_f32_text(0.1), "0.1");
     assert_eq!(java_f32_text(f32::from_bits(1)), "1.4E-45");
 }
+
+#[test]
+fn java_float_appends_normalized_digits_and_preserves_the_prefix() {
+    use rtdb_scalar::float_text::write_java_float;
+    let mut out = String::from("values=");
+    for value in [0.00123, -1.25e-8, 1e10] {
+        write_java_float(&mut out, value, None);
+        out.push(',');
+    }
+    assert_eq!(out, "values=0.00123,-1.25E-8,1.0E10,");
+}

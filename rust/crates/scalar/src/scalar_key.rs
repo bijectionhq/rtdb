@@ -54,14 +54,17 @@ pub const EXACT_DURATION: u8 = 0;
 const ESCAPED: u8 = 0xff;
 const END: u8 = 1;
 
+#[cfg(test)]
 const NEGATIVE: u8 = 0;
 const ZERO: u8 = 1;
+#[cfg(test)]
 const POSITIVE: u8 = 2;
 /// The place of the leading digit of a decimal, as an unsigned word.
 const PLACE_BIAS: i32 = 0x8000;
 
 /// One scalar. Its order is the order of its keys.
 #[derive(Clone, Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub enum Scalar<'a> {
     Boolean(bool),
     Integer(i64),
@@ -79,26 +82,74 @@ pub enum Scalar<'a> {
     Duration(i128),
 }
 
-impl Scalar<'_> {
-    pub fn tag(&self) -> u8 {
-        match self {
-            Self::Boolean(_) => BOOLEAN,
-            Self::Integer(_) => INTEGER,
-            Self::Float(_) => FLOAT,
-            Self::Decimal { .. } => DECIMAL,
-            Self::Date(_) => DATE, Self::Instant(_) => INSTANT,
-            Self::Text(_) => TEXT, Self::Bytes(_) => BYTES,
-            Self::Duration(_) => DURATION,
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod dispatch {
+    use super::{Cow, Fixed, Kind, Scalar, Varied};
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    pub(super) enum Word {
+        Boolean(bool),
+        Signed(i64),
+        Float(f64),
+        Date(i32),
+        Duration(i128),
+    }
+
+    pub(super) enum Payload<'s, 'a> {
+        Fixed(Word),
+        Decimal(i128, u8),
+        Text(&'s Cow<'a, str>),
+        Bytes(&'s Cow<'a, [u8]>),
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match scalar {
+            Scalar::Boolean(v) => out == (Kind::Fixed(Fixed::Boolean), Payload::Fixed(Word::Boolean(*v))),
+            Scalar::Integer(v) => out == (Kind::Fixed(Fixed::Integer), Payload::Fixed(Word::Signed(*v))),
+            Scalar::Instant(v) => out == (Kind::Fixed(Fixed::Instant), Payload::Fixed(Word::Signed(*v))),
+            Scalar::Float(v) => out == (Kind::Fixed(Fixed::Float), Payload::Fixed(Word::Float(*v))),
+            Scalar::Date(v) => out == (Kind::Fixed(Fixed::Date), Payload::Fixed(Word::Date(*v))),
+            Scalar::Duration(v) => out == (Kind::Fixed(Fixed::Duration), Payload::Fixed(Word::Duration(*v))),
+            Scalar::Decimal { coefficient, scale } => out == (Kind::Varied(Varied::Decimal), Payload::Decimal(*coefficient, *scale)),
+            Scalar::Text(v) => out == (Kind::Varied(Varied::Text), Payload::Text(v)),
+            Scalar::Bytes(v) => out == (Kind::Varied(Varied::Bytes), Payload::Bytes(v)),
+        },
+    ))]
+    pub(super) fn split<'s, 'a>(scalar: &'s Scalar<'a>) -> (Kind, Payload<'s, 'a>) {
+        match scalar {
+            Scalar::Boolean(v) => (Kind::Fixed(Fixed::Boolean), Payload::Fixed(Word::Boolean(*v))),
+            Scalar::Integer(v) => (Kind::Fixed(Fixed::Integer), Payload::Fixed(Word::Signed(*v))),
+            Scalar::Instant(v) => (Kind::Fixed(Fixed::Instant), Payload::Fixed(Word::Signed(*v))),
+            Scalar::Float(v) => (Kind::Fixed(Fixed::Float), Payload::Fixed(Word::Float(*v))),
+            Scalar::Date(v) => (Kind::Fixed(Fixed::Date), Payload::Fixed(Word::Date(*v))),
+            Scalar::Duration(v) => (Kind::Fixed(Fixed::Duration), Payload::Fixed(Word::Duration(*v))),
+            Scalar::Decimal { coefficient, scale } => (Kind::Varied(Varied::Decimal), Payload::Decimal(*coefficient, *scale)),
+            Scalar::Text(v) => (Kind::Varied(Varied::Text), Payload::Text(v)),
+            Scalar::Bytes(v) => (Kind::Varied(Varied::Bytes), Payload::Bytes(v)),
         }
     }
 
-    /// The order of two payloads of one [`Varied`] kind, and the order of the tags for any two kinds.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (if instant { Scalar::Instant(value) } else { Scalar::Integer(value) }),
+    ))]
+    pub(super) fn signed_scalar(instant: bool, value: i64) -> Scalar<'static> {
+        if instant { Scalar::Instant(value) } else { Scalar::Integer(value) }
+    }
+}
+
+impl Scalar<'_> {
+    pub fn tag(&self) -> u8 {
+        step::tag_of(dispatch::split(self).0)
+    }
+
+    /// Compare durations and variable payloads, or order different kinds by tag.
     fn cmp_varied(&self, other: &Self) -> Ordering {
         match (self, other) {
-            (Self::Decimal { coefficient: left, scale }, Self::Decimal { coefficient: right, scale: other }) => {
-                decimal_order::exact(*left, *scale, *right, *other).into()
-            }
+            (Self::Decimal { coefficient: left, scale }, Self::Decimal { coefficient: right, scale: other }) =>
+                decimal_order::exact(*left, *scale, *right, *other).into(),
             (Self::Text(left), Self::Text(right)) => left.as_bytes().cmp(right.as_bytes()),
+            (Self::Duration(left), Self::Duration(right)) => left.cmp(right),
             (Self::Bytes(left), Self::Bytes(right)) => left.cmp(right),
             _ => self.tag().cmp(&other.tag()),
         }
@@ -112,7 +163,6 @@ impl Ord for Scalar<'_> {
             (Self::Integer(left), Self::Integer(right)) | (Self::Instant(left), Self::Instant(right)) => left.cmp(right),
             (Self::Float(left), Self::Float(right)) => float_order::cmp_f64(*left, *right),
             (Self::Date(left), Self::Date(right)) => left.cmp(right),
-            (Self::Duration(left), Self::Duration(right)) => left.cmp(right),
             _ => self.cmp_varied(other),
         }
     }
@@ -137,16 +187,25 @@ pub fn encode(scalar: &Scalar<'_>) -> Vec<u8> {
 
 /// Appends the key of `scalar`, after whatever `out` holds.
 pub fn write(scalar: &Scalar<'_>, out: &mut Vec<u8>) {
-    out.push(scalar.tag());
-    match scalar {
-        Scalar::Boolean(bit) => out.push(boolean(*bit)),
-        Scalar::Integer(number) | Scalar::Instant(number) => out.extend_from_slice(&integer(*number)),
-        Scalar::Float(number) => out.extend_from_slice(&float(*number)),
-        Scalar::Decimal { coefficient, scale } => write_decimal(*coefficient, *scale, out),
-        Scalar::Date(days) => out.extend_from_slice(&date(*days)),
-        Scalar::Text(text) => write_escaped(text.as_bytes(), out),
-        Scalar::Bytes(bytes) => write_escaped(bytes, out),
-        Scalar::Duration(nanos) => write_duration(*nanos, out),
+    use dispatch::Payload;
+    let (kind, payload) = dispatch::split(scalar);
+    out.push(step::tag_of(kind));
+    match payload {
+        Payload::Fixed(word) => write_word(word, out),
+        Payload::Decimal(coefficient, scale) => write_decimal(coefficient, scale, out),
+        Payload::Text(text) => write_escaped(text.as_bytes(), out),
+        Payload::Bytes(bytes) => write_escaped(bytes, out),
+    }
+}
+
+fn write_word(word: dispatch::Word, out: &mut Vec<u8>) {
+    use dispatch::Word;
+    match word {
+        Word::Boolean(bit) => out.push(boolean(bit)),
+        Word::Signed(number) => out.extend_from_slice(&integer(number)),
+        Word::Float(number) => out.extend_from_slice(&float(number)),
+        Word::Date(days) => out.extend_from_slice(&date(days)),
+        Word::Duration(nanos) => write_duration(nanos, out),
     }
 }
 
@@ -167,10 +226,11 @@ pub fn read(bytes: &[u8]) -> Option<(Scalar<'_>, &[u8])> {
 fn read_fixed(kind: Fixed, payload: &[u8]) -> Option<(Scalar<'_>, &[u8])> {
     match kind {
         Fixed::Boolean => payload.split_first().and_then(|(bit, rest)| Some((Scalar::Boolean(read_boolean(*bit)?), rest))),
-        Fixed::Integer => payload.split_first_chunk().map(|(word, rest)| (Scalar::Integer(read_integer(*word)), rest)),
+        Fixed::Integer | Fixed::Instant => payload.split_first_chunk().map(|(word, rest)| {
+            (dispatch::signed_scalar(step::instant_kind(kind), read_integer(*word)), rest)
+        }),
         Fixed::Float => payload.split_first_chunk().and_then(|(word, rest)| Some((Scalar::Float(read_float(*word)?), rest))),
         Fixed::Date => payload.split_first_chunk().map(|(word, rest)| (Scalar::Date(read_date(*word)), rest)),
-        Fixed::Instant => payload.split_first_chunk().map(|(word, rest)| (Scalar::Instant(read_instant(*word)), rest)),
         Fixed::Duration => read_exact_duration(payload),
     }
 }
@@ -193,9 +253,9 @@ fn read_varied(kind: Varied, payload: &[u8]) -> Option<(Scalar<'_>, &[u8])> {
 fn read_text(payload: &[u8]) -> Option<(Scalar<'_>, &[u8])> {
     let (bytes, rest) = read_escaped(payload)?;
     let text = match bytes {
-        Cow::Borrowed(bytes) => Cow::Borrowed(std::str::from_utf8(bytes).ok()?),
-        Cow::Owned(bytes) => Cow::Owned(String::from_utf8(bytes).ok()?),
-    };
+        Cow::Borrowed(bytes) => std::str::from_utf8(bytes).map(Cow::Borrowed),
+        Cow::Owned(bytes) => String::from_utf8(bytes).map(Cow::Owned).map_err(|error| error.utf8_error()),
+    }.ok()?;
     Some((Scalar::Text(text), rest))
 }
 
@@ -284,10 +344,14 @@ pub fn write_decimal(coefficient: i128, scale: u8, out: &mut Vec<u8>) {
     }
     let count = rest.ilog10() as i32 + 1;
     place += count;
-    let flip = if coefficient < 0 { 0xff } else { 0 };
-    out.push(if coefficient < 0 { NEGATIVE } else { POSITIVE });
+    let (sign, flip) = step::decimal_prefix(coefficient);
+    out.push(sign);
     // A magnitude has 1 to 39 digits and a scale is below 256, so the place is far inside the word.
     out.extend(((place + PLACE_BIAS) as u16).to_be_bytes().map(|byte| byte ^ flip));
+    write_pairs(rest, count, flip, out);
+}
+
+fn write_pairs(rest: u128, count: i32, flip: u8, out: &mut Vec<u8>) {
     // The digits left of each pair, from the first pair to the last.
     let mut below = count;
     while below > 0 {
@@ -307,6 +371,10 @@ pub fn read_decimal(bytes: &[u8]) -> Option<((i128, u8), &[u8])> {
         Sign::Negative => 0xff,
         Sign::Positive => 0,
     };
+    read_nonzero(bytes, after, flip)
+}
+
+fn read_nonzero<'a>(bytes: &'a [u8], after: &'a [u8], flip: u8) -> Option<((i128, u8), &'a [u8])> {
     let (place, after) = after.split_first_chunk::<2>()?;
     let place = step::place_of(u16::from_be_bytes(place.map(|byte| byte ^ flip)));
     let (pairs, end) = after.split_at_checked(after.iter().position(|byte| *byte == flip)?)?;

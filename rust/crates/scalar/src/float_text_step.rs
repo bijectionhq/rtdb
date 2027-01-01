@@ -84,3 +84,13 @@ pub(crate) fn trailing_padding(place: usize, length: usize) -> Option<usize> {
 pub(crate) fn round_scientific(length: usize) -> bool {
     length == 1
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 <==> (byte != 46 && (length != 0 || byte != 48)),
+        out.1 <==> (length == 0 && byte == 48),
+))]
+pub(crate) fn digit_action(length: usize, byte: u8) -> (bool, bool) {
+    let zero = leading_zero(length, byte);
+    (digit(byte) && !zero, zero)
+}

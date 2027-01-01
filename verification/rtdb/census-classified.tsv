@@ -29679,6 +29679,9 @@ rust/crates/scalar/src/decimal128.rs	product	shell	decimal_row::product_of at th
 rust/crates/scalar/src/decimal128.rs	settled	shell	tries the operands as written, then without their trailing zeros
 rust/crates/scalar/src/decimal128.rs	total	shell	decimal_row::total_of at decimal128_step::common_scale
 rust/crates/scalar/src/float_text.rs	finite	shell	Writes the shortest float into a buffer and dispatches its normalized digits.
+rust/crates/scalar/src/float_text.rs	separate_power	shell	Separates the exponent in Rust debug float output.
+rust/crates/scalar/src/float_text.rs	emit_digits	shell	Writes the fixed or scientific spelling chosen by the notation rules.
+rust/crates/scalar/src/float_text.rs	collect_digits	shell	Retains significant digits and counts leading zeros according to digit_action.
 rust/crates/scalar/src/float_text.rs	fixed	shell	Emits the requested padding or splits the ASCII digits at the decimal point.
 rust/crates/scalar/src/float_text.rs	java_f32_text	shell	Retains the single precision input for shortest decimal formatting.
 rust/crates/scalar/src/float_text.rs	java_f64_text	shell	Allocates an output string and delegates double precision formatting.
@@ -29688,6 +29691,9 @@ rust/crates/scalar/src/float_text.rs	write_java_float	shell	Emits the sign and s
 rust/crates/scalar/src/murmur3.rs	murmur3_32	shell	folds the whole lanes through murmur3_step::stepped and passes the rest and the length to with_tail and finished
 rust/crates/scalar/src/ordered_hex.rs	fmt	shell	writes the exact sixteen bytes returned by fixed::encode through the UTF-8 formatter
 rust/crates/scalar/src/scalar_key.rs	boolean	shell	casts the bit to its byte
+rust/crates/scalar/src/scalar_key.rs	write_word	shell	Appends the fixed payload chosen by dispatch::split.
+rust/crates/scalar/src/scalar_key.rs	write_pairs	shell	Emits decimal pairs and the terminator using the contracted sign mask.
+rust/crates/scalar/src/scalar_key.rs	read_nonzero	shell	Reads the place and pairs and checks canonical re-encoding.
 rust/crates/scalar/src/scalar_key.rs	cmp	shell	compares two values of one fixed kind by their own order and hands the rest to cmp_varied; no proof covers the choice of the arm
 rust/crates/scalar/src/scalar_key.rs	cmp_varied	shell	compares two payloads of one kind by their own order, and any other two by their tags; no proof covers the choice of the arm
 rust/crates/scalar/src/scalar_key.rs	decode	shell	refuses a key with bytes after it

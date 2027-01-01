@@ -190,3 +190,20 @@ pub(crate) fn pair_of(byte: u8, flip: u8) -> Option<u8> {
 pub(crate) fn last_pair(pair: u8) -> (u8, u8, i32) {
     if pair % 10 == 0 { (10, pair / 10, 1) } else { (100, pair, 2) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> kind is Instant,
+))]
+pub(crate) fn instant_kind(kind: Fixed) -> bool {
+    matches!(kind, Fixed::Instant)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires coefficient != 0,
+    ensures
+        coefficient < 0 ==> out == (signed(Sign::Negative), 255u8),
+        coefficient > 0 ==> out == (signed(Sign::Positive), 0u8),
+))]
+pub(crate) fn decimal_prefix(coefficient: i128) -> (u8, u8) {
+    if coefficient < 0 { (0, 255) } else { (2, 0) }
+}

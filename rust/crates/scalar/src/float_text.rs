@@ -3,7 +3,7 @@
 mod float_text_step;
 use float_text_step as step;
 
-use std::{fmt::Write as _, io::Write as _};
+use std::fmt::Write as _;
 
 /// Uses fixed notation for decimal exponents -3 through 6 and scientific notation elsewhere.
 /// Preserves signed zero and uses `NaN`, `Infinity`, and `-Infinity` for non-finite values.
@@ -28,41 +28,53 @@ pub fn write_java_float(out: &mut String, value: f64, single: Option<f32>) {
     else { finite(out, value, single); }
 }
 
-#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "The unused suffix gives the length of the ASCII float spelling.")]
 fn finite(out: &mut String, value: f64, single: Option<f32>) {
-    let mut buffer = [0; 64];
-    let mut dst = buffer.as_mut_slice();
-    match single {
-        Some(value) => write!(dst, "{:?}", value.abs()),
-        None => write!(dst, "{:?}", value.abs()),
-    }.expect("float debug text fits");
-    let length = 64 - dst.len();
-    let text = str::from_utf8(&buffer[..length]).expect("float debug text is ASCII");
-    let (mantissa, power) = text.split_once('e').map_or((text, 0), |(mantissa, power)| (mantissa, power.parse::<i32>().unwrap_or(0)));
-    let mut buffer = [0; 64];
-    let (digits, exponent) = significant(&mut buffer, mantissa, power);
+    let mut digits = match single {
+        Some(number) => format!("{:?}", number.abs()),
+        None => format!("{:?}", value.abs()),
+    };
+    let power = separate_power(&mut digits);
+    let exponent = significant(&mut digits, power);
+    emit_digits(out, value, single, &digits, exponent);
+}
+
+fn emit_digits(out: &mut String, value: f64, single: Option<f32>, digits: &str, exponent: i32) {
     if let Some(place) = step::fixed_place(exponent) {
         fixed(out, digits, place);
     } else if step::round_scientific(digits.len()) {
         rounded(out, value, single);
     } else {
-        write!(out, "{}.{}E{exponent}", &digits[..1], &digits[1..]).expect("writing to String");
+        let (first, rest) = digits.split_at(1);
+        let _ = write!(out, "{first}.{rest}E{exponent}");
     }
 }
 
-#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "The mantissa is a substring of the 64-byte ASCII spelling.")]
-fn significant<'a>(digits: &'a mut [u8; 64], mantissa: &str, power: i32) -> (&'a str, i32) {
-    let dot = mantissa.split_once('.').map_or(mantissa.len(), |(whole, _)| whole.len());
+fn separate_power(text: &mut String) -> i32 {
+    let Some((mantissa, power)) = text.split_once('e') else { return 0 };
+    let power = power.parse::<i32>().unwrap_or(0);
+    text.truncate(mantissa.len());
+    power
+}
+
+fn significant(digits: &mut String, power: i32) -> i32 {
+    let dot = digits.split_once('.').map_or(digits.len(), |(whole, _)| whole.len());
+    let leading = collect_digits(digits);
+    while digits.as_bytes().last().is_some_and(|last| step::trim_zero(digits.len(), *last)) {
+        digits.pop();
+    }
+    step::exponent(dot as i32, leading, power)
+}
+
+fn collect_digits(digits: &mut String) -> i32 {
     let mut length = 0;
     let mut leading = 0;
-    for byte in mantissa.bytes().filter(|&byte| step::digit(byte)) {
-        if step::leading_zero(length, byte) { leading += 1; continue; }
-        digits[length] = byte;
-        length += 1;
-    }
-    while length > 0 && step::trim_zero(length, digits[length - 1]) { length -= 1; }
-    let digits = str::from_utf8(&digits[..length]).expect("float digits are ASCII");
-    (digits, step::exponent(dot as i32, leading, power))
+    digits.retain(|ch| {
+        let (keep, zero) = step::digit_action(length, ch as u8);
+        leading += i32::from(zero);
+        length += usize::from(keep);
+        keep
+    });
+    leading
 }
 
 fn fixed(out: &mut String, digits: &str, place: i32) {
@@ -82,17 +94,9 @@ fn fixed(out: &mut String, digits: &str, place: i32) {
     }
 }
 
-#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "Scientific format includes an integer exponent and fits the ASCII buffer.")]
 fn rounded(out: &mut String, value: f64, single: Option<f32>) {
-    let mut buffer = [0; 64];
-    let mut dst = buffer.as_mut_slice();
-    match single {
-        Some(value) => write!(dst, "{:.1e}", value.abs()),
-        None => write!(dst, "{:.1e}", value.abs()),
-    }.expect("rounded float text fits");
-    let length = 64 - dst.len();
-    let precise = str::from_utf8(&buffer[..length]).expect("rounded float text is ASCII");
-    let (mantissa, power) = precise.split_once('e').expect("scientific format contains exponent");
-    let power: i32 = power.parse().expect("scientific exponent is an integer");
-    write!(out, "{mantissa}E{power}").expect("writing to String");
+    let _ = match single {
+        Some(number) => write!(out, "{:.1E}", number.abs()),
+        None => write!(out, "{:.1E}", value.abs()),
+    };
 }

@@ -166373,7 +166373,12 @@
         "rtdb_scalar::timestamp::Timestamp::next": "rust/crates/scalar/src/timestamp.rs",
         "rtdb_scalar::timestamp::Timestamp::partial_cmp": "rust/crates/scalar/src/timestamp_order.rs",
         "rtdb_scalar::timestamp::Timestamp::preceding_or_first": "rust/crates/scalar/src/timestamp.rs",
-        "rtdb_scalar::timestamp_order::times_are_ordered": "rust/crates/scalar/src/timestamp_order.rs"
+        "rtdb_scalar::timestamp_order::times_are_ordered": "rust/crates/scalar/src/timestamp_order.rs",
+        "rtdb_scalar::scalar_key::scalar_key_step::instant_kind": "rust/crates/scalar/src/scalar_key_step.rs",
+        "rtdb_scalar::float_text::float_text_step::digit_action": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::scalar_key::dispatch::split": "rust/crates/scalar/src/scalar_key.rs",
+        "rtdb_scalar::scalar_key::scalar_key_step::decimal_prefix": "rust/crates/scalar/src/scalar_key_step.rs",
+        "rtdb_scalar::scalar_key::dispatch::signed_scalar": "rust/crates/scalar/src/scalar_key.rs"
       },
       "controls": {
         "a_byte_above_the_last_lead_begins_four": {
@@ -169336,6 +169341,41 @@
           "find": "Definite::IsKnown => truth.is_some(),",
           "replace": "Definite::IsKnown => truth.is_none(),",
           "defect": "Keep the unknown rows where the known ones are asked."
+        },
+        "scalar_instant_kind_mutant": {
+          "function": "rtdb_scalar::scalar_key::scalar_key_step::instant_kind",
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "matches!(kind, Fixed::Instant)",
+          "replace": "matches!(kind, Fixed::Integer)",
+          "defect": "Confuses the two signed word kinds."
+        },
+        "scalar_digit_action_mutant": {
+          "function": "rtdb_scalar::float_text::float_text_step::digit_action",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "(digit(byte) && !zero, zero)",
+          "replace": "(digit(byte), zero)",
+          "defect": "Keeps leading zeroes in significant digits."
+        },
+        "scalar_split_mutant": {
+          "function": "rtdb_scalar::scalar_key::dispatch::split",
+          "file": "rust/crates/scalar/src/scalar_key.rs",
+          "find": "Scalar::Instant(v) => (Kind::Fixed(Fixed::Instant)",
+          "replace": "Scalar::Instant(v) => (Kind::Fixed(Fixed::Integer)",
+          "defect": "Encodes an instant as an integer."
+        },
+        "scalar_decimal_prefix_mutant": {
+          "function": "rtdb_scalar::scalar_key::scalar_key_step::decimal_prefix",
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "(0, 255) } else { (2, 0)",
+          "replace": "(0, 0) } else { (2, 0)",
+          "defect": "Fails to invert negative decimal payloads."
+        },
+        "scalar_signed_scalar_mutant": {
+          "function": "rtdb_scalar::scalar_key::dispatch::signed_scalar",
+          "file": "rust/crates/scalar/src/scalar_key.rs",
+          "find": "    if instant { Scalar::Instant(value) }",
+          "replace": "    if instant { Scalar::Integer(value) }",
+          "defect": "Loses instant identity on decode."
         }
       }
     },
