@@ -858,7 +858,9 @@ impl Writes<'_> {
             return Ok(MemberResult::Planned(planned.holding(admission)));
         }
         let (reads, memory) = (OrderedReads { admission, checked, kernel, frame, now, write, preparation }, &self.database.options.memory);
-        match reads.resolve_group_reads(&writer.pipeline, request, prefetched, buffers, memory).await? {
+        // Only a member without a reusable decision carries the read and repair
+        // loop. Keep its future out of the frame used by every group pass.
+        match Box::pin(reads.resolve_group_reads(&writer.pipeline, request, prefetched, buffers, memory)).await? {
             Resolution::Complete(decision, charge) => Ok(MemberResult::Planned(stage_ordered(writer, decision, grant, writer_epoch, stream, mask)?.holding(charge))),
             Resolution::Incomplete(round, charge) => Ok(MemberResult::Missed(build_repair(&writer.pipeline, memory, round, &charge))),
         }
