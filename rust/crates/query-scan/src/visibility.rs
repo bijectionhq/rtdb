@@ -155,11 +155,21 @@ impl RowVisibility {
 }
 
 fn stored_expiry(batch: &IndexBatch, row: usize) -> Result<Option<i64>> {
-    let event = batch.view().borrow_event(row)?;
-    let Some((field, array, row)) = event.put_column(EXPIRES) else { return Ok(None) };
-    let cell = ArrowCell { field, array, row };
-    if !visibility_step::decode_expiry(cell.is_null()?) { return Ok(None); }
-    visibility_step::expiry_value(cell.timestamp_micros())
+    use rtdb_fold_persisted::live::CompactCellRef;
+    let micros = if let Some(field) = crate::compact::CompactField::bind(batch, EXPIRES) {
+        match field.cell(row)? {
+            CompactCellRef::Null => return Ok(None),
+            CompactCellRef::Timestamp { value, .. } => Some(value),
+            _ => None,
+        }
+    } else {
+        let event = batch.view().borrow_event(row)?;
+        let Some((field, array, row)) = event.put_column(EXPIRES) else { return Ok(None) };
+        let cell = ArrowCell { field, array, row };
+        if !visibility_step::decode_expiry(cell.is_null()?) { return Ok(None); }
+        cell.timestamp_micros()
+    };
+    visibility_step::expiry_value(micros)
         .ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_SCHEMA, "A stored expiry is not a timestamp"))
 }
 
@@ -170,6 +180,17 @@ mod tests {
     use {rtdb_storage_encoding::{id::Iid, time::EventHeader}, rtdb_value::time::Interval};
 
     use super::*;
+
+    #[test]
+    fn expiry_reads_only_the_compact_timestamp() {
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 22);
+        let batch = crate::compact::fixture(&memory);
+        assert_eq!(stored_expiry(&batch, 0).unwrap(), Some(101));
+        assert_eq!(stored_expiry(&batch, 1).unwrap(), None);
+        assert_eq!(stored_expiry(&batch, 2).unwrap(), Some(103));
+        assert!(stored_expiry(&batch, 3).is_err());
+        assert!(batch.resident_view().is_none());
+    }
 
     #[test]
     fn a_restricted_sql_as_of_resolves_a_redaction_as_an_absent_row() -> Result<()> {

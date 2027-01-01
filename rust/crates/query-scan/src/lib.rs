@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+mod compact;
 mod fragment;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fragment_source;

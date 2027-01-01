@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{CatalogTrie, erasure_units_of};
-use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows, PagePuts};
+use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch, LiveTable, LocatedRows, PagePuts};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::SelectionWalk;
@@ -31,7 +31,7 @@ use rtdb_format_keys::table_keys::TrieKey;
 
 use crate::partition_step::{self, LeafMatchVerdict};
 use rtdb_plan::{CandidateIids, IidScope};
-use crate::{invalid, point_resolver, row_heads::{self, Head}, JoinFilterHeaders, JoinFilterObservation,
+use crate::{compact::CompactField, invalid, point_resolver, row_heads::{self, Head}, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column,
@@ -118,6 +118,10 @@ impl TextPredicate {
         memory: &Arc<MemoryBudget>) -> Option<PredicateSelection> {
         let handle = rows.first()?.source.0;
         let batch = batches.get(handle as usize)?;
+        if let Some(field) = CompactField::bind(batch, name) {
+            if rows.iter().any(|row| row.source.0 != handle) { return None; }
+            return self.select_compact(field, rows, memory);
+        }
         let operations = partition_step::text_operations(batch.view().operations())?;
         let put = put_union_type_id(operations)?;
         if !all_rows_are_puts(rows, handle, operations, put) { return None; }
@@ -127,6 +131,24 @@ impl TextPredicate {
         };
         let column = batch.compressed_text(name)?;
         build_text_selection(rows, operations, &column, literal, prefix, memory)
+    }
+
+    fn select_compact(
+        &self, field: CompactField<'_>, rows: &[ResolvedRow<(u32, u32)>], memory: &Arc<MemoryBudget>,
+    ) -> Option<PredicateSelection> {
+        PredicateSelection::build(rows.len(), memory, |bits| {
+            for row in rows {
+                bits.append(match field.cell(row.source.1 as usize)? {
+                    CompactCellRef::Null => false,
+                    CompactCellRef::Utf8(text) => match self {
+                        Self::Equal(literal) => text == literal.as_str(),
+                        Self::Prefix(prefix) => text.starts_with(prefix.as_str()),
+                    },
+                    _ => return Err(invalid(crate::errors::EVENT_SCHEMA, "Compact text predicate requires a UTF-8 field")),
+                });
+            }
+            Ok(())
+        }).ok()
     }
 }
 
@@ -1740,7 +1762,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let mut values = arrow_array::builder::BooleanBuilder::with_capacity(rows.len());
         for row in rows {
             let batch = batches.get(row.source.0 as usize).ok_or_else(no_batch)?;
-            if batch.view().put_cell_is_present(row.source.1 as usize, &field.name)? { values.append_value(true); } else { values.append_null(); }
+            let position = row.source.1 as usize;
+            let present = match CompactField::bind(batch, &field.name) {
+                Some(input) => !matches!(input.cell(position)?, CompactCellRef::Null),
+                None => batch.view().put_cell_is_present(position, &field.name)?,
+            };
+            if present { values.append_value(true); } else { values.append_null(); }
         }
         Ok((Column::Arrow {
             array: Arc::new(values.finish()),
@@ -1875,7 +1902,8 @@ fn reuse_predicate_column(
 fn subtract_batch_buffers(output_buffers: &mut BTreeMap<(usize, usize), u64>, batches: &[Arc<IndexBatch>]) {
     for batch in batches {
         if output_buffers.is_empty() { break; }
-        for column in batch.arrow().columns() {
+        let Some(view) = batch.resident_view() else { continue };
+        for column in view.arrow().columns() {
             visit_arrow_buffers(&column.to_data(), &mut |buffer| {
                 output_buffers.remove(&(buffer.data_ptr().as_ptr() as usize, buffer.capacity()));
             });
@@ -2444,6 +2472,39 @@ mod pruning_tests {
         ] {
             assert!(TextPredicate::bind(&expr).is_none());
         }
+    }
+
+    #[test]
+    fn compact_text_and_presence_probes_do_not_expand_the_document() {
+        let memory = MemoryBudget::new(1 << 22);
+        let batches = [crate::compact::fixture(&memory)];
+        let mut rows = [2, 0, 1, 0].map(|row| ResolvedRow { source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL });
+        for (predicate, bits) in [
+            (TextPredicate::Prefix("ca".into()), [true, true, false, true]),
+            (TextPredicate::Equal("café".into()), [false, true, false, true]),
+        ] {
+            let selected = predicate.select("text", &rows, &batches, &memory).unwrap();
+            for (at, bit) in bits.into_iter().enumerate() { assert_eq!(selected.contains(at), bit); }
+            assert!(predicate.select("missing", &rows, &batches, &memory).unwrap().is_empty());
+            assert!(predicate.select("amount", &rows, &batches, &memory).is_none());
+        }
+        for (name, bits) in [("items", [true, true, false, true]), ("absent", [false; 4])] {
+            let field = Field { id: ColumnId(1), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
+                data_type: LogicalType::Scalar(ScalarType::Bool).maybe() };
+            let (column, _charge) = PartitionScan::<TestEval>::gather_nullness_column(&field, &rows, &batches, &memory).unwrap();
+            for (at, bit) in bits.into_iter().enumerate() {
+                assert_eq!(column.value(at).unwrap(), if bit { Value::Bool(true) } else { Value::Null });
+            }
+        }
+        let predicate = TextPredicate::Prefix("ca".into());
+        rows[1].source = (1, 0);
+        assert!(predicate.select("text", &rows, &batches, &memory).is_none());
+        rows[1].source = (0, 3);
+        assert!(predicate.select("text", &rows, &batches, &memory).is_none());
+        let mut buffers = BTreeMap::from([((0, 0), 16)]);
+        subtract_batch_buffers(&mut buffers, &batches);
+        assert_eq!(buffers.len(), 1);
+        assert!(batches[0].resident_view().is_none());
     }
 
     #[test]
