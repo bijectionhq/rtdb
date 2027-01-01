@@ -163,7 +163,7 @@ impl DurableSections<'_> {
         let valid = predicate.valid;
         let live_at = Some(self.expiry_at.max(self.cut.system_time));
         let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
-        let keys = byte_range(range.keys.clone())?;
+        let keys = byte_range(&range.keys)?;
         let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
         let mut allowance = RowWindowAllowance::new(walk.limit());
         let found = self.range.seek_projected(

@@ -28,7 +28,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
 use crate::{
     errors::broken_read,
-    ordered_reads::{IndexSections, OrderedRanges, OrderedSeek, text_statistics},
+    ordered_reads::{IndexSections, OrderedRanges, text_statistics},
     read_capture::{CapturedHead, HeadAt},
     read_files::{DatabaseFiles, ReadBudget},
     read_tokens::AnswerRecording,
@@ -37,7 +37,7 @@ use crate::{
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
 use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_read_owner, section_coverage};
-use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
+use rtdb_fold_persisted::persisted::{KeySeek as OrderedSeek, ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_read::{
     filter::Predicate,
@@ -319,9 +319,32 @@ fn whole() -> Result<TypedRange> {
 }
 
 /// The binary ids in `[lo, hi)`, an empty `hi` unbounded above.
-fn byte_range((lo, hi): KeyRange) -> Result<TypedRange> {
-    let end = (!hi.is_empty()).then(|| EntityId::Binary(hi));
-    TypedRange::between(&EntityId::Binary(lo), end.as_ref())
+fn byte_range(range: impl std::borrow::Borrow<KeyRange>) -> Result<TypedRange> {
+    let bound = |bytes: &[u8]| {
+        let (tag, payload) = rtdb_storage_encoding::id::Handle::Binary(bytes).parts(&[0; 8]);
+        let mut handle = Vec::with_capacity(payload.len() + 1);
+        handle.push(tag);
+        handle.extend_from_slice(payload);
+        handle
+    };
+    let (lo, hi) = range.borrow();
+    TypedRange::new(bound(lo), (!hi.is_empty()).then(|| bound(hi)))
+}
+
+#[cfg(test)]
+#[test]
+fn borrowed_bounds_match_typed_ids_including_point_ranges_and_refusals() {
+    let cases: &[(&[u8], &[u8])] = &[
+        (b"", b""), (b"a", b""), (b"", b"\0"), (b"a\0\xff", b"a\0\xff\0"),
+        (b"\xff", b"\xff\0"), (b"bar", b"bar"), (b"a\0", b"a"),
+    ];
+    for &(lo, hi) in cases {
+        let range = (lo.to_vec(), hi.to_vec());
+        let end = (!hi.is_empty()).then(|| EntityId::Binary(hi.to_vec()));
+        let expected = TypedRange::between(&EntityId::Binary(lo.to_vec()), end.as_ref());
+        assert_eq!(byte_range(&range), expected);
+        assert_eq!(byte_range(range), expected);
+    }
 }
 
 async fn seek_limited_ranges(
@@ -1227,7 +1250,7 @@ impl SectionSource for DurableSections<'_> {
         let table = rtdb_typed_index::seek::Index::Expires.of(table);
         let captured = self.units.as_ref().ok_or_else(|| broken_read("The typed reader opens the expiry indexes it seeks"))?;
         let mut allowance = RowWindowAllowance::new(wanted);
-        let found = captured.seek_row_window(&table, &byte_range(range.clone())?, false, wanted, &mut allowance, budget).await?;
+        let found = captured.seek_row_window(&table, &byte_range(range)?, false, wanted, &mut allowance, budget).await?;
         let examined = found.entries.len();
         let mut entries = Vec::new();
         let mut last = None;
@@ -2458,7 +2481,7 @@ async fn columnar_window(
     let zone_map_ref = pruning_restriction(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
     while let Some((range, remaining)) = walk.current() {
-        let keys = byte_range(range.keys.clone())?;
+        let keys = byte_range(&range.keys)?;
         let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
         let found = source.range.seek_projected(
             &table, &[seek], predicate.valid, shown_from(defined, predicate.valid, source.cut),

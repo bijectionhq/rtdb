@@ -25,13 +25,6 @@ use ordered_reads_step::{self as step, Asked};
 
 use super::{read_capture::{CapturedHead, HeadAt}, read_files::{DatabaseFiles, ReadBudget}};
 
-/// One ordered range of entity ids to seek at the captured cut.
-pub struct OrderedSeek<'a> {
-    pub range: &'a TypedRange,
-    pub reverse: bool,
-    pub wanted: Option<usize>,
-}
-
 /// The keys one bounded window resolved, those without a surviving version included.
 pub(crate) struct RowKeyWindow {
     pub entries: Vec<(EntityId, Vec<StoredEvent>)>,
@@ -49,8 +42,10 @@ pub struct OrderedRanges<'a> {
 
 impl<'a> OrderedRanges<'a> {
     pub async fn open(head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
-        let table_list: Vec<_> = tables.iter().cloned().collect();
-        rtdb_fold_persisted::read::check_erasure_pending(head.fold(), cut.basis, &table_list).await?;
+        for table in tables {
+            let table_list = std::slice::from_ref(table);
+            rtdb_fold_persisted::read::check_erasure_pending(head.fold(), cut.basis, &table_list).await?;
+        }
         let head = head.read_at(cut).resident(tables).await?;
         let erasures = rtdb_fold_persisted::read::masks(head.fold());
         Ok(Self { head, storage, cut, erasures })
@@ -59,8 +54,7 @@ impl<'a> OrderedRanges<'a> {
     #[cfg(test)]
     pub(crate) fn head(&self) -> &HeadState { self.head.fold() }
 
-    pub async fn seek(&self, table: &TableRef, ranges: &[OrderedSeek<'_>], budget: &mut ReadBudget) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
-        let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
+    pub async fn seek(&self, table: &TableRef, seeks: &[KeySeek<'_>], budget: &mut ReadBudget) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
         let counts = |events: &[StoredEvent]| self.visible(table, events).is_some();
         let seek = self.storage.seek_ranges(&self.head, table, &seeks, &counts, &mut budget.0).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
@@ -84,16 +78,15 @@ impl<'a> OrderedRanges<'a> {
     /// no answer, and `stats` counts what it left out.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn seek_projected<T: Send>(
-        &self, table: &TableRef, ranges: &[OrderedSeek<'_>], valid: rtdb_read::filter::ValidSelect, valid_from: Timestamp,
+        &self, table: &TableRef, seeks: &[KeySeek<'_>], valid: rtdb_read::filter::ValidSelect, valid_from: Timestamp,
         counts: &(dyn Fn(&[rtdb_fold_persisted::persisted::ProjectedEvent<T>]) -> bool + Send + Sync),
         allowance: Option<&mut RowWindowAllowance>,
         zone_map: Option<&ZoneMapQuery>, stats: Option<&mut ZoneMapPruningStats>, budget: &mut ReadBudget,
         project: impl Fn(&rtdb_format::event::EventRef<'_>) -> Result<Option<T>> + Send + Sync,
         retained_bytes: impl Fn(&T) -> usize + Send + Sync,
     ) -> Result<rtdb_fold_persisted::persisted::RangeSeek<rtdb_fold_persisted::persisted::ProjectedEvent<T>>> {
-        let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
         let seek = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-            self.head.fold(), self.storage.engine_files(), table, self.cut, &seeks, valid, valid_from, counts, allowance, &mut budget.0,
+            self.head.fold(), self.storage.engine_files(), table, self.cut, seeks, valid, valid_from, counts, allowance, &mut budget.0,
             zone_map, stats, project, retained_bytes,
         ).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
