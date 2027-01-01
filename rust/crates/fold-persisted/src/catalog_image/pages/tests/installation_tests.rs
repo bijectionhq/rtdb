@@ -52,6 +52,29 @@ async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
 }
 
 #[test]
+fn largest_l0_count_follows_its_own_catalog_across_changes() {
+    let store = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(1 << 20)));
+    let other = TableRef::new("public", "other");
+    assert_eq!(empty.max_l0_count(), None);
+    let bare = empty.step(Version(1), &erase_of(other.clone(), 1)).unwrap();
+    assert_eq!(bare.max_l0_count(), Some(0));
+    let first = bare.step(Version(2), &flush(0, 1, 100)).unwrap();
+    assert_eq!(first.max_l0_count(), Some(1));
+    let second = first.step(Version(4), &flush(1, 3, 101)).unwrap();
+    assert_eq!(second.max_l0_count(), Some(2));
+    let mut branch = second.clone();
+    branch.tables.remove(&table());
+    assert_eq!(branch.max_l0_count(), Some(0));
+    branch.tables.remove(&other);
+    assert_eq!(branch.max_l0_count(), None);
+    assert_eq!(second.max_l0_count(), Some(2));
+    assert_eq!(first.max_l0_count(), Some(1));
+    assert_eq!(empty.max_l0_count(), None);
+}
+
+#[test]
 fn checkpoint_pages_follow_table_addition_rewrite_and_removal_without_reopening_scalar_edits() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
@@ -110,6 +133,7 @@ async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_change
     let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
     assert_eq!(installed.top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(), first.top_digest(rtdb_storage_encoding::coord::Lsn(0)).unwrap(), "PR-1: the image round-trips");
     assert_eq!(installed.l0_count(&table()), 1);
+    assert_eq!(installed.max_l0_count(), Some(1));
     let CatalogEvent::Publish(next) = flush(1, 2, 101) else { unreachable!() };
     assert_eq!(installed.decide(Version(3), &next), BoundedCatalogDecision::NotResident(table()));
     let head = DbHead::genesis([1; 16]);

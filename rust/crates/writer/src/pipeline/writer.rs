@@ -563,7 +563,7 @@ fn has_compaction_backlog(database: &WriterCore) -> bool {
     let limit = database.write_state.unpublished.limits().l0_files_per_table;
     database.seat.phase.prefix().is_some_and(|state| {
         let catalog = state.transactions.head().catalog();
-        catalog.tables().any(|table| writer_w32_step::is_crowded(catalog.l0_count(table), limit))
+        catalog.max_l0_count().is_some_and(|count| writer_w32_step::is_crowded(count, limit))
     })
 }
 

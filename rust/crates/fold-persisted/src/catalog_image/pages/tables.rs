@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
 use bytes::Bytes;
 use imbl::OrdMap;
@@ -151,11 +151,23 @@ enum ResidentTable<'a> {
 #[derive(Clone, Debug, Default)]
 pub(super) struct TopTables {
     slots: OrdMap<TableRef, TableSlot>,
+    /// Writer status asks on each publication, even when the file catalog is unchanged.
+    /// No slots and a slot with zero files differ at a limit of zero.
+    max_l0: OnceLock<Option<u32>>,
     /// Clean bodies borrowed by the next synchronous fold, separate from the dirty bodies written by a delta.
     prepared: OrdMap<TableRef, Arc<TableBody>>,
 }
 
 impl TopTables {
+    fn slots_mut(&mut self) -> &mut OrdMap<TableRef, TableSlot> {
+        self.max_l0.take();
+        &mut self.slots
+    }
+
+    fn max_l0_count(&self) -> Option<u32> {
+        *self.max_l0.get_or_init(|| self.slots.values().map(|slot| slot.scalars.counts.l0).max())
+    }
+
     /// Only changes to the table page affect reachability. Scalar
     /// edits such as a raised floor are encoded on the top page.
     pub(super) fn changed_pages<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = &'a TableRef> {
@@ -171,10 +183,10 @@ impl TopTables {
 
     pub(super) fn get(&self, table: &TableRef) -> Option<&TableSlot> { self.slots.get(table) }
 
-    pub(super) fn get_mut(&mut self, table: &TableRef) -> Option<&mut TableSlot> { self.slots.get_mut(table) }
+    pub(super) fn get_mut(&mut self, table: &TableRef) -> Option<&mut TableSlot> { self.slots_mut().get_mut(table) }
 
     #[cfg(test)]
-    pub(super) fn remove(&mut self, table: &TableRef) { self.slots.remove(table); }
+    pub(super) fn remove(&mut self, table: &TableRef) { self.slots_mut().remove(table); }
 
     pub(super) fn from_wire(entries: Vec<TopTable>, by_oid: &BTreeMap<u32, TableRef>) -> Result<Self> {
         let tables = entries.into_iter().map(|wire| {
@@ -234,7 +246,7 @@ impl TopTables {
         self.clear_prepared();
         let resident: Vec<_> = self.slots.iter().filter(|(_, slot)| slot.body.is_some()).map(|(table, _)| table.clone()).collect();
         for table in resident {
-            if let Some(slot) = self.slots.get_mut(&table) { slot.body = None; }
+            if let Some(slot) = self.slots_mut().get_mut(&table) { slot.body = None; }
         }
     }
 
@@ -262,7 +274,7 @@ impl TopTables {
             .map(|(table, _)| table.clone())
             .collect();
         for table in tables {
-            let slot = self.slots.get_mut(&table)
+            let slot = self.slots_mut().get_mut(&table)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A changed table has no slot"))?;
             let body = slot.body.as_ref().ok_or_else(|| {
                 Anomaly::from_code(crate::errors::DELTA, "A changed table's leaves are not resident")
@@ -317,12 +329,12 @@ impl TopTables {
         if self.slots.contains_key(table) { return Ok(()); }
         let body = TableBody { objects: OrdMap::new(), counts: LeafCounts::default(), cat: TableCat::default(), leaves: OrdMap::new() };
         let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves)))?;
-        self.slots.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, body: Some(Arc::new(body)) });
+        self.slots_mut().insert(table.clone(), TableSlot { scalars: Scalars::default(), page, body: Some(Arc::new(body)) });
         Ok(())
     }
 
     pub(super) fn edit_scalars(&mut self, table: &TableRef, edit: impl FnOnce(Scalars) -> Scalars) {
-        if let Some(slot) = self.slots.get_mut(table) { slot.scalars = edit(slot.scalars); }
+        if let Some(slot) = self.slots_mut().get_mut(table) { slot.scalars = edit(slot.scalars); }
     }
 
     /// Installs a table's new fold state, naming a fresh page for every leaf that changed and, when any child reference
@@ -356,7 +368,7 @@ impl TopTables {
         let body = Arc::new(TableBody::indexed(cat, leaves, previous.as_deref()));
         let TableCat { flushed, last_erase, forgotten, .. } = body.cat;
         let scalars = Scalars { flushed, last_erase, counts: body.counts, pruned_through, forgotten };
-        self.slots.insert(table.clone(), TableSlot { scalars, page, body: Some(body) });
+        self.slots_mut().insert(table.clone(), TableSlot { scalars, page, body: Some(body) });
         Ok(())
     }
 }
@@ -434,6 +446,9 @@ impl BoundedCatalog {
     pub fn image_complete(&self, frontier: Version) -> bool {
         self.tables.slots.values().all(|slot| slot.scalars.flushed <= frontier)
     }
+
+    /// Largest level-zero file count in this catalog, absent only for an empty catalog.
+    pub fn max_l0_count(&self) -> Option<u32> { self.tables.max_l0_count() }
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.counts.l0) }
 
