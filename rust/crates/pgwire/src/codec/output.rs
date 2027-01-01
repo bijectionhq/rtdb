@@ -22,6 +22,7 @@ use super::{
 mod output_w29_step;
 use output_w29_step::{IntegerCell, NullCell};
 mod arrow;
+pub(crate) use arrow::PrimitiveColumn;
 pub use arrow::{ArrowWrite, CellEncoder, encode_arrow, write_arrow_cell};
 
 #[derive(Debug, Default)]
@@ -37,7 +38,13 @@ impl SessionEnvironment {
     pub fn parameter(&self, name: &str) -> Option<&str> { self.parameters.get(name).and_then(Option::as_deref) }
     pub fn fallback(&self) -> PgType { Self::fallback_for(self.parameter("fallback_output_format")) }
     /// The type a `Default` column takes under a session's `fallback_output_format` setting.
-    pub fn fallback_for(setting: Option<&str>) -> PgType { match setting.map(str::to_ascii_lowercase).as_deref() { Some("json-ld" | "json_ld") => PgType::JsonLd, Some("transit") => PgType::Transit, _ => PgType::Json } }
+    pub fn fallback_for(setting: Option<&str>) -> PgType {
+        match setting {
+            Some(s) if s.eq_ignore_ascii_case("json-ld") || s.eq_ignore_ascii_case("json_ld") => PgType::JsonLd,
+            Some(s) if s.eq_ignore_ascii_case("transit") => PgType::Transit,
+            _ => PgType::Json,
+        }
+    }
 }
 
 /// Null and undefined produce no payload; other values retain their serialization reservation in the result.

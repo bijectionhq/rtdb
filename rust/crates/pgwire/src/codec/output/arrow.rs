@@ -1,8 +1,10 @@
 use arrow_array::{
-    FixedSizeBinaryArray,
+    BinaryArray, BooleanArray, FixedSizeBinaryArray, Float32Array, Float64Array,
+    Int8Array, Int16Array, Int32Array, Int64Array, StringArray,
     cast::AsArray,
     types::{Float16Type, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type},
 };
+use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, UnionMode};
 use rtdb_columnar::ArrowCell;
 use rtdb_storage_encoding::logical::{ListKind, LogicalType};
@@ -23,10 +25,7 @@ mod scalar;
 use arrow_step::{Stored, Wanted};
 use scalar::{json_integer, range_bounds, temporal_text, write_scalar};
 
-/// Passive per-column PostgreSQL wire cell encoder.
-///
-/// Replaces the three-tier fallback (`write_arrow_cell` -> `direct_primitive` -> `encode_arrow`)
-/// with a single column-bound encoder.
+/// PostgreSQL type, format and logical interpretation of a result column.
 pub struct CellEncoder<'a> {
     ty: PgType,
     format: Format,
@@ -114,20 +113,20 @@ fn write_primitive_cell(
     row: usize,
     output: &mut impl Write,
 ) -> Result<ArrowWrite> {
-    let stored = stored_as(field, array.data_type());
-    if arrow_step::is_annotated(!field.metadata().is_empty(), matches!(stored, Stored::Uuid)) {
-        return Ok(ArrowWrite::Unsupported);
-    }
     if let DataType::Union(fields, UnionMode::Dense) = array.data_type() {
+        if arrow_step::is_annotated(!field.metadata().is_empty(), false) {
+            return Ok(ArrowWrite::Unsupported);
+        }
         return write_active_child(ty, format, fields, array, row, output);
     }
-    if !arrow_step::fits(stored, wanted_as(ty), field.is_nullable()) {
+    let Some(column) = PrimitiveColumn::bind(ty, format, field, array) else {
         return Ok(ArrowWrite::Unsupported);
+    };
+    if column.write(row, &mut String::new(), output)? {
+        Ok(ArrowWrite::Written)
+    } else {
+        Ok(ArrowWrite::Null)
     }
-    if matches!(stored, Stored::Null) || array.is_null(row) {
-        return Ok(ArrowWrite::Null);
-    }
-    write_stored(stored, ty, format == Format::Binary, array, row, output)
 }
 
 /// Writes the cell that the row of a dense union names.
@@ -191,81 +190,102 @@ fn wanted_as(ty: PgType) -> Wanted {
     }
 }
 
-/// Writes a cell that is not null and that [`arrow_step::fits`] admits as `ty`.
-fn write_stored(
-    stored: Stored,
+/// A physical column whose interpretation and downcast hold for every row of this batch.
+pub(crate) struct PrimitiveColumn<'a> {
     ty: PgType,
-    binary: bool,
-    array: &dyn arrow_array::Array,
-    row: usize,
-    output: &mut impl Write,
-) -> Result<ArrowWrite> {
-    match stored {
-        Stored::Integer => write_stored_integer(ty, binary, array, row, output)?,
-        Stored::Float => write_stored_float(ty, binary, array, row, output)?,
-        Stored::Boolean => write_boolean(array.as_boolean().value(row), binary, output)?,
-        Stored::Text => write_bytes(output, array.as_string::<i32>().value(row).as_bytes())?,
-        Stored::Bytes => write_binary(array.as_binary::<i32>().value(row), binary, output)?,
-        Stored::FixedBytes => write_binary(fixed_bytes(array, row, "Invalid result binary array")?, binary, output)?,
-        Stored::Uuid => write_uuid(fixed_bytes(array, row, "Invalid result UUID array")?, binary, output)?,
-        Stored::Null | Stored::Other => return Ok(ArrowWrite::Unsupported),
+    format: Format,
+    nulls: Option<&'a NullBuffer>,
+    values: Values<'a>,
+}
+
+#[derive(Clone, Copy)]
+enum Values<'a> {
+    Null,
+    Int8(&'a Int8Array),
+    Int16(&'a Int16Array),
+    Int32(&'a Int32Array),
+    Int64(&'a Int64Array),
+    Float32(&'a Float32Array),
+    Float64(&'a Float64Array),
+    Boolean(&'a BooleanArray),
+    Text(&'a StringArray),
+    Bytes(&'a BinaryArray),
+    FixedBytes(&'a FixedSizeBinaryArray),
+    Uuid(&'a FixedSizeBinaryArray),
+}
+
+impl<'a> PrimitiveColumn<'a> {
+    pub(crate) fn bind(
+        ty: PgType, format: Format, field: &arrow_schema::Field, array: &'a dyn arrow_array::Array,
+    ) -> Option<Self> {
+        let stored = stored_as(field, array.data_type());
+        if arrow_step::is_annotated(!field.metadata().is_empty(), matches!(stored, Stored::Uuid))
+            || !arrow_step::fits(stored, wanted_as(ty), field.is_nullable())
+        {
+            return None;
+        }
+        let values = match stored {
+            Stored::Null => Values::Null,
+            Stored::Integer => match array.data_type() {
+                DataType::Int8 => Values::Int8(array.as_primitive_opt::<Int8Type>()?),
+                DataType::Int16 => Values::Int16(array.as_primitive_opt::<Int16Type>()?),
+                DataType::Int32 => Values::Int32(array.as_primitive_opt::<Int32Type>()?),
+                DataType::Int64 => Values::Int64(array.as_primitive_opt::<Int64Type>()?),
+                _ => return None,
+            },
+            Stored::Float => match array.data_type() {
+                DataType::Float32 => Values::Float32(array.as_primitive_opt::<Float32Type>()?),
+                DataType::Float64 => Values::Float64(array.as_primitive_opt::<Float64Type>()?),
+                _ => return None,
+            },
+            Stored::Boolean => Values::Boolean(array.as_boolean_opt()?),
+            Stored::Text => Values::Text(array.as_string_opt::<i32>()?),
+            Stored::Bytes => Values::Bytes(array.as_binary_opt::<i32>()?),
+            Stored::FixedBytes => Values::FixedBytes(array.as_any().downcast_ref::<FixedSizeBinaryArray>()?),
+            Stored::Uuid => Values::Uuid(array.as_any().downcast_ref::<FixedSizeBinaryArray>()?),
+            Stored::Other => return None,
+        };
+        Some(Self { ty, format, nulls: array.nulls(), values })
     }
-    Ok(ArrowWrite::Written)
-}
 
-fn write_stored_integer(
-    ty: PgType,
-    binary: bool,
-    array: &dyn arrow_array::Array,
-    row: usize,
-    output: &mut impl Write,
-) -> Result<()> {
-    let value = match array.data_type() {
-        DataType::Int8 => i64::from(array.as_primitive::<Int8Type>().value(row)),
-        DataType::Int16 => i64::from(array.as_primitive::<Int16Type>().value(row)),
-        DataType::Int32 => i64::from(array.as_primitive::<Int32Type>().value(row)),
-        _ => array.as_primitive::<Int64Type>().value(row),
-    };
-    write_integer(ty, if binary { Format::Binary } else { Format::Text }, i128::from(value), output)
-}
-
-fn write_stored_float(
-    ty: PgType,
-    binary: bool,
-    array: &dyn arrow_array::Array,
-    row: usize,
-    output: &mut impl Write,
-) -> Result<()> {
-    let single = array.as_primitive_opt::<Float32Type>().map(|values| values.value(row));
-    match (ty, single) {
-        (PgType::Float4, Some(value)) => write_float4(value, binary, output),
-        (PgType::Float4, None) => write_float4(array.as_primitive::<Float64Type>().value(row) as f32, binary, output),
-        (_, Some(value)) => write_float8(f64::from(value), binary, output),
-        (_, None) => write_float8(array.as_primitive::<Float64Type>().value(row), binary, output),
+    pub(crate) fn write(&self, row: usize, scratch: &mut String, output: &mut impl Write) -> Result<bool> {
+        if self.nulls.is_some_and(|nulls| nulls.is_null(row)) {
+            return Ok(false);
+        }
+        let binary = self.format == Format::Binary;
+        match self.values {
+            Values::Null => return Ok(false),
+            Values::Int8(a) => write_integer(self.ty, self.format, i128::from(a.value(row)), output)?,
+            Values::Int16(a) => write_integer(self.ty, self.format, i128::from(a.value(row)), output)?,
+            Values::Int32(a) => write_integer(self.ty, self.format, i128::from(a.value(row)), output)?,
+            Values::Int64(a) => write_integer(self.ty, self.format, i128::from(a.value(row)), output)?,
+            Values::Float32(a) if self.ty == PgType::Float4 => write_float4(a.value(row), binary, scratch, output)?,
+            Values::Float32(a) => write_float8(f64::from(a.value(row)), binary, scratch, output)?,
+            Values::Float64(a) if self.ty == PgType::Float4 => write_float4(a.value(row) as f32, binary, scratch, output)?,
+            Values::Float64(a) => write_float8(a.value(row), binary, scratch, output)?,
+            Values::Boolean(a) => write_bytes(output, &[super::output_w29_step::boolean_byte(binary, a.value(row))])?,
+            Values::Text(a) => write_bytes(output, a.value(row).as_bytes())?,
+            Values::Bytes(a) => write_binary(a.value(row), binary, output)?,
+            Values::FixedBytes(a) => write_binary(a.value(row), binary, output)?,
+            Values::Uuid(a) => write_uuid(a.value(row), binary, output)?,
+        }
+        Ok(true)
     }
 }
 
-fn write_float4(value: f32, binary: bool, output: &mut impl Write) -> Result<()> {
+fn write_float4(value: f32, binary: bool, scratch: &mut String, output: &mut impl Write) -> Result<()> {
     if binary {
         write_bytes(output, &value.to_be_bytes())
     } else {
-        write_bytes(output, rtdb_scalar::float_text::java_f32_text(value).as_bytes())
+        super::write_float_cell(f64::from(value), Some(value), scratch, output)
     }
 }
 
-fn write_float8(value: f64, binary: bool, output: &mut impl Write) -> Result<()> {
+fn write_float8(value: f64, binary: bool, scratch: &mut String, output: &mut impl Write) -> Result<()> {
     if binary {
         write_bytes(output, &value.to_be_bytes())
     } else {
-        write_bytes(output, rtdb_scalar::float_text::java_f64_text(value).as_bytes())
-    }
-}
-
-fn write_boolean(value: bool, binary: bool, output: &mut impl Write) -> Result<()> {
-    if binary {
-        write_bytes(output, &[u8::from(value)])
-    } else {
-        write_bytes(output, if value { b"t" } else { b"f" })
+        super::write_float_cell(value, None, scratch, output)
     }
 }
 

@@ -1,6 +1,7 @@
 //! PostgreSQL row and Transit value encoding, with charged storage.
 
 use super::*;
+use crate::codec::PrimitiveColumn;
 use bytes::{Bytes, BytesMut};
 
 pub(super) fn decode_transit_argument(
@@ -21,6 +22,42 @@ pub(super) fn decode_transit_argument(
             .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?,
     )?;
     Ok((field, array, charge))
+}
+
+/// The array borrow ends with the delivery chunk, even when the portal keeps its layout.
+pub(super) enum ResultColumn<'a> {
+    Primitive(PrimitiveColumn<'a>),
+    Cell { encoder: CellEncoder<'a>, field: &'a arrow_schema::Field, array: &'a dyn arrow_array::Array },
+}
+
+impl<'a> ResultColumn<'a> {
+    pub(super) fn bind(
+        encoder: CellEncoder<'a>, field: &'a arrow_schema::Field, array: &'a dyn arrow_array::Array,
+    ) -> Self {
+        match PrimitiveColumn::bind(encoder.pg_type(), encoder.format(), field, array) {
+            Some(values) => Self::Primitive(values),
+            None => Self::Cell { encoder, field, array },
+        }
+    }
+
+    pub(super) fn write(
+        &self, row: usize, memory: &Arc<MemoryBudget>, scratch: &mut String, out: &mut DataRow,
+    ) -> Result<()> {
+        match self {
+            Self::Primitive(values) => {
+                let mut payload = DataRowPayload::new(out, true);
+                if values.write(row, scratch, &mut payload)? {
+                    payload.finish()
+                } else {
+                    payload.row.null_cell()
+                }
+            }
+            Self::Cell { encoder, field, array } => {
+                let cell = rtdb_columnar::ArrowCell { field, array: *array, row };
+                write_cell(encoder, cell, memory, out)
+            }
+        }
+    }
 }
 
 pub(super) fn write_cell(
@@ -162,6 +199,67 @@ impl std::io::Write for DataRowPayload<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bound_arrays_keep_sliced_validity_and_wire_bytes_in_both_formats() {
+        let memory = MemoryBudget::new(1 << 20);
+        let environment = SessionEnvironment::default();
+        let mut scratch = String::with_capacity(64);
+        let allocation = scratch.as_ptr();
+        let mut out = DataRow::new(&memory).unwrap();
+        for (ty, value) in [
+            (PgType::Int2, Value::I8(-128)),
+            (PgType::Int4, Value::I16(i16::MIN)),
+            (PgType::Int8, Value::I32(i32::MAX)),
+            (PgType::Int8, Value::I64(i64::MIN)),
+            (PgType::Bool, Value::Bool(false)),
+            (PgType::Text, Value::Utf8("é".into())),
+            (PgType::Bytes, Value::Binary(vec![0, 0xff])),
+            (PgType::Bytes, Value::FixedSizeBinary(vec![9, 0, 1])),
+            (PgType::Uuid, Value::Uuid([42; 16])),
+            (PgType::Float4, Value::F32(f32::from_bits(0x7fc0_1345))),
+            (PgType::Float4, Value::F64(-0.0)),
+            (PgType::Float8, Value::F32(1.0 / 3.0)),
+            (PgType::Float8, Value::F64(f64::from_bits(1))),
+        ] {
+            let logical = value.logical_type().maybe();
+            let field = rtdb_columnar::to_field("v", &logical).unwrap();
+            let array = rtdb_columnar::copy_array(&logical, &[value.clone(), Value::Null, value.clone()]).unwrap();
+            let slice = array.slice(1, 2);
+            for format in [Format::Binary, Format::Text] {
+                let encoder = CellEncoder::new(ty, format, &logical, &environment);
+                let bound = ResultColumn::bind(encoder, &field, slice.as_ref());
+                assert!(matches!(bound, ResultColumn::Primitive(_)), "{ty:?}");
+                out.bytes.clear();
+                bound.write(0, &memory, &mut scratch, &mut out).unwrap();
+                bound.write(1, &memory, &mut scratch, &mut out).unwrap();
+                let payload = crate::codec::encode_value(ty, format, &value, &environment).unwrap();
+                assert_eq!(&out.bytes[..4], &(-1i32).to_be_bytes());
+                assert_eq!(&out.bytes[4..8], &(payload.len() as i32).to_be_bytes());
+                assert_eq!(&out.bytes[8..], payload.as_slice());
+                assert_eq!(scratch.as_ptr(), allocation);
+            }
+        }
+        assert!(!scratch.is_empty());
+    }
+
+    #[test]
+    fn default_columns_keep_the_session_dialect_and_annotated_text_keeps_its_codec() {
+        for (setting, expected) in [
+            (None, PgType::Json), (Some("Json-LD"), PgType::JsonLd), (Some("JSON_ld"), PgType::JsonLd),
+            (Some("TraNSit"), PgType::Transit), (Some("jsonld"), PgType::Json),
+        ] {
+            assert_eq!(SessionEnvironment::fallback_for(setting), expected);
+        }
+        let value = Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("topic/é"));
+        let logical = value.logical_type();
+        let field = rtdb_columnar::to_field("k", &logical).unwrap();
+        let array = rtdb_columnar::copy_array(&logical, &[value]).unwrap();
+        let environment = SessionEnvironment::default();
+        let encoder = CellEncoder::new(PgType::Keyword, Format::Text, &logical, &environment);
+        let bound = ResultColumn::bind(encoder, &field, array.as_ref());
+        assert!(matches!(bound, ResultColumn::Cell { .. }));
+    }
 
     #[test]
     fn shorter_rows_reuse_the_whole_charge_and_omit_the_previous_tail() {

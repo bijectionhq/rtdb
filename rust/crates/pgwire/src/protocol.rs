@@ -10,7 +10,7 @@ use rtdb_session::settings::ToldSettings;
 use rtdb_session::txn::Lone;
 use rtdb_session::restart::{judged_loss, on_newest_root};
 mod row_codec;
-use row_codec::{DataRow, decode_transit_argument, write_cell};
+use row_codec::{DataRow, ResultColumn, decode_transit_argument};
 
 use crate::codec::{CellEncoder, Format, SessionEnvironment};
 use rtdb_storage_encoding::pg_type::PgType;
@@ -1423,19 +1423,21 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
         return Err(protocol("Result batch differs from the prepared column descriptors").into());
     }
     let schema = batch.schema_ref();
-    let scratch = columns.len().checked_mul(std::mem::size_of::<CellEncoder<'_>>())
+    let scratch = columns.len().checked_mul(std::mem::size_of::<ResultColumn<'_>>())
         .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| protocol("Result encoders are too large"))?;
     let _scratch = memory.reserve(scratch)?;
-    let encoders: Vec<_> = columns.iter().zip(&layout.types)
-        .map(|(column, ty)| CellEncoder::new(column.ty, column.format, ty, environment))
+    let encoders: Vec<_> = columns.iter().zip(&layout.types).enumerate()
+        .map(|(index, (column, ty))| {
+            let encoder = CellEncoder::new(column.ty, column.format, ty, environment);
+            ResultColumn::bind(encoder, schema.field(index), batch.column(index).as_ref())
+        })
         .collect();
     let mut body = DataRow::new(memory)?;
+    let mut float_text = String::new();
     for row in rows {
         body.begin(count)?;
-        for (index, encoder) in encoders.iter().enumerate() {
-            let array = batch.column(index).as_ref();
-            let cell = rtdb_columnar::ArrowCell { field: schema.field(index), array, row };
-            write_cell(encoder, cell, memory, &mut body)?;
+        for encoder in &encoders {
+            encoder.write(row, memory, &mut float_text, &mut body)?;
         }
         writer.finish_frame(body.frame()?).await?;
     }
@@ -1521,6 +1523,7 @@ fn bind_portal_columns(columns: &Arc<[Column]>, formats: &[Format], memory: &Arc
 #[cfg(test)]
 mod tests {
     use rtdb_columnar::ArrowCell;
+    use super::row_codec::write_cell;
     use super::*;
 
     #[tokio::test]
