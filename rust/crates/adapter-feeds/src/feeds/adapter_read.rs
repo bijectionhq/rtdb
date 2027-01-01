@@ -1744,7 +1744,7 @@ pub enum AdapterReadEvidence {
 struct ColumnarPut {
     key: Vec<u8>,
     place: Vec<u8>,
-    units: Vec<Vec<u8>>,
+    units: BTreeSet<Vec<u8>>,
     expires: Option<i64>,
     written: Option<Basis>,
     /// Keep the page array and dense put offset together until history resolution and ordering finish.
@@ -1765,7 +1765,6 @@ impl ColumnarPut {
 }
 
 struct ColumnarSlice {
-    key: Vec<u8>,
     version: VersionId,
     put: Arc<ColumnarPut>,
     valid: ValidTime,
@@ -1790,41 +1789,8 @@ fn physical_float(cell: rtdb_columnar::ArrowCell<'_>) -> Option<f64> {
         .map(|arr| f64::from(arr.value(cell.row)))
 }
 
-fn extract_columnar_units(event: &EventRef<'_>, table: &TableName) -> Result<Vec<Vec<u8>>> {
-    let Some((field, array, row)) = event.put_column(rtdb_schema::model::UNITS) else {
-        return Ok(Vec::new());
-    };
-    let cell = rtdb_columnar::ArrowCell { field, array, row };
-    if cell.is_undefined()? {
-        return Ok(Vec::new());
-    }
-    let list = cell
-        .list()
-        .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("A row of {table} holds units that are not a list")))?;
-    let mut units = BTreeSet::new();
-    for item in list {
-        let bytes = item
-            .binary()
-            .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("A row of {table} holds a unit that is not binary")))?;
-        units.insert(bytes.to_vec());
-    }
-    Ok(units.into_iter().collect())
-}
-
 fn extract_event_expiry(event: &EventRef<'_>, has_expires: bool) -> Result<Option<i64>> {
-    if !has_expires {
-        return Ok(None);
-    }
-    let Some((field, array, row)) = event.put_column(rtdb_schema::model::EXPIRES) else {
-        return Ok(None);
-    };
-    let cell = rtdb_columnar::ArrowCell { field, array, row };
-    if cell.is_null()? {
-        return Ok(None);
-    }
-    cell.timestamp_micros()
-        .map(Some)
-        .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "A stored expiry is not a timestamp"))
+    if has_expires { cells::event_expiry(event) } else { Ok(None) }
 }
 
 fn decode_columnar_cells(
@@ -1872,15 +1838,15 @@ fn columnar_put<'a>(
         }
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
         let (keyed_place, id) = checked_place(defined, event, key)?;
-        let units = extract_columnar_units(event, &defined.def.table)?;
+        let units = cells::event_unit_set(event, &defined.def.table)?;
         let expires = extract_event_expiry(event, defined.def.expires)?;
         let written = cells::event_written_basis(event);
         let mut charged = key.len() + keyed_place.len() + id.len() + 64
-            + units.iter().map(|u| u.len() + 24).sum::<usize>();
+            + units.iter().map(|u| u.len() + rtdb_value::model::entry_bytes::<Vec<u8>, ()>()).sum::<usize>();
         let cells_vec = decode_columnar_cells(event, &defined.def.columns, needed_cols, &mut charged);
         Ok(Some(ColumnarPut {
             key: key.to_vec(),
-            place: keyed_place.to_vec(),
+            place: keyed_place,
             units,
             expires,
             written,
@@ -2429,9 +2395,9 @@ fn push_columnar_slice(
             "The row window has too many surviving valid-time slices",
         )
     })?;
-    // The fetch charged the put, which every slice shares. A slice adds its own slot and key.
-    budget.charge((std::mem::size_of::<ColumnarSlice>() + put.key.len()) as u64)?;
-    slices.push(ColumnarSlice { key: put.key.clone(), version, put, valid, origin });
+    // The fetch charged the put and its key, shared across every slice of this version.
+    budget.charge(std::mem::size_of::<ColumnarSlice>() as u64)?;
+    slices.push(ColumnarSlice { version, put, valid, origin });
     Ok(())
 }
 
@@ -2463,9 +2429,9 @@ async fn collect_columnar_entries(
 }
 
 fn finalize_columnar_slices(plan: &engine_read::PrimaryColumnarPlan<'_>, slices: &mut Vec<ColumnarSlice>) -> Result<()> {
-    slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
-    slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
-    plan.check_order(slices.iter().map(|slice| (slice.key.as_slice(), slice.valid.from)))
+    slices.retain(|slice| plan.admits_slice(&slice.put.key, &slice.put.place, &slice.valid));
+    slices.sort_unstable_by(|a, b| plan.compare_slices((&a.put.key, a.valid.from), (&b.put.key, b.valid.from)));
+    plan.check_order(slices.iter().map(|slice| (slice.put.key.as_slice(), slice.valid.from)))
 }
 
 /// Whether one of the versions of a key is a row that lives at `at`.
@@ -2555,7 +2521,7 @@ fn release_unused_window_charge(
     let kept = slices.iter().take(output_end).enumerate()
         .filter(|(row, _)| mask.is_none_or(|bits| bits.value(*row)))
         .fold(0u64, |bytes, (_, slice)| {
-            let slot = std::mem::size_of::<ColumnarSlice>().saturating_add(slice.key.len());
+            let slot = std::mem::size_of::<ColumnarSlice>();
             bytes.saturating_add(slot.saturating_add(columnar_put_bytes(&slice.put)) as u64)
         });
     rtdb_budget::admission::Admission::release(budget, window_charge.saturating_sub(kept));
@@ -2571,7 +2537,7 @@ fn record_window_erasure(
 ) -> Result<()> {
     if track_erasure {
         for slice in slices.iter().take(examined_end) {
-            engine_read::PrimaryColumnarPlan::record_erasure(erasure, table, slice.version, &slice.put.units, budget)?;
+            erasure.add_version(table, slice.version, &slice.put.units, budget)?;
         }
     }
     Ok(())
@@ -2677,7 +2643,7 @@ pub fn project_event_batch_columnar(
         let origin = recorded_origin(own_database, put.written, header)
             .unwrap_or(AdapterOrigin::Committed { database: None, position: 0 });
         slices.push(ColumnarSlice {
-            key: put.key.clone(), version: header.version().into(), put: Arc::new(put), valid, origin,
+            version: header.version().into(), put: Arc::new(put), valid, origin,
         });
     }
     let mut result = build_wire_batch_from_slices(defined, &slices, &needed, false)?;
@@ -2938,13 +2904,13 @@ fn projected_typed_put<'a>(
         }
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
         let (keyed_place, id) = checked_place(defined, event, key)?;
-        let units: BTreeSet<Vec<u8>> = extract_columnar_units(event, &defined.def.table)?.into_iter().collect();
+        let units = cells::event_unit_set(event, &defined.def.table)?;
         let expires = extract_event_expiry(event, defined.def.expires)?;
         let written = cells::event_written_basis(event);
         let columns = decode_projected_columns(defined, event, &needed_columns, written.map(|b| b.position()))?;
         Ok(Some((
             Row {
-                key: rtdb_schema::model::PrimaryKey { prefix: keyed_place.to_vec(), suffix: id.to_vec() },
+                key: rtdb_schema::model::PrimaryKey { prefix: keyed_place, suffix: id.to_vec() },
                 units,
                 valid: ValidTime::ALWAYS,
                 expires,
@@ -3627,6 +3593,53 @@ mod columnar_read_tests {
         }
         let batch = build_event_batch(&stored, Some(put_fields), None).unwrap();
         EventBatch::new(batch).unwrap()
+    }
+
+    #[test]
+    fn temporal_slices_share_the_decoded_key_and_record_the_same_unit_set_once() {
+        let defined = test_def();
+        let row = Row {
+            key: rtdb_schema::model::PrimaryKey { prefix: b"u\0s".to_vec(), suffix: b"order\0".to_vec() },
+            units: BTreeSet::from([b"tenant".to_vec(), b"user".to_vec()]),
+            valid: ValidTime { from: 10, to: Some(40) }, expires: Some(9000),
+            columns: BTreeMap::from([("amount".into(), TV::Int64(42))]),
+        };
+        let key = row.key();
+        let page = make_event_batch(&defined, [7; 16], &[(row.clone(), 6, None)]);
+        let event = page.borrow_event(0).unwrap();
+        let needed = vec![true; defined.def.columns.len()];
+        let put = Arc::new(columnar_put(&defined, None, RowAccess::All, &needed)(&event).unwrap().unwrap());
+        assert_eq!(put.units, row.units);
+        assert_eq!(put.place, row.key.prefix);
+        let (projected, _) = projected_typed_put(&defined, None, RowAccess::All, &needed)(&event).unwrap().unwrap();
+        assert_eq!(projected.key, row.key);
+        assert_eq!(projected.units, row.units);
+        assert_eq!(projected.expires, row.expires);
+
+        let mut budget = ReadBudget::new(1 << 20).unwrap();
+        let version = VersionId::from(event.header().version());
+        let origin = AdapterOrigin::Committed { database: None, position: 6 };
+        let mut slices = Vec::new();
+        let mut remaining = 2;
+        let before = budget.0.charged();
+        for (from, to) in [(10, 20), (30, 40)] {
+            push_columnar_slice(
+                &key, version, Arc::clone(&put), ValidTime { from, to: Some(to) }, origin, &mut remaining, &mut slices, &mut budget,
+            ).unwrap();
+        }
+        assert_eq!(remaining, 0);
+        assert_eq!(budget.0.charged() - before, 2 * std::mem::size_of::<ColumnarSlice>() as u64);
+        assert!(slices.iter().all(|slice| std::ptr::eq(slice.put.key.as_ptr(), put.key.as_ptr())));
+
+        let table = defined.def.table.table_ref();
+        let mut evidence = rtdb_read::query_witness::AnswerErasure::default();
+        record_window_erasure(true, &mut evidence, &table, &slices, 1, &mut budget).unwrap();
+        let first = budget.0.charged();
+        record_window_erasure(true, &mut evidence, &table, &slices, 2, &mut budget).unwrap();
+        assert_eq!(budget.0.charged(), first);
+        let mut expected = rtdb_read::query_witness::AnswerErasure::default();
+        expected.add_version(&table, version, &row.units, &mut budget).unwrap();
+        assert_eq!(evidence, expected);
     }
 
     #[test]

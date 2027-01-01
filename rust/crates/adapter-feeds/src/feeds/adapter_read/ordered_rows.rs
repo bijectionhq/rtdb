@@ -7,7 +7,7 @@ use rtdb_index::{encoding::decode_ordered_entry, section::SignedEntry};
 use rtdb_query::sections::{
     index_seek::{OrderedPage, OrderedRun},
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices},
-    read::{PrimaryColumnarPlan, RowPage, SECTION_PAGE_WORK, empty_columnar_batch, primary_keyset},
+    read::{RowPage, SECTION_PAGE_WORK, empty_columnar_batch, primary_keyset},
     seek::ordered_footprint,
 };
 use rtdb_read::{
@@ -267,8 +267,8 @@ impl<'a> Scan<'a, '_> {
     ) -> Result<()> {
         out.progress.examined += 1;
         if self.read.records() {
-            let units: Vec<Vec<u8>> = base.into_iter().flat_map(|row| row.units.iter().cloned()).collect();
-            PrimaryColumnarPlan::record_erasure(&mut out.erasure, self.table, version, &units, budget)?;
+            out.erasure.add_version_id(self.table, version, budget)?;
+            if let Some(row) = base { out.erasure.add_units(row, budget)?; }
         }
         Ok(())
     }

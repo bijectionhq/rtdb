@@ -234,8 +234,16 @@ pub fn attached_units(cells: &StructFields<Stored>, table: &TableName) -> Result
 
 fn unit_set<'a>(units: impl Iterator<Item = Result<&'a [u8]>>) -> Result<BTreeSet<Vec<u8>>> {
     let mut out = BTreeSet::new();
-    for unit in units { out.insert(unit?.to_vec()); }
+    for unit in units {
+        let unit = unit?;
+        if !out.contains(unit) { out.insert(unit.to_vec()); }
+    }
     Ok(out)
+}
+
+/// The ordered, distinct erasure attachments of a retained event.
+pub fn event_unit_set(event: &EventRef<'_>, table: &TableName) -> Result<BTreeSet<Vec<u8>>> {
+    unit_set(event_units(event, table)?)
 }
 
 /// The typed row a stored version holds, read under `defined`, with its valid time from the stored `valid` interval: a
@@ -301,7 +309,7 @@ pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<
         defined,
         primary_key(defined, key, || event_binary(event, KEY_PREFIX), None)?,
         event.header().valid_time,
-        || unit_set(event_units(event, &defined.def.table)?),
+        || event_unit_set(event, &defined.def.table),
         || columnar::event_expiry(event),
         || event_written_position(event), None, |_| Ok(()),
         |name, ty| columnar::event_column_value(event, name, ty),
