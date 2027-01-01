@@ -226,7 +226,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn ensure_meta_advanced(&mut self) -> Result<()> {
-        if !self.meta_advanced {
+        if candidate_step::needs_meta_advance(self.meta_advanced) {
             self.meta = self.meta.advance(self.cut)?;
             self.meta_advanced = true;
         }

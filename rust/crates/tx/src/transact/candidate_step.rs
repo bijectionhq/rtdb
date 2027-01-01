@@ -339,3 +339,10 @@ pub fn label_column_type_valid(
 pub fn tighten_valid_floor(current: i64, candidate: i64) -> i64 {
     if candidate < current { candidate } else { current }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !advanced,
+))]
+pub(super) fn needs_meta_advance(advanced: bool) -> bool {
+    !advanced
+}

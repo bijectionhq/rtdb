@@ -210202,7 +210202,15 @@
         "rtdb_tx::typed::routers::routers_step::carried_bytes": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::request_tag": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::restore_marker": "rust/crates/tx/src/typed/routers/routers_step.rs",
-        "rtdb_tx::typed::routers::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs"
+        "rtdb_tx::typed::routers::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::submission_step::applied_ops": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::submission_step::author_matches": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::submission_step::counter_actor": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::submission_step::kept": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::submission_step::maintenance": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+        "rtdb_tx::transact::candidate_step::needs_meta_advance": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::submission_step::recorded_premises": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs"
       },
       "controls": {
         "wire_number_len_forgets_the_key": {
@@ -216108,6 +216116,62 @@
           "find": "else { return Err(Misplaced::Exhausted); };",
           "replace": "else { return Err(Misplaced::NotAdjacent); };",
           "defect": "Report a cut at the last position as not adjacent."
+        },
+        "tx_applied_ops": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::submission_step::applied_ops",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+          "find": "Answered::Applied => Some(ops),",
+          "replace": "Answered::Applied => None,",
+          "defect": "Hide the applied operations from replay."
+        },
+        "tx_author_matches": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::submission_step::author_matches",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+          "find": "seated && same_slot && same_digest",
+          "replace": "seated && same_slot",
+          "defect": "Accept a different author fingerprint."
+        },
+        "tx_counter_actor": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::submission_step::counter_actor",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+          "find": "    if has_counter { actor }",
+          "replace": "    if !has_counter { actor }",
+          "defect": "Keep the actor only for arms without a counter."
+        },
+        "tx_kept": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::submission_step::kept",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+          "find": "matches!(answered, Answered::Applied | Answered::Full)",
+          "replace": "matches!(answered, Answered::Applied)",
+          "defect": "Discard the arm when the bound is full."
+        },
+        "tx_maintenance": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::submission_step::maintenance",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+          "find": "if sweep && !publishes",
+          "replace": "if sweep",
+          "defect": "Treat a publication as maintenance."
+        },
+        "tx_needs_meta_advance": {
+          "function": "rtdb_tx::transact::candidate_step::needs_meta_advance",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "    !advanced",
+          "replace": "    advanced",
+          "defect": "Advance metadata only after the first cut has already been installed."
+        },
+        "tx_recorded_premises": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::submission_step::recorded_premises",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+          "find": "!whole && kept(answered)",
+          "replace": "!whole",
+          "defect": "Infer premises for a refused arm."
+        },
+        "tx_sole": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::submission_step::sole",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/submission_step.rs",
+          "find": "if kept(answered) && !guarded",
+          "replace": "if kept(answered)",
+          "defect": "Expose a guarded submission as a sole arm."
         }
       }
     },

@@ -17,6 +17,8 @@ mod change_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submission_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_w32_step;
@@ -151,10 +153,6 @@ struct SubmissionView<'a> {
 }
 
 impl<'a> SubmissionView<'a> {
-    fn kept(answered: Answered) -> bool {
-        matches!(answered, Answered::Applied | Answered::Full)
-    }
-
     fn from_recorded(sub: &'a RecordedSubmission) -> Self {
         Self {
             principal: &sub.principal,
@@ -162,16 +160,16 @@ impl<'a> SubmissionView<'a> {
             counter_actor: sub.counter_actor,
             publication_manifest: sub.publication_manifest,
             answered: sub.answered,
-            has_premises: sub.sole().is_none() && Self::kept(sub.answered),
+            has_premises: submission_step::recorded_premises(sub.answered, sub.sole().is_some()),
             submit: &sub.submit,
             kept_ops: sub.kept_ops(),
         }
     }
 
     fn from_author(author: &'a AuthorSubmission<'a>, answered: Answered) -> Self {
-        let kept_ops: &[adapter::Mutation] = if Self::kept(answered) { &author.submit.ops } else { &[] };
+        let kept_ops: &[adapter::Mutation] = if submission_step::kept(answered) { &author.submit.ops } else { &[] };
         let has_counter = kept_ops.iter().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_)));
-        let counter_actor = has_counter.then_some(author.counter_actor).flatten();
+        let counter_actor = submission_step::counter_actor(has_counter, author.counter_actor);
         Self {
             principal: &author.principal,
             expected_incarnation: author.expected_incarnation,
@@ -185,22 +183,13 @@ impl<'a> SubmissionView<'a> {
     }
 
     fn sole(&self) -> Option<&'a adapter::Submit> {
-        if Self::kept(self.answered) && !self.has_premises { Some(self.submit) } else { None }
+        submission_step::sole(self.answered, self.has_premises, self.submit)
     }
 
     fn maintenance(&self) -> Option<&'a adapter::Submit> {
-        if Self::kept(self.answered) && *self.principal == adapter::SWEEP_PRINCIPAL && self.publication_manifest.is_none() {
-            self.sole()
-        } else {
-            None
-        }
-    }
-
-    fn applied_ops(&self) -> Option<&'a [adapter::Mutation]> {
-        match self.answered {
-            Answered::Applied => Some(self.kept_ops),
-            Answered::Full | Answered::Refused => None,
-        }
+        submission_step::maintenance(
+            self.sole(), *self.principal == adapter::SWEEP_PRINCIPAL, self.publication_manifest.is_some(),
+        )
     }
 
     fn kept_ops(&self) -> &'a [adapter::Mutation] { self.kept_ops }
@@ -261,10 +250,11 @@ fn check_submission_view(
 }
 
 fn check_author_identity(tx: &ResolvedTransact, author: &AuthorSubmission<'_>, head: Cut) -> Result<()> {
-    if super::receipt_admission::check_seat(head, &author.principal, author.submit, author.key).is_err()
-        || !same_slot(author.key.as_bytes(), None, tx.receipt.key.as_bytes(), tx.receipt_namespace)
-        || author.fingerprint != tx.fingerprint
-    {
+    if !submission_step::author_matches(
+        super::receipt_admission::check_seat(head, &author.principal, author.submit, author.key).is_ok(),
+        same_slot(author.key.as_bytes(), None, tx.receipt.key.as_bytes(), tx.receipt_namespace),
+        author.fingerprint == tx.fingerprint,
+    ) {
         return Err(invalid_record());
     }
     Ok(())
@@ -391,7 +381,7 @@ fn check_applied(
     if manifest.is_some() && tx.staging_settlement().is_none() {
         return Err(invalid_record());
     }
-    let ops = adapter.applied_ops().ok_or_else(invalid_record)?;
+    let ops = submission_step::applied_ops(adapter.answered, adapter.kept_ops()).ok_or_else(invalid_record)?;
     let unexplained = check_changes(
         adapter.sole(), ops, writes, receipt.system_time, occasion,
     )?;

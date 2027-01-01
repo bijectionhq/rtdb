@@ -139,7 +139,7 @@ pub fn read_keys_for_write<S: std::borrow::Borrow<rtdb_submit::submit::Submit>>(
     authority: Option<WriteAuthority>,
 ) -> Result<BTreeSet<ReadKey>> {
     let deferred = rtdb_buggify::buggify!("tx.decide.defer_prefetch_to_need_reads", 100_000);
-    if deferred { return Ok(BTreeSet::new()); }
+    let Some(write) = decide_step::prefetch_write(write, deferred) else { return Ok(BTreeSet::new()); };
     Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority))
 }
 
