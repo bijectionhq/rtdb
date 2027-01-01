@@ -161,7 +161,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
     }, absent);
     let schema = match rtdb_plan::schema_step(physical.operator()) {
         SchemaRule::Source(source) => source_schema(source, physical.schema(), emitter)?,
-        SchemaRule::Map(rule) => mapped_schema(rule, child()?, emitter)?,
+        SchemaRule::Map(rule) => mapped_schema(rule, child()?, physical.schema(), emitter)?,
         SchemaRule::Append(rule) => appended_schema(rule, child()?, emitter)?,
         SchemaRule::Aggregate(groups, expressions) => schema_step::emit_aggregate_step(child(), &mut aggregates,
             |input| aggregate_schema(groups, expressions, &input, emitter))?,
@@ -216,17 +216,24 @@ fn source_schema(
 
 fn mapped_schema(
     rule: SchemaMap<&Vec<rtdb_plan::NamedExpr>, &Expr, &Vec<rtdb_plan::SortExpr>, ColumnId>,
-    input: Schema, emitter: &Emitter<'_>,
+    input: Schema, declared: &Schema, emitter: &Emitter<'_>,
 ) -> Result<Schema> {
     match rule {
         SchemaMap::Project(expressions, extend) => {
-            let fields = expressions.iter().map(|expr| {
+            // Validate every expression, but copy the fields only at the first changed type.
+            // An EXTEND can also inherit a changed prefix without changing any expression.
+            let prefix = if extend { input.len() } else { 0 };
+            let copy_fields = || schema_step::projection_fields(
+                extend, || input.fields().to_vec(), expressions.iter().map(|expr| expr.field.clone()).collect(),
+            );
+            let mut fields = (extend && declared.fields().get(..prefix) != Some(input.fields())).then(copy_fields);
+            for (index, expr) in expressions.iter().enumerate() {
                 let ty = expression_type(&expr.expr, &input, emitter)?;
-                let mut field = expr.field.clone();
-                field.data_type = schema_step::output_type(ty == expr.expr.data_type(), field.data_type, || ty);
-                Ok(field)
-            }).collect::<Result<Vec<_>>>()?;
-            Schema::new(schema_step::projection_fields(extend, || input.fields().to_vec(), fields))
+                if ty == expr.field.data_type || ty == expr.expr.data_type() { continue; }
+                fields.get_or_insert_with(copy_fields).get_mut(prefix + index)
+                    .ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "Projection field is absent"))?.data_type = ty;
+            }
+            fields.map_or_else(|| Ok(declared.clone()), Schema::new)
         }
         SchemaMap::Filter(predicate) => {
             expression_type(predicate, &input, emitter)?;
@@ -311,36 +318,40 @@ fn dependent_schema(
     }
 }
 
+/// The plan has already checked these fields. Keep its array when the runtime types agree.
+fn source_fields(declared: &Schema, mut infer: impl FnMut(usize, &Field) -> Result<Option<L>>) -> Result<Schema> {
+    let mut fields = None;
+    for (index, field) in declared.fields().iter().enumerate() {
+        let Some(ty) = infer(index, field)? else { continue; };
+        if ty == field.data_type { continue; }
+        fields.get_or_insert_with(|| declared.fields().to_vec()).get_mut(index)
+            .ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "Source field is absent"))?.data_type = ty;
+    }
+    fields.map_or_else(|| Ok(declared.clone()), Schema::new)
+}
+
 /// The fields of rows that stand in the plan. A field keeps its declared type where every cell has the type it was planned with.
 fn literal_schema(declared: &Schema, pages: &[Vec<Vec<Expr>>], emitter: &Emitter<'_>) -> Result<Schema> {
-    Schema::new(declared.fields().iter().enumerate().map(|(index, field)| {
+    source_fields(declared, |index, _| {
         let cells = pages.iter().flatten().map(|row| row.get(index)
             .ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "A literal row is shorter than its schema"))).collect::<Result<Vec<_>>>()?;
         let types = cells.iter().map(|cell| expression_type(cell, &Schema::default(), emitter)).collect::<Result<Vec<_>>>()?;
-        let agrees = cells.iter().map(|cell| cell.data_type()).eq(types.iter().cloned());
-        let mut field = field.clone();
-        field.data_type = schema_step::output_type(agrees, field.data_type, || L::join_all(&types));
-        Ok(field)
-    }).collect::<Result<_>>()?)
+        let agrees = cells.iter().zip(&types).all(|(cell, ty)| cell.data_type() == *ty);
+        Ok(schema_step::output_type(agrees, None, || Some(L::join_all(&types))))
+    })
 }
 
 fn scan_schema(scan: &rtdb_plan::Scan, declared: &Schema, emitter: &Emitter<'_>) -> Result<Schema> {
     use schema_step::ScanField;
     let arrow = emitter.mode == EmissionMode::ArrowFields;
     let system = scan.table.source().is_system();
-    // Keep the plan's validated field array unless opening the physical columns changes a type.
-    let mut fields = std::borrow::Cow::Borrowed(scan.columns.as_slice());
-    for (index, field) in scan.columns.iter().enumerate() {
-        let ty = match schema_step::scan_field_step(arrow, system, || scan.table.columns.contains_key(&field.name)) {
-            ScanField::Declared => continue,
-            ScanField::Null => L::Null,
-            ScanField::Execution => rtdb_columnar::execution_type(&field.data_type),
-        };
-        if ty != field.data_type {
-            fields.to_mut().get_mut(index).ok_or_else(|| invalid(super::errors::RUNTIME_PLAN, "Scan field is absent"))?.data_type = ty;
-        }
-    }
-    let schema = if fields.as_ref() == declared.fields() { declared.clone() } else { Schema::new(fields.into_owned())? };
+    let schema = source_fields(declared, |_, field| {
+        Ok(match schema_step::scan_field_step(arrow, system, || scan.table.columns.contains_key(&field.name)) {
+            ScanField::Declared => None,
+            ScanField::Null => Some(L::Null),
+            ScanField::Execution => Some(rtdb_columnar::execution_type(&field.data_type)),
+        })
+    })?;
     schema_step::check_inputs_step(&[&scan.valid_time, &scan.system_time], |filter| check_temporal(filter, emitter))?;
     schema_step::check_inputs_step(&scan.predicates, |predicate| expression_type(predicate, &schema, emitter).map(drop))?;
     Ok(schema)
@@ -582,6 +593,24 @@ mod parameter_tests {
     fn field(id: u32, ty: L) -> Field { Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: ty } }
     fn parameter(id: u32, ty: L) -> Arc<Relation> {
         Arc::new(Relation::new(Schema::new(vec![field(id, ty.clone())]).unwrap(), RelationNode::Values { rows: vec![vec![Expr::Parameter { index: 0, data_type: ty }]] }).unwrap())
+    }
+
+    #[test]
+    fn projections_share_unchanged_fields_and_retype_extended_inputs() {
+        let memory = MemoryBudget::new(1 << 20);
+        let integer = L::Scalar(ScalarType::I64);
+        let extended = Arc::new(parameter(0, L::Null).extend(vec![
+            rtdb_plan::NamedExpr { field: field(1, integer.clone()), expr: Expr::Literal(Value::I64(4)) },
+        ]).unwrap());
+        let relation = Arc::new(extended.project(vec![
+            rtdb_plan::NamedExpr { field: field(2, L::Null), expr: Expr::column(ColumnId(0), L::Null) },
+        ]).unwrap());
+        let unchanged = EmittedRelation::derive(Arc::clone(&relation), &[L::Null], &memory).unwrap();
+        assert!(std::ptr::eq(unchanged.schema().fields(), relation.schema().fields()));
+        let changed = EmittedRelation::derive(Arc::clone(&relation), std::slice::from_ref(&integer), &memory).unwrap();
+        assert_eq!(changed.child(0).unwrap().schema().fields(), &[field(0, integer.clone()), field(1, integer.clone())]);
+        assert_eq!(changed.schema().fields(), &[field(2, integer)]);
+        assert_eq!(relation.schema().fields(), &[field(2, L::Null)]);
     }
 
     #[test]
