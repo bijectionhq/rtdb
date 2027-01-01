@@ -661,6 +661,7 @@ impl PlaceEpochs {
         // A vacant label is explicit in a restricted read and implicit in an all-label read.
         let named = selected.versions.iter()
             .filter_map(|(label, at)| self.first_label_change(label, at.as_ref(), since, stale));
+        if !selected.all { return named.min(); }
         let unnamed = self.images.partitions.iter().filter_map(|(label, epochs)| {
             if !epochs_step::implicit_label(selected.all, selected.versions.contains_key(label)) { return None; }
             epochs.first_publication(since, stale)
@@ -1685,6 +1686,25 @@ mod tests {
 
         let started = hidden_insert.apply(Version(12), 0, BTreeMap::from([(vacant, delta(corpus(1, 1)))]), Version(0)).unwrap();
         assert_eq!(started.first_change(&pinned.epochs, Version(10), Version(12)), Some(Version(12)));
+    }
+
+    #[test]
+    fn restricted_change_search_keeps_the_first_named_publication_in_a_large_directory() -> Result<()> {
+        let label = |id| Some([id; 32]);
+        let partition = || delta(CorpusDelta { documents: 1, length: 1, ..CorpusDelta::default() });
+        let initial = PlaceEpochs::from_partitions(Version(10), Some("label"), BTreeMap::new())?;
+        let pin = |labels: Option<Vec<TextLabel>>| initial.select(Version(10), 0, labels, &[], 2).unwrap().unwrap().epochs;
+        let hidden = (1..255).map(|id| (label(id), partition())).collect();
+        let populated = initial.apply(Version(11), 0, hidden, Version(0))?
+            .apply(Version(12), 0, BTreeMap::from([(label(255), partition())]), Version(0))?
+            .apply(Version(13), 0, BTreeMap::from([(label(0), partition())]), Version(0))?;
+        let named = pin(Some(vec![label(0), label(255)]));
+        let none = pin(Some(vec![]));
+        assert_eq!(populated.first_change(&named, Version(10), Version(20)), Some(Version(12)));
+        assert_eq!(populated.first_change(&none, Version(10), Version(20)), None);
+        assert_eq!(populated.first_change(&none, Version(9), Version(20)), Some(Version(20)));
+        assert_eq!(populated.first_change(&pin(None), Version(10), Version(20)), Some(Version(11)));
+        Ok(())
     }
 
     #[test]
