@@ -2850,6 +2850,7 @@ impl ColumnBatch {
         let reservation = memory.reserve(projection_page_bytes(width)?)?;
         let mut output = ColumnBatch { columns: Vec::with_capacity(width), len: batch.len, reservation, appended: Vec::with_capacity(width) };
         if width == 0 { return Ok(output); }
+        if positions.is_sorted() { return batch.project_ordered(positions, output); }
 
         let scratch = batch.columns.len().checked_mul(size_of::<usize>()).ok_or_else(size_error)?;
         let _uses = memory.reserve(scratch)?;
@@ -2860,6 +2861,28 @@ impl ColumnBatch {
             *count = count.checked_sub(1).ok_or_else(row_error)?;
             output.columns.push(column);
             output.appended.push(owner);
+        }
+        Ok(output)
+    }
+
+    /// Move the requested subsequence and its trailing column charges together.
+    /// Only repeated positions need a second header or a copy of the logical type.
+    fn project_ordered(self, positions: &[usize], mut output: Self) -> Result<Self> {
+        if let Some(&last) = positions.last() { self.column_at(last)?; }
+        let shared = self.columns.len().checked_sub(self.appended.len()).ok_or_else(row_error)?;
+        let owners = std::iter::repeat_n(None, shared).chain(self.appended.into_iter().map(Some));
+        let mut requested = positions.iter().copied().peekable();
+        for (position, (column, owner)) in self.columns.into_iter().zip(owners).enumerate() {
+            if requested.next_if_eq(&position).is_none() { continue; }
+            let owner = owner.unwrap_or_else(|| Arc::clone(&self.reservation));
+            while requested.next_if_eq(&position).is_some() {
+                let (copy, charge) = column.duplicate_for_projection(&owner, output.reservation.budget())?;
+                output.columns.push(copy);
+                output.appended.push(charge);
+            }
+            output.columns.push(column);
+            output.appended.push(owner);
+            if requested.peek().is_none() { break; }
         }
         Ok(output)
     }
@@ -2898,6 +2921,42 @@ pub type BoxBatchCursor = Box<dyn BatchCursor>;
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;
+
+    #[test]
+    fn ordered_projection_moves_mixed_charges_with_only_the_output_inventory() {
+        let source = MemoryBudget::new(1 << 20);
+        let output = MemoryBudget::new(projection_page_bytes(3).unwrap());
+        let columns = (0..4).map(|i| Column::Arrow {
+            array: Arc::new(arrow_array::Int64Array::from(vec![i])),
+            field: Arc::new(ArrowField::new(format!("v{i}"), DataType::Int64, false)),
+            logical: Some(LogicalType::Scalar(ScalarType::I64)),
+        }).collect();
+        let shared = source.reserve(4096).unwrap();
+        let skipped = source.reserve(1024).unwrap();
+        let kept = source.reserve(1024).unwrap();
+        let owners = [&shared, &skipped, &kept].map(Arc::downgrade);
+        let batch = ColumnBatch::from_funded_parts(columns, 1, shared, vec![skipped, kept]);
+        let projected = batch.project(&[1, 3, 3], &output).unwrap();
+        assert!(owners[1].upgrade().is_none());
+        for (index, (value, owner)) in [(1, 0), (3, 2), (3, 2)].into_iter().enumerate() {
+            assert_eq!(projected.columns[index].value(0).unwrap(), Value::I64(value));
+            assert_eq!(Arc::as_ptr(projected.column_reservation(index)), owners[owner].as_ptr());
+        }
+        assert_eq!(output.used_bytes(), output.limit_bytes());
+        drop(projected);
+        assert_eq!(source.used_bytes(), 0);
+        assert_eq!(output.used_bytes(), 0);
+    }
+
+    #[test]
+    fn ordered_projection_charges_a_repeated_logical_type_to_the_destination() {
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = ColumnBatch::from_rows(&[vec![Value::I64(1)], vec![Value::Null]], &memory).unwrap();
+        let destination = MemoryBudget::new(projection_page_bytes(2).unwrap());
+        assert!(batch.project(&[0, 0], &destination).err().unwrap().is_memory_exhausted());
+        assert_eq!(memory.used_bytes(), 0);
+        assert_eq!(destination.used_bytes(), 0);
+    }
 
     #[test]
     fn a_filter_view_needs_valid_bounds_and_proportionate_backing() {
