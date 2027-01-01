@@ -127878,6 +127878,14 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::relation::apply_kind_tag": "rust/crates/plan/src/relation.rs",
+        "rtdb_plan::relation::apply_scalar_kind_tag": "rust/crates/plan/src/relation.rs",
+        "rtdb_plan::relation_step::aggregate_operands": "rust/crates/plan/src/relation_step.rs",
+        "rtdb_plan::relation_step::first_column_error": "rust/crates/plan/src/relation_step.rs",
+        "rtdb_plan::relation_step::mark_column_valid": "rust/crates/plan/src/relation_step.rs",
+        "rtdb_plan::relation_step::modifier_error": "rust/crates/plan/src/relation_step.rs",
+        "rtdb_plan::relation_step::patch_nullable": "rust/crates/plan/src/relation_step.rs",
+        "rtdb_plan::relation_step::row_bounds": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::decorrelate_step::correlated_mark": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::eligible_test": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::fresh_key": "rust/crates/plan/src/decorrelate_step.rs",
@@ -128430,6 +128438,62 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_aggregate_operands_mutant": {
+          "function": "rtdb_plan::relation_step::aggregate_operands",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    (argument, filter)\n}",
+          "replace": "    (filter, argument)\n}",
+          "defect": "Visit the aggregate filter before its argument."
+        },
+        "plan_apply_kind_tag_mutant": {
+          "function": "rtdb_plan::relation::apply_kind_tag",
+          "file": "rust/crates/plan/src/relation.rs",
+          "find": "ApplyKind::Anti => ApplyKindTag::Anti,",
+          "replace": "ApplyKind::Anti => ApplyKindTag::Inner,",
+          "defect": "Concatenate the dependent columns of an anti apply."
+        },
+        "plan_apply_scalar_kind_tag_mutant": {
+          "function": "rtdb_plan::relation::apply_scalar_kind_tag",
+          "file": "rust/crates/plan/src/relation.rs",
+          "find": "ApplySchemaMode::ScalarPullMany => ScalarShape::Document(true),",
+          "replace": "ApplySchemaMode::ScalarPullMany => ScalarShape::Document(false),",
+          "defect": "Render a collection pull as a single document."
+        },
+        "plan_first_column_error_mutant": {
+          "function": "rtdb_plan::relation_step::first_column_error",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "        None => check(),",
+          "replace": "        None => None,",
+          "defect": "Skip the first pending column check."
+        },
+        "plan_mark_column_valid_mutant": {
+          "function": "rtdb_plan::relation_step::mark_column_valid",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    !mark || boolean\n}",
+          "replace": "    mark || boolean\n}",
+          "defect": "Accept a non-Boolean mark input."
+        },
+        "plan_modifier_error_mutant": {
+          "function": "rtdb_plan::relation_step::modifier_error",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    } else if !order_allowed {",
+          "replace": "    } else if order_allowed {",
+          "defect": "Reverse the aggregate ordering rule."
+        },
+        "plan_patch_nullable_mutant": {
+          "function": "rtdb_plan::relation_step::patch_nullable",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    column == document\n}",
+          "replace": "    column != document\n}",
+          "defect": "Make non-document fields nullable instead of the document."
+        },
+        "plan_row_bounds_mutant": {
+          "function": "rtdb_plan::relation_step::row_bounds",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    (offset, fetch)\n}",
+          "replace": "    (fetch, offset)\n}",
+          "defect": "Visit FETCH before OFFSET."
+        },
         "plan_correlated_mark_mutant": {
           "function": "rtdb_plan::decorrelate_step::correlated_mark",
           "file": "rust/crates/plan/src/decorrelate_step.rs",

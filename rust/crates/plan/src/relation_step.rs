@@ -277,3 +277,78 @@ pub(crate) fn patch_gap_columns_distinct(
 pub(crate) fn window_expressions_nonempty(count: usize) -> bool {
     count > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == argument,
+    out.1 == filter,
+))]
+pub(crate) fn aggregate_operands<T>(argument: Option<T>, filter: Option<T>) -> (Option<T>, Option<T>) {
+    (argument, filter)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == offset,
+    out.1 == fetch,
+))]
+pub(crate) fn row_bounds<T>(offset: Option<T>, fetch: Option<T>) -> (Option<T>, Option<T>) {
+    (offset, fetch)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires prior is None ==> call_requires(check, ()),
+    ensures
+        prior is Some ==> out == prior,
+        prior is None ==> call_ensures(check, (), out),
+))]
+pub(crate) fn first_column_error<E, F: FnOnce() -> Option<E>>(prior: Option<E>, check: F) -> Option<E> {
+    match prior {
+        Some(error) => Some(error),
+        None => check(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ModifierError { Distinct, Order, Percentile }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ScalarShape { Column(bool), Exists, Document(bool) }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum ApplyLayout<T> { Concat, Nullable, Input, Append(T, ScalarShape) }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(crate) enum OutputError { Missing, Unexpected }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!mark || boolean),
+))]
+pub(crate) fn mark_column_valid(mark: bool, boolean: bool) -> bool {
+    !mark || boolean
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if distinct && !supported { Some(ModifierError::Distinct) }
+        else if !order_allowed { Some(ModifierError::Order) }
+        else if percentile && (distinct || !empty) { Some(ModifierError::Percentile) }
+        else { None },
+))]
+pub(crate) fn modifier_error(distinct: bool, supported: bool, order_allowed: bool, percentile: bool, empty: bool) -> Option<ModifierError> {
+    if !aggregate_distinct_allowed(distinct, supported) {
+        Some(ModifierError::Distinct)
+    } else if !order_allowed {
+        Some(ModifierError::Order)
+    } else if !percentile_modifiers_valid(percentile, distinct, empty) {
+        Some(ModifierError::Percentile)
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (column == document),
+))]
+pub(crate) fn patch_nullable(column: u32, document: u32) -> bool {
+    column == document
+}
