@@ -11,9 +11,10 @@
 //! A head that changed without a commit is named by no keeper. Followers find it by their own reads of the heads
 //! ([`super::HeadReads`]).
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard, PoisonError}, time::Duration};
 
 use async_trait::async_trait;
+use bijection_effects::Tick;
 use bytes::Bytes;
 use futures::future::{join_all, try_join_all};
 use rtdb_log::{SourceId, StorageRefusal};
@@ -90,6 +91,35 @@ pub trait CommitSource: Send + Sync {
 
 /// One keeper reply, including its vector of hints, shared by every reader of that page.
 type CommitPage = Arc<rtdb_log::CommitPage>;
+
+/// One confirmed end per keeper, for pacing waits only.
+/// A hit never moves its timestamp. Entries for departed keepers age out on the next sweep.
+#[derive(Default)]
+struct KeeperEnds {
+    swept: Option<Tick>,
+    pages: BTreeMap<SourceId, (Tick, CommitPage)>,
+}
+
+impl KeeperEnds {
+    fn recent(&mut self, cursor: &KeeperCursor, now: Tick) -> Option<CommitPage> {
+        let fresh = |at| now.saturating_duration_since(at) < COMMIT_POLL_PERIOD;
+        if !self.swept.is_some_and(fresh) {
+            self.pages.retain(|_, (at, _)| fresh(*at));
+            self.swept = Some(now);
+        }
+        let (at, page) = self.pages.get(&cursor.keeper)?;
+        let joined = matches!(cursor.point, KeeperPoint::Joined);
+        page_step::reuse_end(joined, fresh(*at), cursor.is_continued_by(page)).then(|| Arc::clone(page))
+    }
+
+    fn remember(&mut self, started: Tick, page: &CommitPage) {
+        let source = page.from.source;
+        if self.pages.get(&source).is_some_and(|(at, held)| *at > started || Arc::ptr_eq(held, page)) {
+            return;
+        }
+        self.pages.insert(source, (started, Arc::clone(page)));
+    }
+}
 
 /// The databases that a reader may be told of.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -224,12 +254,13 @@ pub struct PoolFeed {
     pub(crate) clock: Arc<dyn bijection_effects::Monotonic>,
     source: Arc<Observations>,
     batches: Arc<Pending<Batch, std::result::Result<FeedChanges, FeedPollError>>>,
+    ends: Mutex<KeeperEnds>,
 }
 
 impl PoolFeed {
     pub fn new(clock: Arc<dyn bijection_effects::Monotonic>, source: Arc<dyn CommitSource>) -> Self {
         let source = Arc::new(Observations { reader: source, pages: Pending::new(), heads: Pending::new() });
-        Self { clock, source, batches: Pending::new() }
+        Self { clock, source, batches: Pending::new(), ends: Mutex::default() }
     }
 
     /// Reads one page of at most `max` commits. A page that goes backwards or holds more is no answer.
@@ -431,11 +462,25 @@ impl PoolFeed {
         })
     }
 
+    fn ends(&self) -> MutexGuard<'_, KeeperEnds> { self.ends.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    /// Only waits ask this question, always for the same maximum.
+    /// An empty page that moved through non-commit rows still has to advance its own reader.
+    async fn read_for_wait(&self, cursor: &KeeperCursor) -> std::result::Result<CommitPage, StorageRefusal> {
+        let started = self.clock.now();
+        if let Some(end) = self.ends().recent(cursor, started) { return Ok(end); }
+        let page = self.read_commits(cursor, MAX_COMMITS as usize).await?;
+        if page_step::confirmed_end(page.is_current(), page.hints.len(), cursor.is_continued_by(&page)) {
+            self.ends().remember(started, &page);
+        }
+        Ok(page)
+    }
+
     async fn poll_keepers(
         &self, selection: &FeedSelection, position: &mut FeedPosition,
     ) -> std::result::Result<Poll, FeedPollError> {
         let replies = join_all(position.cursors().iter().map(|cursor| async move {
-            (*cursor, self.read_commits(cursor, MAX_COMMITS as usize).await)
+            (*cursor, self.read_for_wait(cursor).await)
         })).await;
         let mut poll = Poll::Unanswered;
         let mut refused = Vec::new();

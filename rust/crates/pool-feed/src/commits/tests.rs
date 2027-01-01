@@ -287,6 +287,63 @@ async fn identical_keeper_questions_share_hints_but_check_each_store_separately(
     assert_eq!(feed.read_commits(&first, 128).await.unwrap().hints.len(), 3);
 }
 
+#[tokio::test(start_paused = true)]
+async fn staggered_waits_share_one_end_until_the_poll_boundary_but_pages_stay_fresh() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let mut at = feed.lookup().await.unwrap();
+    let start = at.clone();
+    assert!(matches!(feed.poll_once(&everything(), &mut at).await.unwrap(), Poll::Quiet));
+    let reads = pool.reads.load(Ordering::Relaxed);
+    pool.commit(&[FIRST], A);
+    tokio::time::advance(Duration::from_millis(249)).await;
+    assert!(matches!(feed.poll_once(&FeedSelection::Database(A), &mut at).await.unwrap(), Poll::Quiet));
+    assert_eq!(pool.reads.load(Ordering::Relaxed), reads);
+    assert_eq!(told(&feed.read_page(&everything(), Some(&start), 10).await.unwrap()), vec![(A, 1)]);
+    let reads = pool.reads.load(Ordering::Relaxed);
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert!(matches!(feed.poll_once(&everything(), &mut at).await.unwrap(), Poll::Due));
+    assert_eq!(pool.reads.load(Ordering::Relaxed), reads + 1);
+    assert_eq!(at, start);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_the_same_store_and_position_can_reuse_a_confirmed_end() {
+    let pool = Pool::new(&[FIRST], &[]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let cursor = feed.lookup().await.unwrap().cursors()[0];
+    pool.with(FIRST, |keeper| keeper.rows.push(None));
+    let advanced = feed.read_for_wait(&cursor).await.unwrap();
+    assert!(advanced.hints.is_empty());
+    assert!(!advanced.is_current());
+    assert!(feed.ends().pages.is_empty());
+    let next = KeeperCursor { keeper: FIRST, point: KeeperPoint::At { store: advanced.next.store, wal_seq: 1 } };
+    let end = feed.read_for_wait(&next).await.unwrap();
+    assert!(Arc::ptr_eq(&end, &feed.read_for_wait(&next).await.unwrap()));
+    let moved = KeeperCursor { keeper: FIRST, point: KeeperPoint::At { store: StoreId(99), wal_seq: 1 } };
+    pool.with(FIRST, |keeper| keeper.refuses = Some(StorageRefusal::Transient));
+    for asking in [cursor, moved, KeeperCursor { keeper: FIRST, point: KeeperPoint::Joined }] {
+        assert!(matches!(feed.read_for_wait(&asking).await, Err(StorageRefusal::Transient)));
+    }
+    tokio::time::advance(COMMIT_POLL_PERIOD).await;
+    assert!(matches!(feed.read_for_wait(&next).await, Err(StorageRefusal::Transient)));
+    assert!(feed.ends().pages.is_empty());
+    pool.with(FIRST, |keeper| keeper.refuses = None);
+    assert!(feed.read_for_wait(&next).await.unwrap().is_current());
+}
+
+#[test]
+fn a_gap_a_hint_or_an_unbound_caller_never_counts_as_a_reusable_end() {
+    assert!(page_step::confirmed_end(true, 0, true));
+    assert!(!page_step::confirmed_end(false, 0, true));
+    assert!(!page_step::confirmed_end(true, 1, true));
+    assert!(!page_step::confirmed_end(true, 0, false));
+    assert!(page_step::reuse_end(false, true, true));
+    assert!(!page_step::reuse_end(true, true, true));
+    assert!(!page_step::reuse_end(false, false, true));
+    assert!(!page_step::reuse_end(false, true, false));
+}
+
 #[tokio::test]
 async fn subscribers_share_the_complete_change_vector_only_while_the_read_is_pending() {
     let pool = Pool::new(&[FIRST], &[(A, b"a"), (B, b"b")]);

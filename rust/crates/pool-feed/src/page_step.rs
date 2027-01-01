@@ -117,6 +117,22 @@ pub(crate) fn keeper_open(current: bool, refused: bool) -> bool {
     !current && !refused
 }
 
+/// Moving across even one non-commit WAL row is work for the particular cursor that asked.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (current && hints == 0 && continued),
+))]
+pub(crate) fn confirmed_end(current: bool, hints: usize, continued: bool) -> bool {
+    current && hints == 0 && continued
+}
+
+/// A newly joined cursor has no store identity on which to rely.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!joined && fresh && continued),
+))]
+pub(crate) fn reuse_end(joined: bool, fresh: bool, continued: bool) -> bool {
+    !joined && fresh && continued
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!owed && all_done)))]
 pub(crate) fn caught_up(owed: bool, all_done: bool) -> bool {
     !owed && all_done
