@@ -259,6 +259,57 @@ async fn a_full_date_rolls_over_independently_of_interleaved_outputs() -> Result
 }
 
 #[tokio::test]
+async fn publication_keeps_dated_slots_in_creation_order_even_when_the_primary_disappears() -> Result<()> {
+    let token = CancellationToken::new();
+    for (prune, current) in [(false, false), (true, false), (true, true)] {
+        let mut job = task_job(RecencyMode::Partition)?;
+        job.horizon = prune.then_some(Timestamp(0));
+        let (compactor, mut run) = task_run(MemoryBudget::new(32 << 20), &job)?;
+        let mut row = versions(&[(0, StoredOperation::DELETE)]);
+        if current {
+            run.outputs[0].write(&page(&row), &[], &compactor.config, &compactor.memory, &token)?;
+        }
+        for time in [1, 8 * 86_400_000_000, 2] {
+            let slot = compactor.output_of(&mut run, Timestamp(time), &token)?;
+            row[0].recency = Some(Timestamp(time));
+            let output = &mut run.outputs[slot];
+            output.write(&page(&row), &[], &compactor.config, &compactor.memory, &token)?;
+            output.bytes = compactor.config.dated_output_target();
+        }
+        let mut expected = run.outputs.iter().map(|output| (output.recency, output.nth)).collect::<Vec<_>>();
+        assert_eq!(expected.len(), 4);
+        assert_eq!(expected[1].0, expected[3].0);
+        assert_eq!(expected[3].1, 1);
+        if prune && !current { expected.remove(0); }
+        expected.sort_by_key(|(date, _)| date.is_none());
+        let allocation = run.outputs.as_ptr();
+        let (outputs, primary) = compactor.finished_outputs(&job, run.outputs, &token)?;
+        assert_eq!(primary, expected.iter().position(|(date, _)| date.is_none()));
+        assert!(outputs.iter().map(|output| (output.recency, output.nth)).eq(expected));
+        let outputs = Vec::from(outputs);
+        assert_eq!(outputs.as_ptr(), allocation);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_preserved_date_is_primary_unless_pruned_away() -> Result<()> {
+    let date = Some(CivilDate::from_epoch_day(1)?);
+    for prune in [false, true] {
+        let mut job = task_job(RecencyMode::Preserve)?;
+        job.output = TrieKey::new(1, date, Vec::new(), job.base)?;
+        job.horizon = prune.then_some(Timestamp(0));
+        let (compactor, run) = task_run(MemoryBudget::new(32 << 20), &job)?;
+        let first = &run.outputs[0];
+        let output = MergeOutput::pending(first.spill.clone(), date, &[], first.schema.clone().with_recency_layout(date));
+        let (outputs, primary) = compactor.finished_outputs(&job, vec![output], &CancellationToken::new())?;
+        assert_eq!(primary, (!prune).then_some(0));
+        assert_eq!(outputs.len(), usize::from(!prune));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn erase_markers_survive_filtering_to_times_shared_across_pages() -> Result<()> {
     let plan = MergePlan { tasks: Vec::new(), source_precedence: vec![1, 0] };
     let deletes = || page(&versions(&[(20, StoredOperation::DELETE)]));
@@ -681,8 +732,9 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     }.with_unit_redaction(&job);
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     let redacted_out = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &CancellationToken::new()).await?.outputs;
-    let redacted_normalized = redacted_out.into_iter().next().unwrap()
-        .finish(&memory, &CancellationToken::new())?
+    let mut redacted = redacted_out.into_iter().next().unwrap();
+    redacted.finish(&memory, &CancellationToken::new())?;
+    let redacted_normalized = redacted
         .normalize(&table, &MergeConfig::new(std::env::temp_dir()), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
     assert_eq!(redacted_normalized.summary.earliest_retry_horizon, Some(100),
         "redacted bounded receipt preserves earliest_retry_horizon in file summary");
@@ -707,8 +759,9 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     };
     let initial2 = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema2);
     let reclaimed_out = compactor.merge_tasks(&job2, &mut inputs2, &plan, initial2, None, None, &CancellationToken::new()).await?.outputs;
-    let reclaimed_normalized = reclaimed_out.into_iter().next().unwrap()
-        .finish(&memory, &CancellationToken::new())?
+    let mut reclaimed = reclaimed_out.into_iter().next().unwrap();
+    reclaimed.finish(&memory, &CancellationToken::new())?;
+    let reclaimed_normalized = reclaimed
         .normalize(&table, &MergeConfig::new(std::env::temp_dir()), &memory, StatsSeed::from_subkey(&[0; 32]), &CancellationToken::new())?;
     assert_eq!(reclaimed_normalized.summary.earliest_retry_horizon, None,
         "after reclaiming the redacted bounded receipt, only perpetual rows remain so earliest_retry_horizon clears");
@@ -785,8 +838,8 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let mut initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     initial.start_spill(&memory, &cancellation)?;
     let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &cancellation).await?.outputs;
-    let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
-    let current = current.finish(&memory, &cancellation)?;
+    let [mut current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
+    current.finish(&memory, &cancellation)?;
     let normalized = current.normalize(&job.table, &MergeConfig::new(std::env::temp_dir()), &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
     let mut file = ArrowFile::open(normalized.data.read_all().map_err(crate::invalid)?.into(), None)?;
     let mut merged = Vec::new();
@@ -1690,8 +1743,8 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
         assert!(matches!(&retained.pages, MergePages::Retained(pages) if pages.batches.len() == tasks.len()));
         assert!(matches!(spilled.pages, MergePages::Writing(_)));
 
-        let normalize = |output: MergeOutput| {
-            let output = output.finish(&memory, &cancellation).unwrap();
+        let normalize = |mut output: MergeOutput| {
+            output.finish(&memory, &cancellation).unwrap();
             normalized_contents(output.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
         };
         let (retained_data, retained_meta) = normalize(retained);
@@ -1756,7 +1809,8 @@ fn historical_replay_keeps_all_rows_across_sparse_recency_cells() -> Result<()> 
         }).collect::<Vec<_>>();
         output.write(&page(&rows), &[], &config, &memory, &cancel)?;
     }
-    let output = output.finish(&memory, &cancel)?.normalize(
+    output.finish(&memory, &cancel)?;
+    let output = output.normalize(
         &TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancel,
     )?;
     let (data, metadata) = normalized_contents(output);
@@ -1810,8 +1864,8 @@ fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
                 output.write(&events, &path, &config, &memory, &cancellation).unwrap();
             }
         }
-        let normalize = |output: MergeOutput| {
-            let output = output.finish(&memory, &cancellation).unwrap();
+        let normalize = |mut output: MergeOutput| {
+            output.finish(&memory, &cancellation).unwrap();
             normalized_contents(output.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
         };
         let (data, meta) = normalize(retained);
@@ -1870,7 +1924,7 @@ fn flat_compaction_pages_over_the_aggregate_retention_cap_spill_in_task_order() 
             output.write(&input.page_events().unwrap(), &[index as u8], &config, &memory, &cancellation).unwrap();
             assert_eq!(matches!(output.pages, MergePages::Writing(_)), index + 1 == count);
         }
-        let output = output.finish(&memory, &cancellation).unwrap();
+        output.finish(&memory, &cancellation).unwrap();
         assert_eq!(memory.used_bytes(), 0);
         let (mut reader, _reservation) = open_input(spilled_pages(&output).open().unwrap(), &memory).unwrap();
         assert_eq!(reader.page_count(), count);
@@ -1902,7 +1956,8 @@ fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
         for (index, event) in events.iter().enumerate() {
             output.write(&page(std::slice::from_ref(event)), &[index as u8], &config, &memory, &cancellation).unwrap();
         }
-        output.finish(&memory, &cancellation).unwrap()
+        output.finish(&memory, &cancellation).unwrap();
+        output
     };
 
     let cancelled = CancellationToken::new();
@@ -1933,7 +1988,8 @@ fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_out
         let mut output = MergeOutput::pending(spill, None, &[], schema.clone());
         output.start_spill(&memory, &cancellation).unwrap();
         output.write(&page(&events), &[], &config, &memory, &cancellation).unwrap();
-        output.finish(&memory, &cancellation).unwrap()
+        output.finish(&memory, &cancellation).unwrap();
+        output
     };
     let normalize = |output: MergeOutput| output.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
 
@@ -1982,7 +2038,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
     assert!(!schema.supports_retention());
     let mut spill = spill(schema, &memory);
     spill.write(&input.page_events().unwrap(), &[], &config, &memory, &cancellation).unwrap();
-    let spill = spill.finish(&memory, &cancellation).unwrap();
+    spill.finish(&memory, &cancellation).unwrap();
 
     let expected = rtdb_format::batch::copy_event_batch_with_recency(&events, fields.clone(), None, false).unwrap();
     let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
@@ -2053,7 +2109,7 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
             spill.write(&events_in(&events[..2]), &[0], &config, &memory, &cancellation).unwrap();
             spill.write(&events_in(&events[2..]), &[2], &config, &memory, &cancellation).unwrap();
         }
-        let spill = spill.finish(&memory, &cancellation).unwrap();
+        spill.finish(&memory, &cancellation).unwrap();
 
         let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
         let pages = (0..spill.leaves.len()).map(|page| {
@@ -2522,7 +2578,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
         out.label_column = label_column.map(str::to_owned);
         out.unit_salt = salt;
         out.write(&page_events, &[], &config, &memory, &cancellation).unwrap();
-        let out = out.finish(&memory, &cancellation).unwrap();
+        out.finish(&memory, &cancellation).unwrap();
         let normalized = out
             .normalize(
                 &TableRef::new("app", "orders"),
@@ -2728,7 +2784,8 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         let initial = MergeOutput::pending(spill_region(u64::MAX), Some(old_day), &[], schema.clone());
         let mut outputs = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, None, &cancellation).await?.outputs;
         assert_eq!(outputs.len(), 1);
-        let merged = outputs.pop().unwrap().finish(&memory, &cancellation)?;
+        let mut merged = outputs.pop().unwrap();
+        merged.finish(&memory, &cancellation)?;
         let normalized = merged.normalize_with_target(&table, target, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
         assert_eq!(normalized.format, DataFormat::Parquet);
         assert_eq!(normalized.summary.metadata.as_ref().unwrap().data_format, Some(rtdb_format::trie::proto::trie_metadata::Encoding::Parquet as i32));
@@ -2803,7 +2860,7 @@ fn arrow_and_parquet_judge_the_same_final_attachments_horizons_and_erase_markers
         let mut out = MergeOutput::pending(spill_region(u64::MAX), Some(day), &[], schema.clone());
         let rows = EventBatch::new(build_event_batch(&[first.clone(), last], Some(fields.clone()), None)?)?;
         out.write(&rows.page_events()?, &[], &config, &memory, &cancellation)?;
-        let out = out.finish(&memory, &cancellation)?;
+        out.finish(&memory, &cancellation)?;
         let normalize = |target| layout::normalize_with_target(&out, &table, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
         let arrow = normalize(ColdTarget::arrow(1))?;
         let parquet = normalize(ColdTarget { format: DataFormat::Parquet, row_group_rows: 1024 })?;
@@ -2846,7 +2903,8 @@ fn an_output_that_parquet_cannot_hold_is_written_warm_and_its_graduation_is_refu
     let staged = || {
         let mut output = MergeOutput::pending(spill_region(u64::MAX), Some(day), &[], schema.clone());
         output.write(&page(std::slice::from_ref(&event)), &[], &config, &memory, &cancellation).unwrap();
-        output.finish(&memory, &cancellation).unwrap()
+        output.finish(&memory, &cancellation).unwrap();
+        output
     };
     let key = TrieKey::new(1, Some(day), Vec::new(), Version(1)).unwrap();
     let cold = ColdTierPolicy::default()

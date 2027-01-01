@@ -1567,7 +1567,7 @@ impl MergeOutput {
         Ok(())
     }
 
-    pub(crate) fn finish(mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Self> {
+    fn finish(&mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
         crate::unless_closed(cancellation)?;
         let (retained, pages) = match &self.pages {
             MergePages::Retained(retained) => (true, retained.batches.len()),
@@ -1576,8 +1576,7 @@ impl MergeOutput {
         if merge_step::ends_empty(retained, pages) {
             self.start_spill(memory, cancellation)?;
         }
-        self.close()?;
-        Ok(self)
+        self.close()
     }
 
     /// Ends the file that the output is written to, if there is one. No row follows.
@@ -1614,7 +1613,7 @@ impl MergeOutput {
             match merge_step::after_refusal(self.is_retained(), error.is_memory_exhausted(), target != otherwise, refused) {
                 merge_step::Renormalize::Spilled => {
                     self.start_spill(memory, cancellation)?;
-                    self = self.finish(memory, cancellation)?;
+                    self.finish(memory, cancellation)?;
                 }
                 merge_step::Renormalize::Otherwise => target = otherwise,
                 merge_step::Renormalize::GiveUp => return Err(error),

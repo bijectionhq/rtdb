@@ -1,6 +1,6 @@
 //! Publish completed merge outputs and carry the historical sections they still need.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{Admission, PublishRecord, Rewrite, proto::publication, recorded_rows};
@@ -10,7 +10,7 @@ use rtdb_format::{PARQUET_FILE, catalog::entry::TableEntry, ipc::pages::ARROW_FI
 use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_scratch::ScratchFile;
-use rtdb_storage_encoding::{calendar::CivilDate, id::{StatsSeed, TableRef}, key_id::KeyId, page_layout::{FIXED, Paging}};
+use rtdb_storage_encoding::{id::{StatsSeed, TableRef}, key_id::KeyId, page_layout::{FIXED, Paging}};
 use rtdb_unit_store::{allocation::{FileNames, ObjectAllocator}, unit_store::UnitStore};
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
@@ -118,10 +118,11 @@ impl SegmentCompactor {
         &self, job: &CompactionJob, outputs: Vec<MergeOutput>, unread: &[UnaccountedFile], stats_seed: StatsSeed,
         cancellation: &CancellationToken,
     ) -> Result<StoredOutputs> {
-        let primary_date = step::primary_date(matches!(job.recency_mode, RecencyMode::Preserve), job.output.recency());
-        let outputs = self.finished_outputs(job, outputs, primary_date, cancellation)?;
-        let primary = outputs.iter().position(|output| output.recency == primary_date);
-        let mut stored = StoredOutputs { names: self.store.object_allocator()?, files: Vec::new(), sections: Vec::new(), primary };
+        let (outputs, primary) = self.finished_outputs(job, outputs, cancellation)?;
+        let mut stored = StoredOutputs {
+            names: self.store.object_allocator()?, files: Vec::with_capacity(outputs.len()),
+            sections: Vec::with_capacity(outputs.len()), primary,
+        };
         for output in outputs {
             self.store_output(job, output, unread, stats_seed, &mut stored, cancellation).await?;
         }
@@ -141,16 +142,21 @@ impl SegmentCompactor {
     }
 
     /// The outputs that are published, in the publication's historical-then-primary order.
-    fn finished_outputs(
-        &self, job: &CompactionJob, outputs: Vec<MergeOutput>, primary_date: Option<CivilDate>, cancellation: &CancellationToken,
-    ) -> Result<Vec<MergeOutput>> {
-        let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
+    pub(super) fn finished_outputs(
+        &self, job: &CompactionJob, mut outputs: Vec<MergeOutput>, cancellation: &CancellationToken,
+    ) -> Result<(VecDeque<MergeOutput>, Option<usize>)> {
+        for output in &mut outputs { output.finish(&self.memory, cancellation)?; }
+        // The merge opens the primary first, then appends dated files in routing order.
+        // Move only the primary, before pruning so its removal cannot shift the other files.
+        let mut outputs = VecDeque::from(outputs);
+        if outputs.len() > 1 { outputs.rotate_left(1); }
         // A file emptied by the system-time horizon, receipt reclamation or a dropped table is dropped rather than published,
         // or the next plan would offer it again.
         let drops_empty = section_step::drops_empty(job.horizon.is_some(), job.retry_floor.is_some(), job.dropped_below.is_some());
         outputs.retain(|output| step::is_published(drops_empty, output.leaves.is_empty()));
-        outputs.sort_by_key(|output| output.recency == primary_date);
-        Ok(outputs)
+        let primary_date = step::primary_date(matches!(job.recency_mode, RecencyMode::Preserve), job.output.recency());
+        let primary = outputs.back().filter(|output| output.recency == primary_date).and_then(|_| outputs.len().checked_sub(1));
+        Ok((outputs, primary))
     }
 
     /// Stores one output with its metadata and its unit set, and describes it as a file of the publication.
