@@ -19,35 +19,31 @@ fn answer(result: &SubmitResult) -> Answer {
 
 /// The reply to a Submit of the database whose id is `database`. The caller marks an error as one of an unsettled write.
 pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<rtdb_adapter_api::v1::Receipt, Status> {
-    let mut refusal_evidence = None;
-    let inconsistent = || internal_status("The writer gave an answer that contradicts itself", open_effect());
-    let outcome = match (told(answer(&result)), result) {
-        (Told::Applied, SubmitResult::Applied(applied)) => {
-            data::applied(&applied, &database)?;
-            Outcome::Applied(applied)
-        }
-        (Told::Validated, SubmitResult::Validated(validated)) => {
-            fields::outcome_cut(validated.cut.as_ref(), &database)?;
-            Outcome::Validated(validated)
-        }
-        (Told::AnswerErased, SubmitResult::AnswerErased(answer)) => {
-            data::answer_erased(&answer, &database)?;
-            Outcome::AnswerErased(answer)
-        }
-        (Told::ErasedLate, SubmitResult::ErasedLate(late)) => {
-            data::erased_late(&late, &database)?;
-            Outcome::ErasedLate(late)
-        }
-        (verdict, SubmitResult::Refused { recorded_at, reason, effect, evidence, appended_nothing }) => {
+    let verdict = told(answer(&result));
+    let (outcome, refusal_evidence) = match result {
+        SubmitResult::Refused { recorded_at, reason, effect, evidence, appended_nothing } => {
             let (source, (reason, evidence)) = refusal_parts(
                 verdict, recorded_at, (effect, appended_nothing), (reason, evidence),
             ).ok_or_else(inconsistent)?;
-            refusal_evidence = evidence;
-            refusal_outcome(source, reason, &database)?
+            (refusal_outcome(source, reason, &database)?, evidence)
         }
-        _ => return Err(inconsistent()),
+        success => (checked_outcome(verdict, success, &database)?, None),
     };
     Ok(rtdb_adapter_api::v1::Receipt { database_id: database, outcome: Some(outcome), refusal_evidence, ..Default::default() })
+}
+
+fn inconsistent() -> Status {
+    internal_status("The writer gave an answer that contradicts itself", open_effect())
+}
+
+fn checked_outcome(verdict: Told, result: SubmitResult, database: &[u8]) -> Result<Outcome, Status> {
+    match (verdict, result) {
+        (Told::Applied, SubmitResult::Applied(a)) => data::applied(&a, database).map(|()| Outcome::Applied(a)),
+        (Told::Validated, SubmitResult::Validated(v)) => fields::outcome_cut(v.cut.as_ref(), database).map(|()| Outcome::Validated(v)),
+        (Told::AnswerErased, SubmitResult::AnswerErased(a)) => data::answer_erased(&a, database).map(|()| Outcome::AnswerErased(a)),
+        (Told::ErasedLate, SubmitResult::ErasedLate(l)) => data::erased_late(&l, database).map(|()| Outcome::ErasedLate(l)),
+        _ => Err(inconsistent()),
+    }
 }
 
 fn refusal_outcome(

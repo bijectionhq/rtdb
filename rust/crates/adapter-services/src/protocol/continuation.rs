@@ -24,12 +24,8 @@ use super::{
 fn page_event(reason: &Reason) -> Event {
     use Reason::*;
     match reason {
-        Busy(busy) => continuation_step::busy_event(busy.code.as_bytes(), ERASED_SINCE_BASIS.name.as_bytes()),
-        // An entry retires only after its erase, so a page that needs one is older than an erase.
-        ReadOvertaken(_) | EraseRetired(_) => Event::Erase,
-        CutRetired(_) | BasisRetired(_) | InvalidReadWitness(_) => Event::Retire,
-        Undone(_) | IncarnationChanged(_) => Event::Restore,
-        RankedContinuationStale(_) => Event::Stale,
+        Busy(_) | ReadOvertaken(_) | EraseRetired(_) | CutRetired(_) | BasisRetired(_)
+        | InvalidReadWitness(_) | Undone(_) | IncarnationChanged(_) | RankedContinuationStale(_) => history_event(reason),
         Unavailable(_) | ReplicationDiffers(_) | Cancelled(_) | Internal(_) | UnrecordableDecision(_)
         | SealUnavailable(_) | RetryHistoryLost(_) | RetryAnotherPlace(_) | KeyMissing(_) | RetryUnverifiable(_)
         | KeyExpired(_) | Fenced(_) | WriterEpochStale(_) | LogRegressed(_) | HistoryTruncated(_) | Gone(_) | Moved(_)
@@ -58,6 +54,23 @@ fn page_event(reason: &Reason) -> Event {
         | Erased(_) | Expired(_) | Duplicate(_) | CapacityExceeded(_)
         | PoolNotEmpty(_) | PoolClosed(_) | VersionMismatch(_) => Event::Unrelated,
     }
+}
+
+fn erased_page(reason: &Reason) -> bool {
+    matches!(reason, Reason::ReadOvertaken(_) | Reason::EraseRetired(_))
+}
+
+fn history_event(reason: &Reason) -> Event {
+    use Reason::*;
+    if let Busy(busy) = reason {
+        return continuation_step::busy_event(busy.code.as_bytes(), ERASED_SINCE_BASIS.name.as_bytes());
+    }
+    // An entry retires only after its erase, so a page that needs one is older than an erase.
+    continuation_step::history_event(
+        erased_page(reason),
+        matches!(reason, CutRetired(_) | BasisRetired(_) | InvalidReadWitness(_)),
+        matches!(reason, Undone(_) | IncarnationChanged(_)),
+    )
 }
 
 fn page_loss(reason: &Reason) -> Option<PageLoss> {

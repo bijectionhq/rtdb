@@ -644,15 +644,17 @@ fn outside_ceiling() -> Reason {
 /// What a head that serves answered, or why it does not serve here.
 fn served<T>(read: Result<Served<T>>) -> Reply<T> {
     let served = read.map_err(|error| refusal(&error))?;
-    let kind = served_outcome_kind(matches!(served, Served::Current(_)), matches!(served, Served::Moved { .. }));
+    let kind = served_kind(&served);
     match (kind, served) {
         (ServedKind::Current, Served::Current(answer)) => Ok(answer),
         (ServedKind::Moved, Served::Moved { pool, route_generation }) => Err(super::moved(pool, route_generation)),
         (ServedKind::Gone, Served::Gone(state)) => Err(super::name_gone(state)),
-        (_, Served::Current(answer)) => Ok(answer),
-        (_, Served::Moved { pool, route_generation }) => Err(super::moved(pool, route_generation)),
-        (_, Served::Gone(state)) => Err(super::name_gone(state)),
+        _ => Err(Reason::Internal(Empty {})),
     }
+}
+
+fn served_kind<T>(served: &Served<T>) -> ServedKind {
+    served_outcome_kind(matches!(served, Served::Current(_)), matches!(served, Served::Moved { .. }))
 }
 
 /// What `confirmed` read of a database that the pool of the caller's capability serves it. Only a refusal gives `None`, and

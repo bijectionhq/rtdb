@@ -32,20 +32,40 @@ enum Signable {
     Ended(Box<StatedEnd>),
 }
 
+fn log_retry(db: uuid::Uuid, error: Option<rtdb_value::error::Anomaly>) {
+    if let Some(error) = error { tracing::warn!(database = %db, code = error.code.name, "The head of a database could not be read for a signed end"); }
+}
+
+fn unsigned(answer: EndAnswer) -> Reason {
+    super::route_step::unsigned_end(matches!(answer, EndAnswer::Unknown),
+        Reason::Unauthorized(Default::default()), gone(GoneCause::Unspecified))
+}
+
 fn signable(answer: EndAnswer, db: uuid::Uuid, incidents: &dyn rtdb_observe::IncidentSink) -> Reply<Signable> {
     match answer {
-        EndAnswer::Unknown => Err(Reason::Unauthorized(Default::default())),
-        EndAnswer::AskAgain(error) => {
-            if let Some(error) = error { tracing::warn!(database = %db, code = error.code.name, "The head of a database could not be read for a signed end"); }
-            Err(Reason::Unavailable(Empty {}))
-        }
-        EndAnswer::Unexplained => Err(gone(GoneCause::Unspecified)),
-        EndAnswer::Disagreement(detail) => {
-            incidents.record(rtdb_observe::Incident::new(END_DISAGREES_TOTAL, TERMINAL_EVIDENCE_UNSETTLED.name, detail).with_database(db.to_string()));
-            Err(Reason::Unavailable(Empty {}))
-        }
-        EndAnswer::NotEnded { pool } => Ok(Signable::Live(pool)),
-        EndAnswer::Ended(stated) => Ok(Signable::Ended(stated)),
+        EndAnswer::Unknown | EndAnswer::Unexplained => return Err(unsigned(answer)),
+        EndAnswer::AskAgain(error) => log_retry(db, error),
+        EndAnswer::Disagreement(detail) => incidents.record(
+            rtdb_observe::Incident::new(END_DISAGREES_TOTAL, TERMINAL_EVIDENCE_UNSETTLED.name, detail).with_database(db.to_string())),
+        EndAnswer::NotEnded { pool } => return Ok(Signable::Live(pool)),
+        EndAnswer::Ended(stated) => return Ok(Signable::Ended(stated)),
+    }
+    Err(Reason::Unavailable(Empty {}))
+}
+
+fn stated_cause(
+    end: DatabaseEnd, unreadable_by_micros: Option<i64>, dropped_at_micros: Option<i64>,
+    ordered: Option<rtdb_domain::end_order::DropOrdered>,
+) -> StatedCause {
+    match end {
+        DatabaseEnd::Dropped => StatedCause::Dropped {
+            unreadable_by: unreadable_by_micros.map(Timestamp), dropped_at: dropped_at_micros.map(Timestamp), ordered,
+        },
+        DatabaseEnd::Ended => StatedCause::Ended,
+        DatabaseEnd::Lost(loss) => StatedCause::Lost {
+            successor: loss.successor.0,
+            shared: loss.surviving.map(|cut| SharedCut { position: cut.position, time: cut.time_micros.map(Timestamp) }),
+        },
     }
 }
 
@@ -75,16 +95,7 @@ impl BoundHeads {
                 let stated = EndStatedByPool {
                     cell: access.cell().to_owned(), pool: watch.serving_pool().to_owned(), database: db,
                     birth_key_digest: birth_key_digest(db, &birth_key),
-                    cause: match end {
-                        DatabaseEnd::Dropped => StatedCause::Dropped {
-                            unreadable_by: unreadable_by_micros.map(Timestamp), dropped_at: dropped_at_micros.map(Timestamp), ordered,
-                        },
-                        DatabaseEnd::Ended => StatedCause::Ended,
-                        DatabaseEnd::Lost(loss) => StatedCause::Lost {
-                            successor: loss.successor.0,
-                            shared: loss.surviving.map(|cut| SharedCut { position: cut.position, time: cut.time_micros.map(Timestamp) }),
-                        },
-                    },
+                    cause: stated_cause(end, unreadable_by_micros, dropped_at_micros, ordered),
                     head_version, position, recorded_at: recorded_at_millis.map(|millis| Timestamp(end_micros(millis))),
                     challenge, observed_at: Timestamp(now.as_micros()),
                 };

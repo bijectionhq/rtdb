@@ -828,14 +828,26 @@ fn executor_to_wire(executor: rtdb_read::read::Executor) -> proto::query_work::E
     use rtdb_read::read::Executor;
 
     match executor {
-        Executor::TypedPages => Wire::TypedPages,
-        Executor::IndexOnlyCount => Wire::IndexOnlyCount,
-        Executor::IndexOnlyRows => Wire::IndexOnlyRows,
+        Executor::TypedPages | Executor::StrictScan => page_executor(executor),
+        Executor::IndexOnlyCount | Executor::IndexOnlyRows => index_executor(executor),
+        Executor::PrimaryColumnar | Executor::PrimaryArrowFilter => primary_executor(executor),
         Executor::LateMaterialize => Wire::LateMaterialize,
-        Executor::PrimaryColumnar => Wire::PrimaryColumnar,
-        Executor::PrimaryArrowFilter => Wire::PrimaryArrowFilter,
-        Executor::StrictScan => Wire::StrictScan,
     }
+}
+
+fn page_executor(executor: rtdb_read::read::Executor) -> proto::query_work::Executor {
+    use proto::query_work::Executor as Wire;
+    pages_step::page_executor(matches!(executor, rtdb_read::read::Executor::StrictScan), Wire::StrictScan, Wire::TypedPages)
+}
+
+fn index_executor(executor: rtdb_read::read::Executor) -> proto::query_work::Executor {
+    use proto::query_work::Executor as Wire;
+    pages_step::index_executor(matches!(executor, rtdb_read::read::Executor::IndexOnlyCount), Wire::IndexOnlyCount, Wire::IndexOnlyRows)
+}
+
+fn primary_executor(executor: rtdb_read::read::Executor) -> proto::query_work::Executor {
+    use proto::query_work::Executor as Wire;
+    pages_step::primary_executor(matches!(executor, rtdb_read::read::Executor::PrimaryColumnar), Wire::PrimaryColumnar, Wire::PrimaryArrowFilter)
 }
 
 fn fallback_to_wire(fallback: Option<rtdb_read::read::ExactFallback>) -> proto::query_work::ExactFallback {

@@ -59,3 +59,35 @@ pub(super) fn reads_owner(no_writer: bool, one_table: bool) -> bool {
 pub(super) fn is_certified_seat(seat: u32, owner: u32, same_database: bool) -> bool {
     seat == owner && same_database
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if all { None } else { Some(cells) },
+))]
+pub(crate) fn owner_cells<T>(all: bool, cells: T) -> Option<T> {
+    if all { None } else { Some(cells) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if live { local } else { home },
+))]
+pub(crate) fn owner_catalog<T>(live: bool, local: T, home: T) -> T {
+    if live { local } else { home }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if empty { None } else { Some(selections) },
+))]
+pub(crate) fn registry_selections<T>(empty: bool, selections: T) -> Option<T> {
+    if empty { None } else { Some(selections) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn owner_and_registry_reads_preserve_their_scope() {
+    assert_eq!(owner_cells(true, 8), None);
+    assert_eq!(owner_cells(false, 8), Some(8));
+    assert_eq!(owner_catalog(true, 1, 2), 1);
+    assert_eq!(owner_catalog(false, 1, 2), 2);
+    assert_eq!(registry_selections(false, 3), Some(3));
+    assert_eq!(registry_selections(true, 3), None);
+}

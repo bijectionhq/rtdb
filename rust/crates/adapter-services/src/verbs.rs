@@ -106,7 +106,6 @@ impl SubmitSession {
     where
         F: Future<Output = SubmitAnswer>,
     {
-        use rtdb_adapter_api::v1::receipt::Outcome;
         use proto::Reason;
         let database = to_wire(request.database);
         let admitted = admit(self.writer.database, &request.database.0)
@@ -120,6 +119,22 @@ impl SubmitSession {
             Err(reason) => (Err(proto::Refusal::for_verb(Verb::Transact, reason, false)), None),
         };
         let mut reply = build_submit_reply(database, resolved)?;
+        Self::attach_work(&mut reply, work);
+        let ends = Self::ends(&reply);
+        Ok(Submitted {
+            reply,
+            handed_off: after_handoff,
+            next: verbs_step::next_session(self, ends),
+        })
+    }
+
+    fn ends(reply: &rtdb_adapter_api::v1::Receipt) -> bool {
+        use rtdb_adapter_api::v1::receipt::Outcome;
+        matches!(&reply.outcome, Some(Outcome::Refusal(refusal)) if ends_submit_session(refusal))
+    }
+
+    fn attach_work(reply: &mut rtdb_adapter_api::v1::Receipt, work: Option<rtdb_submit::submit::SubmitWorkReport>) {
+        use rtdb_adapter_api::v1::receipt::Outcome;
         if let (Some(Outcome::Refusal(refusal)), Some(work)) = (&mut reply.outcome, work) {
             refusal.work.push(proto::QueryWork {
                 submit: Some(proto::SubmitWork {
@@ -131,12 +146,6 @@ impl SubmitSession {
                 ..Default::default()
             });
         }
-        let ends = matches!(&reply.outcome, Some(Outcome::Refusal(refusal)) if ends_submit_session(refusal));
-        Ok(Submitted {
-            reply,
-            handed_off: after_handoff,
-            next: (!ends).then_some(self),
-        })
     }
 }
 
@@ -214,6 +223,13 @@ where
     reader(request).await
 }
 
+fn read_responses(started: Outcome<ReadStream>) -> ReadStream {
+    match started {
+        Ok(responses) => responses,
+        Err(reason) => Box::pin(futures::stream::once(std::future::ready(Err(reason)))),
+    }
+}
+
 /// The replies of one admitted read on the route bound to `bound`: its pages at one admitted cut, through the
 /// terminal page, or one refusal. A malformed request is refused before the route opens anything.
 pub(crate) fn read<'a, F>(
@@ -230,17 +246,10 @@ where
         let (query_count, expected_database, strict_scan) = (request.query_count, request.database, request.strict_scan());
         let (asked, require_cut_evidence, work) = (ReadCut::from(request.at), request.cut_evidence, request.work.clone());
         let report_work = work.enabled();
-        let database_id = to_wire(match expected_database { Some(db) => db, None => bound });
+        let database_id = to_wire(verbs_step::reply_database(expected_database, bound));
         let reply = |outcome| rtdb_adapter_api::v1::QueryFrame { database_id: database_id.clone(), outcome: Some(outcome) };
         let started = start_read_stream(bound, expected_database, reader, request).await;
-        let mut responses = match started {
-            Ok(responses) => responses,
-            Err(reason) => {
-                data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Query, reason, &work)));
-                return;
-            }
-        };
+        let mut responses = read_responses(started);
         let mut basis = None;
         loop {
             let response = responses.next().await
@@ -719,6 +728,10 @@ async fn register_selection_target<P: ChangeFeedPort>(
     })
 }
 
+fn latest_target(table: rtdb_schema::model::TableName, prefix: Vec<u8>) -> Outcome<PrefixRows> {
+    PrefixRows::new(table, prefix).ok_or_else(|| proto::Reason::InvalidRequest(Default::default()))
+}
+
 async fn register_target<P: ChangeFeedPort>(
     port: &P,
     admission: &Admission<P::Authority>,
@@ -736,7 +749,7 @@ async fn register_target<P: ChangeFeedPort>(
         }
         proto::interest::Target::LatestRows(selection) => {
             let table = typed_wire::table(selection.table.as_ref()).map_err(|_| invalid())?;
-            let rows = PrefixRows::new(table, selection.partition_prefix.to_vec()).ok_or_else(invalid)?;
+            let rows = latest_target(table, selection.partition_prefix.to_vec())?;
             port.admit(admission, rows.selection()).await?;
             Target::LatestRows(rows)
         }
@@ -745,9 +758,8 @@ async fn register_target<P: ChangeFeedPort>(
             port.admit_keyed(admission, &keyed).await?;
             Target::Keyed(keyed)
         }
-        proto::interest::Target::Witnessed(sealed) => {
-            Target::Witnessed(port.admit_witness(admission, sealed, positioned, report).await?)
-        }
+        proto::interest::Target::Witnessed(sealed) =>
+            Target::Witnessed(port.admit_witness(admission, sealed, positioned, report).await?),
     })
 }
 
@@ -773,14 +785,23 @@ async fn set_authority<P: ChangeFeedPort>(
     let lapses_at = admission.lapses_at.map(WallTime::as_micros);
     if let Some(previous) = previous {
         let same = port.same_authority(&previous.authority, &admission.authority);
-        let renewed = same && interests.renew_authority(handle, admission, Some(charge));
-        if !verbs_step::authority_renewal_admitted(same, renewed) {
-            return Err(proto::Reason::Forbidden(proto::Empty {}));
-        }
+        renew_entry(interests, handle, same, admission, charge)?;
     } else if !interests.register_authority(handle, admission, Some(charge)) {
         return Err(proto::Reason::Internal(proto::Empty {}));
     }
     Ok(lapses_at)
+}
+
+fn renew_entry<A>(
+    interests: &mut InterestIndex<A>, handle: AuthorityHandle, same: bool, admission: Admission<A>,
+    charge: Arc<rtdb_budget::memory::MemoryReservation>,
+) -> Outcome<()> {
+    let candidate = verbs_step::renewal(same, admission).ok_or(proto::Reason::Forbidden(proto::Empty {}))?;
+    let renewed = interests.renew_authority(handle, candidate, Some(charge));
+    if !verbs_step::authority_renewal_admitted(same, renewed) {
+        return Err(proto::Reason::Forbidden(proto::Empty {}));
+    }
+    Ok(())
 }
 
 /// Return the pool certificate for a recorded erase.
@@ -1039,7 +1060,6 @@ fn sealed_feed_next(request: SealedChangeRange, page: Option<&proto::RowChangePa
 pub(crate) fn sealed_feed_step(
     request: SealedChangeRange, report: &ReadReport, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex)>,
 ) -> Result<SealedFeedStep, Status> {
-    use crate::protocol::SealedChangeResponse;
     use rtdb_adapter_api::v1::changes_frame::Outcome;
     let reply = |outcome| rtdb_adapter_api::v1::ChangesFrame { database_id: to_wire(request.database), outcome: Some(outcome), ..Default::default() };
     let (response, interests) = match answer {
@@ -1049,27 +1069,45 @@ pub(crate) fn sealed_feed_step(
         }),
     };
     let (response, closure) = response.split();
+    let (outcome, next) = sealed_outcome(response, request, &interests)?;
+    Ok(SealedFeedStep { frame: FeedFrame::Released(closure.over(vec![reply(outcome)])), next })
+}
+
+fn sealed_outcome(
+    response: crate::protocol::SealedChangeResponse, request: SealedChangeRange, interests: &InterestIndex,
+) -> Result<(rtdb_adapter_api::v1::changes_frame::Outcome, Option<SealedFeedNext>), Status> {
+    use crate::protocol::SealedChangeResponse;
+    use rtdb_adapter_api::v1::changes_frame::Outcome;
     let (outcome, next) = match response {
-        SealedChangeResponse::Rows(RowChangeResponse::Page(page)) => {
-            check_sealed_rows_page(&page, request, &interests)?;
-            let next = sealed_feed_next(request, Some(&page), None);
-            (Outcome::Page(page), next)
-        }
+        SealedChangeResponse::Rows(rows) => return sealed_rows(rows, request, interests),
         SealedChangeResponse::Indexed(page) => {
-            let (pin, _) = directory::indexed_sealed_change_page(&page, request, &interests)?;
+            let (pin, _) = directory::indexed_sealed_change_page(&page, request, interests)?;
             let next = sealed_feed_next(request, page.page.as_ref(), Some(pin.digest.clone()));
             (Outcome::IndexedPage(page), next)
         }
         SealedChangeResponse::RegistryChanged(terminal) => {
-            directory::sealed_registry_changed(&terminal, request, &interests)?;
+            directory::sealed_registry_changed(&terminal, request, interests)?;
             (Outcome::RegistryChanged(terminal), None)
         }
-        SealedChangeResponse::Rows(RowChangeResponse::Restored { cap, at, cap_time_micros }) => {
+    };
+    Ok((outcome, next))
+}
+
+fn sealed_rows(
+    rows: RowChangeResponse, request: SealedChangeRange, interests: &InterestIndex,
+) -> Result<(rtdb_adapter_api::v1::changes_frame::Outcome, Option<SealedFeedNext>), Status> {
+    use rtdb_adapter_api::v1::changes_frame::Outcome;
+    Ok(match rows {
+        RowChangeResponse::Page(page) => {
+            check_sealed_rows_page(&page, request, interests)?;
+            let next = sealed_feed_next(request, Some(&page), None);
+            (Outcome::Page(page), next)
+        }
+        RowChangeResponse::Restored { cap, at, cap_time_micros } => {
             check_sealed_restore_meets(cap, at, request.after)?;
             (Outcome::Restored(carried::restored_message(RestoredForm { cap, at, cap_time: cap_time_micros })), None)
         }
-    };
-    Ok(SealedFeedStep { frame: FeedFrame::Released(closure.over(vec![reply(outcome)])), next })
+    })
 }
 
 /// The answer of a terminally sealed database to an exact read, or none if the caller has no such archive.
@@ -1081,16 +1119,16 @@ pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Re
         directory::sealed_read_page(page.value(), &database.0, at, queries, work.enabled())?;
     }
     let database_id = to_wire(database);
-    Ok(match result {
+    let absent = result.as_ref().err().map(no_archive) == Some(true);
+    Ok(verbs_step::archive_answer(result, absent).map(|result| match result {
         Ok(page) => {
             let (page, closure) = page.split();
-            Some(UnaryAnswer::cleared(closure.over(rtdb_adapter_api::v1::QueryFrame { database_id, outcome: Some(Outcome::Page(page)) })))
+            UnaryAnswer::cleared(closure.over(rtdb_adapter_api::v1::QueryFrame { database_id, outcome: Some(Outcome::Page(page)) }))
         }
-        Err(reason) if no_archive(&reason) => None,
-        Err(reason) => Some(UnaryAnswer::refused(rtdb_adapter_api::v1::QueryFrame {
+        Err(reason) => UnaryAnswer::refused(rtdb_adapter_api::v1::QueryFrame {
             database_id, outcome: Some(Outcome::Refusal(read_refusal_with_work(Verb::Query, reason, &work))),
-        })),
-    })
+        }),
+    }))
 }
 
 pub(crate) fn read_refusal_with_work(
@@ -1161,7 +1199,6 @@ pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest
 }
 
 pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -> Result<proto::RestoreReply, Status> {
-    use proto::restore_reply::Outcome;
     let verb = Verb::Restore;
     let post = |error| status_after_handoff(verb, error);
     let (database, result) = match DecodedRestore::try_from(request) {
@@ -1176,11 +1213,15 @@ pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -
         Err(LifecycleDecodeError::Malformed(status)) => return Err(status),
         Err(LifecycleDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Restore, &error))),
     };
-    let outcome = match result {
+    Ok(proto::RestoreReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(restore_outcome(result)) })
+}
+
+fn restore_outcome(result: Result<proto::RestoreDone, crate::protocol::status::Refused>) -> proto::restore_reply::Outcome {
+    use proto::restore_reply::Outcome;
+    match result {
         Ok(done) => Outcome::Restored(done),
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
-    };
-    Ok(proto::RestoreReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(outcome) })
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(Verb::Restore, refused)),
+    }
 }
 
 pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -> Result<proto::SuspendReply, Status> {

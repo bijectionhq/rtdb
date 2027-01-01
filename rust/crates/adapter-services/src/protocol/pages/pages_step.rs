@@ -577,3 +577,32 @@ fn a_scan_advances_and_a_retry_shrinks() {
     assert!(includes_section(true, false));
     assert_eq!(restore_absence(false, 7), None);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if count { counts } else { rows },
+))]
+pub(crate) fn index_executor<T>(count: bool, counts: T, rows: T) -> T {
+    if count { counts } else { rows }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if columnar { columns } else { arrow },
+))]
+pub(crate) fn primary_executor<T>(columnar: bool, columns: T, arrow: T) -> T {
+    if columnar { columns } else { arrow }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if strict { scan } else { pages },
+))]
+pub(crate) fn page_executor<T>(strict: bool, scan: T, pages: T) -> T {
+    if strict { scan } else { pages }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn page_executors_preserve_the_selected_encoding() {
+    assert_eq!(page_executor(true, 1, 2), 1);
+    assert_eq!(index_executor(false, 3, 4), 4);
+    assert_eq!(primary_executor(true, 5, 6), 5);
+}

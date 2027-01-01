@@ -94,10 +94,7 @@ pub fn moved(pool: rtdb_cell_registers::records::Pool, route_generation: rtdb_ce
 /// A name that no longer serves its database.
 pub fn name_gone(state: NameGone) -> Reason {
     let (cause, database_id, surviving_prefix) = match state {
-        NameGone::Unknown => return gone(GoneCause::Unspecified),
-        NameGone::UnderWay => return Reason::Unavailable(proto::Empty {}),
-        NameGone::Dropped => return gone(GoneCause::Dropped),
-        NameGone::Ended => return gone(GoneCause::Ended),
+        NameGone::Unknown | NameGone::UnderWay | NameGone::Dropped | NameGone::Ended => return plain_notice(state),
         NameGone::Moved { pool, route_generation } => return moved(pool, route_generation),
         NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None),
         NameGone::Lost { predecessor, successor, surviving } => {
@@ -161,3 +158,10 @@ mod tests {
 }
 
 pub mod route;
+
+fn plain_notice(state: NameGone) -> Reason {
+    address_step::gone_notice(
+        matches!(state, NameGone::Unknown), matches!(state, NameGone::UnderWay), matches!(state, NameGone::Dropped),
+        gone(GoneCause::Unspecified), Reason::Unavailable(proto::Empty {}), gone(GoneCause::Dropped), gone(GoneCause::Ended),
+    )
+}

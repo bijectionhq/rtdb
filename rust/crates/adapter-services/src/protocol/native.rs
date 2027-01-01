@@ -419,17 +419,24 @@ fn lower_mutations(
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
     use operation::Action;
     mutations.iter().map(|mutation| Ok(match operation::action(mutation.op.as_ref()) {
-        Action::Define(wire) => lower_definition(wire)?,
-        Action::RequireUnique(wire) => tx::Mutation::RequireUnique(lower_unique(wire)?),
-        Action::DropTable(drop) => tx::Mutation::DropTable {
-            table: typed_wire::table(drop.table.as_ref())?,
-            permit: permit(&drop.permit_digest)?,
-        },
+        Action::Schema(schema) => lower_schema(schema)?,
         Action::Row(edit) => lower_row_edit(edit, rows)?,
         Action::OrderedFloor => return Err(DataSubmitError::RequiresOrderedControl),
         Action::Statement => return Err(DataSubmitError::Malformed(invalid_request_status("Unexpected statement mutation"))),
         Action::Missing => return Err(DataSubmitError::Malformed(invalid_request_status("missing adapter mutation"))),
     })).collect()
+}
+
+fn lower_schema(schema: operation::Schema<'_>) -> Result<tx::Mutation, Status> {
+    use operation::Schema;
+    Ok(match schema {
+        Schema::Define(wire) => lower_definition(wire)?,
+        Schema::RequireUnique(wire) => tx::Mutation::RequireUnique(lower_unique(wire)?),
+        Schema::DropTable(drop) => tx::Mutation::DropTable {
+            table: typed_wire::table(drop.table.as_ref())?,
+            permit: permit(&drop.permit_digest)?,
+        },
+    })
 }
 
 fn lower_definition(wire: &proto::TableDef) -> Result<tx::Mutation, Status> {
@@ -460,16 +467,23 @@ fn lower_row_edit(
             let (table, row) = lower_put(put, rows)?;
             tx::Mutation::Put { table, row }
         }
-        RowEdit::InstantSeries(edit) => tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?),
-        RowEdit::DeleteRow(delete) => lower_delete(delete)?,
-        RowEdit::Retract(retract) => lower_retract(retract)?,
-        RowEdit::AtomicAdd(delta) => lower_atomic_add(delta)?,
+        RowEdit::Update(update) => lower_update(update)?,
         RowEdit::Erase(erase) => {
             if !native_step::erase_has_scope(erase.scope_keys.len()) {
                 return Err(DataSubmitError::Malformed(invalid_request_status("An erase needs at least one scope key")));
             }
             tx::Mutation::Erase(tx::EraseScope { scope_keys: erase.scope_keys.iter().map(|unit| unit.to_vec()).collect() })
         }
+    })
+}
+
+fn lower_update(update: operation::Update<'_>) -> Result<tx::Mutation, DataSubmitError> {
+    use operation::Update;
+    Ok(match update {
+        Update::InstantSeries(edit) => tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?),
+        Update::DeleteRow(delete) => lower_delete(delete)?,
+        Update::Retract(retract) => lower_retract(retract)?,
+        Update::AtomicAdd(delta) => lower_atomic_add(delta)?,
     })
 }
 

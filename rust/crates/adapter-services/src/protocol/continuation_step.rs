@@ -113,3 +113,19 @@ pub(crate) fn loss<T>(event: Event, erase: T, retire: T, restore: T, stale: T) -
 pub(crate) fn restart_message() -> &'static str {
     "This page cannot be continued. Begin the read again."
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Erase <==> erased, out is Retire <==> !erased && retired, out is Restore <==> !erased && !retired && restored, out is Stale <==> !erased && !retired && !restored,
+))]
+pub(crate) fn history_event(erased: bool, retired: bool, restored: bool) -> Event {
+    if erased { Event::Erase } else if retired { Event::Retire } else if restored { Event::Restore } else { Event::Stale }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn history_loss_preserves_the_first_applicable_cause() {
+    assert!(matches!(history_event(true, true, true), Event::Erase));
+    assert!(matches!(history_event(false, true, false), Event::Retire));
+    assert!(matches!(history_event(false, false, true), Event::Restore));
+    assert!(matches!(history_event(false, false, false), Event::Stale));
+}

@@ -173,3 +173,25 @@ fn malformed_cursor_has_no_position() {
     assert_eq!(decoded_cursor::<u8, _>(Err(())), None);
     assert_eq!(decoded_cursor::<_, ()>(Ok(7)), Some(7));
 }
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Phase { Reserved, Admitted, Cancelled, Aborted }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if reserved { Phase::Reserved } else if admitted { Phase::Admitted }
+        else if cancelled { Phase::Cancelled } else { Phase::Aborted },
+))]
+pub(super) fn move_phase(reserved: bool, admitted: bool, cancelled: bool) -> Phase {
+    if reserved { Phase::Reserved } else if admitted { Phase::Admitted }
+    else if cancelled { Phase::Cancelled } else { Phase::Aborted }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn move_phase_preserves_cancellation_and_abort() {
+    assert_eq!(move_phase(true, false, false), Phase::Reserved);
+    assert_eq!(move_phase(false, true, false), Phase::Admitted);
+    assert_eq!(move_phase(false, false, true), Phase::Cancelled);
+    assert_eq!(move_phase(false, false, false), Phase::Aborted);
+}

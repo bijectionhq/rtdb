@@ -100,3 +100,45 @@ pub fn sealed_rows_page_admitted(request_indexed: bool) -> bool {
 pub fn watch_event_valid(db_matches: bool, has_event: bool) -> bool {
     db_matches && has_event
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if ended { None } else { Some(session) },
+))]
+pub(crate) fn next_session<T>(session: T, ended: bool) -> Option<T> {
+    if ended { None } else { Some(session) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match expected { Some(database) => database, None => bound },
+))]
+pub(crate) fn reply_database<T>(expected: Option<T>, bound: T) -> T {
+    match expected { Some(database) => database, None => bound }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same { Some(admission) } else { None },
+))]
+pub(crate) fn renewal<T>(same: bool, admission: T) -> Option<T> {
+    if same { Some(admission) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match answer { Ok(value) => out == Some(Ok::<T, E>(value)), Err(error) => out == if absent { None } else { Some(Err::<T, E>(error)) } },
+))]
+pub(crate) fn archive_answer<T, E>(answer: Result<T, E>, absent: bool) -> Option<Result<T, E>> {
+    match answer { Ok(value) => Some(Ok(value)), Err(error) => if absent { None } else { Some(Err(error)) } }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn session_renewal_and_archive_absence_preserve_scope() {
+    assert_eq!(next_session(7, true), None);
+    assert_eq!(next_session(7, false), Some(7));
+    assert_eq!(reply_database(Some(3), 9), 3);
+    assert_eq!(reply_database(None, 9), 9);
+    assert_eq!(renewal(false, 1), None);
+    assert_eq!(renewal(true, 1), Some(1));
+    assert_eq!(archive_answer(Err::<u8, _>(2), true), None);
+    assert_eq!(archive_answer(Err::<u8, _>(2), false), Some(Err(2)));
+    assert_eq!(archive_answer(Ok::<_, u8>(3), true), Some(Ok(3)));
+}

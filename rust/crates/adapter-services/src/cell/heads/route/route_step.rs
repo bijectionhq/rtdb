@@ -240,3 +240,17 @@ fn capability_cannot_cross_pool_or_cell() {
     assert_eq!(incarnation_name("id", Some("db"), false, true), Ok(Some("db")));
     assert_eq!(incarnation_name("other", Some("db"), false, false), Err("other"));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if unknown { unauthorized } else { unexplained },
+))]
+pub(crate) fn unsigned_end<T>(unknown: bool, unauthorized: T, unexplained: T) -> T {
+    if unknown { unauthorized } else { unexplained }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn unknown_end_keeps_the_database_private() {
+    assert_eq!(unsigned_end(true, 1, 2), 1);
+    assert_eq!(unsigned_end(false, 1, 2), 2);
+}

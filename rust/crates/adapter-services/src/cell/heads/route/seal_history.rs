@@ -95,28 +95,31 @@ fn sealed_frames(packet: &CommittedPacket) -> Result<proto::SealedFrames> {
 
 /// Seals, restore chains and retained floors name the same database and restore coordinates.
 pub(super) fn history_refusal(database_id: &Bytes, question: HistoryQuestion, error: HistoryError<rtdb_cell_registers::records::RouteGeneration>) -> Reason {
-    let cut = |(position, time_micros)| proto::Cut {
-        database_id: database_id.clone(), position: Some(position), time_micros,
-    };
     match error {
         HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
-        HistoryError::Retired(position) => Reason::CutRetired(proto::CutRetired {
-            cut: Some(cut(position_only(position))),
-        }),
-        HistoryError::Undone(mark) => {
-            let (marker, cap) = restored_cuts(mark.at, mark.position, mark.cap_time_micros());
-            Reason::Undone(proto::refusal::Undone {
-                restored_marker: Some(cut(marker)),
-                cap: Some(cut(cap)),
-            })
-        }
-        HistoryError::Unsealable => Reason::CutUnsealable(proto::CutUnsealable {
-            cut: unsealable_anchor(question).map(cut),
-            inherited_through: None,
-        }),
-        HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
+        HistoryError::Retired(at) => Reason::CutRetired(proto::CutRetired { cut: Some(history_cut(database_id, position_only(at))) }),
+        HistoryError::Undone(mark) => undone_history(database_id, mark),
+        HistoryError::Unsealable | HistoryError::Discontinuous => missing_history(database_id, question, error),
         HistoryError::Read(error) => refusal(&error),
     }
+}
+
+fn history_cut(database_id: &Bytes, (position, time_micros): (u64, Option<i64>)) -> proto::Cut {
+    proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }
+}
+
+fn undone_history(database_id: &Bytes, mark: rtdb_storage_encoding::restore_interval::RestoreMark) -> Reason {
+    let (marker, cap) = restored_cuts(mark.at, mark.position, mark.cap_time_micros());
+    Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(history_cut(database_id, marker)), cap: Some(history_cut(database_id, cap)),
+    })
+}
+
+fn missing_history<G>(database_id: &Bytes, question: HistoryQuestion, error: HistoryError<G>) -> Reason {
+    page_step::history_gap(matches!(error, HistoryError::Discontinuous), Reason::IncompleteHistory(Empty {}),
+        Reason::CutUnsealable(proto::CutUnsealable {
+            cut: unsealable_anchor(question).map(|point| history_cut(database_id, point)), inherited_through: None,
+        }))
 }
 
 fn invalid() -> Reason {

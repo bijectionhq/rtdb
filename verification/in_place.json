@@ -8814,7 +8814,22 @@
         "rtdb_adapter_services::data::service::service_step::routed_archive": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::admin::admin_step::handler": "rust/crates/adapter-services/src/admin/admin_step.rs",
         "rtdb_adapter_services::protocol::change_feed_step::change_notice": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
-        "rtdb_adapter_services::protocol::change_feed_step::frame_release": "rust/crates/adapter-services/src/protocol/change_feed_step.rs"
+        "rtdb_adapter_services::protocol::change_feed_step::frame_release": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::index_executor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::primary_executor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::page_executor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::continuation::continuation_step::history_event": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+        "rtdb_adapter_services::verbs::verbs_step::next_session": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+        "rtdb_adapter_services::verbs::verbs_step::reply_database": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+        "rtdb_adapter_services::verbs::verbs_step::renewal": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+        "rtdb_adapter_services::verbs::verbs_step::archive_answer": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+        "rtdb_adapter_services::cell::heads::address_step::gone_notice": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+        "rtdb_adapter_services::cell::heads::route::route_step::unsigned_end": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+        "rtdb_adapter_services::cell::heads::route::route_feed::route_feed_step::move_phase": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "rtdb_adapter_services::cell::heads::route::page_step::history_gap": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_services::cell::heads::route::sealed_changes::range_step::owner_cells": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+        "rtdb_adapter_services::cell::heads::route::sealed_changes::range_step::owner_catalog": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+        "rtdb_adapter_services::cell::heads::route::sealed_changes::range_step::registry_selections": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -14420,6 +14435,111 @@
           "find": "requires_release(match event { Some(event) => event, None => Event::Missing })",
           "replace": "requires_release(match event { Some(event) => event, None => Event::Page })",
           "defect": "Treat a missing outcome as a database answer."
+        },
+        "adapter_index_executor": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::index_executor",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    if count { counts } else { rows }\n}",
+          "replace": "    if count { rows } else { counts }\n}",
+          "defect": "Report an index count as a row scan."
+        },
+        "adapter_primary_executor": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::primary_executor",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    if columnar { columns } else { arrow }\n}",
+          "replace": "    if columnar { arrow } else { columns }\n}",
+          "defect": "Misreport an Arrow filter as columnar."
+        },
+        "adapter_page_executor": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::page_executor",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    if strict { scan } else { pages }\n}",
+          "replace": "    if strict { pages } else { scan }\n}",
+          "defect": "Report a strict scan as ordinary typed pages."
+        },
+        "adapter_history_event": {
+          "function": "rtdb_adapter_services::protocol::continuation::continuation_step::history_event",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+          "find": "    if erased { Event::Erase } else if retired { Event::Retire } else if restored { Event::Restore } else { Event::Stale }\n}",
+          "replace": "    if erased { Event::Unrelated } else if retired { Event::Retire } else if restored { Event::Restore } else { Event::Stale }\n}",
+          "defect": "Ignore a page lost to erasure."
+        },
+        "adapter_next_session": {
+          "function": "rtdb_adapter_services::verbs::verbs_step::next_session",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+          "find": "    if ended { None } else { Some(session) }\n}",
+          "replace": "    if ended { Some(session) } else { None }\n}",
+          "defect": "Let a terminal refusal continue the submit session."
+        },
+        "adapter_reply_database": {
+          "function": "rtdb_adapter_services::verbs::verbs_step::reply_database",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+          "find": "    match expected { Some(database) => database, None => bound }\n}",
+          "replace": "    match expected { Some(_) => bound, None => bound }\n}",
+          "defect": "Replace the explicitly requested database with the local one."
+        },
+        "adapter_renewal": {
+          "function": "rtdb_adapter_services::verbs::verbs_step::renewal",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+          "find": "    if same { Some(admission) } else { None }\n}",
+          "replace": "    if same { None } else { Some(admission) }\n}",
+          "defect": "Replace an authority with an unrelated caller."
+        },
+        "adapter_archive_answer": {
+          "function": "rtdb_adapter_services::verbs::verbs_step::archive_answer",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+          "find": "    match answer { Ok(value) => Some(Ok(value)), Err(error) => if absent { None } else { Some(Err(error)) } }\n}",
+          "replace": "    match answer { Ok(value) => Some(Ok(value)), Err(_) => None }\n}",
+          "defect": "Hide a sealed read refusal even when an archive answered."
+        },
+        "adapter_gone_notice": {
+          "function": "rtdb_adapter_services::cell::heads::address_step::gone_notice",
+          "file": "rust/crates/adapter-services/src/cell/heads/address_step.rs",
+          "find": "    if unknown { unspecified } else if pending { waiting } else if dropped { drop } else { ended }\n}",
+          "replace": "    if unknown { ended } else if pending { waiting } else if dropped { drop } else { unspecified }\n}",
+          "defect": "An unknown database must not disclose an end."
+        },
+        "adapter_unsigned_end": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_step::unsigned_end",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+          "find": "    if unknown { unauthorized } else { unexplained }\n}",
+          "replace": "    if unknown { unexplained } else { unauthorized }\n}",
+          "defect": "An unknown end cannot disclose a gone cause."
+        },
+        "adapter_move_phase": {
+          "function": "rtdb_adapter_services::cell::heads::route::route_feed::route_feed_step::move_phase",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
+          "find": "    else if cancelled { Phase::Cancelled } else { Phase::Aborted }\n}",
+          "replace": "    else if cancelled { Phase::Aborted } else { Phase::Cancelled }\n}",
+          "defect": "Cancellation must stay distinct from abort."
+        },
+        "adapter_history_gap": {
+          "function": "rtdb_adapter_services::cell::heads::route::page_step::history_gap",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "    if discontinuous { incomplete } else { unsealable }\n}",
+          "replace": "    if discontinuous { unsealable } else { incomplete }\n}",
+          "defect": "A gap in history cannot certify an unsealable cut."
+        },
+        "adapter_owner_cells": {
+          "function": "rtdb_adapter_services::cell::heads::route::sealed_changes::range_step::owner_cells",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "    if all { None } else { Some(cells) }\n}",
+          "replace": "    if all { Some(cells) } else { None }\n}",
+          "defect": "A partial owner window cannot silently widen to all cells."
+        },
+        "adapter_owner_catalog": {
+          "function": "rtdb_adapter_services::cell::heads::route::sealed_changes::range_step::owner_catalog",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "    if live { local } else { home }\n}",
+          "replace": "    if live { home } else { local }\n}",
+          "defect": "A live seat must consult its own catalog."
+        },
+        "adapter_registry_selections": {
+          "function": "rtdb_adapter_services::cell::heads::route::sealed_changes::range_step::registry_selections",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+          "find": "    if empty { None } else { Some(selections) }\n}",
+          "replace": "    if empty { Some(selections) } else { None }\n}",
+          "defect": "An indexed request must consult the registry."
         }
       },
       "left_out": {

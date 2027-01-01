@@ -1743,6 +1743,7 @@ rust/crates/adapter-services/src/cell/heads.rs	name_gone	shell	Projects NameGone
 rust/crates/adapter-services/src/cell/heads.rs	unbound	shell	Projects the binding refusal into Unbound and renders only the state permitted by tells
 rust/crates/adapter-services/src/cell/heads.rs	confirmed_kind	shell	Projects the confirmed head variant and parked seal or reports movement or retirement.
 rust/crates/adapter-services/src/cell/heads.rs	floor_proof	shell	Copies each decoded floor proof into its wire variant.
+rust/crates/adapter-services/src/cell/heads.rs	plain_notice	shell	Project payload-free name states and construct the selected notice.
 rust/crates/adapter-services/src/cell/heads/route.rs	admitted_here	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	admitted_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	answer	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1806,9 +1807,13 @@ rust/crates/adapter-services/src/cell/heads/route.rs	capability_birth	shell	Reso
 rust/crates/adapter-services/src/cell/heads/route.rs	capability_route	shell	Checks known_route and pool ceiling before confirmation and renewed release.
 rust/crates/adapter-services/src/cell/heads/route.rs	configured_binding	shell	Authorizes an explicit name through configured_birth or resolves the requested database id.
 rust/crates/adapter-services/src/cell/heads/route.rs	named_end_key	shell	Supplies only a database-specific read grant to end_key.
+rust/crates/adapter-services/src/cell/heads/route.rs	served_kind	shell	Project disjoint service alternatives for the route classifier.
 rust/crates/adapter-services/src/cell/heads/route/database_end.rs	database_end	shell	Encodes and signs the stated end with end_micros and releases the answer only after renewed route access.
 rust/crates/adapter-services/src/cell/heads/route/database_end.rs	signable	shell	Relays the live pool or stated end, records disagreement and maps the other head-access outcomes to directory refusals.
 rust/crates/adapter-services/src/cell/heads/route/database_end.rs	wire_cut	shell	projects a recorded cut onto its wire form and leaves the log position out
+rust/crates/adapter-services/src/cell/heads/route/database_end.rs	log_retry	shell	Report the optional anomaly to tracing.
+rust/crates/adapter-services/src/cell/heads/route/database_end.rs	stated_cause	shell	Copy database end evidence into the signed cause.
+rust/crates/adapter-services/src/cell/heads/route/database_end.rs	unsigned	shell	Render the verified refusal for a missing end.
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	covered_binding	shell	Dispatches known_route, consulting movement only without a binding and confirming each redirect.
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	floors_at	shell	reads the floors and gives them their wire form
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	floors_sealer	shell	binds the database, then mints the release with the sealer
@@ -1972,6 +1977,8 @@ rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_change	shel
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_move	shell	Puts the pools of each route change into the wire message of the same name.
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_route	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_unread	shell	Names the reason of an unread route on the wire.
+rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	move_phase	shell	Project the pending move variants of the register.
+rust/crates/adapter-services/src/cell/heads/route/route_feed.rs	wire_phase	shell	Encode the selected phase with both pool names.
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	confirmed_capability	shell	uses history_access to select the required watch and passes its interval to confirmed_or_end
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	history_refusal	shell	maps each HistoryError to a typed refusal with the requested cut from unsealable_anchor or marker and cap from restored_cuts
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	invalid	shell	constructs the InvalidRequest refusal for an unreadable or unrelated history anchor
@@ -1979,6 +1986,9 @@ rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	restore_chain_
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	seal_history	shell	Rechecks the capability after the read and uses continuation_seal before directory release.
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	sealed_frames	shell	Encodes each packet position in order with exact_frame and carries the batch seal.
 rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	history_address	shell	Uses the confirmed capability address or resolves the name for a configured account.
+rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	history_cut	shell	Copy a verified coordinate into a wire cut.
+rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	missing_history	shell	Render the gap or requested cut from the history step.
+rust/crates/adapter-services/src/cell/heads/route/seal_history.rs	undone_history	shell	Render the restore marker and cap from the history step.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	archive_refusal	shell	needs_cut_certificate decides which refusal is worded
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	attach_opening	shell	Checks the through cut belongs to the requested database, attaches nonempty evidence and returns its timed frontier.
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	below_archive_floor	shell	words the expiry of a cursor with what end_below_floor answers
@@ -2007,6 +2017,13 @@ rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	unopened	she
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	unsealable	shell	words the refusal of one cut
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	wire_cut	shell	cut_time decides the time; copies the cut
 rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	wire_pin	shell	puts each value in the field that names it; open callees: wire_cut (this file)
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	archive_failure	shell	Render the payload corresponding to the verified sealed refusal.
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	certified_archive	shell	Open and certify the owner archive after optional home advance.
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	comparison_birth	shell	Decode comparison evidence from an inherited opening.
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	owner_selection	shell	Resolve the requested table against the checked archive floor.
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	register_window	shell	Register rows from the indexed opening in request order.
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	sealed_window	shell	Obtain a registry reservation for the selected sealed range.
+rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs	window_rows	shell	Dispatch registry reads while retaining the memory reservation.
 rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	check_snapshot_cut	shell	Translates sealed_cut into wire refusals and checks the head for an undone cut.
 rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	sealed_snapshot_read	shell	Checks scope and cut, then rechecks hold and reader before releasing the sealed page or discarding work.
 rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs	snapshot_evidence	shell	Handles genesis and dispatches positive versions to snapshot_opening.
@@ -2462,11 +2479,13 @@ rust/crates/adapter-services/src/protocol/change_feed.rs	feed_item_bytes_refusal
 rust/crates/adapter-services/src/protocol/change_feed.rs	lapsed	shell	wraps each existing interest id and reason as a Changes refusal without filtering the list
 rust/crates/adapter-services/src/protocol/change_feed.rs	require_every_row	shell	matches the reader scope and reports the row visibility feature on refusal
 rust/crates/adapter-services/src/protocol/charge.rs	charge	shell	passes request_charge to the memory budget and renders a pre-admission reservation failure
-rust/crates/adapter-services/src/protocol/continuation.rs	page_event	shell	Exhaustively projects wire refusals into page events and compares the busy code with the erase code.
+rust/crates/adapter-services/src/protocol/continuation.rs	page_event	shell	Exhaustively partition continuation failures from unrelated reasons.
 rust/crates/adapter-services/src/protocol/continuation.rs	page_loss	shell	Supplies the four typed loss values to the verified event classifier.
 rust/crates/adapter-services/src/protocol/continuation.rs	told	shell	page_told decides; keeps the refusal or begins again with the custody evidence
 rust/crates/adapter-services/src/protocol/continuation.rs	told_reason	shell	page_told decides; keeps the reason or begins again without work
 rust/crates/adapter-services/src/protocol/continuation.rs	told_status	shell	page_told decides; keeps the status or encodes the refusal that told gives
+rust/crates/adapter-services/src/protocol/continuation.rs	erased_page	shell	Project the page erase alternatives from the wire reason.
+rust/crates/adapter-services/src/protocol/continuation.rs	history_event	shell	Project busy codes and known history outcomes for the page loss decision.
 rust/crates/adapter-services/src/protocol/database.rs	admit	shell	Renders the identifier returned by route_identifier as a rebound to that exact binding
 rust/crates/adapter-services/src/protocol/database.rs	gone	shell	Constructs the unscoped Gone message with the supplied cause and no rescope
 rust/crates/adapter-services/src/protocol/database.rs	rebound	shell	Wraps the bound database wire image in a Rebound rescope without a certificate or prefix
@@ -2645,10 +2664,10 @@ rust/crates/adapter-services/src/protocol/native.rs	lower_common_guards	shell	co
 rust/crates/adapter-services/src/protocol/native.rs	lower_data_submit	shell	Checks data_frame before decoding and uses unordered_submit to exclude an expected incarnation.
 rust/crates/adapter-services/src/protocol/native.rs	lower_definition	shell	Decodes table fields and constructs the coverage form selected by native_step::definition.
 rust/crates/adapter-services/src/protocol/native.rs	lower_delete	shell	Decodes the required row, table, key and scope units of a native delete.
-rust/crates/adapter-services/src/protocol/native.rs	lower_mutations	shell	Collects decoded operations in request order and renders ordered-control, statement and missing-operation outcomes from action.
+rust/crates/adapter-services/src/protocol/native.rs	lower_mutations	shell	Decode the schema or row payload selected by action and preserve rejection kinds.
 rust/crates/adapter-services/src/protocol/native.rs	lower_put	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_retract	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	lower_row_edit	shell	Forwards each typed row edit to its decoder and checks erase_has_scope before collecting erasure units.
+rust/crates/adapter-services/src/protocol/native.rs	lower_row_edit	shell	Decode a batch put, update or scope-checked erasure.
 rust/crates/adapter-services/src/protocol/native.rs	lower_unique	shell	puts each value in the field that names it; open callees: table (adapter-services/src/protocol/fields.rs)
 rust/crates/adapter-services/src/protocol/native.rs	permit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	reason	shell	Renders submission failures and keeps the reason selected by malformed_reason.
@@ -2663,6 +2682,8 @@ rust/crates/adapter-services/src/protocol/native.rs	column_term	shell	Projects t
 rust/crates/adapter-services/src/protocol/native.rs	recorded_answer	shell	Checks the recorded head and attaches the decision opening and replay flag only to applied results.
 rust/crates/adapter-services/src/protocol/native.rs	term_fault	shell	Maps the two term assignment failures to request statuses.
 rust/crates/adapter-services/src/protocol/native.rs	unrecorded_answer	shell	Renders retry_answer at its erased position or passes its prior use to refused_submit.
+rust/crates/adapter-services/src/protocol/native.rs	lower_schema	shell	Decode typed definition, uniqueness and drop fields.
+rust/crates/adapter-services/src/protocol/native.rs	lower_update	shell	Translate a typed row update into its transaction payload.
 rust/crates/adapter-services/src/protocol/pages.rs	aligned_read_page	shell	refuses a columnar answer and passes any other on to the aligned page
 rust/crates/adapter-services/src/protocol/pages.rs	answer_to_wire	shell	picks the columnar or the row encoder
 rust/crates/adapter-services/src/protocol/pages.rs	answers_section_rows	shell	matches the variant of the answer
@@ -2675,7 +2696,7 @@ rust/crates/adapter-services/src/protocol/pages.rs	cursor_expired	shell	Renders 
 rust/crates/adapter-services/src/protocol/pages.rs	delivery_position	shell	gives back what it holds
 rust/crates/adapter-services/src/protocol/pages.rs	delivery_prefix	shell	Folds take_delivery over complete deliveries and splits groups at group_end.
 rust/crates/adapter-services/src/protocol/pages.rs	encode_groups	shell	passes the groups on to the wire encoder
-rust/crates/adapter-services/src/protocol/pages.rs	executor_to_wire	shell	maps each executor to its wire variant
+rust/crates/adapter-services/src/protocol/pages.rs	executor_to_wire	shell	Select the executor family for the reported query work.
 rust/crates/adapter-services/src/protocol/pages.rs	fallback_to_wire	shell	maps each fallback to its wire variant
 rust/crates/adapter-services/src/protocol/pages.rs	frame_cut_evidence	shell	Packages the exact frame, seal and digest from the same packet position.
 rust/crates/adapter-services/src/protocol/pages.rs	frame_sealed_exactly	shell	encodes the seal, the frame and the commit, or refuses without them
@@ -2699,6 +2720,9 @@ rust/crates/adapter-services/src/protocol/pages.rs	unanswered	shell	names the me
 rust/crates/adapter-services/src/protocol/pages.rs	visit_aligned_page	shell	parses the frame and visits its rows
 rust/crates/adapter-services/src/protocol/pages.rs	missed_restores	shell	Renders the last restore marker or delegates absent evidence to restore_absence.
 rust/crates/adapter-services/src/protocol/pages.rs	smaller_page	shell	Renders a delivery refusal or returns the strictly smaller retry_limit.
+rust/crates/adapter-services/src/protocol/pages.rs	index_executor	shell	Project the index result shape to the wire executor.
+rust/crates/adapter-services/src/protocol/pages.rs	page_executor	shell	Project scan strictness to the wire page executor.
+rust/crates/adapter-services/src/protocol/pages.rs	primary_executor	shell	Project primary scan storage to the wire executor.
 rust/crates/adapter-services/src/protocol/ports.rs	of_exchange	shell	Updates only the append field of a refusal with exchange_append over its recorded cut, effect and the exchange fact
 rust/crates/adapter-services/src/protocol/read_cursors.rs	open_section_cursors	shell	Opens each present token against its own cut through ReadTokens and delegates failures to routed_refusal at the section cursor site
 rust/crates/adapter-services/src/protocol/release.rs	batch	shell	gathers the replies and joins every release and closure check that is there
@@ -2842,26 +2866,34 @@ rust/crates/adapter-services/src/verbs.rs	pool_envelope	shell	Wraps the pool env
 rust/crates/adapter-services/src/verbs.rs	pool_watch	shell	Passes a decoded watch request to the bound heads port and its answer to UnaryAnswer::from_read.
 rust/crates/adapter-services/src/verbs.rs	pool_watch_reply	shell	Wraps a watch page or the refusal rendered for Verb::PoolWatch.
 rust/crates/adapter-services/src/verbs.rs	raise_floor	shell	Calls raise only after database::admit accepts the identity, settles rebound refusals and checks the answer against the original request with raised_floor.
-rust/crates/adapter-services/src/verbs.rs	read	shell	Streams validated pages and refusals, using read_stream_should_stop for strict scans and complete pages.
+rust/crates/adapter-services/src/verbs.rs	read	shell	Check each page at the admitted basis and stop at the terminal outcome.
 rust/crates/adapter-services/src/verbs.rs	read_refusal_with_work	shell	Attaches the work reported by the reader to the refusal rendered by for_verb.
 rust/crates/adapter-services/src/verbs.rs	register	shell	Checks the encoded registration with registration_fits, reserves entry_charge and installs the target only after port admission.
 rust/crates/adapter-services/src/verbs.rs	register_selection_target	shell	Decodes the selection and hands indexed admission the last complete cut from indexed_basis.
-rust/crates/adapter-services/src/verbs.rs	register_target	shell	Routes a selection, latest rows, keyed rows or a sealed witness to its admission port and wraps the admitted target.
+rust/crates/adapter-services/src/verbs.rs	register_target	shell	Bind each typed interest to its admission port.
 rust/crates/adapter-services/src/verbs.rs	reply	shell	projects the one reply of a step
-rust/crates/adapter-services/src/verbs.rs	restore	shell	Routes decode failures and order refusals to their renderers and checks successful replies with lifecycle::restore_done.
+rust/crates/adapter-services/src/verbs.rs	restore	shell	Check the restored state before rendering the order outcome.
 rust/crates/adapter-services/src/verbs.rs	resume	shell	Decodes the request and checks the returned receipt with lifecycle::resumption_receipt before wrapping it.
 rust/crates/adapter-services/src/verbs.rs	retained_floor	shell	Checks footprint rights and the decoded floor reply, then wraps valid history metadata in Cleared::unerasable.
 rust/crates/adapter-services/src/verbs.rs	route_changes	shell	Decodes the route cursor request and wraps the directory outcome or route change refusal with UnaryAnswer::from_unerasable.
 rust/crates/adapter-services/src/verbs.rs	route_snapshot	shell	Decodes the snapshot request and wraps the directory page or snapshot refusal with UnaryAnswer::from_unerasable.
 rust/crates/adapter-services/src/verbs.rs	sealed_feed_next	shell	projects the end of a page into sealed_feed_continues
-rust/crates/adapter-services/src/verbs.rs	sealed_feed_step	shell	Checks each archive response, carries its closure over the feed frame and delegates continuation to sealed_feed_next.
+rust/crates/adapter-services/src/verbs.rs	sealed_feed_step	shell	Keep the checked archive closure on the delivered batch.
 rust/crates/adapter-services/src/verbs.rs	sealed_page	shell	reads one page through the bound heads and passes it to sealed_feed_step
-rust/crates/adapter-services/src/verbs.rs	sealed_read	shell	Checks the sealed page against its request, delivers it under its release or uses no_archive to decide whether the live refusal stands.
-rust/crates/adapter-services/src/verbs.rs	set_authority	shell	Checks names_authority, reserves entry_charge and uses authority_renewal_admitted to report renewal under the same authority.
+rust/crates/adapter-services/src/verbs.rs	sealed_read	shell	Validate the sealed page and preserve non-absence refusals.
+rust/crates/adapter-services/src/verbs.rs	set_authority	shell	Admit and charge a credential before committing its entry.
 rust/crates/adapter-services/src/verbs.rs	start_read_stream	shell	Admits an explicit database against the route with database::admit before opening the reader.
-rust/crates/adapter-services/src/verbs.rs	submit	shell	Admits the bound database and order before dispatch, attaches submitted work to refusals and delegates session closure to ends_submit_session.
+rust/crates/adapter-services/src/verbs.rs	submit	shell	Dispatch an admitted order and return the session only when allowed.
 rust/crates/adapter-services/src/verbs.rs	suspend	shell	Decodes the request and checks the returned receipt against the scope and retry key with lifecycle::suspension_receipt.
 rust/crates/adapter-services/src/verbs.rs	through	shell	Reads the last observation position in the ordered pending invalidations.
+rust/crates/adapter-services/src/verbs.rs	attach_work	shell	Attach submit counters only to a refusal.
+rust/crates/adapter-services/src/verbs.rs	ends	shell	Read the refusal out of a receipt for session disposition.
+rust/crates/adapter-services/src/verbs.rs	latest_target	shell	Construct a valid prefix selection or return a typed refusal.
+rust/crates/adapter-services/src/verbs.rs	read_responses	shell	Deliver an opening refusal through the same validation as a later one.
+rust/crates/adapter-services/src/verbs.rs	renew_entry	shell	Apply renewal only to a matching authority.
+rust/crates/adapter-services/src/verbs.rs	restore_outcome	shell	Render an acknowledged restore or its order refusal.
+rust/crates/adapter-services/src/verbs.rs	sealed_outcome	shell	Render the sealed row, registry or indexed response.
+rust/crates/adapter-services/src/verbs.rs	sealed_rows	shell	Check sealed pages and restore boundaries before rendering.
 rust/crates/adapter-services/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
 rust/crates/adapter-services/src/verbs/data.rs	applied	shell	checks the cut and fences, projects frame and decision widths to reply_step and verifies the Exact frame with exact_applied_frame
 rust/crates/adapter-services/src/verbs/data.rs	change_frontier	shell	Projects the page claim and database identity into page_fits and feed_frontier.
@@ -2932,6 +2964,8 @@ rust/crates/adapter-services/src/verbs/lifecycle.rs	suspension_receipt	shell	Ren
 rust/crates/adapter-services/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
 rust/crates/adapter-services/src/verbs/submitted.rs	refusal_outcome	shell	Checks the recorded cut against the database or passes the unrecorded exchange effect and append flag through to the refusal.
 rust/crates/adapter-services/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.
+rust/crates/adapter-services/src/verbs/submitted.rs	checked_outcome	shell	Validate the payload corresponding to the verified writer verdict.
+rust/crates/adapter-services/src/verbs/submitted.rs	inconsistent	shell	Render the status for contradictory writer evidence.
 rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs	database	shell	Wraps the uuid of the bound database as its DatabaseId.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	denied	shell	Builds the WORKLOAD_GRANT anomaly with the caller's message.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	feed_unavailable	shell	Builds the SUBSCRIPTION_FEED anomaly with the caller's message.

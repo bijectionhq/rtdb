@@ -131,10 +131,27 @@ fn wire_move(change: &RouteChange) -> proto::route_change::Change {
         RouteChange::Claimed { pool } => Change::Claimed(proto::RouteClaimed { to_pool: named(pool) }),
         RouteChange::Moved { from, to } => Change::Moved(proto::RouteMoved { from_pool: named(from), to_pool: named(to) }),
         RouteChange::Gone { pool } => Change::Gone(proto::RouteGone { from_pool: named(pool) }),
-        RouteChange::MoveReserved { from, to } => Change::MoveReserved(proto::RouteMoveReserved { from_pool: named(from), to_pool: named(to) }),
-        RouteChange::MoveAdmitted { from, to } => Change::MoveAdmitted(proto::RouteMoveAdmitted { from_pool: named(from), to_pool: named(to) }),
-        RouteChange::MoveCancelled { from, to } => Change::MoveCancelled(proto::RouteMoveCancelled { from_pool: named(from), to_pool: named(to) }),
-        RouteChange::MoveAborted { from, to } => Change::MoveAborted(proto::RouteMoveAborted { from_pool: named(from), to_pool: named(to) }),
+        RouteChange::MoveReserved { from, to } | RouteChange::MoveAdmitted { from, to }
+        | RouteChange::MoveCancelled { from, to } | RouteChange::MoveAborted { from, to } =>
+            wire_phase(move_phase(change), named(from), named(to)),
+    }
+}
+
+fn move_phase(change: &RouteChange) -> route_feed_step::Phase {
+    route_feed_step::move_phase(
+        matches!(change, RouteChange::MoveReserved { .. }), matches!(change, RouteChange::MoveAdmitted { .. }),
+        matches!(change, RouteChange::MoveCancelled { .. }),
+    )
+}
+
+fn wire_phase(phase: route_feed_step::Phase, from_pool: String, to_pool: String) -> proto::route_change::Change {
+    use route_feed_step::Phase;
+    use proto::route_change::Change;
+    match phase {
+        Phase::Reserved => Change::MoveReserved(proto::RouteMoveReserved { from_pool, to_pool }),
+        Phase::Admitted => Change::MoveAdmitted(proto::RouteMoveAdmitted { from_pool, to_pool }),
+        Phase::Cancelled => Change::MoveCancelled(proto::RouteMoveCancelled { from_pool, to_pool }),
+        Phase::Aborted => Change::MoveAborted(proto::RouteMoveAborted { from_pool, to_pool }),
     }
 }
 

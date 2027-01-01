@@ -222,3 +222,17 @@ fn final_seal_and_failed_frame_are_never_offered() {
     assert_eq!(snapshot_frame::<_, ()>(Some(Ok(7))), Some(7));
     assert_eq!(retired_snapshot(false, 7), None);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if discontinuous { incomplete } else { unsealable },
+))]
+pub(crate) fn history_gap<T>(discontinuous: bool, incomplete: T, unsealable: T) -> T {
+    if discontinuous { incomplete } else { unsealable }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn discontinuous_history_cannot_assert_unsealability() {
+    assert_eq!(history_gap(true, 1, 2), 1);
+    assert_eq!(history_gap(false, 1, 2), 2);
+}

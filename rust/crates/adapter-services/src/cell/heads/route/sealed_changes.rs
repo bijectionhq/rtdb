@@ -84,28 +84,7 @@ impl BoundHeads {
             return Ok((page, interests));
         }
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
-        let target = sealed_target(&sealed, request)?;
-        let source = SealedChanges { sealed: &sealed };
-        let registry = if indexed.is_empty() {
-            None
-        } else {
-            Some(read_sealed_registry_window(sealed.head(), &sealed.files(), request.after, target,
-                sealed.pinned_floor().position, &indexed, &scope, decoded.expected_registry_digest).await.map_err(|error| refusal(&error))?)
-        };
-        let (rows, registry) = match registry {
-            Some(Ok((window, memory))) => {
-                let rows = indexed_rows(&source, request, &window, indexed.keys().copied(), &mut interests).await?;
-                (rows, Some((window, memory)))
-            }
-            Some(Err(changes)) => (registry_interruption(database, changes)?, None),
-            None => {
-                let read = TypedChangesRead {
-                    interests: &interests, after: request.after, through: Some(target), limit_groups: request.limit_groups,
-                    after_event: None, event_pages: None,
-                };
-                (project_typed_changes(&source, database, read).await?, None)
-            }
-        };
+        let (rows, registry) = sealed_window(&sealed, request, &indexed, &scope, decoded.expected_registry_digest, &mut interests).await?;
         let response = sealed_response(&sealed, database, rows, registry.as_ref().map(|(window, _)| window)).await?;
         let response = sealed.clear_family(response).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
@@ -122,26 +101,9 @@ impl BoundHeads {
             return Err(Reason::InvalidRequest(Default::default()));
         }
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let mut archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;
-        let home = archive.home();
-        let floor = archive.floor();
-        if range_step::is_below_floor(request.after, floor.position) {
-            return Err(below_archive_floor(home, request.database, request.after, (floor.position, floor.time_micros)));
-        }
-        home.check_not_undone(request.after).map_err(|error| refusal(&error))?;
-        let table = owner.table.table_ref();
-        let oid = home.state().snapshot().table_entry(&table).ok_or(Reason::Unindexed(Empty {}))?.oid;
-        let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
-        let after = Version(request.after);
-        let target = Version(range_step::target(request.through, u64::MAX));
-        if page_step::may_advance_home(owner.hint, rtdb_storage_encoding::coord::HOME_OWNER)
-            && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
-        {
-            archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;
-        }
-        let certificate = archive.certify(after, target, &selection, owner.hint, false).await.map_err(archive_refusal)?;
+        let (archive, certificate) = self.certified_archive(reader, pool, admitted, &owner, request).await?;
         let response = render_owner_page(&archive, certificate, request.database, &owner, TypedChangesRead {
-            interests, after: after.0, through: request.through, limit_groups: request.limit_groups,
+            interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
         }, None).await?;
         let response = archive.clear_family(SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;
@@ -153,6 +115,73 @@ impl BoundHeads {
         Ok(response)
     }
 
+    async fn certified_archive(
+        &self, reader: &SealedChangesReader, pool: &str, admitted: AdmittedDatabase,
+        owner: &crate::protocol::decode::data::DecodedOwnerScope, request: SealedChangeRange,
+    ) -> Reply<(OwnerArchive, ArchiveOwnerCut)> {
+        let mut archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;
+        let selection = owner_selection(&archive, owner, request)?;
+        let after = Version(request.after);
+        let target = Version(range_step::target(request.through, u64::MAX));
+        if page_step::may_advance_home(owner.hint, rtdb_storage_encoding::coord::HOME_OWNER)
+            && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
+        {
+            archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;
+        }
+        let certificate = archive.certify(after, target, &selection, owner.hint, false).await.map_err(archive_refusal)?;
+        Ok((archive, certificate))
+    }
+}
+
+fn owner_selection(
+    archive: &OwnerArchive, owner: &crate::protocol::decode::data::DecodedOwnerScope, request: SealedChangeRange,
+) -> Reply<Selection> {
+    let home = archive.home();
+    let floor = archive.floor();
+    if range_step::is_below_floor(request.after, floor.position) {
+        return Err(below_archive_floor(home, request.database, request.after, (floor.position, floor.time_micros)));
+    }
+    home.check_not_undone(request.after).map_err(|error| refusal(&error))?;
+    let table = owner.table.table_ref();
+    let oid = home.state().snapshot().table_entry(&table).ok_or(Reason::Unindexed(Empty {}))?.oid;
+    Ok(Selection { tables: vec![oid], windows: vec![owner.cells] })
+}
+
+type Selections = std::collections::BTreeMap<u64, rtdb_changes::interest::IndexedSelection>;
+type ReservedWindow = (IndexedChangeWindow, rtdb_adapter_feeds::read_files::ReadBudget);
+
+async fn sealed_window(
+    sealed: &SealedDatabase, request: SealedChangeRange, indexed: &Selections, scope: &ScopeFilter,
+    expected: Option<[u8; 32]>, interests: &mut InterestIndex,
+) -> Reply<(RowChangeResponse, Option<ReservedWindow>)> {
+    let target = sealed_target(sealed, request)?;
+    let source = SealedChanges { sealed };
+    let registry = match range_step::registry_selections(indexed.is_empty(), indexed) {
+        None => None,
+        Some(selections) => Some(read_sealed_registry_window(sealed.head(), &sealed.files(), request.after, target,
+            sealed.pinned_floor().position, selections, scope, expected).await.map_err(|error| refusal(&error))?),
+    };
+    window_rows(&source, request, indexed, interests, target, registry).await
+}
+
+async fn window_rows(
+    source: &SealedChanges<'_>, request: SealedChangeRange, indexed: &Selections, interests: &mut InterestIndex,
+    target: u64, registry: Option<std::result::Result<ReservedWindow, AdapterChanges>>,
+) -> Reply<(RowChangeResponse, Option<ReservedWindow>)> {
+    match registry {
+        Some(Ok((window, memory))) => {
+            let rows = indexed_rows(source, request, &window, indexed.keys().copied(), interests).await?;
+            Ok((rows, Some((window, memory))))
+        }
+        Some(Err(changes)) => Ok((registry_interruption(request.database, changes)?, None)),
+        None => {
+            let read = TypedChangesRead {
+                interests, after: request.after, through: Some(target), limit_groups: request.limit_groups,
+                after_event: None, event_pages: None,
+            };
+            Ok((project_typed_changes(source, request.database, read).await?, None))
+        }
+    }
 }
 
 /// The head that a page of `owner` is read from: the live one, if the caller holds the owner's own seat, or that of the archive.
@@ -176,35 +205,35 @@ pub(super) async fn render_owner_page<A: Sync>(
 ) -> Reply<RowChangeResponse> {
     let ArchiveOwnerCut { certificate, owner: verified } = certificate;
     let owner_id = verified.owner;
-            let version = certificate.version();
-            let head = page_head(archive, &certificate, owner_id, live).await?;
-            let catalog = if live.is_some() { &head } else { archive.home() };
-            let cells = (owner.cells != CellRange::ALL).then_some(owner.cells);
-            let source = OwnerChanges { archive, head: &head, catalog, cells, certificate: &certificate };
-            let response = project_typed_changes(&source, database, TypedChangesRead {
-                through: Some(version), ..read
-            }).await?;
-            Ok(match response {
-                RowChangeResponse::Page(mut page) => {
-                    let through = page.through.as_mut().ok_or(Reason::IncompleteHistory(Empty {}))?;
-                    through.time_micros = archive.cursor_time(Version(through.position.ok_or(Reason::IncompleteHistory(Empty {}))?))
-                        .await.map_err(archive_refusal)?.map(|time| time.0);
-                    // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
-                    page.range_completeness.clear();
-                    use rtdb_adapter_api::evidence::certificate as wire;
-                    let opening_proof = certificate.proof();
-                    let proof = wire::encode_single_log(version, opening_proof.frame);
-                    let time_witness = opening_proof.witness.map(wire::encode_single_log_time_witness).transpose();
-                    page.owner_complete_through = Some(proto::OwnerCompleteThrough {
-                        owner: Some(verified.owner), epoch: verified.epoch, version,
-                        time_micros: verified.time.map(|time| time.0),
-                        certificate: Some(proof.map_err(archive_refusal)?),
-                        time_witness: time_witness.map_err(archive_refusal)?,
-                    });
-                    RowChangeResponse::Page(page)
-                }
-                restored => restored,
-            })
+    let version = certificate.version();
+    let head = page_head(archive, &certificate, owner_id, live).await?;
+    let catalog = range_step::owner_catalog(live.is_some(), &head, archive.home());
+    let cells = range_step::owner_cells(owner.cells == CellRange::ALL, owner.cells);
+    let source = OwnerChanges { archive, head: &head, catalog, cells, certificate: &certificate };
+    let response = project_typed_changes(&source, database, TypedChangesRead {
+        through: Some(version), ..read
+    }).await?;
+    Ok(match response {
+        RowChangeResponse::Page(mut page) => {
+            let through = page.through.as_mut().ok_or(Reason::IncompleteHistory(Empty {}))?;
+            through.time_micros = archive.cursor_time(Version(through.position.ok_or(Reason::IncompleteHistory(Empty {}))?))
+                .await.map_err(archive_refusal)?.map(|time| time.0);
+            // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
+            page.range_completeness.clear();
+            use rtdb_adapter_api::evidence::certificate as wire;
+            let opening_proof = certificate.proof();
+            let proof = wire::encode_single_log(version, opening_proof.frame);
+            let time_witness = opening_proof.witness.map(wire::encode_single_log_time_witness).transpose();
+            page.owner_complete_through = Some(proto::OwnerCompleteThrough {
+                owner: Some(verified.owner), epoch: verified.epoch, version,
+                time_micros: verified.time.map(|time| time.0),
+                certificate: Some(proof.map_err(archive_refusal)?),
+                time_witness: time_witness.map_err(archive_refusal)?,
+            });
+            RowChangeResponse::Page(page)
+        }
+        restored => restored,
+    })
 }
 
 /// The refusal of a cursor below the floor of an archive. Only a reader of every row is admitted to one (`require_every_row`).
@@ -242,16 +271,21 @@ fn registry_interruption(database: DatabaseId, changes: AdapterChanges) -> Reply
     }
 }
 
-async fn indexed_rows(
-    source: &SealedChanges<'_>, request: SealedChangeRange, window: &IndexedChangeWindow,
-    ids: impl Iterator<Item = u64>, interests: &mut InterestIndex,
-) -> Reply<RowChangeResponse> {
+fn register_window(ids: impl Iterator<Item = u64>, window: &IndexedChangeWindow, interests: &mut InterestIndex) -> Reply<()> {
     for id in ids {
         if let Some(rows) = window.opening.rows(id) {
             interests.register(id, rows.clone(), 0, None)
                 .map_err(|_| Reason::Internal(Empty {}))?;
         }
     }
+    Ok(())
+}
+
+async fn indexed_rows(
+    source: &SealedChanges<'_>, request: SealedChangeRange, window: &IndexedChangeWindow,
+    ids: impl Iterator<Item = u64>, interests: &mut InterestIndex,
+) -> Reply<RowChangeResponse> {
+    register_window(ids, window, interests)?;
     let rows = if interests.is_empty() {
         RowChangeResponse::Page(proto::RowChangePage {
             after: request.after, through: Some(wire_cut(window.through)),
@@ -278,6 +312,14 @@ async fn attach_opening(sealed: &SealedDatabase, database: DatabaseId, page: &mu
         system_time: Timestamp(range_step::told_time(at.time_micros)) })
 }
 
+async fn comparison_birth(sealed: &SealedDatabase, cursor: Option<TimedCut>) -> Reply<Option<proto::ReadCutEvidence>> {
+    let Some(cursor) = cursor else { return Ok(None); };
+    match opened_at(sealed, &wire_cut(cursor)).await? {
+        OpenedEnd::Inherited(birth) => Ok(Some(birth)),
+        OpenedEnd::Frame { .. } => Err(Reason::IncompleteHistory(Empty {})),
+    }
+}
+
 async fn sealed_response(
     sealed: &SealedDatabase, database: DatabaseId, rows: RowChangeResponse, registry: Option<&IndexedChangeWindow>,
 ) -> Reply<SealedChangeResponse> {
@@ -290,13 +332,7 @@ async fn sealed_response(
         return Ok(SealedChangeResponse::Rows(RowChangeResponse::Page(page)));
     };
     let (frontier, changed) = window.frontier(through).ok_or(Reason::IncompleteHistory(Empty {}))?;
-    let comparison_birth = match window.comparison_birth {
-        None => None,
-        Some(cursor) => match opened_at(sealed, &wire_cut(cursor)).await? {
-            OpenedEnd::Inherited(birth) => Some(birth),
-            OpenedEnd::Frame { .. } => return Err(Reason::IncompleteHistory(Empty {})),
-        },
-    };
+    let comparison_birth = comparison_birth(sealed, window.comparison_birth).await?;
     let prefix = proto::IndexedSealedChangesPage {
         page: Some(page), registry_frontier: Some(wire_pin(frontier)), comparison_birth,
     };
@@ -420,13 +456,19 @@ pub(super) fn sealed_error() -> impl Fn(SealedChangesError) -> Reason {
 fn sealed_refusal(error: SealedChangesError) -> Reason {
     use proto::refusal::{BasisRetired, RetiredCause};
     let retired = |cause: RetiredCause| Reason::BasisRetired(BasisRetired { cause: cause.into(), floor: None, guard_index: None });
-    match (archive_told(unopened(&error)), error) {
-        (ArchiveTold::HoldExpired, _) => retired(RetiredCause::HoldExpired),
-        (ArchiveTold::Disposed, _) => retired(RetiredCause::Disposed),
-        (ArchiveTold::NoDecision, _) => Reason::NoDecision(Empty {}),
+    match archive_told(unopened(&error)) {
+        ArchiveTold::HoldExpired => retired(RetiredCause::HoldExpired),
+        ArchiveTold::Disposed => retired(RetiredCause::Disposed),
+        ArchiveTold::NoDecision => Reason::NoDecision(Empty {}),
+        verdict @ (ArchiveTold::Gone | ArchiveTold::Error) => archive_failure(verdict, error),
+    }
+}
+
+fn archive_failure(verdict: ArchiveTold, error: SealedChangesError) -> Reason {
+    match (verdict, error) {
         (ArchiveTold::Gone, SealedChangesError::Gone(gone)) => crate::cell::heads::name_gone(gone),
         (ArchiveTold::Error, SealedChangesError::Read(error)) => refusal(&error),
-        (ArchiveTold::Gone | ArchiveTold::Error, _) => Reason::Unavailable(Empty {}),
+        _ => Reason::Unavailable(Empty {}),
     }
 }
 

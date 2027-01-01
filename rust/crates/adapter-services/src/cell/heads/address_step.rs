@@ -192,3 +192,19 @@ fn unavailable_name_is_distinct_from_ungranted() {
     assert_eq!(fork_floor(None), (0, None));
     assert_eq!(fork_floor(Some((7, Some(-2)))), (7, Some(-2)));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if unknown { unspecified } else if pending { waiting } else if dropped { drop } else { ended },
+))]
+pub(crate) fn gone_notice<T>(unknown: bool, pending: bool, dropped: bool, unspecified: T, waiting: T, drop: T, ended: T) -> T {
+    if unknown { unspecified } else if pending { waiting } else if dropped { drop } else { ended }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn plain_notices_distinguish_unknown_from_ended() {
+    assert_eq!(gone_notice(true, false, false, 1, 2, 3, 4), 1);
+    assert_eq!(gone_notice(false, true, false, 1, 2, 3, 4), 2);
+    assert_eq!(gone_notice(false, false, true, 1, 2, 3, 4), 3);
+    assert_eq!(gone_notice(false, false, false, 1, 2, 3, 4), 4);
+}
