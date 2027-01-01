@@ -8795,7 +8795,18 @@
         "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::suspension_bound": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
         "rtdb_adapter_services::cell::lifecycle::in_place::in_place_w40_step::retry_prefix": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
         "rtdb_adapter_services::protocol::verb::ingress_step::bounded_answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-        "rtdb_adapter_services::protocol::verb::ingress_step::database_name": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs"
+        "rtdb_adapter_services::protocol::verb::ingress_step::database_name": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_services::data::service::call_step::index_cover": "rust/crates/adapter-services/src/data/service/call_step.rs",
+        "rtdb_adapter_services::data::service::service_step::demand_route": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::index_position": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::explicit_table_query": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::routing_candidate": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::replica_bound": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::opening_round": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::call_step::first_view": "rust/crates/adapter-services/src/data/service/call_step.rs",
+        "rtdb_adapter_services::data::service::call_step::relay_release": "rust/crates/adapter-services/src/data/service/call_step.rs",
+        "rtdb_adapter_services::data::service::service_step::published_view": "rust/crates/adapter-services/src/data/service/service_step.rs",
+        "rtdb_adapter_services::data::service::service_step::archive_reader": "rust/crates/adapter-services/src/data/service/service_step.rs"
       },
       "controls": {
         "exact_floor_loses_its_frame": {
@@ -14268,6 +14279,83 @@
           "find": "    if duplicate { Err(()) } else { Ok(first) }\n}",
           "replace": "    if duplicate { Ok(first) } else { Err(()) }\n}",
           "defect": "Accept duplicate selector headers."
+        },
+        "adapter_index_cover": {
+          "function": "rtdb_adapter_services::data::service::call_step::index_cover",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "Carried::NotAPeer => Err(IndexFailure::Untrusted),\n        Carried::NoneFits => Err(IndexFailure::InvalidIndex),\n        Carried::CoverUnasked => Err(IndexFailure::InvalidCover),\n    }\n}",
+          "replace": "Carried::NotAPeer => Ok(None),\n        Carried::NoneFits => Err(IndexFailure::InvalidIndex),\n        Carried::CoverUnasked => Err(IndexFailure::InvalidCover),\n    }\n}",
+          "defect": "Accept a certificate from a non-peer."
+        },
+        "adapter_demand_route": {
+          "function": "rtdb_adapter_services::data::service::service_step::demand_route",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if counts_writer_certified_demand(eligible, catalog, routing.is_some()) { routing } else { None }\n}",
+          "replace": "    if eligible { routing } else { None }\n}",
+          "defect": "Count follower demand on a replica."
+        },
+        "adapter_index_position": {
+          "function": "rtdb_adapter_services::data::service::service_step::index_position",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if same_database { Ok(position) } else { Err(()) }\n}",
+          "replace": "    if same_database { Err(()) } else { Ok(position) }\n}",
+          "defect": "Accept an index on a foreign database."
+        },
+        "adapter_explicit_table_query": {
+          "function": "rtdb_adapter_services::data::service::service_step::explicit_table_query",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    !describe && !series\n}",
+          "replace": "    !describe || !series\n}",
+          "defect": "Allow an implicit all-place series for a table role."
+        },
+        "adapter_routing_candidate": {
+          "function": "rtdb_adapter_services::data::service::service_step::routing_candidate",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    match followers { Some((true, route)) => Some(route), Some((false, _)) | None => None }\n}",
+          "replace": "    match followers { Some((false, route)) => Some(route), Some((true, _)) | None => None }\n}",
+          "defect": "Route certified reads to an empty follower set."
+        },
+        "adapter_replica_bound": {
+          "function": "rtdb_adapter_services::data::service::service_step::replica_bound",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if signed { None } else { bounded }\n}",
+          "replace": "    if signed { bounded } else { None }\n}",
+          "defect": "Serve a signed read on an ordinary follower."
+        },
+        "adapter_opening_round": {
+          "function": "rtdb_adapter_services::data::service::service_step::opening_round",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    match round { Ok(bounds) => Some(bounds), Err(_) => None }\n}",
+          "replace": "    match round { Ok(_) => None, Err(_) => None }\n}",
+          "defect": "Lose the keeper bounds of an opening page."
+        },
+        "adapter_first_view": {
+          "function": "rtdb_adapter_services::data::service::call_step::first_view",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "    match handoff { Handoff::Grant(view) => Ok(Some(view)), Handoff::Refusal => Ok(None), Handoff::Fault => Err(()) }\n}",
+          "replace": "    match handoff { Handoff::Grant(view) => Ok(Some(view)), Handoff::Refusal => Ok(None), Handoff::Fault => Ok(None) }\n}",
+          "defect": "Allow an ungranted page as a plain refusal."
+        },
+        "adapter_relay_release": {
+          "function": "rtdb_adapter_services::data::service::call_step::relay_release",
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "    match leaves(granted, kind) { Leaves::Fault => Err(()), Leaves::Plain | Leaves::Granted => Ok(()) }\n}",
+          "replace": "    match leaves(granted, kind) { Leaves::Fault => Ok(()), Leaves::Plain | Leaves::Granted => Ok(()) }\n}",
+          "defect": "Release an ungranted relayed page."
+        },
+        "adapter_published_view": {
+          "function": "rtdb_adapter_services::data::service::service_step::published_view",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if success { Some(view) } else { None }\n}",
+          "replace": "    if success { None } else { Some(view) }\n}",
+          "defect": "Attach a delivery view to a failed read."
+        },
+        "adapter_archive_reader": {
+          "function": "rtdb_adapter_services::data::service::service_step::archive_reader",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    if allowed { routes } else { None }\n}",
+          "replace": "    if allowed { None } else { routes }\n}",
+          "defect": "Open the archive for an unauthorized caller."
         }
       },
       "left_out": {

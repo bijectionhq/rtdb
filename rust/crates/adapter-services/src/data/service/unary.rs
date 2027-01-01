@@ -65,6 +65,20 @@ impl RtdbService {
     /// The local reply leaves only as a [`UnaryAnswer`]: under the caller's read authority, with its closure check or
     /// the reason it owes none. A routed one also carries the witness its next hop judges it by, and a reply relayed
     /// from the writer's node leaves only under the witness that node took for it.
+    async fn local_unary_reply<T>(&self, admitted: &Admitted, database: &Reading, answer: UnaryAnswer<T>) -> Result<Response<T>, Status> {
+        let witness = if let Some(origin) = unary_step::outgoing_witness(admitted.routed_delivery(), database) {
+            Some(origin_witness(origin.serving()).await?)
+        } else {
+            None
+        };
+        self.check_read(admitted, database)?;
+        let mut reply = Response::new(answer.into_reply());
+        if let Some(witness) = witness {
+            set_relay_witness(reply.metadata_mut(), &witness)?;
+        }
+        Ok(reply)
+    }
+
     pub(super) async fn unary_writer_read<R, T, L, P>(
         &self,
         request: UnaryRequest<R>,
@@ -86,17 +100,7 @@ impl RtdbService {
                     .map_err(|why| refusal(verb, why, explanation))?;
                 let database = call.database().clone();
                 let answer = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone()), relay_effect(verb)).await??;
-                let witness = if let Some(origin) = unary_step::outgoing_witness(admitted.routed_delivery(), &database) {
-                    Some(origin_witness(origin.serving()).await?)
-                } else {
-                    None
-                };
-                self.check_read(&admitted, &database)?;
-                let mut reply = Response::new(answer.into_reply());
-                if let Some(witness) = witness {
-                    set_relay_witness(reply.metadata_mut(), &witness)?;
-                }
-                Ok(reply)
+                self.local_unary_reply(&admitted, &database, answer).await
             }
             Placed::Peer(stream) => {
                 let session = stream.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;

@@ -236,3 +236,73 @@ pub(super) fn change_delivery(routed: bool, relayed: bool, ingress: bool) -> Opt
     let peer = relayed || ingress;
     if routed == peer { Some(peer) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if eligible && catalog { routing } else { None },
+))]
+pub(crate) fn demand_route<T>(eligible: bool, catalog: bool, routing: Option<T>) -> Option<T> {
+    if counts_writer_certified_demand(eligible, catalog, routing.is_some()) { routing } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_database { Ok::<T, ()>(position) } else { Err::<T, ()>(()) },
+))]
+pub(crate) fn index_position<T>(same_database: bool, position: T) -> Result<T, ()> {
+    if same_database { Ok(position) } else { Err(()) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !describe && !series,
+))]
+pub(crate) fn explicit_table_query(describe: bool, series: bool) -> bool {
+    !describe && !series
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match followers { Some((true, route)) => out == Some(route), Some((false, _)) | None => out is None },
+))]
+pub(crate) fn routing_candidate<T>(followers: Option<(bool, T)>) -> Option<T> {
+    match followers { Some((true, route)) => Some(route), Some((false, _)) | None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if signed { None } else { bounded },
+))]
+pub(crate) fn replica_bound<T>(signed: bool, bounded: Option<T>) -> Option<T> {
+    if signed { None } else { bounded }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match round { Ok(bounds) => out == Some(bounds), Err(_) => out is None },
+))]
+pub(crate) fn opening_round<T, E>(round: Result<T, E>) -> Option<T> {
+    match round { Ok(bounds) => Some(bounds), Err(_) => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if success { Some(view) } else { None },
+))]
+pub(crate) fn published_view<T>(success: bool, view: T) -> Option<T> {
+    if success { Some(view) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if allowed { routes } else { None },
+))]
+pub(crate) fn archive_reader<T>(routes: Option<T>, allowed: bool) -> Option<T> {
+    if allowed { routes } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn read_placement_and_delivery_require_matching_evidence() {
+    assert_eq!(demand_route(true, false, Some(7)), None);
+    assert_eq!(demand_route(true, true, Some(7)), Some(7));
+    assert_eq!(index_position(false, 7), Err(()));
+    assert!(!explicit_table_query(true, false));
+    assert_eq!(routing_candidate(Some((false, 7))), None);
+    assert_eq!(replica_bound(true, Some(7)), None);
+    assert_eq!(opening_round::<u8, _>(Err(())), None);
+    assert_eq!(published_view(false, 7), None);
+    assert_eq!(archive_reader(Some(7), false), None);
+}

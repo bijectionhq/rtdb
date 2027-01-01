@@ -347,3 +347,53 @@ mod tests {
         assert_eq!(leaves(false, ReplyKind::Refusal), Leaves::Plain);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum IndexFailure { MissingIndex, Untrusted, InvalidIndex, InvalidCover }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match decision {
+        Carried::Nothing => Ok(None),
+        Carried::Certificate { signed } => Ok(Some(signed)),
+        Carried::CoverAlone => Err(IndexFailure::MissingIndex),
+        Carried::NotAPeer => Err(IndexFailure::Untrusted),
+        Carried::NoneFits => Err(IndexFailure::InvalidIndex),
+        Carried::CoverUnasked => Err(IndexFailure::InvalidCover),
+    },
+))]
+pub(super) fn index_cover(decision: Carried) -> Result<Option<bool>, IndexFailure> {
+    match decision {
+        Carried::Nothing => Ok(None),
+        Carried::Certificate { signed } => Ok(Some(signed)),
+        Carried::CoverAlone => Err(IndexFailure::MissingIndex),
+        Carried::NotAPeer => Err(IndexFailure::Untrusted),
+        Carried::NoneFits => Err(IndexFailure::InvalidIndex),
+        Carried::CoverUnasked => Err(IndexFailure::InvalidCover),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match handoff { Handoff::Grant(view) => out == Ok::<Option<T>, ()>(Some(view)), Handoff::Refusal => out == Ok::<Option<T>, ()>(None), Handoff::Fault => out is Err },
+))]
+pub(crate) fn first_view<T>(handoff: Handoff<T>) -> Result<Option<T>, ()> {
+    match handoff { Handoff::Grant(view) => Ok(Some(view)), Handoff::Refusal => Ok(None), Handoff::Fault => Err(()) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> (kind is Refusal || granted && kind is Page),
+))]
+pub(crate) fn relay_release(granted: bool, kind: ReplyKind) -> Result<(), ()> {
+    match leaves(granted, kind) { Leaves::Fault => Err(()), Leaves::Plain | Leaves::Granted => Ok(()) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn certificates_and_releases_require_their_authority() {
+    assert!(matches!(index_cover(Carried::NotAPeer), Err(IndexFailure::Untrusted)));
+    assert!(matches!(index_cover(Carried::Certificate { signed: true }), Ok(Some(true))));
+    assert_eq!(first_view::<u8>(Handoff::Fault), Err(()));
+    assert_eq!(first_view(Handoff::Grant(7)), Ok(Some(7)));
+    assert_eq!(relay_release(false, ReplyKind::Page), Err(()));
+    assert_eq!(relay_release(false, ReplyKind::Refusal), Ok(()));
+    assert_eq!(relay_release(true, ReplyKind::Unnamed), Err(()));
+}

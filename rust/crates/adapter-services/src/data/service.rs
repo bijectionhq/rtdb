@@ -32,7 +32,7 @@ mod service_w50_step;
 #[path = "service_w45_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_w45_step;
-use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Values, carried, enters_scoped, has, leaves, reads_parked};
+use call_step::{IndexFailure, Listener, Needed, ReplyKind, Values, carried, enters_scoped, has, reads_parked};
 use index_step::{Asked, Named, Served, serve};
 use parked_step::parked_read_eligible;
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
@@ -178,9 +178,7 @@ impl LocalRead {
             service.check_page(&self.admitted, &self.release, view.as_ref()).await?;
             // With zero followers the serving writer must still publish
             // demand. Certified pages counted at ReadIndex never enter here.
-            if service_step::counts_writer_certified_demand(eligible, database.catalog().is_some(), service.read_indexes().is_some())
-                && let Some(routing) = service.read_indexes()
-            {
+            if let Some(routing) = service_step::demand_route(eligible, database.catalog().is_some(), service.read_indexes()) {
                 routing.count_certified(bound, service.0.monotonic.now());
             }
         } else if !scoped {
@@ -195,9 +193,7 @@ impl LocalRead {
         let Some(reply) = next_until(
             &self.admitted, service.0.monotonic.as_ref(), self.deadline, replies, RefusalEffect::NotApplied,
         ).await? else { return Ok(None) };
-        if rtdb_buggify::buggify!("adapter_server.data.yield_between_pages", 100_000) {
-            rtdb_effects::yield_now().await;
-        }
+        Self::between_pages().await;
         let view = self.delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         match read_handoff(view, read_reply_kind(&reply)) {
             Handoff::Grant(view) => {
@@ -210,18 +206,28 @@ impl LocalRead {
         Ok(Some(reply))
     }
 
+    async fn between_pages() {
+        if rtdb_buggify::buggify!("adapter_server.data.yield_between_pages", 100_000) {
+            rtdb_effects::yield_now().await;
+        }
+    }
+
+    fn trace_route(&self) -> &'static str {
+        match self.release.database() {
+            Reading::Catalog(_) => "catalog",
+            Reading::Replica { read, .. } => match read.cut() {
+                rtdb_history::attachment::read_bound::ReplicaCut::Certified(_) => "certified",
+                rtdb_history::attachment::read_bound::ReplicaCut::Exact(_) => "exact",
+                rtdb_history::attachment::read_bound::ReplicaCut::AtLeast(_) => "at_least",
+            },
+        }
+    }
+
     fn trace_page(&self, reply: &v1::QueryFrame) {
         if let Some(v1::query_frame::Outcome::Page(page)) = &reply.outcome
             && let Some(cut) = &page.cut
         {
-            let route = match self.release.database() {
-                Reading::Catalog(_) => "catalog",
-                Reading::Replica { read, .. } => match read.cut() {
-                    rtdb_history::attachment::read_bound::ReplicaCut::Certified(_) => "certified",
-                    rtdb_history::attachment::read_bound::ReplicaCut::Exact(_) => "exact",
-                    rtdb_history::attachment::read_bound::ReplicaCut::AtLeast(_) => "at_least",
-                },
-            };
+            let route = self.trace_route();
             tracing::debug!(node = ?self.service.ingress().and_then(|ingress| ingress.serving_node()),
                 route, position = ?cut.position, "RTDB read page handed to transport");
         }
@@ -770,15 +776,18 @@ fn carried_index(
 ) -> Result<Option<(Cut, Option<proto::SignedCut>)>, Status> {
     let (certificates, covers) = (metadata.get_all_bin(READ_INDEX_HEADER), metadata.get_all_bin(READ_INDEX_SIGNED_CUT_HEADER));
     let ((certificates, certificate), (covers, cover)) = (values(certificates.iter()), values(covers.iter()));
-    let signed = match carried(relayed, certificates, covers, takes, asks_cover) {
-        Carried::Nothing => return Ok(None),
-        Carried::Certificate { signed } => signed,
-        Carried::CoverAlone => return Err(invalid_request_status("A signed cut requires its peer read index")),
-        Carried::NotAPeer => return Err(forbidden_status("A read index requires a pool peer relay")),
-        Carried::NoneFits => return Err(invalid_request_status("A certified read carries one peer read index")),
-        Carried::CoverUnasked => return Err(invalid_request_status("A peer read index carries at most its requested signed cut")),
-    };
-    Ok(Some(decode_carried_index_values(certificate, cover, signed)?))
+    let decision = carried(relayed, certificates, covers, takes, asks_cover);
+    call_step::index_cover(decision).map_err(index_failure)?
+        .map(|signed| decode_carried_index_values(certificate, cover, signed)).transpose()
+}
+
+fn index_failure(failure: IndexFailure) -> Status {
+    match failure {
+        IndexFailure::MissingIndex => invalid_request_status("A signed cut requires its peer read index"),
+        IndexFailure::Untrusted => forbidden_status("A read index requires a pool peer relay"),
+        IndexFailure::InvalidIndex => invalid_request_status("A certified read carries one peer read index"),
+        IndexFailure::InvalidCover => invalid_request_status("A peer read index carries at most its requested signed cut"),
+    }
 }
 
 fn decode_carried_index_values(
@@ -816,26 +825,35 @@ fn ungranted() -> Status {
     internal_status("A read reply has no delivery grant", RefusalEffect::NotApplied)
 }
 
+fn index_question(at: ReadAt) -> Asked {
+    match at {
+        ReadAt::Head => Asked::Head,
+        ReadAt::Exact(position) => Asked::Exact(position),
+        ReadAt::AtLeast(_) | ReadAt::Speculative => Asked::Uncertified,
+    }
+}
+
+fn served_position(served: Served) -> Result<u64, Status> {
+    match served {
+        Served::At(position) => Ok(position),
+        Served::AnotherHead => Err(invalid_request_status("The requested head belongs to another database")),
+        Served::AnotherPosition => Err(invalid_request_status("The requested position belongs to another database")),
+        Served::Outside => Err(invalid_request_status("The read selector is outside the writer certificate")),
+    }
+}
+
 fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead) -> Result<Option<CertifiedCut>, Status> {
     let Some((basis, signed_cut)) = carried_index(relayed, metadata, !request.describes, request.signed_cut.is_some())? else {
         return Ok(None);
     };
     // The peer supplies the actual writer tip. Only a scoped exact request
     // may select an older prefix, and only on the same database.
-    let asked = match request.at {
-        ReadAt::Head => Asked::Head,
-        ReadAt::Exact(position) => Asked::Exact(position),
-        ReadAt::AtLeast(_) | ReadAt::Speculative => Asked::Uncertified,
-    };
+    let asked = index_question(request.at);
     let named = index_step::named_database(
         request.database.map(|id| u128::from_be_bytes(id.0)), u128::from_be_bytes(basis.database_id()),
     );
-    let basis = match serve(asked, named, request.writer_epoch.is_some(), basis.position()) {
-        Served::At(position) => Cut::new(basis.database_id(), position),
-        Served::AnotherHead => return Err(invalid_request_status("The requested head belongs to another database")),
-        Served::AnotherPosition => return Err(invalid_request_status("The requested position belongs to another database")),
-        Served::Outside => return Err(invalid_request_status("The read selector is outside the writer certificate")),
-    };
+    let position = served_position(serve(asked, named, request.writer_epoch.is_some(), basis.position()))?;
+    let basis = Cut::new(basis.database_id(), position);
     Ok(Some(CertifiedCut { basis, signed_cut }))
 }
 
@@ -898,11 +916,10 @@ impl RtdbService {
         let database = reading.database_id();
         request.require_database(database).map_err(read_index_refusal)?;
         let index = run(admitted, reading.certify_read_index(), RefusalEffect::NotApplied).await?.map_err(read_index_refusal)?;
-        if index.database_id() != database.0 {
-            return Err(internal_status("The writer certified another database", RefusalEffect::NotApplied));
-        }
+        let position = service_step::index_position(index.database_id() == database.0, index.position())
+            .map_err(|()| internal_status("The writer certified another database", RefusalEffect::NotApplied))?;
         let signed_cut = if request.want_signed_cut {
-            run(admitted, reading.signed_cut(index.position()), RefusalEffect::NotApplied).await?
+            run(admitted, reading.signed_cut(position), RefusalEffect::NotApplied).await?
         } else {
             None
         };
@@ -910,7 +927,7 @@ impl RtdbService {
         let fanout = routing.count_certified(database, self.0.monotonic.now());
         Ok(proto::CertifiedIndex {
             database_id: to_wire(database),
-            position: Some(index.position()),
+            position: Some(position),
             followers: fanout.width.get(),
             ticket: fanout.ticket,
             signed_cut,
@@ -919,9 +936,6 @@ impl RtdbService {
 
     async fn certify_index(&self, request: Request<proto::IndexedQuery>) -> Result<Response<proto::CertifiedIndex>, Status> {
         let UnaryRequest { admitted, body, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
-        if !admitted.origin().relayed {
-            return Err(forbidden_status("A read index requires a pool peer relay"));
-        }
         let routing = match (service_step::certify_read_index_admitted(admitted.origin().relayed, self.read_indexes().is_some()), self.read_indexes()) {
             (service_step::CertifyAdmit::Admitted, Some(routing)) => routing,
             (service_step::CertifyAdmit::NotRelayed, _) => return Err(forbidden_status("A read index requires a pool peer relay")),
@@ -967,9 +981,8 @@ impl RtdbService {
         let required = parked_step::minimum(bound);
         let snapshot = ingress.parked_reader(route.name, admitted.principal(), route.database, required).await.map_err(pre)?;
         let Some(snapshot) = snapshot else { return Ok(None) };
-        if let Some(expected) = route.database {
-            crate::protocol::database::admit(snapshot.basis.database, &expected.0).map_err(read_index_refusal)?;
-        }
+        route.database.map(|expected| crate::protocol::database::admit(snapshot.basis.database, &expected.0))
+            .transpose().map_err(read_index_refusal)?;
         let read = parked_step::bind(bound, snapshot.basis);
         let reading = Reading::Replica {
             attachment: snapshot.attachment, read, name: route.name.to_owned(), signed_cut: None,
@@ -988,6 +1001,10 @@ impl RtdbService {
             Err(refused) if reads_parked(names_suspension(&refused), head, certified, at_epoch) => refused,
             placed => return placed,
         };
+        self.place_suspended(admitted, name, refused).await
+    }
+
+    async fn place_suspended(&self, admitted: &Admitted, name: &str, refused: Status) -> Result<ReadPlaced, Status> {
         let Some(ingress) = self.ingress() else { return Err(refused) };
         self.admit_needs(admitted, name, read_needs(false))?;
         let Some(SuspendedReader { attachment, read, hold }) = ingress.suspended_reader(name, admitted.principal()).await.map_err(pre)? else {
@@ -1001,23 +1018,31 @@ impl RtdbService {
     async fn place_serving_read(&self, admitted: &Admitted, metadata: &MetadataMap, route: ReadRoute<'_>) -> Result<ReadPlaced, Status> {
         let ReadRoute { name, database, writer_epoch, at, seat, want_signed_cut, index } = route;
         let placed = match read_path(seat, index, admitted.origin().relayed) {
-            ReadPath::Writer => self.at_writer_for(admitted, name, writer_epoch, matches!(at, ReadCut::Speculative)).await?,
+            ReadPath::Writer => self.at_writer_for(admitted, name, writer_epoch, at == ReadCut::Speculative).await?,
             ReadPath::Certified(index) => return self.place_certified_here(admitted, name, writer_epoch, index).await,
-            ReadPath::Follower => match self.read_indexes().filter(|routing| routing.has_read_followers()) {
-                Some(routing) => {
-                    let ask = DecodedReadIndex { name: name.to_owned(), database, writer_epoch, want_signed_cut };
-                    let (index, fanout) = self.obtain_read_index(admitted, ask, metadata, routing).await?;
-                    let (exact, _) = reader_bounds(at);
-                    let (index, fanout) = index_step::follower_index(exact, index.basis.position(), (index, fanout))
-                        .ok_or_else(|| unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied))?;
-                    let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
-                    return Ok(ReadPlaced::Peer(follower, Some(index)));
-                }
-                None => self.reader(admitted, name, writer_epoch, at, want_signed_cut).await?,
-            },
+            ReadPath::Follower => {
+                let ask = DecodedReadIndex { name: name.to_owned(), database, writer_epoch, want_signed_cut };
+                return self.place_follower(admitted, ask, metadata, at).await;
+            }
             ReadPath::Open => self.reader(admitted, name, writer_epoch, at, want_signed_cut).await?,
         };
         Ok(placed_to_read_placed(placed))
+    }
+
+    async fn place_follower(
+        &self, admitted: &Admitted, ask: DecodedReadIndex, metadata: &MetadataMap, at: ReadCut,
+    ) -> Result<ReadPlaced, Status> {
+        let candidates = self.read_indexes().map(|routing| (routing.has_read_followers(), routing));
+        let Some(routing) = service_step::routing_candidate(candidates) else {
+            let placed = self.reader(admitted, &ask.name, ask.writer_epoch, at, ask.want_signed_cut).await?;
+            return Ok(placed_to_read_placed(placed));
+        };
+        let (index, fanout) = self.obtain_read_index(admitted, ask, metadata, routing).await?;
+        let (exact, _) = reader_bounds(at);
+        let (index, fanout) = index_step::follower_index(exact, index.basis.position(), (index, fanout))
+            .ok_or_else(|| unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied))?;
+        let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
+        Ok(ReadPlaced::Peer(follower, Some(index)))
     }
 
     async fn place_certified_here(
@@ -1135,14 +1160,19 @@ impl RtdbService {
 
     /// Routes a caller-bounded read or a read using the writer's catalog path.
     /// Through pool ingress, a caller-bounded read may use a followed handle here or be relayed to a follower.
+    fn replica_read(epoch: Option<u64>, at: ReadCut, signed: bool) -> Option<rtdb_history::attachment::read_bound::ReplicaRead> {
+        let (exact, at_least) = reader_bounds(at);
+        let bounded = match ReadConsistency::of(epoch, exact, at_least) {
+            ReadConsistency::Bounded(read) => Some(read),
+            ReadConsistency::Linearizable => None,
+        };
+        service_step::replica_bound(signed, bounded)
+    }
+
     async fn reader(
         &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, at: ReadCut, want_signed_cut: bool,
     ) -> Result<Placed<ReadCall>, Status> {
-        if want_signed_cut {
-            return self.at_writer(admitted, name, writer_epoch).await;
-        }
-        let (exact, at_least) = reader_bounds(at);
-        let ReadConsistency::Bounded(read) = ReadConsistency::of(writer_epoch, exact, at_least) else {
+        let Some(read) = Self::replica_read(writer_epoch, at, want_signed_cut) else {
             return self.at_writer(admitted, name, writer_epoch).await;
         };
         self.admit_needs(admitted, name, read_needs(false))?;
@@ -1301,27 +1331,31 @@ impl RtdbService {
     ) -> Replies<v1::QueryFrame> {
         Box::pin(async_stream::try_stream! {
             let _admission = (controls, charged);
-            use v1::query_frame::Outcome;
             while let Some(reply) = replies.next().await {
                 let mut reply = reply.map_err(|error| continuation::told_status(Verb::Query, continues, error))?;
-                if let Some(Outcome::Refusal(refusal)) = reply.outcome {
-                    reply.outcome = Some(Outcome::Refusal(continuation::told(Verb::Query, continues, refusal)));
-                }
-                // Opening reads acquire the upper clock witness after the adapter
-                // has sealed its answers. Charge the actual outgoing projection.
-                if let Some(Outcome::Page(page)) = reply.outcome {
-                    match crate::protocol::pages::bounded_read_page(page, MAX_MESSAGE_BYTES as u64) {
-                        Ok(page) => reply.outcome = Some(Outcome::Page(page)),
-                        Err(reason) => {
-                            reply.outcome = Some(Outcome::Refusal(verbs::read_refusal_with_work(Verb::Query, reason, &report)));
-                            yield reply;
-                            break;
-                        }
-                    }
+                if !Self::prepare_query_reply(&mut reply, continues, &report) {
+                    yield reply;
+                    break;
                 }
                 yield reply;
             }
         })
+    }
+
+    fn prepare_query_reply(reply: &mut v1::QueryFrame, continues: bool, report: &ReadReport) -> bool {
+        use v1::query_frame::Outcome;
+        reply.outcome = match reply.outcome.take() {
+            Some(Outcome::Refusal(refusal)) => Some(Outcome::Refusal(continuation::told(Verb::Query, continues, refusal))),
+            Some(Outcome::Page(page)) => match crate::protocol::pages::bounded_read_page(page, MAX_MESSAGE_BYTES as u64) {
+                Ok(page) => Some(Outcome::Page(page)),
+                Err(reason) => {
+                    reply.outcome = Some(Outcome::Refusal(verbs::read_refusal_with_work(Verb::Query, reason, report)));
+                    return false;
+                }
+            },
+            other => other,
+        };
+        true
     }
 
     fn bind_read_role(admitted: Admitted, request: &DecodedRead) -> Result<Admitted, Status> {
@@ -1330,7 +1364,7 @@ impl RtdbService {
         let queries = request.queries.as_ref().map_err(|_| refused())?;
         if !service_step::table_read_shape(
             request.describes, request.versions.is_some(),
-            queries.iter().any(|q| q.query.is_describe() || q.query.is_all_place_series()),
+            queries.iter().any(|q| !service_step::explicit_table_query(q.query.is_describe(), q.query.is_all_place_series())),
         ) {
             return Err(refused());
         }
@@ -1378,7 +1412,6 @@ impl RtdbService {
         &self, admitted: Admitted, deadline: Option<Tick>, request: DecodedRead,
         reading: ReadCall, held: Held, opening: bool, eligible: bool,
     ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
-        use call_step::{Handoff, read_handoff};
         let bound = reading.database_id();
         if rtdb_buggify::buggify!("adapter_server.data.yield_before_read", 100_000) {
             rtdb_effects::yield_now().await;
@@ -1395,17 +1428,7 @@ impl RtdbService {
             move |request| Self::publish_read(reading, request, published_delivery, published_version_status),
             request,
         )?);
-        let mut first = next_until(&admitted, self.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await?
-            .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
-        if let Some(status) = version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
-            return Err(status);
-        }
-        let first_view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let first_view = match read_handoff(first_view, read_reply_kind(&first)) {
-            Handoff::Grant(view) => Some(view),
-            Handoff::Refusal => None,
-            Handoff::Fault => return Err(ungranted()),
-        };
+        let (mut first, first_view) = self.first_reply(&admitted, deadline, &mut replies, &version_status, &delivery).await?;
         let announced = self.announce(&admitted, &release).await?;
         let mut metadata = MetadataMap::new();
         announced.attach(&mut metadata)?;
@@ -1419,34 +1442,56 @@ impl RtdbService {
         Ok(response)
     }
 
+    async fn first_reply(
+        &self, admitted: &Admitted, deadline: Option<Tick>, replies: &mut Replies<v1::QueryFrame>,
+        version_status: &Mutex<Option<Status>>, delivery: &PageDelivery,
+    ) -> Result<(v1::QueryFrame, Option<Arc<dyn AdapterReadDelivery>>), Status> {
+        let first = next_until(admitted, self.0.monotonic.as_ref(), deadline, replies, RefusalEffect::NotApplied).await?
+            .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
+        if let Some(status) = version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            return Err(status);
+        }
+        let first_view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        let handoff = call_step::read_handoff(first_view, read_reply_kind(&first));
+        let first_view = call_step::first_view(handoff).map_err(|()| ungranted())?;
+        Ok((first, first_view))
+    }
+
     async fn publish_read(
         reading: Arc<ReadCall>, request: DecodedRead, published_delivery: PageDelivery,
         published_version_status: Arc<Mutex<Option<Status>>>,
     ) -> Result<ReadStream, Reason> {
         let read = match reading.checked_read_outcome(request).await {
             Ok(read) => read,
-            Err(super::adapter::CheckedReadFailure::Reason(reason)) => return Err(reason),
-            Err(super::adapter::CheckedReadFailure::VersionMismatch(mismatch)) => {
-                *published_version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status_from_refusal(
-                    settled_refusal(Reason::VersionMismatch(mismatch.clone())),
-                    "The versions at the read's cut differ from its expectation",
-                ));
-                return Err(Reason::VersionMismatch(mismatch));
-            }
-            Err(super::adapter::CheckedReadFailure::VersionRefused { cut, refusal }) => {
-                let status = Self::version_refusal(cut, refusal);
-                *published_version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
-                return Err(Reason::Unavailable(proto::Empty {}));
-            }
+            Err(failure) => return Err(Self::publish_failure(failure, &published_version_status)),
         };
         let view = read.delivery;
         // Only a page that passed its final scope check publishes the view that fences its delivery.
         let chunks = read.chunks.inspect(move |page| {
-            if page.is_ok() {
-                *published_delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&view));
+            if let Some(grant) = service_step::published_view(page.is_ok(), &view) {
+                *published_delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(grant));
             }
         });
         Ok(Box::pin(chunks) as ReadStream)
+    }
+
+    fn publish_failure(failure: super::adapter::CheckedReadFailure, published_version_status: &Mutex<Option<Status>>) -> Reason {
+        use super::adapter::CheckedReadFailure;
+        match failure {
+            CheckedReadFailure::Reason(reason) => reason,
+            CheckedReadFailure::VersionMismatch(mismatch) => {
+                *published_version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status_from_refusal(
+                    settled_refusal(Reason::VersionMismatch(mismatch.clone())),
+                    "The versions at the read's cut differ from its expectation",
+                ));
+                Reason::VersionMismatch(mismatch)
+            }
+            CheckedReadFailure::VersionRefused { cut, refusal } => {
+                let status = Self::version_refusal(cut, refusal);
+                *published_version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
+                Reason::Unavailable(proto::Empty {})
+            }
+        }
     }
 
     fn version_refusal(cut: proto::Cut, refusal: Anomaly) -> Status {
@@ -1476,16 +1521,22 @@ impl RtdbService {
                     page.witnessed_lo_micros = page.witnessed_lo_micros.max(announced.floor_us());
                 }
                 Ceiling::Sample => {
-                    let round = run_until(
-                        admitted, self.0.monotonic.as_ref(), deadline,
-                        database.serving().keeper_round(), RefusalEffect::NotApplied,
-                    ).await?.ok();
-                    page.witnessed_hi_micros = round.map(|(_, ceiling)| ceiling);
-                    // What the head folded can be old on an idle database.
-                    page.witnessed_lo_micros = page.witnessed_lo_micros.max(round.map(|(floor, _)| floor));
+                    self.sample_opening(admitted, deadline, database, page).await?;
                 }
             }
         }
+        Ok(())
+    }
+
+    async fn sample_opening(&self, admitted: &Admitted, deadline: Option<Tick>, database: &Reading, page: &mut proto::ReadPage) -> Result<(), Status> {
+        let round = run_until(
+            admitted, self.0.monotonic.as_ref(), deadline,
+            database.serving().keeper_round(), RefusalEffect::NotApplied,
+        ).await?;
+        let round = service_step::opening_round(round);
+        page.witnessed_hi_micros = round.map(|(_, ceiling)| ceiling);
+        // What the head folded can be old on an idle database.
+        page.witnessed_lo_micros = page.witnessed_lo_micros.max(round.map(|(floor, _)| floor));
         Ok(())
     }
 
@@ -1736,15 +1787,7 @@ impl RtdbService {
         let mut client = relay_to_peer(peer).await?;
         let certified = index.as_ref().map(|index| index.basis);
         let mut request = relayed_with_deadline(&metadata, body, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
-        if let Some(CertifiedCut { basis, signed_cut }) = index {
-            request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
-            if let Some(signed) = signed_cut {
-                request.metadata_mut().insert_bin(READ_INDEX_SIGNED_CUT_HEADER, crate::protocol::decode::data::with_scratch(|bytes| {
-                    signed.encode_raw(bytes);
-                    tonic::metadata::MetadataValue::from_bytes(bytes)
-                }));
-            }
-        }
+        Self::attach_index(&mut request, index);
         request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let anchor = RelayAnchor::sample(&self.0.monotonic);
         let replies = run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.read(request), RefusalEffect::NotApplied).await?
@@ -1756,6 +1799,18 @@ impl RtdbService {
             None
         };
         self.relay_read_response(admitted, replies.into_inner(), asked, certified, report, deadline, wire_witness)
+    }
+
+    fn attach_index(request: &mut Request<v1::QueryRequest>, index: Option<CertifiedCut>) {
+        if let Some(CertifiedCut { basis, signed_cut }) = index {
+            request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
+            if let Some(signed) = signed_cut {
+                request.metadata_mut().insert_bin(READ_INDEX_SIGNED_CUT_HEADER, crate::protocol::decode::data::with_scratch(|bytes| {
+                    signed.encode_raw(bytes);
+                    tonic::metadata::MetadataValue::from_bytes(bytes)
+                }));
+            }
+        }
     }
 
     fn check_relayed_reply(
@@ -1773,23 +1828,32 @@ impl RtdbService {
 
     #[allow(clippy::too_many_arguments)]
     fn relay_read_response(
-        &self, admitted: Admitted, mut replies: Streaming<v1::QueryFrame>, asked: ReadCut,
+        &self, admitted: Admitted, replies: Streaming<v1::QueryFrame>, asked: ReadCut,
         certified: Option<Cut>, report: ReadReport, deadline: Option<Tick>, wire_witness: Option<RelayWitness>,
     ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         let fenced = wire_witness.is_some();
         let routed = admitted.routed_delivery();
         let monotonic = Arc::clone(&self.0.monotonic);
-        let replies: Replies<v1::QueryFrame> = Box::pin(async_stream::try_stream! {
+        let replies = Self::relay_frames(admitted, monotonic, replies, asked, certified, report, deadline, fenced);
+        Self::relay_response(replies, service_step::stream_witness(routed, wire_witness))
+    }
+
+    fn relay_frames(
+        admitted: Admitted, monotonic: Arc<dyn Monotonic>, mut replies: Streaming<v1::QueryFrame>, asked: ReadCut,
+        certified: Option<Cut>, report: ReadReport, deadline: Option<Tick>, fenced: bool,
+    ) -> Replies<v1::QueryFrame> {
+        Box::pin(async_stream::try_stream! {
             while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                 Self::check_relayed_reply(&reply, asked, certified, &report)?;
-                if matches!(leaves(fenced, read_reply_kind(&reply)), Leaves::Fault) {
-                    Err(relay_read_deadline())?;
-                }
+                call_step::relay_release(fenced, read_reply_kind(&reply)).map_err(|()| relay_read_deadline())?;
                 yield reply;
             }
-        });
+        })
+    }
+
+    fn relay_response(replies: Replies<v1::QueryFrame>, witness: Option<RelayWitness>) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         let mut response = Response::new(replies);
-        if let Some(witness) = service_step::stream_witness(routed, wire_witness) {
+        if let Some(witness) = witness {
             set_relay_witness(response.metadata_mut(), &witness)?;
         }
         Ok(response)

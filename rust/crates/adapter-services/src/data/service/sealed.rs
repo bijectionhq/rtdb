@@ -29,10 +29,8 @@ impl RtdbService {
     pub(super) async fn archived_read(
         &self, admitted: &Admitted, request: DecodedRead, refused: Status, deadline: Option<Tick>,
     ) -> Result<Response<Replies<rtdb_adapter_api::v1::QueryFrame>>, Status> {
-        let DataRoutes::Pool(routes) = &self.0.routes else { return Err(refused) };
-        if read_right(admitted).is_err() { return Err(refused); }
-        let Some(request) = request.into_sealed() else { return Err(refused) };
-        let source = ArchiveSource::new(routes);
+        let archive = self.archive_source(admitted).and_then(|source| request.into_sealed().map(|request| (source, request)));
+        let Some((source, request)) = archive else { return Err(refused) };
         let backend = self.heads(admitted, None)?;
         let answer = run_until(admitted, self.0.monotonic.as_ref(), deadline,
             verbs::sealed_read(&backend, request), RefusalEffect::NotApplied).await??;
@@ -45,6 +43,11 @@ impl RtdbService {
         let mut response = Response::new(futures::stream::once(std::future::ready(Ok(reply))).boxed());
         *response.metadata_mut() = metadata;
         Ok(response)
+    }
+
+    fn archive_source(&self, admitted: &Admitted) -> Option<ArchiveSource> {
+        let routes = match &self.0.routes { DataRoutes::Pool(routes) => routes, DataRoutes::Catalog => return None };
+        service_step::archive_reader(Some(routes), read_right(admitted).is_ok()).map(ArchiveSource::new)
     }
 
     /// The feed of the sealed `range` that `open` asks for, page by page until its end. The open is the feed's only
