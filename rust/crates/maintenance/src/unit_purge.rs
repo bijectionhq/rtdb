@@ -246,11 +246,27 @@ async fn standing_of(file: &publication::File, store: &UnitStore, memory: &Arc<M
     })
 }
 
+/// Only scans of the same table in the same catalog share this lock.
+#[derive(Default)]
+struct TablePurge(Mutex<TableSegments>);
+
+impl TablePurge {
+    fn segments(&self) -> MutexGuard<'_, TableSegments> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+type IndexTables = BTreeMap<SpaceId, BTreeMap<TableRef, Arc<TablePurge>>>;
+
+/// Directory operations return owned handles.
+/// Never wait for a table lock or destroy a segment index under the directory lock.
+struct PurgeIndexes<'a>(MutexGuard<'a, IndexTables>);
+
 /// The removal pass of one storage domain, which keeps the segment index of each catalog it scans: home's and each shard's own
 /// catalog (SHARD-v2 §2) are indexed apart, and a scan of one leaves every other's index as it was.
 pub struct UnitPurge {
     policy: ErasurePolicy,
-    indexes: Mutex<BTreeMap<SpaceId, BTreeMap<TableRef, TableSegments>>>,
+    indexes: Mutex<IndexTables>,
 }
 
 impl UnitPurge {
@@ -258,8 +274,8 @@ impl UnitPurge {
 
     pub fn policy(&self) -> &ErasurePolicy { &self.policy }
 
-    fn indexes(&self) -> MutexGuard<'_, BTreeMap<SpaceId, BTreeMap<TableRef, TableSegments>>> {
-        self.indexes.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn indexes(&self) -> PurgeIndexes<'_> {
+        PurgeIndexes(self.indexes.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
     }
 
     /// The live files of `catalog` that hold a unit `closed` closed whose rewrite falls in the window `now` starts, with the
@@ -286,9 +302,12 @@ impl UnitPurge {
 
     /// Forgets the index of each table that `catalog` no longer names, unless a newer catalog reconciled it.
     fn forget_dropped(&self, catalog: &BoundedCatalog) {
-        if let Some(tables) = self.indexes().get_mut(&catalog.database_id()) {
-            let named: BTreeSet<&TableRef> = catalog.tables().collect();
-            tables.retain(|table, segments| unit_purge_step::keeps_table(named.contains(table), segments.is_ahead_of(catalog.at())));
+        let absent = self.indexes().unlisted_tables(catalog);
+        for (table, index) in absent {
+            let segments = index.segments();
+            if !unit_purge_step::keeps_table(false, segments.is_ahead_of(catalog.at())) {
+                self.indexes().forget(catalog.database_id(), &table, &index);
+            }
         }
     }
 
@@ -336,9 +355,9 @@ impl UnitPurge {
     fn judge_held<'a>(
         &self, database: SpaceId, table: &TableRef, files: &'a [CatalogFile], due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
     ) -> (BTreeSet<ObjectName>, Vec<&'a CatalogFile>) {
-        let indexes = self.indexes();
-        let held = indexes.get(&database).and_then(|tables| tables.get(table));
-        let (live, unheld) = split_held(held, files);
+        let index = self.indexes().cached(database, table);
+        let held = index.as_ref().map(|index| index.segments());
+        let (live, unheld) = split_held(held.as_deref(), files);
         if let Some(segments) = held && !live.is_empty() { segments.judge(&live, due, &self.policy, hits); }
         (live, unheld)
     }
@@ -349,16 +368,16 @@ impl UnitPurge {
         &self, catalog: &BoundedCatalog, table: &TableRef, live: BTreeSet<ObjectName>, missing: &BTreeSet<ObjectName>,
         read: Vec<(&CatalogFile, Standing)>, due: &[Due], hits: &mut BTreeMap<ObjectName, Hit>,
     ) {
-        let database = catalog.database_id();
-        let mut indexes = self.indexes();
-        let segments = indexes.entry(database).or_default().entry(table.clone()).or_default();
+        let index = self.indexes().reconcile_table(catalog.database_id(), table);
+        let mut segments = index.segments();
         let mut private = TableSegments::default();
         let target = if segments.is_ahead_of(catalog.at()) {
+            drop(segments);
             &mut private
         } else {
             segments.retire_absent(&live, missing);
             segments.at = Some(catalog.at());
-            segments
+            &mut *segments
         };
         for (file, standing) in read {
             let bytes = unit_purge_step::bytes_of(length_of(&file.descriptor));
@@ -371,8 +390,45 @@ impl UnitPurge {
     /// registration observes.
     #[cfg(test)]
     pub(crate) fn registered(&self, catalog: &BoundedCatalog, table: &TableRef) -> (usize, usize) {
-        self.indexes().get(&catalog.database_id()).and_then(|tables| tables.get(table))
-            .map_or((0, 0), |segments| (segments.units.len(), segments.unindexed.len()))
+        let index = self.indexes().cached(catalog.database_id(), table);
+        index.map_or((0, 0), |index| {
+            let segments = index.segments();
+            (segments.units.len(), segments.unindexed.len())
+        })
+    }
+}
+
+impl PurgeIndexes<'_> {
+    fn cached(&self, database: SpaceId, table: &TableRef) -> Option<Arc<TablePurge>> {
+        self.0.get(&database)?.get(table).cloned()
+    }
+
+    fn reconcile_table(mut self, database: SpaceId, table: &TableRef) -> Arc<TablePurge> {
+        if let Some(index) = self.cached(database, table) { return index; }
+        let indexes = &mut *self.0;
+        let segments = indexes.entry(database).or_default().entry(table.clone()).or_default();
+        Arc::clone(segments)
+    }
+
+    fn unlisted_tables(self, catalog: &BoundedCatalog) -> Vec<(TableRef, Arc<TablePurge>)> {
+        self.0.get(&catalog.database_id()).into_iter().flatten()
+            .filter(|(table, _)| !catalog.contains_table(table))
+            .map(|(table, index)| (table.clone(), Arc::clone(index))).collect()
+    }
+
+    /// The caller holds this table's lock, but another scan may have evicted its entire catalog.
+    fn forget(mut self, database: SpaceId, table: &TableRef, index: &Arc<TablePurge>) {
+        if let Some(tables) = self.0.get_mut(&database)
+            && tables.get(table).is_some_and(|current| Arc::ptr_eq(current, index))
+        {
+            tables.remove(table);
+        }
+    }
+
+    fn remove(mut self, database: &SpaceId) {
+        let evicted = self.0.remove(database);
+        drop(self);
+        drop(evicted);
     }
 }
 
@@ -401,6 +457,45 @@ mod tests {
     fn due(seed: u8, days: i64) -> Due { Due { unit: unit(seed).0, erase_by: days * DAY } }
 
     fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([1; 32]), seq } }
+
+    #[test]
+    fn a_busy_table_leaves_the_directory_and_other_indexes_free_and_cannot_evict_its_replacement() {
+        let purge = UnitPurge::new(policy());
+        let (home, shard) = (SpaceId([1; 32]), SpaceId([2; 32]));
+        let (table, other) = (TableRef::new("public", "one"), TableRef::new("public", "two"));
+        let first = purge.indexes().reconcile_table(home, &table);
+        let busy = first.segments();
+        assert!(purge.indexes.try_lock().is_ok());
+        assert!(Arc::ptr_eq(&first, &purge.indexes().reconcile_table(home, &table)));
+        let second = purge.indexes().reconcile_table(home, &other);
+        let separate = purge.indexes().reconcile_table(shard, &table);
+        assert!(second.0.try_lock().is_ok() && separate.0.try_lock().is_ok());
+
+        purge.indexes().remove(&home);
+        let replacement = purge.indexes().reconcile_table(home, &table);
+        purge.indexes().forget(home, &table, &first);
+        drop(busy);
+        assert!(!Arc::ptr_eq(&first, &replacement));
+        assert!(Arc::ptr_eq(&replacement, &purge.indexes().cached(home, &table).unwrap()));
+        assert!(purge.indexes().cached(home, &other).is_none());
+        assert!(Arc::ptr_eq(&separate, &purge.indexes().cached(shard, &table).unwrap()));
+    }
+
+    #[test]
+    fn a_sweep_forgets_absent_indexes_only_through_its_catalog_version() {
+        let purge = UnitPurge::new(policy());
+        let database = SpaceId([3; 32]);
+        let catalog = BoundedCatalog::empty(
+            database, rtdb_catalog::TableCatalog::default(), rtdb_unit_store::memory::writer(),
+            rtdb_keys::memory::object_name_key(), rtdb_fold_persisted::catalog::PageCache::new(MemoryBudget::new(1 << 20)),
+        );
+        let (here, ahead) = (TableRef::new("public", "here"), TableRef::new("public", "ahead"));
+        purge.indexes().reconcile_table(database, &here).segments().at = Some(catalog.at());
+        purge.indexes().reconcile_table(database, &ahead).segments().at = Some(catalog.at().next_or_last());
+        purge.forget_dropped(&catalog);
+        assert!(purge.indexes().cached(database, &here).is_none());
+        assert!(purge.indexes().cached(database, &ahead).is_some());
+    }
 
     #[test]
     fn a_filter_that_cannot_be_read_rules_out_no_unit() {
