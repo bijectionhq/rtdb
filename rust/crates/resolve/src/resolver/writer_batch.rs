@@ -10,7 +10,7 @@ use rtdb_domain::claim::evidence::{ClaimBinding, ClaimEvidence};
 use {rtdb_storage_encoding::position::{TransactionKey, TxId}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 use super::{OpenTransaction, SqlResolve};
-use crate::lower::{put_localities, session_ops, unnamed_entities};
+use crate::lower::{SessionInputs, prepare_session};
 use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver};
 use rtdb_tx_contract::returned_rows::ReturnedRows;
 use rtdb_tx::transact::RecordRoom;
@@ -118,8 +118,8 @@ impl ResolutionBatch for WriterBatch {
         let storage = &self.resolve.context.storage;
         let memory = &self.resolve.context.memory;
         let mut ids = BTreeMap::new();
-        let mut localities = put_localities(&staged, |table| base.snapshot().placement(table).clone())?;
-        for (table, iids) in unnamed_entities(&staged)? {
+        let SessionInputs { rows, unnamed, mut localities } = prepare_session(&staged, |table| base.snapshot().placement(table))?;
+        for (table, iids) in unnamed {
             reads.record_iids(&table, &iids);
             if rtdb_buggify::buggify!("resolve::delay_entity_lookup") {
                 rtdb_effects::yield_now().await;
@@ -129,7 +129,7 @@ impl ResolutionBatch for WriterBatch {
             read_localities(&base, &self.resolve, &table, &iids, &mut admission, &mut localities).await?;
             ids.insert(table, found);
         }
-        let (catalog_effects, row_effects) = session_ops(&staged, &ids, &localities)?;
+        let (catalog_effects, row_effects) = rows.session_ops(&ids, &localities)?;
         let evidence = ClaimEvidence {
             basis: base.cut().basis,
             footprint: reads.footprint(),

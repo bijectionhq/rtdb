@@ -10,11 +10,9 @@ use lower_step as step;
 mod dml_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::live::{SqlIndexEdit, SqlTable, StagedWrite, TableWrite};
-use rtdb_fold_persisted::live::RowSource;
 use rtdb_storage_encoding::id::{Iid, PlacementClass};
 use {rtdb_value::{
     error::{Anomaly, Result},
@@ -56,34 +54,52 @@ fn table_effects(created: &SqlTable) -> impl Iterator<Item = CatalogEffect> + us
     place.into_iter().chain(schema).map(move |change| CatalogEffect::Declare { table: table.clone(), change })
 }
 
-/// The entities whose deletes or erases `staged` names by iid alone, by table: the caller names them by id.
-/// An entity the same write puts is named by its document.
-pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTreeSet<Iid>>> {
-    let mut unnamed = BTreeMap::new();
-    for (table, write) in staged.tables() {
-        let events = table_events(write)?;
-        let named = put_ids(&events)?;
-        let iids: BTreeSet<Iid> = events.iter()
-            .filter(|event| step::is_unnamed(matches!(event.operation, StoredOperation::Put(_)), named.contains_key(&event.iid)))
-            .map(|event| event.iid).collect();
-        unnamed.extend(step::nonempty_group(iids.is_empty(), iids).map(|ids| (table.clone(), ids)));
-    }
-    Ok(unnamed)
+struct SessionEvent {
+    iid: Iid,
+    valid_time: Interval,
+    operation: StoredOperation,
+    id: Option<EntityId>,
 }
 
-/// The typed catalog and row effects of `staged` in its order within each table, with the ids `ids` holds for the
-/// entities [`unnamed_entities`] listed. A valid-time bound at the write's system time is relative to the writer's.
-/// Each `CREATE TABLE`, and each declaration and drop of an index, lowers to its [`CatalogEffect::Declare`] effects in the order
-/// of the statements, so the writer runs them as they were written.
-/// A delete or an erase of an entity `localities` holds a locality value for, a row of a table placed by another column
-/// (SHARD-v1 §7), names it by `_id` and that value in a [`RowEffect::DeletePlaced`] or a [`RowEffect::ErasePlaced`], so
-/// the writer deletes or erases it at its place. [`put_localities`] holds the values of the rows the same write puts.
-pub(super) fn session_ops(
-    staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
-) -> Result<(Vec<CatalogEffect>, Vec<RowEffect>)> {
-    let catalog = catalog_effects(staged)?;
-    let rows = row_effects(staged, ids, localities)?;
-    Ok((catalog, rows))
+pub(super) struct SessionRows<'a> {
+    staged: &'a StagedWrite,
+    tables: Vec<(&'a TableRef, Vec<SessionEvent>)>,
+}
+
+/// Each event is decoded once.
+/// Only removals without a naming put need a lookup on the original read.
+pub(super) struct SessionInputs<'a> {
+    pub(super) rows: SessionRows<'a>,
+    pub(super) unnamed: BTreeMap<TableRef, BTreeSet<Iid>>,
+    pub(super) localities: BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
+}
+
+pub(super) fn prepare_session<'a, 'p>(
+    staged: &'a StagedWrite, placed: impl Fn(&TableRef) -> &'p PlacementClass,
+) -> Result<SessionInputs<'a>> {
+    // Validate placed tables before resolving any id, including a delete before its naming put.
+    let mut localities = BTreeMap::new();
+    let mut decoded = BTreeMap::new();
+    for (table, write) in staged.tables() {
+        let class = if write.placement().is_home() { placed(table) } else { write.placement() };
+        let Some(column) = class.column().filter(|column| *column != "_id") else { continue; };
+        let events = table_events(write)?;
+        localities.insert(table.clone(), put_values(&events, column)?);
+        decoded.insert(table, events);
+    }
+
+    let mut tables = Vec::with_capacity(staged.tables().len());
+    let mut unnamed = BTreeMap::new();
+    for (table, write) in staged.tables() {
+        let mut events = match decoded.remove(table) {
+            Some(events) => events,
+            None => table_events(write)?,
+        };
+        let iids = assign_names(&mut events)?;
+        unnamed.extend(step::nonempty_group(iids.is_empty(), iids).map(|ids| (table.clone(), ids)));
+        tables.push((table, events));
+    }
+    Ok(SessionInputs { rows: SessionRows { staged, tables }, unnamed, localities })
 }
 
 /// The declarations of `staged` in the order of its statements: each index edit after the tables created before it.
@@ -121,26 +137,29 @@ fn index_edit(name: &str, change: &SqlIndexEdit) -> Result<Declaration> {
     })
 }
 
-/// The row effects of `staged` in its order within each table.
-fn row_effects(
-    staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
-) -> Result<Vec<RowEffect>> {
-    let resolved_at = staged.tx_key().system_time;
-    let mut rows = Vec::new();
-    for (table, write) in staged.tables() {
-        let events = table_events(write)?;
-        let named = put_ids(&events)?;
-        let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_IDENTITY, format!("A write to {table} names an entity by its iid alone")));
-        for event in events { push_event(&mut rows, table, event, resolved_at, &id_of, localities)?; }
+impl SessionRows<'_> {
+    /// Catalog effects follow statement order and row effects follow the write's order within each table.
+    /// A valid-time bound at the resolution time is relative to the writer's time.
+    pub(super) fn session_ops(
+        self, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
+    ) -> Result<(Vec<CatalogEffect>, Vec<RowEffect>)> {
+        let catalog = catalog_effects(self.staged)?;
+        let resolved_at = self.staged.tx_key().system_time;
+        let mut rows = Vec::new();
+        for (table, events) in self.tables {
+            let external = ids.get(table);
+            for event in events { push_event(&mut rows, table, event, resolved_at, external, localities)?; }
+        }
+        Ok((catalog, rows))
     }
-    Ok(rows)
 }
 
 fn push_event(
-    rows: &mut Vec<RowEffect>, table: &TableRef, event: StoredEvent, resolved_at: Timestamp,
-    id_of: &impl Fn(&Iid) -> Result<EntityId>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
+    rows: &mut Vec<RowEffect>, table: &TableRef, event: SessionEvent, resolved_at: Timestamp,
+    external: Option<&BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
 ) -> Result<()> {
+    let id_of = |iid: &Iid| event.id.or_else(|| external.and_then(|ids| ids.get(iid)).cloned())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_IDENTITY, format!("A write to {table} names an entity by its iid alone")));
     let locality = || localities.get(table).and_then(|values| values.get(&event.iid)).cloned();
     match event.operation {
         StoredOperation::Put(document) => {
@@ -211,32 +230,57 @@ fn push_erase(rows: &mut Vec<RowEffect>, table: &TableRef, id: EntityId) {
     }
 }
 
-/// The locality value of each row `staged` puts in a table placed by a column other than `_id`, by table and iid, where
-/// `placed` is a table's class before the write. A delete or an erase can come before the put at the same iid, so the
-/// writer cannot take its place from that put.
-pub(super) fn put_localities(
-    staged: &StagedWrite, placed: impl Fn(&TableRef) -> PlacementClass,
-) -> Result<BTreeMap<TableRef, BTreeMap<Iid, EntityId>>> {
-    let mut localities = BTreeMap::new();
-    for (table, write) in staged.tables() {
-        let class = if write.placement().is_home() { placed(table) } else { write.placement().clone() };
-        let Some(column) = class.column().filter(|column| *column != "_id") else { continue; };
-        let values = put_values(&table_events(write)?, column)?;
-        localities.insert(table.clone(), values);
-    }
-    Ok(localities)
-}
-
-fn table_events(write: &TableWrite) -> Result<Vec<StoredEvent>> {
+fn table_events(write: &TableWrite) -> Result<Vec<SessionEvent>> {
     let Some(batch) = write.batch() else { return Ok(Vec::new()) };
-    (0..batch.len()).map(|row| RowSource { batch: Arc::clone(batch), row }.event()).collect()
+    let mut events = Vec::with_capacity(batch.len());
+    for row in 0..batch.len() {
+        let event = batch.read_event(row)?;
+        events.push(SessionEvent { iid: event.iid, valid_time: event.valid_time, operation: event.operation, id: None });
+    }
+    Ok(events)
 }
 
-fn put_ids(events: &[StoredEvent]) -> Result<BTreeMap<Iid, EntityId>> {
-    put_values(events, "_id")
+/// The last naming put supplies the id for every operation on the iid, including earlier ones.
+fn assign_names(events: &mut [SessionEvent]) -> Result<BTreeSet<Iid>> {
+    let mut unnamed = BTreeSet::new();
+    if let [event] = events {
+        event.id = take_put_id(&mut event.operation)?;
+        if step::is_unnamed(matches!(event.operation, StoredOperation::Put(_)), event.id.is_some()) {
+            unnamed.insert(event.iid);
+        }
+        return Ok(unnamed);
+    }
+    let mut names = BTreeMap::<Iid, (usize, Option<EntityId>)>::new();
+    for (at, event) in events.iter_mut().enumerate() {
+        if let Some(id) = take_put_id(&mut event.operation)? {
+            names.insert(event.iid, (at, Some(id)));
+        } else if let Some((last, _)) = names.get_mut(&event.iid) {
+            *last = at;
+        }
+    }
+    for (at, event) in events.iter_mut().enumerate() {
+        event.id = names.get_mut(&event.iid).and_then(|(last, name)| {
+            if *last == at { name.take() } else { name.clone() }
+        });
+        if step::is_unnamed(matches!(event.operation, StoredOperation::Put(_)), event.id.is_some()) {
+            unnamed.insert(event.iid);
+        }
+    }
+    Ok(unnamed)
 }
 
-fn put_values(events: &[StoredEvent], column: &str) -> Result<BTreeMap<Iid, EntityId>> {
+fn take_put_id(operation: &mut StoredOperation) -> Result<Option<EntityId>> {
+    let StoredOperation::Put(document) = operation else { return Ok(None); };
+    let Some(value) = document.get_mut("_id") else { return Ok(None); };
+    Ok(Some(match std::mem::replace(value, Value::Undefined) {
+        Value::Utf8(text) => EntityId::String(text),
+        Value::Keyword(keyword) => EntityId::Keyword(keyword),
+        Value::Binary(bytes) => EntityId::Binary(bytes),
+        other => other.owned_entity_id()?,
+    }))
+}
+
+fn put_values(events: &[SessionEvent], column: &str) -> Result<BTreeMap<Iid, EntityId>> {
     let mut ids = BTreeMap::new();
     for event in events {
         if let StoredOperation::Put(document) = &event.operation
@@ -270,6 +314,76 @@ mod tests {
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 
+    static HOME: PlacementClass = PlacementClass::Home;
+
+    fn lower_named(staged: &StagedWrite) -> (Vec<CatalogEffect>, Vec<RowEffect>) {
+        let SessionInputs { rows, unnamed, localities } = prepare_session(staged, |_| &HOME).unwrap();
+        assert!(unnamed.is_empty());
+        rows.session_ops(&BTreeMap::new(), &localities).unwrap()
+    }
+
+    #[test]
+    fn earlier_removals_use_the_last_naming_put_and_the_final_use_moves_its_id() {
+        let iid = Iid([1; 16]);
+        let event = |operation| SessionEvent { iid, valid_time: Interval::ALL, operation, id: None };
+        let put = |id| event(StoredOperation::Put(StructFields::from([("_id".into(), id)])));
+        let bytes = vec![3; 256];
+        let pointer = bytes.as_ptr();
+        let mut events = [
+            event(StoredOperation::DELETE), put(Value::Utf8("first".into())), put(Value::Binary(bytes)), event(StoredOperation::Erase),
+        ];
+        assert!(assign_names(&mut events).unwrap().is_empty());
+        for event in &events {
+            assert_eq!(event.id, Some(EntityId::Binary(vec![3; 256])));
+        }
+        let Some(EntityId::Binary(moved)) = &events[3].id else { panic!() };
+        assert_eq!(moved.as_ptr(), pointer);
+        let text = "one".repeat(80);
+        let pointer = text.as_ptr();
+        let mut single = [put(Value::Utf8(text))];
+        assert!(assign_names(&mut single).unwrap().is_empty());
+        let Some(EntityId::String(moved)) = &single[0].id else { panic!() };
+        assert_eq!(moved.as_ptr(), pointer);
+        assert!(assign_names(&mut [put(Value::Bool(false)), put(Value::I64(4))]).is_err());
+    }
+
+    #[test]
+    fn a_placed_put_validates_its_locality_even_without_removals() {
+        let mut buffer = buffer(Timestamp(200));
+        buffer.put(docs(), StructFields::from([
+            ("_id".into(), Value::I64(1)), ("customer".into(), Value::Bool(false)),
+        ]), Interval::ALL).unwrap();
+        let staged = buffer.stage().unwrap();
+        let class = PlacementClass::PartitionBy { column: "customer".into() };
+        let error = prepare_session(&staged, |_| &class).err().unwrap();
+        assert_eq!(error.code, Value::Bool(false).owned_entity_id().unwrap_err().code);
+    }
+
+    #[test]
+    fn a_staged_put_names_and_places_an_earlier_delete_without_an_external_read() {
+        let class = PlacementClass::PartitionBy { column: "customer".into() };
+        let mut buffer = buffer(Timestamp(200));
+        let id = EntityId::String("doc".into());
+        let keys = rtdb_keys::memory::lineage_keys();
+        let iid = keys.table(&docs()).of(&id);
+        buffer.delete(docs(), &id, Interval::ALL).unwrap();
+        let document = StructFields::from([
+            ("_id".into(), Value::Utf8("doc".into())), ("customer".into(), Value::Utf8("acme".into())),
+        ]);
+        buffer.put(docs(), document, Interval::ALL).unwrap();
+        let staged = buffer.stage().unwrap();
+        let SessionInputs { rows, unnamed, localities } = prepare_session(&staged, |_| &class).unwrap();
+        assert!(unnamed.is_empty());
+        assert_eq!(localities[&docs()][&iid], EntityId::String("acme".into()));
+        let (_, effects) = rows.session_ops(&BTreeMap::new(), &localities).unwrap();
+        let [RowEffect::DeletePlaced { rows: deleted, .. }, RowEffect::Put { rows: put, .. }] = effects.as_slice()
+            else { panic!("{effects:?}") };
+        assert_eq!(put[0].id, id);
+        assert_eq!(deleted, &[PlacedEntity { id, locality: EntityId::String("acme".into()) }]);
+        assert!(!put[0].cells.contains_key("_id"));
+        assert!(put[0].cells.contains_key("customer"));
+    }
+
     #[test]
     fn a_bound_at_the_resolution_time_is_relative_to_the_writers_and_others_stay_literal() {
         let now = Timestamp(1_000);
@@ -278,11 +392,11 @@ mod tests {
         buffer.put(docs(), document, Interval::new(now, Timestamp(5_000)).unwrap()).unwrap();
         buffer.delete(docs(), &EntityId::Integer(2), Interval::new(Timestamp(10), Timestamp::MAX).unwrap()).unwrap();
         let staged = buffer.stage().unwrap();
-        let unnamed = unnamed_entities(&staged).unwrap();
+        let SessionInputs { rows, unnamed, localities } = prepare_session(&staged, |_| &HOME).unwrap();
         let two = rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(2));
         assert_eq!(unnamed, BTreeMap::from([(docs(), BTreeSet::from([two]))]), "the deleted entity is named by iid alone");
         let ids = BTreeMap::from([(docs(), BTreeMap::from([(two, EntityId::Integer(2))]))]);
-        let (catalog, ops) = session_ops(&staged, &ids, &BTreeMap::new()).unwrap();
+        let (catalog, ops) = rows.session_ops(&ids, &localities).unwrap();
         assert!(catalog.is_empty(), "{catalog:?}");
         let [RowEffect::Put { rows, .. }, RowEffect::Delete { ids, valid: Some(deleted), .. }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!(rows[0].id, EntityId::Integer(1));
@@ -316,7 +430,7 @@ mod tests {
         buffer.create_sql_table(&orders, &[("customer".into(), rtdb_storage_encoding::logical::LogicalType::Nothing)], Vec::new(), class.clone()).unwrap();
         let order = StructFields::from([("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into()))]);
         buffer.put(orders.clone(), order, Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let (catalog, ops) = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let (catalog, ops) = lower_named(&buffer.stage().unwrap());
         let [CatalogEffect::Declare { change: Declaration::Place(placed), .. }, CatalogEffect::Declare { change: Declaration::Schema(..), .. }] = catalog.as_slice()
         else { panic!("{catalog:?}") };
         let [RowEffect::Put { rows, .. }] = ops.as_slice() else { panic!("{ops:?}") };
@@ -325,7 +439,7 @@ mod tests {
 
         let mut home = self::buffer(now);
         home.put(docs(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let (catalog, ops) = session_ops(&home.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let (catalog, ops) = lower_named(&home.stage().unwrap());
         assert!(catalog.is_empty(), "an undeclared table declares no placement: {catalog:?}");
         assert!(matches!(ops.as_slice(), [RowEffect::Put { .. }]), "an undeclared table declares no placement: {ops:?}");
     }
@@ -345,12 +459,13 @@ mod tests {
         buffer.erase(docs(), &EntityId::Integer(2)).unwrap();
         let staged = buffer.stage().unwrap();
         let home = keys.table(&docs()).of(&EntityId::Integer(2));
-        assert_eq!(unnamed_entities(&staged).unwrap(), BTreeMap::from([(orders.clone(), BTreeSet::from([placed])), (docs(), BTreeSet::from([home]))]));
+        let SessionInputs { rows, unnamed, .. } = prepare_session(&staged, |_| &HOME).unwrap();
+        assert_eq!(unnamed, BTreeMap::from([(orders.clone(), BTreeSet::from([placed])), (docs(), BTreeSet::from([home]))]));
         let ids = BTreeMap::from([
             (orders.clone(), BTreeMap::from([(placed, EntityId::Integer(1))])), (docs(), BTreeMap::from([(home, EntityId::Integer(2))])),
         ]);
         let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
-        let (catalog, ops) = session_ops(&staged, &ids, &localities).unwrap();
+        let (catalog, ops) = rows.session_ops(&ids, &localities).unwrap();
         assert!(catalog.is_empty(), "{catalog:?}");
         assert!(ops.iter().any(|op| matches!(op, RowEffect::ErasePlaced { table, rows }
             if *table == orders && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
@@ -374,12 +489,13 @@ mod tests {
         buffer.delete(docs(), &EntityId::Integer(2), valid).unwrap();
         let staged = buffer.stage().unwrap();
         let home = keys.table(&docs()).of(&EntityId::Integer(2));
-        assert_eq!(unnamed_entities(&staged).unwrap(), BTreeMap::from([(orders.clone(), BTreeSet::from([placed])), (docs(), BTreeSet::from([home]))]));
+        let SessionInputs { rows, unnamed, .. } = prepare_session(&staged, |_| &HOME).unwrap();
+        assert_eq!(unnamed, BTreeMap::from([(orders.clone(), BTreeSet::from([placed])), (docs(), BTreeSet::from([home]))]));
         let ids = BTreeMap::from([
             (orders.clone(), BTreeMap::from([(placed, EntityId::Integer(1))])), (docs(), BTreeMap::from([(home, EntityId::Integer(2))])),
         ]);
         let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
-        let (catalog, ops) = session_ops(&staged, &ids, &localities).unwrap();
+        let (catalog, ops) = rows.session_ops(&ids, &localities).unwrap();
         assert!(catalog.is_empty(), "{catalog:?}");
         let literal = ValidTime::Literal(valid);
         assert!(ops.iter().any(|op| matches!(op, RowEffect::DeletePlaced { table, rows, valid: Some(deleted) }
@@ -411,7 +527,7 @@ mod tests {
             generation: 0,
             spec: vec![1],
         }).unwrap();
-        let (ops, rows) = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let (ops, rows) = lower_named(&buffer.stage().unwrap());
         assert!(rows.is_empty(), "{rows:?}");
         assert_eq!(ops.len(), 2);
         let CatalogEffect::Declare { table, change: Declaration::SideIndex(side) } = &ops[0] else { panic!("{ops:?}") };
@@ -433,7 +549,7 @@ mod tests {
 
         let mut dropping = self::buffer(now);
         dropping.drop_index(docs(), "body_text".into()).unwrap();
-        let (ops, rows) = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let (ops, rows) = lower_named(&dropping.stage().unwrap());
         assert!(rows.is_empty(), "{rows:?}");
         let [CatalogEffect::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!((table, name.as_str()), (&docs(), "body_text"));
@@ -444,7 +560,7 @@ mod tests {
             table: docs(), name: "body_text".into(), kind: ORDERED_KIND, columns: vec!["body".into()],
             partition_columns: Vec::new(), generation: 0, spec: vec![1],
         }).unwrap();
-        let (ops, _) = session_ops(&redeclaring.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let (ops, _) = lower_named(&redeclaring.stage().unwrap());
         assert!(matches!(ops.as_slice(), [
             CatalogEffect::Declare { change: Declaration::DropIndex(dropped), .. },
             CatalogEffect::Declare { change: Declaration::Index(declared), .. },
@@ -459,7 +575,7 @@ mod tests {
             table: made.clone(), name: "made_key".into(), kind: ORDERED_KIND, columns: vec!["_id".into()],
             partition_columns: Vec::new(), generation: 0, spec: vec![1],
         }).unwrap();
-        let (ops, _) = session_ops(&creating.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let (ops, _) = lower_named(&creating.stage().unwrap());
         assert!(matches!(ops.as_slice(), [
             CatalogEffect::Declare { table: created, change: Declaration::Schema(..) },
             CatalogEffect::Declare { table: indexed, change: Declaration::Index(_) },
