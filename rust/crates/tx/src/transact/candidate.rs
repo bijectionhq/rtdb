@@ -473,6 +473,7 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
+    /// Leave the identity separate until its last use for placement or history.
     fn prepare_adapter_put(
         &mut self, table: &TableRef, id: EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
     ) -> std::result::Result<(Interval, Option<Timestamp>, Option<EntityId>), NotApplied> {
@@ -481,15 +482,17 @@ impl<'a> Candidate<'a> {
         let valid = effective_valid(valid, cut.system_time)?;
         admit_adapter_cells(definition, cells, &id)?;
         let expires_at = definition.ttl_micros.map(|ttl| expiry(self.cut.system_time, ttl)).transpose()?;
-        let keep = candidate_step::retain_identity(
+        if !candidate_step::retain_identity(
             expires_at.is_some(), self.track_own, definition.visibility.is_some(), self.column_placed(table),
-        );
-        let kept_id = store_identity(cells, id, keep);
-        if let Some(id) = &kept_id && definition.visibility.is_some() {
-            let history = self.standing(table, id, valid.lower())?;
+        ) {
+            store_identity(cells, id);
+            return Ok((valid, None, None));
+        }
+        if definition.visibility.is_some() {
+            let history = self.standing(table, &id, valid.lower())?;
             self.scope.write(definition, &history, valid, Some(cells))?;
         }
-        Ok((valid, expires_at, kept_id))
+        Ok((valid, expires_at, Some(id)))
     }
 
     fn adapter_table<'m>(meta: &'m DbHead, basis: Basis, table: &TableRef) -> Result<&'m BranchTable> {
@@ -901,13 +904,16 @@ impl<'a> Candidate<'a> {
         Ok(expires_at)
     }
 
-    /// Owned-table fast path of [`Self::write`] for adapter puts, avoiding redundant `TableRef` clones.
+    /// Move the identity into the document after the last lookup. Only a split needs it for a trailing delete too.
     fn write_owned_put(
         &mut self, table: TableRef, id: EntityId, valid: Interval, mut cells: StructFields<Value>, expires_at: Option<Timestamp>,
     ) -> Result<()> {
         let (live, expired) = put_intervals(valid, expires_at)?;
         let own = match candidate_step::owned_put(live.is_some(), expired.is_some(), self.track_own, self.effects.len()) {
-            OwnedPut::Split => return self.write(&table, id, valid, Written::Put(cells, expires_at)),
+            OwnedPut::Split => {
+                if live.is_some() { cells.insert("_id".into(), id.as_value()); }
+                return self.write(&table, id, valid, Written::Put(cells, expires_at));
+            }
             OwnedPut::Empty => {
                 self.remember(&table, &id)?;
                 self.touch(&table);
@@ -916,10 +922,11 @@ impl<'a> Candidate<'a> {
             OwnedPut::Whole { own } => own,
         };
         self.remember(&table, &id)?;
-        cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
         if own.is_some() {
             self.with_own(&table, &id, |versions| versions.versions.push(LocalVersion { valid, put: own }));
         }
+        store_identity(&mut cells, id);
+        cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
         self.touch(&table);
         self.effects.push(Effect::Put { table, valid, cells });
         Ok(())
@@ -1670,17 +1677,15 @@ fn admit_adapter_cells(definition: &BranchTable, cells: &mut StructFields<Value>
     validate_cells(definition, cells)
 }
 
-fn store_identity(cells: &mut StructFields<Value>, id: EntityId, keep: bool) -> Option<EntityId> {
-    if keep {
-        cells.insert("_id".into(), id.as_value());
-        return Some(id);
-    }
+fn store_identity(cells: &mut StructFields<Value>, id: EntityId) {
     let value = match id {
         EntityId::Binary(bytes) => Value::Binary(bytes),
-        other => other.as_value(),
+        EntityId::String(text) => Value::Utf8(text),
+        EntityId::Keyword(keyword) => Value::Keyword(keyword),
+        EntityId::Integer(number) => Value::I64(number),
+        EntityId::Uuid(uuid) => Value::Uuid(uuid),
     };
     cells.insert("_id".into(), value);
-    None
 }
 
 fn needs_index_key(definition: &BranchTable, name: &str) -> bool {

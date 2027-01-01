@@ -96,6 +96,65 @@ fn unobserved_puts_borrow_the_catalog_and_keep_only_the_final_effects() {
 }
 
 #[test]
+fn placed_puts_move_the_key_after_registering_the_address_and_any_local_version() {
+    use rtdb_storage_encoding::id::PlacementClass;
+    let head = head();
+    let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+    let table = TableRef::new("app", "records");
+    let class = PlacementClass::PartitionBy { column: "region".into() };
+    for track in [false, true] {
+        let reads = Reads::new(&set, &head);
+        let view = View { head: &head, cut: head.cut(), reads: &reads };
+        let mut candidate = Candidate::new(&view, head.cut()).unwrap();
+        candidate.track_own = track;
+        candidate.placements.insert(table.clone(), class.clone());
+        let cells = StructFields::from([("region".into(), Value::Binary(b"north".to_vec()))]);
+        let bytes = b"north\0\x01record".to_vec();
+        let address = bytes.as_ptr();
+        let expected = EntityId::Binary(bytes.clone());
+        let iid = rtdb_fold_persisted::live::row_iid(
+            head.snapshot().lineage_keys(), &table, &class, &expected, Some(&cells),
+        ).unwrap();
+        assert!(candidate.execute_adapter_put(
+            table.clone(), EntityId::Binary(bytes), Some(ValidTime::Literal(Interval::ALL)), cells, head.cut(),
+        ).is_ok());
+        let [Effect::Put { cells, .. }] = candidate.effects.as_slice() else { panic!() };
+        let Some(Value::Binary(stored)) = cells.get("_id") else { panic!() };
+        assert_eq!(stored.as_ptr(), address);
+        assert_eq!(cells.keys().map(String::as_str).collect::<Vec<_>>(), ["region", "_id", SystemColumn::WrittenBasis.name()]);
+        assert_eq!(reads.placed_iid(&table, &expected), Some(iid));
+        assert_eq!(candidate.own.get(&table).is_some_and(|rows| rows.contains_key(&expected)), track);
+    }
+}
+
+#[test]
+fn a_split_adapter_put_keeps_the_same_identity_in_the_live_and_expired_spans() {
+    let head = head();
+    let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+    let reads = Reads::new(&set, &head);
+    let view = View { head: &head, cut: head.cut(), reads: &reads };
+    let table = TableRef::new("app", "records");
+    let id = EntityId::Binary(b"row".to_vec());
+    let span = |from, to| Interval::from_micros(from, to).unwrap();
+    for end in [0, 5, 10] {
+        let mut candidate = Candidate::new(&view, head.cut()).unwrap();
+        candidate.write_owned_put(table.clone(), id.clone(), span(0, 10), StructFields::new(), Some(Timestamp(end))).unwrap();
+        let mut effects = candidate.effects.iter();
+        if end > 0 {
+            let Some(Effect::Put { cells, valid, .. }) = effects.next() else { panic!() };
+            assert_eq!(cells.get("_id"), Some(&id.as_value()));
+            assert_eq!(*valid, span(0, end));
+        }
+        if end < 10 {
+            let Some(Effect::Delete { id: deleted, valid, .. }) = effects.next() else { panic!() };
+            assert_eq!(deleted, &id);
+            assert_eq!(*valid, span(end, 10));
+        }
+        assert!(effects.next().is_none());
+    }
+}
+
+#[test]
 fn consecutive_declarations_keep_their_own_predecessor_and_move_the_recorded_schema() {
     let head = head();
     let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
