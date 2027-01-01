@@ -42,5 +42,17 @@ async fn prepared_analytics_stay_below_row_and_payload_allocation_budgets() -> R
         assert!(peak < PAYLOAD * ROWS, "{case:?} charged {peak} bytes");
         assert_eq!(run.context.spill_peak_bytes(), 0, "{case:?}");
     }
+    assert_eq!(input.io.page_decodes(), 0);
+    drop(input);
+
+    let indexed = Fixture::load(ROWS as i64, 256, true).await?;
+    for case in CASES {
+        let run = indexed.prepare(case)?;
+        let rows = run.verify(0).await?;
+        assert_eq!(run.verify(1).await?, rows);
+        assert_eq!(run.context.memory.used_bytes(), 0, "{case:?} retained a persisted page");
+        assert_eq!(run.context.spill_peak_bytes(), 0, "{case:?}");
+    }
+    assert!(indexed.io.page_decodes() > 0);
     Ok(())
 }

@@ -1,8 +1,8 @@
 //! Shared input and independent answer checks for the analytical benchmark and allocation gate.
-use std::{collections::BTreeMap, hint::black_box, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, hint::black_box, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_domain::scope::ScopeFilter;
+use rtdb_domain::{claim::footprint::ClaimRegion, scope::ScopeFilter};
 use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
 use rtdb_query::{
     Asker, CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, PreparedQuery, QueryContext,
@@ -14,12 +14,13 @@ use rtdb_storage_encoding::{
     position::{TransactionKey, TxId},
     value::Value,
 };
-use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::cache::{BufferPool, ReadIo};
 use rtdb_value::{error::Result, time::Interval, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 const CLASSES: i64 = 32;
 const WINDOW: usize = 64;
+const SPARSE_IDS: [i64; 8] = [7, 64, 125, 699, 1000, 1599, 2019, 3007];
 
 #[derive(Clone, Copy, Debug)]
 pub enum Case {
@@ -53,6 +54,7 @@ fn units(class: i64) -> i64 { 7 * class + 3 }
 
 pub struct Fixture {
     catalog: CatalogSnapshot,
+    pub io: Arc<ReadIo>,
     rows: i64,
     window: Vec<(Iid, i64)>,
 }
@@ -84,7 +86,7 @@ impl Fixture {
         let clock = rtdb_effects::system::monotonic();
         let storage = if persisted {
             let store = test_storage::fixed_lease_writer();
-            test_storage::persist(&state, &store, test_storage::Pages::Leaves, true).await;
+            test_storage::persist(&state, &store, test_storage::Pages::Indexed, true).await;
             BufferPool::new(store, 128 << 20, clock)
         } else {
             BufferPool::in_memory(16 << 20, clock)
@@ -97,11 +99,12 @@ impl Fixture {
         index.sort_unstable();
         let middle = index.len() / 2;
         let window = index[middle..middle + WINDOW].to_vec();
+        let (pool, io) = storage.observe_io();
         let database = DatabaseSnapshot::from_read(
-            rtdb_fold_persisted::read::over_bare_snapshot(snapshot), Arc::new(storage), rtdb_query::open_source,
+            rtdb_fold_persisted::read::over_bare_snapshot(snapshot), pool, rtdb_query::open_source,
         );
         let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
-        Ok(Self { catalog, rows, window })
+        Ok(Self { catalog, io, rows, window })
     }
 
     pub fn prepare(&self, case: Case) -> Result<Run<'_>> {
@@ -122,6 +125,23 @@ impl Fixture {
             case.sql(), &rtdb_xtql::Xtql, &context.catalog, &Default::default(), &memory,
         )?;
         let query = PreparedQuery::from_prepared_in(statement, &context.catalog, &memory)?;
+        for node in query.relation().nodes() {
+            if let rtdb_plan::RelationNode::Scan(scan) = node.node() {
+                assert!(scan.columns.iter().all(|field| field.name != "unused"), "{case:?} projected the payload");
+            }
+        }
+        if let Case::PrimaryIds = case {
+            let table = TableRef::new("public", "sales");
+            let keys = self.catalog.database("rtdb")?.row_iids(&table)?;
+            let expected = SPARSE_IDS.map(|id| keys.of(&EntityId::Integer(id), None).unwrap());
+            let footprint = query.claim_footprint(&context, rtdb_eval::Parameters::Values(&[]));
+            let regions = footprint.regions().expect("point selection must have bounded read claims");
+            let selected = regions.iter().map(|region| match region {
+                ClaimRegion::Row { table: name, iid, .. } if *name == table => *iid,
+                _ => panic!("unexpected sparse read claim {region:?}"),
+            }).collect::<BTreeSet<_>>();
+            assert_eq!(selected, BTreeSet::from(expected));
+        }
         Ok(Run { fixture: self, case, query, context })
     }
 }
@@ -145,7 +165,7 @@ impl Run<'_> {
         match self.case {
             Case::Filter => (0..rows).map(sale).filter(|(_, price)| (512..=767).contains(price)).collect(),
             Case::PrimaryRange => self.fixture.window.iter().map(|&(_, id)| sale(id)).collect(),
-            Case::PrimaryIds => [7, 64, 125, 699, 1000, 1599, 2019, 3007].into_iter().map(sale).collect(),
+            Case::PrimaryIds => SPARSE_IDS.into_iter().map(sale).collect(),
             Case::Groups => (0..CLASSES).map(|class| {
                 let total = (class..rows).step_by(CLASSES as usize).map(|id| amount(id, rows)).sum();
                 (class, total)
