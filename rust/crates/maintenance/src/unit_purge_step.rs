@@ -36,6 +36,33 @@ pub open spec fn later(at: Option<u64>, snapshot: u64) -> bool { at matches Some
 
 }
 
+/// A known hit in a sorted batch needs another probe only across distinct deadlines.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> count < 2 || first == last,
+        out matches Some(mid) ==> 0 < mid < count && mid == count / 2,
+))]
+pub(super) fn probe_split(count: usize, first: i64, last: i64) -> Option<usize> {
+    if count < 2 || first == last { None } else { Some(count / 2) }
+}
+
+/// Discard the earlier half only when the filter excludes it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if admits_early { early } else { late },
+))]
+pub(super) fn admitted_half<T>(admits_early: bool, early: T, late: T) -> T {
+    if admits_early { early } else { late }
+}
+
+/// An absent entry or a replacement must survive a stale scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_index == Some(true)))]
+pub(super) fn forget_index(same_index: Option<bool>) -> bool {
+    match same_index {
+        Some(current) => current,
+        None => false,
+    }
+}
+
 /// The earlier of the deadline found so far and one more.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures held matches Some(held) ==> out == least(held, at), held is None ==> out == at,

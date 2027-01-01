@@ -249,9 +249,11 @@ impl<'a> DueWindow<'a> {
 /// Start with a known hit and discard the earlier half only on definite negative evidence.
 /// Equal deadlines need no further probes, even if only one member hits.
 fn first_admitted(mut candidates: &[&Due], mut admits: impl FnMut(&[&Due]) -> bool) -> Option<i64> {
-    while candidates.first()?.erase_by != candidates.last()?.erase_by {
-        let (early, late) = candidates.split_at(candidates.len() / 2);
-        candidates = if admits(early) { early } else { late };
+    while let Some(mid) = unit_purge_step::probe_split(
+        candidates.len(), candidates.first()?.erase_by, candidates.last()?.erase_by,
+    ) {
+        let (early, late) = candidates.split_at(mid);
+        candidates = unit_purge_step::admitted_half(admits(early), early, late);
     }
     Some(candidates.first()?.erase_by)
 }
@@ -461,7 +463,7 @@ impl PurgeIndexes<'_> {
     /// The caller holds this table's lock, but another scan may have evicted its entire catalog.
     fn forget(mut self, database: SpaceId, table: &TableRef, index: &Arc<TablePurge>) {
         if let Some(tables) = self.0.get_mut(&database)
-            && tables.get(table).is_some_and(|current| Arc::ptr_eq(current, index))
+            && unit_purge_step::forget_index(tables.get(table).map(|current| Arc::ptr_eq(current, index)))
         {
             tables.remove(table);
         }
@@ -562,6 +564,18 @@ mod tests {
                 }
             }
             units.rotate_left(1);
+        }
+    }
+
+    #[test]
+    fn odd_batches_keep_the_middle_candidate_in_the_later_half() {
+        let units = [due(1, 3), due(2, 1), due(3, 2)];
+        let window = DueWindow::new(&units);
+        assert_eq!(first_admitted(&[], |_| false), None);
+        for goal in [DAY, 2 * DAY, 3 * DAY] {
+            assert_eq!(first_admitted(window.by_deadline(), |early| {
+                early.iter().any(|entry| entry.erase_by == goal)
+            }), Some(goal));
         }
     }
 

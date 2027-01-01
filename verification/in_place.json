@@ -126651,6 +126651,9 @@
         "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_detached_valid": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
         "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_needs_check": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
         "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_needs_detached_check": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+        "rtdb_maintenance::unit_purge::unit_purge_step::admitted_half": "rust/crates/maintenance/src/unit_purge_step.rs",
+        "rtdb_maintenance::unit_purge::unit_purge_step::forget_index": "rust/crates/maintenance/src/unit_purge_step.rs",
+        "rtdb_maintenance::unit_purge::unit_purge_step::probe_split": "rust/crates/maintenance/src/unit_purge_step.rs",
         "rtdb_maintenance::unit_purge::unit_purge_step::bytes_of": "rust/crates/maintenance/src/unit_purge_step.rs",
         "rtdb_maintenance::unit_purge::unit_purge_step::earlier": "rust/crates/maintenance/src/unit_purge_step.rs",
         "rtdb_maintenance::unit_purge::unit_purge_step::is_ahead": "rust/crates/maintenance/src/unit_purge_step.rs",
@@ -129282,6 +129285,27 @@
           "find": "    evaluate && has_witnessed && !finishes_within\n",
           "replace": "    evaluate && has_witnessed\n",
           "defect": "Read the owed files of a removal that finishes in time."
+        },
+        "discard_admitted_prefix": {
+          "function": "rtdb_maintenance::unit_purge::unit_purge_step::admitted_half",
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "if admits_early { early } else { late }\n}",
+          "replace": "if admits_early { late } else { early }\n}",
+          "defect": "Discard the earlier half when it contains a hit."
+        },
+        "forget_replacement_index": {
+          "function": "rtdb_maintenance::unit_purge::unit_purge_step::forget_index",
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "Some(current) => current,\n        None => false,",
+          "replace": "Some(current) => !current,\n        None => false,",
+          "defect": "Evict a replacement index after a stale scan."
+        },
+        "probe_tied_deadlines": {
+          "function": "rtdb_maintenance::unit_purge::unit_purge_step::probe_split",
+          "file": "rust/crates/maintenance/src/unit_purge_step.rs",
+          "find": "if count < 2 || first == last",
+          "replace": "if count < 2 && first == last",
+          "defect": "Split a batch whose deadlines already agree."
         },
         "unreconciled_index_is_ahead": {
           "function": "rtdb_maintenance::unit_purge::unit_purge_step::is_ahead",

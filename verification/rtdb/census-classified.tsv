@@ -24709,6 +24709,14 @@ rust/crates/maintenance/src/typed_projections.rs	check_detached	shell	section_pu
 rust/crates/maintenance/src/typed_projections.rs	definition_keys	shell	collects the keys of one definition under its generation
 rust/crates/maintenance/src/typed_projections.rs	registry_key	shell	names the read of each registry plan
 rust/crates/maintenance/src/typed_projections.rs	read_definitions	shell	decodes the definitions of each registry plan
+rust/crates/maintenance/src/unit_purge.rs	by_deadline	shell	OnceLock materializes references sorted by the legal erase deadline
+rust/crates/maintenance/src/unit_purge.rs	cached	shell	Clones the table handle from the locked catalog directory
+rust/crates/maintenance/src/unit_purge.rs	first_admitted	shell	probe_split and admitted_half decide each step around the batch evidence callback
+rust/crates/maintenance/src/unit_purge.rs	forget	shell	forget_index decides from the current handle identity under the directory lock
+rust/crates/maintenance/src/unit_purge.rs	new	shell	DueWindow caches earliest_due over all due units and initializes the lazy ordering
+rust/crates/maintenance/src/unit_purge.rs	reconcile_table	shell	Reuses the cached handle or installs the default table index through the map entry API
+rust/crates/maintenance/src/unit_purge.rs	remove	shell	Detaches a catalog and releases the directory lock before dropping its indexes
+rust/crates/maintenance/src/unit_purge.rs	unlisted_tables	shell	Collects handles missing from catalog membership for the keeps_table check
 rust/crates/maintenance/src/unit_purge.rs	admitted_due	shell	may_hold and earliest_due decide
 rust/crates/maintenance/src/unit_purge.rs	bring_forward	shell	earlier decides; keeps the deadline of one file
 rust/crates/maintenance/src/unit_purge.rs	closed_units	shell	copies each closed unit with its deadline
