@@ -121,7 +121,7 @@ impl<P: PutDocument> PutEvent for PendingEvent<P> {
 }
 
 pub(super) struct PendingExtras {
-    pub(super) declared: StructFields<LogicalType>,
+    pub(super) declared: std::borrow::Cow<'static, StructFields<LogicalType>>,
     pub(super) sql_declarations: Option<StructFields<LogicalType>>,
     /// The placement class this transaction declares for the table; `Home` declares none.
     pub(super) placement: PlacementClass,
@@ -131,7 +131,7 @@ pub(super) struct PendingExtras {
 impl Default for PendingExtras {
     fn default() -> Self {
         Self {
-            declared: StructFields::default(),
+            declared: std::borrow::Cow::Borrowed(empty_declared()),
             sql_declarations: None,
             placement: PlacementClass::default(),
             batches: Vec::new(),

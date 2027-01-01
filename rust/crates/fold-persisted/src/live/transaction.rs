@@ -253,9 +253,28 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         let bytes = columns.iter().try_fold(table_bytes, |bytes, name| ByteSum::of(bytes).plus(name.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared schema size overflow")))?;
         self.charge(bytes)?;
         let extras = self.tables.entry(table).or_default().extras_mut();
-        for name in columns { extras.declared.entry(name).or_insert(LogicalType::Nothing); }
+        for name in columns { extras.declared.to_mut().entry(name).or_insert(LogicalType::Nothing); }
         Ok(())
     }
+
+    /// Borrow an immutable schema until another declaration changes it.
+    /// Reserve the same bytes as owned fields before publishing the borrowed view.
+    pub fn declare_static_document_types(&mut self, table: &TableRef, fields: &'static StructFields<LogicalType>) -> Result<()> {
+        let pending = self.tables.get(table).ok_or_else(|| invalid("Put schema requires an open table write"))?;
+        if fields.is_empty() || std::ptr::eq(pending.declared(), fields) { return Ok(()); }
+        if !pending.declared().is_empty() {
+            return self.declare_document_types(table, fields);
+        }
+        let bytes = fields.iter().try_fold(0, |total, (name, ty)| {
+            ByteSum::of(total).plus(document_type_bytes(name, ty, None)?).get()
+                .ok_or_else(|| invalid("Declared schema size overflow"))
+        })?;
+        self.charge(bytes)?;
+        self.tables.get_mut(table).ok_or_else(|| invalid("Put schema requires an open table write"))?
+            .extras_mut().declared = std::borrow::Cow::Borrowed(fields);
+        Ok(())
+    }
+
     pub fn declare_document_types<'a>(&mut self, table: &TableRef, fields: impl IntoIterator<Item = (&'a String, &'a LogicalType)>) -> Result<()> {
         if !self.tables.contains_key(table) {
             return Err(invalid("Put schema requires an open table write"));
@@ -276,7 +295,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
             self.charge(bytes)?;
             if let Some(merged) = merged {
                 self.tables.get_mut(table).ok_or_else(|| invalid("Put schema requires an open table write"))?
-                    .extras_mut().declared.insert(name.clone(), merged);
+                    .extras_mut().declared.to_mut().insert(name.clone(), merged);
             }
         }
         Ok(())
@@ -533,7 +552,7 @@ impl<S: TransactionBase, P: PutDocument> TransactionBuffer<S, P> {
         self.charge(total_bytes)?;
         let extras = self.tables.entry(table.clone()).or_default().extras_mut();
         for (name, ty) in declarations {
-            extras.declared.insert(name, ty);
+            extras.declared.to_mut().insert(name, ty);
         }
         extras.batches.push(pending_batch);
         self.next_event_ordinal = end;

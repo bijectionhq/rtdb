@@ -570,6 +570,47 @@ fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_
 }
 
 #[test]
+fn borrowed_declarations_reserve_the_owned_charge_and_detach_on_change() {
+    use rtdb_fold_core::temporal::time_map::{receipts_columns_ref, receipts_table_ref};
+    let fields = receipts_columns_ref();
+    let table = receipts_table_ref();
+    let open = |memory: &Arc<MemoryBudget>| {
+        let key = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(7), system_time: Timestamp(10) };
+        let mut tx = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(memory)).unwrap();
+        assert!(tx.declare_static_document_types(table, fields).is_err());
+        tx.declare_table(table.clone(), []).unwrap();
+        tx
+    };
+    let memory = MemoryBudget::new(1 << 20);
+    let mut owned = open(&memory);
+    owned.declare_document_types(table, fields).unwrap();
+    let bytes = memory.used_bytes();
+    drop(owned);
+    assert_eq!(memory.used_bytes(), 0);
+
+    let tight = MemoryBudget::new(bytes - 1);
+    let mut refused = open(&tight);
+    let before = tight.used_bytes();
+    assert!(refused.declare_static_document_types(table, fields).is_err());
+    assert!(refused.tables[table].declared().is_empty());
+    assert_eq!(tight.used_bytes(), before);
+
+    let mut tx = open(&memory);
+    tx.declare_static_document_types(table, fields).unwrap();
+    tx.declare_static_document_types(table, fields).unwrap();
+    assert_eq!(memory.used_bytes(), bytes);
+    assert!(std::ptr::eq(tx.tables[table].declared(), fields));
+    let extra = "extra".to_owned();
+    tx.declare_document_types(table, [(&extra, &LogicalType::Null)]).unwrap();
+    tx.declare_static_document_types(table, fields).unwrap();
+    assert_eq!(tx.tables[table].declared().get(&extra), Some(&LogicalType::Null));
+    assert_eq!(tx.tables[table].declared().len(), fields.len() + 1);
+    assert!(!fields.contains_key(&extra));
+    drop(tx);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn partial_declarations_share_batch_types_only_when_they_do_not_widen_a_field() {
     use rtdb_storage_encoding::logical::ScalarType;
     let memory = MemoryBudget::new(1 << 20);

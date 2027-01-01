@@ -1712,7 +1712,7 @@ impl<'a> ReceiptRow<'a> {
                 recency: None,
             },
         )?;
-        buffer.declare_document_types(table, receipts_columns_ref().iter())
+        buffer.declare_static_document_types(table, receipts_columns_ref())
     }
 }
 
