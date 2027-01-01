@@ -61211,7 +61211,11 @@
         "rtdb_erasure::passes::collection::collection_w50_step::recovery_candidate": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::released_damage": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::checkpoint_ready": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
-        "rtdb_erasure::passes::collection::collection_w50_step::initial_hold": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
+        "rtdb_erasure::passes::collection::collection_w50_step::initial_hold": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::closure_witness": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::possibly_active": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::release_missing": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::tail_outstanding": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64599,6 +64603,34 @@
           "find": "    claimed && (recorded || leased)",
           "replace": "    claimed && recorded",
           "defect": "Ignore a leased swap during final disposal."
+        },
+        "erasure_closure_witness": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::closure_witness",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "Some(time) if expires <= time",
+          "replace": "Some(time) if expires < time",
+          "defect": "Skip closure exactly at expiry."
+        },
+        "erasure_possibly_active": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::possibly_active",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "same && tail_outstanding(position, retired)",
+          "replace": "tail_outstanding(position, retired)",
+          "defect": "Keep claims of an unrelated issuer."
+        },
+        "erasure_release_missing": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::release_missing",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "count > 0 && settled == count && ringed",
+          "replace": "count > 0 && settled <= count && ringed",
+          "defect": "Release an incompletely settled set of claims."
+        },
+        "erasure_tail_outstanding": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::tail_outstanding",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "Some(last) => position > last, None => true",
+          "replace": "Some(last) => position >= last, None => true",
+          "defect": "Retain a tail at the covered position."
         }
       },
       "left_out": {

@@ -445,3 +445,61 @@ fn only_claimed_objects_can_wait_for_a_record_or_lease() {
     assert!(initial_hold(true, false, true));
     assert!(!initial_hold(true, false, false));
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> count == 0 || count != settled || !ringed,
+))]
+pub(super) fn release_missing(count: usize, settled: usize, ringed: bool) -> bool {
+    count > 0 && settled == count && ringed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match lower {
+        Some(time) => if time >= expires { out == Some(time) } else { out.is_none() },
+        None => out.is_none(),
+    },
+))]
+pub(super) fn closure_witness(expires: u64, lower: Option<u64>) -> Option<u64> {
+    match lower {
+        Some(time) if expires <= time => Some(time),
+        None | Some(_) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> match through { Some(last) => position <= last, None => false },
+))]
+pub(super) fn tail_outstanding(position: u64, through: Option<u64>) -> bool {
+    match through { Some(last) => position > last, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same && (match retired { Some(last) => last < position, None => true }),
+))]
+pub(super) fn possibly_active(same: bool, position: u64, retired: Option<u64>) -> bool {
+    same && tail_outstanding(position, retired)
+}
+
+#[test]
+fn a_missing_upload_needs_every_answer_and_a_ring() {
+    assert!(!release_missing(0, 0, false));
+    assert!(!release_missing(2, 1, true));
+    assert!(!release_missing(2, 2, false));
+    assert!(release_missing(2, 2, true));
+}
+
+#[test]
+fn a_closure_requires_a_lower_bound_at_or_after_expiry() {
+    assert_eq!(closure_witness(8, None), None);
+    assert_eq!(closure_witness(8, Some(7)), None);
+    assert_eq!(closure_witness(8, Some(8)), Some(8));
+    assert_eq!(closure_witness(8, Some(9)), Some(9));
+}
+
+#[test]
+fn a_short_listing_only_keeps_the_issuers_unretired_positions() {
+    assert!(!possibly_active(false, 8, None));
+    assert!(possibly_active(true, 8, None));
+    assert!(!possibly_active(true, 8, Some(8)));
+    assert!(possibly_active(true, 8, Some(7)));
+}
