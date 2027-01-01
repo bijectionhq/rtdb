@@ -238,21 +238,72 @@ async fn erase_markers_survive_filtering_to_times_shared_across_pages() -> Resul
     let plan = MergePlan { tasks: Vec::new(), source_precedence: vec![1, 0] };
     let deletes = || page(&versions(&[(20, StoredOperation::DELETE)]));
     let erases = || page(&versions(&[(20, StoredOperation::Erase), (10, StoredOperation::Erase)]));
+    let shared = |taken: &TaskRows| -> Result<Vec<bool>> {
+        let mut heap = planner::RowHeap::new(&taken.rows, taken.erase_times)?;
+        Ok(std::iter::from_fn(|| heap.next().map(|_| heap.shared_erase())).collect())
+    };
     for mode in [RecencyMode::Partition, RecencyMode::Preserve] {
-        let (compactor, mut run) = task_run(MemoryBudget::new(1 << 20), mode)?;
+        let (compactor, mut run) = task_run(MemoryBudget::new(1), mode)?;
         let lone = compactor.take_rows(&run.job, &plan, vec![(0, 0, erases())], &mut run.marker)?;
-        assert!(run.marker && lone.erase_times.is_empty());
+        assert!(run.marker);
+        assert_eq!(shared(&lone)?, [false, false]);
         let plain = compactor.take_rows(&run.job, &plan, vec![(0, 1, deletes())], &mut run.marker)?;
-        assert!(run.marker && plain.erase_times.is_empty());
+        assert!(run.marker && matches!(plain.erase_times, EraseTimes::Ignore));
         run.marker = false;
         let both = compactor.take_rows(&run.job, &plan, vec![(0, 2, deletes()), (1, 0, erases())], &mut run.marker)?;
         assert!(run.marker);
         assert_eq!(both.sources, [(0, 2), (1, 0)]);
         assert_eq!(both.rows[0].source_precedence, 1);
-        assert_eq!(both.erase_times.len(), usize::from(mode == RecencyMode::Partition));
-        if mode == RecencyMode::Partition {
-            assert_eq!(both.erase_times[&(Iid([0; 16]), Timestamp(20))].1, 2);
+        let dated = mode == RecencyMode::Partition;
+        assert_eq!(shared(&both)?, [dated, dated, false]);
+        Arc::make_mut(&mut run.job).horizon = Some(Timestamp(30));
+        let pruning = compactor.take_rows(&run.job, &plan, vec![(1, 0, deletes()), (0, 0, erases())], &mut run.marker)?;
+        assert_eq!(shared(&pruning)?, [true, true, false]);
+        assert_eq!(compactor.memory.used_bytes(), 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn erase_lookahead_agrees_with_counting_all_rows_of_each_time() -> Result<()> {
+    use crate::compact::key::same_time_key;
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+
+    let mut streams = Vec::new();
+    for source in 0..37usize {
+        let mut rows = Vec::new();
+        for id in 0..8u8 {
+            for time in [90, 50, 20, 10] {
+                let count = if time == 50 { 3 } else { (source + usize::from(id) + time as usize) % 4 };
+                for ordinal in (0..count).rev() {
+                    let erase = id % 2 == 0 && source == 36 && ordinal == 0;
+                    rows.push(StoredEvent {
+                        position: Some(EventPosition { transaction: TxId(37 - source as i64), ordinal: ordinal as u64 }),
+                        origin: None, commit_position: 0, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(time),
+                        valid_time: Interval::ALL, recency: None,
+                        operation: if erase { StoredOperation::Erase } else { StoredOperation::DELETE },
+                    });
+                }
+            }
         }
+        streams.push(planner::PageRows { source_precedence: source, events: page(&rows) });
+    }
+    let mut expected = BTreeMap::new();
+    for row in streams.iter().flat_map(|stream| &stream.events) {
+        let (count, erase) = expected.entry(same_time_key(row)).or_insert((0usize, false));
+        *count += 1;
+        *erase |= row.op == EventOp::Erase;
+    }
+    for rotation in [0, 1, 5, 11, 19] {
+        streams.rotate_left(rotation);
+        let mut heap = planner::RowHeap::new(&streams, EraseTimes::Track)?;
+        let mut observed = 0;
+        while let Some((stream, row)) = heap.next() {
+            let (count, erase) = expected[&same_time_key(&streams[stream].events[row])];
+            assert_eq!(heap.shared_erase(), erase && count > 1);
+            observed += 1;
+        }
+        assert_eq!(observed, expected.values().map(|(count, _)| *count).sum::<usize>());
     }
     Ok(())
 }
@@ -263,7 +314,7 @@ async fn dealing_charges_each_kept_row_until_the_task_releases_them() -> Result<
     events[1].iid = Iid([1; 16]);
     let taken = TaskRows {
         rows: vec![planner::PageRows { source_precedence: 0, events: page(&events) }],
-        sources: vec![(0, 0)], erase_times: BTreeMap::new(),
+        sources: vec![(0, 0)], erase_times: EraseTimes::Ignore,
     };
     let bytes = 2 * KEPT_ROW_BYTES;
     let memory = MemoryBudget::new(bytes);
@@ -2125,10 +2176,11 @@ fn row_heap_matches_flatten_and_sort_without_losing_occurrences() {
             let mut expected: Vec<_> = streams.iter().flat_map(|page| page.events.iter()).map(key).collect();
             expected.sort();
 
-            let mut heap = planner::RowHeap::new(&streams).unwrap();
+            let mut heap = planner::RowHeap::new(&streams, EraseTimes::Ignore).unwrap();
             let mut positions = vec![0; streams.len()];
             let mut observed = Vec::with_capacity(expected.len());
             while let Some((stream, row)) = heap.next() {
+                assert!(!heap.shared_erase());
                 assert_eq!(row, positions[stream], "merge skipped or repeated a row in a stream");
                 positions[stream] += 1;
                 observed.push(key(&streams[stream].events[row]));
@@ -2140,7 +2192,7 @@ fn row_heap_matches_flatten_and_sort_without_losing_occurrences() {
 
     for [later, earlier] in [[&events[1], &events[0]], [&events[2], &events[0]]] {
         let unsorted = [planner::PageRows { source_precedence: 0, events: page(&[later.clone(), earlier.clone()]) }];
-        let error = planner::RowHeap::new(&unsorted).err().unwrap();
+        let error = planner::RowHeap::new(&unsorted, EraseTimes::Track).err().unwrap();
         assert_eq!(error.message.as_deref(), Some("Compaction page is not IID ascending and system-position descending"));
     }
 }

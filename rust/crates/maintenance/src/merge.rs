@@ -40,7 +40,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_file_rewrite::{HeldUnits, findings::EvidenceRewrite};
 use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
 use rtdb_catalog::account::{Accounted, Grants, Tally};
-use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time, row_bytes}};
+use crate::compact::{row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time, row_bytes}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
 use dealt::Dealt;
@@ -476,8 +476,8 @@ impl TaskPath {
     }
 }
 
-/// How many events share the time of each erase, with the charge of the entry.
-type EraseTimes = BTreeMap<(rtdb_storage_encoding::id::Iid, Timestamp), (Arc<MemoryReservation>, usize)>;
+#[derive(Clone, Copy)]
+enum EraseTimes { Ignore, Track }
 
 /// The rows of one task.
 struct TaskRows {
@@ -485,16 +485,6 @@ struct TaskRows {
     /// The input and the page of each entry of `rows`.
     sources: Vec<(usize, usize)>,
     erase_times: EraseTimes,
-}
-
-impl TaskRows {
-    /// Counts the events at the time of each erase, and keeps the times that an erase shares.
-    fn keep_shared_times(&mut self) {
-        for event in self.rows.iter().flat_map(|page| &page.events) {
-            if let Some((_, events)) = self.erase_times.get_mut(&same_time_key(event)) { *events += 1; }
-        }
-        self.erase_times.retain(|_, (_, events)| merge_w33_step::is_shared_time(*events));
-    }
 }
 
 /// The rows of a task that a run outside the merge keeps whole, and what such runs hold of each other row ([`keep_rows_held_outside`]).
@@ -1128,35 +1118,26 @@ impl SegmentCompactor {
         Ok((pages, charges))
     }
 
-    /// The rows of the pages in the order of the task, and the erases that share their time.
+    /// The rows of the pages in the order of the task.
     fn take_rows(&self, job: &CompactionJob, plan: &MergePlan, pages: Vec<PageOfRows>, marker: &mut bool) -> Result<TaskRows> {
-        let notes = merge_w33_step::notes_erase_times(job.recency_mode == RecencyMode::Partition, job.horizon.is_some());
-        let mut taken = TaskRows { rows: Vec::with_capacity(pages.len()), sources: Vec::with_capacity(pages.len()), erase_times: BTreeMap::new() };
+        let erase_times = Self::note_erase_times(job, &pages, marker);
+        let mut taken = TaskRows { rows: Vec::with_capacity(pages.len()), sources: Vec::with_capacity(pages.len()), erase_times };
         for (segment, page, events) in pages {
             taken.sources.push((segment, page));
-            if notes {
-                self.note_erase_times(&events, &mut taken.erase_times)?;
-            } else if !*marker {
-                *marker = events.iter().any(|event| event.op == EventOp::Erase);
-            }
             let source_precedence = *plan.source_precedence.get(segment).ok_or_else(unplaced)?;
             taken.rows.push(planner::PageRows { source_precedence, events });
-        }
-        if !taken.erase_times.is_empty() {
-            // Even a lone marker grants the merge authority to omit the rows it covers.
-            *marker = true;
-            taken.keep_shared_times();
         }
         Ok(taken)
     }
 
-    fn note_erase_times(&self, events: &[PageEvent], erase_times: &mut EraseTimes) -> Result<()> {
-        for event in events.iter().filter(|event| event.op == EventOp::Erase) {
-            if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
-                entry.insert((self.memory.reserve(512)?, 0usize));
-            }
-        }
-        Ok(())
+    /// Even a lone marker grants the merge authority to omit the rows it covers.
+    /// Only tasks with an erase and a choice of dates or a pruning horizon need to check ties.
+    fn note_erase_times(job: &CompactionJob, pages: &[PageOfRows], marker: &mut bool) -> EraseTimes {
+        let notes = merge_w33_step::notes_erase_times(job.recency_mode == RecencyMode::Partition, job.horizon.is_some());
+        if *marker && !notes { return EraseTimes::Ignore; }
+        let found = pages.iter().flat_map(|(_, _, events)| events).any(|event| event.op == EventOp::Erase);
+        *marker |= found;
+        if notes && found { EraseTimes::Track } else { EraseTimes::Ignore }
     }
 
     /// An archived section from before the horizon can assert or retract any version of a row it shares with this
@@ -1182,7 +1163,7 @@ impl SegmentCompactor {
     /// Deals each row that the merge keeps to one output, charging the task before copying each row.
     fn deal_rows(&self, inputs: &[InputSegment], taken: &TaskRows, outside: Option<&OutsideRows>,
         run: &mut MergeRun, cancellation: &CancellationToken) -> Result<(Dealt<PageEvent>, Arc<MemoryReservation>)> {
-        let mut heap = planner::RowHeap::new(&taken.rows)?;
+        let mut heap = planner::RowHeap::new(&taken.rows, taken.erase_times)?;
         let mut step = MergeStep::new(run.job.horizon);
         let mut whole = MergeStep::new(None);
         let mut reservation = self.memory.reserve(0)?;
@@ -1193,7 +1174,7 @@ impl SegmentCompactor {
             let segment = taken.sources.get(stream).ok_or_else(unplaced)?.0;
             let tally = run.tallies.get_mut(segment).ok_or_else(unplaced)?;
             let step = if kept_whole(outside, event) { &mut whole } else { &mut step };
-            let found = step.visit(event, || taken.erase_times.contains_key(&same_time_key(event)), &self.memory)?;
+            let found = step.visit(event, || heap.shared_erase(), &self.memory)?;
             let (counted, fate) = judge(*tally, &found);
             *tally = counted;
             let Fate::Kept(until) = fate else { continue };

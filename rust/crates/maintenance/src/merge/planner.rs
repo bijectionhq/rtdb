@@ -7,9 +7,10 @@ use std::collections::VecDeque;
 
 use rtdb_format::event::EncodedEvent;
 use rtdb_format::{LeafTimes, event::PageEvent, metadata::MetadataNode};
-use rtdb_storage_encoding::id::Iid;
+use rtdb_storage_encoding::{id::Iid, time::EventOp};
 use rtdb_value::error::Result;
-use super::{InputMetadata, row_heap};
+use crate::compact::key::same_time_key;
+use super::{EraseTimes, InputMetadata, merge_w33_step, row_heap};
 
 /// A page of one input, with the bounds that its leaf keeps of the times of the rows below the task's path.
 #[derive(Clone, Copy)]
@@ -173,14 +174,20 @@ pub(super) struct PageRows {
 pub(super) struct RowHeap<'a> {
     streams: &'a [PageRows],
     heads: Vec<row_heap::Head>,
+    cohort: Option<Cohort>,
 }
+
+/// All events of one IID and system time are consecutive in row rank, even across pages.
+#[derive(Clone, Copy, Default)]
+struct Cohort { following: usize, shared_erase: bool }
 
 #[allow(clippy::indexing_slicing, reason = "The area `compaction_heap` proves that a head names a stream and a row within the lengths given here.")]
 impl<'a> RowHeap<'a> {
-    pub fn new(streams: &'a [PageRows]) -> Result<Self> {
+    pub fn new(streams: &'a [PageRows], erases: EraseTimes) -> Result<Self> {
         let heads = row_heap::from_pages(streams.len(), |stream| streams[stream].events.len(), |head| Self::key(streams, head))
             .ok_or_else(|| crate::invalid("Compaction page is not IID ascending and system-position descending"))?;
-        Ok(Self { streams, heads })
+        let cohort = match erases { EraseTimes::Ignore => None, EraseTimes::Track => Some(Cohort::default()) };
+        Ok(Self { streams, heads, cohort })
     }
 
     fn key(streams: &[PageRows], (stream, row): row_heap::Head) -> row_heap::Key {
@@ -189,9 +196,46 @@ impl<'a> RowHeap<'a> {
         crate::compact::key::row_key(event.header(), page.source_precedence, event.page_ordinal(), stream)
     }
 
+    /// The first event has just left the heap.
+    /// A head beyond its cohort excludes the whole subtree by `row_heap::ordered_from`.
+    /// Each tied head contributes exactly its tied page prefix.
+    fn count_ties(&self, at: usize, first: &PageEvent, following: &mut usize, erased: &mut bool) {
+        let Some(&(stream, row)) = self.heads.get(at) else { return };
+        let events = &self.streams[stream].events;
+        let time = same_time_key(first);
+        if same_time_key(&events[row]) != time { return; }
+        for event in events[row..].iter().take_while(|event| same_time_key(event) == time) {
+            *following += 1;
+            *erased |= event.op == EventOp::Erase;
+        }
+        if at < self.heads.len() / 2 {
+            self.count_ties(2 * at + 1, first, following, erased);
+            self.count_ties(2 * at + 2, first, following, erased);
+        }
+    }
+
+    /// Look ahead once per cohort.
+    /// The merge still takes every occurrence from the heap in rank order.
+    fn keep_shared_times(&mut self, first: &PageEvent) {
+        let Some(mut cohort) = self.cohort else { return; };
+        if cohort.following == 0 {
+            let mut erased = first.op == EventOp::Erase;
+            self.count_ties(0, first, &mut cohort.following, &mut erased);
+            cohort.shared_erase = erased && merge_w33_step::is_shared_time(1 + cohort.following);
+        } else {
+            cohort.following -= 1;
+        }
+        self.cohort = Some(cohort);
+    }
+
+    /// Whether a tracked erase shares the IID and time of the row just taken.
+    pub fn shared_erase(&self) -> bool { self.cohort.is_some_and(|cohort| cohort.shared_erase) }
+
     pub fn next(&mut self) -> Option<row_heap::Head> {
         let streams = self.streams;
         let (stream, _) = *self.heads.first()?;
-        Some(row_heap::take_minimum(&mut self.heads, streams[stream].events.len(), |head| Self::key(streams, head)))
+        let head = row_heap::take_minimum(&mut self.heads, streams[stream].events.len(), |head| Self::key(streams, head));
+        self.keep_shared_times(&streams[head.0].events[head.1]);
+        Some(head)
     }
 }
