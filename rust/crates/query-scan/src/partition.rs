@@ -2857,7 +2857,7 @@ mod pruning_tests {
             rtdb_keys::memory::lineage_keys(),
         ).with_lineage_erasures(Arc::new(erasures));
         if let Some(col) = label_column {
-            snapshot = snapshot.with_label_columns(BTreeMap::from([(table.clone(), col.to_owned())]));
+            snapshot = snapshot.with_label_columns(Arc::new(BTreeMap::from([(table.clone(), col.to_owned())])));
         }
 
         let mut columns = vec![

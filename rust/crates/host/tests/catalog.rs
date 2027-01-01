@@ -107,7 +107,7 @@ fn schemas_context(scope: rtdb_domain::scope::ScopeFilter) -> Arc<QueryContext> 
         tx.put(table, StructFields::from([("_id".into(), Value::I64(1))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
     }
     state.apply(&tx.stage().unwrap()).unwrap();
-    let snapshot = state.value().snapshot().with_label_columns([(TableRef::new("vault", "secrets"), "label".into())].into());
+    let snapshot = state.value().snapshot().with_label_columns(Arc::new([(TableRef::new("vault", "secrets"), "label".into())].into()));
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, memory, Timestamp(10), "UTC", scope, QueryOptions::default(), &CancellationToken::new()).unwrap()

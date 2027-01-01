@@ -124,7 +124,7 @@ async fn open(snapshot: &Snapshot, sql: &str, publish: bool) -> Result<(rtdb_que
         ]))?;
         meta.install_text_epochs(key, Vec::new(), epochs);
     }
-    let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
+    let governed = snapshot.clone().with_label_columns(Arc::new([(docs(), "label".into())].into()));
     let read = read::read(&head.with_snapshot(governed).with_meta(Arc::new(meta)), None, cut)?;
     let catalog = CatalogSnapshot::new(
         "rtdb",

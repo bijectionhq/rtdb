@@ -16760,9 +16760,11 @@ rust/crates/fold-persisted/src/history/definitions.rs	index_version	shell	defini
 rust/crates/fold-persisted/src/history/definitions.rs	newest_change	shell	gives the version of the last change, else that of newest_definition
 rust/crates/fold-persisted/src/history/definitions.rs	newest_definition	shell	folds the newest entry of each table with definition_step::is_newest
 rust/crates/fold-persisted/src/history/definitions.rs	ordered_declaration	shell	declares an index at the version that index_version finds
+rust/crates/fold-persisted/src/history/definitions.rs	read_visibility	shell	reuses the current maps only after newest_definition on the same database line
 rust/crates/fold-persisted/src/history/definitions.rs	redefined_as_dropped	shell	definition_step::is_redefined finds the entry of each table
 rust/crates/fold-persisted/src/history/definitions.rs	shown_from	shell	line::shown_from decides, and definition_step::shown_since where there is no history
 rust/crates/fold-persisted/src/history/definitions.rs	tables	shell	definition_step::stands decides for each table
+rust/crates/fold-persisted/src/history/definitions.rs	visibility_at	shell	collects label columns and drop histories for the same selected basis
 rust/crates/fold-persisted/src/history/edits.rs	command	shell	one command for each kind of change
 rust/crates/fold-persisted/src/history/edits.rs	encode	shell	Projects definition and hold fields in stored order and serializes the corresponding protobuf message.
 rust/crates/fold-persisted/src/history/edits.rs	resolve	shell	Resolves retain addresses through the carrying catalog and copies release identities.
@@ -18514,12 +18516,10 @@ rust/crates/fold-persisted/src/read.rs	check_read_floor	shell	refuses the cut th
 rust/crates/fold-persisted/src/read.rs	check_single_log_floor	shell	hands the version of a database on one log to `check_retained_version`
 rust/crates/fold-persisted/src/read.rs	definition	shell	looks the table up at the cut and leaves out a dropped one
 rust/crates/fold-persisted/src/read.rs	definitions	shell	gives back what `definitions`, `tables`, `lookup_basis` answer for its own arguments and fields
-rust/crates/fold-persisted/src/read.rs	drops_at	shell	gives the drops at the version where there are some
 rust/crates/fold-persisted/src/read.rs	explain_missing_page	shell	refuses the page that the masks do not explain
 rust/crates/fold-persisted/src/read.rs	explain_missing_page_remasked	shell	asks the masks, the renewed masks and the ledger in turn; judged decides
 rust/crates/fold-persisted/src/read.rs	floor_held	shell	hands the cut to session_floor; open callees: session_floor (this file)
 rust/crates/fold-persisted/src/read.rs	into_snapshot	shell	gives back what `into_snapshot` answers for its own arguments and fields
-rust/crates/fold-persisted/src/read.rs	label_columns_at	shell	collects the label column of each table that declares one
 rust/crates/fold-persisted/src/read.rs	masks_text_statistics	shell	Passes inherited mask evidence to inherited_mask_blocks and both kinds of table erases to erase_after.
 rust/crates/fold-persisted/src/read.rs	may_hold_erased	shell	asks the files and then the live segments of one table whether they hold rows of the erase
 rust/crates/fold-persisted/src/read.rs	named_erase_after_cut	shell	Projects issuer positions through outside_cut and passes the ledger result to ledger_blocks.

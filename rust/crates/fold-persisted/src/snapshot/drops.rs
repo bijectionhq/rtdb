@@ -2,7 +2,7 @@
 //!
 //! A drop deletes no stored row. A read hides the rows that were written before the drop its definition follows.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
@@ -15,10 +15,10 @@ mod shown;
 pub use shown::ShownRows;
 
 /// The definitions, as of the cut of one read, of each table that was ever dropped.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct TableDrops {
     pub(crate) cut: Timestamp,
-    pub(crate) tables: BTreeMap<TableRef, Vec<DefinitionLine>>,
+    pub(crate) tables: Arc<BTreeMap<TableRef, Vec<DefinitionLine>>>,
 }
 
 impl ShownRows {
@@ -49,7 +49,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let line = |position, generation, dropped| DefinitionLine { position, set: Some(position as i64 * 10), generation, dropped };
         let drops = TableDrops {
-            cut: Timestamp(100), tables: [(table.clone(), vec![line(1, 0, false), line(5, 5, true), line(7, 5, false), line(9, 5, false)])].into(),
+            cut: Timestamp(100), tables: Arc::new([(table.clone(), vec![line(1, 0, false), line(5, 5, true), line(7, 5, false), line(9, 5, false)])].into()),
         };
         let shown = |instant| ShownRows::at(Some(&drops), &table, Timestamp(instant));
         let admits = |instant| [row(Some(3), 30), row(Some(8), 80), row(None, 30), row(None, 101)].map(|row| shown(instant).admits(&row));

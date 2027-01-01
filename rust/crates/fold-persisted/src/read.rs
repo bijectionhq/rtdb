@@ -142,23 +142,16 @@ fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Re
         }
     };
     let label_version = step::label_version(cut.basis.version(), suffix.map(|_| meta.head().basis.version()));
-    let label_columns = label_columns_at(&meta, label_version);
-    let snapshot = snapshot.with_label_columns(label_columns).with_expiry_floor(cut.order_time().map(OrderTime::timestamp));
-    let snapshot = snapshot.with_drops(drops_at(&meta, label_version, Timestamp(step::frontier_time(cut.recorded_time.map(|time| time.0)))));
+    let basis = Cut::new(meta.head().basis.database_id(), label_version.0);
+    let visibility = meta.definitions().read_visibility(basis);
+    let drops = (!visibility.drops.is_empty()).then(|| TableDrops {
+        cut: Timestamp(step::frontier_time(cut.recorded_time.map(|time| time.0))),
+        tables: visibility.drops,
+    });
+    let snapshot = snapshot.with_label_columns(visibility.labels)
+        .with_expiry_floor(cut.order_time().map(OrderTime::timestamp))
+        .with_drops(drops);
     Ok(Read { head: HeadState::new(snapshot, Arc::clone(root.catalog()), meta), cut })
-}
-
-fn drops_at(meta: &DbHead, version: Version, cut: Timestamp) -> Option<Arc<TableDrops>> {
-    let tables = meta.definitions().drops(Cut::new(meta.head().basis.database_id(), version.0));
-    (!tables.is_empty()).then(|| Arc::new(TableDrops { cut, tables }))
-}
-
-fn label_columns_at(meta: &DbHead, version: rtdb_storage_encoding::coord::Version) -> std::collections::BTreeMap<TableRef, String> {
-    meta.tables_at_version(version)
-        .filter_map(|(table, definition)| {
-            definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
-        })
-        .collect()
 }
 
 /// Whether a file or the live index of `table` may still hold rows that `erase` took.

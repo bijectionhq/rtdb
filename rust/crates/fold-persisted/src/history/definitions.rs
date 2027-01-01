@@ -6,7 +6,7 @@ pub(crate) mod line;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod definition_step;
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_storage_encoding::coord::{Cut as Basis, Version};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
@@ -19,6 +19,20 @@ use line::Asked;
 use crate::branch_table::{BranchTable, CountRange, GroupedCount, IndexDefinition};
 use super::{Carried, Defined, Map};
 
+/// Immutable views of one set of definition histories. They move with that
+/// set across data commits and are discarded together when a line changes.
+#[derive(Debug, Default)]
+pub(crate) struct DefinitionViews {
+    encoded: std::sync::OnceLock<rtdb_storage_encoding::schema::Framed>,
+    latest: std::sync::OnceLock<(Basis, ReadVisibility)>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ReadVisibility {
+    pub(crate) labels: Arc<BTreeMap<TableRef, String>>,
+    pub(crate) drops: Arc<BTreeMap<TableRef, Vec<line::Line>>>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Definitions {
     pub(crate) tables: Map<TableRef, Arc<Vec<Defined>>>,
@@ -26,8 +40,7 @@ pub(crate) struct Definitions {
     pub(crate) changed: Option<Basis>,
     /// What a read decoded of the typed definitions on these lines. A changed line starts an empty one.
     pub(crate) typed: crate::definition_memo::DefinitionMemo,
-    /// Cached framed protobuf section of this exact definitions state, reset on any mutation.
-    pub(crate) encoded_section: Arc<std::sync::OnceLock<rtdb_storage_encoding::schema::Framed>>,
+    pub(crate) views: Arc<DefinitionViews>,
     /// Passive cross-commit memo slot for decoded `sys.definitions` rows (verified against `TableIdentity`).
     pub(crate) registry_memo: Arc<parking_lot::Mutex<Option<Box<dyn std::any::Any + Send + Sync>>>>,
 }
@@ -35,11 +48,37 @@ pub(crate) struct Definitions {
 impl Definitions {
     /// Returns the cached framed section for this definitions state, encoding it at most once while unchanged.
     pub(crate) fn framed_section(&self) -> Result<&rtdb_storage_encoding::schema::Framed> {
-        if let Some(cached) = self.encoded_section.get() {
+        if let Some(cached) = self.views.encoded.get() {
             return Ok(cached);
         }
         let encoded = rtdb_storage_encoding::schema::Framed::encode(self)?;
-        Ok(self.encoded_section.get_or_init(|| encoded))
+        Ok(self.views.encoded.get_or_init(|| encoded))
+    }
+
+    /// At and after the last definition, every table resolves to the same
+    /// label and the same drop history. Earlier cuts select their own lines.
+    pub(crate) fn read_visibility(&self, basis: Basis) -> ReadVisibility {
+        let (from, latest) = match self.views.latest.get() {
+            Some(view) => view,
+            None => {
+                let position = self.newest_definition().map_or(0, |newest| newest.position());
+                if basis.position() < position { return self.visibility_at(basis); }
+                let from = Basis::new(basis.database_id(), position);
+                self.views.latest.get_or_init(|| (from, self.visibility_at(from)))
+            }
+        };
+        if from.order(basis).is_some_and(|order| order.is_le()) {
+            latest.clone()
+        } else {
+            self.visibility_at(basis)
+        }
+    }
+
+    fn visibility_at(&self, basis: Basis) -> ReadVisibility {
+        let labels = self.tables(basis).filter_map(|(table, definition)| {
+            definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
+        }).collect();
+        ReadVisibility { labels: Arc::new(labels), drops: Arc::new(self.drops(basis)) }
     }
 
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed }
@@ -222,7 +261,7 @@ impl Definitions {
         })?;
         self.changed = Some(head.basis);
         self.typed = Default::default();
-        self.encoded_section = Default::default();
+        self.views = Default::default();
         self.registry_memo = Default::default();
         Ok(())
     }
@@ -244,6 +283,43 @@ fn evict_superseded(history: &mut Vec<Defined>, floor: Timestamp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_visibility_follows_the_selected_database_version_and_definition_history() -> Result<()> {
+        let docs = TableRef::new("public", "docs");
+        let at = |position| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(10) };
+        let labeled = |column: &str, generation| BranchTable {
+            visibility: Some(rtdb_domain::scope::ScopeTagColumn { column: column.into() }),
+            generation, ..Default::default()
+        };
+        let mut definitions = Definitions::default();
+        definitions.define(docs.clone(), labeled("original", 0), at(1), Timestamp::MIN, 8)?;
+        let shared = definitions.clone();
+        let initial = shared.read_visibility(at(1).basis);
+        assert!(Arc::ptr_eq(&initial.labels, &definitions.read_visibility(at(2).basis).labels));
+        assert!(initial.drops.is_empty());
+
+        let dropped = BranchTable { dropped: true, generation: 3, ..Default::default() };
+        definitions.define(docs.clone(), dropped, at(3), Timestamp::MIN, 8)?;
+        assert!(definitions.read_visibility(at(3).basis).labels.is_empty());
+        definitions.define(docs.clone(), labeled("renewed", 3), at(4), Timestamp::MIN, 8)?;
+        let past = definitions.read_visibility(at(2).basis);
+        assert_eq!(past.labels.get(&docs).map(String::as_str), Some("original"));
+        assert_eq!(past.drops.get(&docs).unwrap().len(), 1);
+        assert!(definitions.read_visibility(at(3).basis).labels.is_empty());
+        let present = definitions.read_visibility(at(4).basis);
+        assert_eq!(present.labels.get(&docs).map(String::as_str), Some("renewed"));
+        assert_eq!(present.drops.get(&docs).unwrap().len(), 3);
+        assert!(Arc::ptr_eq(&present.drops, &definitions.read_visibility(at(5).basis).drops));
+        assert!(definitions.read_visibility(Basis::new([2; 16], 5)).labels.is_empty());
+
+        definitions.restore(2, at(6).basis);
+        let restored = definitions.read_visibility(at(6).basis);
+        assert_eq!(restored.labels, initial.labels);
+        assert!(restored.drops.is_empty());
+        assert!(Arc::ptr_eq(&initial.labels, &shared.read_visibility(at(6).basis).labels));
+        Ok(())
+    }
 
     #[test]
     fn scan_declarations_match_the_selected_table_and_its_generation_in_the_catalog() -> Result<()> {

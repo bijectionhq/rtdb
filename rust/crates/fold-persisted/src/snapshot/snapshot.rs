@@ -79,7 +79,7 @@ struct VisibleState {
     /// were admitted to, as a replay folds it.
     admitted: Option<Arc<LineageErasures>>,
     label_columns: Arc<BTreeMap<TableRef, String>>,
-    drops: Option<Arc<TableDrops>>,
+    drops: Option<TableDrops>,
     remask: Option<RemaskHandle>,
     /// What the write that is decided on this snapshot looked up itself. Every other reader has none.
     looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
@@ -639,12 +639,12 @@ impl Snapshot {
     }
 
     /// Governs tables with their declared label columns at this snapshot's cut.
-    pub fn with_label_columns(mut self, columns: BTreeMap<TableRef, String>) -> Self {
-        self.visible_mut().label_columns = Arc::new(columns);
+    pub fn with_label_columns(mut self, columns: Arc<BTreeMap<TableRef, String>>) -> Self {
+        self.visible_mut().label_columns = columns;
         self
     }
 
-    pub(crate) fn with_drops(mut self, drops: Option<Arc<TableDrops>>) -> Self {
+    pub(crate) fn with_drops(mut self, drops: Option<TableDrops>) -> Self {
         if snapshot_step::drops_update_needed(self.visible.drops.is_some(), drops.is_some()) {
             self.visible_mut().drops = drops;
         }
@@ -653,7 +653,7 @@ impl Snapshot {
 
     /// The rows of `table` that a read of this snapshot at `instant` shows.
     pub fn shown_rows(&self, table: &TableRef, instant: Timestamp) -> ShownRows {
-        ShownRows::at(self.visible.drops.as_deref(), table, instant)
+        ShownRows::at(self.visible.drops.as_ref(), table, instant)
     }
 
     /// The declared scope label column of `table` at this snapshot's cut, if governed.

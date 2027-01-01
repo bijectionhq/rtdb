@@ -210,7 +210,7 @@ impl Definitions {
         self.tables = definitions_set_by(&self.tables, cap);
         self.changed = Some(changed);
         self.typed = Default::default();
-        self.encoded_section = Default::default();
+        self.views = Default::default();
         self.registry_memo = Default::default();
     }
 
