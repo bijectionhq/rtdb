@@ -603,7 +603,7 @@
       ],
       "require": {
         "a guard that no row matches judges the rows an index names as they stand": "(?s)fn visible_points<R>\\(.*?walks::each\\(&mut rows, standing\\(view, table, keys\\)\\?\\.into_iter\\(\\), ",
-        "signed replay enumerates current family members through the selected place index ranges": "(?s)fn family_members.*?seeks\\(view, &Index::Places\\.of\\(table\\), selection\\.family_ranges\\(\\)\\)\\?"
+        "signed replay enumerates current family members through the selected place index ranges": "(?s)fn family_members.*?keys_in_ranges\\(view, &Index::Places\\.of\\(table\\), selection\\.family_ranges\\(\\)\\)\\?"
       }
     },
     {

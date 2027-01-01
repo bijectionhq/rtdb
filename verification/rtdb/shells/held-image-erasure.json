@@ -13,7 +13,7 @@
         "rust/crates/query/src/sections/seek.rs"
       ],
       "require": {
-        "unit posting membership uses the same held selection": "(?s)pub fn unit_entries\\(unit: \\&\\[u8\\]\\) \\-> KeyRange \\{ digest_entries\\(\\&KeyId::of\\(unit\\)\\.0\\) \\}.*?fn posted_digests\\(row: \\&Row\\) \\-> impl Iterator<Item = \\[u8; 32\\]> \\+ '_ \\{ row\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| KeyId::of\\(unit\\)\\.0\\) \\}.*?pub fn put_row<.*?let key = row\\.key\\(\\);.*?let expires = row\\.expires\\.map\\(\\|at\\| \\(Index::Expires\\.of\\(table\\), at\\)\\);\\s*let digests = if row\\.units\\.is_empty\\(\\) \\{\\s*Vec::new\\(\\)\\s*\\} else \\{\\s*let units_index = Index::Units\\.of\\(table\\);\\s*posted_digests\\(row\\)\\.map\\(\\|digest\\| \\(units_index\\.clone\\(\\), digest\\)\\)\\.collect\\(\\)\\s*\\};\\s*let entries = row_postings::put_postings\\(digests, expires, \\&row\\.key\\.prefix, \\&row\\.key\\.suffix, \\&key\\);.*?pub fn remove_row<.*?let digests = units\\.iter\\(\\)\\.map\\(\\|unit\\| KeyId::of\\(unit\\)\\.0\\);\\s*remove_posted\\(batch, table, key, erased, digests, \\&BTreeSet::new\\(\\), edit, note\\)"
+        "unit posting membership uses the same held selection": "(?s)pub fn unit_entries\\(unit: \\&\\[u8\\]\\) \\-> KeyRange \\{ digest_entries\\(\\&KeyId::of\\(unit\\)\\.0\\) \\}.*?fn posted_digests\\(row: \\&Row\\) \\-> impl Iterator<Item = \\[u8; 32\\]> \\+ '_ \\{ row\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| KeyId::of\\(unit\\)\\.0\\) \\}.*?pub fn put_row<.*?let key = row\\.key\\(\\);.*?let expires = row\\.expires\\.map\\(\\|at\\| \\(expires_index\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Index::Expires\\.of\\(table\\)\\), at\\)\\);\\s*let digests = if row\\.units\\.is_empty\\(\\) \\{\\s*Vec::new\\(\\)\\s*\\} else \\{\\s*let units_table = units_index\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Index::Units\\.of\\(table\\)\\);\\s*posted_digests\\(row\\)\\.map\\(\\|digest\\| \\(units_table\\.clone\\(\\), digest\\)\\)\\.collect\\(\\)\\s*\\};\\s*row_postings::put_postings\\(digests, expires, \\&row\\.key\\.prefix, \\&row\\.key\\.suffix, \\&key\\).*?pub fn remove_row<.*?let digests = units\\.iter\\(\\)\\.map\\(\\|unit\\| KeyId::of\\(unit\\)\\.0\\);\\s*remove_posted\\(batch, table, key, erased, digests, \\&BTreeSet::new\\(\\), edit, note\\)"
       }
     },
     {
@@ -143,7 +143,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/persisted/read_set/carriers.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs"
+      ],
       "require": {
         "the read of posting candidates keeps only versions that list a sought unit": "fn seeks\\(&self, unit: &\\[u8\\]\\) \\-> bool \\{ self\\.read\\.units\\.contains\\(&KeyId::of\\(unit\\)\\.0\\) \\}[\\s\\S]*?let sought = \\|unit: &Vec<u8>\\| self\\.seeks\\(unit\\);\\s*if carriers_step::lists_nothing\\([^\\n]*\\) \\{ Listed::Nothing \\} else \\{\\s*Listed::Units \\{ sought: units\\.iter\\(\\)\\.any\\(sought\\) \\}[\\s\\S]*?let listed = self\\.listed\\(event, &units\\);\\s*(?://[^\\n]*\\s*)*if !takes\\(listed, self\\.read\\.emptied, matches!\\(listed, Listed::Nothing\\) && named\\(&header\\)\\) \\{ return Ok\\(\\(\\)\\); \\}"
       }

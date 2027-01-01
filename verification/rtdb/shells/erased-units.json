@@ -120,7 +120,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*if let Some\\(unit_cell\\) = cells\\.get\\(rtdb_schema::model::UNITS\\) \\{[\\s\\S]*?rtdb_query::erase::check_units\\(&\\*self, \\(0\\.\\.list\\.len\\(\\)\\)\\.filter_map\\(\\|i\\| view\\.binary\\(i\\)\\)\\)\\?;\\s*\\} else \\{\\s*let units = erased_units::row_units\\(Some\\(unit_cell\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
+        "every row a decision puts is checked against the units closed at its head before it is written": "if let Some\\(ref id\\) = kept_id \\{\\s*self\\.key_placed\\(&table,\\s*id,\\s*Some\\(&cells\\)\\)\\?;\\s*\\}(?:\\s*//[^\\n]*)*\\s*if let Some\\(unit_cell\\) = cells\\.get\\(rtdb_schema::model::UNITS\\) \\{[\\s\\S]*?rtdb_query::erase::check_units\\(&\\*self, \\(0\\.\\.list\\.len\\(\\)\\)\\.filter_map\\(\\|i\\| view\\.binary\\(i\\)\\)\\)\\?;\\s*\\} else \\{\\s*let units = erased_units::row_units\\(Some\\(unit_cell\\)\\);\\s*rtdb_query::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
         "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_storage_encoding::key_id::KeyId::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*self\\.view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if\\s+matches!\\(in_family,\\s*Ok\\(true\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?is_closed\\(in_family, marked\\)",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(&unit\\)\\?;\\s*\\}\\s*\\}"
       }
@@ -144,7 +144,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a submit's erases close their units before any of its rows are lowered": "let\\s+mut\\s+batch\\s*=\\s*TypedBatch::new\\(position\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*batch\\s*=\\s*batch\\.other\\(EngineOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}\\s*lowered\\(lower_onto\\(batch, writes, commit_time, placed\\)\\?\\)",
+        "a submit's erases close their units before any of its rows are lowered": "let\\s+mut\\s+batch\\s*=\\s*TypedBatch::with_capacity\\(position,\\s*writes\\.len\\(\\)\\.saturating_mul\\(5\\)\\.saturating_add\\(usize::from\\(!closed\\.is_empty\\(\\)\\)\\)\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*batch\\s*=\\s*batch\\.other\\(EngineOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}\\s*lowered\\(lower_onto\\(batch, writes, commit_time, placed\\)\\?\\)",
         "a typed submit reads the marker of every unit it puts in its first round": "for\\s+unit\\s+in\\s+submit\\.put_units\\(\\)\\s*\\{\\s*keys\\.insert\\(point\\(lineage_keys,\\s*&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(&unit\\)\\)\\);\\s*\\}"
       }
     },

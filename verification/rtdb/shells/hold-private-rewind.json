@@ -1,5 +1,7 @@
 {
-  "requires": ["restore-scales"],
+  "requires": [
+    "restore-scales"
+  ],
   "checks": [
     {
       "paths": [
@@ -66,55 +68,71 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs"
+      ],
       "require": {
         "only a final refusal asks to give up the restore": "\\(Stage::Weighing\\(refusal\\), Told::Final\\(true\\), _\\) =>\\s+Next::Ask\\(Ask::GiveUp, RestoreRun \\{ order, stage: Stage::GivingUp\\(refusal\\), sealed: None \\}\\),\\s+\\(Stage::Weighing\\(refusal\\), Told::Final\\(false\\), _\\) \\| \\(Stage::GivingUp\\(refusal\\), Told::Done, _\\) =>\\s+Next::Done\\(Err\\(refusal\\)\\),"
       }
     },
     {
-      "paths": ["rust/crates/cell-registers/src/records/restore.rs"],
+      "paths": [
+        "rust/crates/cell-registers/src/records/restore.rs"
+      ],
       "require": {
         "the restore statement supplies its suspension basis to the refusal decision": "pub fn refused_for_good\\(&self, refusal: RestoreRefusal\\) -> bool \\{\\s+refused_for_good\\(matches!\\(self\\.basis, RestoreBasis::Suspension \\{ \\.\\. \\}\\), refusal\\)\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell-registers/src/standing/restore_step.rs"],
+      "paths": [
+        "rust/crates/cell-registers/src/standing/restore_step.rs"
+      ],
       "require": {
         "passing refusals stay open and fixed cut refusals require suspension": "pub\\(crate\\) fn refused_for_good\\(under_suspension: bool, refusal: RestoreRefusal\\) -> bool \\{\\s+match refusal \\{\\s+RestoreRefusal::Passing => false,\\s+RestoreRefusal::OtherDatabase \\| RestoreRefusal::PastHead \\| RestoreRefusal::NoCut => \\{\\s+under_suspension\\s+\\}\\s+\\}\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/acts/restoration.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/restoration.rs"
+      ],
       "require": {
         "the restore runs under the database turn through the refusal decision": "pub async fn restore\\(&self, db: Db, order: RestoreOrder\\) -> Result<LifecycleOutcome> \\{\\s+let tenancy = self\\.residency\\.tenancy\\(db\\);\\s+let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s+let target = order\\.target\\.position;\\s+let wanted = restore_run::Order \\{ target \\};\\s+let port = OrderPort \\{ acts: self, db, tenancy: &tenancy, order, judged: None, marker: None \\};\\s+let Ok\\(\\(end, port\\)\\) = drive\\(lent\\(restore_run::begin\\(wanted\\), port\\), \\|\\(ask, mut port\\)\\| async move \\{\\s+let told = port\\.answer\\(ask\\)\\.await\\.unwrap_or_else\\(Told::Failed\\);\\s+Ok::<_, Infallible>\\(\\(told, port\\)\\)\\s+\\}\\)\\.await;\\s+let answer = end\\.map_err\\(\\|refusal\\| restore_error\\(db, target, refusal\\)\\)\\?;",
         "the order port releases only its own retry after recording a final refusal": "async fn answer\\(&mut self, ask: Ask\\) -> Result<Told<LifecycleOutcome, Restored, Anomaly>> \\{\\s+let Self \\{ acts, db, tenancy, \\.\\. \\} = \\*self;\\s+let retry_digest = self\\.order\\.retry_digest;\\s+Ok\\(match ask \\{\\s+Ask::Settle => \\{\\s+acts\\.settle_left\\(db, tenancy\\)\\.await\\?;\\s+Told::Done\\s+\\}\\s+Ask::Recorded \\| Ask::Reread => Told::Receipt\\(acts\\.restored_by\\(db, retry_digest, self\\.marker\\)\\.await\\?\\),\\s+Ask::Judge => self\\.judge\\(\\)\\.await\\?,\\s+Ask::Seal => self\\.seal\\(\\)\\.await\\?,\\s+Ask::Weigh\\(reason\\) => self\\.weigh\\(reason\\),\\s+Ask::GiveUp => self\\.give_up\\(\\)\\.await,\\s+\\}\\)\\s+\\}\\s+fn weigh\\(&self, reason: Reason\\) -> Told<LifecycleOutcome, Restored, Anomaly> \\{\\s+let refusal = match reason \\{\\s+Reason::OtherDatabase => RestoreRefusal::OtherDatabase,\\s+Reason::PastHead => RestoreRefusal::PastHead,\\s+Reason::NoCut => RestoreRefusal::NoCut,\\s+\\};\\s+Told::Final\\(self\\.order\\.statement\\.refused_for_good\\(refusal\\)\\)\\s+\\}\\s+async fn give_up\\(&self\\) -> Told<LifecycleOutcome, Restored, Anomaly> \\{\\s+let released = self\\.acts\\.give_up_refused\\(self\\.db, self\\.order\\.retry_digest\\)\\.await;\\s+if released \\{\\s+crate::lifecycle::nothing_stands\\(\\);\\s+\\}\\s+Told::Done\\s+\\}",
-        "the order reports a failed refusal write as missing": "async fn give_up_refused\\(&self, db: Db, retry_digest: \\[u8; 32\\]\\) -> bool \\{\\s+let written = match self\\.heads\\.give_up_refused_restore\\(db, retry_digest\\)\\.await \\{\\s+Ok\\(done\\) => Some\\(done\\),\\s+Err\\(error\\) => \\{\\s+tracing::warn!\\(%db, code = %error\\.code, \"Could not record that a refused restore is over\"\\);\\s+None\\s+\\}\\s+\\};\\s+step::refusal_recorded\\(written\\)\\s+\\}",
+        "the order reports a failed refusal write as missing": "async fn give_up_refused\\(&self, db: Db, retry_digest: \\[u8; 32\\]\\) -> bool \\{\\s+let written = match self\\.heads\\.give_up_refused_restore\\(db, retry_digest\\)\\.await \\{\\s+Ok\\(done\\) => Some\\(done\\),\\s+Err\\(error\\) => \\{\\s+tracing::warn!\\(%db, code = error\\.code\\.name, \"Could not record that a refused restore is over\"\\);\\s+None\\s+\\}\\s+\\};\\s+step::refusal_recorded\\(written\\)\\s+\\}",
         "replay settles the standing under the turn before looking up the retry": "pub\\(super\\) async fn replay_restore\\(&self, db: Db, retry_digest: \\[u8; 32\\]\\) -> Result<Option<LifecycleOutcome>> \\{\\s+let tenancy = self\\.residency\\.tenancy\\(db\\);\\s+let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+self\\.restored_by\\(db, retry_digest, None\\)\\.await\\s+\\}",
         "the receipt supplies the replay marker and successor epoch": "async fn restored_by\\(&self, db: Db, retry_digest: \\[u8; 32\\], sealed: Option<u64>\\) -> Result<Option<LifecycleOutcome>> \\{\\s+let Some\\(receipt\\) = self\\.heads\\.recorded_restore\\(db, retry_digest\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s+let marker_position = receipt\\.restored\\.as_ref\\(\\)\\.map\\(rtdb_cell_registers::records::RestoredCut::marker_lsn\\)\\s+\\.transpose\\(\\)\\?\\.map\\(\\|at\\| at\\.0\\)\\.or\\(sealed\\)\\.ok_or_else\\(\\|\\| \\{\\s+Anomaly::from_code\\(rtdb_cell_registers::errors::RESTORE_SCOPE, \"The recorded Restore has no original marker position\"\\)\\s+\\}\\)\\?;\\s+let writer_epoch = receipt\\.successor\\.r#ref\\.writer_epoch;\\s+Ok\\(Some\\(LifecycleOutcome::Restored \\{ database: db, writer_epoch, marker_position, receipt: Some\\(Box::new\\(receipt\\)\\) \\}\\)\\)\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/acts/restoration_step.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/restoration_step.rs"
+      ],
       "require": {
         "only a positive recording decision releases a retry": "pub\\(crate\\) fn refusal_recorded\\(written: Option<bool>\\) -> bool \\{\\s+match written \\{ Some\\(done\\) => done, None => false \\}\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/node_heads.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
       "require": {
         "the head passes the refused database and retry to its seat": "async fn give_up_refused_restore\\(&self, db: Db, retry_digest: \\[u8; 32\\]\\) -> Result<bool> \\{\\s+self\\.seats\\.give_up_refused_restore\\(db, retry_digest\\)\\.await\\s+\\}",
         "the head forwards the exact database and retry for replay": "async fn recorded_restore\\(&self, db: Db, retry_digest: \\[u8; 32\\]\\) -> Result<Option<RestoreReceipt>> \\{\\s+self\\.seats\\.recorded_restore\\(db, retry_digest\\)\\.await\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats/restore.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/restore.rs"
+      ],
       "require": {
         "only the current tenure or a parked head can give up a retry at the observed revision": "pub async fn give_up_refused_restore\\(&self, db: Db, retry_digest: \\[u8; 32\\]\\) -> Result<bool> \\{\\s+let observed = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(no_head\\)\\?;\\s+let ours = self\\.held\\(db\\)\\.is_some_and\\(\\|seat\\| self\\.names_tenure\\(&observed, &seat\\)\\.is_some\\(\\)\\);\\s+if !\\(ours \\|\\| observed\\.is_parked\\(\\)\\) \\{ return Ok\\(false\\); \\}\\s+let written = self\\.records\\.retain\\(&self\\.cell, &observed\\.record, RetentionEdit::GiveUpRestore \\{ retry: retry_digest \\}\\)\\.await\\?;\\s+Ok\\(!matches!\\(written, rtdb_cell_registers::records::Recorded::Written\\(CasOutcome::Conflict\\)\\)\\)\\s+\\}",
         "the seat reads the receipt from the requested database and retry": "pub async fn recorded_restore\\(&self, db: Db, retry_digest: \\[u8; 32\\]\\) -> Result<Option<RestoreReceipt>> \\{\\s+let reader = self\\.databases\\.reader_database\\(DatabaseId::from\\(db\\.0\\)\\)\\.await\\?;\\s+reader\\.recorded_restore\\(retry_digest\\)\\.await\\?\\.map\\(rewound_receipt\\)\\.transpose\\(\\)\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell-registers/src/records/database_standing.rs"],
+      "paths": [
+        "rust/crates/cell-registers/src/records/database_standing.rs"
+      ],
       "require": {
         "the standing checks loss and movement before advancing the restore revision": "fn retaining\\(&self, edit: RetentionEdit\\) -> Result<Option<Self>> \\{\\s+let ended = self\\.standing\\(\\)\\?\\.is_ended\\(\\);\\s+let retained = \\|retained\\| Self \\{ retained, \\.\\.self\\.clone\\(\\) \\};\\s+let restore = \\|restore\\| Self \\{ restore, \\.\\.self\\.clone\\(\\) \\};\\s+let next = match edit \\{\\s+RetentionEdit::Raise \\{ floor, image_through \\} => self\\.retained\\.raised\\(floor, ended, image_through\\)\\?\\.map\\(retained\\),\\s+RetentionEdit::Collect \\{ candidate, now, lease_end \\} => self\\.retained\\.collected\\(candidate, now, lease_end\\)\\?\\.map\\(retained\\),\\s+RetentionEdit::Stamp \\{ namespace \\} => self\\.retained\\.stamped\\(namespace\\)\\?\\.map\\(retained\\),\\s+RetentionEdit::Restore\\(committed\\) => self\\.restore\\.projected\\(committed, ended\\)\\?\\.map\\(restore\\),\\s+RetentionEdit::GiveUpRestore \\{ retry \\} => self\\.restore\\.without\\(retry, ended\\)\\?\\.map\\(restore\\),\\s+\\};\\s+match step::retention\\(next, self\\.loss\\.is_some\\(\\), self\\.moving\\.is_some\\(\\)\\) \\{\\s+Retention::Stands => Ok\\(None\\),\\s+Retention::Loss => Err\\(pending_loss\\(\\)\\),\\s+Retention::Moving => Err\\(pending_move::moving\\(self\\.database\\)\\),\\s+Retention::Write\\(record\\) => Ok\\(Some\\(Self \\{ revision: self\\.following\\(\\)\\?, \\.\\.record \\}\\)\\),\\s+\\}\\s+\\}",
         "the retention write derives its edit from the observed standing": "pub async fn retain\\(&self, cell: &Cell, prior: &Tagged<StandingRecord>, edit: RetentionEdit\\) -> Result<Recorded> \\{\\s+self\\.record\\(cell, prior, prior\\.value\\.retaining\\(edit\\)\\?\\)\\.await\\s+\\}",
@@ -122,14 +140,18 @@
       }
     },
     {
-      "paths": ["rust/crates/cell-registers/src/records/last_restore.rs"],
+      "paths": [
+        "rust/crates/cell-registers/src/records/last_restore.rs"
+      ],
       "require": {
         "the committed frame supersedes only its own refusal mark": "pub\\(super\\) fn projected\\(&self, restore: CommittedRestore, ended: bool\\) -> Result<Option<Self>> \\{\\s+let held = self\\.committed\\.map\\(\\|held\\| held\\.frame\\);\\s+match step::project\\(held, self\\.committed == Some\\(restore\\), restore\\.source_through, restore\\.frame, ended\\) \\{\\s+Projection::Stands => Ok\\(None\\),\\s+Projection::Damaged => Err\\(Anomaly::from_code\\(HEAD_DAMAGED, \"The restore contradicts the log or the restore on record\"\\)\\),\\s+Projection::Ended => Err\\(Anomaly::gone\\(\"The database ended before its restore was recorded\"\\)\\),\\s+Projection::Open => Ok\\(Some\\(Self \\{\\s+committed: Some\\(restore\\),\\s+given_up: step::surviving_mark\\(self\\.given_up, self\\.given_up == Some\\(restore\\.retry\\)\\),\\s+\\}\\)\\),\\s+\\}\\s+\\}",
         "a refusal compares the committed key and retains the commit when marking another key": "pub\\(super\\) fn without\\(&self, retry: \\[u8; 32\\], ended: bool\\) -> Result<Option<Self>> \\{\\s+let committed = self\\.committed\\.is_some_and\\(\\|held\\| held\\.retry == retry\\);\\s+match step::give_up\\(self\\.given_up == Some\\(retry\\), committed, ended\\) \\{\\s+GiveUp::Stands => Ok\\(None\\),\\s+GiveUp::Refused => Err\\(Anomaly::from_code\\(crate::standing::errors::STANDING_STATE, \"The restore committed or its database ended\"\\)\\),\\s+GiveUp::Record => Ok\\(Some\\(Self \\{ given_up: Some\\(retry\\), \\.\\.\\*self \\}\\)\\),\\s+\\}\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/cell-registers/src/records/last_restore_step.rs"],
+      "paths": [
+        "rust/crates/cell-registers/src/records/last_restore_step.rs"
+      ],
       "require": {
         "a committed retry or an ended database prevents a new refusal mark": "pub\\(super\\) fn may_give_up\\(committed: bool, ended: bool\\) -> bool \\{\\s+!committed && !ended\\s+\\}",
         "repeated refusal marks stand and new marks require permission": "pub\\(super\\) fn give_up\\(marked: bool, committed: bool, ended: bool\\) -> GiveUp \\{\\s+if marked \\{ return GiveUp::Stands; \\}\\s+if may_give_up\\(committed, ended\\) \\{ GiveUp::Record \\} else \\{ GiveUp::Refused \\}\\s+\\}",
@@ -137,7 +159,9 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/restore.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
       "require": {
         "a recorded refusal returns the dedicated restore error": "fn given_up_restore\\(\\) -> Anomaly \\{\\s+Anomaly::from_code\\(crate::errors::RESTORE_GIVEN_UP,\\s+\"This restore was refused for good\\. It undid nothing and never will\\. A new restore needs a new key\"\\)\\s+\\}",
         "receipt and pending commit evidence precede a matching refusal on retry": "pub async fn recorded_restore\\(&self, retry: \\[u8; 32\\]\\) -> Result<Option<RecordedRestore>> \\{\\s+let options = &self\\.database\\.options;\\s+let stored = receipt_seals::restore\\(self\\.database\\.store\\.as_ref\\(\\), &options\\.domain, options\\.database, &retry\\)\\.await\\?;\\s+if let Some\\(bytes\\) = stored \\{\\s+return RecordedRestore::decode\\(&bytes, options\\.database, retry, self\\.database\\.log\\(\\)\\.as_ref\\(\\)\\)\\s+\\.map\\(Some\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\);\\s+\\}\\s+let ordered = \\|restore: &Restore\\| restore\\.scope_change\\.as_ref\\(\\)\\.is_some_and\\(\\|scope\\| scope\\.retry_digest == retry\\);\\s+if self\\.database\\.require_prefix\\(\\)\\?\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.any\\(ordered\\) \\{\\s+return Err\\(missing_restore_evidence\\(\\)\\.with_prior_use_unknown\\(\\)\\);\\s+\\}\\s+let restore = self\\.database\\.standing\\(\\)\\.await\\?\\.restore;\\s+if restore\\.committed\\.is_some_and\\(\\|committed\\| committed\\.retry == retry\\) \\{\\s+return Err\\(missing_restore_evidence\\(\\)\\.with_prior_use_unknown\\(\\)\\);\\s+\\}\\s+if restore\\.given_up == Some\\(retry\\) \\{ return Err\\(given_up_restore\\(\\)\\); \\}\\s+Ok\\(None\\)\\s+\\}"
@@ -186,7 +210,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs"
+      ],
       "require": {
         "settlement precedes receipt lookup and only an absent receipt admits a new judgment": "pub fn begin<R, S, E>\\(order: Order\\) -> Step<R, S, E> \\{\\s+Next::Ask\\(Ask::Settle, RestoreRun \\{ order, stage: Stage::Settling, sealed: None \\}\\)\\s+\\}[\\s\\S]*?impl<R, S, E> Plan<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> \\{\\s+fn step\\(self, answer: Told<R, S, E>\\) -> Step<R, S, E> \\{\\s+let order = self\\.order;\\s+match \\(self\\.stage, answer, self\\.sealed\\) \\{\\s+\\(Stage::Weighing\\(refusal\\) \\| Stage::GivingUp\\(refusal\\), Told::Failed\\(_\\), _\\) => Next::Done\\(Err\\(refusal\\)\\),\\s+\\(_, Told::Failed\\(why\\), _\\) => Next::Done\\(Err\\(Refusal::Failed\\(why\\)\\)\\),\\s+\\(Stage::Settling, Told::Done, _\\) =>\\s+Next::Ask\\(Ask::Recorded, RestoreRun \\{ order, stage: Stage::Recorded, sealed: None \\}\\),\\s+\\(Stage::Recorded, Told::Receipt\\(Some\\(receipt\\)\\), _\\) => Next::Done\\(Ok\\(Answer::Recorded\\(receipt\\)\\)\\),\\s+\\(Stage::Recorded, Told::Receipt\\(None\\), _\\) =>\\s+Next::Ask\\(Ask::Judge, RestoreRun \\{ order, stage: Stage::Judging, sealed: None \\}\\),\\s+\\(Stage::Judging, Told::Admitted \\{ frontier \\}, _\\) => go\\(order, frontier\\),"
       }
