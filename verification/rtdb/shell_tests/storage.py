@@ -1815,9 +1815,12 @@ class StorageShellTests(ShellCase):
             ("a page that a scan projects is judged",
              "refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;",
              ""),
+            ("a point page goes through the judged page cache",
+             "self.admit_page(page, memory, PreparedProjection::new(DataProjection::PutColumns(columns)), true).await",
+             "todo!()"),
             ("a page of a point read is judged",
-             "refuse_uncleared(rtdb_columnar::page_holds_only_rows(&batch)?, memory)?;",
-             ""),
+             "file.point_page(page, memory, put_columns).await\n}",
+             "todo!()\n}"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("rows-only", law, original, (mutant,))

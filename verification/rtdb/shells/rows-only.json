@@ -119,8 +119,9 @@
       "require": {
         "only an erase goes past a page that is not clear": "if\\s+rows_only\\s+\\|\\|\\s+memory\\.may_go_beyond\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(crate::errors::UNCLEARED_PAGE",
         "a page of the cache is judged for each reader": "refuse_uncleared\\(cached\\.entry\\.rows_only,\\s+memory\\)\\?;\\s+let\\s+bound",
-        "a page that a query decodes is judged": "let\\s+rows_only\\s+=\\s+rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?;\\s+refuse_uncleared\\(rows_only,\\s+memory\\)\\?;\\s+let\\s+size_bytes",
-        "a page that a scan projects is judged": "refuse_uncleared\\(rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?,\\s+memory\\)\\?;\\s+IndexBatch::from_funded"
+        "a page that a query decodes is judged": "let\\s+rows_only\\s+=\\s+rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?;\\s+refuse_uncleared\\(rows_only,\\s+memory\\)\\?;\\s+let\\s+entry\\s+=\\s+build_cached_event_page\\(batch,\\s+rows_only\\);",
+        "a page that a scan projects is judged": "refuse_uncleared\\(rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?,\\s+memory\\)\\?;\\s+IndexBatch::from_funded",
+        "a point page goes through the judged page cache": "pub\\s+async\\s+fn\\s+point_page\\(&self,\\s+page:\\s+usize,\\s+memory:\\s+&Arc<MemoryBudget>,\\s+columns:\\s+&\\[String\\]\\)\\s+->\\s+Result<AdmittedPage>\\s+\\{[\\s\\S]*?self\\.admit_page\\(page,\\s+memory,\\s+PreparedProjection::new\\(DataProjection::PutColumns\\(columns\\)\\),\\s+true\\)\\.await\\s+\\}\\s+pub\\(super\\)\\s+async\\s+fn\\s+admit_page\\([\\s\\S]*?let\\s+\\(entry,\\s+charged\\)\\s+=\\s+self\\.decode_entry_prepared\\(page,\\s+memory,\\s+prepared,\\s+include_builder_bound,\\s+None\\)\\.await\\?;"
       }
     },
     {
@@ -128,7 +129,7 @@
         "rust/crates/query/src/index_source.rs"
       ],
       "require": {
-        "a page of a point read is judged": "refuse_uncleared\\(rtdb_columnar::page_holds_only_rows\\(\\&batch\\)\\?,\\s+memory\\)\\?;\\s+Ok\\(batch\\)"
+        "a page of a point read is judged": "async\\s+fn\\s+buffered\\(&mut\\s+self,\\s+file:\\s+&PageReader,\\s+round:\\s+&\\[SoughtPage\\]\\)\\s+->\\s+Result<bool>\\s+\\{[\\s\\S]*?file\\.point_page\\(page,\\s+memory,\\s+put_columns\\)\\.await[\\s\\S]*?async\\s+fn\\s+serial_page\\([\\s\\S]*?let\\s+batch\\s+=\\s+serial_batch\\(file,\\s+page,\\s+put_columns,\\s+memory\\)\\.await\\?;[\\s\\S]*?async\\s+fn\\s+serial_batch\\(\\s*file:\\s+&mut\\s+PageReader,\\s+page:\\s+usize,\\s+put_columns:\\s+&\\[String\\],\\s+memory:\\s+&Arc<MemoryBudget>,\\s*\\)\\s+->\\s+Result<AdmittedPage>\\s+\\{\\s*if\\s+file\\.ensure_parquet\\(memory\\)\\.await\\?\\.is_none\\(\\)\\s+\\{\\s+file\\.open\\(memory\\)\\.await\\?;\\s+\\}\\s*file\\.point_page\\(page,\\s+memory,\\s+put_columns\\)\\.await\\s*\\}[\\s\\S]*?async\\s+fn\\s+buffered_rows\\(file:\\s+&PageReader,\\s+read:\\s+&PointRowRead<'_>,\\s+loaded:\\s+&mut\\s+LoadedPages\\)\\s+->\\s+Result<bool>\\s+\\{[\\s\\S]*?file\\.point_page\\(page,\\s+memory,\\s+put_columns\\)\\.await\\?\\.into_index_batch\\(\\)[\\s\\S]*?async\\s+fn\\s+point_rows\\([\\s\\S]*?let\\s+batch\\s+=\\s+serial_batch\\(&mut\\s+file,\\s+page\\s+as\\s+usize,\\s+put_columns,\\s+memory\\)\\.await\\?\\.into_index_batch\\(\\)\\?;"
       }
     },
     {
