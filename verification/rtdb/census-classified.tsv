@@ -32535,10 +32535,13 @@ rust/crates/text-epochs/src/epochs.rs	apply_sources	shell	thin epoch/statistics 
 rust/crates/text-epochs/src/epochs.rs	at	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	at_restore_cap	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	axis_values	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	bounds_agree	shell	Projects place version bounds and label visibility for place_bounds_valid.
 rust/crates/text-epochs/src/epochs.rs	check_source_erasure	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	clocks_agree	shell	runs_ahead decides for each partition
 rust/crates/text-epochs/src/epochs.rs	clocks_valid	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	correct_erasure_samples	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	correct_partition	shell	Applies positive corrections to each sample and marks touched frequencies for live refresh.
+rust/crates/text-epochs/src/epochs.rs	correct_pass	shell	Applies the ordered signed corrections selected by in_correction_pass.
 rust/crates/text-epochs/src/epochs.rs	correct_published	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	correct_sample	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	count_deadlines	shell	checked_nonneg_sum and counter_stays decide; writes the histogram
@@ -32553,6 +32556,7 @@ rust/crates/text-epochs/src/epochs.rs	due_rows	shell	thin epoch/statistics orche
 rust/crates/text-epochs/src/epochs.rs	earliest	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	earliest_expiry	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	edit	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	edit_counts	shell	Feeds term and expiry changes to edit_entry in iteration order.
 rust/crates/text-epochs/src/epochs.rs	edit_entry	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	edits	shell	Projects signed corpus and expiry maps as counter-edit iterators.
 rust/crates/text-epochs/src/epochs.rs	empty	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -32562,7 +32566,9 @@ rust/crates/text-epochs/src/epochs.rs	first_axis_change	shell	compares the named
 rust/crates/text-epochs/src/epochs.rs	first_change	shell	precedes_history decides; takes the earliest change of a named or unnamed label
 rust/crates/text-epochs/src/epochs.rs	first_label_change	shell	routes a label by what the place and the read hold under it
 rust/crates/text-epochs/src/epochs.rs	first_publication	shell	answers the stale cut for a partition that had published
+rust/crates/text-epochs/src/epochs.rs	first_term_change	shell	Compares published terms in order and passes the digest and earliest change to selection_change.
 rust/crates/text-epochs/src/epochs.rs	fold_erasure	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	fold_frequencies	shell	Applies checked deltas before advancing each frequency axis and checking multiplicities.
 rust/crates/text-epochs/src/epochs.rs	fold_live_delta	shell	runs_ahead and live_corpus_consistent decide; adds the change to the live counts and publishes each axis
 rust/crates/text-epochs/src/epochs.rs	frequency	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	frequency_published	shell	compares a live frequency with the threshold and its published band
@@ -32573,6 +32579,7 @@ rust/crates/text-epochs/src/epochs.rs	from_partitions	shell	thin epoch/statistic
 rust/crates/text-epochs/src/epochs.rs	from_sources	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	from_unlabelled	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	has_live_source_history	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	histogram_agrees	shell	Supplies histogram positivity and the recorded minimum to timeline_consistent.
 rust/crates/text-epochs/src/epochs.rs	histories_corrupt	shell	count_sample_holds, frequency_sample_holds and epoch_clock_monotonic decide for each sample
 rust/crates/text-epochs/src/epochs.rs	holds_impossible_frequency	shell	compares the largest live frequency with the document count
 rust/crates/text-epochs/src/epochs.rs	invalid	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -32584,17 +32591,23 @@ rust/crates/text-epochs/src/epochs.rs	mode	shell	thin epoch/statistics orchestra
 rust/crates/text-epochs/src/epochs.rs	needs_postings	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	new	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	prune	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	prune_minima	shell	Retains the expiry baseline and removes earlier minima using before_baseline.
 rust/crates/text-epochs/src/epochs.rs	publish	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	published	shell	rare_term_mode decides for each term
 rust/crates/text-epochs/src/epochs.rs	published_by	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	published_frequency	shell	projects the axis and the frequency of one term
 rust/crates/text-epochs/src/epochs.rs	published_of	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	reconcile_partitions	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	release_frequency	shell	Decrements the old frequency multiplicity and removes its final occurrence.
 rust/crates/text-epochs/src/epochs.rs	remaining	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	remove_zeros	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	replace_written_sources	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	resting_since	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	restore_expiry	shell	Appends successor minima after copying the earlier expiry history.
+rust/crates/text-epochs/src/epochs.rs	restore_partitions	shell	Appends the restored corpus or its empty successor to each prior label.
 rust/crates/text-epochs/src/epochs.rs	rewind	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	rewind_partitions	shell	Rewinds counted labels with CorpusEpochs::at_restore_cap.
+rust/crates/text-epochs/src/epochs.rs	rewind_place	shell	Materializes sources, partitions and expiry at a cap selected by restore_cap_action.
 rust/crates/text-epochs/src/epochs.rs	seeded	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	select	shell	precedes_history decides; refuses a due partition and tallies each selected one
 rust/crates/text-epochs/src/epochs.rs	set_frequency	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
@@ -32605,9 +32618,15 @@ rust/crates/text-epochs/src/epochs.rs	sources_agree	shell	asks the source histor
 rust/crates/text-epochs/src/epochs.rs	sources_count_nothing	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	spend	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs.rs	statistics	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	store_count	shell	Applies remove_counter to vacant and occupied BTreeMap entries.
 rust/crates/text-epochs/src/epochs.rs	subtract	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs.rs	subtract_axis	shell	Routes a correction admitted by correction_window to the requested sample tree.
+rust/crates/text-epochs/src/epochs.rs	subtract_counts	shell	Projects the previous image and live histogram as signed counter edits.
 rust/crates/text-epochs/src/epochs.rs	subtract_live	shell	subtracts the live counts of a partition from its exact image
+rust/crates/text-epochs/src/epochs.rs	tally_selected	shell	Accumulates admitted labels and their publication versions with Tally.
 rust/crates/text-epochs/src/epochs.rs	timeline_agrees	shell	outside_window decides; compares the newest minimum with the live histogram
+rust/crates/text-epochs/src/epochs.rs	totals_agree	shell	Combines the statistics band and zero-boundary checks with live_totals_valid.
+rust/crates/text-epochs/src/epochs.rs	update_epoch	shell	Dispatches ordinary images to apply or from_corpus and inherited erasures to the existing live fold.
 rust/crates/text-epochs/src/epochs.rs	update_partitions	shell	routes each partition by the kind of the update and stores its epoch
 rust/crates/text-epochs/src/epochs.rs	validate	shell	place_bounds_valid decides; refuses a place or a partition that one of its checks finds corrupt
 rust/crates/text-epochs/src/epochs.rs	with_restored_successor	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step

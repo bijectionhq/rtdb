@@ -214894,7 +214894,24 @@
         "rtdb_text_epochs::epochs_step::slice_active": "rust/crates/text-epochs/src/epochs_step.rs",
         "rtdb_text_epochs::epochs_step::sample_difference": "rust/crates/text-epochs/src/epochs_step.rs",
         "rtdb_text_epochs::epochs_step::outside_prefix": "rust/crates/text-epochs/src/epochs_step.rs",
-        "rtdb_text_epochs::epochs_step::source_header_valid": "rust/crates/text-epochs/src/epochs_step.rs"
+        "rtdb_text_epochs::epochs_step::source_header_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::remove_counter": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::before_baseline": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::empty_place": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::inherit_at": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::expired_at": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::implicit_label": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::correction_window": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::in_correction_pass": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::place_consistent": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::timeline_consistent": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::histories_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::live_totals_valid": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::selected_denominators": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::selection_change": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::clock_in_order": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::retire_axis": "rust/crates/text-epochs/src/epochs_step.rs",
+        "rtdb_text_epochs::epochs_step::correction_order": "rust/crates/text-epochs/src/epochs_step.rs"
       },
       "controls": {
         "epochs_axis_term_retired_ignores_floor": {
@@ -215231,6 +215248,125 @@
           "find": "fn source_header_valid(document: bool, length: bool) -> bool {\n    document && length\n}",
           "replace": "fn source_header_valid(document: bool, length: bool) -> bool {\n    document || length\n}",
           "defect": "Allow an invalid length for an admitted document."
+        },
+        "remove_counter_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::remove_counter",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn remove_counter(prune: bool, zero: bool) -> bool {\n    prune && zero\n}",
+          "replace": "fn remove_counter(prune: bool, zero: bool) -> bool {\n    prune || zero\n}",
+          "defect": "Delete a nonzero counter when pruning is enabled."
+        },
+        "before_baseline_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::before_baseline",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn before_baseline(at: u64, baseline: u64) -> bool {\n    at < baseline\n}",
+          "replace": "fn before_baseline(at: u64, baseline: u64) -> bool {\n    at <= baseline\n}",
+          "defect": "Remove the baseline itself."
+        },
+        "empty_place_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::empty_place",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn empty_place(live: bool, documents_empty: bool, expiry_empty: bool) -> bool {\n    live && documents_empty && expiry_empty\n}",
+          "replace": "fn empty_place(live: bool, documents_empty: bool, expiry_empty: bool) -> bool {\n    live && documents_empty\n}",
+          "defect": "Discard a place with future valid-time changes."
+        },
+        "inherit_at_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::inherit_at",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn inherit_at(decision: u64, head: u64, through: u64, backwards: bool, changes: bool) -> bool {\n    decision > head && head >= through && !backwards && !changes\n}",
+          "replace": "fn inherit_at(decision: u64, head: u64, through: u64, backwards: bool, changes: bool) -> bool {\n    decision >= head && head >= through && !backwards && !changes\n}",
+          "defect": "Permit inherited erasure at the decision itself."
+        },
+        "expired_at_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::expired_at",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn expired_at(expiry: Option<i64>, now: i64) -> bool {\n    match expiry { None => false, Some(at) => at <= now }\n}",
+          "replace": "fn expired_at(expiry: Option<i64>, now: i64) -> bool {\n    match expiry { None => false, Some(at) => at < now }\n}",
+          "defect": "Keep a selection at its exact expiry."
+        },
+        "implicit_label_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::implicit_label",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn implicit_label(all: bool, named: bool) -> bool {\n    all && !named\n}",
+          "replace": "fn implicit_label(all: bool, named: bool) -> bool {\n    !named\n}",
+          "defect": "Treat a restricted selection as all labels."
+        },
+        "correction_window_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::correction_window",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn correction_window(from: u64, through: u64, decision: u64) -> bool {\n    from <= through && through < decision\n}",
+          "replace": "fn correction_window(from: u64, through: u64, decision: u64) -> bool {\n    from <= through && through <= decision\n}",
+          "defect": "Correct a sample at the decision cut."
+        },
+        "in_correction_pass_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::in_correction_pass",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn in_correction_pass(count: i128, give_back: bool) -> bool {\n    (give_back && count < 0) || (!give_back && count > 0)\n}",
+          "replace": "fn in_correction_pass(count: i128, give_back: bool) -> bool {\n    (give_back && count > 0) || (!give_back && count < 0)\n}",
+          "defect": "Process positive subtractions before give-backs."
+        },
+        "place_consistent_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::place_consistent",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn place_consistent(bounds: bool, sources: bool, clocks: bool) -> bool {\n    bounds && sources && clocks\n}",
+          "replace": "fn place_consistent(bounds: bool, sources: bool, clocks: bool) -> bool {\n    bounds && clocks\n}",
+          "defect": "Allow inconsistent source histories."
+        },
+        "timeline_consistent_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::timeline_consistent",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn timeline_consistent(positive: bool, same_minimum: bool) -> bool {\n    positive && same_minimum\n}",
+          "replace": "fn timeline_consistent(positive: bool, same_minimum: bool) -> bool {\n    positive\n}",
+          "defect": "Accept a stale earliest expiry."
+        },
+        "histories_valid_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::histories_valid",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn histories_valid(documents: bool, length: bool, terms: bool) -> bool {\n    documents && length && terms\n}",
+          "replace": "fn histories_valid(documents: bool, length: bool, terms: bool) -> bool {\n    documents && terms\n}",
+          "defect": "Ignore a corrupted length history."
+        },
+        "live_totals_valid_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::live_totals_valid",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn live_totals_valid(documents: bool, length: bool, consistent: bool) -> bool {\n    documents && length && consistent\n}",
+          "replace": "fn live_totals_valid(documents: bool, length: bool, consistent: bool) -> bool {\n    documents && length\n}",
+          "defect": "Allow impossible live document and length counts."
+        },
+        "selected_denominators_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::selected_denominators",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn selected_denominators(documents: u64, length: u64, expected_documents: u64, expected_length: u64) -> bool {\n    documents == expected_documents && length == expected_length\n}",
+          "replace": "fn selected_denominators(documents: u64, length: u64, expected_documents: u64, expected_length: u64) -> bool {\n    documents == expected_documents\n}",
+          "defect": "Ignore a changed length version."
+        },
+        "selection_change_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::selection_change",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn selection_change(same: bool, stale: u64, earliest: Option<u64>) -> Option<u64> {\n    if same { earliest } else { Some(stale) }\n}",
+          "replace": "fn selection_change(same: bool, stale: u64, earliest: Option<u64>) -> Option<u64> {\n    earliest\n}",
+          "defect": "Ignore a mismatched selection digest."
+        },
+        "clock_in_order_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::clock_in_order",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn clock_in_order(previous: Option<i64>, clock: i64, latest: Option<i64>) -> bool {\n    let (has_previous, lower) = match previous { Some(p) => (true, p), None => (false, 0) };\n    let (has_latest, upper) = match latest { Some(l) => (true, l), None => (false, 0) };\n    epoch_clock_monotonic(has_previous, lower, clock, has_latest, upper)\n}",
+          "replace": "fn clock_in_order(previous: Option<i64>, clock: i64, latest: Option<i64>) -> bool {\n    true\n}",
+          "defect": "Accept a decreasing sample clock."
+        },
+        "retire_axis_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::retire_axis",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn retire_axis(absent: bool, same: bool, last: Option<u64>, floor: u64) -> bool {\n    let below = match last { Some(at) => at <= floor, None => false };\n    axis_term_retired(absent, same, below)\n}",
+          "replace": "fn retire_axis(absent: bool, same: bool, last: Option<u64>, floor: u64) -> bool {\n    absent && same\n}",
+          "defect": "Retire a term above the floor."
+        },
+        "correction_order_mutant": {
+          "function": "rtdb_text_epochs::epochs_step::correction_order",
+          "file": "rust/crates/text-epochs/src/epochs_step.rs",
+          "find": "fn correction_order() -> (bool, bool) {\n    (true, false)\n}",
+          "replace": "fn correction_order() -> (bool, bool) {\n    (false, true)\n}",
+          "defect": "Apply subtractions before restoring counts below the publication threshold."
         }
       }
     },

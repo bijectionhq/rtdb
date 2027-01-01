@@ -300,3 +300,126 @@ pub(crate) fn outside_prefix(common: u32, prefix: u32, at: u64, first: u64) -> O
 pub(crate) fn source_header_valid(document: bool, length: bool) -> bool {
     document && length
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (prune && zero),
+))]
+pub(crate) fn remove_counter(prune: bool, zero: bool) -> bool {
+    prune && zero
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (at < baseline),
+))]
+pub(crate) fn before_baseline(at: u64, baseline: u64) -> bool {
+    at < baseline
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (live && documents_empty && expiry_empty),
+))]
+pub(crate) fn empty_place(live: bool, documents_empty: bool, expiry_empty: bool) -> bool {
+    live && documents_empty && expiry_empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (decision > head && head >= through && !backwards && !changes),
+))]
+pub(crate) fn inherit_at(decision: u64, head: u64, through: u64, backwards: bool, changes: bool) -> bool {
+    decision > head && head >= through && !backwards && !changes
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match expiry { None => false, Some(at) => at <= now },
+))]
+pub(crate) fn expired_at(expiry: Option<i64>, now: i64) -> bool {
+    match expiry { None => false, Some(at) => at <= now }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (all && !named),
+))]
+pub(crate) fn implicit_label(all: bool, named: bool) -> bool {
+    all && !named
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (from <= through && through < decision),
+))]
+pub(crate) fn correction_window(from: u64, through: u64, decision: u64) -> bool {
+    from <= through && through < decision
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ((give_back && count < 0) || (!give_back && count > 0)),
+))]
+pub(crate) fn in_correction_pass(count: i128, give_back: bool) -> bool {
+    (give_back && count < 0) || (!give_back && count > 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bounds && sources && clocks),
+))]
+pub(crate) fn place_consistent(bounds: bool, sources: bool, clocks: bool) -> bool {
+    bounds && sources && clocks
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (positive && same_minimum),
+))]
+pub(crate) fn timeline_consistent(positive: bool, same_minimum: bool) -> bool {
+    positive && same_minimum
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (documents && length && terms),
+))]
+pub(crate) fn histories_valid(documents: bool, length: bool, terms: bool) -> bool {
+    documents && length && terms
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (documents && length && consistent),
+))]
+pub(crate) fn live_totals_valid(documents: bool, length: bool, consistent: bool) -> bool {
+    documents && length && consistent
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (documents == expected_documents && length == expected_length),
+))]
+pub(crate) fn selected_denominators(documents: u64, length: u64, expected_documents: u64, expected_length: u64) -> bool {
+    documents == expected_documents && length == expected_length
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if same { earliest } else { Some(stale) }),
+))]
+pub(crate) fn selection_change(same: bool, stale: u64, earliest: Option<u64>) -> Option<u64> {
+    if same { earliest } else { Some(stale) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((match previous { Some(p) => p <= clock, None => true })
+        && (match latest { Some(l) => clock <= l, None => true })),
+))]
+pub(crate) fn clock_in_order(previous: Option<i64>, clock: i64, latest: Option<i64>) -> bool {
+    let (has_previous, lower) = match previous { Some(p) => (true, p), None => (false, 0) };
+    let (has_latest, upper) = match latest { Some(l) => (true, l), None => (false, 0) };
+    epoch_clock_monotonic(has_previous, lower, clock, has_latest, upper)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (absent && same && match last { Some(at) => at <= floor, None => false }),
+))]
+pub(crate) fn retire_axis(absent: bool, same: bool, last: Option<u64>, floor: u64) -> bool {
+    let below = match last { Some(at) => at <= floor, None => false };
+    axis_term_retired(absent, same, below)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 && !out.1,
+))]
+pub(crate) fn correction_order() -> (bool, bool) {
+    (true, false)
+}
