@@ -1,0 +1,11 @@
+{
+  "crate": "rtdb-identity-records",
+  "export": [],
+  "baseline": "PoolMemberWriteFence.cfg",
+  "controls": {
+    "PoolMemberWriteFenceControlMisreadCertificate.cfg": "Invariant OnlyMembersWrite is violated",
+    "PoolMemberWriteFenceControlOpenPort.cfg": "Invariant PortRefusesFirst is violated",
+    "PoolMemberWriteFenceControlOpenKeeper.cfg": "Invariant OnlyMembersWrite is violated",
+    "PoolMemberWriteFenceControlUnfencedEpoch.cfg": "Invariant EpochsNeverFall is violated"
+  }
+}

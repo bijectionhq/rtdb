@@ -1,0 +1,12 @@
+{
+  "crate": "rtdb-reclaim-ledger",
+  "export": [],
+  "baseline": "WriterReclaimCompaction.cfg",
+  "controls": {
+    "WriterReclaimCompactionControlUnfencedLog.cfg": "Invariant AdmittedCutsAreWhole is violated",
+    "WriterReclaimCompactionControlStaleScan.cfg": "Invariant ReadersAreKept is violated",
+    "WriterReclaimCompactionControlClosedInputs.cfg": "Invariant EachRowOnce is violated",
+    "WriterReclaimCompactionControlForgetsRoot.cfg": "Invariant RestartRecovers is violated",
+    "WriterReclaimCompactionControlTrimForgetsReaders.cfg": "Invariant AdmittedCutsAreWhole is violated"
+  }
+}

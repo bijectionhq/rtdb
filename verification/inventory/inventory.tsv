@@ -4,6 +4,8 @@ verification/rtdb/RTDB/Recovery/ForkLineage.lean	-	lean	retire	history	Removed f
 verification/rtdb/link/areas/logkeeper_law/Equivalences.lean	logkeeper_law	lean	retire	r-w1-log-link	Retired private Rust equivalences at the public log boundary	design	retired
 verification/rtdb/link/areas/logkeeper_law/controls.json	logkeeper_law	link	retire	r-w1-log-link	Retired mutation controls for private Rust equivalences	design	retired
 verification/rtdb/shells/fork-filter-opening.json	-	shell	retire	history	Removed filter opening RPC and record	design	retired
+verification/tla/PoolMemberWriteFence/PoolMemberWriteFence.tla	-	tla	keep	r-w1-log-link	X-23 with the writer's epoch: only a member takes the log or writes to it, and an earlier writer adds nothing behind a later one [spec/log.allium, RTDB.Log.Adapter]	design	active
+verification/tla/WriterReclaimCompaction/WriterReclaimCompaction.tla	-	tla	keep	r-w3-reclaim	Appends, merges and collection across crashes and takeovers: no file that a readable cut or the restart root names is granted, and a cut never changes [spec/reclamation.allium, spec/compaction.allium, RTDB.Reclaim.Compaction, RTDB.Reclaim.Concurrency]	design	active
 verification/verus/fork_genesis/area.json	fork_genesis	verus	retire	history	Removed genesis section	design	retired
 verification/verus/fork_genesis/laws.rs	fork_genesis	verus	retire	history	Removed genesis section	design	retired
 verification/verus/fork_genesis/proof.rs	fork_genesis	verus	retire	history	Removed genesis section	design	retired

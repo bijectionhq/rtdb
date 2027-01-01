@@ -33,6 +33,21 @@ A burst takes its events there in any order, so its promises do not rest on the 
 That a handover is heard rests on two things instead: `Turns::rank` puts a control before a submission, and `Intake` bounds what one burst takes in.
 The controls `queue-first` and `endless-burst` each drop one of them.
 
+## Models of protocols
+
+These two describe a protocol between processes and stores, which no single core carries out.
+Their steps are written by hand, so they export nothing (`"export": []`) and a change of the code does not reach them by itself.
+Each step names the file whose decision it restates, and whoever changes that decision changes the step.
+TLC has not run on either yet, so their baselines and controls are claims until `check.py` reports them as expected.
+
+| Protocol | Scope |
+| --- | --- |
+| [WriterReclaimCompaction](WriterReclaimCompaction/WriterReclaimCompaction.tla) | One writer seat with a takeover, flushes and merges side by side, checkpoints, log trims, readers, and a collector that raises the floor and grants removals. No file that a readable cut or the restart root names is granted, a cut never changes once the log passed it, each row is in one file of a cut, no boundary moves back, and what nothing needs is granted unless the collecting session crashes. |
+| [PoolMemberWriteFence](PoolMemberWriteFence/PoolMemberWriteFence.tla) | X-23 with the writer's epoch. Two processes that start under any certificate, stop and run again as something else, programs outside RTDB under a reader's certificate, and requests that arrive late or never. Only a member takes the log or writes to it, our own port refuses before a keeper has to, and an earlier writer adds nothing behind a later one. |
+
+A merge keeps every row in `WriterReclaimCompaction`, so dropping versions behind the horizon and erasure stay with Lean and Verus.
+Each control drops one guard: the log's fence, the comparison of the ledger's version, the check of a merge's inputs, the root or the readers in what is still needed, the reading of the certificate, the port, the keepers' access check, or their epoch check.
+
 ## Adding an actor
 
 1. Choose the driver by what the effects share.
