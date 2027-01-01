@@ -90,9 +90,7 @@ impl WriterCore {
                 ForkFence::release_restore_party(store.as_ref(), family, issuer).await?;
                 return Err(fork_fence::restore_fence_busy());
             }
-            let next = fork_fence::fence_poll(pause);
-            pause = Some(next);
-            monotonic.sleep(next).await;
+            pause_poll(monotonic.as_ref(), &mut pause).await;
         }
     }
 
@@ -100,29 +98,29 @@ impl WriterCore {
         match ForkFence::take_restore_party(store, family, issuer, || self.options.wall.now().as_micros()).await {
             Ok(RestoreParty::Taken) => return Ok(true),
             Ok(RestoreParty::Busy { issuer: standing }) => self.wake_hold_issuer(standing, issuer).await,
-            Err(error) => {
-                if let Some(error) = hold_step::restore_failure(error.code == rtdb_store::errors::CONTENDED, error) {
-                    if let Err(release) = ForkFence::release_restore_party(store, family, issuer).await {
-                        tracing::warn!(code = %release.code, %issuer, "Could not release a failed restore's family party");
-                    }
-                    return Err(error);
-                }
-            }
+            Err(error) => if let Some(error) = hold_step::restore_failure(error.code == rtdb_store::errors::CONTENDED, error) {
+                release_failed_party(store, family, issuer).await;
+                return Err(error);
+            },
         }
         Ok(false)
     }
 
     async fn wake_hold_issuer(&self, standing: Uuid, issuer: Uuid) {
-        let ended = self.settle_ended_issuer(standing).await.unwrap_or_else(|error| {
-            tracing::warn!(code = error.code.name, issuer = %standing, "A restore did not free the hold slot of an ended issuer");
-            false
-        });
-        if !ended
+        if !self.frees_ended_issuer(standing).await
             && let Some(dues) = &self.options.due_reporter
             && let Err(error) = dues.arm_hold_fence_close(rtdb_history::attachment::due::HoldFenceClose(standing), issuer).await
         {
             tracing::warn!(code = error.code.name, issuer = %standing, "A restore did not wake the standing hold's issuer");
         }
+    }
+
+    /// Frees the hold slot of `standing` where that database ended, and answers whether it did.
+    async fn frees_ended_issuer(&self, standing: Uuid) -> bool {
+        self.settle_ended_issuer(standing).await.unwrap_or_else(|error| {
+            tracing::warn!(code = error.code.name, issuer = %standing, "A restore did not free the hold slot of an ended issuer");
+            false
+        })
     }
 
     /// Frees the hold slot of the family from `issuer`, which stands in the way, if its masking mark is closed. Whether it was.
@@ -303,6 +301,13 @@ pub enum StreamTakeover<'a> {
     Wake(Option<&'a dyn rtdb_fold_contract::obligations::DueReporter>),
 }
 
+impl StreamTakeover<'_> {
+    async fn wake(self, member: Uuid, asker: Uuid) -> Result<()> {
+        if let Self::Wake(Some(reporter)) = self { reporter.arm_hold_takeover(member, asker).await?; }
+        Ok(())
+    }
+}
+
 /// A settle that outlived `HOLD_ARM_WAIT` plus its takeover: H.2.6, cause `TakeoverBlocked`, retried by the erase.
 fn takeover_blocked() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(public::ERASURE_FENCED.code(),
@@ -352,13 +357,23 @@ async fn wait_for_stream(
         };
         if !taken_over && hold_step::takeover_due(monotonic.now() >= arm_by, live) {
             taken_over = true;
-            if let StreamTakeover::Wake(Some(reporter)) = takeover {
-                reporter.arm_hold_takeover(member, asker).await?;
-            }
+            takeover.wake(member, asker).await?;
         }
-        let next = fork_fence::fence_poll(pause);
-        pause = Some(next);
-        monotonic.sleep(next).await;
+        pause_poll(monotonic, &mut pause).await;
+    }
+}
+
+/// Waits before the next look at a fence, longer each time. `pause` holds the last wait.
+async fn pause_poll(monotonic: &dyn bijection_effects::Monotonic, pause: &mut Option<Duration>) {
+    let next = fork_fence::fence_poll(*pause);
+    *pause = Some(next);
+    monotonic.sleep(next).await;
+}
+
+/// Gives the family's slot back for a restore that failed. The next turn of the writer frees it where this cannot.
+async fn release_failed_party(store: &UnitStore, family: Uuid, issuer: Uuid) {
+    if let Err(release) = ForkFence::release_restore_party(store, family, issuer).await {
+        tracing::warn!(code = %release.code, %issuer, "Could not release a failed restore's family party");
     }
 }
 
@@ -367,19 +382,26 @@ async fn poll_stream(
     store: &UnitStore, family: Uuid, instance: &FenceInstance, member: Uuid, log: &dyn RtdbLog,
 ) -> Result<ControlFlow<SettledStream, bool>> {
     let lease = FenceLease::read(store, family, member).await?.map(|(lease, _)| lease);
-    let (stream, rests, covered) = match log.state(member.into()).await.map_err(StorageRefusal::anomaly)? {
+    let (stream, rests, covered) = read_stream(lease.as_ref(), instance, member, log).await?;
+    if hold_step::stream_settles(rests, covered) { return Ok(ControlFlow::Break(stream)); }
+    let live = lease.is_some_and(|lease| matches!(lease.state, FenceLeaseState::Open { .. } | FenceLeaseState::Opening { .. }));
+    Ok(ControlFlow::Continue(live))
+}
+
+/// The end of the member's stream, whether its log rests, and whether `lease` settles a writing one there.
+async fn read_stream(
+    lease: Option<&FenceLease>, instance: &FenceInstance, member: Uuid, log: &dyn RtdbLog,
+) -> Result<(SettledStream, bool, bool)> {
+    Ok(match log.state(member.into()).await.map_err(StorageRefusal::anomaly)? {
         Some(State::Parked { through, .. }) => (SettledStream::Read(through), true, false),
         Some(State::Closed { .. } | State::Lost { .. }) => (SettledStream::Ended, true, false),
         Some(State::Writing(_)) => {
             let end = log.tip(member.into()).await.map_err(StorageRefusal::anomaly)?;
-            (SettledStream::Read(end), false, FenceLease::settles(lease.as_ref(), instance, end))
+            (SettledStream::Read(end), false, FenceLease::settles(lease, instance, end))
         }
         // The birth of the member did not reach the log yet, or never will.
         None => return Err(fork_fence::fenced()),
-    };
-    if hold_step::stream_settles(rests, covered) { return Ok(ControlFlow::Break(stream)); }
-    let live = lease.is_some_and(|lease| matches!(lease.state, FenceLeaseState::Open { .. } | FenceLeaseState::Opening { .. }));
-    Ok(ControlFlow::Continue(live))
+    })
 }
 
 #[cfg(test)]

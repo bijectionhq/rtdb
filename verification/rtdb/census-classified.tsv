@@ -38583,6 +38583,8 @@ rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	picked_frame	shell	
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	single_log_scope_owner	shell	Projects window overlap and the optional hint into accepts_owner.
 rust/crates/writer/src/pipeline/erasure.rs	admit_erase_ancestry	shell	erasure_step::ancestry_probe_needed decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	all_ancestors_ended	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	answer_finish	shell	Runs the act that finish_run asks for and hands its answer back.
+rust/crates/writer/src/pipeline/erasure.rs	answer_owed	shell	Runs the act that owed_run asks for and hands its answer back.
 rust/crates/writer/src/pipeline/erasure.rs	arm_after_erase	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	arm_chain	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	arm_dropped_sketches	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -38592,6 +38594,7 @@ rust/crates/writer/src/pipeline/erasure.rs	arm_unfinished_erase	shell	thin write
 rust/crates/writer/src/pipeline/erasure.rs	authority_epoch	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	born_at	shell	Reads the birth image only when ledger_birth_step cannot establish the ledger boundary from the fold.
 rust/crates/writer/src/pipeline/erasure.rs	cover	shell	erasure_step::is_settled, erasure_step::job_of, erasure_step::needs_a_person decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	cover_issuer	shell	Reads one issuer's ledger and runs the job that cover_step names for it.
 rust/crates/writer/src/pipeline/erasure.rs	cover_unrooted	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	cover_while_nobody_waits	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	dispatch_erase_job	shell	Reports uncovered jobs and runs only the local job selected by cover_step.
@@ -38600,29 +38603,37 @@ rust/crates/writer/src/pipeline/erasure.rs	due	shell	erasure_step::PauseSelect, 
 rust/crates/writer/src/pipeline/erasure.rs	due_report	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	earliest_overdue	shell	Reads birth only for an unrecorded erase and passes the ledger result to overdue_step.
 rust/crates/writer/src/pipeline/erasure.rs	earliest_owed_deadline	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	earliest_receipt_reclamation	shell	Reads the first reclamation time from the receipt files.
 rust/crates/writer/src/pipeline/erasure.rs	ensure_owed_ledger_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	entered_after	shell	the verified entered_after decides
 rust/crates/writer/src/pipeline/erasure.rs	erasure_deadline	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	every_append_decided	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	failed	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	finish_covering_mark	shell	Reads the masking mark and finishes its publication where erasure_step finds that it covers the erase.
 rust/crates/writer/src/pipeline/erasure.rs	finish_ended_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_erases	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_first_failure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_mark_publication	shell	passes the call on with its own arguments; open callees: release_published (lineage/src/lineage/fork_fence.rs)
 rust/crates/writer/src/pipeline/erasure.rs	finish_owed_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_owed_erasure_once	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	first_version	shell	Maps the variant of a birth root to the version that it begins at.
 rust/crates/writer/src/pipeline/erasure.rs	floor_history_flags	shell	Projects the standing and raised floor into history_behind for both time and collection comparisons.
 rust/crates/writer/src/pipeline/erasure.rs	folded_erase	shell	Pairs the owed notice position with the ledger’s hold_erase_at observation for that position.
 rust/crates/writer/src/pipeline/erasure.rs	follow_successors	shell	erasure_step::followed_pipeline_valid decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure_slow	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	inherited_erase_due	shell	Reads the first unrecorded erase and its pause; erasure_step::inherited_erase_ready decides.
 rust/crates/writer/src/pipeline/erasure.rs	into_settled	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	is_collection_pending	shell	Logs unreadable standing, rechecks the serving seat and passes missing evidence to floor_collection_pending.
+rust/crates/writer/src/pipeline/erasure.rs	is_single_member	shell	Reads whether the head names an ancestor or a lost database.
+rust/crates/writer/src/pipeline/erasure.rs	known_standing	shell	Reads the cell's record of the database and logs a failure.
 rust/crates/writer/src/pipeline/erasure.rs	leave_settled_rows	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	leave_silent_mark	shell	Tells of a silent lost mark and arms the collection of its erase.
 rust/crates/writer/src/pipeline/erasure.rs	load_lost_mark	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	local_closure_ready	shell	Projects membership, mark issuers and unresolved erases from the refreshed reading for fast_closure_ready.
 rust/crates/writer/src/pipeline/erasure.rs	lost_mark_incident	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	lost_mark_outcome	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	marked	shell	Maps the result of a mark publication to the answer of owed_run.
 rust/crates/writer/src/pipeline/erasure.rs	marks	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	mask_applied_head	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	mask_own_erase	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -38630,9 +38641,11 @@ rust/crates/writer/src/pipeline/erasure.rs	masked	shell	passes the call on with 
 rust/crates/writer/src/pipeline/erasure.rs	masked_under	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	masking_current	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	newest_read_entry	shell	asks the held reading for this database's newest entry; open callees: reading, mark (erase-ledger/src/erase_ledger.rs)
+rust/crates/writer/src/pipeline/erasure.rs	next_part	shell	Reads the recorded parts of a resolution; erasure_step::resolution_part_matches decides.
 rust/crates/writer/src/pipeline/erasure.rs	no_erase_is_left	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	owe_root	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	owed_at	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	owes_unfinished_erase	shell	Reads whether a serving writer has an unresolved erase.
 rust/crates/writer/src/pipeline/erasure.rs	publish_mask	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	publish_owed	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	publish_unmasked_erase	shell	erasure_step::publish_unmasked_due decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -38658,15 +38671,19 @@ rust/crates/writer/src/pipeline/erasure.rs	report_owed	shell	erasure_step::repor
 rust/crates/writer/src/pipeline/erasure.rs	report_parts_stalled	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	report_refused	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	report_unfinished	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	reporting_epoch	shell	Reads the seat's epoch and asks the log whether it still holds.
 rust/crates/writer/src/pipeline/erasure.rs	require_acknowledgeable	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	require_family_resolved	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	require_ledger_room	shell	require_room_for decides; open callees: require_room_for (this file), ledger_subjects (tx/src/transact.rs)
 rust/crates/writer/src/pipeline/erasure.rs	require_predecessor_told	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	require_room_for	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	require_seat_at	shell	Compares the seat's authority and asks the log whether it still holds.
 rust/crates/writer/src/pipeline/erasure.rs	require_told	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	resolve_after_burst	shell	erasure_step::should_resolve_after_burst decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	resolve_every_erase	shell	Resolves the unresolved erases of the reading one after another and publishes the mirror.
 rust/crates/writer/src/pipeline/erasure.rs	resolve_family_erase	shell	erasure_step::resolution_part_matches decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	resolve_family_erasures	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	resolved_parts	shell	Words the recorded parts of a resolution for an incident.
 rust/crates/writer/src/pipeline/erasure.rs	restore_proved_mark	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	run_here	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	seat_fenced	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -38680,6 +38697,7 @@ rust/crates/writer/src/pipeline/erasure.rs	told_by_the_log	shell	thin writer era
 rust/crates/writer/src/pipeline/erasure.rs	told_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	told_mark	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	told_through	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	unfinished	shell	Maps a refusal of finish_run to its error.
 rust/crates/writer/src/pipeline/erasure.rs	unfinished_erase_due	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	unmarked_erasure	shell	erasure_step::unmarked_already_covered decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	unmasked_erase	shell	erasure_step::unmasked_erase_version decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -38693,11 +38711,15 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	descendant_hold_gate	shell	build
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_ancestors	shell	builds the value from its own arguments; open callees: durable_transactions (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_hold_gate	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_hold_mask_read	shell	copies the mark of the held reading, or passes its refusal on; open callees: require_reading (erase-ledger/src/erase_ledger.rs)
+rust/crates/writer/src/pipeline/erasure/hold.rs	frees_ended_issuer	shell	Frees an ended issuer's hold slot and logs a failure.
 rust/crates/writer/src/pipeline/erasure/hold.rs	hold_arm_wait	shell	adds the transaction bound to two leases
 rust/crates/writer/src/pipeline/erasure/hold.rs	hold_takeover_wait	shell	adds the transaction bound to two leases
 rust/crates/writer/src/pipeline/erasure/hold.rs	mark	shell	reads the masking ledger and hands its answer on
+rust/crates/writer/src/pipeline/erasure/hold.rs	pause_poll	shell	Sleeps for the pause that fence_poll names and remembers it.
 rust/crates/writer/src/pipeline/erasure/hold.rs	poll_stream	shell	Reads the lease before the log and passes rest and coverage at the sampled tip to stream_settles.
 rust/crates/writer/src/pipeline/erasure/hold.rs	read_settled_member	shell	Checks same_family before replaying the member with its own keys and ledgers.
+rust/crates/writer/src/pipeline/erasure/hold.rs	read_stream	shell	Reads the state and the end of a member's log for hold_step::stream_settles.
+rust/crates/writer/src/pipeline/erasure/hold.rs	release_failed_party	shell	Releases the restore party of a failed restore and logs a failure.
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_stream	shell	Races the stream wait against the takeover deadline with settlement first.
 rust/crates/writer/src/pipeline/erasure/hold.rs	wait_for_stream	shell	Polls with fence backoff and wakes the reporter once when takeover_due permits it.
 rust/crates/writer/src/pipeline/erasure/hold.rs	release	shell	orders the store calls of one hold; the fence and the lease decide
@@ -38712,6 +38734,7 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	take_restore_hold_party	shell	Ac
 rust/crates/writer/src/pipeline/erasure/hold.rs	takeover_blocked	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	try_restore_party	shell	Attempts one party acquisition, wakes a busy issuer and releases on the error selected by restore_failure.
 rust/crates/writer/src/pipeline/erasure/hold.rs	unit_erased	shell	builds the value from its own arguments
+rust/crates/writer/src/pipeline/erasure/hold.rs	wake	shell	Arms the takeover due where a reporter listens.
 rust/crates/writer/src/pipeline/erasure/hold.rs	wake_hold_issuer	shell	Attempts to settle an ended issuer before asking the due reporter to wake it and logs failures.
 rust/crates/writer/src/pipeline/errors.rs	not_seat	shell	builds one fixed refusal, the NotSeat route
 rust/crates/writer/src/pipeline/expiry.rs	expiry_indexes	shell	holds_rows decides; walks the tables of the head
@@ -38930,10 +38953,12 @@ rust/crates/writer/src/pipeline/flush/root_size.rs	history_remedy	shell	Formats 
 rust/crates/writer/src/pipeline/flush/root_size.rs	remedy	shell	Selects the operator guidance for the reported root section.
 rust/crates/writer/src/pipeline/flush/root_size.rs	told	shell	Publishes section sizes and reports a nonempty diagnostic without changing the write result.
 rust/crates/writer/src/pipeline/fork.rs	basis_request	shell	fork_step::bitemporal_cut decides; one arm for each form of the request
+rust/crates/writer/src/pipeline/fork.rs	bitemporal_request	shell	Maps the request of fork_step::bitemporal_cut to a basis request.
 rust/crates/writer/src/pipeline/fork.rs	child_depth	shell	fork_step::child_depth decides; words the overflow
 rust/crates/writer/src/pipeline/fork.rs	child_root	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	cold_fork_point	shell	takes the root of an admitted birth or the newest one and copies the pinned fork; open callees: checkpoint (this file)
 rust/crates/writer/src/pipeline/fork.rs	cut	shell	maps the optional exact cut to its ForkCut form
+rust/crates/writer/src/pipeline/fork.rs	exact_cut	shell	Keeps the cut where fork_step::needs_exact_cut asks for it.
 rust/crates/writer/src/pipeline/fork.rs	folded_fork_birth	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	fork_cold	shell	checks the window, then takes the cold point and the shared birth
 rust/crates/writer/src/pipeline/fork.rs	fork_cut	shell	Opens the registered basis, validates time and lineage and applies needs_exact_cut to the opened version.
@@ -38943,6 +38968,7 @@ rust/crates/writer/src/pipeline/fork.rs	fork_point	shell	fork_step::reported_dep
 rust/crates/writer/src/pipeline/fork.rs	fork_reaching	shell	takes the admitted root, the newest passing fork_step::retained_frontier or a new one, then combines the parent and keeper floors through fork_step::birth_floor
 rust/crates/writer/src/pipeline/fork.rs	fork_root	shell	rolls the seat, and takes the rolled end for a fork from the head
 rust/crates/writer/src/pipeline/fork.rs	from	shell	one arm for each cut that fork_step::bitemporal_cut answers
+rust/crates/writer/src/pipeline/fork.rs	installed_image	shell	Reads the root object that the log installed and refuses one that disagrees.
 rust/crates/writer/src/pipeline/fork.rs	local_fork_point	shell	reads the frontier, a covering root and its cut
 rust/crates/writer/src/pipeline/fork.rs	local_retained_root	shell	fork_step::is_publication_of decides whether the newest record is the root; flushes, publishes and reads
 rust/crates/writer/src/pipeline/fork.rs	local_retained_root_covering	shell	Publishes when coverage falls short and uses published_here and retained_frontier to locate the retained result.
@@ -38950,29 +38976,40 @@ rust/crates/writer/src/pipeline/fork.rs	open_pinned_fork	shell	pins the fork, th
 rust/crates/writer/src/pipeline/fork.rs	opened_fork_birth	shell	passes the call on with its own arguments; open callees: from_cold (tx/src/replay.rs)
 rust/crates/writer/src/pipeline/fork.rs	own_cut	shell	Extracts the local root and checks same_digest against the image.
 rust/crates/writer/src/pipeline/fork.rs	project_floor	shell	reads the lane of the history and passes it to the snapshot
+rust/crates/writer/src/pipeline/fork.rs	publish_whole_head	shell	Flushes the head, refuses rows that remain and publishes its catalog.
 rust/crates/writer/src/pipeline/fork.rs	registered	shell	refuses another child, then reads the fork pin of the register
 rust/crates/writer/src/pipeline/fork.rs	registered_root	shell	passes the call on with its own arguments; open callees: require_published (fold-persisted/src/durable_roots/retained.rs)
+rust/crates/writer/src/pipeline/fork.rs	require_installed	shell	Compares the installed root of the lost parent with the one that the caller names.
+rust/crates/writer/src/pipeline/fork.rs	require_recorded_time	shell	Refuses where fork_step::time_agrees does not hold.
 rust/crates/writer/src/pipeline/fork.rs	restorable_range	shell	passes the head and its read floor on
 rust/crates/writer/src/pipeline/fork.rs	retained_root	shell	passes the call on and returns the identity of the root
 rust/crates/writer/src/pipeline/fork.rs	retention_floor	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs), cut (this file)
 rust/crates/writer/src/pipeline/fork.rs	retention_snapshot	shell	copies the fields of the head into a snapshot
 rust/crates/writer/src/pipeline/fork.rs	retention_still_applies	shell	Requires a live prefix and delegates the head, stream and suspension fence comparison to the retention snapshot.
 rust/crates/writer/src/pipeline/fork.rs	root_cut	shell	Loads the registered image and pairs its own cut with decoded outstanding closures.
+rust/crates/writer/src/pipeline/fork.rs	root_reaching	shell	Selects the newest root where fork_step::retained_frontier keeps it, or cuts another.
 rust/crates/writer/src/pipeline/fork.rs	settle_fork_caps	shell	one arm for each answer of the settlement of the head; appends the record of a settled one
 rust/crates/writer/src/pipeline/fork.rs	shared_birth	shell	birth_window checks the window; builds the fork root over the registered pin
 rust/crates/writer/src/pipeline/fork.rs	unresolved_birth_erases	shell	Reads first resolution positions and projects entries selected by outstanding.
 rust/crates/writer/src/pipeline/fork.rs	unrooted	shell	builds one fixed refusal
+rust/crates/writer/src/pipeline/fork/import.rs	base_publication	shell	Decodes the base publication; import_step::image_base judges it.
+rust/crates/writer/src/pipeline/fork/import.rs	history_at	shell	Advances the history to the cut that import_step::fold_within admits.
 rust/crates/writer/src/pipeline/fork/import.rs	image_publication	shell	Decodes the source publication and supplies its binding, lineage and cut evidence to image_source and image_base.
 rust/crates/writer/src/pipeline/fork/import.rs	import_image	shell	Checks the binding and existing birth with retry_birth, stages the certified closure and drives replay before projection.
 rust/crates/writer/src/pipeline/fork/import.rs	of	shell	Uses the staged image alone for recovery reads
 rust/crates/writer/src/pipeline/fork/import.rs	opened_publish	shell	Projects the base publication or reports a missing root
 rust/crates/writer/src/pipeline/fork/import.rs	project_image	shell	Checks fold_within before advancing the source head and rebuilding its masked catalog and empty-basis birth under the replacement identity.
 rust/crates/writer/src/pipeline/fork/import.rs	replay_image	shell	Applies each decoded source entry, checks owed erase coverage and enforces suffix_record and reaches_image before projection.
+rust/crates/writer/src/pipeline/fork/import.rs	replay_record	shell	Decodes and applies one suffix record; import_step::suffix_record judges where it ends.
+rust/crates/writer/src/pipeline/fork/import.rs	require_owed_sealed	shell	Finds the notice that the applied record owes and has it judged.
 rust/crates/writer/src/pipeline/fork/import.rs	require_sealed_erase	shell	Looks up the issuer, version and units of each candidate closure and enforces the erase obligation
+rust/crates/writer/src/pipeline/fork/import.rs	seals_erase	shell	Collects the facts of one closure for import_step::candidate and import_step::complete.
+rust/crates/writer/src/pipeline/fork/import.rs	standing_birth	shell	Returns the standing birth where import_step::retry_birth accepts it.
 rust/crates/writer/src/pipeline/fork/projection.rs	definitions	shell	reads the typed registry where the source has one
 rust/crates/writer/src/pipeline/fork/projection.rs	rebuild	shell	starts the catalog at the birth version and passes it to write_tables and seal
 rust/crates/writer/src/pipeline/fork/projection.rs	rows	shell	reads the filtered or the whole rows of a table at the cut
 rust/crates/writer/src/pipeline/fork/projection.rs	seal	shell	asks the coverage decision of the flush, then compares the named objects with those put
+rust/crates/writer/src/pipeline/fork/projection.rs	stored_of	shell	Looks up the objects that were stored for a table.
 rust/crates/writer/src/pipeline/fork/projection.rs	write	shell	refuses coverage or metadata of another database, then writes the checkpointed pages and publishes their keys
 rust/crates/writer/src/pipeline/fork/projection.rs	write_table	shell	puts one file with its sections; held_rows and section_generation hold its count and generation
 rust/crates/writer/src/pipeline/fork/projection.rs	write_tables	shell	reads each table in order, the batch times last, and leaves whether one is empty to is_empty

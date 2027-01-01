@@ -63,6 +63,10 @@ fn done(step: Result<()>) -> Told<ForkFence, Anomaly> {
     step.map_or_else(Told::Failed, |()| Told::Done)
 }
 
+fn marked(read: Result<u64>) -> Told<ForkFence, Anomaly> {
+    read.map_or_else(Told::Failed, Told::Marked)
+}
+
 trait IntoSettled {
     fn into_settled(self) -> Told<ForkFence, Anomaly>;
 }
@@ -110,6 +114,38 @@ fn untold(refusal: Refusal<Anomaly>) -> Anomaly {
         Refusal::Behind => rtdb_unit_store::lineage::fork_fence::fenced(),
         Refusal::Stray => Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "A step of an erase's publication answered another one"),
     }
+}
+
+fn unfinished(refusal: finish_run::Refusal<Anomaly>) -> Anomaly {
+    match refusal {
+        finish_run::Refusal::Failed(error) => error,
+        finish_run::Refusal::Stray => Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "A step of an erase's due answered another one"),
+    }
+}
+
+/// What this database records of the resolution of `erase`, for the operator that reads the incident.
+fn resolved_parts(current: &LineageErasures, erase: &rtdb_fold_core::erasure::FamilyErase) -> String {
+    match current.resolution_parts(erase.issuer, erase.position) {
+        Some(parts) => format!("{} records in this database and none after them names the rest of its rows, due by {}", parts.entries, parts.erase_by.0),
+        None => "no record in this database that names the rows it hides here".to_owned(),
+    }
+}
+
+/// The version that a database which was born on `root` begins at. `None` where the birth took over another database's history.
+fn first_version(root: &rtdb_fold_persisted::durable_roots::ColdRoot) -> Option<Version> {
+    use rtdb_fold_persisted::durable_roots::ColdRoot;
+
+    match root {
+        ColdRoot::Imported(imported) => Some(imported.birth_version()),
+        ColdRoot::Empty { .. } => Some(Version(0)),
+        ColdRoot::Fork(_) | ColdRoot::Root(_) => None,
+    }
+}
+
+/// Refuses a seat that another writer than the one at `epoch` holds, or that the log does not name any more.
+async fn require_seat_at(seat: &crate::home_log::LogSeat, epoch: AppendAuthority) -> Result<()> {
+    if seat.authority() != epoch { return Err(rtdb_log::errors::no_writer()); }
+    seat.require_current().await.map_err(rtdb_log::StorageRefusal::anomaly)
 }
 
 pub struct ErasureView<'a> {
@@ -235,21 +271,27 @@ impl ErasureWork<'_> {
         let chain = self.database.chain_of(descent).await?;
         let (mut failed, mut settled) = (None, true);
         for issuer in chain {
-            if rtdb_unit_store::ending::is_closed(self.database.store.as_ref(), issuer, rtdb_unit_contract::writer_kind::EndMark::Erases).await? {
-                continue;
-            }
-            let masked = mark.newest(*issuer.as_bytes());
-            let entries = rtdb_erase_ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await;
-            if let Ok(entries) = &entries && !rtdb_reclaim::needs_masking(entries.last().copied(), masked) { continue; }
-            let told = self.owe_root(issuer, root, masked).await;
-            let arming = self.database.erasure().arm_erasure(issuer).await;
-            let job = cover_step::job_of(told, arming, commits_wait);
-            let ran = self.dispatch_erase_job(issuer, root, arming, job).await;
-            settled &= cover_step::is_settled(job, ran.is_ok());
+            let (covered, ran) = self.cover_issuer(issuer, mark.newest(*issuer.as_bytes()), root, commits_wait).await?;
+            settled &= covered;
             record_first_failure(&mut failed, ran);
         }
         if settled { self.database.flush_cut.unrooted = None; }
         finish_first_failure(failed)
+    }
+
+    /// Covers what `issuer` erased through `masked` under `root`. Answers whether nothing of it is left, and how its job ended.
+    async fn cover_issuer(
+        &self, issuer: Uuid, masked: Option<u64>, root: (u64, [u8; 32]), commits_wait: bool,
+    ) -> Result<(bool, Result<()>)> {
+        let store = self.database.store.as_ref();
+        if rtdb_unit_store::ending::is_closed(store, issuer, rtdb_unit_contract::writer_kind::EndMark::Erases).await? { return Ok((true, Ok(()))); }
+        let entries = rtdb_erase_ledger::erase_ledger::listed(store, &self.database.options.domain, issuer).await;
+        if let Ok(entries) = &entries && !rtdb_reclaim::needs_masking(entries.last().copied(), masked) { return Ok((true, Ok(()))); }
+        let told = self.owe_root(issuer, root, masked).await;
+        let arming = self.database.erasure().arm_erasure(issuer).await;
+        let job = cover_step::job_of(told, arming, commits_wait);
+        let ran = self.dispatch_erase_job(issuer, root, arming, job).await;
+        Ok((cover_step::is_settled(job, ran.is_ok()), ran))
     }
 
     async fn dispatch_erase_job(&self, issuer: Uuid, root: (u64, [u8; 32]), arming: Arming, job: Job) -> Result<()> {
@@ -359,13 +401,17 @@ impl ErasureWork<'_> {
     fn local_closure_ready(&self) -> bool {
         let own = *self.database.options.database.as_bytes();
         let reading = self.database.erasure_reader.reading();
-        let single_member = self.database.seat.phase.prefix().is_some_and(|state| {
+        let own_marks = reading.as_ref().is_some_and(|read| read.mark().0.iter().all(|(database, _)| *database == own));
+        let has_unresolved = reading.as_ref().is_some_and(|read| read.erasures().has_unresolved());
+        erasure_step::fast_closure_ready(reading.is_some(), self.is_single_member() && own_marks, has_unresolved)
+    }
+
+    /// Whether no ancestor and no lost database stands before this one.
+    fn is_single_member(&self) -> bool {
+        self.database.seat.phase.prefix().is_some_and(|state| {
             let meta = &state.transactions.head().meta;
             meta.ancestors().is_empty() && meta.succeeds_loss().is_none()
-        });
-        let all_own = single_member && reading.as_ref().is_some_and(|read| read.mark().0.iter().all(|(database, _)| *database == own));
-        let has_unresolved = reading.as_ref().is_some_and(|read| read.erasures().has_unresolved());
-        erasure_step::fast_closure_ready(reading.is_some(), all_own, has_unresolved)
+        })
     }
 
     /// What a caller is told when an attempt to resolve a family erase failed with `cause`. It names the cause by its code
@@ -443,17 +489,19 @@ impl ErasureWork<'_> {
         if self.database.seat.phase.writer().is_none() || !self.database.erasure_reader.require_reading()?.erasures().has_unresolved() {
             return Ok(());
         }
-        let resolved = async {
-            self.finish_owed_erasure().await?;
-            while let Some(erase) = self.database.erasure_reader.require_reading()?.erasures().unresolved().into_iter().next() {
-                self.resolve_family_erase(erase).await?;
-            }
-            self.database.publish_exact_mirror();
-            Ok(())
-        }.await;
+        let resolved = self.resolve_every_erase().await;
         if let Err(error) = &resolved { self.report_parts_stalled(error); }
         self.database.erasure().report_due().await;
         resolved
+    }
+
+    async fn resolve_every_erase(&mut self) -> Result<()> {
+        self.finish_owed_erasure().await?;
+        while let Some(erase) = self.database.erasure_reader.require_reading()?.erasures().unresolved().into_iter().next() {
+            self.resolve_family_erase(erase).await?;
+        }
+        self.database.publish_exact_mirror();
+        Ok(())
     }
 
     /// Tells the operator that an erase still owes rows here after a failed attempt to name them, whether or not a record of
@@ -462,12 +510,8 @@ impl ErasureWork<'_> {
     fn report_parts_stalled(&self, error: &Anomaly) {
         if error.code == crate::errors::FLUSH_UNSETTLED { return; }
         let Some(read) = self.database.erasure_reader.reading() else { return };
-        let current = read.erasures();
-        for erase in current.unresolved() {
-            let named = match current.resolution_parts(erase.issuer, erase.position) {
-                Some(parts) => format!("{} records in this database and none after them names the rest of its rows, due by {}", parts.entries, parts.erase_by.0),
-                None => "no record in this database that names the rows it hides here".to_owned(),
-            };
+        for erase in read.erasures().unresolved() {
+            let named = resolved_parts(read.erasures(), &erase);
             let database = self.database.options.database;
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED.name,
@@ -482,15 +526,7 @@ impl ErasureWork<'_> {
     /// the last one, and no write, flush or job result passes before the resolution.
     async fn resolve_family_erase(&mut self, erase: rtdb_fold_core::erasure::FamilyErase) -> Result<()> {
         let mut next = None;
-        loop {
-            let read = self.database.erasure_reader.require_reading()?;
-            let current = read.erasures();
-            if !current.unresolved().contains(&erase) { return Ok(()); }
-            let part = current.resolution_parts(erase.issuer, erase.position).map_or(0, |parts| parts.entries);
-            if !erasure_step::resolution_part_matches(next, part) {
-                return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER,
-                    format!("The ledger does not show the last part of the resolution of the erase at {}", erase.position)));
-            }
+        while let Some(part) = self.next_part(&erase, next)? {
             let member = *self.database.options.database.as_bytes();
             let resolution = rtdb_tx::request::FamilyResolution::new(member, erase.clone(), part);
             let receipt = Box::pin(self.database.writes().apply_resolution(&resolution)).await?;
@@ -499,6 +535,19 @@ impl ErasureWork<'_> {
             self.refresh_ledgers_now().await?;
             next = Some(part + 1);
         }
+        Ok(())
+    }
+
+    /// The part of the resolution of `erase` that the ledger lacks, or `None` once it is resolved. Refuses a ledger that does
+    /// not show the part before `expected`.
+    fn next_part(&self, erase: &rtdb_fold_core::erasure::FamilyErase, expected: Option<u64>) -> Result<Option<u64>> {
+        let read = self.database.erasure_reader.require_reading()?;
+        let current = read.erasures();
+        if !current.unresolved().contains(erase) { return Ok(None); }
+        let part = current.resolution_parts(erase.issuer, erase.position).map_or(0, |parts| parts.entries);
+        if erasure_step::resolution_part_matches(expected, part) { return Ok(Some(part)); }
+        Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER,
+            format!("The ledger does not show the last part of the resolution of the erase at {}", erase.position)))
     }
 
     /// Resolves the family erase that a burst met with writes in flight, or that a write left to name, once they landed. The erase then waits neither
@@ -522,15 +571,8 @@ impl ErasureWork<'_> {
     /// Erases that take several records get one in each turn, so waiting writes go between them. A failure leaves them to a
     /// later write, after a pause, or to the next pass. Answers whether there was something to record.
     pub(super) async fn record_inherited_erases(&mut self) -> bool {
-        let Some(read) = self.database.erasure_reader.reading() else { return false };
-        let Ok(erases) = self.database.unapplied_lineage_masks(read.mark()) else { return false };
-        let Some(&(_, erase)) = erases.first() else { return false };
         let clock = self.database.monotonic();
-        let now = clock.now();
-        let remaining = self.database.unrecorded_erase.due(erase, now).saturating_duration_since(now).as_nanos();
-        if !erasure_step::inherited_erase_ready(
-            read.erasures().has_unresolved(), self.database.settled_prefix().is_ok(), remaining,
-        ) { return false; }
+        let Some(erase) = self.inherited_erase_due(clock.now()) else { return false };
         if let Err(error) = Box::pin(self.database.apply_lineage_mask_part()).await {
             self.database.unrecorded_erase.failed(erase, clock.now());
             tracing::warn!(database = %self.database.options.database, code = error.code.name,
@@ -538,6 +580,17 @@ impl ErasureWork<'_> {
             Box::pin(self.database.writes().recover_after_failure()).await;
         }
         true
+    }
+
+    /// The first erase of an ancestor that no record of this database names, where one may be recorded at `now`.
+    fn inherited_erase_due(&self, now: Tick) -> Option<u64> {
+        let read = self.database.erasure_reader.reading()?;
+        let Ok(erases) = self.database.unapplied_lineage_masks(read.mark()) else { return None };
+        let &(_, erase) = erases.first()?;
+        let remaining = self.database.unrecorded_erase.due(erase, now).saturating_duration_since(now).as_nanos();
+        erasure_step::inherited_erase_ready(
+            read.erasures().has_unresolved(), self.database.settled_prefix().is_ok(), remaining,
+        ).then_some(erase)
     }
 
     /// Checks the single-log flush gate retained by SHARD-v2 §5.1 K12.
@@ -598,21 +651,24 @@ impl ErasureWork<'_> {
     /// The act of the due that stands before every erase ([`ErasureView::arm_unfinished_erase`]), in the order of [`finish_run`].
     /// It answers whether the due may go: not while a record that this writer sent can still land, or an erase is left.
     pub async fn finish_erases(&mut self) -> Result<bool> {
-        use finish_run::{Ask, Refusal, Told};
-
         let Ok((end, _)) = Box::pin(drive(lent(finish_run::begin(), self), |(ask, work)| async move {
-            let told = match ask {
-                Ask::Settle => work.every_append_decided().map(Told::Settled),
-                Ask::Finish => work.database.apply_lineage_masks().await.and_then(|_| work.no_erase_is_left()).map(Told::Finished),
-                Ask::Report => work.database.erasure().report_owed().await
-                    .and_then(|reported| if reported { Ok(Told::Reported) } else { Err(rtdb_log::errors::no_writer()) }),
-            };
-            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), work))
+            let told = work.answer_finish(ask).await.unwrap_or_else(finish_run::Told::Failed);
+            Ok::<_, Infallible>((told, work))
         })).await;
-        end.map_err(|refusal| match refusal {
-            Refusal::Failed(error) => error,
-            Refusal::Stray => Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "A step of an erase's due answered another one"),
-        })
+        end.map_err(unfinished)
+    }
+
+    async fn answer_finish(&mut self, ask: finish_run::Ask) -> Result<finish_run::Told<Anomaly>> {
+        use finish_run::{Ask, Told};
+
+        match ask {
+            Ask::Settle => self.every_append_decided().map(Told::Settled),
+            Ask::Finish => {
+                self.database.apply_lineage_masks().await?;
+                self.no_erase_is_left().map(Told::Finished)
+            }
+            Ask::Report => if self.database.erasure().report_owed().await? { Ok(Told::Reported) } else { Err(rtdb_log::errors::no_writer()) },
+        }
     }
 
     /// Whether the log holds every record that this writer sent. One that recovers from an unknown answer is refused.
@@ -787,8 +843,6 @@ impl ErasureView<'_> {
     /// regional replacement names no ancestor, so its birth root is asked. `None` is a line whose begin nothing shows: that
     /// root retires like any other.
     async fn born_at(&self) -> Result<Option<Version>> {
-        use rtdb_fold_persisted::durable_roots::{ColdRoot, open_birth};
-
         let meta = &self.database.require_prefix()?.transactions.head().meta;
         if let Some(at) = erasure_step::ledger_birth_step(
             meta.succeeds_loss().is_some(), !meta.ancestors().is_empty(),
@@ -796,13 +850,9 @@ impl ErasureView<'_> {
         ) {
             return Ok(Some(Version(at)));
         }
-        let birth = open_birth(self.database.store.as_ref(), self.database.options.database).await?;
+        let birth = rtdb_fold_persisted::durable_roots::open_birth(self.database.store.as_ref(), self.database.options.database).await?;
         let Some(Ok(birth)) = birth.map(|image| image.and_then(|image| image.opened())) else { return Ok(None) };
-        Ok(match birth.root() {
-            ColdRoot::Imported(imported) => Some(imported.birth_version()),
-            ColdRoot::Empty { .. } => Some(Version(0)),
-            ColdRoot::Fork(_) | ColdRoot::Root(_) => None,
-        })
+        Ok(first_version(birth.root()))
     }
 
     /// The erase whose mark has to stand before `owed` is entered: the one that its notice names, or a newer one that the
@@ -837,20 +887,23 @@ impl ErasureView<'_> {
         let told = self.told_by_the_log()?;
         let (owed, remembered) = self.remembered_own_erases(told, known).await?;
         let proved = lost.proved(told, owed, &remembered);
-        if seat.authority() != epoch { return Err(rtdb_log::errors::no_writer()); }
-        seat.require_current().await.map_err(rtdb_log::StorageRefusal::anomaly)?;
+        require_seat_at(seat, epoch).await?;
         let silent = silent_mark_erase(&remembered, proved.is_some(), lost.reads_as_never_erased());
         let new = rtdb_unit_store::lineage::lost_mark::LostMark {
             database: options.database, writer_epoch: epoch.epoch.0, told_through: told.through(), owed,
             newest_entry: lost.newest_entry(), retired: lost.retired(), silent, outcome: lost_mark_outcome(proved),
         }.record(store).await?;
-        if let Some(erase) = silent {
-            if new { self.tell_silent_ledger(erase).await; }
-            if let Some(reporter) = &options.due_reporter { reporter.arm_erase_collection(options.database).await?; }
-            return Ok(false);
-        }
+        if let Some(erase) = silent { return self.leave_silent_mark(erase, new).await; }
         if new { options.incidents.record(self.lost_mark_incident(&lost, proved, &remembered)); }
         self.restore_proved_mark(epoch, lost, proved).await
+    }
+
+    /// Tells of a lost mark that reads as if nothing was ever erased, once, and has the erase collected again. No mark is put back.
+    async fn leave_silent_mark(&self, erase: u64, new: bool) -> Result<bool> {
+        if new { self.tell_silent_ledger(erase).await; }
+        let options = &self.database.options;
+        if let Some(reporter) = &options.due_reporter { reporter.arm_erase_collection(options.database).await?; }
+        Ok(false)
     }
 
     async fn load_lost_mark(&self) -> Result<Option<(&Arc<crate::home_log::LogSeat>, rtdb_erase_ledger::masking_mark::LostMark, Option<u64>)>> {
@@ -938,14 +991,17 @@ impl ErasureView<'_> {
         let Some(position) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else {
             return Ok(None);
         };
-        if let Some(marks) = self.database.options.masking_marks.as_ref() {
-            let erase = marks.read(self.database.options.database).await?.erase;
-            if erasure_step::unmarked_already_covered(erase, position) && let Some(at) = erase {
-                self.finish_mark_publication(at).await?;
-                return Ok(None);
-            }
-        }
-        Ok(Some(position))
+        Ok(if self.finish_covering_mark(position).await? { None } else { Some(position) })
+    }
+
+    /// Finishes the publication of a mark that covers the erase at `position` already. Answers whether one does.
+    async fn finish_covering_mark(&self, position: u64) -> Result<bool> {
+        let Some(marks) = self.database.options.masking_marks.as_ref() else { return Ok(false) };
+        let erase = marks.read(self.database.options.database).await?.erase;
+        if !erasure_step::unmarked_already_covered(erase, position) { return Ok(false); }
+        let Some(at) = erase else { return Ok(false) };
+        self.finish_mark_publication(at).await?;
+        Ok(true)
     }
 
     /// Writes the owed ledger entry when the writer that committed the erase stopped before writing it, and always
@@ -962,16 +1018,18 @@ impl ErasureView<'_> {
     /// publisher's instance is resumed by the next one.
     async fn publish_owed(&self, publisher: &Publisher<'_>, position: u64) -> std::result::Result<u64, Refusal<Anomaly>> {
         let first = owed_run::begin(position);
-        let Ok(end) = Box::pin(drive(first, |ask| async move {
-            Ok::<_, Infallible>(match ask {
-                Ask::Enter { at } => done(self.report_refused(at, self.write_ledger_entry(publisher.ledger, publisher.epoch, at).await)),
-                Ask::Arm { at } => done(self.arm_owed(at, publisher.wakes).await),
-                Ask::Settle { at } => self.settle_publication(at).await.into_settled(),
-                Ask::Mark { at } => self.publish_mask(publisher.ledger, at).await.map_or_else(Told::Failed, Told::Marked),
-                Ask::Close(fence) => done(ForkFence::close(&fence, self.database.store.as_ref()).await),
-            })
-        })).await;
+        let Ok(end) = Box::pin(drive(first, |ask| async move { Ok::<_, Infallible>(self.answer_owed(publisher, ask).await) })).await;
         end
+    }
+
+    async fn answer_owed(&self, publisher: &Publisher<'_>, ask: Ask<ForkFence>) -> Told<ForkFence, Anomaly> {
+        match ask {
+            Ask::Enter { at } => done(self.report_refused(at, self.write_ledger_entry(publisher.ledger, publisher.epoch, at).await)),
+            Ask::Arm { at } => done(self.arm_owed(at, publisher.wakes).await),
+            Ask::Settle { at } => self.settle_publication(at).await.into_settled(),
+            Ask::Mark { at } => marked(self.publish_mask(publisher.ledger, at).await),
+            Ask::Close(fence) => done(ForkFence::close(&fence, self.database.store.as_ref()).await),
+        }
     }
 
     async fn arm_owed(&self, position: u64, wakes: bool) -> Result<()> {
@@ -1290,14 +1348,7 @@ impl ErasureView<'_> {
         &self, root_moved: bool, raised: Option<rtdb_fold_persisted::history::RaisedFloor>, disposition: rtdb_fold_contract::obligations::Disposition,
     ) -> Result<bool> {
         let Some(raised) = raised else { return Ok(erasure_step::floor_collection_pending(root_moved, false, None)) };
-        let standing = match self.database.standing().await {
-            Ok(standing) => Some(standing),
-            Err(error) => {
-                tracing::warn!(database = %self.database.options.database, code = error.code.name,
-                    "The floor in force could not be read, so collection stays pending");
-                None
-            }
-        };
+        let standing = self.known_standing().await;
         if disposition == rtdb_fold_contract::obligations::Disposition::Serving
             && let Some(seat) = self.database.db_log.seat()
         {
@@ -1305,6 +1356,18 @@ impl ErasureView<'_> {
         }
         let flags = standing.map(|standing| floor_history_flags(&standing, raised));
         Ok(erasure_step::floor_collection_pending(root_moved, true, flags))
+    }
+
+    /// What the cell has on record of the database, where it can be read. Without it collection stays pending.
+    async fn known_standing(&self) -> Option<rtdb_writer_retention::standing::DatabaseStanding> {
+        match self.database.standing().await {
+            Ok(standing) => Some(standing),
+            Err(error) => {
+                tracing::warn!(database = %self.database.options.database, code = error.code.name,
+                    "The floor in force could not be read, so collection stays pending");
+                None
+            }
+        }
     }
 
     /// Derives this database's whole [`rtdb_history::attachment::due::DueSet`] at its folded head via Pass D's pure
@@ -1322,24 +1385,30 @@ impl ErasureView<'_> {
         let owed_erases = self.earliest_owed_deadline().await?.map(|due| (database, due)).into_iter().collect();
         let collection_pending = self.is_collection_pending(root_moved, meta.raised_floor(), disposition).await?;
         let evidence = rtdb_reclaim::DueEvidence { database, owed_erases, collection_pending, ending: None, disposal_remaining: false };
-        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-        let catalog = state.transactions.head().catalog();
-        let earliest_receipt_reclamation_micros = if catalog.table_catalog().entry(&receipts).is_some() {
-            let tries = catalog.tries(&receipts).await?;
-            rtdb_maintenance::jobs::ReceiptWork::from_files(&tries, None).next_witness.map(|h| h.0)
-        } else {
-            None
-        };
         let extra = rtdb_fold_contract::obligations::DeriveInput {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
-            earliest_receipt_reclamation_micros,
-            has_unfinished_erase: disposition == rtdb_fold_contract::obligations::Disposition::Serving
-                    && self.database.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()),
+            earliest_receipt_reclamation_micros: self.earliest_receipt_reclamation().await?,
+            has_unfinished_erase: self.owes_unfinished_erase(disposition),
             ..rtdb_fold_contract::obligations::DeriveInput::default()
         };
         let set = rtdb_fold_persisted::reclaim_dues::derive_from_reclaim(&evidence, &extra, disposition);
         Ok((ReportPosition::of_writer(writer_epoch, through), set))
+    }
+
+    /// When the first receipt in files can be reclaimed, in microseconds.
+    async fn earliest_receipt_reclamation(&self) -> Result<Option<i64>> {
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let catalog = self.database.require_prefix()?.transactions.head().catalog();
+        if catalog.table_catalog().entry(&receipts).is_none() { return Ok(None); }
+        let tries = catalog.tries(&receipts).await?;
+        Ok(rtdb_maintenance::jobs::ReceiptWork::from_files(&tries, None).next_witness.map(|h| h.0))
+    }
+
+    /// Whether a serving writer still has an erase to resolve, or cannot say that it has none.
+    fn owes_unfinished_erase(&self, disposition: rtdb_fold_contract::obligations::Disposition) -> bool {
+        disposition == rtdb_fold_contract::obligations::Disposition::Serving
+            && self.database.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved())
     }
 
     /// Reports this database's current [`rtdb_history::attachment::due::DueSet`] to Pass C's [`rtdb_fold_contract::obligations::DueReporter`].
@@ -1366,19 +1435,19 @@ impl ErasureView<'_> {
     /// [`Self::report_due`] for a caller that has to know. False where this writer may not report any more: its successor does.
     async fn report_owed(&self) -> Result<bool> {
         let Some(reporter) = self.database.options.due_reporter.clone() else { return Ok(true) };
-        let Some(expected) = self.authority_epoch() else { return Ok(false) };
-        if !erasure_step::report_authority_valid(true, self.seat_fenced()) {
-            return Ok(false);
-        }
-        let Some(seat) = self.database.db_log.seat() else { return Ok(false) };
-        if seat.require_current().await.is_err() {
-            return Ok(false);
-        }
+        let Some(expected) = self.reporting_epoch().await else { return Ok(false) };
         let (position, set) = self.due_report(false, rtdb_fold_contract::obligations::Disposition::Serving).await?;
         if !erasure_step::report_still_valid(self.authority_epoch(), expected, position.writer_epoch, self.seat_fenced()) {
             return Ok(false);
         }
         reporter.report(self.database.options.database, position, &set).await.map(|()| true)
+    }
+
+    /// The epoch of the writer that may report now. `None` for one that is fenced or no longer holds the log.
+    async fn reporting_epoch(&self) -> Option<u64> {
+        let expected = self.authority_epoch()?;
+        if !erasure_step::report_authority_valid(true, self.seat_fenced()) { return None; }
+        self.database.db_log.seat()?.require_current().await.is_ok().then_some(expected)
     }
 
     /// Arms the due that has a writer of this database finish the erase that this one is about to record, or remove the copies

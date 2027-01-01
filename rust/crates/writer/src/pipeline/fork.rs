@@ -205,12 +205,7 @@ impl Forks<'_> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if at.is_none() {
-            self.database.flush_writer().flush_down(writer_epoch).await?;
-            if !self.database.require_prefix()?.transactions.head().live().last_writes().is_empty() {
-                return Err(Anomaly::from_code(crate::errors::RETAINED_ROOT, "Rows remain unflushed at the head"));
-            }
-            // A definition or control record since the newest root is in no root until one is cut through it.
-            self.database.flush_writer().publish_catalog(writer_epoch).await?;
+            self.publish_whole_head(writer_epoch).await?;
         }
         let state = self.database.require_prefix()?;
         let (through, root) = state.root_history.newest_covered(at.map(|lsn| lsn.0)).ok_or_else(basis_retired)?;
@@ -355,12 +350,9 @@ impl Forks<'_> {
             let depth = child_depth(&self.database.require_prefix()?.transactions.head().meta)?;
             let state = self.database.require_prefix()?;
             let frontier = state.stream.version(state.head)?;
-            let reaching = state.newest_root().map(|record| &record.root_publish)
-                .filter(|publish| step::retained_frontier(publish.covers_version(frontier), state.root_history.covers((publish.through.0, publish.root))));
-            let registered = match (admitted, reaching) {
-                (Some(admitted), _) => admitted,
-                (None, Some(publish)) => self.registered_root(publish.through, publish.root).await?,
-                (None, None) => self.local_retained_root_covering(frontier).await?.0,
+            let registered = match admitted {
+                Some(admitted) => admitted,
+                None => self.root_reaching(frontier).await?,
             };
             let (at, root) = registered.identity();
             let parent_witnessed = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
@@ -373,6 +365,29 @@ impl Forks<'_> {
                 parent, exact, birth_time, witnessed_floor: parent_witnessed, owed,
             }.with_witnessed_floor(witnessed.lower().timestamp()))
         }).await
+    }
+
+    /// Flushes every row of the head and publishes a root of it.
+    async fn publish_whole_head(&mut self, writer_epoch: super::AppendAuthority) -> Result<()> {
+        self.database.flush_writer().flush_down(writer_epoch).await?;
+        if !self.database.require_prefix()?.transactions.head().live().last_writes().is_empty() {
+            return Err(Anomaly::from_code(crate::errors::RETAINED_ROOT, "Rows remain unflushed at the head"));
+        }
+        // A definition or control record since the newest root is in no root until one is cut through it.
+        self.database.flush_writer().publish_catalog(writer_epoch).await?;
+        Ok(())
+    }
+
+    /// A registered root that reaches `frontier`: the newest one where it does and is retained, or else a new one.
+    async fn root_reaching(&mut self, frontier: Version) -> Result<RegisteredRetainedRoot> {
+        let state = self.database.require_prefix()?;
+        let newest = state.newest_root().map(|record| &record.root_publish)
+            .filter(|publish| step::retained_frontier(publish.covers_version(frontier), state.root_history.covers((publish.through.0, publish.root))))
+            .map(|publish| (publish.through, publish.root));
+        match newest {
+            Some((through, root)) => self.registered_root(through, root).await,
+            None => Ok(self.local_retained_root_covering(frontier).await?.0),
+        }
     }
 
     /// The cut that this database's registered root object carries, and the family erases that root still owes.
@@ -406,21 +421,10 @@ impl Forks<'_> {
         terms: BirthTerms,
     ) -> Result<ColdImage> {
         Box::pin(async move {
-            let database = self.database.options.database;
-            let id = durable.cursor().database();
-            if id.uuid() != database || lost.durable_root(id).await.map_err(rtdb_log::StorageRefusal::anomaly)?.as_ref() != Some(durable) {
-                return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor requires the installed root of its parent"));
-            }
-            let image = rtdb_fold_persisted::durable_roots::object_at(
-                self.database.store.as_ref(), database, durable.cursor().through(),
-                rtdb_fold_persisted::durable_roots::RootNamed::Object(durable.digest()),
-            ).await?;
-            if !durable.matches(&image.root) { return Err(unrooted()); }
-            let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            let parent = own_cut(&image)?;
-            if parent != RootCut::installed(durable) { return Err(unrooted()); }
+            self.require_installed(lost, durable).await?;
+            let (image, parent, root) = self.installed_image(durable).await?;
             let registered = RegisteredRetainedRoot::require_published(
-                self.database.store.as_ref(), self.database.options.database, parent.through, root.root_publish.root,
+                self.database.store.as_ref(), self.database.options.database, parent.through, root,
             ).await?;
             let (point, PinnedFork { owner, owed, .. }) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let witnessed = lost.time_window().await?;
@@ -506,18 +510,37 @@ impl Forks<'_> {
         ).await?;
         let version = opened.cut().version();
         let time = opened.recorded_time().unwrap_or(Timestamp::MIN);
-        if !step::time_agrees(asserted_time.map(|asserted| asserted.0), time.0) {
-            return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "The exact fork cut disagrees with its recorded time"));
-        }
+        require_recorded_time(asserted_time, time)?;
         rtdb_unit_store::lineage::require_fork_cut(self.database.store.as_ref(), database, version.0).await?;
         rtdb_erase_ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, database, version.0,
         ).await?;
-        let exact = step::needs_exact_cut(matches!(from, ForkFrom::Head), version.0, publication.frontier.0).then_some((version, time));
         Ok(ForkSelection {
-            cap: opened.effective_cap(), exact, window: head.meta.readable_window(),
+            cap: opened.effective_cap(), exact: exact_cut(from, version, publication.frontier, time), window: head.meta.readable_window(),
             witnessed_floor: head.meta.witnessed_lo(),
         })
+    }
+
+    /// Refuses a loss successor whose lost parent has another installed root than `durable`.
+    async fn require_installed(&self, lost: &dyn rtdb_log::RtdbLog, durable: &rtdb_log::DurableRoot) -> Result<()> {
+        let id = durable.cursor().database();
+        if id.uuid() != self.database.options.database || lost.durable_root(id).await.map_err(rtdb_log::StorageRefusal::anomaly)?.as_ref() != Some(durable) {
+            return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor requires the installed root of its parent"));
+        }
+        Ok(())
+    }
+
+    /// The root object that `durable` names, its cut, and the digest of the catalog that it publishes.
+    async fn installed_image(&self, durable: &rtdb_log::DurableRoot) -> Result<(ColdImage, RootCut, [u8; 32])> {
+        let image = rtdb_fold_persisted::durable_roots::object_at(
+            self.database.store.as_ref(), self.database.options.database, durable.cursor().through(),
+            rtdb_fold_persisted::durable_roots::RootNamed::Object(durable.digest()),
+        ).await?;
+        if !durable.matches(&image.root) { return Err(unrooted()); }
+        let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
+        let parent = own_cut(&image)?;
+        if parent != RootCut::installed(durable) { return Err(unrooted()); }
+        Ok((image, parent, root.root_publish.root))
     }
 }
 
@@ -528,11 +551,24 @@ fn basis_request(from: ForkFrom) -> (BasisRequest, Option<Timestamp>) {
         ForkFrom::AsOf(time) => (BasisRequest::AsOf(time), None),
         ForkFrom::Position(position) => (BasisRequest::Exact(Version(position)), None),
         ForkFrom::Exact { position, time } => (BasisRequest::Exact(Version(position)), Some(time)),
-        ForkFrom::Bitemporal { system_time, position, .. } => {
-            let (cut, asserted) = step::bitemporal_cut(system_time.map(|time| time.0), position);
-            (cut.into(), asserted.map(Timestamp))
-        }
+        ForkFrom::Bitemporal { system_time, position, .. } => bitemporal_request(system_time, position),
     }
+}
+
+fn bitemporal_request(system_time: Option<Timestamp>, position: Option<u64>) -> (BasisRequest, Option<Timestamp>) {
+    let (cut, asserted) = step::bitemporal_cut(system_time.map(|time| time.0), position);
+    (cut.into(), asserted.map(Timestamp))
+}
+
+/// Refuses an exact cut whose caller asserts another time than the recorded one.
+fn require_recorded_time(asserted: Option<Timestamp>, recorded: Timestamp) -> Result<()> {
+    if step::time_agrees(asserted.map(|asserted| asserted.0), recorded.0) { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::FORK_PARENT, "The exact fork cut disagrees with its recorded time"))
+}
+
+/// The cut that the child records beside the root it is born on, where that root ends elsewhere.
+fn exact_cut(from: ForkFrom, version: Version, frontier: Version, time: Timestamp) -> Option<(Version, Timestamp)> {
+    step::needs_exact_cut(matches!(from, ForkFrom::Head), version.0, frontier.0).then_some((version, time))
 }
 
 impl From<CutRequest> for BasisRequest {

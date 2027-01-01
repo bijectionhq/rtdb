@@ -36,6 +36,13 @@ struct Birth<'h> {
     stored: BTreeMap<rtdb_storage_encoding::id::TableRef, InStore>,
 }
 
+/// What was put for `table`, or `none`.
+fn stored_of<'s>(
+    stored: &'s BTreeMap<rtdb_storage_encoding::id::TableRef, InStore>, table: &rtdb_storage_encoding::id::TableRef, none: &'s InStore,
+) -> &'s InStore {
+    stored.get(table).unwrap_or(none)
+}
+
 /// The position and the time at which the rows of `cut` are read.
 fn read_point(cut: Cut) -> (u64, Timestamp) { (cut.basis.position(), cut.system_time) }
 
@@ -167,7 +174,7 @@ impl<'a> Projection<'a> {
         let none = InStore::default();
         for table in catalog.tables().cloned().chain(stored.keys().cloned()).collect::<BTreeSet<_>>() {
             let files = catalog.tries(&table).await?;
-            if !stored.get(&table).unwrap_or(&none).are(files.files().iter().flat_map(|file| file.descriptor.object_names())) {
+            if !stored_of(&stored, &table, &none).are(files.files().iter().flat_map(|file| file.descriptor.object_names())) {
                 return Err(Anomaly::from_code(crate::errors::ROOT_NAMES_UNSTORED, "A rebuilt catalog names other objects than were stored for it"));
             }
         }
