@@ -1153,6 +1153,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	within_frontier	shell	App
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (adapter-feeds/src/feeds/adapter_read.rs)
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	admit	shell	Passes the selected queries and definitions to populate_table_zone_maps.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	advance_primary	shell	Applies the drain and end decisions from range_progress to the current walk.
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	answer_schema	shell	Maps a missing shared_schema result to the query layer’s unknown_table error for the requested name.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_primary_range	shell	Visits slices for each binary key and observes the key only after the history fits, rolling it back when PrimaryWalk ends before it.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_series_columns	shell	Charges and converts authorized row pages selected by series_columns into Arrow batches with the same resume key.
@@ -1215,6 +1216,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_entries	shell	thin 
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_request	shell	collects residual filter inputs and the row metadata obligations for plan_index_coverage
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_row_shape	shell	collects system and requested columns and uses asks_presence for the existence shortcut
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_walk	shell	routes counts and ordered pages through the seek planner, keeps_primary_walk and leaves_id_order
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covers	shell	Projects the cut position, time and stored bounds into cross_commit_defs_cover, which decides coverage including database and file count equality.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_columnar_cells	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_projected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_rank_groups	shell	Validates binary keys and visits the histories of each ranked group.
@@ -1277,6 +1279,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	materializes_page	shell	Appl
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	merge_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	nested_cell_value	shell	Dispatches the nested decoder selected by stored_layout.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	nested_value	shell	reads one nested value, its backfill or null
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	new	shell	Allocates one empty OnceLock per registry key and shares the same definitions map through Arc.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	not_typed	shell	Constructs the typed table anomaly for a nonbinary row id.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	not_typed_index	shell	Reports a nonbinary index key as a corrupt section.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	observe_physical_read	shell	Opens an isolated I/O view when observe_io admits the scope and the physical read tracing target is enabled.
@@ -1334,6 +1337,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	redeem_count	shell	Opens and
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	register_visible_definition	shell	Decodes a visible registry put into the definition map.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	registered	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	registered_with_bounds	shell	Seeks the registry once and decodes each visible put; covering_position and narrowed_window fold the bounds over every event, visible or not.
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	registry_at	shell	Opens ordered ranges for the definitions table and passes the same cut, capture and read budget to definitions_at_cut.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	registry_definitions	shell	opens the definitions at the cut and passes them to registered; open callees: open (adapter-feeds/src/ordered_reads.rs or adapter-feeds/src/read_capture.rs), registered (this file)
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	release_unused_window_charge	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	require_complete_places	shell	place_window_complete decides; names the refusal
@@ -1351,6 +1355,7 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	seek_limited_ranges	shell	th
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	seek_rank_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	selection_tables	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	share	shell	passes the slices to the kernel for one source or for several
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	shared_schema	shell	Clones the named slot’s Arc on a hit. On a miss, OnceLock publishes the schema cloned from the same registry key and returns the winning Arc.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	shared_table_def	shell	Looks the table up in the definitions captured with the reader and clones its Arc.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	shared_table_defs	shell	Copies the table definition of each entry behind its own Arc, under the same name.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	shares_buffers	shell	compares the stored types with that of the wire; may_share_buffers decides
