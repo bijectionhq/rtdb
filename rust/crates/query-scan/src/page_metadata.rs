@@ -92,15 +92,22 @@ impl PageTest {
         match expr {
             Expr::Unary { op: UnaryOp::IsNull, expr } => Ok(Self::missing(tested_column(scan, expr))),
             Expr::In { expr, values, negated: false } => Self::member(tested_column(scan, expr), values, seed, zone, evaluate).await,
-            Expr::Binary { op: op @ (BinaryOp::And | BinaryOp::Or), left, right } => {
-                let left = Box::pin(Self::build(left, scan, seed, zone, evaluate)).await?;
-                let right = Box::pin(Self::build(right, scan, seed, zone, evaluate)).await?;
-                let both = vec![left, right];
-                Ok(if *op == BinaryOp::And { all(both) } else { any(both) })
-            }
-            Expr::Binary { op, left, right } if is_ordering(*op) => Self::sided(*op, left, right, scan, seed, zone, evaluate).await,
+            Expr::Binary { op, left, right } => Self::binary(*op, left, right, scan, seed, zone, evaluate).await,
             _ => Ok(Self::Always),
         }
+    }
+
+    async fn binary<'scan, F>(
+        op: BinaryOp, left: &'scan Expr, right: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId,
+        evaluate: &impl Fn(&'scan Expr) -> F,
+    ) -> Result<Self>
+    where F: Future<Output = Result<Value>> {
+        if is_ordering(op) { return Self::sided(op, left, right, scan, seed, zone, evaluate).await; }
+        if !matches!(op, BinaryOp::And | BinaryOp::Or) { return Ok(Self::Always); }
+        let left = Box::pin(Self::build(left, scan, seed, zone, evaluate)).await?;
+        let right = Box::pin(Self::build(right, scan, seed, zone, evaluate)).await?;
+        let both = vec![left, right];
+        Ok(if op == BinaryOp::And { all(both) } else { any(both) })
     }
 
     /// The test of a comparison between constants, or `None` for any other predicate. A comparison that fails is left to the
@@ -108,10 +115,7 @@ impl PageTest {
     async fn constant<'scan, F>(expr: &'scan Expr, evaluate: &impl Fn(&'scan Expr) -> F) -> Option<Self>
     where F: Future<Output = Result<Value>> {
         if !compares_constants(expr) { return None; }
-        let truth = match evaluate(expr).await {
-            Ok(value) => Some(matches!(value, Value::Bool(true))),
-            Err(_) => None,
-        };
+        let truth = page_metadata_step::known_truth(evaluate(expr).await.map(|value| matches!(value, Value::Bool(true))));
         Some(if page_metadata_step::leaves_rows(truth) { Self::Always } else { Self::Never })
     }
 
@@ -133,13 +137,14 @@ impl PageTest {
         let mut tests = Vec::with_capacity(values.len());
         for item in values {
             let value = evaluate(item).await?;
-            if matches!(value, Value::Null | Value::Undefined) {
-                tests.push(Self::Never);
-            } else {
-                tests.push(Self::comparison(BinaryOp::Eq, Compared::of(column, zone), value, true, seed)?);
-            }
+            tests.push(Self::member_value(Compared::of(column, zone), value, seed)?);
         }
         Ok(any(tests))
+    }
+
+    fn member_value(compared: Compared<'_>, value: Value, seed: StatsSeed) -> Result<Self> {
+        if matches!(value, Value::Null | Value::Undefined) { return Ok(Self::Never); }
+        Self::comparison(BinaryOp::Eq, compared, value, true, seed)
     }
 
     /// The test of `left op right`, where one of them is a column and the other a constant.
@@ -166,7 +171,11 @@ impl PageTest {
         let Some(relation) = op.relation().filter(|relation| *relation != Relation::NotEq) else { return Ok(Self::Always) };
         let relation = if column_first { relation } else { mirrored(relation) };
         if relation != Relation::Eq { return Ok(Self::ordered(relation, compared, value)); }
-        Ok(match &value {
+        Self::equality(compared, &value, seed)
+    }
+
+    fn equality(compared: Compared<'_>, value: &Value, seed: StatsSeed) -> Result<Self> {
+        Ok(match value {
             // A URI equals every other spelling of itself, and the page records spellings.
             Value::Uri(_) => Self::Always,
             Value::List(items) | Value::FixedSizeList(items) =>
@@ -197,20 +206,24 @@ impl PageTest {
 
     /// The test of a column that equals a list of these `items`, or holds each of them.
     fn elements(column: &str, items: impl Iterator<Item = impl AsRef<Value>>, seed: StatsSeed) -> Result<Self> {
-        let is_units = column == COL_UNITS;
         let mut tests = Vec::new();
         for item in items {
             let item = item.as_ref();
             if matches!(item, Value::Uri(_)) { continue; }
             let Some(bytes) = byte_slice(item) else { continue };
-            tests.push(Self::Column(ColumnTest::ListElementByteEq {
-                column: column.to_owned(),
-                bytes: bytes.to_vec(),
-                positions: BloomFilter::byte_value_positions(item, seed)?,
-                unit_digest: page_metadata_step::digest_element(is_units, matches!(item, Value::Binary(_))).then(|| KeyId::of(bytes).0),
-            }));
+            tests.push(Self::element(column, item, bytes, seed)?);
         }
         Ok(all(tests))
+    }
+
+    fn element(column: &str, item: &Value, bytes: &[u8], seed: StatsSeed) -> Result<Self> {
+        let digest = page_metadata_step::digest_element(column == COL_UNITS, matches!(item, Value::Binary(_)));
+        Ok(Self::Column(ColumnTest::ListElementByteEq {
+            column: column.to_owned(),
+            bytes: bytes.to_vec(),
+            positions: BloomFilter::byte_value_positions(item, seed)?,
+            unit_digest: digest.then(|| KeyId::of(bytes).0),
+        }))
     }
 
     /// The test of a number, date-time, time or duration on the summary's scale of doubles.
@@ -265,23 +278,36 @@ impl PageTest {
     }
 }
 
+fn value_summary<'page>(
+    columns: &'page LeafStatistics<'_>, root: Option<ColumnStatistics<'page>>, column: Option<ColumnStatistics<'page>>, beside: bool,
+) -> Seen<ColumnStatistics<'page>> {
+    let empty = page_metadata_step::holds_nothing(Some(root.is_some()), root.and_then(|column| column.count()));
+    Seen { summarized: !columns.is_empty(), column, empty, beside }
+}
+
+fn element_summary<'page>(
+    columns: &'page LeafStatistics<'_>, root: Option<ColumnStatistics<'page>>, name: &str,
+) -> (Option<ColumnStatistics<'page>>, bool) {
+    let element = columns.list_element_column(name);
+    (element.or(root), element.is_none())
+}
+
+fn holds_beside(root: Option<ColumnStatistics<'_>>, flavour: &str) -> bool {
+    root.is_some_and(|column| !column.holds_only(flavour))
+}
+
 impl ColumnTest {
     /// What the page's `columns` say to this test.
     fn seen<'page>(&self, columns: &'page LeafStatistics<'_>) -> Seen<ColumnStatistics<'page>> {
         let root = columns.root_column(self.column());
-        let holds_beside = |flavour: &str| root.is_some_and(|column| !column.holds_only(flavour));
         let (column, beside) = match self {
             Self::Missing { .. } => return missing_of(columns, root),
-            Self::Numeric { flavour, ordering, .. } => (root, *ordering && holds_beside(flavour)),
-            Self::ByteRange { .. } => (root, holds_beside("bytes")),
-            Self::ListElementByteEq { column, .. } => {
-                let element = columns.list_element_column(column);
-                (element.or(root), element.is_none())
-            }
+            Self::Numeric { flavour, ordering, .. } => (root, page_metadata_step::numeric_beside(*ordering, holds_beside(root, flavour))),
+            Self::ByteRange { .. } => (root, holds_beside(root, "bytes")),
+            Self::ListElementByteEq { column, .. } => element_summary(columns, root, column),
             Self::ByteEq { .. } | Self::Presence { .. } => (root, false),
         };
-        let empty = page_metadata_step::holds_nothing(Some(root.is_some()), root.and_then(|column| column.count()));
-        Seen { summarized: !columns.is_empty(), column, empty, beside }
+        value_summary(columns, root, column, beside)
     }
 
     /// The name of the tested column.
@@ -294,11 +320,9 @@ impl ColumnTest {
     /// Whether the values of the tested kind that `column` summarizes may satisfy this test.
     fn meets(&self, column: ColumnStatistics<'_>) -> Result<bool> {
         Ok(match self {
-            Self::Numeric { flavour, least, greatest, may_have_legacy_date64, .. } => {
-                let held = numeric_held(column, flavour, *may_have_legacy_date64);
-                // Even distinct i64s can round to the same f64. The residual owns strictness.
-                held.may_meet(Bound::Included(*least), Bound::Included(*greatest))
-            }
+            // Even distinct i64s can round to the same f64. The residual owns strictness.
+            Self::Numeric { flavour, least, greatest, may_have_legacy_date64, .. } =>
+                numeric_held(column, flavour, *may_have_legacy_date64).may_meet(Bound::Included(*least), Bound::Included(*greatest)),
             Self::ByteRange { relation, value, .. } => may_hold_ordered(column, *relation, value),
             Self::ByteEq { bytes, positions, .. } | Self::ListElementByteEq { bytes, positions, .. } =>
                 may_hold_bytes(column, bytes, positions)?,
@@ -326,7 +350,7 @@ fn is_ordering(op: BinaryOp) -> bool {
 
 fn compares_constants(expr: &Expr) -> bool {
     match expr {
-        Expr::Binary { op, left, right } => is_ordering(*op) && is_constant(left) && is_constant(right),
+        Expr::Binary { op, left, right } => page_metadata_step::constant_order(is_ordering(*op), is_constant(left), is_constant(right)),
         Expr::In { expr, values, .. } => is_constant(expr) && values.iter().all(is_constant),
         _ => false,
     }
@@ -423,6 +447,12 @@ fn number_double(value: &Value) -> Option<f64> {
         Value::I16(v) => f64::from(*v),
         Value::I32(v) => f64::from(*v),
         Value::I64(v) => *v as f64,
+        other => return float_double(other),
+    })
+}
+
+fn float_double(value: &Value) -> Option<f64> {
+    Some(match value {
         Value::F32(v) => f64::from(*v),
         Value::F64(v) => *v,
         _ => return None,
@@ -481,7 +511,7 @@ fn required_column(scan: &Scan) -> Option<&Field> {
     let [Expr::Unary { op: UnaryOp::IsNotNull, expr }] = scan.predicates.as_slice() else { return None };
     let Expr::Column { id, .. } = expr.as_ref() else { return None };
     let mut fields = scan.columns.iter().filter(|field| field.id == *id);
-    let (Some(field), None) = (fields.next(), fields.next()) else { return None };
+    let field = page_metadata_step::unique(fields.next(), fields.next().is_some())?;
     page_counts_nulls(field).then_some(field)
 }
 
@@ -491,9 +521,11 @@ pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafSt
     }
     let Some(field) = required_column(scan) else { return true };
     let mut matching = columns.named(&field.name).filter(|column| page_metadata_step::may_be_root(column.flag("root-col?")));
-    let (Some(column), None) = (matching.next(), matching.next()) else {
-        return true;
-    };
+    let Some(column) = page_metadata_step::unique(matching.next(), matching.next().is_some()) else { return true; };
+    nonempty_root(column)
+}
+
+fn nonempty_root(column: ColumnStatistics<'_>) -> bool {
     let empty = page_metadata_step::holds_nothing(column.flag("root-col?"), column.count());
     let Ok(kept) = may_match(
         &SkipTest::Column(()),

@@ -148698,6 +148698,12 @@
     },
     "rust/crates/query-scan": {
       "required": {
+        "rtdb_query_scan::page_metadata::page_metadata_step::unique": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+        "rtdb_query_scan::projection::projection_step::show_positions": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::page_metadata::page_metadata_step::numeric_beside": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+        "rtdb_query_scan::page_metadata::page_metadata_step::known_truth": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+        "rtdb_query_scan::projection::projection_step::funding": "rust/crates/query-scan/src/projection_step.rs",
+        "rtdb_query_scan::page_metadata::page_metadata_step::constant_order": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
         "rtdb_query_scan::source::source_step::visit_result": "rust/crates/query-scan/src/source_step.rs",
         "rtdb_query_scan::point_settling::point_settling_step::stops_search": "rust/crates/query-scan/src/point_settling_step.rs",
         "rtdb_query_scan::bound_merge::bound_merge_step::retire_exact": "rust/crates/query-scan/src/bound_merge_step.rs",
@@ -148854,6 +148860,42 @@
         "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
+        "query_scan_unique": {
+          "function": "rtdb_query_scan::page_metadata::page_metadata_step::unique",
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "if ambiguous { None } else { first }",
+          "replace": "if ambiguous { first } else { None }"
+        },
+        "query_scan_show_positions": {
+          "function": "rtdb_query_scan::projection::projection_step::show_positions",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "    requested && evidence\n}",
+          "replace": "    requested || evidence\n}"
+        },
+        "query_scan_numeric_beside": {
+          "function": "rtdb_query_scan::page_metadata::page_metadata_step::numeric_beside",
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "    ordering && other\n}",
+          "replace": "    ordering || other\n}"
+        },
+        "query_scan_known_truth": {
+          "function": "rtdb_query_scan::page_metadata::page_metadata_step::known_truth",
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "Err(_deferred) => None,",
+          "replace": "Err(_deferred) => Some(false),"
+        },
+        "query_scan_funding": {
+          "function": "rtdb_query_scan::projection::projection_step::funding",
+          "file": "rust/crates/query-scan/src/projection_step.rs",
+          "find": "Funding::Attach(held) } else { Funding::Begin(held)",
+          "replace": "Funding::Begin(held) } else { Funding::Attach(held)"
+        },
+        "query_scan_constant_order": {
+          "function": "rtdb_query_scan::page_metadata::page_metadata_step::constant_order",
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "    ordered && left && right\n}",
+          "replace": "    ordered && left\n}"
+        },
         "query_scan_visit_result": {
           "function": "rtdb_query_scan::source::source_step::visit_result",
           "file": "rust/crates/query-scan/src/source_step.rs",

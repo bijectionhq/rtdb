@@ -26892,6 +26892,7 @@ rust/crates/query-scan/src/observation.rs	record_decoded	shell	Visits each decod
 rust/crates/query-scan/src/observation.rs	record_join_filter_build	shell	The discarding observer never retains a join filter handle.
 rust/crates/query-scan/src/observation.rs	record_scan	shell	The discarding observer consumes a scan delta without recording it.
 rust/crates/query-scan/src/observation.rs	visit_arrow_buffers	shell	Executes the traversal steps on Arrow value buffers, validity and children.
+rust/crates/query-scan/src/page_metadata.rs	binary	shell	delegates ordering to sided and evaluates both logical operands left to right
 rust/crates/query-scan/src/page_metadata.rs	build	shell	hands each kind of predicate to its own builder
 rust/crates/query-scan/src/page_metadata.rs	byte_slice	shell	the bytes of each kind of value, one arm each
 rust/crates/query-scan/src/page_metadata.rs	clock_of	shell	how each stored kind tells a time, one arm each
@@ -26899,10 +26900,15 @@ rust/crates/query-scan/src/page_metadata.rs	column	shell	the name in each kind o
 rust/crates/query-scan/src/page_metadata.rs	compares_constants	shell	whether each operand of a comparison is a constant
 rust/crates/query-scan/src/page_metadata.rs	comparison	shell	hands a relation and a value to the builder of their kind
 rust/crates/query-scan/src/page_metadata.rs	constant	shell	evaluates a comparison of constants for `leaves_rows`
+rust/crates/query-scan/src/page_metadata.rs	element	shell	builds Bloom positions and the digest_element-selected unit digest
+rust/crates/query-scan/src/page_metadata.rs	element_summary	shell	returns element statistics or root evidence with the missing-element flag
 rust/crates/query-scan/src/page_metadata.rs	elements	shell	builds byte tests for list elements and asks digest_element which elements supply erasure-unit digests
 rust/crates/query-scan/src/page_metadata.rs	equal	shell	the test of the summary that a value has
+rust/crates/query-scan/src/page_metadata.rs	equality	shell	dispatches URI, list and scalar equality to their respective summary tests
+rust/crates/query-scan/src/page_metadata.rs	float_double	shell	widens floating point values to the numeric summary scale
 rust/crates/query-scan/src/page_metadata.rs	for_scan	shell	builds the test of each predicate of a scan
 rust/crates/query-scan/src/page_metadata.rs	for_visibility	shell	the test for any of the allowed labels
+rust/crates/query-scan/src/page_metadata.rs	holds_beside	shell	projects the root column flavour evidence
 rust/crates/query-scan/src/page_metadata.rs	is_byte_backed	shell	names the kinds that are stored as bytes
 rust/crates/query-scan/src/page_metadata.rs	is_constant	shell	names the two kinds of constant expressions
 rust/crates/query-scan/src/page_metadata.rs	is_ordering	shell	names the five comparisons that a summary tests
@@ -26914,9 +26920,11 @@ rust/crates/query-scan/src/page_metadata.rs	may_satisfy_not_null	shell	reads the
 rust/crates/query-scan/src/page_metadata.rs	meets	shell	asks the summary that belongs to each kind of test
 rust/crates/query-scan/src/page_metadata.rs	meets_zone_map	shell	asks the zone map about the digest selected by unit_probe and retains pages for all other tests
 rust/crates/query-scan/src/page_metadata.rs	member	shell	evaluates each value of a list and joins their tests
+rust/crates/query-scan/src/page_metadata.rs	member_value	shell	maps missing list values to Never before requesting an equality comparison
 rust/crates/query-scan/src/page_metadata.rs	meta_double	shell	the double of a number, or else of a time
 rust/crates/query-scan/src/page_metadata.rs	missing	shell	the test of `IS NULL` where `counts_nulls` admits the column
 rust/crates/query-scan/src/page_metadata.rs	missing_of	shell	hands the count of a column to `holds_every_row`
+rust/crates/query-scan/src/page_metadata.rs	nonempty_root	shell	passes holds_nothing evidence to may_match for the single root
 rust/crates/query-scan/src/page_metadata.rs	number_double	shell	the double of each kind of number, one arm each
 rust/crates/query-scan/src/page_metadata.rs	numeric	shell	the closed range of a constant under the stated premise DOUBLE-SCALE
 rust/crates/query-scan/src/page_metadata.rs	numeric_held	shell	widens a bound by a day where `rounded_up` says so
@@ -26933,6 +26941,7 @@ rust/crates/query-scan/src/page_metadata.rs	summarize_headers	shell	folds the ti
 rust/crates/query-scan/src/page_metadata.rs	tested_column	shell	finds the column that an expression names
 rust/crates/query-scan/src/page_metadata.rs	time_double	shell	the seconds of each kind of time, one arm each
 rust/crates/query-scan/src/page_metadata.rs	times_of	shell	projects valid and system endpoints from one event
+rust/crates/query-scan/src/page_metadata.rs	value_summary	shell	combines root emptiness evidence with the selected column summary
 rust/crates/query-scan/src/partition.rs	absent_row	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	admit	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
 rust/crates/query-scan/src/partition.rs	admit_head_iid	shell	thin partition scan wrapper delegating descriptor/scratch sizing, located-IID heuristic, leaf prechecks, scan-ahead/parallel headroom, and cold-window bounds to partition_step
@@ -27065,11 +27074,16 @@ rust/crates/query-scan/src/projection.rs	gather_with_funded_columns	shell	opens 
 rust/crates/query-scan/src/projection.rs	history_column	shell	appends nullable event positions under the projection offset limit
 rust/crates/query-scan/src/projection.rs	history_vector	shell	reserves the checked bound and settles the Arrow charge against the retained size
 rust/crates/query-scan/src/projection.rs	no_batch	shell	constructs the missing batch anomaly
+rust/crates/query-scan/src/projection.rs	position_array	shell	appends nullable positions in input order under append_position
 rust/crates/query-scan/src/projection.rs	project	shell	dispatches system columns to Arrow constructors and user columns to stored
 rust/crates/query-scan/src/projection.rs	resolve_cell	shell	projects the union leg, caches its Arrow owner and checks row and offset through projection_step
+rust/crates/query-scan/src/projection.rs	resolve_sources	shell	opens each operation union once and maps rows through resolve_cell
 rust/crates/query-scan/src/projection.rs	size_error	shell	constructs the column size anomaly
+rust/crates/query-scan/src/projection.rs	slice_bytes	shell	adds optional logical type storage using retained
+rust/crates/query-scan/src/projection.rs	slice_rows	shell	checks a contiguous run against can_slice
 rust/crates/query-scan/src/projection.rs	stored	shell	uses the slice bound and header charge to lend a contiguous column or gather the selected cells
 rust/crates/query-scan/src/projection.rs	stored_child	shell	looks up the requested Arrow field and attaches the source reservation
+rust/crates/query-scan/src/projection.rs	temporal_column	shell	projects the requested temporal endpoint with the corresponding open-end convention
 rust/crates/query-scan/src/range_source.rs	page_directory	shell	borrows the sealed directory from the opened point index
 rust/crates/query-scan/src/scan_parts.rs	answered	shell	awaits the dispatch and decodes the chosen peer reply
 rust/crates/query-scan/src/scan_parts.rs	can_filter	shell	projects local filter targets into filter_union

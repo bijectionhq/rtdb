@@ -125,3 +125,37 @@ pub(crate) fn position_capacity(len: usize, limit: usize) -> usize {
 pub(crate) fn append_position(present: usize, limit: usize) -> Option<usize> {
     if present < limit { Some(present + 1) } else { None }
 }
+
+pub(super) enum Funding<T> { Attach(T), Begin(T), Extend, Reserve }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        charge matches Some(held) ==> out == if separate {
+            Funding::<T>::Attach(held)
+        } else { Funding::<T>::Begin(held) },
+        charge is None ==> out == if separate { Funding::<T>::Reserve } else { Funding::<T>::Extend },
+))]
+pub(super) fn funding<T>(charge: Option<T>, separate: bool) -> Funding<T> {
+    match charge {
+        Some(held) => if separate { Funding::Attach(held) } else { Funding::Begin(held) },
+        None => if separate { Funding::Reserve } else { Funding::Extend },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> requested && evidence,
+))]
+pub(super) fn show_positions(requested: bool, evidence: bool) -> bool {
+    requested && evidence
+}
+
+#[cfg(test)]
+#[test]
+fn first_backing_changes_funding_for_subsequent_columns() {
+    assert!(matches!(funding(None::<u8>, false), Funding::Extend));
+    assert!(matches!(funding(Some(1), false), Funding::Begin(1)));
+    assert!(matches!(funding(Some(2), true), Funding::Attach(2)));
+    assert!(matches!(funding(None::<u8>, true), Funding::Reserve));
+    assert!(!show_positions(true, false));
+    assert!(show_positions(true, true));
+}

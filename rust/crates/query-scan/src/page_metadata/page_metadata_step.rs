@@ -149,3 +149,49 @@ pub(super) fn widened(held: Times, event: Times) -> Times {
         greatest_system: if held.greatest_system >= event.greatest_system { held.greatest_system } else { event.greatest_system },
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        result matches Ok(truth) ==> out == Some(truth),
+        result is Err ==> out is None,
+))]
+pub(super) fn known_truth<E>(result: Result<bool, E>) -> Option<bool> {
+    match result {
+        Ok(truth) => Some(truth),
+        Err(_deferred) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ordered && left && right,
+))]
+pub(super) fn constant_order(ordered: bool, left: bool, right: bool) -> bool {
+    ordered && left && right
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) <==> (first is Some && !ambiguous),
+        !ambiguous ==> out == first,
+))]
+pub(super) fn unique<T>(first: Option<T>, ambiguous: bool) -> Option<T> {
+    if ambiguous { None } else { first }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ordering && other,
+))]
+pub(super) fn numeric_beside(ordering: bool, other: bool) -> bool {
+    ordering && other
+}
+
+#[cfg(test)]
+#[test]
+fn ambiguity_and_deferred_errors_cannot_exclude_a_page() {
+    assert!(unique(Some(1), true).is_none());
+    assert_eq!(unique(Some(1), false), Some(1));
+    assert!(leaves_rows(known_truth(Err(1))));
+    assert!(!constant_order(true, true, false));
+    assert!(numeric_beside(true, true));
+    assert!(!numeric_beside(false, true));
+}
