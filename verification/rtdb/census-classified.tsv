@@ -14125,6 +14125,7 @@ rust/crates/eval/src/run.rs	asks_right_first	shell	thin expression evaluator con
 rust/crates/eval/src/run.rs	binary_is_literal_null	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	binary_rows	shell	Invokes bound operators with cancellation polling.
 rust/crates/eval/src/run.rs	boolean_operand	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
+rust/crates/eval/src/run.rs	case_values	shell	Reads a simple CASE operand or selects the first matching searched branch.
 rust/crates/eval/src/run.rs	choose_type	shell	Projects normalize_output_choice into a logical type.
 rust/crates/eval/src/run.rs	compare_after_first	shell	Reads the memoized subject before demanding a deferred operand.
 rust/crates/eval/src/run.rs	compared	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
@@ -14233,6 +14234,7 @@ rust/crates/eval/src/run.rs	scalar_case_operand_type	shell	thin expression evalu
 rust/crates/eval/src/run.rs	scalar_operand_type	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	scalar_type_of	shell	Projects a scalar type.
 rust/crates/eval/src/run.rs	scalar_without_payload	shell	Recognizes scalar nodes with no selected payload.
+rust/crates/eval/src/run.rs	select_items	shell	Reads alternatives until a non-null item or a decisive membership comparison.
 rust/crates/eval/src/run.rs	selected_case_branch	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step
 rust/crates/eval/src/run.rs	selection_predicate	shell	Executes the logical or comparison selection using its row evaluator.
 rust/crates/eval/src/run.rs	selects_payload	shell	thin expression evaluator conjunction/short-circuit/dispatch shell delegating decisions to verified run_step

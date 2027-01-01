@@ -821,6 +821,26 @@ mod tests {
     }
 
     #[test]
+    fn overlay_reads_the_last_binding_and_preserves_unbound_outer_slots() {
+        let memory = MemoryBudget::new(1 << 20);
+        let ty = LogicalType::Scalar(ScalarType::I64).maybe();
+        let base = Arc::new(BoundParameters::new(vec![Value::I64(1)], vec![ty.clone()], &memory).unwrap());
+        let bound = base.overlay(
+            vec![(1, Value::I64(2)), (1, Value::I64(3))],
+            vec![ty; 3],
+            &memory,
+        ).unwrap();
+
+        for (index, expected) in [(0, Value::I64(1)), (1, Value::I64(3)), (2, Value::Null)] {
+            assert_eq!(bound.known_value(index), Some(&expected));
+            assert_eq!(bound.get(index).unwrap(), Some(&expected));
+            assert!(bound.arrow_cell(index).is_none());
+            assert!(bound.captured_arrow_cell(index).is_none());
+        }
+        assert_eq!(bound.get(3).unwrap(), None);
+    }
+
+    #[test]
     fn parameter_schema_and_cells_share_one_retained_owner() {
         let memory = MemoryBudget::new(1 << 20);
         let parameters = Arc::new(

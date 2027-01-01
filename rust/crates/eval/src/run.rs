@@ -1007,30 +1007,45 @@ impl<'a> ProgramRun<'a> {
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
         debug_assert_eq!(mask.len(), 1);
-        let result = match selection {
-            SelectionNode::Case { branches, otherwise, .. } => {
-                let branch = self.selected_case_branch(branches, otherwise, input, mask, ctx)?;
-                return self.eval_node_masked(branch, input, mask, ctx);
-            }
-            SelectionNode::SimpleCase { operand, branches, otherwise, .. } => self.eval_simple_case(operand, branches, otherwise, input, mask, ctx)?,
-            SelectionNode::Coalesce { items, .. } => self.eval_coalesce(items, input, mask, ctx)?,
-            _ => self.selection_predicate(selection, input, mask, ctx)?,
-        };
-        Ok(vec![result])
+        let one = |value| vec![value];
+        match selection {
+            SelectionNode::Case { branches, otherwise, .. } | SelectionNode::SimpleCase { branches, otherwise, .. } =>
+                self.case_values(selection, branches, otherwise, input, mask, ctx),
+            SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } =>
+                self.selection_predicate(selection, left, right, input, mask, ctx).map(one),
+            SelectionNode::Coalesce { items, .. } | SelectionNode::In { values: items, .. } =>
+                self.select_items(selection, items, input, mask, ctx).map(one),
+            SelectionNode::Between { operand, low, high, symmetric, order, .. } =>
+                self.eval_between(operand, low, high, *symmetric, *order, input, mask, ctx).map(one),
+        }
+    }
+
+    fn select_items(
+        &mut self, selection: &SelectionNode, items: &[ProgramNode],
+        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        if let SelectionNode::In { input: target, negated, .. } = selection {
+            return self.eval_in_list(target, items, *negated, input, mask, ctx);
+        }
+        self.eval_coalesce(items, input, mask, ctx)
+    }
+
+    fn case_values(
+        &mut self, selection: &SelectionNode, branches: &[(ProgramNode, ProgramNode)], otherwise: &ProgramNode,
+        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        if let SelectionNode::SimpleCase { operand, .. } = selection {
+            return self.eval_simple_case(operand, branches, otherwise, input, mask, ctx).map(|value| vec![value]);
+        }
+        let branch = self.selected_case_branch(branches, otherwise, input, mask, ctx)?;
+        self.eval_node_masked(branch, input, mask, ctx)
     }
 
     fn selection_predicate(
-        &mut self, selection: &SelectionNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
+        &mut self, selection: &SelectionNode, left: &ProgramNode, right: &ProgramNode,
+        input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Value> {
-        match selection {
-            SelectionNode::And { left, right, .. } => self.eval_logical_binary(true, left, right, input, mask, ctx),
-            SelectionNode::Or { left, right, .. } => self.eval_logical_binary(false, left, right, input, mask, ctx),
-            SelectionNode::Between { operand, low, high, symmetric, order, .. } =>
-                self.eval_between(operand, low, high, *symmetric, *order, input, mask, ctx),
-            SelectionNode::In { input: target, values, negated, .. } =>
-                self.eval_in_list(target, values, *negated, input, mask, ctx),
-            SelectionNode::Case { .. } | SelectionNode::SimpleCase { .. } | SelectionNode::Coalesce { .. } => Err(row_missing()),
-        }
+        self.eval_logical_binary(matches!(selection, SelectionNode::And { .. }), left, right, input, mask, ctx)
     }
 
     fn eval_one_value(&mut self, node: &ProgramNode, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Value> {
@@ -1231,6 +1246,20 @@ fn skipped_literal_null_index(policy: LiteralNull, args: &[ProgramNode]) -> Opti
     };
     let first = args.iter().take(limit).position(is_null_literal)?;
     Some(run_step::payload_limit(policy == LiteralNull::SkipAll, first))
+}
+
+#[cfg(test)]
+#[test]
+fn literal_null_stops_only_inside_the_selected_prefix() {
+    let literal = |value: Value| ProgramNode::Lowered(LoweredNode::Literal { data_type: value.logical_type(), value });
+    let args = [literal(Value::I32(1)), literal(Value::Undefined), literal(Value::Null)];
+    let limit = |policy| skipped_literal_null_index(policy, &args);
+    assert_eq!(limit(LiteralNull::SelectBeforePrefix(1)), None);
+    assert_eq!(limit(LiteralNull::SelectBeforePrefix(2)), Some(1));
+    assert_eq!(limit(LiteralNull::SelectBeforeFirst), Some(1));
+    assert_eq!(limit(LiteralNull::SkipAll), Some(0));
+    assert_eq!(limit(LiteralNull::SelectAll), None);
+    assert_eq!(limit(LiteralNull::Kernel), None);
 }
 
 fn is_nonnull_cast(node: &ProgramNode) -> bool {

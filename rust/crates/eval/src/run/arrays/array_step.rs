@@ -72,6 +72,13 @@ pub(super) fn takes_all(taken: usize, held: usize) -> bool {
     taken == held
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (materialize && len > i32::MAX),
+))]
+pub(crate) fn checks_trim_source(materialize: bool, len: usize) -> bool {
+    materialize && len > i32::MAX as usize
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -85,15 +92,16 @@ mod tests {
     }
 
     #[test]
+    fn only_materializing_an_oversized_source_checks_trim_overflow() {
+        let limit = i32::MAX as usize;
+        assert!(!checks_trim_source(true, limit));
+        assert!(!checks_trim_source(false, limit + 1));
+        assert!(checks_trim_source(true, limit + 1));
+    }
+
+    #[test]
     fn a_reader_takes_no_more_than_the_array_has() {
         assert_eq!((taken_length(3, 2), taken_length(1, 2)), (2, 1));
         assert!(is_padded(3, 2) && !is_padded(2, 2));
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (materialize && len > i32::MAX),
-))]
-pub(crate) fn checks_trim_source(materialize: bool, len: usize) -> bool {
-    materialize && len > i32::MAX as usize
 }
