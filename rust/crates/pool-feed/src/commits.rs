@@ -16,7 +16,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::future::{join_all, try_join_all};
-use rtdb_log::{CommitPage, SourceId, StorageRefusal};
+use rtdb_log::{SourceId, StorageRefusal};
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_domain::feed_key::FeedInterval;
 
@@ -75,7 +75,7 @@ pub trait CommitSource: Send + Sync {
     async fn keepers(&self) -> Result<KeeperRoster>;
 
     /// The commits that `keeper` holds for the pool after `since` ([`the keeper commit feed`]). It answers at once.
-    async fn read_commits(&self, keeper: SourceId, since: u64, max: u32) -> std::result::Result<CommitPage, StorageRefusal>;
+    async fn read_commits(&self, keeper: SourceId, since: u64, max: u32) -> std::result::Result<rtdb_log::CommitPage, StorageRefusal>;
 
     /// The feed key that `db` was born with, from its birth record. `None` for a database without one, which no feed tells.
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>>;
@@ -87,6 +87,9 @@ pub trait CommitSource: Send + Sync {
     /// begin after the commit of `claim`, or after this call where there is no claim. So callers with one claim can share them.
     async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>>;
 }
+
+/// One keeper reply, including its vector of hints, shared by every reader of that page.
+type CommitPage = Arc<rtdb_log::CommitPage>;
 
 /// The databases that a reader may be told of.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -219,15 +222,14 @@ impl Reading {
 /// The feed of one pool.
 pub struct PoolFeed {
     pub(crate) clock: Arc<dyn bijection_effects::Monotonic>,
-    source: Arc<dyn CommitSource>,
-    heads: Arc<Observations>,
+    source: Arc<Observations>,
     batches: Arc<Pending<Batch, std::result::Result<FeedChanges, FeedPollError>>>,
 }
 
 impl PoolFeed {
     pub fn new(clock: Arc<dyn bijection_effects::Monotonic>, source: Arc<dyn CommitSource>) -> Self {
-        let heads = Arc::new(Observations { reader: Arc::clone(&source), pending: Pending::new() });
-        Self { clock, source, heads, batches: Pending::new() }
+        let source = Arc::new(Observations { reader: source, pages: Pending::new(), heads: Pending::new() });
+        Self { clock, source, batches: Pending::new() }
     }
 
     /// Reads one page of at most `max` commits. A page that goes backwards or holds more is no answer.
@@ -368,9 +370,9 @@ impl PoolFeed {
         }
         let wanted: Vec<(Uuid, Option<Named>)> = wanted.into_iter().collect();
         if wanted.iter().any(|(_, named)| named.and_then(|named| named.claim).is_none()) {
-            return BatchReader { source: &self.heads, selection, wanted: &wanted }.read().await.map(FeedChanges::new);
+            return BatchReader { source: &self.source, selection, wanted: &wanted }.read().await.map(FeedChanges::new);
         }
-        let source = Arc::clone(&self.heads);
+        let source = Arc::clone(&self.source);
         self.batches.join(Batch { wanted, selection: selection.clone() }, move |batch| async move {
             BatchReader { source: &source, selection: &batch.selection, wanted: &batch.wanted }.read().await.map(FeedChanges::new)
         }).await
@@ -528,21 +530,38 @@ impl BatchReader<'_> {
     }
 }
 
-/// Even different batches can ask about one commit.
-/// A claim bounds how early a shared read may have begun. A gap without one needs a fresh read.
+/// Concurrent readers of one pool share keeper requests and observations of named commits.
 struct Observations {
     reader: Arc<dyn CommitSource>,
-    pending: Arc<Pending<(Uuid, Lsn, Bytes), Result<Option<FeedChange>>>>,
+    pages: Arc<Pending<(SourceId, u64, u32), std::result::Result<CommitPage, StorageRefusal>>>,
+    heads: Arc<Pending<(Uuid, Lsn, Bytes), Result<Option<FeedChange>>>>,
 }
 
 impl Observations {
+    async fn keepers(&self) -> Result<KeeperRoster> { self.reader.keepers().await }
+
+    async fn databases(&self, after: Option<Uuid>, limit: usize) -> Result<DatabasePage> {
+        self.reader.databases(after, limit).await
+    }
+
+    /// Only the request to the keeper is common. Each cursor checks the store and continuity itself.
+    async fn read_commits(&self, keeper: SourceId, since: u64, max: u32) -> std::result::Result<CommitPage, StorageRefusal> {
+        let reader = Arc::clone(&self.reader);
+        self.pages.join((keeper, since, max), move |question| async move {
+            let (keeper, since, max) = *question;
+            reader.read_commits(keeper, since, max).await.map(Arc::new)
+        }).await
+    }
+
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> { self.reader.feed_key(db).await }
 
+    /// A claim bounds how early a shared read may have begun. A gap without one needs a fresh read.
     async fn observe(&self, db: Uuid, feed_key: Bytes, claim: Option<Lsn>) -> Result<Option<FeedChange>> {
         let Some(at) = claim else { return self.reader.observe(db, feed_key, None).await };
         let reader = Arc::clone(&self.reader);
-        self.pending.join((db, at, feed_key), move |key| async move {
-            reader.observe(db, key.2.clone(), Some(at)).await
+        self.heads.join((db, at, feed_key), move |key| async move {
+            let (db, at, feed_key) = &*key;
+            reader.observe(*db, feed_key.clone(), Some(*at)).await
         }).await
     }
 }

@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rtdb_log::{CommitHint, FeedCursor, State, StoreId};
+use rtdb_log::{CommitHint, CommitPage, FeedCursor, State, StoreId};
 use rtdb_storage_encoding::coord::DatabaseId;
 use parking_lot::Mutex;
 use rtdb_domain::placement::{PoolId, Scope};
@@ -56,6 +56,7 @@ struct Pool {
     asked_keys: Mutex<Vec<Uuid>>,
     unread: Mutex<Option<Anomaly>>,
     pause: Mutex<Option<Arc<Notify>>>,
+    pause_pages: Mutex<Option<Arc<Notify>>>,
     observed: Mutex<Vec<(Uuid, Option<Lsn>)>>,
     reads: AtomicUsize,
 }
@@ -71,6 +72,7 @@ impl Pool {
             asked_keys: Mutex::new(Vec::new()),
             unread: Mutex::new(None),
             pause: Mutex::new(None),
+            pause_pages: Mutex::new(None),
             observed: Mutex::new(Vec::new()),
             reads: AtomicUsize::new(0),
         })
@@ -108,6 +110,10 @@ impl CommitSource for Pool {
 
     async fn read_commits(&self, keeper: SourceId, since: u64, max: u32) -> std::result::Result<CommitPage, StorageRefusal> {
         self.reads.fetch_add(1, Ordering::Relaxed);
+        let pause = self.pause_pages.lock().clone();
+        if let Some(pause) = pause {
+            pause.notified().await;
+        }
         self.keepers.lock().get(&keeper).ok_or(StorageRefusal::Transient)?.page(keeper, since, max)
     }
 
@@ -246,6 +252,42 @@ async fn a_poll_reads_each_relevant_birth_once_in_database_order() {
 }
 
 #[tokio::test]
+async fn identical_keeper_questions_share_hints_but_check_each_store_separately() {
+    let pool = Pool::new(&[FIRST, SECOND], &[(A, b"a")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let first = KeeperCursor { keeper: FIRST, point: KeeperPoint::Joined };
+    let moved = KeeperCursor { keeper: FIRST, point: KeeperPoint::At { store: StoreId(99), wal_seq: 0 } };
+    let later = KeeperCursor { keeper: FIRST, point: KeeperPoint::At { store: StoreId(FIRST.0), wal_seq: 1 } };
+    let second = KeeperCursor { keeper: SECOND, point: KeeperPoint::Joined };
+    pool.commit(&[FIRST, SECOND], A);
+    pool.commit(&[FIRST], A);
+    *pool.pause_pages.lock() = Some(Arc::new(Notify::new()));
+    let mut same = Box::pin(feed.read_commits(&first, 128));
+    let mut other_store = Box::pin(feed.read_commits(&moved, usize::MAX));
+    let mut other_source = Box::pin(feed.read_commits(&second, 128));
+    let mut other_limit = Box::pin(feed.read_commits(&first, 1));
+    let mut other_place = Box::pin(feed.read_commits(&later, 128));
+    assert!(futures::poll!(&mut same).is_pending());
+    assert!(futures::poll!(&mut other_store).is_pending());
+    assert!(futures::poll!(&mut other_source).is_pending());
+    assert!(futures::poll!(&mut other_limit).is_pending());
+    assert!(futures::poll!(&mut other_place).is_pending());
+    assert_eq!(pool.reads.load(Ordering::Relaxed), 4);
+    pool.pause_pages.lock().take().unwrap().notify_waiters();
+    let page = same.await.unwrap();
+    assert!(Arc::ptr_eq(&page, &other_store.await.unwrap()));
+    assert!(first.is_continued_by(&page));
+    assert!(!moved.is_continued_by(&page));
+    assert_eq!(page.hints.len(), 2);
+    assert_eq!(other_source.await.unwrap().from.source, SECOND);
+    assert_eq!(other_limit.await.unwrap().hints.len(), 1);
+    assert_eq!(other_place.await.unwrap().from.sequence, 1);
+    assert!(feed.source.pages.is_empty());
+    pool.commit(&[FIRST], A);
+    assert_eq!(feed.read_commits(&first, 128).await.unwrap().hints.len(), 3);
+}
+
+#[tokio::test]
 async fn subscribers_share_the_complete_change_vector_only_while_the_read_is_pending() {
     let pool = Pool::new(&[FIRST], &[(A, b"a"), (B, b"b")]);
     let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
@@ -262,7 +304,7 @@ async fn subscribers_share_the_complete_change_vector_only_while_the_read_is_pen
     assert_eq!(&*pool.asked_keys.lock(), &[A, B]);
     pool.release_heads();
     let first = first.await.unwrap();
-    assert!(feed.heads.pending.is_empty());
+    assert!(feed.source.heads.is_empty());
     assert!(feed.batches.is_empty());
     let fresh = feed.read_page(&selection, Some(&start), 10).await.unwrap();
     assert_eq!(pool.observed(), vec![A, B]);
@@ -322,7 +364,7 @@ async fn subscribers_can_retry_a_failed_batch_from_the_same_position() {
     *pool.unread.lock() = Some(error.clone());
     pool.release_heads();
     assert_eq!(first.await, Err(FeedPollError::Unread(error.clone())));
-    assert!(feed.heads.pending.is_empty());
+    assert!(feed.source.heads.is_empty());
     assert!(feed.batches.is_empty());
     *pool.unread.lock() = None;
     let retry = feed.read_page(&selection, Some(&start), 10).await.unwrap();
@@ -344,7 +386,7 @@ async fn unclaimed_gap_reads_never_share_an_earlier_observation() {
     assert!(futures::poll!(&mut first).is_pending());
     assert!(futures::poll!(&mut second).is_pending());
     assert_eq!(&*pool.observed.lock(), &[(A, None), (A, None)]);
-    assert!(feed.heads.pending.is_empty());
+    assert!(feed.source.heads.is_empty());
     assert!(feed.batches.is_empty());
     pool.release_heads();
     assert_eq!(told(&first.await.unwrap()), vec![(A, 0)]);
@@ -365,10 +407,10 @@ async fn cancellation_releases_a_read_only_after_its_last_subscriber_leaves() {
     assert!(futures::poll!(&mut first).is_pending());
     assert!(futures::poll!(&mut second).is_pending());
     drop(first);
-    assert!(!feed.heads.pending.is_empty());
+    assert!(!feed.source.heads.is_empty());
     assert!(!feed.batches.is_empty());
     drop(second);
-    assert!(feed.heads.pending.is_empty());
+    assert!(feed.source.heads.is_empty());
     assert!(feed.batches.is_empty());
     let mut retry = read();
     let mut survivor = read();
