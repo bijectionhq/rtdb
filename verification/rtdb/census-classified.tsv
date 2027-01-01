@@ -34278,6 +34278,7 @@ rust/crates/query/src/sections/index_seek.rs	aggregate_shape_targets	shell	thin 
 rust/crates/query/src/sections/index_seek.rs	aggregate_summary_fields	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	aggregate_width_covers	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/seek.rs	change_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/query/src/sections/seek.rs	change_ranges_of	shell	Walks the BTreeSets of a predicate's places and families and collects one range for each; filter::places::naming and takes decide through every_place whether the whole index is sought, and changed_after, prefix_entries and whole_range build the ranges.
 rust/crates/query/src/sections/seek.rs	expiry_ends	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/seek.rs	expiry_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/seek.rs	family_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -34307,7 +34308,8 @@ rust/crates/query/src/sections/seek.rs	posted_digests	shell	lists the digests of
 rust/crates/query/src/sections/index_seek.rs	predicate_seeks	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	prefix	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/seek.rs	put_row	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/query/src/sections/seek.rs	put_row_with_tables	shell	Clones the cached index tables, collects the unit digests and hands the steps to RowBatch::change; put_step::listed_place and put_step::posts_entries decide the listed place and whether entries are posted, and row_postings::put_postings builds them.
+rust/crates/query/src/sections/seek.rs	put_row_placed	shell	Names the index tables, collects the unit digests and hands the steps to RowBatch::change; put_step::listed_place, put_step::posted_place and put_step::posts_entries decide the places shown and whether entries are posted, and row_postings::put_postings builds them.
+rust/crates/query/src/sections/seek.rs	put_row_with_tables	shell	Clones the cached index tables, collects the unit digests and hands the steps to RowBatch::change; put_step::listed_place, put_step::posted_place and put_step::posts_entries decide the places shown and whether entries are posted, and row_postings::put_postings builds them.
 rust/crates/query/src/sections/index_seek.rs	range_access	shell	course decides; index_access asks the ordered indexes
 rust/crates/query/src/sections/index_seek.rs	ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/query/src/sections/index_seek.rs	ranges_enforce	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step

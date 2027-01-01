@@ -97,7 +97,8 @@ pub fn put_row<Edit, Note: Copy, Other>(
     put_row_placed(batch, table, row, edit, note, true)
 }
 
-/// As [`put_row`], omitting place bytes on index entries when `placed` is false.
+/// As [`put_row`], for a table that is not placed when `placed` is false: its `places` entry then carries no place, and its
+/// other entries carry one only where the row expires.
 pub fn put_row_placed<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>,
     table: &TableName,
@@ -109,7 +110,7 @@ pub fn put_row_placed<Edit, Note: Copy, Other>(
     let key = row.key();
     // The entry stands for every row of the place. It names none of them, so that it does not outlive an erase with one's key.
     let at = places_key(&row.key.prefix);
-    let place_bytes: &[u8] = if placed || row.expires.is_some() { &row.key.prefix } else { &[] };
+    let place_bytes = put_step::posted_place(placed, row.expires.is_some(), &row.key.prefix);
     let places = Entry::Put {
         index: Index::Places.of(table),
         key: at.clone(),
@@ -118,15 +119,7 @@ pub fn put_row_placed<Edit, Note: Copy, Other>(
     };
     let entries = if put_step::posts_entries(row.units.len(), row.expires.is_some()) {
         let expires = row.expires.map(|at| (Index::Expires.of(table), at));
-        let digests = if row.units.is_empty() {
-            Vec::new()
-        } else if row.units.len() == 1 {
-            let digest = posted_digests(row).next().expect("checked non-empty");
-            vec![(Index::Units.of(table), digest)]
-        } else {
-            let units_table = Index::Units.of(table);
-            posted_digests(row).map(|digest| (units_table.clone(), digest)).collect()
-        };
+        let digests = posted_digests(row).map(|digest| (Index::Units.of(table), digest)).collect();
         row_postings::put_postings(digests, expires, place_bytes, &row.key.suffix, &key)
     } else {
         Vec::new()
@@ -150,7 +143,7 @@ pub fn put_row_with_tables<Edit, Note: Copy, Other>(
 ) -> Option<RowBatch<Edit, Note, Other>> {
     let key = row.key();
     let at = places_key(&row.key.prefix);
-    let place_bytes: &[u8] = if placed || row.expires.is_some() { &row.key.prefix } else { &[] };
+    let place_bytes = put_step::posted_place(placed, row.expires.is_some(), &row.key.prefix);
     let places = Entry::Put {
         index: places_index.clone(),
         key: at.clone(),
@@ -159,16 +152,9 @@ pub fn put_row_with_tables<Edit, Note: Copy, Other>(
     };
     let entries = if put_step::posts_entries(row.units.len(), row.expires.is_some()) {
         let expires = row.expires.map(|at| (expires_index.cloned().unwrap_or_else(|| Index::Expires.of(table)), at));
-        let digests = if row.units.is_empty() {
-            Vec::new()
-        } else if row.units.len() == 1 {
-            let units_table = units_index.cloned().unwrap_or_else(|| Index::Units.of(table));
-            let digest = posted_digests(row).next().expect("checked non-empty");
-            vec![(units_table, digest)]
-        } else {
-            let units_table = units_index.cloned().unwrap_or_else(|| Index::Units.of(table));
-            posted_digests(row).map(|digest| (units_table.clone(), digest)).collect()
-        };
+        let digests = posted_digests(row)
+            .map(|digest| (units_index.cloned().unwrap_or_else(|| Index::Units.of(table)), digest))
+            .collect();
         row_postings::put_postings(digests, expires, place_bytes, &row.key.suffix, &key)
     } else {
         Vec::new()

@@ -132811,6 +132811,7 @@
         "rtdb_query::sections::text::text_w35_step::document_length": "rust/crates/query/src/sections/text/text_w35_step.rs",
         "rtdb_query::sections::text::text_w35_step::lookup_charge": "rust/crates/query/src/sections/text/text_w35_step.rs",
         "rtdb_query::sections::seek::put_step::listed_place": "rust/crates/query/src/sections/seek/put_step.rs",
+        "rtdb_query::sections::seek::put_step::posted_place": "rust/crates/query/src/sections/seek/put_step.rs",
         "rtdb_query::sections::seek::put_step::posts_entries": "rust/crates/query/src/sections/seek/put_step.rs",
         "rtdb_query::sections::total_basis::total_basis_step::clock_of": "rust/crates/query/src/sections/total_basis_step.rs",
         "rtdb_query::sections::total_basis::total_basis_step::is_measured": "rust/crates/query/src/sections/total_basis_step.rs",
@@ -133887,6 +133888,20 @@
           "find": "    if placed {\n",
           "replace": "    if placed || !place.is_empty() {\n",
           "defect": "The places entry of a table without placement carries a place."
+        },
+        "put_posts_an_expiry_without_its_place": {
+          "function": "rtdb_query::sections::seek::put_step::posted_place",
+          "file": "rust/crates/query/src/sections/seek/put_step.rs",
+          "find": "    if placed || expires { place } else { &[] }\n",
+          "replace": "    if placed { place } else { &[] }\n",
+          "defect": "The expires entry of a row in a table without placement leads with no place, so that a seek at its place misses it."
+        },
+        "put_posts_an_unplaced_place": {
+          "function": "rtdb_query::sections::seek::put_step::posted_place",
+          "file": "rust/crates/query/src/sections/seek/put_step.rs",
+          "find": "    if placed || expires { place } else { &[] }\n",
+          "replace": "    place\n",
+          "defect": "The units entries of a table without placement carry a place."
         },
         "put_drops_an_expiry_without_units": {
           "function": "rtdb_query::sections::seek::put_step::posts_entries",
