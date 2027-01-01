@@ -231026,7 +231026,10 @@
         "rtdb_tx_derive::typed::derive_step::rebuilds_erased_place": "rust/crates/tx-derive/src/typed/derive_step.rs",
         "rtdb_tx_derive::typed::derive_step::leaves_unheld_place": "rust/crates/tx-derive/src/typed/derive_step.rs",
         "rtdb_tx_derive::publication::publication_step::refuses_home_only": "rust/crates/tx-derive/src/publication/publication_step.rs",
-        "rtdb_tx_derive::typed::cells::cells_step::binary_list_fits_vector": "rust/crates/tx-derive/src/typed/cells/cells_step.rs"
+        "rtdb_tx_derive::typed::cells::cells_step::binary_list_fits_vector": "rust/crates/tx-derive/src/typed/cells/cells_step.rs",
+        "rtdb_tx_derive::typed::derive_step::maintains_text": "rust/crates/tx-derive/src/typed/derive_step.rs",
+        "rtdb_tx_derive::typed::derive_step::checked_posting": "rust/crates/tx-derive/src/typed/derive_step.rs",
+        "rtdb_tx_derive::typed::derive_step::typed_key": "rust/crates/tx-derive/src/typed/derive_step.rs"
       },
       "controls": {
         "an_unreadable_put_names_a_key": {
@@ -233147,6 +233150,27 @@
           "find": "    components == 0\n",
           "replace": "    components <= 1\n",
           "defect": "Silently discard one binary component when reading a vector."
+        },
+        "tx_derive_maintains_text_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::maintains_text",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "    active || staged\n",
+          "replace": "    active && staged\n",
+          "defect": "Require both active and staged text indexes."
+        },
+        "tx_derive_checked_posting_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::checked_posting",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "Some(error) => Err(error),",
+          "replace": "Some(_error) => Ok(posting),",
+          "defect": "Ignore an unreadable unit and retain a partial posting."
+        },
+        "tx_derive_typed_key_mutant": {
+          "function": "rtdb_tx_derive::typed::derive_step::typed_key",
+          "file": "rust/crates/tx-derive/src/typed/derive_step.rs",
+          "find": "if typed { key } else { None }",
+          "replace": "if typed { None } else { key }",
+          "defect": "Accept only untyped table keys."
         }
       },
       "areas_only": [

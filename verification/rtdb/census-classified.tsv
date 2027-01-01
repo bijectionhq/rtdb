@@ -35207,6 +35207,7 @@ rust/crates/tx/src/restore_proof.rs	matches_folded_basis	shell	Projects the proo
 rust/crates/tx/src/restore_proof.rs	proves_restore	shell	Decodes the restore scope and requires evidence for a scope change before calling is_authentic.
 rust/crates/tx/src/restore_proof.rs	compared_frame	shell	Decodes a frame and compares its digest and its bytes with the sealed cut.
 rust/crates/tx-contract/src/system_time.rs	time_refusal	shell	gives each refusal of assign its registered code and message
+rust/crates/tx-derive/src/text_erase.rs	erased_epoch_key	shell	Projects binary entity bytes from erased_row and delegates table eligibility to typed_key.
 rust/crates/tx-derive/src/text_erase.rs	erased_epoch_place	shell	opens the binary key of an erase effect on a typed table and copies its place
 rust/crates/tx-derive/src/text_erase.rs	erased_row	shell	projects the table, id and iid of the three erase effects
 rust/crates/tx-derive/src/text_erase.rs	localities	shell	reads the places of a row from its key, its placement or the identity directory
@@ -36727,6 +36728,7 @@ rust/crates/tx-derive/src/typed/cells.rs	bytes_value	shell	wraps bytes as the co
 rust/crates/tx-derive/src/typed/cells.rs	cells	shell	stores each column that holds a value, and cells_step::cell_room sizes the map
 rust/crates/tx-derive/src/typed/cells.rs	decimal_cell	shell	cells_step::is_whole_decimal decides on the form; open callees: decimal_value, type_mismatch (tx-derive/src/typed/cells/common.rs)
 rust/crates/tx-derive/src/typed/cells.rs	decode_each	shell	Pulls the first fallible item before allocating the exact-size vector, then appends in iterator order until the first error.
+rust/crates/tx-derive/src/typed/cells.rs	definitions_table_ref	shell	Borrows the process-wide LazyLock initialized by definitions.
 rust/crates/tx-derive/src/typed/cells.rs	document	shell	encodes each cell under its own type, in the order of the cells
 rust/crates/tx-derive/src/typed/cells.rs	erased_row	shell	cells_step::takes_key_place decides where the place comes from
 rust/crates/tx-derive/src/typed/cells.rs	event_row	shell	gives read_row the columns of a stored event; open callees: event_binary, event_units, event_expiry, event_written_position, event_column_value (tx-derive/src/typed/cells/columnar.rs)
@@ -36804,6 +36806,7 @@ rust/crates/tx-derive/src/typed/derive.rs	candidate_changes	shell	thin typed ind
 rust/crates/tx-derive/src/typed/derive.rs	catalog_rows	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	check_witness_committed_positions	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	classify_history_event	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
+rust/crates/tx-derive/src/typed/derive.rs	cmp	shell	Delegates schema-first registry order to the standard string pair comparator.
 rust/crates/tx-derive/src/typed/derive.rs	collect_erased_places	shell	Clears the counts of each place_to_rebuild and marks those that it held.
 rust/crates/tx-derive/src/typed/derive.rs	collect_table_candidate_images	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	collect_uncounted_history	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
@@ -36811,6 +36814,7 @@ rust/crates/tx-derive/src/typed/derive.rs	collect_witness_target_commits	shell	G
 rust/crates/tx-derive/src/typed/derive.rs	columnar_image	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	columnar_occupancy	shell	Reads the key, units and position of a columnar put; derive_step::occupancy_position decides where no position is given.
 rust/crates/tx-derive/src/typed/derive.rs	declared_text_names	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
+rust/crates/tx-derive/src/typed/derive.rs	declares_text	shell	Observes text variants in active and live staged indexes for maintains_text.
 rust/crates/tx-derive/src/typed/derive.rs	definitions	shell	Decodes the newest_put of each registry row and applies the definitions that the write stages.
 rust/crates/tx-derive/src/typed/derive.rs	derive	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	derive_author_text_epochs	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
@@ -36824,6 +36828,7 @@ rust/crates/tx-derive/src/typed/derive.rs	derive_table_text_epochs	shell	thin ty
 rust/crates/tx-derive/src/typed/derive.rs	derive_write	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	end_unwritten_rows	shell	Moves the ends of each erased row of an expiring table that the record does not write, by what stands of it.
 rust/crates/tx-derive/src/typed/derive.rs	epoch_place_range	shell	prefix_range of the row key that holds the place alone
+rust/crates/tx-derive/src/typed/derive.rs	eq	shell	Delegates borrowed registry equality to standard pair equality on schema and name.
 rust/crates/tx-derive/src/typed/derive.rs	erased_lineage_overlay	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	erases_typed_rows	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	event_derive_span	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
@@ -36851,8 +36856,11 @@ rust/crates/tx-derive/src/typed/derive.rs	move_row	shell	thin typed index deriva
 rust/crates/tx-derive/src/typed/derive.rs	name_left_behind	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	occupancy_posting	shell	Reads the key, units and position of a put; derive_step::occupancy_position decides where no position is given.
 rust/crates/tx-derive/src/typed/derive.rs	occupancy_section	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
+rust/crates/tx-derive/src/typed/derive.rs	occupancy_with_units	shell	Streams readable units into the posting or drains them without a position, then applies checked_posting before reporting a missing position.
 rust/crates/tx-derive/src/typed/derive.rs	of	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	other_name_counts	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
+rust/crates/tx-derive/src/typed/derive.rs	other_statistics_names	shell	Copies the section coordinates for each alternate identity supplied by Projection.
+rust/crates/tx-derive/src/typed/derive.rs	partial_cmp	shell	Lifts the total RegistryName comparison into Some.
 rust/crates/tx-derive/src/typed/derive.rs	place_after_erase	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	place_corpus	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	place_rows	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
@@ -36886,6 +36894,8 @@ rust/crates/tx-derive/src/typed/derive.rs	table_index_targets	shell	thin typed i
 rust/crates/tx-derive/src/typed/derive.rs	text_source_deltas	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	typed_held	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	typed_names	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
+rust/crates/tx-derive/src/typed/derive.rs	typed_registry_entry	shell	Probes BTreeMap with the borrowed key supplied by typed_table_key.
+rust/crates/tx-derive/src/typed/derive.rs	typed_table_key	shell	Borrows the registry trait object and passes schema table recognition to typed_key.
 rust/crates/tx-derive/src/typed/derive.rs	uncounted_rows	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	unheld	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx-derive/src/typed/derive.rs	unheld_corrections	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step

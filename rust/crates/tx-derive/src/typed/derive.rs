@@ -294,7 +294,7 @@ impl<'a> Borrow<dyn RegistryName + 'a> for TableName {
 }
 
 fn typed_table_key(table: &TableRef) -> Option<&dyn RegistryName> {
-    rtdb_schema::model::typed_table(&table.schema, &table.table).then_some(table as &dyn RegistryName)
+    derive_step::typed_key(rtdb_schema::model::typed_table(&table.schema, &table.table), Some(table as &dyn RegistryName))
 }
 
 /// Look up a storage name in the supplied typed registry, borrowing both the name and its definition.
@@ -464,8 +464,9 @@ fn decode_registry(histories: &dyn RowHistories, registry: &TableRef) -> Result<
 
 /// Only an active or live staged text declaration can produce a maintained text projection.
 pub fn declares_text(defined: &Defined, time: i64) -> bool {
-    defined.def.indexes.iter().chain(defined.live_staged(time).map(|stage| &stage.index))
-        .any(|index| matches!(index.kind, rtdb_schema::model::IndexKind::Text { .. }))
+    let active = defined.def.indexes.iter().any(|index| matches!(index.kind, rtdb_schema::model::IndexKind::Text { .. }));
+    let staged = defined.live_staged(time).any(|stage| matches!(stage.index.kind, rtdb_schema::model::IndexKind::Text { .. }));
+    derive_step::maintains_text(active, staged)
 }
 
 /// The text projections `next` maintains at `time` under `generation` and `previous`, the definition it replaces, did not.
@@ -1885,18 +1886,19 @@ fn occupancy_with_units<'a>(
     place: &[u8], version: VersionId, at: Option<u64>, valid_from: i64,
     units: impl Iterator<Item = Result<&'a [u8]>>,
 ) -> Result<SignedEntry> {
-    let Some(at) = at else {
-        // A bad unit takes precedence over a missing position.
-        for unit in units { unit?; }
-        return Err(malformed_put());
-    };
-    let mut status = Ok(());
-    let digests = units.map_while(|unit| match unit {
-        Ok(bytes) => Some(KeyId::of(bytes)),
-        Err(error) => { status = Err(error); None }
+    let mut unit_error = None;
+    let readable = units.map_while(|unit| match unit {
+        Ok(bytes) => Some(bytes),
+        Err(error) => { unit_error = Some(error); None }
     });
-    let posting = occupancy::posting(place, version, at, valid_from, digests);
-    status.map(|()| posting)
+    let posting = match at {
+        Some(at) => Some(occupancy::posting(place, version, at, valid_from, readable.map(KeyId::of))),
+        None => {
+            readable.for_each(|_| {});
+            None
+        }
+    };
+    derive_step::checked_posting(posting, unit_error)?.ok_or_else(malformed_put)
 }
 
 fn malformed_put() -> Anomaly {

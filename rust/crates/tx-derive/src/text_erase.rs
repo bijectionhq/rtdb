@@ -19,8 +19,11 @@ use text_erase_step as step;
 /// The typed storage key an erase addresses, including an exact erase that found no version.
 pub fn erased_epoch_key(effect: &Effect) -> Option<(&TableRef, &[u8])> {
     let (table, id, _) = erased_row(effect)?;
-    let EntityId::Binary(key) = id else { return None };
-    rtdb_schema::model::typed_table(&table.schema, &table.table).then_some((table, key.as_slice()))
+    let key = match id {
+        EntityId::Binary(key) => Some((table, key.as_slice())),
+        EntityId::String(_) | EntityId::Keyword(_) | EntityId::Integer(_) | EntityId::Uuid(_) => None,
+    };
+    crate::typed::derive_step::typed_key(rtdb_schema::model::typed_table(&table.schema, &table.table), key)
 }
 
 /// The logical place of an erase that names a well-formed typed storage key.

@@ -305,8 +305,60 @@ pub fn derives_images(indexes: usize, track_expiry: bool) -> bool {
     indexes > 0 || track_expiry
 }
 
+/// Only typed tables contribute storage keys to typed lookups and erases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    typed ==> out == key,
+    !typed ==> out is None,
+))]
+pub(crate) fn typed_key<T>(typed: bool, key: Option<T>) -> Option<T> {
+    if typed { key } else { None }
+}
+
+/// Both active declarations and live stages maintain text statistics.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (active || staged),
+))]
+pub(crate) fn maintains_text(active: bool, staged: bool) -> bool {
+    active || staged
+}
+
+/// A unit error invalidates even a partial posting and precedes a missing position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    unit_error is None ==> out == Ok(posting),
+    unit_error is Some ==> out == Err(unit_error->0),
+))]
+pub(crate) fn checked_posting<T, E>(posting: Option<T>, unit_error: Option<E>) -> Result<Option<T>, E> {
+    match unit_error {
+        Some(error) => Err(error),
+        None => Ok(posting),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_present_key_on_a_typed_table_survives() {
+        assert_eq!(super::typed_key(true, Some(7)), Some(7));
+        assert_eq!(super::typed_key(false, Some(7)), None);
+        assert_eq!(super::typed_key::<u8>(true, None), None);
+    }
+
+    #[test]
+    fn either_source_can_maintain_text() {
+        assert!(!super::maintains_text(false, false));
+        assert!(super::maintains_text(true, false));
+        assert!(super::maintains_text(false, true));
+        assert!(super::maintains_text(true, true));
+    }
+
+    #[test]
+    fn unreadable_units_override_both_posting_outcomes() {
+        for posting in [None, Some(1)] {
+            assert_eq!(super::checked_posting(posting, Some(2)), Err(2));
+            assert_eq!(super::checked_posting(posting, None::<u8>), Ok(posting));
+        }
+    }
+
     #[test]
     fn a_write_without_typed_tables_ends_rows_only_by_an_erase_under_a_registry() {
         assert!(super::ends_rows_without_write(true, true));
