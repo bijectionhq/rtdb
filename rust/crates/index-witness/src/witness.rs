@@ -6,7 +6,7 @@ use bincode::Options;
 use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
-use rtdb_storage_encoding::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_component, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_component};
+use rtdb_storage_encoding::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_component, skip_ordered_field, split_ordered_field, split_ordered_component};
 use rtdb_storage_encoding::read_token::{DerivedReadToken, TokenPayload};
 use {
     rtdb_storage_encoding::coord::{TimedCut, Version},
@@ -25,6 +25,9 @@ pub use parts::DerivedFootprint;
 use parts::{ProjectionFootprint, Sections, earliest};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary_stay;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod place_range;
+use place_range::place_key_range;
 use summary_stay::{KeptBoundaryAction, SummaryWindow, kept_boundary_action, stay, summary_window};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_step;
@@ -558,7 +561,7 @@ impl<A: Clone> DerivedFootprint<A> {
         if ranges.peek().is_none() { visit(section, None); }
         for (lo, hi) in ranges {
             let place = split_ordered_component(lo).and_then(|(place, _)| {
-                let (_, end) = prefix_range(ordered_component(&place));
+                let (_, end) = place_key_range(&place);
                 witness_step::watch_place_range_bounded(!hi.is_empty(), *hi <= end).then_some(place)
             });
             visit(section, place.as_deref());
@@ -572,7 +575,7 @@ impl<A: Clone> DerivedFootprint<A> {
     ) {
         for (section, places) in partitions {
             for place in places {
-                let range = prefix_range(ordered_component(place));
+                let range = place_key_range(place);
                 for held in keys.ranges_in(&range) {
                     let shared = intersection(held.clone(), range.clone());
                     if KeySpan::of(&shared).is_open() { visit(section, &shared); }
@@ -611,7 +614,7 @@ impl<A: Clone> DerivedFootprint<A> {
 
     /// What each part of the footprint holds of `place`.
     pub fn parts_at(&self, place: &[u8]) -> Vec<Part> {
-        let range = prefix_range(ordered_component(place));
+        let range = place_key_range(place);
         self.projections.iter().map(|part| match part.sections.as_ref() {
             Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) => {
                 Part::Entries(part.keys.ranges_in(&range).next().is_some())
@@ -864,6 +867,26 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
 mod tests {
     use super::*;
     use rtdb_index::{projection::VersionId, section::Summary};
+    use rtdb_storage_encoding::index_key::prefix_range;
+
+    #[test]
+    fn a_place_witness_keeps_every_receipt_suffix_and_excludes_its_neighbours() {
+        use rtdb_storage_encoding::row_key::row_key;
+        let range = place_key_range(b"a\0");
+        let span = KeySpan::of(&range);
+        assert!(span.holds(&row_key(b"a\0", b"")));
+        assert!(span.holds(&row_key(b"a\0", b"\xff\0")));
+        assert!(!span.holds(&row_key(b"a", b"\xff")));
+        assert!(!span.holds(&row_key(b"a\0\0", b"")));
+        assert!(!span.holds(&range.1));
+
+        let key = row_key(b"a\0", b"receipt");
+        let entry = crate::written::Written { key: &key, new: true, rows: 1, length: 64 };
+        let redacted = crate::written::Written { length: 0, ..entry };
+        let ranges = [range];
+        assert!(crate::written::meets(&ranges, &[entry]));
+        assert!(crate::written::meets(&ranges, &[redacted]));
+    }
 
     #[test]
     fn answer_dependency_keeps_the_summary_ranges_without_the_summary_values() {

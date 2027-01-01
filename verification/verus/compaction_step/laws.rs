@@ -80,7 +80,13 @@ pub open spec fn within(valid: int, system: int, system_to: int) -> bool { syste
 pub fn no_erase_drops_a_receipt<S>(account: Accounted<S>, source: S, tally: Tally, grants: Grants, held: Option<u64>) {
     let ghost counted = tally;
     let settled = account.settle(source, tally, grants.of_receipts(), held);
-    assert(settled is Some ==> counted.masked == 0 && counted.marked == 0);
+    assert(settled is Some ==> {
+        &&& counted.masked == 0 && counted.marked == 0 && counted.dropped == 0
+        &&& counted.capped > 0 ==> grants.cap
+        &&& counted.expired > 0 ==> grants.retry_floor
+        &&& counted.read + counted.split == counted.kept + counted.capped + counted.overwritten
+            + counted.expired + counted.superseded
+    });
 }
 
 /// A rewrite of one file retires it only when every row it read was kept or left out for a granted reason, and its files

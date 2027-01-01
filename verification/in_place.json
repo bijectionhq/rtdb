@@ -98177,6 +98177,13 @@
         "rtdb_format_keys::vector_index_spec::vector_index_spec_step::raised": "rust/crates/format-keys/src/vector_index_spec_step.rs"
       },
       "controls": {
+        "compaction_resumes_before_latest_input": {
+          "function": "rtdb_format_keys::trie_place::last_of",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "    Some(last)\n}",
+          "replace": "    Some(last.saturating_sub(1))\n}",
+          "defect": "Move the compaction resume position behind its newest input."
+        },
         "l2_format_keys_turn_tag": {
           "function": "rtdb_format_keys::log_record::record_step::turn_tag",
           "file": "rust/crates/format-keys/src/log_record/record_step.rs",
@@ -114105,6 +114112,8 @@
         "rust/crates/index/src/spatial.rs"
       ],
       "required": {
+        "rtdb_index::derive::row_layout::row_key_injective": "rust/crates/index/src/derive/row_layout.rs",
+        "rtdb_index::derive::row_layout::row_order": "rust/crates/index/src/derive/row_layout.rs",
         "rtdb_index::projection_step::sum_shape_valid": "rust/crates/index/src/projection_step.rs",
         "rtdb_index::projection_step::sum_bytes": "rust/crates/index/src/projection_step.rs",
         "rtdb_index::projection_step::spatial_layout": "rust/crates/index/src/projection_step.rs",
@@ -114299,6 +114308,20 @@
         "rtdb_index::projection::cell_bytes": "rust/crates/index/src/projection.rs"
       },
       "controls": {
+        "row_layout_drops_id": {
+          "function": "rtdb_index::derive::row_layout::row_key_injective",
+          "file": "rust/crates/index/src/derive/row_layout.rs",
+          "find": "    key\n}",
+          "replace": "    Vec::new()\n}",
+          "defect": "Discard the reconstructed key including its id."
+        },
+        "row_order_ignores_place_tie": {
+          "function": "rtdb_index::derive::row_layout::row_order",
+          "file": "rust/crates/index/src/derive/row_layout.rs",
+          "find": "(a == b && lex::before(id, other))",
+          "replace": "(a != b && lex::before(id, other))",
+          "defect": "Compare ids only when places differ."
+        },
         "index_l2_sum_shape_valid": {
           "function": "rtdb_index::projection_step::sum_shape_valid",
           "file": "rust/crates/index/src/projection_step.rs",
@@ -116890,6 +116913,7 @@
         "rust/crates/index-witness/src/witness/parts.rs"
       ],
       "required": {
+        "rtdb_index_witness::witness::place_range::place_key_range": "rust/crates/index-witness/src/witness/place_range.rs",
         "rtdb_index_witness::cover::ahead_of_all": "rust/crates/index-witness/src/cover.rs",
         "rtdb_index_witness::cover::behind": "rust/crates/index-witness/src/cover.rs",
         "rtdb_index_witness::cover::covers_popped": "rust/crates/index-witness/src/cover.rs",
@@ -116951,6 +116975,13 @@
         "rtdb_index_witness::witness::witness_step::watch_whole_section": "rust/crates/index-witness/src/witness/witness_step.rs"
       },
       "controls": {
+        "place_range_inverts_bounds": {
+          "function": "rtdb_index_witness::witness::place_range::place_key_range",
+          "file": "rust/crates/index-witness/src/witness/place_range.rs",
+          "find": "    range\n}",
+          "replace": "    (range.1, range.0)\n}",
+          "defect": "Exchange the inclusive start and exclusive end of the place witness."
+        },
         "witness_merge_loses_tail": {
           "function": "rtdb_index_witness::cover::merged",
           "file": "rust/crates/index-witness/src/cover.rs",

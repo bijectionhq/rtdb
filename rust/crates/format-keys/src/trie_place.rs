@@ -17,6 +17,11 @@ pub const BUCKETS: u8 = 4;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// Some input can still carry a receipt after the reader's resume position.
+pub(crate) open spec fn pending(throughs: Seq<u64>, resume: u64) -> bool {
+    exists|i: int| 0 <= i < throughs.len() && resume < #[trigger] throughs[i]
+}
+
 /// The part takes its buckets one after the other from the first bits of an id.
 pub open spec fn bucketed(part: Seq<u8>) -> bool { forall|i: int| 0 <= i < part.len() ==> #[trigger] part[i] < 4 }
 
@@ -70,6 +75,7 @@ pub(crate) fn in_buckets(part: &[u8]) -> bool {
 /// The last commit that a merge of files up to `throughs` holds, `None` where it has no input.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> throughs@.len() == 0,
+    out matches Some(last) ==> forall|resume: u64| #[trigger] pending(throughs@, resume) <==> resume < last,
     out matches Some(last) ==> throughs@.contains(last) && forall|i: int| 0 <= i < throughs@.len() ==> #[trigger] throughs@[i] <= last,
 ))]
 pub(crate) fn last_of(throughs: &[u64]) -> Option<u64> {
@@ -85,6 +91,13 @@ pub(crate) fn last_of(throughs: &[u64]) -> Option<u64> {
     while at < throughs.len() {
         if throughs[at] > last { last = throughs[at]; }
         at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let i = choose|i: int| 0 <= i < throughs@.len() && throughs@[i] == last;
+        assert forall|resume: u64| #[trigger] pending(throughs@, resume) <==> resume < last by {
+            if resume < last { assert(resume < throughs@[i]); }
+        }
     }
     Some(last)
 }
@@ -227,6 +240,13 @@ pub fn list_room(rows: usize, width: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compaction_keeps_the_latest_resume_position_even_when_it_is_in_the_middle() {
+        assert_eq!(last_of(&[3, u64::MAX, 4]), Some(u64::MAX));
+        assert_eq!(last_of(&[0, 0]), Some(0));
+        assert_eq!(last_of(&[]), None);
+    }
 
     #[test]
     fn parts_that_share_rows_are_not_apart() {

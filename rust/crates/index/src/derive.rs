@@ -3,6 +3,8 @@
 use rtdb_index_section::derive_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derive_w35_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_layout;
 
 use rtdb_storage_encoding::index_key::KeyRange;
 use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
@@ -53,7 +55,7 @@ pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
         rest = rtdb_storage_encoding::index_key::skip_ordered_field(rest)?;
     }
     let (id, trailing) = rtdb_storage_encoding::index_key::split_ordered_component_cow(rest)?;
-    derive_step::complete_row(trailing.len(), id.len()).then(|| rtdb_storage_encoding::row_key::row_key(&place, &id))
+    derive_step::complete_row(trailing.len(), id.len()).then(|| row_layout::row_key_injective(&place, &id))
 }
 
 pub use rtdb_index_section::section::sliced_entry_key;
@@ -313,6 +315,19 @@ mod tests {
     use super::*;
     use crate::projection::{SumColumn, VersionId};
     use rtdb_storage_encoding::index_key::FieldValue;
+
+    #[test]
+    fn entry_order_uses_the_place_then_the_unescaped_id() {
+        use rtdb_storage_encoding::index_key::ordered_component;
+        let row = |place: &[u8], id: &[u8]| {
+            let mut entry = ordered_component(place);
+            entry.extend(ordered_component(id));
+            entry_row(&entry, 0).unwrap()
+        };
+        assert!(row(b"a", b"\xff") < row(b"a\0", b"\0"));
+        assert!(row(b"a\0", b"x") < row(b"a\0", b"x\0"));
+        assert_eq!(row(b"a\0", b"x\0"), b"a\0\xff\0\x01x\0");
+    }
 
     struct Image;
 
