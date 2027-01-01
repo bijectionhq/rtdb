@@ -1454,16 +1454,21 @@ fn children_are_uniform(children: &[Option<StoredVector>], field: &Arc<ArrowFiel
 }
 
 pub fn gather_cells(children: Vec<Option<StoredVector>>, cells: &Arc<Vec<(usize, usize)>>, name: &str) -> Result<Column> {
-    let Some((_, field, logical, _)) = children.iter().flatten().next().cloned() else {
-        return Ok(all_null_column(cells.len(), name));
-    };
-    let gathered = if children_are_uniform(&children, &field, &logical) {
-        try_interleave_uniform(&children, cells, &field, &logical)?
-    } else {
-        join_children(&children, cells, name, &field, &logical)?
-    };
-    if let Some(column) = gathered { return Ok(column); }
+    if let Some(column) = materialize_cells(&children, cells, name)? { return Ok(column); }
     Ok(Column::Selected(SelectedColumn::new(children, Arc::clone(cells))))
+}
+
+/// Tries to build an Arrow column while the caller owns the inputs. A selection that needs to
+/// retain its source buffers returns `None`, so the caller can attach their reservations then.
+pub fn materialize_cells(children: &[Option<StoredVector>], cells: &[(usize, usize)], name: &str) -> Result<Option<Column>> {
+    let Some((_, field, logical, _)) = children.iter().flatten().next() else {
+        return Ok(Some(all_null_column(cells.len(), name)));
+    };
+    if children_are_uniform(children, field, logical) {
+        try_interleave_uniform(children, cells, field, logical)
+    } else {
+        join_children(children, cells, name, field, logical)
+    }
 }
 
 fn join_children(children: &[Option<StoredVector>], cells: &Arc<Vec<(usize, usize)>>, name: &str,
