@@ -60792,7 +60792,12 @@
         "rtdb_erasure::passes::erasure::images::images_step::resolution_source": "rust/crates/erasure/src/passes/erasure/images_step.rs",
         "rtdb_erasure::passes::erasure::images::images_step::retirement": "rust/crates/erasure/src/passes/erasure/images_step.rs",
         "rtdb_erasure::passes::erasure::audit::audit_w50_step::check_emptied": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs",
-        "rtdb_erasure::passes::erasure::audit::audit_w50_step::successor_data": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs"
+        "rtdb_erasure::passes::erasure::audit::audit_w50_step::successor_data": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::cap_hides_suffix": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::reflection_in_path": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::search_hidden_versions": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::unnamed_limit": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+        "rtdb_erasure::passes::erasure::plan::plan_step::widest_search": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs"
       },
       "controls": {
         "a_recorded_destruction_is_forgotten": {
@@ -64047,6 +64052,41 @@
           "find": "        None => prior,",
           "replace": "        None => None,",
           "defect": "Lose the prior data object on a metadata-only patch."
+        },
+        "erasure_cap_hides_suffix_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::cap_hides_suffix",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    position < end",
+          "replace": "    position <= end",
+          "defect": "Mark an unchanged file as capped."
+        },
+        "erasure_reflection_in_path_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::reflection_in_path",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    recorded <= cut",
+          "replace": "    recorded < cut",
+          "defect": "Drop a reflection exactly at the fork cut."
+        },
+        "erasure_search_hidden_versions_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::search_hidden_versions",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    restored || shown_from != 0",
+          "replace": "    restored && shown_from != 0",
+          "defect": "Ignore a restore without a floor."
+        },
+        "erasure_unnamed_limit_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::unnamed_limit",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    if attached { None } else { unnamed }",
+          "replace": "    if !attached { None } else { unnamed }",
+          "defect": "Restrict a file with attachment evidence."
+        },
+        "erasure_widest_search_mutant": {
+          "function": "rtdb_erasure::passes::erasure::plan::plan_step::widest_search",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
+          "find": "    if known > below",
+          "replace": "    if known < below",
+          "defect": "Narrow a retained search boundary."
         }
       },
       "left_out": {

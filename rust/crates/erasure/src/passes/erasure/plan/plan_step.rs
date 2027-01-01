@@ -133,3 +133,50 @@ pub fn receipt_dependency_in_prefix(first_source: u64, shared_through: u64) -> b
 pub fn member_in_subtree(direct_member: bool, ancestor_in_family: bool) -> bool {
     direct_member || ancestor_in_family
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (recorded <= cut),
+))]
+pub fn reflection_in_path(recorded: u64, cut: u64) -> bool {
+    recorded <= cut
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (restored || shown_from > 0),
+))]
+pub fn search_hidden_versions(restored: bool, shown_from: u64) -> bool {
+    restored || shown_from != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (position < end),
+))]
+pub fn cap_hides_suffix(position: u64, end: u64) -> bool {
+    position < end
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= known, out >= below, out == known || out == below,
+))]
+pub fn widest_search(known: u64, below: u64) -> u64 {
+    if known > below { known } else { below }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if attached { None } else { unnamed }),
+))]
+pub fn unnamed_limit(unnamed: Option<u64>, attached: bool) -> Option<u64> {
+    if attached { None } else { unnamed }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn restore_and_reflection_boundaries() {
+    assert!(reflection_in_path(5, 5));
+    assert!(!cap_hides_suffix(5, 5));
+    assert!(search_hidden_versions(true, 0));
+    assert!(!search_hidden_versions(false, 0));
+    assert_eq!(widest_search(5, 3), 5);
+    assert_eq!(unnamed_limit(Some(5), true), None);
+    assert_eq!(unnamed_limit(Some(5), false), Some(5));
+}

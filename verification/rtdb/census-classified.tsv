@@ -12911,6 +12911,30 @@ rust/crates/erasure/src/passes/erasure/plan.rs	unposted_tables	shell	thin erasur
 rust/crates/erasure/src/passes/erasure/plan.rs	unresolved_issuer	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	unseen_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	view_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/plan.rs	add_file_versions	shell	Load held and emptied versions into the source view.
+rust/crates/erasure/src/passes/erasure/plan.rs	add_unseen_tables	shell	Index catalog tables selected by table_may_have_unseen.
+rust/crates/erasure/src/passes/erasure/plan.rs	cached_pages	shell	Look up page coverage and cache successful reads by source, table and key.
+rust/crates/erasure/src/passes/erasure/plan.rs	chain_above	shell	Locate issuer in a member chain and borrow its ancestor slice.
+rust/crates/erasure/src/passes/erasure/plan.rs	continued_line	shell	Pass the UUID equality witness to continues_owner.
+rust/crates/erasure/src/passes/erasure/plan.rs	derived_keys	shell	Project history and artefact keys from the reached pages.
+rust/crates/erasure/src/passes/erasure/plan.rs	file_shown	shell	Project inherited file bounds and the catalog floor into Shown.
+rust/crates/erasure/src/passes/erasure/plan.rs	file_undone	shell	Read and memoize inherited cap_hides_suffix evidence by file.
+rust/crates/erasure/src/passes/erasure/plan.rs	has_attachment	shell	Scan descriptors for the first attachment match and propagate errors.
+rust/crates/erasure/src/passes/erasure/plan.rs	has_sections	shell	Read descriptor section presence for view_versions_needed.
+rust/crates/erasure/src/passes/erasure/plan.rs	hidden_in_file	shell	Resolve seals of objects selected by hidden_artefact_included.
+rust/crates/erasure/src/passes/erasure/plan.rs	hidden_seal	shell	Decode the required seal or report missing evidence.
+rust/crates/erasure/src/passes/erasure/plan.rs	include_router_tables	shell	Load retained catalogs only when retired sections exist.
+rust/crates/erasure/src/passes/erasure/plan.rs	locate_pages	shell	Locate erased ranges and resolve header page coverage.
+rust/crates/erasure/src/passes/erasure/plan.rs	name_source	shell	Index both receipt digests by first_dependency_source.
+rust/crates/erasure/src/passes/erasure/plan.rs	named_sketch_pages	shell	Collect sketch keys from per-table footprint reads.
+rust/crates/erasure/src/passes/erasure/plan.rs	read_held	shell	Read held versions and apply unnamed_limit before caching.
+rust/crates/erasure/src/passes/erasure/plan.rs	reflections	shell	Fold recorded paths by reflection_in_path and minimum source.
+rust/crates/erasure/src/passes/erasure/plan.rs	retired_in_catalog	shell	Accumulate distinct tables with retired router sections from the catalog.
+rust/crates/erasure/src/passes/erasure/plan.rs	unnamed_for_member	shell	Traverse one member's retained roots sharing its newest file map.
+rust/crates/erasure/src/passes/erasure/plan.rs	unposted_in_catalog	shell	Load tries for unposted_table_eligible entries and index matches.
+rust/crates/erasure/src/passes/erasure/plan.rs	unseen_roots	shell	Open heads for retained catalogs in traversal order.
+rust/crates/erasure/src/passes/erasure/plan.rs	version_sources	shell	Walk version marks and feed their earliest sources to the digest index.
+rust/crates/erasure/src/passes/erasure/plan.rs	visible_names	shell	Borrow the followed artefact names used for hidden_artefact_included.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	fork_edges	shell	Projects declared loss predecessors and non-loss fork attempts from each lineage reading.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	fork_parent	shell	Joins an edge without a rooted child to the parent selected by in_subtree.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	members	shell	Reads edges before the fresh member scope and hands rooted and unborn observations to waiters.

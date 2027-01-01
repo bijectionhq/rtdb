@@ -235,17 +235,22 @@ impl SourceCuts {
         Ok(self.ordered_by(position, family, &recorded))
     }
 
+    fn reflections(&self, recorded: &[(Uuid, u64)]) -> BTreeMap<Uuid, u64> {
+        let mut reflected: BTreeMap<Uuid, u64> = BTreeMap::new();
+        for (member, at) in recorded {
+            for (&line, &cut) in self.paths.get(member).into_iter().flatten() {
+                if plan_step::reflection_in_path(*at, cut) { reflected.entry(line).and_modify(|held| *held = plan_step::first_dependency_source(*held, *at)).or_insert(*at); }
+            }
+        }
+        reflected
+    }
+
     /// A line holding the erase's own version orders it there. A line of the erase's subtree orders it where that line
     /// reflected it, which the line's own head records and, for a reflection below a fork of it, so does the fork's. A
     /// subtree line with no recorded reflection will reflect it above every receipt it holds. A line the subtree only
     /// inherits from gives it the receipts below the fork.
     fn ordered_by(mut self, position: u64, family: &BTreeSet<Uuid>, recorded: &[(Uuid, u64)]) -> Self {
-        let mut reflected: BTreeMap<Uuid, u64> = BTreeMap::new();
-        for (member, at) in recorded {
-            for (&line, &cut) in self.paths.get(member).into_iter().flatten() {
-                if *at <= cut { reflected.entry(line).and_modify(|held| *held = (*held).min(*at)).or_insert(*at); }
-            }
-        }
+        let reflected = self.reflections(recorded);
         for (line, path) in &self.paths {
             let Some(&through) = self.through.get(&database_id(*line)) else { continue };
             let descends = path.keys().any(|database| family.contains(database));
@@ -304,12 +309,17 @@ impl Erased<'_> {
         if self.closed_units.is_empty() { return Ok(unnamed); }
         for member in members {
             let Some(head) = plan.storage.open_head(&member.catalog)? else { continue };
-            let mut newest = BTreeMap::new();
-            for (root, catalog) in plan.retained_catalogs(member).await?.iter().enumerate() {
-                self.unnamed_in_root(&head, root, catalog, &mut newest, &mut unnamed).await?;
-            }
+            self.unnamed_for_member(plan, member, &head, &mut unnamed).await?;
         }
         Ok(unnamed)
+    }
+
+    async fn unnamed_for_member(&self, plan: &ErasePlan<'_>, member: &Member, head: &DbHead, unnamed: &mut UnnamedFiles) -> Result<()> {
+        let mut newest = BTreeMap::new();
+        for (root, catalog) in plan.retained_catalogs(member).await?.iter().enumerate() {
+            self.unnamed_in_root(head, root, catalog, &mut newest, unnamed).await?;
+        }
+        Ok(())
     }
 
     /// Adds the unnamed files of `catalog` to `unnamed`. It is the root at place `root` of a member whose newest root holds
@@ -325,7 +335,7 @@ impl Erased<'_> {
             // A restore undoes no receipt, and each is searched in every root anyway.
             if !plan_w34_step::is_searched(rtdb_storage_encoding::id::survives_restore(table), posting, rows) { continue; }
             let shown_from = plan_w34_step::shown_from(posting, head.shown_now(table));
-            if !restored && shown_from == 0 { continue; }
+            if !plan_step::search_hidden_versions(restored, shown_from) { continue; }
             let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
             Self::note_unnamed(head, root, table, shown_from, &self.files_with_units(&tries, posting)?, newest, unnamed);
         }
@@ -341,6 +351,20 @@ impl Erased<'_> {
         Ok(files)
     }
 
+    fn file_undone(
+        head: &DbHead, root: usize, table: &TableRef, file: &CatalogFile, newest: &mut BTreeMap<(TableRef, ObjectName), bool>,
+    ) -> bool {
+        let name = file.meta.object.name;
+        if root == 0 {
+            let capped = head.inherited_file_cap(table, file.capped_at).is_some_and(|cap| plan_step::cap_hides_suffix(cap.position, file.capped_at.0));
+            newest.insert((table.clone(), name), capped);
+            capped
+        } else {
+            newest.get(&(table.clone(), name)).copied()
+                .unwrap_or_else(|| head.may_hold_undone(file.first, file.capped_at))
+        }
+    }
+
     /// Adds those of `files`, of one table, that can hold a version that a restore undid or that lies below `shown_from`.
     fn note_unnamed(
         head: &DbHead, root: usize, table: &TableRef, shown_from: u64, files: &[&CatalogFile],
@@ -349,17 +373,10 @@ impl Erased<'_> {
         let restored = head.undid_versions();
         for file in files {
             let name = file.meta.object.name;
-            let undone = restored && if root == 0 {
-                let capped = head.inherited_file_cap(table, file.capped_at).is_some_and(|cap| cap.position < file.capped_at.0);
-                newest.insert((table.clone(), name), capped);
-                capped
-            } else {
-                newest.get(&(table.clone(), name)).copied()
-                    .unwrap_or_else(|| head.may_hold_undone(file.first, file.capped_at))
-            };
+            let undone = restored && Self::file_undone(head, root, table, file, newest);
             let Some(below) = searched_below(undone, file.first.0, shown_from) else { continue };
             let known = unnamed.entry(table.clone()).or_default().entry(name).or_insert(below);
-            *known = (*known).max(below);
+            *known = plan_step::widest_search(*known, below);
         }
     }
 
@@ -379,13 +396,17 @@ impl Erased<'_> {
         let mut tables = BTreeSet::new();
         for (catalog, head) in roots {
             let Some(head) = head else { continue };
-            for table in catalog.table_catalog().tables().keys() {
-                if !tables.contains(table) && plan_step::table_may_have_unseen(!head.fork_caps().is_empty(), Self::dead_below_floor(catalog, head, table)) {
-                    tables.insert(table.clone());
-                }
-            }
+            Self::add_unseen_tables(catalog, head, &mut tables);
         }
         tables
+    }
+
+    fn add_unseen_tables(catalog: &BoundedCatalog, head: &DbHead, tables: &mut BTreeSet<TableRef>) {
+        for table in catalog.table_catalog().tables().keys() {
+            if !tables.contains(table) && plan_step::table_may_have_unseen(!head.fork_caps().is_empty(), Self::dead_below_floor(catalog, head, table)) {
+                tables.insert(table.clone());
+            }
+        }
     }
 
     async fn record_unseen_root(
@@ -397,19 +418,21 @@ impl Erased<'_> {
         for file in catalog.erasure_tries(table).await?.files() {
             if section_objects(&file.descriptor).next().is_none() { continue; }
             let head = head.ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
-            let cap = head.inherited_file_cap(table, file.capped_at);
-            unseen.add(table, file, Shown {
-                from: Self::dead_below_floor(catalog, head, table),
-                to: cap.map_or(u64::MAX, |cap| cap.position),
-                until: cap.and_then(|cap| cap.valid_time).map_or(i64::MAX, |last| last.0),
-            });
+            unseen.add(table, file, Self::file_shown(catalog, head, table, file));
         }
         Ok(())
     }
 
-    async fn unseen_versions(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Unseen> {
-        let mut unseen = Unseen::default();
-        if self.closed_units.is_empty() { return Ok(unseen); }
+    fn file_shown(catalog: &BoundedCatalog, head: &DbHead, table: &TableRef, file: &CatalogFile) -> Shown {
+        let cap = head.inherited_file_cap(table, file.capped_at);
+        Shown {
+            from: Self::dead_below_floor(catalog, head, table),
+            to: cap.map_or(u64::MAX, |cap| cap.position),
+            until: cap.and_then(|cap| cap.valid_time).map_or(i64::MAX, |last| last.0),
+        }
+    }
+
+    async fn unseen_roots(plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Vec<(Arc<BoundedCatalog>, Option<DbHead>)>> {
         let mut roots = Vec::new();
         for member in members {
             for catalog in plan.retained_catalogs(member).await? {
@@ -417,6 +440,13 @@ impl Erased<'_> {
                 roots.push((catalog, head));
             }
         }
+        Ok(roots)
+    }
+
+    async fn unseen_versions(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Unseen> {
+        let mut unseen = Unseen::default();
+        if self.closed_units.is_empty() { return Ok(unseen); }
+        let roots = Self::unseen_roots(plan, members).await?;
         let tables = Self::collect_unseen_tables(&roots);
         for table in &tables {
             for (catalog, head) in &roots {
@@ -433,18 +463,26 @@ impl Erased<'_> {
         let mut found = BTreeSet::new();
         for member in members {
             for catalog in plan.retained_catalogs(member).await? {
-                for table in catalog.table_catalog().tables().keys() {
-                    if !plan_step::unposted_table_eligible(found.contains(table), untyped_may_write(table)) { continue; }
-                    for file in catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?.files() {
-                        if may_hold_attachment_versions(table, &file.descriptor, self.closed_units)? {
-                            found.insert(table.clone());
-                            break;
-                        }
-                    }
-                }
+                self.unposted_in_catalog(&catalog, &mut found).await?;
             }
         }
         Ok(found)
+    }
+
+    async fn unposted_in_catalog(&self, catalog: &BoundedCatalog, found: &mut BTreeSet<TableRef>) -> Result<()> {
+        for table in catalog.table_catalog().tables().keys() {
+            if !plan_step::unposted_table_eligible(found.contains(table), untyped_may_write(table)) { continue; }
+            let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
+            if self.has_attachment(table, &tries)? { found.insert(table.clone()); }
+        }
+        Ok(())
+    }
+
+    fn has_attachment(&self, table: &TableRef, tries: &TableTries) -> Result<bool> {
+        for file in tries.files() {
+            if may_hold_attachment_versions(table, &file.descriptor, self.closed_units)? { return Ok(true); }
+        }
+        Ok(false)
     }
 
     async fn add_closed_unit_tables(
@@ -475,6 +513,15 @@ impl Erased<'_> {
         }))
     }
 
+    async fn retired_in_catalog(catalog: &BoundedCatalog, routers: &BTreeSet<[u8; 32]>, tables: &mut BTreeSet<TableRef>) -> Result<()> {
+        for table in catalog.table_catalog().tables().keys() {
+            if !tables.contains(table) && Self::catalog_has_retired_router(catalog, table, routers).await? {
+                tables.insert(table.clone());
+            }
+        }
+        Ok(())
+    }
+
     async fn add_retired_router_tables(
         plan: &ErasePlan<'_>,
         members: &[&Member],
@@ -483,12 +530,16 @@ impl Erased<'_> {
     ) -> Result<()> {
         for member in members {
             for catalog in plan.retained_catalogs(member).await? {
-                for table in catalog.table_catalog().tables().keys() {
-                    if !tables.contains(table) && Self::catalog_has_retired_router(&catalog, table, routers).await? {
-                        tables.insert(table.clone());
-                    }
-                }
+                Self::retired_in_catalog(&catalog, routers, tables).await?;
             }
+        }
+        Ok(())
+    }
+
+    async fn include_router_tables(&self, plan: &ErasePlan<'_>, members: &[&Member], tables: &mut BTreeSet<TableRef>) -> Result<()> {
+        let routers = retired_router_sections(self.subjects);
+        if !routers.is_empty() {
+            Self::add_retired_router_tables(plan, members, &routers, tables).await?;
         }
         Ok(())
     }
@@ -507,24 +558,26 @@ impl Erased<'_> {
         // A receipt that depends on anything the erase closes keeps its slot and loses its body bytes (`spec/erasure.allium`
         // ReceiptsRedactWhatErasureCovers). Every erase closes the lineage-wide entry, so every pass covers the receipt ledger.
         tables.insert(receipts_table());
-        let routers = retired_router_sections(self.subjects);
-        if !routers.is_empty() {
-            Self::add_retired_router_tables(plan, members, &routers, &mut tables).await?;
-        }
+        self.include_router_tables(plan, members, &mut tables).await?;
         if self.leaves_postings { tables.retain(|table| !rtdb_domain::typed_tables::is_units(table)); }
         Ok(Visited { tables: tables.into_iter().collect(), unnamed: unnamed.into_values().flatten().collect(), unseen })
     }
 
-    /// The sketch pages `catalog` names that may hold an erased value, as the [`crate::footprint::SketchLocator`]
-    /// finds them, and those that may hold a value of a closed unit that no entry names, where `head` is the newest of the
-    /// database.
-    pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog, head: Option<&DbHead>) -> Result<BTreeSet<ObjectKey>> {
+    async fn named_sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in &self.subjects.table_refs() {
             let site = Site::Catalog { table, catalog, issuer: rtdb_catalog::page_names::database_id(self.issuer), position: Version(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }
+        Ok(pages)
+    }
+
+    /// The sketch pages `catalog` names that may hold an erased value, as the [`crate::footprint::SketchLocator`]
+    /// finds them, and those that may hold a value of a closed unit that no entry names, where `head` is the newest of the
+    /// database.
+    pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog, head: Option<&DbHead>) -> Result<BTreeSet<ObjectKey>> {
+        let mut pages = self.named_sketch_pages(catalog).await?;
         if !self.closed_units.is_empty() {
             for (_, oid) in self.unnamed_sketches(catalog, head) { pages.extend(catalog.sketch_page_key(oid)?); }
         }
@@ -542,9 +595,7 @@ impl Erased<'_> {
     /// this erase, of any kind: versions it hides may be in them whatever the file's content reads, so the pass drops
     /// and punctures them and the audit fails while a reader's view still shows one.
     pub(super) fn held(&self, file: &publication::File, reached: &[ObjectReach]) -> Result<BTreeSet<ObjectKey>> {
-        let derived: BTreeSet<&ObjectKey> = reached.iter()
-            .filter(|object| matches!(object.kind, PageKind::WriteHistory | PageKind::Artefact))
-            .map(|object| &object.object).collect();
+        let derived = Self::derived_keys(reached);
         let issuer = *self.issuer.as_bytes();
         let objects = file.artefacts.iter().filter(|artefact| artefact.planned_before(issuer, self.position))
             .filter_map(|artefact| artefact.object.as_ref())
@@ -552,6 +603,18 @@ impl Erased<'_> {
             .chain(file.index_backfills.iter().filter(|backfill| backfill.planned_before(issuer, self.position))
                 .flat_map(publication::IndexBackfill::objects));
         keys_among(objects, &derived)
+    }
+
+    fn hidden_seal(object: Option<&publication::PhysicalObject>) -> Result<(ObjectKey, rtdb_keys::names::UnitSeal)> {
+        let (key, seal, _) = super::sealed_object(object)?
+            .ok_or_else(|| super::corrupt("A hidden derived artefact has no sealed object"))?;
+        Ok((key, seal))
+    }
+
+    fn derived_keys(reached: &[ObjectReach]) -> BTreeSet<&ObjectKey> {
+        reached.iter()
+            .filter(|object| matches!(object.kind, PageKind::WriteHistory | PageKind::Artefact))
+            .map(|object| &object.object).collect()
     }
 
     /// [`Self::held`] of `file`, a file of `table`, over its footprint.
@@ -567,8 +630,16 @@ impl Erased<'_> {
         if !crate::footprint::may_hold(table, stored, self.subjects)? {
             return Ok(Vec::new());
         }
-        let visible = followed.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())
-            .filter_map(|object| object.name.as_ref()).collect::<Vec<_>>();
+        self.hidden_in_file(stored, followed)
+    }
+
+    fn visible_names(followed: &publication::File) -> Vec<&publication::ObjectName> {
+        followed.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())
+            .filter_map(|object| object.name.as_ref()).collect()
+    }
+
+    fn hidden_in_file(&self, stored: &publication::File, followed: &publication::File) -> Result<Vec<(ObjectKey, rtdb_keys::names::UnitSeal)>> {
+        let visible = Self::visible_names(followed);
         let mut hidden = Vec::new();
         for artefact in &stored.artefacts {
             let planned_before = artefact.planned_before(*self.issuer.as_bytes(), self.position);
@@ -576,9 +647,7 @@ impl Erased<'_> {
             if !plan_step::hidden_artefact_included(planned_before, is_visible) {
                 continue;
             }
-            let (key, seal, _) = super::sealed_object(artefact.object.as_ref())?
-                .ok_or_else(|| super::corrupt("A hidden derived artefact has no sealed object"))?;
-            hidden.push((key, seal));
+            hidden.push(Self::hidden_seal(artefact.object.as_ref())?);
         }
         Ok(hidden)
     }
@@ -604,22 +673,26 @@ fn keys_among<'a>(
 fn opened_by(
     database: Uuid, image: ColdRoot, pending: &BTreeSet<(u64, [u8; 32])>,
 ) -> Option<(rtdb_storage_encoding::object::ObjectRef, Lsn, Option<Uuid>)> {
-    use plan_w34_step::{BornOn, continues_owner};
+    use plan_w34_step::BornOn;
     match image {
         ColdRoot::Root(root) => Some((root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None)),
         ColdRoot::Fork(fork) => {
-            let parent = continues_owner(BornOn::Fork, fork.catalog_owner() == fork.parent).then_some(fork.parent);
+            let parent = continued_line(BornOn::Fork, fork.catalog_owner(), fork.parent);
             // The parent's position says nothing here: the first root of the child's own can lie below it.
             Some((fork.catalog_root(), Lsn(0), parent))
         }
         // Erasure reaches every object the image was projected into through the imported catalog; an in-Cell
         // successor reads that of the replacement it continues, which joins its ancestors.
         ColdRoot::Imported(imported) => {
-            let owner = continues_owner(BornOn::Import, imported.owner == database).then_some(imported.owner);
+            let owner = continued_line(BornOn::Import, database, imported.owner);
             Some((imported.catalog_root(), Lsn(0), owner))
         }
         ColdRoot::Empty { .. } => pending.last().map(|&(at, digest)| (root_ref(database, Lsn(at), digest), Lsn(0), None)),
     }
+}
+
+fn continued_line(birth: plan_w34_step::BornOn, owner: Uuid, candidate: Uuid) -> Option<Uuid> {
+    plan_w34_step::continues_owner(birth, owner == candidate).then_some(candidate)
 }
 
 pub(super) fn retired_router_sections(subjects: &ErasedSubjects) -> BTreeSet<[u8; 32]> {
@@ -680,11 +753,19 @@ impl<'a> SegmentPages<'a> {
         if !plan_step::held_versions_lookup_needed(unnamed.is_some(), attached) { return Ok(None); }
         let view = (source, table.clone(), trie.metadata_key());
         if let Some(found) = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&view).cloned() { return Ok(found); }
+        let found = self.read_held(table, slug, trie, source, unnamed, attached).await?;
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(view, found.clone());
+        Ok(found)
+    }
+
+    async fn read_held(
+        &self, table: &TableRef, slug: &rtdb_format_keys::table_keys::TableSlug, trie: &CatalogTrie,
+        source: SourceCut, unnamed: Option<u64>, attached: bool,
+    ) -> Result<Option<Arc<HeldVersions>>> {
         let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, trie, table);
         let mut found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
-        if let Some(below) = unnamed.filter(|_| !attached) { keep_below(&mut found, below); }
+        if let Some(below) = plan_step::unnamed_limit(unnamed, attached) { keep_below(&mut found, below); }
         let found = (!found.versions.is_empty()).then(|| Arc::new(found));
-        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(view, found.clone());
         Ok(found)
     }
 
@@ -714,20 +795,32 @@ impl<'a> SegmentPages<'a> {
         unnamed: &BTreeMap<ObjectName, u64>,
     ) -> Result<ViewVersions<'cuts>> {
         let mut view = ViewVersions::over(sources);
-        let has_sections = tries.files().iter().any(|file| section_objects(&file.descriptor).next().is_some());
+        let has_sections = Self::has_sections(tries);
         if !plan_step::view_versions_needed(self.closed_units.len(), has_sections) { return Ok(view); }
         for file in tries.files() {
             if data_key(&file.descriptor)?.is_none() { continue; }
             let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
             let unnamed = unnamed.get(&file.meta.object.name).copied();
-            if let Some(held) = self.held_versions(table, slug, &file.descriptor, &trie, source, unnamed).await? {
-                view.add(source, held);
-            }
-            if may_hold_emptied(&file.descriptor, self.closed_units)? {
-                view.add(source, self.load_emptied_versions(table, slug, &trie, source).await?);
-            }
+            self.add_file_versions(table, slug, &file.descriptor, &trie, source, unnamed, &mut view).await?;
         }
         Ok(view)
+    }
+
+    fn has_sections(tries: &TableTries) -> bool {
+        tries.files().iter().any(|file| section_objects(&file.descriptor).next().is_some())
+    }
+
+    async fn add_file_versions(
+        &self, table: &TableRef, slug: &rtdb_format_keys::table_keys::TableSlug, file: &publication::File,
+        trie: &CatalogTrie, source: SourceCut, unnamed: Option<u64>, view: &mut ViewVersions<'_>,
+    ) -> Result<()> {
+        if let Some(held) = self.held_versions(table, slug, file, trie, source, unnamed).await? {
+            view.add(source, held);
+        }
+        if may_hold_emptied(file, self.closed_units)? {
+            view.add(source, self.load_emptied_versions(table, slug, trie, source).await?);
+        }
+        Ok(())
     }
 }
 
@@ -738,26 +831,42 @@ pub(super) struct RootPages<'storage, 'root> {
     source: SourceCut,
 }
 
-#[async_trait::async_trait]
-impl PageIndex for RootPages<'_, '_> {
-    async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
-        if erased.reach(table).is_none() { return Ok(Some(BTreeSet::new())) }
+impl RootPages<'_, '_> {
+    async fn cached_pages(
+        &self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects,
+        slug: &rtdb_format_keys::table_keys::TableSlug, key: ObjectKey,
+    ) -> Result<Option<BTreeSet<u32>>> {
         let segments = self.segments;
-        // The ledger already names exact versions. An attachment filter does not describe the reach of those names.
-        let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
-        let Some(key) = data_key(file)? else { return Ok(None) };
         let identity = (self.source, table.clone(), key);
         if let Some(pages) = segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&identity).cloned() {
             return Ok(Some(pages));
         }
-        let trie = CatalogTrie::published(file)?;
-        let content = FileContent::new(&segments.buffers, &segments.storage.options().memory, &slug, &trie, table);
-        let found = content.locate(erased).await?;
-        let ranges: Vec<_> = found.holding.into_values().collect();
-        let key = &identity.2;
-        let pages = segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)?;
+        let pages = self.locate_pages(table, file, erased, slug, &identity.2).await?;
         segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(identity, pages.clone());
         Ok(Some(pages))
+    }
+
+    async fn locate_pages(
+        &self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects,
+        slug: &rtdb_format_keys::table_keys::TableSlug, key: &ObjectKey,
+    ) -> Result<BTreeSet<u32>> {
+        let segments = self.segments;
+        let trie = CatalogTrie::published(file)?;
+        let content = FileContent::new(&segments.buffers, &segments.storage.options().memory, slug, &trie, table);
+        let found = content.locate(erased).await?;
+        let ranges: Vec<_> = found.holding.into_values().collect();
+        segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)
+    }
+}
+
+#[async_trait::async_trait]
+impl PageIndex for RootPages<'_, '_> {
+    async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
+        if erased.reach(table).is_none() { return Ok(Some(BTreeSet::new())) }
+        // The ledger already names exact versions. An attachment filter does not describe the reach of those names.
+        let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
+        let Some(key) = data_key(file)? else { return Ok(None) };
+        self.cached_pages(table, file, erased, &slug, key).await
     }
 }
 
@@ -771,21 +880,26 @@ pub(super) struct ReceiptDependencies {
 }
 
 impl ReceiptDependencies {
-    pub(super) fn of(subjects: &ErasedSubjects) -> Self {
-        let mut closed = BTreeMap::from([(dependency::any_digest(), 0)]);
-        let mut name = |table: &TableRef, iid, source: u64| {
-            for digest in [dependency::subject_digest(table, iid), dependency::aggregate_digest(table)] {
-                closed.entry(digest).and_modify(|held| *held = plan_step::first_dependency_source(*held, source)).or_insert(source);
-            }
-        };
-        for (table, iids) in &subjects.tables {
-            for iid in iids.keys() { name(table, *iid, 0); }
+    fn name_source(closed: &mut BTreeMap<[u8; 32], u64>, table: &TableRef, iid: rtdb_storage_encoding::id::Iid, source: u64) {
+        for digest in [dependency::subject_digest(table, iid), dependency::aggregate_digest(table)] {
+            closed.entry(digest).and_modify(|held| *held = plan_step::first_dependency_source(*held, source)).or_insert(source);
         }
+    }
+
+    fn version_sources(subjects: &ErasedSubjects, closed: &mut BTreeMap<[u8; 32], u64>) {
         for (table, rows) in &subjects.versions {
             for (iid, versions) in rows {
-                if let Some(first) = versions.iter().map(|mark| mark.version).min() { name(table, *iid, first); }
+                if let Some(first) = versions.iter().map(|mark| mark.version).min() { Self::name_source(closed, table, *iid, first); }
             }
         }
+    }
+
+    pub(super) fn of(subjects: &ErasedSubjects) -> Self {
+        let mut closed = BTreeMap::from([(dependency::any_digest(), 0)]);
+        for (table, iids) in &subjects.tables {
+            for iid in iids.keys() { Self::name_source(&mut closed, table, *iid, 0); }
+        }
+        Self::version_sources(subjects, &mut closed);
         let digests = closed.keys().copied().chain([dependency::withheld_digest()]).collect();
         Self { closed, digests }
     }
@@ -884,10 +998,15 @@ pub(super) fn family(issuer: Uuid, lost: &rtdb_unit_store::lineage::LossLinks) -
 /// The ancestors of `issuer`, nearest first. An issuer that ended has no image, and a relative below it names them past it.
 fn line_above(issuer: Uuid, members: &[Member]) -> &[Uuid] {
     if let Some(own) = members.iter().find(|member| member.database == issuer) { return &own.chain; }
-    members.iter().find_map(|member| {
-        let at = member.chain.iter().position(|ancestor| *ancestor == issuer)?;
-        member.chain.get(at + 1..)
-    }).unwrap_or_default()
+    for member in members {
+        if let Some(chain) = chain_above(issuer, member) { return chain; }
+    }
+    &[]
+}
+
+fn chain_above(issuer: Uuid, member: &Member) -> Option<&[Uuid]> {
+    let at = member.chain.iter().position(|ancestor| *ancestor == issuer)?;
+    member.chain.get(at + 1..)
 }
 
 /// Whether `member` is in the subtree of the databases `family` holds: one of them, or a descendant of one.
