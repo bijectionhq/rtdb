@@ -130,3 +130,10 @@ pub(super) fn true_words(value: &[u64], known: &[u64]) -> Vec<u64> {
     }
     out
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (count == 1 && positions == len),
+))]
+pub(crate) fn only_piece(count: usize, positions: usize, len: usize) -> bool {
+    count == 1 && whole_page(positions, len)
+}

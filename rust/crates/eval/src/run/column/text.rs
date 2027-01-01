@@ -22,7 +22,7 @@ impl<'a> TextInput<'a> {
     fn direct(node: &'a ProgramNode, batch: &'a ColumnBatch) -> Option<Self> {
         match node {
             ProgramNode::Lowered(LoweredNode::Column { index, data_type })
-                if matches!(rtdb_columnar::plain_scalar(data_type), Some(ScalarType::Utf8)) => {
+                if rtdb_columnar::plain_scalar(data_type) == Some(&ScalarType::Utf8) => {
                     batch.columns.get(*index).map(Self::Column)
                 }
             ProgramNode::Lowered(LoweredNode::Literal { value: Value::Utf8(text), .. }) => {
@@ -51,20 +51,34 @@ pub(super) fn concat_text_inputs(
     let (Some(left), Some(right)) = (TextInput::direct(left, batch), TextInput::direct(right, batch)) else { return Ok(None); };
     let parts = |row| joined_text(left.read(row), right.read(row));
     let Some(bytes) = joined_bytes(&parts, mask, ctx)? else { return Ok(None); };
+    build_joined(parts, bytes, mask, ctx)
+}
+
+fn poll_join(index: usize, ctx: &EvalContext<'_>) -> Result<()> {
+    if column_step::read_vector_cancel_due(index) { ctx.check_cancelled()?; }
+    Ok(())
+}
+
+fn build_joined<'t>(
+    parts: impl Fn(usize) -> Option<Option<[&'t str; 2]>>, bytes: usize, mask: &RowMask, ctx: &EvalContext<'_>,
+) -> Result<Option<BatchValue>> {
     let credit = Credit::with_chunk(ctx.budget, 0);
     let mut output = FundedStringBuilder::with_capacity(&credit, mask.len(), bytes)?;
     for (index, row) in mask.iter().enumerate() {
-        if column_step::read_vector_cancel_due(index) { ctx.check_cancelled()?; }
-        match parts(row) {
-            Some(Some(parts)) => output.append_value_parts(parts)?,
-            Some(None) => output.append_null()?,
-            None => return Ok(None),
+        poll_join(index, ctx)?;
+        let Some(parts) = parts(row) else { return Ok(None); };
+        match parts {
+            Some(parts) => output.append_value_parts(parts)?,
+            None => output.append_null()?,
         }
     }
-    let output = output.finish()?;
+    finish_joined(output.finish()?, ctx).map(Some)
+}
+
+fn finish_joined(output: FundedColumn, ctx: &EvalContext<'_>) -> Result<BatchValue> {
     let ty = scalar_type(ScalarType::Utf8, output.array().null_count());
     Vector::new(ChargedColumn::from_funded(output, ctx.budget)?, ty)
-        .map(BatchValue::Array).map(Some)
+        .map(BatchValue::Array)
 }
 
 /// The type of a column of `scalar` with this many nulls.
@@ -88,7 +102,7 @@ fn joined_bytes<'t>(
 ) -> Result<Option<usize>> {
     let mut bytes = 0usize;
     for (index, row) in mask.iter().enumerate() {
-        if column_step::read_vector_cancel_due(index) { ctx.check_cancelled()?; }
+        poll_join(index, ctx)?;
         let Some(parts) = parts(row) else { return Ok(None); };
         for part in parts.into_iter().flatten() {
             bytes = rtdb_budget::allocation::checked_add(bytes, part.len())?;
@@ -103,15 +117,17 @@ fn input_text(column: &Column, row: usize) -> Option<Option<&str>> {
         return Some(None);
     };
     let null_type = array.data_type() == &DataType::Null;
-    let text_type = matches!(logical.and_then(rtdb_columnar::plain_scalar), Some(ScalarType::Utf8));
+    let text_type = logical.and_then(rtdb_columnar::plain_scalar) == Some(&ScalarType::Utf8);
     match text_step::cell_text(row, array.len(), field.metadata().is_empty(), null_type, text_type) {
         CellText::Unfamiliar => None,
         CellText::Null => Some(None),
-        CellText::Text => {
-            let strings = array.as_any().downcast_ref::<StringArray>()?;
-            Some(strings.is_valid(row).then(|| strings.value(row)))
-        }
+        CellText::Text => utf8_cell(array, row),
     }
+}
+
+fn utf8_cell(array: &dyn Array, row: usize) -> Option<Option<&str>> {
+    let strings = array.as_any().downcast_ref::<StringArray>()?;
+    Some(strings.is_valid(row).then(|| strings.value(row)))
 }
 
 /// The text of a row of an array of either offset width, or none where the array holds no plain text.
@@ -133,6 +149,10 @@ impl BatchValue {
         if let BatchValue::Scalar(Value::Utf8(value)) = self {
             return Ok(Some(Cow::Borrowed(value)));
         }
+        self.owned_text(row)
+    }
+
+    fn owned_text(&self, row: usize) -> Result<Option<Cow<'_, str>>> {
         match self.read(row)? {
             Value::Utf8(value) => Ok(Some(Cow::Owned(value))),
             Value::Null | Value::Undefined => Ok(None),
@@ -215,7 +235,7 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        let null_pattern = matches!(pattern, LikePattern::Dynamic(pattern) if is_null_literal(pattern));
+        let null_pattern = Self::null_pattern(pattern);
         if text_step::is_null_like(null_pattern, selects_payload(input)) {
             return Ok(BatchValue::Scalar(Value::Null));
         }
@@ -230,13 +250,23 @@ impl ProgramRun<'_> {
             }),
             LikePattern::Dynamic(pattern) => {
                 let _scratch = bitmap_scratch(len, ctx)?;
-                let patterns = if selects_payload(pattern) {
-                    self.eval_vector(pattern, batch, mask, ctx)?
-                } else {
-                    self.eval_demanded(pattern, batch, mask, &input.present(len), ctx)?
-                };
+                let patterns = self.like_patterns(pattern, &input, batch, mask, ctx)?;
                 like_rows(&input, &patterns, len, LikePatterns::new(escape, case_insensitive, ctx.allocation), case_insensitive, negated, ctx)
             }
+        }
+    }
+
+    fn null_pattern(pattern: &LikePattern) -> bool {
+        matches!(pattern, LikePattern::Dynamic(pattern) if is_null_literal(pattern))
+    }
+
+    fn like_patterns(
+        &mut self, pattern: &ProgramNode, input: &BatchValue, batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
+        if selects_payload(pattern) {
+            self.eval_vector(pattern, batch, mask, ctx)
+        } else {
+            self.eval_demanded(pattern, batch, mask, &input.present(mask.len()), ctx)
         }
     }
 
@@ -250,7 +280,7 @@ impl ProgramRun<'_> {
         let [text, pattern, flag] = args else {
             return Err(text_mismatch("LIKE_REGEX requires text, pattern and flags"));
         };
-        if args.iter().any(is_null_literal) {
+        if text_step::null_regex(is_null_literal(text), is_null_literal(pattern), is_null_literal(flag)) {
             return Ok(BatchValue::Scalar(Value::Null));
         }
         let len = mask.len();
@@ -259,6 +289,13 @@ impl ProgramRun<'_> {
         } else {
             arrow_buffer::BooleanBuffer::new_set(len)
         };
+        self.regex_active([text, pattern, flag], batch, mask, wanted, ctx)
+    }
+
+    fn regex_active(
+        &mut self, [text, pattern, flag]: [&ProgramNode; 3], batch: &ColumnBatch, mask: &RowMask,
+        wanted: arrow_buffer::BooleanBuffer, ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
         let active = filtered_mask(mask, &wanted, ctx)?;
         let patterns = self.eval_vector(pattern, batch, &active, ctx)?;
         let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(
@@ -269,8 +306,14 @@ impl ProgramRun<'_> {
         let demand = selection::lift_bits(&wanted, &programs.iter().map(Option::is_some).collect())?;
         let active = filtered_mask(mask, &demand, ctx)?;
         let text = self.eval_vector(text, batch, &active, ctx)?;
+        Self::match_regex(&text, programs, &demand, ctx)
+    }
+
+    fn match_regex(
+        text: &BatchValue, programs: Vec<Option<Arc<RegexProgram>>>, demand: &arrow_buffer::BooleanBuffer, ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
         let mut programs = programs.into_iter().flatten().enumerate();
-        evaluate_boolean_rows(len, ctx, |row| {
+        evaluate_boolean_rows(demand.len(), ctx, |row| {
             if !demand.value(row) {
                 return Ok(None);
             }
@@ -329,7 +372,7 @@ fn regex_flags(flag: &ProgramNode) -> &str {
 fn regex_programs(
     patterns: &BatchValue, len: usize, flags: &str, ctx: &EvalContext<'_>,
 ) -> Result<Vec<Option<Arc<RegexProgram>>>> {
-    use std::collections::{BTreeMap, btree_map::Entry};
+    use std::collections::BTreeMap;
 
     let mut compiled = BTreeMap::<Cow<'_, str>, Arc<RegexProgram>>::new();
     let mut programs = Vec::with_capacity(len);
@@ -339,18 +382,24 @@ fn regex_programs(
         }
         let pattern = patterns.text(pos)
             .map_err(|error| replace_type_mismatch(error, "LIKE_REGEX requires a text pattern"))?;
-        let program = pattern
-            .map(|pattern| match compiled.entry(pattern) {
-                Entry::Occupied(entry) => Ok(Arc::clone(entry.get())),
-                Entry::Vacant(entry) => {
-                    let program = RegexProgram::compile(entry.key(), flags, ctx.allocation)?;
-                    Ok::<_, Anomaly>(Arc::clone(entry.insert(Arc::new(program))))
-                }
-            })
-            .transpose()?;
+        let program = pattern.map(|pattern| cached_regex(&mut compiled, pattern, flags, ctx)).transpose()?;
         programs.push(program);
     }
     Ok(programs)
+}
+
+fn cached_regex<'a>(
+    compiled: &mut std::collections::BTreeMap<Cow<'a, str>, Arc<RegexProgram>>,
+    pattern: Cow<'a, str>, flags: &str, ctx: &EvalContext<'_>,
+) -> Result<Arc<RegexProgram>> {
+    use std::collections::btree_map::Entry;
+    match compiled.entry(pattern) {
+        Entry::Occupied(entry) => Ok(Arc::clone(entry.get())),
+        Entry::Vacant(entry) => {
+            let program = RegexProgram::compile(entry.key(), flags, ctx.allocation)?;
+            Ok(Arc::clone(entry.insert(Arc::new(program))))
+        }
+    }
 }
 
 fn replace_type_mismatch(error: Anomaly, message: &'static str) -> Anomaly {

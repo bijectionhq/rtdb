@@ -156,3 +156,10 @@ pub(super) fn error_act(mismatch: bool, optional: bool) -> ErrorAct {
         ErrorAct::Reword
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!text && !pattern && !flags),
+))]
+pub(crate) fn null_regex(text: bool, pattern: bool, flags: bool) -> bool {
+    text || pattern || flags
+}

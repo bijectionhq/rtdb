@@ -14408,12 +14408,16 @@ rust/crates/eval/src/run/column/scalars.rs	typed_vector	shell	field_is_nullable 
 rust/crates/eval/src/run/column/scalars.rs	widened_prefix	shell	Finishes the typed prefix once when carries_prefix requests it.
 rust/crates/eval/src/run/column/selection.rs	beside_failure	shell	reads the other operand where the left one failed, row by row
 rust/crates/eval/src/run/column/selection.rs	branch_truths	shell	compares the operand of a CASE or evaluates its condition
+rust/crates/eval/src/run/column/selection.rs	case_by_volatility	shell	Selects the case evaluator for the recorded volatility.
 rust/crates/eval/src/run/column/selection.rs	case_truth	shell	reads the condition of a CASE as a truth
+rust/crates/eval/src/run/column/selection.rs	case_value_truths	shell	Reads CASE truth values with cancellation polling.
 rust/crates/eval/src/run/column/selection.rs	coalesce	shell	evaluates each item for the rows that the ones before left null
 rust/crates/eval/src/run/column/selection.rs	compare_bounds	shell	compares a page with both bounds and joins the answers
 rust/crates/eval/src/run/column/selection.rs	compare_candidate	shell	compares a page by the Arrow kernel, or by row without one
 rust/crates/eval/src/run/column/selection.rs	compare_rows	shell	compares two operands row by row; the step says when it looks at the cancellation
 rust/crates/eval/src/run/column/selection.rs	compared_form	shell	passes a comparison form to its page path, and by row where one failed
+rust/crates/eval/src/run/column/selection.rs	comparison_rows	shell	Replays a comparison row by row with cancellation polling.
+rust/crates/eval/src/run/column/selection.rs	connect_right	shell	Reads the right operand on rows not absorbed by the first.
 rust/crates/eval/src/run/column/selection.rs	connective	shell	evaluates two operands and joins their truths by the verified word table
 rust/crates/eval/src/run/column/selection.rs	eval_vector_case	shell	evaluates each branch for the rows that no branch before took
 rust/crates/eval/src/run/column/selection.rs	eval_vector_selection	shell	passes each form to the method that evaluates it
@@ -14421,18 +14425,23 @@ rust/crates/eval/src/run/column/selection.rs	expand_boolean	shell	lifts the trut
 rust/crates/eval/src/run/column/selection.rs	filtered_mask	shell	picks the rows that ask, charged; the step says when they are the whole page
 rust/crates/eval/src/run/column/selection.rs	gathered	shell	materializes the column of each piece
 rust/crates/eval/src/run/column/selection.rs	holds	shell	passes two read values to the comparison of the test; the step says when they stay unknown
+rust/crates/eval/src/run/column/selection.rs	interleave_pieces	shell	Gathers selected pieces using the gap and pick rules.
 rust/crates/eval/src/run/column/selection.rs	kleene	shell	joins two boolean columns by the verified word table
 rust/crates/eval/src/run/column/selection.rs	lift_bits	shell	passes words to the verified lift
+rust/crates/eval/src/run/column/selection.rs	membership	shell	Tests remaining candidates while none_ask permits progress.
 rust/crates/eval/src/run/column/selection.rs	merge_vectors	shell	checks that no row has two pieces and interleaves their columns
 rust/crates/eval/src/run/column/selection.rs	merged_type	shell	joins the types of the pieces
 rust/crates/eval/src/run/column/selection.rs	negation	shell	flips the values of a boolean column and keeps its nulls
 rust/crates/eval/src/run/column/selection.rs	new	shell	places the rows of a piece in the page
 rust/crates/eval/src/run/column/selection.rs	operand	shell	evaluates one operand as a truth, with the message of its connective
+rust/crates/eval/src/run/column/selection.rs	operand_truths	shell	Retains unknowns only for connectives that require them.
 rust/crates/eval/src/run/column/selection.rs	operator	shell	names the Arrow operator of a candidate test
 rust/crates/eval/src/run/column/selection.rs	passing	shell	joins the conjuncts of a predicate over the page
 rust/crates/eval/src/run/column/selection.rs	places	shell	lists the set places of a bitmap
+rust/crates/eval/src/run/column/selection.rs	resolve_failure	shell	Uses connected to decide whether the right truth absorbs the left failure.
 rust/crates/eval/src/run/column/selection.rs	searched_case	shell	passes a CASE to its page path; the step says when it is read again by row
 rust/crates/eval/src/run/column/selection.rs	short_form	shell	joins the comparisons of an IN or a BETWEEN over the page
+rust/crates/eval/src/run/column/selection.rs	take_branch	shell	Evaluates and records a branch only for the selected rows.
 rust/crates/eval/src/run/column/selection.rs	tested_bits	shell	passes words to the verified truth test
 rust/crates/eval/src/run/column/selection.rs	truth_column	shell	builds a boolean column from words
 rust/crates/eval/src/run/column/selection.rs	truth_form	shell	passes a form that gives a truth to its connective or its comparisons
@@ -14440,20 +14449,29 @@ rust/crates/eval/src/run/column/selection.rs	truth_words	shell	gives a boolean c
 rust/crates/eval/src/run/column/selection.rs	volatile_case	shell	evaluates the branches of each row in order, once
 rust/crates/eval/src/run/column/selection.rs	words	shell	gives a bitmap as aligned words
 rust/crates/eval/src/run/column/text.rs	array_text	shell	reads a text from an array of either offset width
+rust/crates/eval/src/run/column/text.rs	build_joined	shell	Writes the rows admitted by joined_row into a funded string builder.
+rust/crates/eval/src/run/column/text.rs	cached_regex	shell	Compiles on first use and shares the cached program.
 rust/crates/eval/src/run/column/text.rs	concat_text_inputs	shell	appends the joined texts of each row, whose outcome text_step::joined_row gives
 rust/crates/eval/src/run/column/text.rs	direct	shell	names the column or the literal of a plan node that is read without evaluation
 rust/crates/eval/src/run/column/text.rs	eval_vector_like	shell	evaluates the operands of LIKE and passes them on; text_step::is_null_like answers a null pattern
 rust/crates/eval/src/run/column/text.rs	eval_vector_regex	shell	evaluates flags, patterns and texts in turn, each for the rows that still ask
 rust/crates/eval/src/run/column/text.rs	eval_vector_text_score	shell	scores each row with text_score, and gives null where there is no document
+rust/crates/eval/src/run/column/text.rs	finish_joined	shell	Charges a completed UTF8 column and attaches its nullability.
 rust/crates/eval/src/run/column/text.rs	input_text	shell	reads the cell for which text_step::cell_text gives the outcome
 rust/crates/eval/src/run/column/text.rs	is_mismatch	shell	compares the code of an error with that of a type mismatch
 rust/crates/eval/src/run/column/text.rs	joined_bytes	shell	adds the lengths of the joined texts with the checked sum of the budget
 rust/crates/eval/src/run/column/text.rs	joined_text	shell	builds the outcome that text_step::joined_row gives
+rust/crates/eval/src/run/column/text.rs	like_patterns	shell	Reads selected patterns or restricts their evaluation to present inputs.
 rust/crates/eval/src/run/column/text.rs	like_rows	shell	carries out the route that text_step::like_row gives, and answers by like_holds
 rust/crates/eval/src/run/column/text.rs	like_text	shell	compiles a pattern and matches a text with it
 rust/crates/eval/src/run/column/text.rs	like_values	shell	matches two values of one type, and refuses any other pair
+rust/crates/eval/src/run/column/text.rs	match_regex	shell	Consumes compiled expressions in demand order.
+rust/crates/eval/src/run/column/text.rs	null_pattern	shell	Projects literal nulls of a dynamic pattern.
 rust/crates/eval/src/run/column/text.rs	optional_text	shell	carries out what text_step::error_act says of a mismatch
+rust/crates/eval/src/run/column/text.rs	owned_text	shell	Reads a text value where direct borrowing is unavailable.
+rust/crates/eval/src/run/column/text.rs	poll_join	shell	Polls cancellation on the same stride during both join passes.
 rust/crates/eval/src/run/column/text.rs	read	shell	reads a cell with input_text, or gives the literal
+rust/crates/eval/src/run/column/text.rs	regex_active	shell	Compiles active patterns and evaluates text for those with a program.
 rust/crates/eval/src/run/column/text.rs	regex_flags	shell	reads the flags of a literal, else none
 rust/crates/eval/src/run/column/text.rs	regex_programs	shell	compiles each distinct pattern once
 rust/crates/eval/src/run/column/text.rs	replace_type_mismatch	shell	carries out what text_step::error_act says of a mismatch
@@ -14461,6 +14479,7 @@ rust/crates/eval/src/run/column/text.rs	scalar_type	shell	marks a type nullable 
 rust/crates/eval/src/run/column/text.rs	text	shell	reads a text from an array, a scalar or a value, and refuses a value of another type
 rust/crates/eval/src/run/column/text.rs	text_mismatch	shell	Constructs the typed function mismatch anomaly.
 rust/crates/eval/src/run/column/text.rs	text_score	shell	asks the admitted statistics for a score, after text_step::lacks_statistics
+rust/crates/eval/src/run/column/text.rs	utf8_cell	shell	Borrows a string from a cell admitted by cell_text.
 rust/crates/eval/src/selection.rs	iter	shell	opens the walk that whole_span, single_span or the listed rows describe
 rust/crates/eval/src/selection.rs	next	shell	gives the row of span_row or listed_row, then moves on by span_after
 rust/crates/ffi-ephemeral/src/lib.rs	rtdb_abi_v8	shell	returns the static ephemeral ABI table supplied by rtdb_ffi_core

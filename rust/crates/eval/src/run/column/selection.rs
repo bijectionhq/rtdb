@@ -111,11 +111,16 @@ pub(super) fn merge_vectors(
     if pieces.is_empty() {
         return Ok(BatchValue::Scalar(Value::Null));
     }
-    if pieces.len() == 1
-        && let Some(piece) = pieces.pop_if(|piece| piece.positions.len() == len)
-    {
+    let count = pieces.len();
+    if let Some(piece) = pieces.pop_if(|piece| step::only_piece(count, piece.positions.len(), len)) {
         return Ok(piece.value);
     }
+    interleave_pieces(len, declared, pieces, ctx)
+}
+
+fn interleave_pieces(
+    len: usize, declared: &LogicalType, pieces: Vec<SelectedPiece>, ctx: &EvalContext<'_>,
+) -> Result<BatchValue> {
     let covered = pieces
         .iter()
         .map(|piece| piece.positions.len())
@@ -164,6 +169,18 @@ fn gathered(pieces: Vec<SelectedPiece>, logical: &LogicalType, gap: bool, ctx: &
 }
 
 impl ProgramRun<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn case_by_volatility(
+        &mut self, volatile: bool, branches: &[(ProgramNode, ProgramNode)], otherwise: &ProgramNode,
+        ty: &LogicalType, batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
+        if volatile {
+            self.volatile_case(branches, otherwise, ty, batch, mask, ctx)
+        } else {
+            self.searched_case(branches, otherwise, ty, batch, mask, ctx)
+        }
+    }
+
     pub(super) fn eval_vector_selection(
         &mut self,
         node: &SelectionNode,
@@ -173,11 +190,8 @@ impl ProgramRun<'_> {
     ) -> Result<BatchValue> {
         let _scratch = bitmap_scratch(mask.len(), ctx)?;
         match node {
-            SelectionNode::Case { volatility, branches, otherwise, data_type } if volatility.is_volatile() => {
-                self.volatile_case(branches, otherwise, data_type, batch, mask, ctx)
-            }
-            SelectionNode::Case { branches, otherwise, data_type, .. } => {
-                self.searched_case(branches, otherwise, data_type, batch, mask, ctx)
+            SelectionNode::Case { volatility, branches, otherwise, data_type } => {
+                self.case_by_volatility(volatility.is_volatile(), branches, otherwise, data_type, batch, mask, ctx)
             }
             SelectionNode::SimpleCase { operand, branches, otherwise, data_type } => {
                 let operand = self.eval_vector(operand, batch, mask, ctx)?;
@@ -290,6 +304,16 @@ impl ProgramRun<'_> {
                 truths => return truths,
             }
         }
+        self.comparison_rows(node, batch, mask, ctx)
+    }
+
+    fn comparison_rows(
+        &mut self,
+        node: &SelectionNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BooleanArray> {
         // The row path answers each row, and evaluates each operand once for it, however deep the forms are nested. So a
         // comparison that fails for a row is let go where another one decides.
         let mut truths = arrow_array::builder::BooleanBuilder::with_capacity(mask.len());
@@ -314,17 +338,7 @@ impl ProgramRun<'_> {
         match node {
             SelectionNode::In { input, values, negated, .. } => {
                 let lhs = self.eval_vector(input, batch, mask, ctx)?;
-                let mut state = BooleanArray::new(BooleanBuffer::new_unset(len), None);
-                for candidate in values {
-                    let matched = tested_bits(&state, Definite::IsTrue);
-                    let demand = !&matched;
-                    if step::none_ask(demand.count_set_bits()) {
-                        break;
-                    }
-                    let compared = self.compare_candidate(Candidate::Equal, &lhs, candidate, batch, mask, &demand, ctx)?;
-                    state = kleene(&state, &expand_boolean(&demand, &compared)?, false);
-                }
-                Ok(if *negated { negation(&state) } else { state })
+                self.membership(&lhs, values, *negated, batch, mask, ctx)
             }
             SelectionNode::Between { operand, low, high, symmetric, order, .. } => {
                 let operand = self.eval_vector(operand, batch, mask, ctx)?;
@@ -339,6 +353,23 @@ impl ProgramRun<'_> {
             }
             _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Only IN and BETWEEN have a written-out form")),
         }
+    }
+
+    fn membership(
+        &mut self, lhs: &BatchValue, values: &[ProgramNode], negated: bool,
+        batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<BooleanArray> {
+        let mut state = BooleanArray::new(BooleanBuffer::new_unset(mask.len()), None);
+        for candidate in values {
+            let matched = tested_bits(&state, Definite::IsTrue);
+            let demand = !&matched;
+            if step::none_ask(demand.count_set_bits()) {
+                break;
+            }
+            let compared = self.compare_candidate(Candidate::Equal, lhs, candidate, batch, mask, &demand, ctx)?;
+            state = kleene(&state, &expand_boolean(&demand, &compared)?, false);
+        }
+        Ok(if negated { negation(&state) } else { state })
     }
 
     /// The rows of `mask` that a predicate is true for, as a WHERE and an ON ask it: a conjunct that is false or unknown keeps
@@ -372,7 +403,11 @@ impl ProgramRun<'_> {
             Some(Connective::Every) | None => "Predicate must evaluate to a boolean",
         };
         let truths = self.eval_vector(node, batch, mask, ctx)?.boolean(mask.len(), ctx, message)?;
-        Ok(if step::keeps_unknown(connective) { truths } else { BooleanArray::new(tested_bits(&truths, Definite::IsTrue), None) })
+        Ok(Self::operand_truths(connective, truths))
+    }
+
+    fn operand_truths(connective: Option<Connective>, truths: BooleanArray) -> BooleanArray {
+        if step::keeps_unknown(connective) { truths } else { BooleanArray::new(tested_bits(&truths, Definite::IsTrue), None) }
     }
 
     /// Two operands joined. An operand that fails for a row fails the row only where the other one does not decide alone, so
@@ -386,13 +421,20 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
-        let and = step::needs_both(connective);
-        // The truth that decides alone (`truth::absorbs`): false for AND, true for OR.
-        let absorbing = if and { Definite::IsFalse } else { Definite::IsTrue };
         let first = match self.operand(Some(connective), left, batch, mask, ctx) {
             Err(error) if is_of_a_row(&error) => return self.beside_failure(error, connective, left, right, batch, mask, ctx),
             result => result?,
         };
+        self.connect_right(connective, first, right, batch, mask, ctx)
+    }
+
+    fn connect_right(
+        &mut self, connective: Connective, first: BooleanArray, right: &ProgramNode,
+        batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<BooleanArray> {
+        let and = step::needs_both(connective);
+        // The truth that decides alone (`truth::absorbs`): false for AND, true for OR.
+        let absorbing = if and { Definite::IsFalse } else { Definite::IsTrue };
         // The right operand is read where the left one does not absorb.
         let demand = !&tested_bits(&first, absorbing);
         let active = filtered_mask(mask, &demand, ctx)?;
@@ -418,11 +460,8 @@ impl ProgramRun<'_> {
     ) -> Result<BooleanArray> {
         ctx.check_cancelled()?;
         if !step::many_rows(mask.len()) {
-            return match self.operand(Some(connective), right, batch, mask, ctx) {
-                Ok(right) if truth::connected(step::needs_both(connective), None, right.iter().next()).is_some() => Ok(right),
-                Err(other) if !is_of_a_row(&other) => Err(other),
-                _ => Err(error),
-            };
+            let result = self.operand(Some(connective), right, batch, mask, ctx);
+            return Self::resolve_failure(error, connective, result);
         }
         // Only the rows for which the left operand fails read the right one in its place. Row by row, each operand
         // is evaluated once more for a row, however deep the connectives are nested, and a volatile one gives the
@@ -434,6 +473,14 @@ impl ProgramRun<'_> {
             truths.append_option(truth.iter().next().ok_or_else(row_missing)?);
         }
         Ok(truths.finish())
+    }
+
+    fn resolve_failure(error: Anomaly, connective: Connective, result: Result<BooleanArray>) -> Result<BooleanArray> {
+        match result {
+            Ok(right) if truth::connected(step::needs_both(connective), None, right.iter().next()).is_some() => Ok(right),
+            Err(other) if !is_of_a_row(&other) => Err(other),
+            _ => Err(error),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -461,19 +508,23 @@ impl ProgramRun<'_> {
             let decisions = self.branch_truths(operand, test, batch, mask, &remaining, ctx)?;
             let taken = lift_bits(&remaining, &tested_bits(&decisions, Definite::IsTrue))?;
             remaining = &remaining & &!&taken;
-            if !step::none_ask(taken.count_set_bits()) {
-                let rows = filtered_mask(mask, &taken, ctx)?;
-                let value = self.eval_vector(value, batch, &rows, ctx)?;
-                pieces.push(SelectedPiece::new(&taken, value, ctx)?);
-            }
+            self.take_branch(&mut pieces, &taken, value, batch, mask, ctx)?;
         }
         otherwise_rows = &otherwise_rows | &remaining;
-        if !step::none_ask(otherwise_rows.count_set_bits()) {
-            let rows = filtered_mask(mask, &otherwise_rows, ctx)?;
-            let value = self.eval_vector(otherwise, batch, &rows, ctx)?;
-            pieces.push(SelectedPiece::new(&otherwise_rows, value, ctx)?);
-        }
+        self.take_branch(&mut pieces, &otherwise_rows, otherwise, batch, mask, ctx)?;
         merge_vectors(len, ty, pieces, ctx)
+    }
+
+    fn take_branch(
+        &mut self, pieces: &mut Vec<SelectedPiece>, taken: &BooleanBuffer, value: &ProgramNode,
+        batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<()> {
+        if !step::none_ask(taken.count_set_bits()) {
+            let rows = filtered_mask(mask, taken, ctx)?;
+            let value = self.eval_vector(value, batch, &rows, ctx)?;
+            pieces.push(SelectedPiece::new(taken, value, ctx)?);
+        }
+        Ok(())
     }
 
     /// Whether the rows of `asking` take a branch: its test equals the operand of the CASE, or is true where there is none.
@@ -562,6 +613,10 @@ fn case_truth(value: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> Result<B
     if matches!(value.physical_type()?, DataType::Boolean | DataType::Null) {
         return value.boolean(len, ctx, "CASE requires a boolean condition");
     }
+    case_value_truths(value, len, ctx)
+}
+
+fn case_value_truths(value: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> Result<BooleanArray> {
     let mut builder = BooleanBufferBuilder::new(len);
     for row in 0..len {
         if step::looks_up(row) {
