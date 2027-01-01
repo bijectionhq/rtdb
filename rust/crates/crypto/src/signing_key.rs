@@ -71,23 +71,24 @@ impl Signer for SigningKey {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
         match &self.pair {
             Pair::Ed25519(pair) => Ok(pair.sign(message).as_ref().to_vec()),
-            Pair::EcdsaP256 { der, .. } => signed(der, message),
+            Pair::EcdsaP256 { der, .. } => signed(der, message, <[u8]>::to_vec),
         }
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
         let signature = match &self.pair {
-            Pair::Ed25519(pair) => pair.sign(message).as_ref().to_vec(),
-            Pair::EcdsaP256 { fixed, .. } => signed(fixed, message)?,
+            Pair::Ed25519(pair) => sign_step::cose_signature(pair.sign(message).as_ref()),
+            Pair::EcdsaP256 { fixed, .. } => signed(fixed, message, sign_step::cose_signature)?,
         };
-        sign_step::cose_signature(&signature).ok_or_else(unsigned)
+        signature.ok_or_else(unsigned)
     }
 
     fn public_key(&self) -> &PublicKey { &self.public }
 }
 
-fn signed(pair: &EcdsaKeyPair, message: &[u8]) -> Result<Vec<u8>> {
-    Ok(pair.sign_digest(&digest(&SHA256, message)).map_err(|_| unsigned())?.as_ref().to_vec())
+fn signed<T>(pair: &EcdsaKeyPair, message: &[u8], encode: impl FnOnce(&[u8]) -> T) -> Result<T> {
+    let signature = pair.sign_digest(&digest(&SHA256, message)).map_err(|_| unsigned())?;
+    Ok(encode(signature.as_ref()))
 }
 
 fn unsigned() -> Anomaly {
@@ -97,6 +98,18 @@ fn unsigned() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ed25519_cose_keeps_all_the_provider_bytes() {
+        let seed = [28; 32];
+        let key = SigningKey::from_ed25519_seed(&seed);
+        let pair = Ed25519KeyPair::from_seed_unchecked(&seed).unwrap();
+        for message in [b"".as_slice(), b"grant", &[0xff; 1024]] {
+            let fixed = key.sign_cose(message).unwrap();
+            assert_eq!(fixed.as_slice(), pair.sign(message).as_ref());
+            assert_eq!(fixed.as_slice(), key.sign(message).unwrap().as_slice());
+        }
+    }
 
     #[test]
     fn both_encodings_of_a_signature_verify_under_the_public_key() {
