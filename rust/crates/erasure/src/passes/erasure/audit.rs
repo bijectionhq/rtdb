@@ -298,7 +298,7 @@ impl<'a> ContentAudit<'a> {
         if file.sections.iter().any(|held| super::plan::retired_router_section(held, &routers)) {
             return Ok(Read::Holds);
         }
-        if erased.reach(table).is_none() { return Ok(Read::Clean) }
+        if !crate::footprint::names_table(table, erased) { return Ok(Read::Clean) }
         self.read_sections(store, table, file, source, erased).await
     }
 

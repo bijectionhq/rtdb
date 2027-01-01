@@ -862,7 +862,7 @@ impl RootPages<'_, '_> {
 #[async_trait::async_trait]
 impl PageIndex for RootPages<'_, '_> {
     async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
-        if erased.reach(table).is_none() { return Ok(Some(BTreeSet::new())) }
+        if !crate::footprint::names_table(table, erased) { return Ok(Some(BTreeSet::new())) }
         // The ledger already names exact versions. An attachment filter does not describe the reach of those names.
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file)? else { return Ok(None) };

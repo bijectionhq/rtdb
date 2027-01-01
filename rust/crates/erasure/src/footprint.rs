@@ -128,11 +128,21 @@ pub trait Locator: Send + Sync {
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, index: &dyn PageIndex) -> Result<Vec<ObjectReach>>;
 }
 
+/// Whether the union of whole and exact subjects has a key, without building the routing map.
+pub(crate) fn names_table(table: &TableRef, erased: &ErasedSubjects) -> bool {
+    erased.of(table).is_some() || erased.versions_of(table).is_some()
+}
+
 /// Whether some version in `file` may be one of the erased subjects at or below `t_e`: the file's summary records an
 /// `iid` prefix range that holds a subject, and a system time at or below `t_e`. A file without a summary may hold any.
 pub fn may_hold(table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<bool> {
-    if let Some(known) = footprint_step::without_summary(erased.reach(table).is_some(), file.summary.is_some()) { return Ok(known) }
-    if !crate::overlooked::reaches_back(oldest_version(file), erased.t_e.0, last_named(table, erased)) { return Ok(false) }
+    if let Some(known) = footprint_step::without_summary(names_table(table, erased), file.summary.is_some()) { return Ok(known) }
+    let first = oldest_version(file);
+    if !crate::overlooked::reaches_back(first, erased.t_e.0, None)
+        && !crate::overlooked::reaches_back(first, erased.t_e.0, last_named(table, erased))
+    {
+        return Ok(false);
+    }
     may_end(table, file, erased)
 }
 
@@ -143,7 +153,8 @@ fn oldest_version(file: &publication::File) -> Option<i64> {
 
 /// The time of the newest version of `table` that the erase names by itself.
 fn last_named(table: &TableRef, erased: &ErasedSubjects) -> Option<i64> {
-    erased.versions_of(table).into_iter().flat_map(|versions| versions.values().flatten())
+    // EraseMark orders time before version and ordinal.
+    erased.versions_of(table).into_iter().flat_map(|versions| versions.values().filter_map(BTreeSet::last))
         .fold(None, |held, mark| Some(footprint_step::newest(held, mark.time.0)))
 }
 
@@ -151,9 +162,13 @@ fn last_named(table: &TableRef, erased: &ErasedSubjects) -> Option<i64> {
 /// version, so a file whose own versions all come after the erase can still store the key of an erased one: a child ends
 /// a version it inherited before it applies the erase of its ancestor.
 pub fn may_end(table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<bool> {
-    let Some(subjects) = erased.reach(table) else { return Ok(false) };
+    if !names_table(table, erased) { return Ok(false); }
     let Some(summary) = &file.summary else { return Ok(true) };
-    let in_range = summary.iid_prefixes()?.map(|range| subjects.keys().any(|iid| range.may_hold(*iid)));
+    let in_range = summary.iid_prefixes()?.map(|range| {
+        let (low, high) = range.bounds();
+        erased.of(table).is_some_and(|whole| whole.range(low..=high).next().is_some())
+            || erased.versions_of(table).is_some_and(|exact| exact.range(low..=high).next().is_some())
+    });
     Ok(footprint_step::may_be_in(in_range))
 }
 
@@ -253,7 +268,7 @@ impl Locator for SketchLocator {
     fn kind(&self) -> PageKind { PageKind::Sketch }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
         let Site::Catalog { table, catalog, issuer, position } = site else { return Ok(Vec::new()) };
-        if erased.reach(table).is_none() { return Ok(Vec::new()) }
+        if !names_table(table, erased) { return Ok(Vec::new()) }
         Ok(catalog.reached_sketch(table, *issuer, *position, erased.t_e)?
             .map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole })
             .into_iter().collect())
@@ -400,6 +415,50 @@ mod tests {
         assert_eq!(refused.code, crate::errors::ERASURE_PATCH);
         let elsewhere = TableRef::new("public", "other");
         assert!(footprint(&Site::File { table: &elsewhere, file: &nameless }, &erased, &Routed(None)).await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn both_subject_maps_seek_inclusive_prefix_bounds_and_respect_the_latest_named_time() {
+        use rtdb_fold_core::erasure::EraseMark;
+        let (table, mut erased) = subjects();
+        let range = rtdb_format::IidPrefixRange::covering(Iid([4; 16]), Iid([6; 16]));
+        let (low, high) = range.bounds();
+        let mark = |time, version| EraseMark { time: Timestamp(time), version, ordinal: 0 };
+        let mut candidate = file(130);
+        candidate.summary = candidate.summary.map(|summary| summary.with_iid_prefixes(Some(range)));
+        erased.versions.insert(table.clone(), [
+            (low, BTreeSet::from([mark(80, 9), mark(130, 1)])),
+            (high, BTreeSet::from([mark(110, 8)])),
+        ].into());
+        assert_eq!(last_named(&table, &erased), Some(130));
+        assert!(may_hold(&table, &candidate, &erased).unwrap());
+        erased.versions.get_mut(&table).unwrap().remove(&low);
+        assert!(may_end(&table, &candidate, &erased).unwrap());
+        assert!(!may_hold(&table, &candidate, &erased).unwrap());
+        erased.versions.clear();
+        assert!(!may_end(&table, &candidate, &erased).unwrap());
+        for iid in [Iid([3; 16]), low, high, Iid([7; 16])] {
+            erased.tables.insert(table.clone(), [(iid, 0)].into());
+            assert_eq!(may_end(&table, &candidate, &erased).unwrap(), range.may_hold(iid));
+        }
+    }
+
+    #[test]
+    fn empty_subjects_and_later_files_skip_an_invalid_summary_only_when_irrelevant() {
+        let (table, mut erased) = subjects();
+        let mut candidate = file(101);
+        candidate.summary.as_mut().unwrap().last_iid = None;
+        assert!(!may_hold(&table, &candidate, &erased).unwrap());
+        assert!(may_end(&table, &candidate, &erased).is_err());
+        erased.tables.get_mut(&table).unwrap().clear();
+        erased.versions.insert(table.clone(), Default::default());
+        assert!(!names_table(&table, &erased));
+        assert!(!may_end(&table, &candidate, &erased).unwrap());
+        erased.versions.get_mut(&table).unwrap().insert(Iid([7; 16]), BTreeSet::new());
+        assert_eq!(names_table(&table, &erased), erased.reach(&table).is_some());
+        assert!(may_end(&table, &candidate, &erased).is_err());
+        candidate.summary = None;
+        assert!(may_hold(&table, &candidate, &erased).unwrap());
     }
 
     #[test]
