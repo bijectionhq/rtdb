@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{body::Body, service::Routes, transport::server::Connected};
 use tower::util::MapRequestLayer;
 
-use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, router::{ConnectionExtensions, ListenerRouter, RelayedCall}};
+use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, router::{ConnectionExtensions, ConnectionPeer, ListenerRouter, RelayedCall}};
 
 /// How long an accepted connection may take to send the HTTP/2 preface. Keepalive watches it from there.
 const OPENING: Duration = Duration::from_secs(10);
@@ -62,14 +62,13 @@ impl ServerHandle {
 
     /// Serves a connection the cell ingress opened for `pool` over its private ALPN.
     pub fn accept_cell_ingress(&self, stream: NetStream, pool: PoolName) -> Result<()> {
-        let mut extensions = http::Extensions::new();
-        extensions.insert(CellIngressConnection::new(pool));
-        self.serve_with_extensions(stream, RequestOrigin::default(), extensions)
+        let peer = ConnectionPeer::Ingress(CellIngressConnection::new(pool));
+        self.ingress.serve(Arc::clone(stream.monotonic()), stream, peer)
     }
 
     fn serve_with_extensions(&self, stream: NetStream, mut origin: RequestOrigin, extensions: http::Extensions) -> Result<()> {
         origin.listener = ListenerAuth::from_tls(stream.is_tls());
-        self.ingress.serve(Arc::clone(stream.monotonic()), stream, origin, extensions)
+        self.ingress.serve(Arc::clone(stream.monotonic()), stream, ConnectionPeer::Client { origin, extensions })
     }
 
     /// Accepts connections on `listener` until it stops, serving each one that proves its transport.
@@ -123,15 +122,13 @@ impl<S> Clone for ConnectionIngress<S> {
 }
 
 impl<S> ConnectionIngress<S> {
-    fn serve(&self, clock: Arc<dyn bijection_effects::Monotonic>, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+    fn serve(&self, clock: Arc<dyn bijection_effects::Monotonic>, stream: S, peer: ConnectionPeer) -> Result<()> {
         let connection = AnswerConnection::under(&self.cancellation);
         let ended = connection.ended().clone();
-        extensions.insert(origin);
-        extensions.insert(connection);
         self.connections.try_send(ConnectionIo {
             stream,
             ended: Box::pin(ended.cancelled_owned()),
-            extensions: ConnectionExtensions(extensions),
+            extensions: ConnectionExtensions::new(peer, connection),
             opening: Some((crate::request_body::pause(clock, OPENING), PREFACE)),
         }).map_err(|_| network("The gRPC listener cannot accept this connection"))
     }

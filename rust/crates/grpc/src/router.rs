@@ -18,10 +18,40 @@ use rtdb_wire::grpc::anomaly;
 use tonic::{body::Body, server::NamedService};
 use tower::Service;
 
-use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, relayed_call::Opening, request_body::RequestMemory, status::{map_status, stopped}};
+use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin, routed_origin_refused, take_routed_client}, relayed_call::Opening, request_body::RequestMemory, status::{map_status, stopped}};
 
+/// Direct and member-relayed connections carry one client identity.
+/// A cell ingress carries a destination, with a separate client identity on each call.
+pub(crate) enum ConnectionPeer {
+    Client { origin: RequestOrigin, extensions: http::Extensions },
+    Ingress(CellIngressConnection),
+}
+
+/// Tonic clones the connection info for each multiplexed request.
 #[derive(Clone)]
-pub(crate) struct ConnectionExtensions(pub http::Extensions);
+pub(crate) struct ConnectionExtensions(Arc<Connection>);
+
+struct Connection {
+    peer: ConnectionPeer,
+    answer: AnswerConnection,
+}
+
+impl ConnectionExtensions {
+    pub(crate) fn new(peer: ConnectionPeer, answer: AnswerConnection) -> Self {
+        Self(Arc::new(Connection { peer, answer }))
+    }
+
+    fn attach(&self, call: &mut http::Extensions) {
+        match &self.0.peer {
+            ConnectionPeer::Client { origin, extensions } => {
+                if !extensions.is_empty() { call.extend(extensions.clone()); }
+                call.insert(origin.clone());
+            }
+            ConnectionPeer::Ingress(ingress) => { call.insert(ingress.clone()); }
+        }
+        call.insert(self.0.answer.clone());
+    }
+}
 
 /// The one call of a relayed session, which every request on its connection carries.
 #[derive(Clone)]
@@ -166,8 +196,8 @@ where
     }
 
     fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
-        if let Some(ConnectionExtensions(extensions)) = request.extensions_mut().remove::<ConnectionExtensions>() {
-            request.extensions_mut().extend(extensions);
+        if let Some(connection) = request.extensions_mut().remove::<ConnectionExtensions>() {
+            connection.attach(request.extensions_mut());
         }
         if request.extensions_mut().remove::<RelayedCall>().is_some_and(|session| !session.takes()) {
             return Box::pin(async {
@@ -267,22 +297,74 @@ mod tests {
         assert!(!router.call(flight).await.unwrap().headers().contains_key("rtdb-error-bin"));
     }
 
-    /// (Unrun.)
+    #[test]
+    fn client_calls_receive_the_transport_origin_without_replacing_request_extensions() {
+        let origin = RequestOrigin {
+            proof: rtdb_crypto::ConnectionProof::Keyed([7; 32]),
+            listener: rtdb_auth::ListenerAuth::Tls,
+            remote: Some("192.0.2.1:12345".parse().unwrap()),
+            ..Default::default()
+        };
+        let peer = ConnectionPeer::Client { origin: origin.clone(), extensions: http::Extensions::new() };
+        let connection = ConnectionExtensions::new(peer, AnswerConnection::default());
+        let mut call = http::Extensions::new();
+        call.insert(17u32);
+        call.insert(RequestOrigin::default());
+        connection.attach(&mut call);
+        let installed = call.get::<RequestOrigin>().unwrap();
+        assert_eq!(installed.listener, origin.listener);
+        assert_eq!(installed.proof, origin.proof);
+        assert_eq!(installed.remote, origin.remote);
+        assert_eq!(call.get::<u32>(), Some(&17));
+        assert!(call.get::<CellIngressConnection>().is_none());
+    }
+
+    #[test]
+    fn multiplexed_ingress_keeps_the_connection_end_and_certifies_each_origin() {
+        use rtdb_crypto::ConnectionProof;
+        use rtdb_domain::names::PoolName;
+
+        let pool = PoolName::try_from("orders".to_owned()).unwrap();
+        let peer = ConnectionPeer::Ingress(CellIngressConnection::new(pool.clone()));
+        let answer = AnswerConnection::default();
+        let connection = ConnectionExtensions::new(peer, answer.clone());
+        let mut ends = Vec::new();
+        for key in [[3; 32], [7; 32]] {
+            let mut call = http::Request::post(rtdb_wire::rtdb_paths::CHANGES).body(()).unwrap();
+            let info = connection.clone();
+            assert!(Arc::ptr_eq(&connection.0, &info.0));
+            info.attach(call.extensions_mut());
+            assert!(call.extensions().get::<RequestOrigin>().is_none());
+            assert!(admit_origin(&mut call).is_err());
+            crate::origin::set_routed_client(call.headers_mut(), &pool, &pool, key, None);
+            admit_origin(&mut call).unwrap();
+            assert_eq!(call.extensions().get::<RequestOrigin>().unwrap().proof, ConnectionProof::Keyed(key));
+            assert!(call.extensions().get::<CellIngressConnection>().is_some());
+            ends.push(call.extensions_mut().remove::<AnswerConnection>().unwrap());
+        }
+        assert!(ends.iter().all(|end| !end.ended().is_cancelled()));
+        answer.ended().cancel();
+        assert!(ends.iter().all(|end| end.ended().is_cancelled()));
+    }
+
     #[tokio::test]
     async fn a_relayed_session_carries_one_call_and_every_other_connection_any_number() {
         let mut router = ListenerRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(FlightProbe::default(), unadmitted());
-        let mut refused = async |session: &http::Extensions| {
+        let mut refused = async |session: &ConnectionExtensions| {
             let request = http::Request::builder().uri("/arrow.flight.protocol.FlightService/Handshake")
-                .extension(ConnectionExtensions(session.clone())).body(Body::empty()).unwrap();
+                .extension(session.clone()).body(Body::empty()).unwrap();
             router.call(request).await.unwrap().headers().contains_key("rtdb-error-bin")
         };
+        let session = |extensions| ConnectionExtensions::new(
+            ConnectionPeer::Client { origin: RequestOrigin::default(), extensions }, AnswerConnection::default(),
+        );
         let relayed = || {
-            let mut session = http::Extensions::new();
-            session.insert(RelayedCall::new());
-            session
+            let mut extensions = http::Extensions::new();
+            extensions.insert(RelayedCall::new());
+            session(extensions)
         };
-        let (first, second, direct) = (relayed(), relayed(), http::Extensions::new());
+        let (first, second, direct) = (relayed(), relayed(), session(http::Extensions::new()));
         assert!(!refused(&first).await);
         assert!(refused(&first).await && refused(&first).await);
         assert!(!refused(&second).await, "each session has a call of its own");
