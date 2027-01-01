@@ -171250,6 +171250,8 @@
     },
     "rust/crates/served": {
       "required": {
+        "rtdb_served::served::ledger::rows::TailEnd::can_settle": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::served_step::confirmed": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::ledger::rows::index_order::index_obeys_cmp": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::index_order::index_obeys_cmp_concrete_eq": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::revocation::revoked": "rust/crates/served/src/served/revocation.rs",
@@ -171309,6 +171311,18 @@
         "rtdb_served::served::served_step::needs": "rust/crates/served/src/served/served_step.rs"
       },
       "controls": {
+        "served_skips_settlement": {
+          "function": "rtdb_served::served::ledger::rows::TailEnd::can_settle",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::Through { .. } | Self::Lost { .. } => true,",
+          "replace": "Self::Through { .. } | Self::Lost { .. } => false,"
+        },
+        "served_releases_short_history": {
+          "function": "rtdb_served::served::served_step::confirmed",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "if reaches(observed, requested) { Some(value) }",
+          "replace": "if observed <= requested { Some(value) }"
+        },
         "served_tail_shows_other_fields": {
           "function": "rtdb_served::served::ledger::rows::tail_fields",
           "file": "rust/crates/served/src/served/ledger/rows.rs",

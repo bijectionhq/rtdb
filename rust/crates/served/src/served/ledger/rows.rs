@@ -287,6 +287,26 @@ pub enum TailEnd {
     Unrelated,
 }
 
+impl TailEnd {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> ((*self) is Through || (*self) is Lost),
+    ))]
+    pub(crate) fn can_settle(&self) -> bool {
+        match self {
+            Self::Through { .. } | Self::Lost { .. } => true,
+            Self::Unrelated => false,
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn loss_and_survival_both_require_a_settlement_pass() {
+    assert!(TailEnd::Through { end: Lsn(0) }.can_settle());
+    assert!(TailEnd::Lost { frontier: Lsn(0) }.can_settle());
+    assert!(!TailEnd::Unrelated.can_settle());
+}
+
 /// A reader's claim on one epoch. Only the first claim supplies its base.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug)]

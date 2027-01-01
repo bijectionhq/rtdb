@@ -122,8 +122,7 @@ impl Revocations {
             ledger.apply(&record);
             seen = at;
         }
-        if !served_step::reaches(seen.0, through.0) { return Err(StorageRefusal::IntegrityFault.anomaly()); }
-        Ok(ledger)
+        served_step::confirmed(seen.0, through.0, ledger).ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())
     }
 
     async fn recover(&self) -> Result<Progress> {
@@ -177,16 +176,22 @@ impl Revocations {
     /// here that it committed the position. What no loss can take back any more needs no claim.
     pub async fn serve_position(&self, db: DatabaseId, position: Lsn) -> Result<()> {
         if db == self.database { return Err(StorageRefusal::Invalid.anomaly()); }
-        let history = match self.tail_end(db).await? {
+        match served_step::needs(position.0, self.history(db).await?) {
+            Needs::Nothing => Ok(()),
+            Needs::Revoked => Err(revoked()),
+            Needs::Claim => self.claim_from_log(db, position).await,
+        }
+    }
+
+    async fn history(&self, db: DatabaseId) -> Result<History> {
+        Ok(match self.tail_end(db).await? {
             TailEnd::Through { end } => History::SafeThrough(end.0),
             TailEnd::Lost { frontier } => History::LostAbove(frontier.0),
             TailEnd::Unrelated => History::SafeThrough(0),
-        };
-        match served_step::needs(position.0, history) {
-            Needs::Nothing => return Ok(()),
-            Needs::Revoked => return Err(revoked()),
-            Needs::Claim => {}
-        }
+        })
+    }
+
+    async fn claim_from_log(&self, db: DatabaseId, position: Lsn) -> Result<()> {
         let end = self.log.tip(db).await.map_err(StorageRefusal::anomaly)?;
         if !served_step::within_tip(position.0, end.0) { return Err(StorageRefusal::PastEnd { end }.anomaly()); }
         let mut records = self.log.read(db, position, position).map_err(StorageRefusal::anomaly)?;
@@ -217,15 +222,18 @@ impl Revocations {
         })
     }
 
+    fn settlements(&self, db: DatabaseId, end: &TailEnd) -> Vec<ServedRecord> {
+        if !end.can_settle() { return Vec::new(); }
+        self.ledger.lock().open(db).filter_map(|tail| ServedLedger::settlement(db, tail, end)).collect()
+    }
+
     pub async fn settle_owed(&self) -> Result<()> {
         let mut turn = self.turn.lock().await;
         if turn.is_none() { return Err(StorageRefusal::Transient.anomaly()); }
         let databases = self.ledger.lock().open_databases();
         for db in databases {
             let end = self.tail_end(db).await?;
-            let records: Vec<_> = self.ledger.lock().open(db)
-                .filter_map(|tail| ServedLedger::settlement(db, tail, &end)).collect();
-            for record in records { self.persist(&mut turn, record).await?; }
+            for record in self.settlements(db, &end) { self.persist(&mut turn, record).await?; }
         }
         Ok(())
     }
@@ -234,8 +242,8 @@ impl Revocations {
 /// The position that a row took, `at` where the log committed it there.
 fn committed(at: Lsn, outcome: AppendOutcome) -> Result<Lsn> {
     match outcome {
-        AppendOutcome::Committed(receipt) if served_step::reaches(receipt.cursor().through().0, at.0) => Ok(at),
-        AppendOutcome::Committed(_) => Err(StorageRefusal::IntegrityFault.anomaly()),
+        AppendOutcome::Committed(receipt) => served_step::confirmed(receipt.cursor().through().0, at.0, at)
+            .ok_or_else(|| StorageRefusal::IntegrityFault.anomaly()),
         AppendOutcome::Refused(reason) => Err(reason.anomaly()),
         AppendOutcome::NeedsRoll(_) => Err(StorageRefusal::Changed.anomaly()),
         AppendOutcome::Unknown(_) => Err(MutationError::Unknown.anomaly()),

@@ -115,3 +115,19 @@ pub fn database_bytes(digest: &[u8]) -> [u8; 16] {
     }
     id
 }
+
+/// Release a replayed ledger or an append position only at the exact cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if observed == requested { Some(value) } else { None }),
+))]
+pub(super) fn confirmed<T>(observed: u64, requested: u64, value: T) -> Option<T> {
+    if reaches(observed, requested) { Some(value) } else { None }
+}
+
+#[cfg(test)]
+#[test]
+fn confirmation_rejects_both_short_and_long_histories() {
+    assert_eq!(confirmed(4, 5, 9), None);
+    assert_eq!(confirmed(5, 5, 9), Some(9));
+    assert_eq!(confirmed(6, 5, 9), None);
+}

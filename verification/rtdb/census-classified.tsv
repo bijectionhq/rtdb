@@ -39393,18 +39393,22 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	seed_retired_prefix	shell	test su
 rust/crates/served/src/claims.rs	lapsed	shell	reads the pool deadline from HeldSince and passes it or a permanent lease to served_step::lapsed
 rust/crates/served/src/claims.rs	serve	shell	asks the keeper when served_step::requires_keeper says so and timestamps a pool request before sending it
 rust/crates/served/src/served.rs	keep	shell	holds the journal turn, persists the claim selected by the ledger and reports any loss found by above_loss
-rust/crates/served/src/served.rs	serve_position	shell	reads the tail for served_step::needs and checks the tip with served_step::within_tip before reading the epoch and keeping the claim
+rust/crates/served/src/served.rs	serve_position	shell	Dispatches the history decision from needs and reads the log only for a claim.
 rust/crates/served/src/served.rs	answered	shell	Breaks::succeeded and Breaks::refused decide; stores what they answer
 rust/crates/served/src/served.rs	bear	shell	bears the journal where it has no head, and accepts one that was born since
-rust/crates/served/src/served.rs	committed	shell	served_step::reaches decides over the committed position; translates every other outcome to its anomaly
+rust/crates/served/src/served.rs	committed	shell	Translates log outcomes and returns only the position accepted by confirmed.
 rust/crates/served/src/served.rs	epoch_label	shell	names the epoch of a journal that is written, and none otherwise
 rust/crates/served/src/served.rs	journal_id	shell	hashes the cell and the node; served_step::database_bytes takes the id from the digest
 rust/crates/served/src/served.rs	new	shell	begins with an empty ledger and no writer
 rust/crates/served/src/served.rs	persist	shell	takes the progress, appends one record at the next position and folds it once committed accepts the reply
 rust/crates/served/src/served.rs	recover	shell	bears the journal, opens its writer, replays it and reads its state again; served_step::stands_on_birth decides over its root
-rust/crates/served/src/served.rs	replay	shell	reads the rows in order; served_step::follows and served_step::reaches decide, ServedLedger::apply folds
-rust/crates/served/src/served.rs	settle_owed	shell	appends the records of ServedLedger::settlement for each open database
+rust/crates/served/src/served.rs	replay	shell	Applies rows admitted by follows and releases the ledger through confirmed.
+rust/crates/served/src/served.rs	settle_owed	shell	Holds the writer turn across the ordered snapshot and persistence of each database settlement.
 rust/crates/served/src/served.rs	tail_end	shell	translates the state of the database, and the root of an open one, into the end that ServedLedger::settlement judges
+rust/crates/served/src/served.rs	database	shell	Projects the journal identifier to a UUID.
+rust/crates/served/src/served.rs	history	shell	Projects tail_end into the safe or lost history consumed by needs.
+rust/crates/served/src/served.rs	claim_from_log	shell	Checks within_tip and reads the single record whose epoch keep needs.
+rust/crates/served/src/served.rs	settlements	shell	Snapshots records selected by can_settle and ServedLedger::settlement before persistence.
 rust/crates/tx-contract/src/reservation.rs	codec	shell	names the codec options and the byte limit of footprint_limit
 rust/crates/tx-contract/src/reservation.rs	decode	shell	the codec reads the header and decode_guard of the verified conflict_step decides
 rust/crates/tx-contract/src/reservation.rs	decode_all	shell	one deserialization within the codec's limit
