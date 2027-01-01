@@ -30,7 +30,7 @@ use super::{
     expressions::BatchRow,
     invalid,
     join_spill::{BlockWriter, Partitions, ReplayStats},
-    keys::{BatchKeyIndex, KeyHash, KeyPurpose, direct_key_equal},
+    keys::{BatchKeyIndex, FlatProbe, KeyHash, KeyPurpose, direct_key_equal},
     spill::{SpillFile, SpillReader, SpillWriter},
     trace::{OperatorCounter, OperatorObservation},
 };
@@ -639,7 +639,7 @@ pub struct SharedBatchMark {
     state: SharedState,
     schema: Schema,
     comparison: Expr,
-    keys: Option<JoinLayout>,
+    keys: Option<(JoinLayout, KeyHash)>,
     /// How the build side and the probe side read dates.
     shapes: (BatchShape, BatchShape),
     work: Arc<dyn JoinWork>,
@@ -739,7 +739,7 @@ impl SharedBatchMark {
             state: SharedState::Unopened { build, probe },
             schema,
             comparison,
-            keys,
+            keys: keys.map(|layout| (layout, KeyHash::join(work.timezone()))),
             shapes: (BatchShape::Native, BatchShape::Native),
             work,
             execution,
@@ -792,7 +792,10 @@ impl SharedBatchMark {
         }))
     }
 
-    fn layout(&self) -> Result<&JoinLayout> { self.keys.as_ref().ok_or_else(|| super::broken("A mark without keys has no key layout")) }
+    fn keyed(&self) -> Result<(&JoinLayout, KeyHash)> {
+        self.keys.as_ref().map(|(layout, hashing)| (layout, *hashing))
+            .ok_or_else(|| super::broken("A mark without keys has no key layout"))
+    }
 
     async fn append_keyed_candidate(
         context: &dyn JoinWork,
@@ -816,7 +819,7 @@ impl SharedBatchMark {
 
     async fn keyed_candidates(&mut self, build: ProbeInput) -> Result<Candidates> {
         let context = self.work.as_ref();
-        let layout = self.layout()?;
+        let (layout, hashing) = self.keyed()?;
         let BatchInput { batches, shape } = BatchMembership::open(build).await?;
         let mut input = ProbePages::Keyed(layout.left.project_batches(batches, &self.execution)?);
         let mut held = PaidVec::new(context.memory());
@@ -829,7 +832,7 @@ impl SharedBatchMark {
         }
         let candidates = match spill {
             Some(writer) => Candidates::Parts(writer.finish(context).await?
-                .shuffle_keys(1, context, layout.left.key_positions(), shape, KeyHash::join(context.timezone()), None).await?),
+                .shuffle_keys(1, context, layout.left.key_positions(), shape, hashing, None).await?),
             None => {
                 let places = self.places(&held, shape)?;
                 Candidates::Pages(CandidatePages::Memory { pages: held, places: Some(places) })
@@ -849,14 +852,15 @@ impl SharedBatchMark {
             starts.push(rows);
             rows = rows.checked_add(page.len).ok_or_else(mark_size)?;
         }
-        let index = index_rows(pages, rows, self.layout()?.left.key_positions(), shape, KeyHash::join(context.timezone()), context)?;
+        let (layout, hashing) = self.keyed()?;
+        let index = index_rows(pages, rows, layout.left.key_positions(), shape, hashing, context)?;
         Ok(Places { index, starts, _reservation: reservation })
     }
 
     /// The probe side on disk, in parts that nest with those of `build`.
     async fn probe_parts(&mut self, probe: BoxBatchCursor, build: Partitions) -> Result<MarkParts> {
         let context = self.work.as_ref();
-        let layout = self.layout()?;
+        let (layout, hashing) = self.keyed()?;
         let mut input = ProbePages::Keyed(layout.right.project_batches(probe, &self.execution)?);
         let mut writer = BlockWriter::new(&layout.right.schema, context).await?;
         while let Some(batch) = input.next().await? {
@@ -864,7 +868,7 @@ impl SharedBatchMark {
             writer.append(batch, context).await?;
         }
         let probe = writer.finish(context).await?
-            .shuffle_keys(build.count(), context, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), None).await?;
+            .shuffle_keys(build.count(), context, layout.right.key_positions(), self.shapes.1, hashing, None).await?;
         Ok(MarkParts { walk: Walk::new(build.nesting(&probe)?), build, probe, held: None, frame: 0 })
     }
 
@@ -946,16 +950,25 @@ impl SharedBatchMark {
     async fn compare_indexed_row(
         &mut self,
         probe: &BatchRow<'_>,
-        pages: &[ColumnBatch],
-        places: &Places,
+        (pages, places): (&[ColumnBatch], &Places),
+        flat: Option<&FlatProbe<'_>>,
         invocation: &rtdb_eval::Program,
         mark: &mut Result<Option<bool>>,
         keys: Option<(usize, usize)>,
     ) -> Result<()> {
         let context = self.work.as_ref();
-        let layout = self.layout()?;
-        if !has_keys(probe.batch, probe.row, layout.right.key_positions(), context)? { return Ok(()); }
-        let hash = hash_join_row(probe.batch, probe.row, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), context)?;
+        let hash = match flat {
+            Some(flat) => match flat.hash(probe.row)? {
+                Some(hash) => hash,
+                None => return Ok(()),
+            },
+            None => {
+                let (layout, hashing) = self.keyed()?;
+                let positions = layout.right.key_positions();
+                if !has_keys(probe.batch, probe.row, positions, context)? { return Ok(()); }
+                hash_join_row(probe.batch, probe.row, positions, self.shapes.1, hashing, context)?
+            }
+        };
         for (asked, candidate) in places.index.candidates(hash).enumerate() {
             context.check_cancelled_at(asked)?;
             let (page, offset) = super::run_starts::place(&places.starts, candidate);
@@ -1039,6 +1052,7 @@ impl SharedBatchMark {
         let keys = mark_keys(&self.schema, &self.comparison, batch.columns.len());
         let metadata = self.execution.scope()?;
         let invocation = self.execution.prepare_expression(&self.comparison, &self.schema, &metadata)?;
+        let flat = self.keys.as_ref().and_then(|(layout, hashing)| FlatProbe::bind(batch, layout.right.key_positions(), *hashing));
         let mut spill = match candidates {
             CandidatePages::Spill { file, .. } => Some(self.work.spill_reader(file).await?),
             _ => None,
@@ -1050,7 +1064,7 @@ impl SharedBatchMark {
             let probe = BatchRow { batch, row, admit_dates: true };
             match candidates {
                 CandidatePages::Memory { pages, places: Some(places) } =>
-                    self.compare_indexed_row(&probe, pages, places, &invocation, mark, keys).await?,
+                    self.compare_indexed_row(&probe, (pages, places), flat.as_ref(), &invocation, mark, keys).await?,
                 CandidatePages::Memory { pages, places: None } =>
                     self.compare_memory_pages_row(&probe, pages, &invocation, mark, keys).await?,
                 CandidatePages::Spill { width, multiple_pages, .. } =>
@@ -1067,7 +1081,7 @@ impl SharedBatchMark {
         let reservation = memory.reserve(bytes)?;
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         for mark in found { marks.append_option(mark?); }
-        if let Some(layout) = &self.keys && mark_step::needs_key_column_strip(layout.right.original.len(), batch.columns.len()) {
+        if let Some((layout, _)) = &self.keys && mark_step::needs_key_column_strip(layout.right.original.len(), batch.columns.len()) {
             batch.truncate_columns(layout.right.original.len());
         }
         let ty = LogicalType::Scalar(ScalarType::Bool).maybe();
@@ -1090,7 +1104,7 @@ impl SharedBatchMark {
             Candidates::Parts(build) => Ok(SharedState::Parts(self.probe_parts(probe, build).await?)),
             Candidates::Pages(candidates) => {
                 let probe = match &self.keys {
-                    Some(layout) => ProbePages::Keyed(layout.right.project_batches(probe, &self.execution)?),
+                    Some((layout, _)) => ProbePages::Keyed(layout.right.project_batches(probe, &self.execution)?),
                     None => ProbePages::Plain(probe),
                 };
                 Ok(SharedState::Open { candidates, probe })

@@ -107,6 +107,29 @@ fn single_key_hash(hashing: KeyHash, key: ScalarKey<'_>) -> Result<u32> {
     Ok(combine_cell_hash(0, hashing.scalar(key) as i32))
 }
 
+/// One equality key in a validated, contiguous Arrow window.
+pub(crate) struct FlatProbe<'a> {
+    reader: ScalarColumn<'a>,
+    rows: Range<usize>,
+    hashing: KeyHash,
+}
+
+impl<'a> FlatProbe<'a> {
+    pub(crate) fn bind(batch: &'a ColumnBatch, positions: &[usize], hashing: KeyHash) -> Option<Self> {
+        let [position] = positions else { return None };
+        let (reader, rows) = flat_key_span(batch.columns.get(*position)?, batch.len)?;
+        Some(Self { reader, rows, hashing })
+    }
+
+    pub(crate) fn hash(&self, row: usize) -> Result<Option<u32>> {
+        let physical = self.rows.clone().nth(row).ok_or_else(|| super::super::broken("A probe row is outside its key window"))?;
+        match self.reader.read(physical) {
+            ScalarKey::Null => Ok(None),
+            key => single_key_hash(self.hashing, key).map(Some),
+        }
+    }
+}
+
 enum TypedKeyColumn<'a> {
     Flat(ScalarColumn<'a>),
     Selected { column: &'a Column, reader: ScalarColumn<'a> },
@@ -1450,6 +1473,32 @@ mod tests {
 
     fn context() -> TestContext {
         TestContext { memory: MemoryBudget::new(1 << 20), timezone: "UTC", comparisons: AtomicUsize::new(0) }
+    }
+
+    #[test]
+    fn flat_probe_reads_only_its_window_and_skips_null_before_hashing() {
+        let context = context();
+        let hashing = KeyHash::join("America/New_York");
+        let array: ArrayRef = Arc::new(Float64Array::from(vec![Some(10.0), None, Some(-0.0), Some(7.5), None]));
+        let logical = LogicalType::Scalar(ScalarType::F64).maybe();
+        let field = Arc::new(rtdb_columnar::to_field("k", &logical).unwrap());
+        let column = Column::Selected(SelectedColumn {
+            sources: Arc::new(vec![Some((array, field, Some(logical), None))]),
+            cells: rtdb_columnar::SelectedRows::Span(1..4),
+        });
+        let page = ColumnBatch::settled(vec![column], 3, context.memory.reserve(4096).unwrap()).unwrap();
+        let _held = context.memory.reserve(context.memory.available_bytes()).unwrap();
+        let probe = FlatProbe::bind(&page, &[0], hashing).unwrap();
+        {
+            let _guard = hash_failure::fail_after(0);
+            assert_eq!(probe.hash(0).unwrap(), None);
+            assert_eq!(probe.hash(1).unwrap_err().code.name, hash_failure::CODE);
+        }
+        for (row, value) in [(1, Value::I64(0)), (2, Value::F64(7.5))] {
+            assert_eq!(probe.hash(row).unwrap(), Some(combine_cell_hash(0, hashing.value(&value).unwrap() as i32)));
+        }
+        assert!(probe.hash(3).is_err());
+        assert!(FlatProbe::bind(&page, &[0, 0], hashing).is_none());
     }
 
     #[test]

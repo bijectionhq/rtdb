@@ -19,7 +19,7 @@ mod purpose;
 mod selection;
 mod word_places;
 
-pub(crate) use batch::partition_hashes;
+pub(crate) use batch::{FlatProbe, partition_hashes};
 
 pub use equality::{KeyHash, equality_step::combine_cell_hash};
 pub use purpose::KeyPurpose;

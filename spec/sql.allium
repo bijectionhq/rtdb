@@ -330,6 +330,7 @@
 -- An uncorrelated scalar membership test can bind the two key positions directly and construct a one-column spill schema only when it spills.
 -- It can hash a flat key window in one pass and compare candidates in the original Arrow buffers.
 -- Spilled membership and joins route their rows by the same page hashes as the in-memory join index, using the statement's time zone.
+-- A hashed mark binds one time zone for both inputs and can read each flat probe key once to decide its presence and bucket.
 -- A spill split can send a whole nonempty page to one part when every hash names that part.
 -- A join writes a full Arrow frame directly after any pending partial frame, charging queue capacity only for the records it buffers.
 -- Joins, groupings and set operations retain the input order within each part, including after a further split on higher bits.
