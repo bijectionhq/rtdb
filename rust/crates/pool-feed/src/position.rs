@@ -1,6 +1,8 @@
 //! Where a reader of the pool feed stands: one place in the write-ahead log of each keeper, and the heads it still has to
 //! read after a gap.
 
+use std::{ops::{Deref, DerefMut}, sync::Arc};
+
 use bytes::BufMut;
 use rtdb_log::{CommitPage, FeedCursor, SourceId, StoreId};
 use rtdb_value::error::{Anomaly, Result};
@@ -8,6 +10,8 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{cursor_step, errors, position_step, ring_step::{self, Ring}};
 
 const POSITION_TAG: &[u8] = b"rtdb/pool-feed-pos/v3\0";
+const JOINED_BYTES: usize = 16 + 1;
+const AT_BYTES: usize = JOINED_BYTES + 16 + 8;
 
 /// How far a reader has read one keeper.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,15 +46,29 @@ impl KeeperCursor {
     }
 }
 
+/// A delivered page and its reader share the snapshot until one of them advances.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KeeperCursors(Arc<Vec<KeeperCursor>>);
+
+impl Deref for KeeperCursors {
+    type Target = Vec<KeeperCursor>;
+
+    fn deref(&self) -> &Self::Target { &self.0 }
+}
+
+impl DerefMut for KeeperCursors {
+    fn deref_mut(&mut self) -> &mut Self::Target { Arc::make_mut(&mut self.0) }
+}
+
 /// Where a reader of the feed stands. The keepers that are read next come first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedPosition {
-    cursors: Vec<KeeperCursor>,
+    cursors: KeeperCursors,
     owed: Option<Ring>,
 }
 
 impl FeedPosition {
-    pub fn new(cursors: Vec<KeeperCursor>) -> Self { Self { cursors, owed: None } }
+    pub fn new(cursors: Vec<KeeperCursor>) -> Self { Self { cursors: KeeperCursors(Arc::new(cursors)), owed: None } }
 
     pub fn cursors(&self) -> &[KeeperCursor] { &self.cursors }
 
@@ -98,9 +116,18 @@ impl FeedPosition {
     /// with the database it stands at, and the database it ends at where the tag names one.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let count = u32::try_from(self.cursors.len()).map_err(|e| Anomaly::from_code(errors::POOL_FEED_CODEC, e.to_string()))?;
-        let mut out = POSITION_TAG.to_vec();
+        let cursors = self.cursors.iter().map(|cursor| match cursor.point {
+            KeeperPoint::Joined => JOINED_BYTES,
+            KeeperPoint::At { .. } => AT_BYTES,
+        }).sum::<usize>();
+        let ring = self.owed.map_or(1, |Ring { after, until }| {
+            let (_, end) = ring_step::until_frame(until);
+            2 + 16 * (usize::from(after.is_some()) + usize::from(end.is_some()))
+        });
+        let mut out = Vec::with_capacity(POSITION_TAG.len() + 4 + cursors + ring);
+        out.extend_from_slice(POSITION_TAG);
         out.put_u32(count);
-        for cursor in &self.cursors {
+        for cursor in self.cursors.iter() {
             out.put_u128(cursor.keeper.0);
             match cursor.point {
                 KeeperPoint::Joined => out.put_u8(position_step::presence_tag(false)),
@@ -139,8 +166,12 @@ fn encode_ring(out: &mut Vec<u8>, ring: Option<Ring>) {
 }
 
 fn decode_body(input: &mut &[u8]) -> Option<FeedPosition> {
-    let count = take_u32(input)?;
-    let mut position = FeedPosition::new(Vec::new());
+    let count = take_u32(input)? as usize;
+    if count > input.len().checked_sub(1)? / JOINED_BYTES {
+        return None;
+    }
+    // Bound the initial reservation until the cursor tags and keeper identities have been checked.
+    let mut position = FeedPosition::new(Vec::with_capacity(count.min(128)));
     let mut keepers = std::collections::BTreeSet::new();
     for _ in 0..count {
         let cursor = decode_cursor(input)?;
@@ -209,6 +240,21 @@ mod tests {
     }
 
     #[test]
+    fn a_delivered_cursor_snapshot_detaches_only_on_mutation() {
+        let sent = FeedPosition::new(vec![cursor(1, 7, 4), cursor(2, 8, 3)]);
+        let mut next = sent.clone();
+        next.join(&[SourceId(1)]);
+        next.owe_heads();
+        assert!(std::ptr::eq(sent.cursors(), next.cursors()));
+        assert!(!sent.owes_heads());
+        next.take(SourceId(1), &page(7, 4, 9));
+        assert_ne!(sent.cursors().as_ptr(), next.cursors().as_ptr());
+        next.pass_turn(&[SourceId(1)]);
+        assert_eq!(sent.cursors(), &[cursor(1, 7, 4), cursor(2, 8, 3)]);
+        assert_eq!(next.cursors(), &[cursor(2, 8, 3), cursor(1, 7, 9)]);
+    }
+
+    #[test]
     fn a_position_reads_back_as_it_was_written() {
         let joined = KeeperCursor { keeper: SourceId(u128::MAX), point: KeeperPoint::Joined };
         for ring in [
@@ -219,7 +265,9 @@ mod tests {
         ] {
             let mut position = FeedPosition::new(vec![cursor(9, 3, u64::MAX), joined, cursor(1, 2, 0)]);
             position.set_ring(ring);
-            assert_eq!(FeedPosition::decode(&position.encode().unwrap()).unwrap(), position);
+            let bytes = position.encode().unwrap();
+            assert_eq!(bytes.len(), bytes.capacity());
+            assert_eq!(FeedPosition::decode(&bytes).unwrap(), position);
         }
         let none = FeedPosition::new(Vec::new());
         assert_eq!(FeedPosition::decode(&none.encode().unwrap()).unwrap(), none);
@@ -239,7 +287,8 @@ mod tests {
         tagged[tag] = 4;
         let trailing = [whole.as_slice(), &[0]].concat();
         let twice = FeedPosition::new(vec![cursor(1, 2, 3), cursor(1, 2, 4)]).encode().unwrap();
-        for bytes in [tagged, trailing, twice, b"rtdb/pool-feed-pos/v2\0\0\0\0\0\0\0\0\0".to_vec()] {
+        let impossible = [POSITION_TAG, &u32::MAX.to_be_bytes(), &[NO_RING]].concat();
+        for bytes in [tagged, trailing, twice, impossible, b"rtdb/pool-feed-pos/v2\0\0\0\0\0\0\0\0\0".to_vec()] {
             assert_eq!(FeedPosition::decode(&bytes).unwrap_err().code, errors::MALFORMED_POSITION);
         }
     }

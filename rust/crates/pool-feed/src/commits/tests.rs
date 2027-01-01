@@ -52,6 +52,7 @@ struct Pool {
     complete: Mutex<bool>,
     /// The feed key and the head version of each database.
     heads: Mutex<BTreeMap<Uuid, (&'static [u8], u64)>>,
+    asked_keys: Mutex<Vec<Uuid>>,
     unread: Mutex<Option<Anomaly>>,
     observed: Mutex<Vec<(Uuid, Option<Lsn>)>>,
     reads: AtomicUsize,
@@ -65,6 +66,7 @@ impl Pool {
             }).collect()),
             complete: Mutex::new(true),
             heads: Mutex::new(heads.iter().map(|(db, key)| (*db, (*key, 0))).collect()),
+            asked_keys: Mutex::new(Vec::new()),
             unread: Mutex::new(None),
             observed: Mutex::new(Vec::new()),
             reads: AtomicUsize::new(0),
@@ -103,6 +105,7 @@ impl CommitSource for Pool {
     }
 
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> {
+        self.asked_keys.lock().push(db);
         Ok(self.heads.lock().get(&db).map(|(key, _)| Bytes::from_static(key)))
     }
 
@@ -196,6 +199,30 @@ async fn a_feed_tells_only_the_databases_of_its_selection() {
         assert_eq!(drain(&feed, &selection, &start, 10).await.0, vec![(B, 1)]);
         assert_eq!(pool.observed(), vec![B]);
     }
+}
+
+#[tokio::test]
+async fn a_poll_reads_each_relevant_birth_once_in_database_order() {
+    let pool = Pool::new(&[FIRST], &[(A, b"a"), (B, b"b"), (C, b"c")]);
+    let feed = PoolFeed::new(rtdb_effects::system::monotonic(), pool.clone());
+    let start = feed.lookup().await.unwrap();
+    for db in [C, B, B, C] {
+        pool.commit(&[FIRST], db);
+    }
+    let mut at = start.clone();
+    assert!(!page_step::is_due(feed.poll_once(&FeedSelection::Database(A), &mut at).await.unwrap()));
+    assert!(pool.asked_keys.lock().is_empty());
+    assert_eq!(at.cursors()[0].since(), 4);
+    assert_eq!(start.cursors()[0].since(), 0);
+    let mut at = start.clone();
+    assert!(page_step::is_due(feed.poll_once(&FeedSelection::Database(C), &mut at).await.unwrap()));
+    assert_eq!(&*pool.asked_keys.lock(), &[C]);
+    assert_eq!(at, start);
+    pool.asked_keys.lock().clear();
+    let only_c = FeedSelection::Intervals(vec![FeedInterval { start: b"c".to_vec(), end: None }]);
+    assert!(page_step::is_due(feed.poll_once(&only_c, &mut at).await.unwrap()));
+    assert_eq!(&*pool.asked_keys.lock(), &[B, C]);
+    assert_eq!(at, start);
 }
 
 #[tokio::test]

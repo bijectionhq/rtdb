@@ -433,13 +433,20 @@ impl PoolFeed {
     async fn poll_keepers(
         &self, selection: &FeedSelection, position: &mut FeedPosition,
     ) -> std::result::Result<Poll, FeedPollError> {
-        let held = position.cursors().to_vec();
-        let replies = self.read_each(&held, MAX_COMMITS as usize).await;
-        let (pages, refused) = sorted(replies.into_iter().zip(&held).map(|((keeper, reply), cursor)| {
-            reply.map(|page| (keeper, cursor, page))
-        }));
+        let replies = join_all(position.cursors().iter().map(|cursor| async move {
+            (*cursor, self.read_commits(cursor, MAX_COMMITS as usize).await)
+        })).await;
         let mut poll = Poll::Unanswered;
-        for (keeper, cursor, page) in pages {
+        let mut refused = Vec::new();
+        for (ref cursor, reply) in replies {
+            let keeper = cursor.keeper;
+            let page = match reply {
+                Ok(page) => page,
+                Err(cause) => {
+                    refused.push(cause);
+                    continue;
+                }
+            };
             let selected = self.selected(selection, cursor, &page).await?;
             let (next, advance) = page_step::wait_page(poll, selected, page.is_current());
             poll = next;
@@ -454,20 +461,38 @@ impl PoolFeed {
     }
 
     async fn names_selected(&self, selection: &FeedSelection, page: &CommitPage) -> std::result::Result<bool, FeedPollError> {
-        let named: BTreeSet<Uuid> = page.hints.iter().map(|commit| commit.database.uuid()).collect();
-        for db in named.into_iter().filter(|db| selection.may_tell(*db)) {
-            let feed_key = self.source.feed_key(db).await.map_err(FeedPollError::Unread)?;
-            if feed_key.is_some_and(|feed_key| selection.tells(db, &feed_key)) {
+        if let FeedSelection::Database(db) = selection {
+            if !page.hints.iter().any(|commit| commit.database.uuid() == *db) {
+                return Ok(false);
+            }
+            return self.selected_key(selection, *db).await;
+        }
+        match page.hints.as_slice() {
+            [] => return Ok(false),
+            [one] => return self.selected_key(selection, one.database.uuid()).await,
+            _ => {}
+        }
+        let mut named: Vec<_> = page.hints.iter().map(|commit| commit.database.uuid()).collect();
+        named.sort_unstable();
+        named.dedup();
+        for db in named {
+            if self.selected_key(selection, db).await? {
                 return Ok(true);
             }
         }
         Ok(false)
     }
+
+    async fn selected_key(&self, selection: &FeedSelection, db: Uuid) -> std::result::Result<bool, FeedPollError> {
+        let feed_key = self.source.feed_key(db).await.map_err(FeedPollError::Unread)?;
+        Ok(feed_key.is_some_and(|feed_key| selection.tells(db, &feed_key)))
+    }
 }
 
 /// The answers among some replies, and the refusals, each in the order of the replies.
 fn sorted<T, E>(replies: impl IntoIterator<Item = std::result::Result<T, E>>) -> (Vec<T>, Vec<E>) {
-    let mut answered = Vec::new();
+    let replies = replies.into_iter();
+    let mut answered = Vec::with_capacity(replies.size_hint().0);
     let mut refused = Vec::new();
     for reply in replies {
         match reply {
