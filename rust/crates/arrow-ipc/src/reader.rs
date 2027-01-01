@@ -39,9 +39,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use arrow_array::*;
-use arrow_buffer::{
-    ArrowNativeType, BooleanBuffer, Buffer, MutableBuffer, NullBuffer, ScalarBuffer,
-};
+use arrow_buffer::{BooleanBuffer, Buffer, MutableBuffer, NullBuffer, ScalarBuffer};
 use arrow_data::{ArrayData, ArrayDataBuilder};
 use arrow_schema::*;
 
@@ -69,14 +67,11 @@ fn read_buffer<'alloc>(
     allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
 ) -> Result<Buffer, ArrowError> {
     // RTDB: a buffer the message places outside its body is an error, not a slicing panic.
-    let start_offset = usize::try_from(buf.offset()).ok();
-    let length = usize::try_from(buf.length()).ok();
-    let (Some(start_offset), Some(length)) = (start_offset, length) else {
-        return Err(ArrowError::IpcError(format!("Arrow buffer has a negative offset {} or length {}", buf.offset(), buf.length())));
+    let Some((start_offset, length)) = counts::place(buf.offset(), buf.length(), a_data.len()) else {
+        return Err(ArrowError::IpcError(format!(
+            "Arrow buffer {}+{} lies outside its {}-byte body", buf.offset(), buf.length(), a_data.len(),
+        )));
     };
-    if start_offset.checked_add(length).is_none_or(|end| end > a_data.len()) {
-        return Err(ArrowError::IpcError(format!("Arrow buffer {start_offset}+{length} lies outside its {}-byte body", a_data.len())));
-    }
     let buf_data = a_data.slice_with_length(start_offset, length);
     // corner case: empty buffer
     match (buf_data.is_empty(), compression_codec) {
@@ -814,7 +809,7 @@ fn sized_buffer(buffer: Buffer, bytes: usize, what: &str) -> Result<Buffer, Arro
 /// RTDB: the validity bitmap of a column that has nulls. One too short for the rows is an error, where the
 /// `BooleanBuffer` that `ArrayDataBuilder::build` makes would assert.
 fn validity(node: &FieldNode, buffer: &Buffer) -> Result<Option<Buffer>, ArrowError> {
-    let bytes = (node.length() as usize).div_ceil(8);
+    let bytes = counts::bitmap_bytes(node.length() as usize);
     (node.null_count() > 0).then(|| sized_buffer(buffer.clone(), bytes, "validity")).transpose()
 }
 
@@ -1097,9 +1092,7 @@ fn get_dictionary_values<'alloc>(
 /// Read the data for a given block
 fn read_block<R: Read + Seek>(mut reader: R, block: &Block) -> Result<Buffer, ArrowError> {
     reader.seek(SeekFrom::Start(block.offset() as u64))?;
-    let total_len = block.bodyLength().to_usize()
-        .zip(block.metaDataLength().to_usize())
-        .and_then(|(body, metadata)| body.checked_add(metadata))
+    let total_len = counts::block_bytes(block.metaDataLength(), block.bodyLength())
         .ok_or_else(|| ArrowError::ParseError("Arrow block states no length".to_string()))?;
     Ok(read_stated(&mut reader, total_len)?.into())
 }
@@ -2097,7 +2090,7 @@ mod tests {
     use crate::{root_as_footer, root_as_message, size_prefixed_root_as_message};
     use arrow_array::builder::{PrimitiveRunBuilder, UnionBuilder};
     use arrow_array::types::*;
-    use arrow_buffer::NullBuffer;
+    use arrow_buffer::{ArrowNativeType, NullBuffer};
     use arrow_data::ArrayDataBuilder;
 
     fn create_test_projection_schema() -> Schema {

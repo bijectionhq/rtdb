@@ -24,7 +24,7 @@ use arrow_buffer::{Buffer, MutableBuffer};
 use arrow_schema::{ArrowError, SchemaRef};
 
 use crate::convert::MessageBuffer;
-use crate::reader::{RecordBatchDecoder, read_dictionary_impl};
+use crate::reader::{RecordBatchDecoder, counts, read_dictionary_impl};
 use crate::{CONTINUATION_MARKER, MessageHeader};
 
 /// A low-level interface for reading [`RecordBatch`] data from a stream of bytes
@@ -144,11 +144,11 @@ impl StreamDecoder {
                     read,
                     continuation,
                 } => {
-                    let offset_buf = &mut buf[*read as usize..];
-                    let to_read = buffer.len().min(offset_buf.len());
-                    offset_buf[..to_read].copy_from_slice(&buffer[..to_read]);
-                    *read += to_read as u8;
-                    buffer.advance(to_read);
+                    let held = usize::from(*read);
+                    let part = counts::part(held, buffer.len(), buf.len());
+                    for (byte, arrived) in buf.iter_mut().skip(held).zip(buffer.iter().take(part)) { *byte = *arrived; }
+                    *read += part as u8;
+                    buffer.advance(part);
                     if *read == 4 {
                         if !*continuation && buf == &CONTINUATION_MARKER {
                             *continuation = true;
@@ -173,9 +173,7 @@ impl StreamDecoder {
                         continue;
                     }
 
-                    let to_read = buffer.len().min(len - self.buf.len());
-                    self.buf.extend_from_slice(&buffer[..to_read]);
-                    buffer.advance(to_read);
+                    take_part(&mut self.buf, buffer, len);
                     if self.buf.len() == len {
                         let message = MessageBuffer::try_new(std::mem::take(&mut self.buf).into())?;
                         self.state = DecoderState::Body { message };
@@ -192,9 +190,7 @@ impl StreamDecoder {
                         buffer.advance(body_length);
                         body
                     } else {
-                        let to_read = buffer.len().min(body_length - self.buf.len());
-                        self.buf.extend_from_slice(&buffer[..to_read]);
-                        buffer.advance(to_read);
+                        take_part(&mut self.buf, buffer, body_length);
 
                         if self.buf.len() != body_length {
                             continue;
@@ -282,6 +278,13 @@ impl StreamDecoder {
     }
 }
 
+/// Moves what has arrived in `buffer` to `held`, up to the `whole` bytes of this part of the message.
+fn take_part(held: &mut MutableBuffer, buffer: &mut Buffer, whole: usize) {
+    let part = counts::part(held.len(), buffer.len(), whole);
+    held.extend_from_slice(&buffer[..part]);
+    buffer.advance(part);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +329,25 @@ mod tests {
 
         let err = decoder.finish().unwrap_err().to_string();
         assert_eq!(err, "Ipc error: Unexpected End of Stream");
+    }
+
+    #[test]
+    fn a_stream_cut_into_single_bytes_gives_the_same_batch() {
+        let schema = Arc::new(Schema::new(vec![Field::new("int32", DataType::Int32, false)]));
+        let input = RecordBatch::try_new(schema.clone(), vec![Arc::new(Int32Array::from(vec![1, 2, 3])) as _]).unwrap();
+        let mut written = Vec::new();
+        let mut writer = StreamWriter::try_new(&mut written, &schema).unwrap();
+        writer.write(&input).unwrap();
+        writer.finish().unwrap();
+        drop(writer);
+
+        let mut decoder = StreamDecoder::new();
+        let output: Vec<_> = written
+            .iter()
+            .filter_map(|byte| decoder.decode(&mut Buffer::from(&[*byte][..])).unwrap())
+            .collect();
+        assert_eq!(output, [input]);
+        decoder.finish().unwrap();
     }
 
     #[test]

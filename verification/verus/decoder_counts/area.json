@@ -1,5 +1,5 @@
 {
-  "summary": "The rows, nulls and view buffers that an Arrow message states are used as sizes only if a batch can have them, and a message with more than its schema takes is refused. A stated length takes memory only as its bytes arrive.",
+  "summary": "The rows, nulls and view buffers that an Arrow message states are used as sizes only if a batch can have them, and a message with more than its schema takes is refused. A buffer lies inside its body, and a part of a message ends at its stated length however its bytes arrive. A stated length takes memory only as its bytes arrive.",
   "caller_sources": [
     "rust/crates/arrow-ipc/src/reader.rs",
     "rust/crates/arrow-ipc/src/reader/stream.rs"
@@ -15,7 +15,12 @@
     "proof::counts::next_room": "rust/crates/arrow-ipc/src/reader/counts.rs",
     "proof::laws::a_stated_length_is_reached_as_it_arrives": "verification/verus/decoder_counts/laws.rs",
     "proof::laws::a_column_that_is_accepted_has_its_sizes": "verification/verus/decoder_counts/laws.rs",
-    "proof::counts::taken": "rust/crates/arrow-ipc/src/reader/counts.rs"
+    "proof::counts::taken": "rust/crates/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::place": "rust/crates/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::block_bytes": "rust/crates/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::bitmap_bytes": "rust/crates/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::part": "rust/crates/arrow-ipc/src/reader/counts.rs",
+    "proof::laws::a_part_ends_alike_however_it_is_cut": "verification/verus/decoder_counts/laws.rs"
   },
   "controls": {
     "rows_and_nulls_are_exchanged": {
@@ -173,6 +178,91 @@
           "file": "verification/verus/decoder_counts/laws.rs",
           "function": "a_stated_length_is_reached_as_it_arrives",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_buffer_past_its_body": {
+      "defect": "A buffer that starts inside its body may end outside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "find": "if start <= body && bytes <= body - start {",
+          "replace": "if start <= body && bytes <= body {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_without_its_metadata": {
+      "defect": "The metadata of a block is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "find": "(Some(metadata), Some(body)) => metadata.checked_add(body),",
+          "replace": "(Some(_), Some(body)) => Some(body),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "function": "block_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_rows_have_no_validity": {
+      "defect": "The rows behind the last whole byte have no bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "find": "if rows % 8 == 0 { rows / 8 } else { rows / 8 + 1 }",
+          "replace": "rows / 8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "function": "bitmap_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_takes_the_next_one": {
+      "defect": "A part takes every byte that arrived, those of the next part too.",
+      "mutate": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "find": "if arriving < whole - held { arriving } else { whole - held }",
+          "replace": "arriving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/arrow-ipc/src/reader/counts.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_piece_forgets_the_first": {
+      "defect": "The second piece of a part is taken as if the first had not arrived.",
+      "mutate": [
+        {
+          "file": "verification/verus/decoder_counts/laws.rs",
+          "find": "part(held + one, second, whole)",
+          "replace": "part(held, second, whole)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decoder_counts/laws.rs",
+          "function": "a_part_ends_alike_however_it_is_cut",
+          "category": "assertion failed"
         }
       ]
     }

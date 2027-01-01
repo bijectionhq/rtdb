@@ -7,7 +7,7 @@ rust/crates/adapter-api	kernel	2042	401	95	41	0	12	0	973	385	135	35.28	496	32.59
 rust/crates/adapter-feeds	kernel	1118	229	29	90	0	0	1	589	133	47	37.10	258	27.51	0
 rust/crates/adapter-server	kernel	18	0	0	3	0	0	1	13	1	0	17.65	0	0.00	0
 rust/crates/adapter-services	kernel	3111	596	30	110	0	0	26	1221	969	159	37.12	625	31.52	0
-rust/crates/arrow-ipc	trusted	1106	0	0	0	825	0	0	0	234	47	0.00	0	0.00	0
+rust/crates/arrow-ipc	trusted	1113	0	0	0	830	0	0	0	236	47	0.00	0	0.00	0
 rust/crates/auth	kernel	460	105	0	24	0	0	6	169	133	23	42.43	105	34.54	0
 rust/crates/blob	kernel	880	172	1	84	0	0	4	394	174	51	39.24	173	26.41	0
 rust/crates/bounds	kernel	279	147	9	7	0	0	0	61	37	18	72.77	156	69.64	0

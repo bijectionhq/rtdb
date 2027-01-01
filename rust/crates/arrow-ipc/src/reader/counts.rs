@@ -71,6 +71,47 @@ pub(super) fn next_room(held: usize, stated: usize) -> usize {
     if stated - held < room { stated - held } else { room }
 }
 
+/// Where a buffer of `length` bytes lies that the message places at `offset` of its body: its start and its bytes. `None`
+/// where any of it lies outside the body.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 <= offset && 0 <= length && offset + length <= body,
+    out matches Some(place) ==> place.0 == offset && place.1 == length,
+))]
+pub(super) fn place(offset: i64, length: i64, body: usize) -> Option<(usize, usize)> {
+    match (rows(offset), rows(length)) {
+        (Some(start), Some(bytes)) => if start <= body && bytes <= body - start { Some((start, bytes)) } else { None },
+        (None, _) | (_, None) => None,
+    }
+}
+
+/// The bytes that a block of a file takes: its metadata, and the body behind it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 <= metadata && 0 <= body && metadata + body <= usize::MAX,
+    out matches Some(bytes) ==> bytes == metadata + body,
+))]
+pub(super) fn block_bytes(metadata: i32, body: i64) -> Option<usize> {
+    match (rows(metadata as i64), rows(body)) {
+        (Some(metadata), Some(body)) => metadata.checked_add(body),
+        (None, _) | (_, None) => None,
+    }
+}
+
+/// The bytes of a bitmap with one bit for each of `rows` rows: enough for the last row, and no whole byte more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures rows <= 8 * out < rows + 8))]
+pub(super) fn bitmap_bytes(rows: usize) -> usize {
+    if rows % 8 == 0 { rows / 8 } else { rows / 8 + 1 }
+}
+
+/// The bytes to take next from `arriving` ones for a part of a message with `whole` bytes, of which `held` are here. What is
+/// left over belongs to the next part.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires held <= whole,
+    ensures out == if arriving <= whole - held { arriving as int } else { whole - held },
+))]
+pub(super) fn part(held: usize, arriving: usize, whole: usize) -> usize {
+    if arriving < whole - held { arriving } else { whole - held }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -84,5 +125,14 @@ mod tests {
         assert_eq!((next_room(0, 9), next_room(0, usize::MAX), next_room(1 << 20, usize::MAX)), (9, 65_536, 1 << 20));
         assert_eq!([taken(3, 5, 8), taken(3, 6, 8), taken(0, -1, 8), taken(9, 0, 8), taken(1, i64::MAX, 8)], [Some(8), None, None, None, None]);
         assert!(all_read(0, 0, 0) && !all_read(1, 0, 0) && !all_read(0, 1, 0) && !all_read(0, 0, 1));
+    }
+
+    #[test]
+    fn a_buffer_lies_in_its_body_and_a_part_ends_with_it() {
+        assert_eq!([place(3, 5, 8), place(8, 0, 8)], [Some((3, 5)), Some((8, 0))]);
+        assert_eq!([place(3, 6, 8), place(9, 0, 8), place(-1, 2, 8), place(1, -1, 8), place(i64::MAX, i64::MAX, 8)], [None; 5]);
+        assert_eq!([block_bytes(8, 16), block_bytes(-8, 16), block_bytes(8, -1)], [Some(24), None, None]);
+        assert_eq!([0, 1, 8, 9, usize::MAX].map(bitmap_bytes), [0, 1, 1, 2, usize::MAX / 8 + 1]);
+        assert_eq!([part(1, 2, 4), part(1, 9, 4), part(4, 9, 4), part(0, 0, 4)], [2, 3, 0, 0]);
     }
 }
