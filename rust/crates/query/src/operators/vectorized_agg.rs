@@ -19,7 +19,7 @@ use std::sync::Arc;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Float64Type, Int64Type};
 use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, NullArray, PrimitiveArray, StringArray};
-use arrow_buffer::{NullBuffer, ScalarBuffer};
+use arrow_buffer::{NullBuffer, NullBufferBuilder, ScalarBuffer};
 use arrow_schema::DataType;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection};
@@ -502,10 +502,15 @@ impl VectorizedAccumulator {
         let sql_sum = self.kind == VectorizedKind::SqlSumF64;
         let memory = work.memory();
         match self.storage {
-            AccStorage::Linear { sums, counts } => emit_linear(&sums, &counts, average, field, memory),
+            AccStorage::Linear { sums, counts } if average => {
+                let cells = sums.iter().zip(&counts)
+                    .map(|(&sum, &count)| Ok(LinearSum::integers(sum, i128::from(count)).average()));
+                emit_float(cells, field, memory)
+            }
+            AccStorage::Linear { sums, counts } => emit_integer_sum(sums, counts, field, self.reservation),
             AccStorage::ExactFloat { sums, .. } => emit_exact_float(&sums, average, sql_sum, field, memory),
-            AccStorage::I64 { values, valid } => emit_valid::<Int64Type>(&values, &valid, field, memory),
-            AccStorage::F64 { values, valid } => emit_valid::<Float64Type>(&values, &valid, field, memory),
+            AccStorage::I64 { values, valid } => emit_valid::<Int64Type>(values, valid, field, self.reservation),
+            AccStorage::F64 { values, valid } => emit_valid::<Float64Type>(values, valid, field, self.reservation),
             AccStorage::Utf8 { values, .. } => emit_text(&values, memory),
         }
     }
@@ -606,10 +611,22 @@ fn accumulate_utf8_storage(
     Ok(delta != 0)
 }
 
+/// A validity byte or contributor count of zero marks an empty group.
+fn validity_from_counts<T: Eq + From<u8>>(
+    counts: &[T], charge: &mut Arc<MemoryReservation>,
+) -> Result<Option<NullBuffer>> {
+    let zero = T::from(0u8);
+    if !counts.contains(&zero) { return Ok(None); }
+    super::sole(charge)?.extend(PredicateSelection::bitmap_bound(counts.len()))?;
+    Ok(Some(counts.iter().map(|count| count != &zero).collect()))
+}
+
 fn emit_valid<T: ArrowPrimitiveType>(
-    values: &[T::Native], valid: &[u8], field: &PlanField, memory: &Arc<MemoryBudget>,
+    values: Vec<T::Native>, valid: Vec<u8>, field: &PlanField, mut charge: Arc<MemoryReservation>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    emit::<T>(values.iter().zip(valid).map(|(&value, &valid)| Ok((valid != 0).then_some(value))), field, memory)
+    let nulls = validity_from_counts(&valid, &mut charge)?;
+    drop(valid);
+    primitive_result::<T>(values, nulls, field, charge)
 }
 
 fn demote_i64(values: Vec<i64>, valid: Vec<u8>, groups: &mut ScalarGroups) -> Result<()> {
@@ -649,18 +666,17 @@ fn demote_storage(kind: VectorizedKind, storage: AccStorage, groups: &mut Scalar
     }
 }
 
-fn emit_linear(sums: &[i128], counts: &[i64], average: bool, field: &PlanField, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
-    if average {
-        // The exact quotient rounds once, by the scalar path's own answer.
-        return emit::<Float64Type>(sums.iter().zip(counts)
-            .map(|(&sum, &count)| Ok(LinearSum::integers(sum, i128::from(count)).average())), field, memory);
+/// Once validity is packed, the count slots can hold the once-narrowed answers.
+fn emit_integer_sum(
+    sums: Vec<i128>, mut counts: Vec<i64>, field: &PlanField, mut charge: Arc<MemoryReservation>,
+) -> Result<(Column, Arc<MemoryReservation>)> {
+    let nulls = validity_from_counts(&counts, &mut charge)?;
+    for (count, sum) in counts.iter_mut().zip(sums) {
+        if let Some(total) = sum_total::integer_total(i128::from(*count), sum) {
+            *count = sum_total::narrow(total, i64::MIN.into(), i64::MAX.into()).ok_or_else(overflow)? as i64;
+        }
     }
-    // One narrowing per group: a signed intermediate never refuses.
-    emit::<Int64Type>(sums.iter().zip(counts).map(|(&sum, &count)| {
-        sum_total::integer_total(i128::from(count), sum)
-            .map(|sum| sum_total::narrow(sum, i64::MIN.into(), i64::MAX.into()).map(|sum| sum as i64).ok_or_else(overflow))
-            .transpose()
-    }), field, memory)
+    primitive_result::<Int64Type>(counts, nulls, field, charge)
 }
 
 fn finish_exact_float_cell(sum: &LinearSum, average: bool, sql_sum: bool) -> Result<Option<f64>> {
@@ -674,7 +690,7 @@ fn finish_exact_float_cell(sum: &LinearSum, average: bool, sql_sum: bool) -> Res
 }
 
 fn emit_exact_float(sums: &[LinearSum], average: bool, sql_sum: bool, field: &PlanField, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
-    emit::<Float64Type>(sums.iter().map(|sum| finish_exact_float_cell(sum, average, sql_sum)), field, memory)
+    emit_float(sums.iter().map(|sum| finish_exact_float_cell(sum, average, sql_sum)), field, memory)
 }
 
 #[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
@@ -754,24 +770,32 @@ fn merge_utf8_extremum(values: &mut [Option<String>], string_bytes: &mut usize, 
     byte_delta != 0
 }
 
-/// The column of one number for each group. A group without a number is NULL, and the type is nullable only when one is.
-fn emit<T: ArrowPrimitiveType>(
-    cells: impl ExactSizeIterator<Item = Result<Option<T::Native>>>,
+fn emit_float(
+    cells: impl ExactSizeIterator<Item = Result<Option<f64>>>,
     field: &PlanField,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
+    let bytes = vectorized_agg_step::flat_plus_extra_bytes(cells.len(), size_of::<f64>(), PredicateSelection::bitmap_bound(cells.len()))
+        .ok_or_else(agg_size_error)?;
+    let charge = memory.reserve(bytes)?;
     let mut values = Vec::with_capacity(cells.len());
-    let mut valid = Vec::with_capacity(cells.len());
+    let mut valid = NullBufferBuilder::new(cells.len());
     for cell in cells {
         let cell = cell?;
-        valid.push(cell.is_some());
+        valid.append(cell.is_some());
         values.push(cell.unwrap_or_default());
     }
-    let has_null = valid.contains(&false);
-    let logical = if has_null { field.data_type.clone().maybe() } else { field.data_type.clone() };
+    primitive_result::<Float64Type>(values, valid.finish(), field, charge)
+}
+
+/// Arrow takes ownership of the numeric vector and its existing reservation.
+fn primitive_result<T: ArrowPrimitiveType>(
+    values: Vec<T::Native>, nulls: Option<NullBuffer>, field: &PlanField, mut charge: Arc<MemoryReservation>,
+) -> Result<(Column, Arc<MemoryReservation>)> {
+    let logical = if nulls.is_some() { field.data_type.clone().maybe() } else { field.data_type.clone() };
     let arrow_field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
-    let array: ArrayRef = Arc::new(PrimitiveArray::<T>::new(ScalarBuffer::from(values), has_null.then(|| NullBuffer::from(valid))));
-    let charge = memory.reserve(array.get_array_memory_size().saturating_add(256))?;
+    let array: ArrayRef = Arc::new(PrimitiveArray::<T>::new(ScalarBuffer::from(values), nulls));
+    super::sole(&mut charge)?.settle_to(array.get_array_memory_size().saturating_add(256))?;
     Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
 }
 
@@ -1330,6 +1354,58 @@ mod tests {
     use super::*;
     use crate::operators::aggregate::fixtures::{TestExecution, TestOptions};
     use rtdb_plan::{BinaryOp, Expr, ScalarId, Schema};
+
+    fn answer(ty: ScalarType) -> PlanField {
+        PlanField {
+            id: rtdb_plan::ColumnId(0), name: "answer".into(), qualifier: None, qualified_only: false,
+            unnamed: false, data_type: LogicalType::Scalar(ty),
+        }
+    }
+
+    #[test]
+    fn sums_reuse_the_count_allocation_and_narrow_only_contributing_groups() {
+        let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+        let memory = exec.memory();
+        let before = memory.used_bytes();
+        let mut acc = VectorizedAccumulator::empty(VectorizedKind::SumI64, memory).unwrap();
+        acc.ensure(3).unwrap();
+        let AccStorage::Linear { sums, counts } = &mut acc.storage else { panic!("integer sum") };
+        sums.copy_from_slice(&[0, i128::MAX, i128::from(i64::MIN)]);
+        counts.copy_from_slice(&[2, 0, 1]);
+        let ptr = counts.as_ptr();
+        let charge = Arc::as_ptr(&acc.reservation);
+        let field = answer(ScalarType::I64);
+        let (column, owner) = acc.finish(3, &field, &exec).unwrap();
+        let Column::Arrow { array, field: arrow, .. } = column else { panic!("Arrow sums") };
+        let values = array.as_primitive::<Int64Type>();
+        assert_eq!(values.values().as_ptr(), ptr);
+        assert_eq!(values.iter().collect::<Vec<_>>(), [Some(0), None, Some(i64::MIN)]);
+        assert!(arrow.is_nullable());
+        assert_eq!(Arc::as_ptr(&owner), charge);
+        drop((array, owner));
+        let overflowed = emit_integer_sum(vec![i128::from(i64::MAX) + 1], vec![1], &field, memory.reserve(24).unwrap());
+        assert_eq!(overflowed.err().unwrap().code, OVERFLOW_ERROR);
+        assert_eq!(memory.used_bytes(), before);
+    }
+
+    #[test]
+    fn numeric_extrema_move_the_value_vector_and_only_pack_validity_when_needed() {
+        let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+        let mut acc = VectorizedAccumulator::empty(VectorizedKind::MaxF64, exec.memory()).unwrap();
+        acc.ensure(1024).unwrap();
+        let AccStorage::F64 { values, valid } = &mut acc.storage else { panic!("float maximum") };
+        values[0] = -0.0;
+        valid.fill(1);
+        let ptr = values.as_ptr();
+        let _hold = exec.memory().reserve(exec.memory().available_bytes()).unwrap();
+        let (column, _charge) = acc.finish(1024, &answer(ScalarType::F64), &exec).unwrap();
+        let Column::Arrow { array, field, .. } = column else { panic!("Arrow extrema") };
+        let values = array.as_primitive::<Float64Type>();
+        assert_eq!(values.values().as_ptr(), ptr);
+        assert_eq!(values.value(0).to_bits(), (-0.0f64).to_bits());
+        assert!(values.nulls().is_none());
+        assert!(!field.is_nullable());
+    }
 
     #[test]
     fn grouped_folds_iterate_only_true_present_lanes_in_row_order_across_offsets() {
