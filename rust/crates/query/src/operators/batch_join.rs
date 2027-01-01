@@ -58,27 +58,32 @@ fn date_free(ty: &LogicalType) -> bool {
 }
 
 pub struct Residual {
-    schema: rtdb_plan::Schema,
-    expression: Expr,
+    predicate: PairPredicate,
     sides: Vec<(bool, usize)>,
-    cached: OnceLock<Box<ArrowPredicate>>,
     _reservation: Arc<MemoryReservation>,
 }
 
+/// An immutable comparison over a fixed pair of schemas, bound on the first reached page.
+pub(super) struct PairPredicate {
+    expression: Expr,
+    schema: rtdb_plan::Schema,
+    cached: OnceLock<Box<ArrowPredicate>>,
+}
+
 struct PreparedResidual<'a> {
-    comparison: ResidualProgram<'a>,
+    comparison: PairProgram<'a>,
     sides: &'a [(bool, usize)],
     period_point: Option<(usize, usize)>,
 }
 
-enum ResidualProgram<'a> {
+pub(super) enum PairProgram<'a> {
     Admitted(&'a ArrowPredicate),
-    /// The join layout covers a transient row comparison when there is no room to retain a program.
+    /// A transient row comparison when there is no room to retain a program.
     Local(Box<rtdb_eval::Program>),
 }
 
-impl ResidualProgram<'_> {
-    fn program(&self) -> &rtdb_eval::Program {
+impl PairProgram<'_> {
+    pub(super) fn program(&self) -> &rtdb_eval::Program {
         match self {
             Self::Admitted(bound) => bound.program(),
             Self::Local(program) => program,
@@ -232,25 +237,36 @@ impl Residual {
             }
         }
         Ok(Self {
-            schema: rtdb_plan::Schema::new(fields)?, expression: expression.clone(), sides,
-            cached: OnceLock::new(), _reservation: reservation,
+            predicate: PairPredicate::new(rtdb_plan::Schema::new(fields)?, expression.clone()),
+            sides, _reservation: reservation,
         })
     }
 
     /// Binding waits for the first probe page, even a zero-row page.
     fn prepare(&self, execution: &ExpressionExecution) -> Result<PreparedResidual<'_>> {
+        let comparison = self.predicate.prepare(execution)?;
+        Ok(PreparedResidual { comparison, sides: &self.sides, period_point: self.predicate.period_point() })
+    }
+}
+
+impl PairPredicate {
+    pub(super) fn new(schema: rtdb_plan::Schema, expression: Expr) -> Self {
+        Self { expression, schema, cached: OnceLock::new() }
+    }
+
+    pub(super) fn prepare(&self, execution: &ExpressionExecution) -> Result<PairProgram<'_>> {
         execution.context.check_cancelled()?;
         let comparison = if let Some(bound) = self.cached.get() {
-            ResidualProgram::Admitted(bound)
+            PairProgram::Admitted(bound)
         } else {
             match ArrowPredicate::bind(&self.expression, &self.schema, execution.context.memory())? {
-                ArrowPredicateAdmission::Bound(bound) => ResidualProgram::Admitted(self.cached.get_or_init(|| Box::new(bound))),
+                ArrowPredicateAdmission::Bound(bound) => PairProgram::Admitted(self.cached.get_or_init(|| Box::new(bound))),
                 ArrowPredicateAdmission::OverBudget => {
-                    ResidualProgram::Local(Box::new(rtdb_eval::Program::bind_builtin(&self.expression, &self.schema)?))
+                    PairProgram::Local(Box::new(rtdb_eval::Program::bind_builtin(&self.expression, &self.schema)?))
                 }
             }
         };
-        Ok(PreparedResidual { comparison, sides: &self.sides, period_point: self.period_point() })
+        Ok(comparison)
     }
 
     fn period_point(&self) -> Option<(usize, usize)> {
@@ -809,14 +825,15 @@ impl Spec {
         &self, table: &Table, probe: &ColumnBatch, hashed: Option<&HashedProbe<'_>>,
         residual: Option<&PreparedResidual<'_>>, matches: &mut InnerMatches,
     ) -> Result<bool> {
-        let Some(predicates) = self.residual.as_ref() else { return Ok(false); };
+        let Some(test) = self.residual.as_ref() else { return Ok(false); };
+        let predicate = &test.predicate;
         let eligible = batch_join_step::can_use_arrow_residual(
-            residual.is_some(), predicates.expression.is_volatile(), self.shape == [BatchShape::Native; 2],
-            predicates.schema.fields().iter().all(|field| date_free(&field.data_type)),
+            residual.is_some(), predicate.expression.is_volatile(), self.shape == [BatchShape::Native; 2],
+            predicate.schema.fields().iter().all(|field| date_free(&field.data_type)),
         );
         if !eligible { return Ok(false); }
-        let Some(ResidualProgram::Admitted(kernel)) = residual.map(|r| &r.comparison) else { return Ok(false); };
-        Ok(self.probe_residual_columns(table, probe, hashed, predicates, kernel, matches).is_ok())
+        let Some(PairProgram::Admitted(kernel)) = residual.map(|r| &r.comparison) else { return Ok(false); };
+        Ok(self.probe_residual_columns(table, probe, hashed, test, kernel, matches).is_ok())
     }
 
     async fn probe_inner_rows(
@@ -1774,14 +1791,14 @@ mod inner_match_tests {
         let yes = execution(true);
         let no = execution(false);
         let residual = Residual {
-            schema: rtdb_plan::Schema::default(),
-            expression: Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Bool) },
-            sides: Vec::new(), cached: OnceLock::new(), _reservation: memory.reserve(32 << 10).unwrap(),
+            predicate: PairPredicate::new(rtdb_plan::Schema::default(),
+                Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Bool) }),
+            sides: Vec::new(), _reservation: memory.reserve(32 << 10).unwrap(),
         };
         let pairs = ColumnBatch::settled(Vec::new(), 129, memory.reserve(256).unwrap()).unwrap();
         let held = memory.reserve(memory.available_bytes()).unwrap();
-        assert!(matches!(residual.prepare(&yes).unwrap().comparison, ResidualProgram::Local(_)));
-        assert!(residual.cached.get().is_none());
+        assert!(matches!(residual.prepare(&yes).unwrap().comparison, PairProgram::Local(_)));
+        assert!(residual.predicate.cached.get().is_none());
         drop(held);
         {
             let first = residual.prepare(&yes).unwrap();
@@ -1789,7 +1806,7 @@ mod inner_match_tests {
             let second = residual.prepare(&no).unwrap();
             assert_eq!(memory.used_bytes(), after);
             assert!(std::ptr::eq(first.comparison.program(), second.comparison.program()));
-            let ResidualProgram::Admitted(bound) = first.comparison else { panic!() };
+            let PairProgram::Admitted(bound) = first.comparison else { panic!() };
             assert!(bound.selection(&pairs, &yes).unwrap().is_all());
             assert!(bound.selection(&pairs, &no).unwrap().is_empty());
             yes.context.cancellation().cancel();
