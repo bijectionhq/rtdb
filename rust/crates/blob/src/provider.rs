@@ -243,17 +243,15 @@ impl Provider {
         self.io.run_async_sized(ctx, cost, async move { work(store).await }).await
     }
 
-    async fn inventory(&self, prefix: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<ObjectKey>> {
+    async fn inventory<T: Send + 'static>(
+        &self, prefix: Option<&ObjectKey>, ctx: &ReadContext,
+        select: impl FnOnce(&mut dyn Iterator<Item = ObjectKey>) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let base = self.prefix.clone();
         let physical = ObjectKey::provider_directory_prefix(base.as_ref(), prefix)?.unwrap_or_default();
         self.run(ctx, 0, move |store| async move {
             let entries = store.list_prefix(&physical).await.map_err(|error| failure(&physical, error))?;
-            let request = ObjectKey::new("inventory")?;
-            let mut keys = Vec::with_capacity(entries.len());
-            for (name, _) in entries {
-                keys.extend(inventoried(name, base.as_ref(), &physical, &request)?);
-            }
-            Ok(keys)
+            checked_inventory(entries, base.as_ref(), &physical, select)
         }).await
     }
 
@@ -267,6 +265,22 @@ impl Provider {
 fn inventoried(name: String, base: Option<&ObjectKey>, physical: &str, request: &ObjectKey) -> Result<Option<ObjectKey>> {
     if !name.starts_with(physical) { return Err(Error::InvalidInventory { key: name }); }
     ObjectKey::from_provider_listing(Some(&name), base, Some(physical), request)
+}
+
+/// Keep only the selected page, but refuse a malformed listing even beyond the lookahead.
+fn checked_inventory<T>(
+    entries: Vec<(String, Option<u64>)>, base: Option<&ObjectKey>, physical: &str,
+    select: impl FnOnce(&mut dyn Iterator<Item = ObjectKey>) -> Result<T>,
+) -> Result<T> {
+    let request = ObjectKey::new("inventory")?;
+    let mut keys = entries.into_iter().filter_map(|(name, _)| {
+        inventoried(name, base, physical, &request).transpose()
+    }).peekable();
+    // Leave the first error at the front for the mandatory validation of the remaining entries.
+    let mut valid = std::iter::from_fn(|| keys.next_if(|item| item.is_ok())?.ok());
+    let selected = select(&mut valid);
+    for key in keys { key?; }
+    selected
 }
 
 fn ready_body(bytes: Bytes) -> Result<Bytes> {
@@ -469,14 +483,18 @@ impl BlobStore for Provider {
     }
 
     async fn list_page(&self, prefix: Option<&ObjectKey>, after: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
-        let (keys, next) = page(self.inventory(prefix, ctx).await?.into_iter(), after, limit, |key| key);
+        let after = after.cloned();
+        let (keys, next) = self.inventory(prefix, ctx, move |keys| {
+            Ok(page(keys, after.as_ref(), limit, |key| key))
+        }).await?;
         let mut entries = Vec::with_capacity(keys.len());
         for key in keys { entries.push(self.head(&key, ctx).await?); }
         Ok(ListPage { entries, next })
     }
 
     async fn list_children(&self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext) -> Result<ChildPage> {
-        children(self.inventory(Some(prefix), ctx).await?.iter(), prefix, request)
+        let directory = prefix.clone();
+        self.inventory(Some(prefix), ctx, move |keys| children(keys, &directory, request)).await
     }
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
@@ -646,6 +664,35 @@ mod tests {
         assert_eq!(first.child_prefixes, ["a"]);
         assert!(first.keys.is_empty());
         assert!(matches!(first.tail, ChildTail::More(ChildCursor::Provider(token)) if token.as_str() == "dir/a/"));
+    }
+
+    #[test]
+    fn both_inventory_selectors_validate_names_before_and_beyond_the_page() {
+        let mount = ObjectKey::new("base").unwrap();
+        let directory = ObjectKey::new("dir").unwrap();
+        let physical = "base/dir/";
+        let entries = || ["a", "b/one", "b/two", "c", "d"].map(|name| (format!("{physical}{name}"), None)).to_vec();
+        let after = ListContinuation::new("dir/a");
+        let objects = |keys: &mut dyn Iterator<Item = ObjectKey>| Ok(page(keys, Some(&after), 1, |key| key));
+        let names = |keys: &mut dyn Iterator<Item = ObjectKey>| children(keys, &directory, ChildRequest {
+            limit: NonZeroUsize::new(1).unwrap(), cursor: Some(ChildCursor::Provider(after.clone())),
+        });
+        let (keys, next) = checked_inventory(entries(), Some(&mount), physical, objects).unwrap();
+        assert_eq!(keys, [ObjectKey::new("dir/b/one").unwrap()]);
+        assert_eq!(next.unwrap().as_str(), "dir/b/one");
+        let children = checked_inventory(entries(), Some(&mount), physical, names).unwrap();
+        assert_eq!(children.child_prefixes, ["b"]);
+        assert!(matches!(children.tail, ChildTail::More(ChildCursor::Provider(t)) if t.as_str() == "dir/b/"));
+        for at in 0..=entries().len() {
+            let mut invalid = entries();
+            invalid.insert(at, ("base/dir/../x".into(), None));
+            assert!(matches!(checked_inventory(invalid.clone(), Some(&mount), physical, objects), Err(Error::Remote { .. })));
+            assert!(matches!(checked_inventory(invalid, Some(&mount), physical, names), Err(Error::Remote { .. })));
+        }
+        let mut wrong_mount = entries();
+        wrong_mount.push(("other/dir/e".into(), None));
+        let result = checked_inventory(wrong_mount, Some(&mount), physical, |_| Err::<(), _>(Error::IoLaneFull));
+        assert!(matches!(result, Err(Error::InvalidInventory { key }) if key == "other/dir/e"));
     }
 
     #[test]
