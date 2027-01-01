@@ -789,11 +789,17 @@ fn emit_float(
 
 /// Arrow takes ownership of the numeric vector and its existing reservation.
 fn primitive_result<T: ArrowPrimitiveType>(
-    values: Vec<T::Native>, nulls: Option<NullBuffer>, field: &PlanField, mut charge: Arc<MemoryReservation>,
+    values: Vec<T::Native>, nulls: Option<NullBuffer>, field: &PlanField, charge: Arc<MemoryReservation>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    let logical = if nulls.is_some() { field.data_type.clone().maybe() } else { field.data_type.clone() };
+    flat_result(PrimitiveArray::<T>::new(ScalarBuffer::from(values), nulls), field, charge)
+}
+
+fn flat_result(
+    array: impl Array + 'static, field: &PlanField, mut charge: Arc<MemoryReservation>,
+) -> Result<(Column, Arc<MemoryReservation>)> {
+    let logical = if array.nulls().is_some() { field.data_type.clone().maybe() } else { field.data_type.clone() };
     let arrow_field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
-    let array: ArrayRef = Arc::new(PrimitiveArray::<T>::new(ScalarBuffer::from(values), nulls));
+    let array: ArrayRef = Arc::new(array);
     super::sole(&mut charge)?.settle_to(vectorized_agg_step::primitive_charge(array.get_array_memory_size()))?;
     Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
 }
