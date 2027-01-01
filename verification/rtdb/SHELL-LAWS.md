@@ -4474,3 +4474,19 @@ It still requires both bodies, and it requires the call that joins them with its
 | `fold-subfolds`: a merge judges a row behind a drop before the rows of one time meet | `living_rows` with `undropped_rows` |
 | `signed-slice-replacement`: a row an archived run holds keeps every version | `deal_rows` with `kept_whole` |
 | `section-coverage`: compaction opens each selected run or discards the partial input before repair | `carry_sections` with `supplied_by_all` and `read_carried`, and that with `unless_closed`, `empty_runs`, `carry_input` and `route_section` |
+
+## Composition laws of 2027-01-01
+
+Everything in this section is implemented and contracted, and awaits solver verification.
+It was written by reading: this section records no run of Verus, Lean, TLC or Cargo.
+
+| Commit | What the code decides now | Law | What stays open |
+| --- | --- | --- | --- |
+| `bf3ae35e13` | `stamped::after` gives the writer's next position, and refuses a group that leaves no position after it. | `AppendedFrames.fits`: no written frame, nor the position after it, reaches `2 ^ 64`. | No link area compares Lean's `after` with the Rust one. |
+| `15c890d081` | `Committed::require_folded` compares a prefix that a read brought past the writer's own group with that group by digest, through `packet::holds`. Another digest, or none, withdraws the writer. | `AcknowledgedFold.acknowledged_fold`, with the control `positions_are_not_enough`. | `CertifiedRoot::of` still compares positions alone. No test drives a writer whose prefix passed its own group. |
+| `a116dd0225` | `joins::ask_first` and `AskedRoots::finish` let an erasure receipt out only after each pending root of the first reading and each pending or owed root of the later one was judged, with no failed audit unanswered. | `ReceiptRoots.emitted_receipt_leaves_no_row`, with the control `a_receipt_over_a_running_job_leaves_a_row`. The `predicate-erasure` and `purge-receipt` patterns over `judged_roots` follow the code. | No proof joins the running erasure to the steps of the model. |
+| `edf27e502a` | `first_to_hold` names the pin that keeps the oldest history. | `HeldVersions.held_stays`: after a raise clamped to the oldest hold, collection deletes no version that an active hold covers. | That the writer clamps against every live hold of its head is a premise. |
+| `d146f387f0` | `filter::meaning::selected` keeps a row exactly where the filter is true of it. | `a_live_row_is_selected` and `a_row_that_ends_in_the_window_is_selected` in Verus area `filter_meaning`. | `Denotes` and `PlaceClosed` of Q11 (B32) are still missing for the index, scan, overlay and cell code. |
+| `af141ebcd4` | Control answers `Empty` for a pool only when its index was read from its start, named no database, and nothing else needs the pool. | `none_listed` and `holds_nothing` in `cell/src/control/pool_databases_step.rs`. | No operator RPC asks this yet, so B4/B41 stays open. `retire_route_pool_at` refused a pool in use before, and still does. |
+| `3c273ac369`, `090751226f` | `rtdb-arrow-ipc` decides types, unions, dictionaries and framing in contracted rules. | Verus areas `decoder_counts` and `decoder_types`. The census holds the crate to the kernel tier instead of trusting it. | Its remaining functions without a contract are reviewed shells. |
+| `4bd013f3e5` | No Rust changed. | The TLA+ models `WriterReclaimCompaction` and `PoolMemberWriteFence`, with a control for each dropped guard. They bring `verification/tla` to 25 modules. | A model is not linked to the Rust that it describes. |
