@@ -1212,7 +1212,7 @@ fn inline_show(ticket: &Ticket, statement: SessionControl<'_>) -> bool {
 async fn next_data(
     service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor, encoder: &mut wire::AnswerEncoder,
     first: &mut Option<Option<FundedBatch>>,
-) -> Result<Option<Vec<FlightData>>, Status> {
+) -> Result<Option<wire::AnswerFrames>, Status> {
     check_fetch(service, call, read).await?;
     let encoded = match first.take() {
         Some(batch) => {
@@ -1234,7 +1234,7 @@ async fn next_data(
 /// Keep encoding on the query CPU account and check the same context after the pull, including at EOF.
 async fn encode_result_batch(
     cursor: &mut ResultCursor, encoder: &mut wire::AnswerEncoder,
-) -> Result<Option<Result<Vec<FlightData>, Status>>, Anomaly> {
+) -> Result<Option<Result<wire::AnswerFrames, Status>>, Anomaly> {
     let encoded = cursor.next_batch().await?.map(|page| {
         cursor.encode(&page, |batch| encoder.encode(Cow::Borrowed(batch)))
     });

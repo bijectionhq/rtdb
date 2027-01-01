@@ -111,6 +111,48 @@ fn flight_data(data_header: Bytes, data_body: Bytes) -> FlightData {
     FlightData { data_header, data_body, ..Default::default() }
 }
 
+/// One page of a query answer. The flat IPC planner yields exactly one record and needs no frame vector.
+/// The general encoder may emit dictionaries before the record.
+#[derive(Debug)]
+pub struct AnswerFrames(FrameSource);
+
+#[derive(Debug)]
+enum FrameSource {
+    Record(Option<(Bytes, Bytes)>),
+    Encoded(std::vec::IntoIter<FlightData>),
+}
+
+impl AnswerFrames {
+    fn record(header: Bytes, body: Bytes) -> Self {
+        Self(FrameSource::Record(Some((header, body))))
+    }
+
+    fn encoded(frames: Vec<FlightData>) -> Self {
+        Self(FrameSource::Encoded(frames.into_iter()))
+    }
+}
+
+impl Iterator for AnswerFrames {
+    type Item = FlightData;
+
+    fn next(&mut self) -> Option<FlightData> {
+        match &mut self.0 {
+            FrameSource::Record(record) => record.take().map(|(header, body)| flight_data(header, body)),
+            FrameSource::Encoded(frames) => frames.next(),
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = match &self.0 {
+            FrameSource::Record(record) => usize::from(record.is_some()),
+            FrameSource::Encoded(frames) => frames.len(),
+        };
+        (remaining, Some(remaining))
+    }
+}
+
+impl ExactSizeIterator for AnswerFrames {}
+
 /// One advertised declaration and one IPC encoder for the lifetime of a query answer.
 pub struct AnswerEncoder {
     declared: rtdb_columnar::DeclaredSchema,
@@ -127,15 +169,15 @@ impl AnswerEncoder {
 
     /// The answer may retain a funded value buffer until HTTP/2 releases it.
     /// The caller must own the page, including while encoding it on the cursor's CPU allowance.
-    pub fn encode(&mut self, batch: Cow<'_, FundedBatch>) -> Result<Vec<FlightData>, Status> {
+    pub fn encode(&mut self, batch: Cow<'_, FundedBatch>) -> Result<AnswerFrames, Status> {
         if let Some(record) = self.exact_flat(&batch) {
-            if let Some(frame) = record::flat_record(&batch, &self.memory)? {
-                return Ok(vec![frame]);
+            if let Some(frames) = record::flat_record(&batch, &self.memory)? {
+                return Ok(frames);
             }
-            return self.encoder.batch(record, &self.memory);
+            return self.encoder.batch(record, &self.memory).map(AnswerFrames::encoded);
         }
         let declared = self.declared.conform(batch.into_owned(), &self.memory).map_err(status)?;
-        self.encoder.declared_batch(&declared, &self.memory)
+        self.encoder.declared_batch(&declared, &self.memory).map(AnswerFrames::encoded)
     }
 
     /// Only a matching flat page can discharge every required field from top-level validity alone.
@@ -488,6 +530,28 @@ mod tests {
         assert_eq!(arguments.rows().map(|row| row.unwrap().to_vec()).collect::<Vec<_>>(), expected);
     }
     #[test]
+    fn frame_iteration_keeps_dictionary_order_and_releases_an_unsent_record_on_cancel() {
+        let memory = MemoryBudget::new(1024);
+        let frames = || AnswerFrames::encoded(vec![
+            flight_data(Bytes::from_static(b"dictionary"), Bytes::new()),
+            flight_data(Bytes::from_static(b"record"), retain(vec![7; 64], memory.reserve(64).unwrap())),
+        ]);
+        let mut pending = frames();
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending.next().unwrap().data_header.as_ref(), b"dictionary");
+        assert_eq!(pending.len(), 1);
+        assert_eq!(memory.used_bytes(), 64);
+        drop(pending);
+        assert_eq!(memory.used_bytes(), 0);
+        let mut all = frames();
+        assert_eq!(all.next().unwrap().data_header.as_ref(), b"dictionary");
+        assert_eq!(all.next().unwrap().data_header.as_ref(), b"record");
+        assert_eq!(all.len(), 0);
+        assert!(all.next().is_none());
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
     fn a_flat_slice_borrows_the_record_and_uses_one_declaration_across_batches() {
         let memory = MemoryBudget::new(1 << 22);
         let schema = Arc::new(Schema::new(vec![
@@ -506,8 +570,8 @@ mod tests {
         drop((pressure, declared));
         let borrowed = encoder.encode(Cow::Borrowed(&batch)).unwrap();
         let first = encoder.encode(Cow::Owned(batch)).unwrap();
-        assert_eq!(borrowed, first);
-        drop((first, borrowed, encoder));
+        assert!(borrowed.eq(first));
+        drop(encoder);
         assert_eq!(memory.used_bytes(), 0);
     }
 
@@ -529,10 +593,10 @@ mod tests {
             let mut answer = AnswerEncoder::new(owned, Arc::clone(&memory)).unwrap();
             let funded = FundedBatch::admit_raw(page, &memory).unwrap();
             assert!(answer.exact_flat(&funded).is_none());
-            let encoded = answer.encode(Cow::Borrowed(&funded)).unwrap();
+            let mut encoded = answer.encode(Cow::Borrowed(&funded)).unwrap();
             let mut decoder = Decoder::new(Arc::clone(&memory));
             decoder.decode(schema_data(schema, &memory).unwrap()).unwrap();
-            let output = decoder.decode(encoded.into_iter().next().unwrap()).unwrap().unwrap();
+            let output = decoder.decode(encoded.next().unwrap()).unwrap().unwrap();
             assert_eq!(output.as_record_batch(), &expected);
         }
         assert_eq!(memory.used_bytes(), 0);

@@ -12,7 +12,7 @@ use rtdb_columnar::{FundedAllocation, FundedBatch, ipc::framing::END_OF_STREAM};
 use rtdb_ipc::{RecordSpans, funded::sole_grant};
 use tonic::Status;
 
-use super::{add, arrow_step::{self, BodyProbe}, encoded_bytes, flight_data, retain, status};
+use super::{AnswerFrames, add, arrow_step::{self, BodyProbe}, encoded_bytes, retain, status};
 
 /// Use the same V5 alignment as the Flight encoder's default write options.
 const ALIGNMENT: usize = 64;
@@ -40,7 +40,7 @@ pub(super) fn parameter_stream(
 }
 
 /// The caller checks the advertised flat layout and its required fields before planning.
-pub(super) fn flat_record(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<FlightData>, Status> {
+pub(super) fn flat_record(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<AnswerFrames>, Status> {
     let record = batch.as_record_batch();
     // The span plan itself reserves a schema translation and several KiB per column.
     // Small pages cost less to encode directly with the answer's existing encoder.
@@ -60,7 +60,7 @@ pub(super) fn flat_record(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Re
             retain(body, Arc::clone(&charge))
         }
     };
-    Ok(Some(flight_data(retain(header, charge), body)))
+    Ok(Some(AnswerFrames::record(retain(header, charge), body)))
 }
 
 struct ColumnBytes {
@@ -116,7 +116,7 @@ mod tests {
     use arrow_buffer::NullBuffer;
 
     use super::*;
-    use super::super::{AnswerEncoder, Encoder, OwnedSchema, parameter_batch, parameter_ipc, schema_bound};
+    use super::super::{AnswerEncoder, Encoder, FrameSource, OwnedSchema, parameter_batch, parameter_ipc, schema_bound};
 
     fn numbers(rows: usize, memory: &Arc<MemoryBudget>) -> FundedBatch {
         let column = Arc::new(Int64Array::from(vec![37; rows])) as ArrayRef;
@@ -193,17 +193,22 @@ mod tests {
             let expected = ordinary(&page);
             let schema = OwnedSchema::build(schema_bound(page.schema()).unwrap(), &memory, || Ok(page.schema().as_ref().clone())).unwrap();
             let mut answer = AnswerEncoder::new(schema, memory.clone()).unwrap();
-            let frames = if prefetched {
+            let mut frames = if prefetched {
                 answer.encode(Cow::Owned(page)).unwrap()
             } else {
                 let frames = answer.encode(Cow::Borrowed(&page)).unwrap();
                 drop(page);
                 frames
             };
-            assert_eq!(frames, [expected]);
-            assert_eq!(frames[0].data_body.as_ptr(), address);
-            let tail = frames[0].data_body.slice(128..);
-            drop((frames, answer));
+            assert!(matches!(&frames.0, FrameSource::Record(Some(_))));
+            assert_eq!(frames.len(), 1);
+            let frame = frames.next().unwrap();
+            assert_eq!(frame, expected);
+            assert_eq!(frames.len(), 0);
+            assert!(frames.next().is_none());
+            assert_eq!(frame.data_body.as_ptr(), address);
+            let tail = frame.data_body.slice(128..);
+            drop((frame, frames, answer));
             assert_eq!(query.used_bytes(), input);
             drop(tail);
             assert_eq!(memory.used_bytes(), 0);
@@ -222,7 +227,7 @@ mod tests {
             ("v", Arc::new(values) as ArrayRef), ("name", Arc::new(names) as ArrayRef),
         ]).unwrap().slice(1, rows - 3);
         let page = FundedBatch::admit_raw(batch, &input).unwrap();
-        let frame = flat_record(&page, &memory).unwrap().unwrap();
+        let frame = flat_record(&page, &memory).unwrap().unwrap().next().unwrap();
         assert_eq!(frame, ordinary(&page));
         assert_eq!(&frame.data_body[rows / 8..rows / 8 + 8], &[0; 8]);
         let record = page.as_record_batch();
@@ -249,7 +254,7 @@ mod tests {
             numbers(32_768, &memory).slice(0, 16_384).unwrap(),
             numbers(16_384, &other),
         ] {
-            let frame = flat_record(&page, &memory).unwrap().unwrap();
+            let frame = flat_record(&page, &memory).unwrap().unwrap().next().unwrap();
             assert_eq!(frame, ordinary(&page));
             assert_ne!(frame.data_body.as_ptr(), page.columns()[0].array().to_data().buffers()[0].as_ptr());
         }
