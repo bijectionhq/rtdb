@@ -1,7 +1,6 @@
 //! The host census register owns persisted census pages. The index head owns the live rows.
 
-use std::collections::BTreeMap;
-
+use imbl::OrdMap;
 use prost::Message;
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_storage_encoding::id::Iid;
@@ -63,7 +62,7 @@ pub(super) fn aggregate_to_proto(aggregate: &Aggregate) -> proto::CensusAggregat
 
 /// The aggregate a protobuf message carries, refusing an absent field, a table without a live row and one stated twice.
 pub(super) fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<Aggregate> {
-    let mut tables = BTreeMap::new();
+    let mut tables = OrdMap::new();
     for entry in aggregate.tables {
         let id = entry.table_id.as_deref().and_then(rtdb_value::record_field::fixed::<16>)
             .ok_or_else(|| invalid("A census entry requires the 16-byte id of its table"))?;
@@ -81,7 +80,7 @@ pub(super) fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<
         if !census_step::holds_rows(totals.live_keys) { return Err(invalid("A census entry requires a live row")); }
         if tables.insert(Iid(id), totals).is_some() { return Err(invalid("A census states a table more than once")); }
     }
-    Ok(Aggregate { tables: tables.into() })
+    Ok(Aggregate { tables })
 }
 
 pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -95,7 +94,7 @@ mod tests {
 
     fn one_row() -> Aggregate {
         let totals = Totals { live_keys: 1, logical_key_bytes: 2, logical_value_bytes: 3, index_bytes: 4 };
-        Aggregate { tables: BTreeMap::from([(Iid([1; 16]), totals)]).into() }
+        Aggregate { tables: OrdMap::unit(Iid([1; 16]), totals) }
     }
 
     #[test]

@@ -66,6 +66,60 @@ fn census_fold_roundtrip_preserves_current_rows_and_valid_time_transitions() -> 
 }
 
 #[test]
+fn installing_census_rows_matches_each_table_and_keeps_future_only_rows() -> Result<()> {
+    let end = Iid([3; 16]);
+    let size = row(b"a", b"first", 3);
+    let at = Timestamp(1);
+    let mut census = CensusFold::empty();
+    census.put((DOCS, DOCS), at, Interval::ALL, size)?;
+    census.put((DOCS, NOTES), at, Interval::ALL, size)?;
+    census.put((NOTES, DOCS), at, Interval::new(Timestamp(5), Timestamp(8))?, size)?;
+    census.put((end, DOCS), at, Interval::ALL, size)?;
+    let rows = census.rows().clone();
+    let mut summary = census.summary();
+    let mut restored = CensusFold::from(summary.clone());
+    restored.install_rows(rows.clone())?;
+    for time in [Timestamp(5), Timestamp(8)] {
+        census.advance(time)?;
+        restored.advance(time)?;
+        assert_eq!(restored.aggregate(), census.aggregate());
+        assert_eq!(restored.rows(), census.rows());
+    }
+
+    let refuse = |summary| {
+        let mut bad = CensusFold::from(summary);
+        assert_eq!(bad.install_rows(rows.clone()).unwrap_err().code, crate::errors::TOTALS_MISMATCH);
+        assert!(bad.rows().is_empty());
+    };
+    refuse(census.summary());
+    let mut extra = summary.clone();
+    extra.aggregate.replace(Iid([4; 16]), None, Some(size))?;
+    refuse(extra);
+    let mut missing = summary.clone();
+    missing.aggregate.tables.remove(&end);
+    refuse(missing);
+    summary.aggregate.replace(DOCS, Some(size), None)?;
+    summary.aggregate.replace(end, None, Some(size))?;
+    assert_eq!(summary.aggregate.total()?, census.aggregate().total()?);
+    refuse(summary);
+    Ok(())
+}
+
+#[test]
+fn a_mismatched_census_still_reports_overflow_in_a_later_table() -> Result<()> {
+    let size = row(b"k", b"v", 1);
+    let mut census = CensusFold::empty();
+    census.put((DOCS, DOCS), Timestamp(1), Interval::ALL, size)?;
+    census.put((NOTES, DOCS), Timestamp(1), Interval::ALL, RowSize { index_bytes: u64::MAX, ..size })?;
+    let mut rows = census.rows().clone();
+    rows.insert((NOTES, NOTES), rows.get(&(DOCS, DOCS)).unwrap().clone());
+    let mut bad = CensusFold::empty();
+    assert_eq!(bad.install_rows(rows).unwrap_err().code, crate::errors::TOTALS_OUT_OF_RANGE);
+    assert!(bad.rows().is_empty());
+    Ok(())
+}
+
+#[test]
 fn census_replacements_match_a_recount_of_each_table() -> Result<()> {
     let mut aggregate = Aggregate::default();
     let mut rows = BTreeMap::new();

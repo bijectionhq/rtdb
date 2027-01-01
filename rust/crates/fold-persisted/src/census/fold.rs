@@ -9,7 +9,7 @@ use rtdb_storage_encoding::id::Iid;
 use {rtdb_value::{error::Result, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use serde::{Deserialize, Serialize};
 
-use super::{Aggregate, Contribution, CountedChange, RowSize, RowTimeline, held, totals_mismatch};
+use super::{Aggregate, Contribution, CountedChange, RowSize, RowTimeline, Totals, census_step, held, totals_mismatch};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[path = "fold_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -86,14 +86,24 @@ impl CensusFold {
     pub(crate) fn rows(&self) -> &OrdMap<RowId, Row> { &self.rows }
 
     pub(crate) fn install_rows(&mut self, rows: OrdMap<RowId, Row>) -> Result<()> {
-        let mut totals = Aggregate::default();
+        // Row ids sort by table first. Compare each completed table with its
+        // register entry without building a second copy of the aggregate.
+        let mut pending = rows.iter().peekable();
+        let mut expected = self.aggregate.tables.iter();
+        let mut agrees = true;
         let mut due = OrdSet::new();
-        for (&id, row) in &rows {
-            totals.replace(id.0, None, row.current())?;
-            if step::change_due(row.next_change().map(|time| time.0), self.time.0) { return Err(totals_mismatch()); }
-            held::schedule(&mut due, id, row.next_change());
+        while let Some(table) = pending.peek().map(|(id, _)| id.0) {
+            let mut sum = Totals::default();
+            while let Some((&id, row)) = pending.next_if(|(id, _)| id.0 == table) {
+                if let Some(size) = row.current() { sum = sum.plus(size.into())?; }
+                let next = row.next_change();
+                if step::change_due(next.map(|time| time.0), self.time.0) { return Err(totals_mismatch()); }
+                held::schedule(&mut due, id, next);
+            }
+            // Even after a mismatch, check the remaining rows for arithmetic errors.
+            if census_step::holds_rows(sum.live_keys) { agrees &= expected.next() == Some((&table, &sum)); }
         }
-        if totals != self.aggregate { return Err(totals_mismatch()); }
+        if !agrees || expected.next().is_some() { return Err(totals_mismatch()); }
         self.rows = rows;
         self.due = due;
         Ok(())
