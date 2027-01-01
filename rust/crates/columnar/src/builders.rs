@@ -739,8 +739,16 @@ where
             field,
             offsets: FundedVec::new_in(credit.allocator()),
             values,
-            nulls: FundedBitmapBuilder::new(credit),
+            nulls: FundedBitmapBuilder::for_nulls(credit),
         }
+    }
+
+    /// Fund the leading zero and one end offset per list before reading the children.
+    pub fn with_capacity(credit: &Credit, field: FieldRef, values: B, rows: usize) -> Result<Self> {
+        let capacity = builder_step::buffer_new_len(rows, 1).ok_or_else(builder_overflow)?;
+        let mut offsets = try_funded_vec_with_capacity(capacity, credit.allocator())?;
+        try_push(&mut offsets, O::usize_as(0))?;
+        Ok(Self { field, offsets, values, nulls: FundedBitmapBuilder::for_nulls(credit) })
     }
 
     pub fn values(&mut self) -> &mut B {

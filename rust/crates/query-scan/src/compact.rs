@@ -7,7 +7,7 @@ use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_columnar::{
     Cells, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder,
     FundedFixedSizeBinaryBuilder, FundedFloat64Builder, FundedInt64Builder,
-    FundedList32Builder, FundedStringBuilder, FundedTimestampMicrosecondBuilder,
+    FundedList32Builder, FundedNullBuilder, FundedStringBuilder, FundedTimestampMicrosecondBuilder,
     FundedUInt64Builder, Raw,
 };
 use rtdb_fold_persisted::live::{CompactCellRef, IndexBatch};
@@ -112,29 +112,18 @@ pub(crate) fn build<'a>(
             FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, *width)?, CompactCellRef::FixedSizeBinary(x) => x
         ),
         DataType::List(item) if item.data_type() == &DataType::Null => {
-            use arrow_array::Array as _;
-            let mut nulls = field.is_nullable().then(|| arrow_buffer::NullBufferBuilder::new(rows));
+            let mut output = FundedList32Builder::with_capacity(&credit, Arc::clone(item), FundedNullBuilder::new(), rows)?;
             for cell in cells {
                 match cell? {
-                    CompactCellRef::Null if field.is_nullable() => {
-                        if let Some(builder) = nulls.as_mut() { builder.append_null(); }
-                    }
-                    CompactCellRef::BinaryList(items) | CompactCellRef::BinarySet(items) if items.is_empty() => {
-                        if let Some(builder) = nulls.as_mut() { builder.append_non_null(); }
-                    }
+                    CompactCellRef::Null if field.is_nullable() => output.append_null()?,
+                    CompactCellRef::BinaryList(items) | CompactCellRef::BinarySet(items) if items.is_empty() => output.append(true)?,
                     _ => return Err(wrong_type()),
                 }
             }
-            let offsets = arrow_buffer::OffsetBuffer::from_lengths(std::iter::repeat_n(0, rows));
-            let null_buf = nulls.and_then(|mut b| b.finish());
-            let list = arrow_array::ListArray::new(
-                Arc::clone(item), offsets, Arc::new(arrow_array::NullArray::new(0)), null_buf,
-            );
-            let charge = memory.reserve(list.get_array_memory_size().max(64))?;
-            FundedColumn::admit_transport(Arc::new(list), charge, None)
+            output.finish()
         }
         DataType::List(item) if item.data_type() == &DataType::Binary => {
-            let mut output = FundedList32Builder::new(&credit, Arc::clone(item), FundedBinaryBuilder::new(&credit));
+            let mut output = FundedList32Builder::with_capacity(&credit, Arc::clone(item), FundedBinaryBuilder::new(&credit), rows)?;
             for cell in cells {
                 match cell? {
                     CompactCellRef::Null if field.is_nullable() => { output.append_null()?; continue; }
@@ -181,6 +170,7 @@ pub(crate) fn fixture(memory: &Arc<MemoryBudget>) -> Arc<IndexBatch> {
             let present = |value| if id == 2 { Value::Null } else { value };
             let tags = (0..id * 4).map(|i| Value::Binary(vec![3 - i % 3]));
             let tags = if time == 0 { Value::set(tags.collect()) } else { Value::list(tags.collect()) };
+            let items = if id == 3 { vec![] } else { vec![Value::Binary(vec![id]), Value::Binary(vec![])] };
             let document = StructFields::from([
                 ("_id".into(), Value::I64(i64::from(id))),
                 ("text".into(), present(Value::Utf8(if id == 1 { "café".into() } else { "cane".into() }))),
@@ -188,7 +178,7 @@ pub(crate) fn fixture(memory: &Arc<MemoryBudget>) -> Arc<IndexBatch> {
                 ("amount".into(), present(Value::F64(f64::from(id) / 2.0))),
                 ("key".into(), present(Value::FixedSizeBinary(vec![id; 3]))),
                 (EXPIRES.into(), present(Value::instant(100 + i64::from(id), TimeUnit::Microsecond, "UTC"))),
-                ("items".into(), present(Value::list(vec![Value::Binary(vec![id]), Value::Binary(vec![])]))),
+                ("items".into(), present(Value::list(items))),
                 ("tags".into(), present(tags)),
                 ("payload".into(), Value::Binary(vec![id; 8192])),
             ]);
@@ -202,4 +192,42 @@ pub(crate) fn fixture(memory: &Arc<MemoryBudget>) -> Arc<IndexBatch> {
     let batch = Arc::clone(second.tables()[&table].batch().unwrap());
     assert!(batch.is_compact() && batch.resident_view().is_none());
     batch
+}
+
+#[test]
+fn empty_lists_fund_offsets_before_visiting_cells_and_distinguish_nulls() {
+    use arrow_array::{Array, ListArray};
+
+    let batch = fixture(&MemoryBudget::new(1 << 22));
+    let source = CompactField::bind(&batch, "items").unwrap();
+    let field = Field::new("items", DataType::List(Arc::new(Field::new("item", DataType::Null, true))), true);
+    let rows = 1024;
+    let bytes = (rows + 1) * size_of::<i32>();
+    let short = MemoryBudget::new(bytes - 1);
+    let cells = (0..rows).inspect(|_| panic!("offsets must be admitted first")).map(|_| source.cell(2));
+    assert!(matches!(build(&field, cells, &short), Err(error) if error.is_memory_exhausted()));
+    assert_eq!(short.used_bytes(), 0);
+
+    let exact = MemoryBudget::new(bytes);
+    let column = build(&field, (0..rows).map(|_| source.cell(2)), &exact).unwrap();
+    assert_eq!(exact.used_bytes(), bytes);
+    assert_eq!(column.array().len(), rows);
+    assert!(column.array().nulls().is_none());
+    let borrowed = column.array().slice(1, 2);
+    drop(column);
+    assert_eq!(exact.used_bytes(), bytes);
+    drop(borrowed);
+    assert_eq!(exact.used_bytes(), 0);
+
+    let column = build(&field, [2, 1, 2].into_iter().map(|row| source.cell(row)), &exact).unwrap();
+    let lists = column.array().as_any().downcast_ref::<ListArray>().unwrap();
+    assert_eq!(lists.data_type(), field.data_type());
+    assert_eq!(lists.value_offsets(), &[0, 0, 0, 0]);
+    assert!(lists.is_valid(0) && lists.is_null(1) && lists.is_valid(2));
+    assert!(lists.values().is_empty());
+    drop(column);
+    assert!(build(&field, std::iter::once(source.cell(0)), &exact).is_err());
+    assert!(build(&field.with_nullable(false), std::iter::once(source.cell(1)), &exact).is_err());
+    assert!(batch.resident_view().is_none());
+    assert_eq!(exact.used_bytes(), 0);
 }
