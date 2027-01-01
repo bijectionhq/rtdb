@@ -86,6 +86,23 @@ pub(crate) struct SectionRuns {
     memory: Arc<MemoryBudget>,
 }
 
+/// The destination of a file's runs, borrowed separately from the map of pending entries.
+struct RunWriter<'a> {
+    stored: &'a mut Vec<publication::IndexSection>,
+    carried: bool,
+    memory: &'a Arc<MemoryBudget>,
+}
+
+impl RunWriter<'_> {
+    async fn write(&mut self, key: &SectionKey, held: &mut HeldRun, store: &UnitStore, names: &ObjectAllocator) -> Result<()> {
+        let pending = std::mem::replace(held, HeldRun::empty(self.memory)?);
+        let run = pending.write(self.carried, key, store, names).await?;
+        held.stored = Some(self.stored.len());
+        self.stored.push(run);
+        Ok(())
+    }
+}
+
 impl SectionRuns {
     pub(crate) fn derived(memory: &Arc<MemoryBudget>) -> Self {
         Self { held: BTreeMap::new(), stored: Vec::new(), carried: false, memory: Arc::clone(memory) }
@@ -115,14 +132,15 @@ impl SectionRuns {
         Ok(())
     }
 
+    fn pending(&mut self) -> (&mut BTreeMap<SectionKey, HeldRun>, RunWriter<'_>) {
+        (&mut self.held, RunWriter { stored: &mut self.stored, carried: self.carried, memory: &self.memory })
+    }
+
     /// Stores what is held of `key` as one run and opens its next one.
     async fn store(&mut self, key: &SectionKey, store: &UnitStore, names: &ObjectAllocator) -> Result<()> {
-        let Some(held) = self.held.get_mut(key) else { return Ok(()) };
-        let pending = std::mem::replace(held, HeldRun::empty(&self.memory)?);
-        let run = pending.write(self.carried, key, store, names).await?;
-        held.stored = Some(self.stored.len());
-        self.stored.push(run);
-        Ok(())
+        let (pending, mut writer) = self.pending();
+        let Some(held) = pending.get_mut(key) else { return Ok(()) };
+        writer.write(key, held, store, names).await
     }
 
     /// Stores the rest and gives every run of the file.
