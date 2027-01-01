@@ -53,6 +53,15 @@ impl<'a> AdmittedKeptTotal<'a> {
         Some((group, sums))
     }
 
+    /// Every retained field writes at least its type tag, including null.
+    pub fn bare_place(&self) -> bool { self.partitions.is_empty() && self.group_by.is_empty() }
+
+    /// The group and coefficients for an operation that already binds the projection.
+    pub fn retained_group(&self, row: &dyn RowImage) -> Option<KeptGroup> {
+        let (group, sums) = self.group_and_measures(row)?;
+        KeptGroup::new(group, sums)
+    }
+
     /// Derive only the admitted group and measures.
     /// A carry has no id, version, source value array, unit, filter payload or router key.
     pub fn contribution(&self, row: &dyn RowImage) -> Option<KeptContribution> {
@@ -230,6 +239,29 @@ mod tests {
         for field in &values { assert!(retained_field(field, &mut expected)); }
         assert_eq!(total_group_key(place, values.into_iter()), Some(expected));
         assert_eq!(total_group_key(place, [FieldValue::Int64(1), FieldValue::Decimal(1)].into_iter()), None);
+    }
+
+    #[test]
+    fn a_detached_group_matches_its_bound_contribution_including_partitions() {
+        let erased = ErasedColumns::WholeRow;
+        let count = total(&[], &[]);
+        let checked = AdmittedKeptTotal::admit(&count, erased).unwrap();
+        assert!(checked.bare_place());
+        assert_eq!(checked.retained_group(&Row), None);
+
+        let uncovered = BTreeSet::from(["public_value".into(), "public_decimal".into()]);
+        for partition in [false, true] {
+            let mut projection = total(&[], &[]);
+            if partition {
+                projection.partitions.push("public_value".into());
+            } else {
+                projection.sums.push(SumColumn::Decimal { column: "public_decimal".into(), precision: 8, scale: 2 });
+            }
+            let checked = AdmittedKeptTotal::admit(&projection, ErasedColumns::Except(&uncovered)).unwrap();
+            assert_eq!(checked.bare_place(), !partition);
+            let group = checked.retained_group(&Row).unwrap();
+            assert_eq!(group.contribution(projection.identity(), false), checked.contribution(&Row).unwrap());
+        }
     }
 
     #[test]

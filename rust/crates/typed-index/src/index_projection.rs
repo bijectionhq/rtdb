@@ -258,14 +258,8 @@ pub fn kept_group(defined: &Defined, projection: &Projection, row: &dyn RowImage
     let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,
         "A kept event does not match an admitted total projection");
     let checked = AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields))?;
-    let carry = checked.contribution(row).ok_or_else(invalid)?;
-    if projection_step::omit_group(
-        carry.summary().sums.len(),
-        rtdb_storage_encoding::index_key::split_ordered_component(carry.group()).is_some_and(|(_, fields)| fields.is_empty()),
-    ) {
-        return Ok(None);
-    }
-    KeptGroup::new(carry.group().to_vec(), carry.summary().sums.clone()).ok_or_else(invalid).map(Some)
+    if projection_step::omit_group(projection.sums.len(), checked.bare_place()) { return Ok(None); }
+    checked.retained_group(row).ok_or_else(invalid).map(Some)
 }
 
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.
@@ -339,6 +333,40 @@ mod tests {
     use std::collections::BTreeMap;
     use rtdb_schema::model::F64;
     use rtdb_storage_encoding::index_key::OrderedField;
+
+    #[test]
+    fn kept_counts_skip_the_row_only_after_admission_and_preserve_null_group_fields() {
+        struct Count;
+        impl RowImage for Count {
+            fn place(&self) -> &[u8] { panic!("count read a place") }
+            fn id(&self) -> &[u8] { panic!("count read an id") }
+            fn version(&self) -> VersionId { panic!("count read a version") }
+            fn field(&self, _: &str) -> FieldValue<'_> { panic!("count read a field") }
+        }
+        let mut defined = Defined::fresh(TableDef {
+            table: rtdb_schema::model::TableName::new("app", "totals").unwrap(),
+            columns: vec![ColumnDef { name: "region".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+            indexes: vec![], valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], partition_by: None,
+        });
+        let mut projection = Projection {
+            kind: Kind::Ordered(Ordered::ExpiryFoldedTotal { group_by: vec![], keeps_erased: true }),
+            partitions: vec![], filters: vec![], sums: vec![], typed_recipe: None,
+        };
+        assert_eq!(kept_group(&defined, &projection, &Count).unwrap(), None);
+        projection.kind = Kind::Ordered(Ordered::KeptTotal { group_by: vec!["region".into()] });
+        assert!(kept_group(&defined, &projection, &Count).is_err());
+        defined.uncovered_fields.insert("region".into());
+        let image = Image {
+            row: Row {
+                key: rtdb_schema::model::PrimaryKey { prefix: b"a\0b".to_vec(), suffix: vec![1] },
+                units: BTreeSet::new(), valid: rtdb_schema::model::ValidTime::ALWAYS, expires: None, columns: BTreeMap::new(),
+            },
+            version: VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 },
+        };
+        let group = kept_group(&defined, &projection, &image.project(&[])).unwrap().unwrap();
+        assert_eq!(group.key(), total_group_range(b"a\0b", &[Value::Null]).unwrap().0.as_slice());
+        assert!(group.sums().is_empty());
+    }
 
     #[test]
     fn recipes_resolve_each_field_once_and_distinguish_float_keys_from_samples() {
