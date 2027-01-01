@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 #[cfg(test)]
 use arrow_array::ArrayRef;
 use arrow_array::RecordBatch;
@@ -28,6 +28,7 @@ use rtdb_wire::grpc::anomaly as status;
 
 use super::decode::{FlightDecodeError, FlightDecoder};
 pub mod frames;
+mod record;
 
 struct RetainedBytes { bytes: Bytes, _reservation: Arc<MemoryReservation> }
 impl AsRef<[u8]> for RetainedBytes { fn as_ref(&self) -> &[u8] { &self.bytes } }
@@ -112,18 +113,17 @@ impl AnswerEncoder {
         Ok(Self { declared, encoder, memory })
     }
 
-    /// The prefetched batch can give its column owners directly to conformance.
-    pub fn owned(&mut self, batch: FundedBatch) -> Result<Vec<FlightData>, Status> {
-        let declared = self.declared.conform(batch, &self.memory).map_err(status)?;
-        self.encoder.declared_batch(&declared, &self.memory)
-    }
-
-    /// A cursor lends a batch only during its CPU accounting interval.
-    pub fn borrowed(&mut self, batch: &FundedBatch) -> Result<Vec<FlightData>, Status> {
-        if let Some(record) = self.exact_flat(batch) {
+    /// The answer may retain a funded value buffer until HTTP/2 releases it.
+    /// The caller must own the page, including while encoding it on the cursor's CPU allowance.
+    pub fn encode(&mut self, batch: Cow<'_, FundedBatch>) -> Result<Vec<FlightData>, Status> {
+        if let Some(record) = self.exact_flat(&batch) {
+            if let Some(frame) = record::flat_record(&batch, &self.memory)? {
+                return Ok(vec![frame]);
+            }
             return self.encoder.batch(record, &self.memory);
         }
-        self.owned(batch.clone())
+        let declared = self.declared.conform(batch.into_owned(), &self.memory).map_err(status)?;
+        self.encoder.declared_batch(&declared, &self.memory)
     }
 
     /// Only a matching flat page can discharge every required field from top-level validity alone.
@@ -474,8 +474,8 @@ mod tests {
         let declared = encoder.declared.conform(batch.clone(), &memory).unwrap();
         assert!(Arc::ptr_eq(declared.declared_schema(), encoder.declared.schema()));
         drop((pressure, declared));
-        let borrowed = encoder.borrowed(&batch).unwrap();
-        let first = encoder.owned(batch).unwrap();
+        let borrowed = encoder.encode(Cow::Borrowed(&batch)).unwrap();
+        let first = encoder.encode(Cow::Owned(batch)).unwrap();
         assert_eq!(borrowed, first);
         drop((first, borrowed, encoder));
         assert_eq!(memory.used_bytes(), 0);
@@ -499,7 +499,7 @@ mod tests {
             let mut answer = AnswerEncoder::new(owned, Arc::clone(&memory)).unwrap();
             let funded = FundedBatch::admit_raw(page, &memory).unwrap();
             assert!(answer.exact_flat(&funded).is_none());
-            let encoded = answer.borrowed(&funded).unwrap();
+            let encoded = answer.encode(Cow::Borrowed(&funded)).unwrap();
             let mut decoder = Decoder::new(Arc::clone(&memory));
             decoder.decode(schema_data(schema, &memory).unwrap()).unwrap();
             let output = decoder.decode(encoded.into_iter().next().unwrap()).unwrap().unwrap();
@@ -524,7 +524,7 @@ mod tests {
         let refusal = rtdb_ipc::funded::check_declared_nulls(&page).unwrap_err();
         assert_eq!(refusal.code, rtdb_ipc::errors::NULL_IN_REQUIRED_COLUMN);
         let expected = status(refusal);
-        for error in [encoder.borrowed(&batch).unwrap_err(), encoder.owned(batch).unwrap_err()] {
+        for error in [encoder.encode(Cow::Borrowed(&batch)).unwrap_err(), encoder.encode(Cow::Owned(batch)).unwrap_err()] {
             assert_eq!(error.code(), expected.code());
             assert_eq!(error.message(), expected.message());
         }

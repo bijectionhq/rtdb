@@ -1,5 +1,5 @@
 use rtdb_session::{AnalyticalStatementSettings, IidRange, PartitionSliceSpec, StatementOptions};
-use std::{ops::ControlFlow, sync::Arc};
+use std::{borrow::Cow, ops::ControlFlow, sync::Arc};
 use arrow_flight::{self as flight, FlightData};
 use arrow_schema::Schema;
 use bytes::Bytes;
@@ -1216,18 +1216,30 @@ async fn next_data(
     check_fetch(service, call, read).await?;
     let encoded = match first.take() {
         Some(batch) => {
-            let encoded = batch.map(|batch| encoder.owned(batch));
+            let encoded = batch.map(|batch| encoder.encode(Cow::Owned(batch)));
             cursor.check_delivery().await.map_err(|error| read.told(error))?;
             encoded
         }
         None => call.cancellation.run_until_cancelled(read.time.run_retold_with(retold_status, async {
-            match cursor.encode_next_batch(|batch| encoder.borrowed(batch)).await {
+            match encode_result_batch(cursor, encoder).await {
                 Ok(encoded) => Ok(encoded),
                 Err(lost) => Err(read.told(judged_loss(lost, &cursor.statement_read()).await)),
             }
         })).await.ok_or_else(cancelled)??,
     };
     encoded.transpose().inspect_err(|_| cursor.record_consumer_error())
+}
+
+/// Pull an owned page since a contiguous Flight body can outlive the encoding call.
+/// Keep encoding on the query CPU account and check the same context after the pull, including at EOF.
+async fn encode_result_batch(
+    cursor: &mut ResultCursor, encoder: &mut wire::AnswerEncoder,
+) -> Result<Option<Result<Vec<FlightData>, Status>>, Anomaly> {
+    let encoded = cursor.next_batch().await?.map(|page| {
+        cursor.encode(&page, |batch| encoder.encode(Cow::Borrowed(batch)))
+    });
+    cursor.check_context().await?;
+    Ok(encoded)
 }
 
 async fn check_fetch(service: &Service, call: &Call, read: &Redemption) -> Result<(), Status> {
