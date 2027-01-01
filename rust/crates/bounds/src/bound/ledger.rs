@@ -73,7 +73,7 @@ pub fn encode_blocks(blocks: &BTreeMap<u64, u64>) -> Vec<u8> {
 /// The owners' blocks `bytes` hold, `None` for a version or length it does not know, or an owner named twice or out of order.
 pub fn decode_blocks(bytes: &[u8]) -> Option<BTreeMap<u64, u64>> {
     let mut reader = Reader::new(bytes);
-    if reader.u8().ok()? != BLOCKS_VERSION { return None; }
+    ledger_step::block_version(reader.u8(), BLOCKS_VERSION)?;
     let mut blocks = BTreeMap::new();
     let mut last = None;
     while reader.peek().is_some() {

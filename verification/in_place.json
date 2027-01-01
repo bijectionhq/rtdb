@@ -17909,7 +17909,11 @@
         "rtdb_bounds::bound::bound_step::own_table_of_name": "rust/crates/bounds/src/bound/bound_step.rs",
         "rtdb_bounds::bound::own_write::OwnTable::owner": "rust/crates/bounds/src/bound/own_write.rs",
         "rtdb_bounds::bound::addresses::parent_key_of": "rust/crates/bounds/src/bound/addresses.rs",
-        "rtdb_bounds::bound::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs"
+        "rtdb_bounds::bound::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs",
+        "rtdb_bounds::bound::ledger::ledger_step::block_version": "rust/crates/bounds/src/bound/ledger_step.rs",
+        "rtdb_bounds::bound::bound_step::parent_valid": "rust/crates/bounds/src/bound/bound_step.rs",
+        "rtdb_bounds::bound::bound_step::seed_cursor": "rust/crates/bounds/src/bound/bound_step.rs",
+        "rtdb_bounds::bound::own_write::table_for_name": "rust/crates/bounds/src/bound/own_write.rs"
       },
       "controls": {
         "timeline_key_wraps_first": {
@@ -19910,6 +19914,34 @@
           "find": "Caller::Typed => true,",
           "replace": "Caller::Typed => false,",
           "defect": "Treat a typed caller as an untyped one."
+        },
+        "bounds_block_version_l2": {
+          "function": "rtdb_bounds::bound::ledger::ledger_step::block_version",
+          "file": "rust/crates/bounds/src/bound/ledger_step.rs",
+          "find": "Ok(found) if found == expected",
+          "replace": "Ok(found) if found != expected",
+          "defect": "Accept a foreign version"
+        },
+        "bounds_parent_valid_l2": {
+          "function": "rtdb_bounds::bound::bound_step::parent_valid",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
+          "find": "credits_ok && parent_exact_disjoint_ok",
+          "replace": "parent_exact_disjoint_ok",
+          "defect": "Ignore invalid credits"
+        },
+        "bounds_seed_cursor_l2": {
+          "function": "rtdb_bounds::bound::bound_step::seed_cursor",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
+          "find": "if length == 0 { None } else { Some(reached) }\n}",
+          "replace": "if length <= 1 { None } else { Some(reached) }\n}",
+          "defect": "Drop a one byte cursor"
+        },
+        "bounds_table_for_name_l2": {
+          "function": "rtdb_bounds::bound::own_write::table_for_name",
+          "file": "rust/crates/bounds/src/bound/own_write.rs",
+          "find": "else if seeds { Some(OwnTable::Seeds) }\n    else",
+          "replace": "else if seeds { Some(OwnTable::Ends) }\n    else",
+          "defect": "Misclassify seeds as ends"
         }
       }
     },

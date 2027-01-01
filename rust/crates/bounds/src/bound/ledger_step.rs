@@ -102,3 +102,13 @@ mod tests {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> version == Ok(expected),
+))]
+pub(super) fn block_version<E>(version: Result<u8, E>, expected: u8) -> Option<()> {
+    match version {
+        Ok(found) if found == expected => Some(()),
+        Ok(_) | Err(_) => None,
+    }
+}

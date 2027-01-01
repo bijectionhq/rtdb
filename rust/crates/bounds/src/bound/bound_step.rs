@@ -174,3 +174,17 @@ pub fn bound_row_identity_matches(row_key_matches: bool, block_bound_matches: bo
 pub fn own_table_of_name(is_own_schema: bool, known_name: bool) -> bool {
     is_own_schema && known_name
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> credits_ok && (!(mode is Exact) || !overlap) && same_key && same_id,
+))]
+pub(crate) fn parent_valid(credits_ok: bool, mode: ParentModeTag, overlap: bool, same_key: bool, same_id: bool) -> Option<()> {
+    if credits_ok && parent_exact_disjoint_ok(mode, overlap) && bound_row_identity_matches(same_key, same_id) { Some(()) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if length == 0 { None } else { Some(reached) },
+))]
+pub(crate) fn seed_cursor<T>(length: usize, reached: T) -> Option<T> {
+    if length == 0 { None } else { Some(reached) }
+}

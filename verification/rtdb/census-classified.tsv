@@ -36634,7 +36634,7 @@ rust/crates/bounds/src/bound.rs	column	shell	thin bound-ledger shell delegating 
 rust/crates/bounds/src/bound.rs	counts	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	decode_parent_mode	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	def	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/bounds/src/bound.rs	end_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	end_key	shell	Uses the named table and ledger_end_key_valid to extract a generation prefix.
 rust/crates/bounds/src/bound.rs	end_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	ended_generation	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	ending	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
@@ -36651,11 +36651,11 @@ rust/crates/bounds/src/bound.rs	new	shell	thin bound-ledger shell delegating aut
 rust/crates/bounds/src/bound.rs	of	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	parent_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	parent_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/bounds/src/bound.rs	read	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read	shell	Decodes seed_cursor and seed_whole_from_u64 and checks the stored key.
 rust/crates/bounds/src/bound.rs	read_binary_blocks	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	read_block	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	read_int	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/bounds/src/bound.rs	read_parent	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read_parent	shell	Decodes fields and checks parent_valid before accounting for conservation.
 rust/crates/bounds/src/bound.rs	read_parent_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	read_time	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
@@ -36666,7 +36666,7 @@ rust/crates/bounds/src/bound.rs	table_prefix	shell	thin bound-ledger shell deleg
 rust/crates/bounds/src/bound.rs	time_id	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	time_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	time_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/bounds/src/bound/ledger.rs	decode_blocks	shell	reads each entry that lists_next admits
+rust/crates/bounds/src/bound/ledger.rs	decode_blocks	shell	Reads the block_version header and inserts entries admitted by lists_next.
 rust/crates/bounds/src/bound/ledger.rs	emptied	shell	sums headroom through summed; pool::emptied decides
 rust/crates/bounds/src/bound/ledger.rs	encode_blocks	shell	writes the version and each entry
 rust/crates/bounds/src/bound/ledger.rs	enter_exact	shell	folds and lapses every block, held by the shell law bound-judge
@@ -36975,7 +36975,7 @@ rust/crates/changes/src/interest.rs	partition_selection	shell	projects the named
 rust/crates/changes/src/interest.rs	naming	shell	asks filter::places::naming
 rust/crates/changes/src/interest.rs	new	shell	builds the predicate and projects its first membership into an indexed selection
 rust/crates/changes/src/interest.rs	own_fields	shell	adds the named columns and the fields of the filter
-rust/crates/bounds/src/bound.rs	bound_table_named	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/bounds/src/bound.rs	bound_table_named	shell	Compares names for own_write::table_for_name.
 rust/crates/bounds/src/bound.rs	named	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/bounds/src/bound.rs	named_parts	shell	matches the name through bound_table_named; the verified bound_step::own_table_of_name decides over the schema and the known name
 rust/crates/bounds/src/bound.rs	table	shell	thin judge shell over verified decision_step and judge submodules

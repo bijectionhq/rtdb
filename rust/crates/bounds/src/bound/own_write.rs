@@ -57,3 +57,20 @@ impl OwnTable {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if parents { Some(OwnTable::Parents) }
+        else if blocks { Some(OwnTable::Blocks) }
+        else if times { Some(OwnTable::Times) }
+        else if ends { Some(OwnTable::Ends) }
+        else if seeds { Some(OwnTable::Seeds) }
+        else { None },
+))]
+pub(crate) fn table_for_name(parents: bool, blocks: bool, times: bool, ends: bool, seeds: bool) -> Option<OwnTable> {
+    if parents { Some(OwnTable::Parents) }
+    else if blocks { Some(OwnTable::Blocks) }
+    else if times { Some(OwnTable::Times) }
+    else if ends { Some(OwnTable::Ends) }
+    else if seeds { Some(OwnTable::Seeds) }
+    else { None }
+}

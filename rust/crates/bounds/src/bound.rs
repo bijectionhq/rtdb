@@ -66,14 +66,7 @@ use own_write::OwnTable;
 
 impl OwnTable {
     fn bound_table_named(name: &str) -> Option<Self> {
-        match name {
-            PARENTS => Some(Self::Parents),
-            BLOCKS => Some(Self::Blocks),
-            TIMES => Some(Self::Times),
-            ENDS => Some(Self::Ends),
-            SEEDS => Some(Self::Seeds),
-            _ => None,
-        }
+        own_write::table_for_name(name == PARENTS, name == BLOCKS, name == TIMES, name == ENDS, name == SEEDS)
     }
 
     /// The own table that `schema.name` names, if any, without allocating a [`TableName`].
@@ -224,14 +217,13 @@ pub fn generation_range(place: &[u8], prefix: &[u8; GENERATION_PREFIX]) -> (Vec<
 /// The key of the end row of the generation the ledger row of `table` at `key` belongs to. An end row belongs to its own.
 /// `None` for a key no ledger row has.
 pub fn end_key(table: &TableName, key: &[u8]) -> Option<Vec<u8>> {
-    if !is_bound_table(table) { return None; }
-    let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
-    let kind = match table.name.as_str() {
-        PARENTS => bound_step::LedgerTableKind::Parents,
-        BLOCKS => bound_step::LedgerTableKind::Blocks,
-        TIMES => bound_step::LedgerTableKind::Times,
-        _ => bound_step::LedgerTableKind::EndsOrSeeds,
+    let kind = match OwnTable::named(table)? {
+        OwnTable::Parents => bound_step::LedgerTableKind::Parents,
+        OwnTable::Blocks => bound_step::LedgerTableKind::Blocks,
+        OwnTable::Times => bound_step::LedgerTableKind::Times,
+        OwnTable::Ends | OwnTable::Seeds => bound_step::LedgerTableKind::EndsOrSeeds,
     };
+    let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
     let valid = bound_step::ledger_end_key_valid(kind, place == BOUND_PLACE, place.len(), id.len());
     id.get(..GENERATION_PREFIX).filter(|_| valid).map(|generation| row_key(BOUND_PLACE, generation))
 }
@@ -401,15 +393,11 @@ fn decode_parent_mode(row: &Row) -> Option<(Mode, bound_step::ParentModeTag)> {
 pub fn read_parent(row: &Row) -> Option<BoundRow> {
     let blocks = read_binary_blocks(row, "blocks")?;
     let credits = read_binary_blocks(row, "credits")?;
-    if !credits.values().all(|&credit| bound_step::parent_credit_within_limit(credit)) { return None; }
+    let credits_ok = credits.values().copied().all(bound_step::parent_credit_within_limit);
     let (mode, tag) = decode_parent_mode(row)?;
     let overlap = credits.keys().any(|owner| blocks.contains_key(owner));
     let key = read_parent_key(row)?;
-    if !bound_step::parent_exact_disjoint_ok(tag, overlap)
-        || !bound_step::bound_row_identity_matches(row.key() == key.parent_key(), block_bound(row) == Some(key.id()))
-    {
-        return None;
-    }
+    bound_step::parent_valid(credits_ok, tag, overlap, row.key() == key.parent_key(), block_bound(row) == Some(key.id()))?;
     let parent = BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, credits, blocks };
     parent.accounts()?.conserved().then_some(parent)
 }
@@ -505,7 +493,7 @@ impl SeedRow {
             (row.columns.get("table"), row.columns.get("index"), row.columns.get("reached")) else { return None };
         let seed = Self {
             table: TableName::try_from(table.clone()).ok()?, index: index.clone(), generation: read_int(row, "generation")?,
-            reached: (!reached.is_empty()).then(|| reached.clone()),
+            reached: bound_step::seed_cursor(reached.len(), reached).cloned(),
             whole: bound_step::seed_whole_from_u64(read_int(row, "whole")?)?,
         };
         (row.key() == seed.key()).then_some(seed)
