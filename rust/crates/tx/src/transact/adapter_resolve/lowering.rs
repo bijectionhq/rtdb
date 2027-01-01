@@ -138,7 +138,7 @@ pub(super) fn lower_onto(
     placed: &dyn Fn(&TableRef) -> bool,
 ) -> Result<TypedBatch> {
     let mut lowering = Lowering {
-        placed, defined_placed: BTreeSet::new(), commit_time,
+        placed, defined_placed: BTreeSet::new(), last_placement: None, commit_time,
     };
     for write in writes {
         batch = lowering.lower_write(batch, write)?;
@@ -150,13 +150,25 @@ pub(super) fn lower_onto(
 struct Lowering<'p> {
     placed: &'p dyn Fn(&TableRef) -> bool,
     defined_placed: BTreeSet<TableRef>,
+    last_placement: Option<(TableRef, bool)>,
     commit_time: Timestamp,
 }
 
 impl Lowering<'_> {
-    fn is_placed(&self, table: &TableName) -> bool {
-        let table = table.table_ref();
-        names_place((self.placed)(&table), self.defined_placed.contains(&table))
+    fn is_placed(&mut self, table: &TableName) -> bool {
+        let lookup = |name: &TableRef| names_place((self.placed)(name), self.defined_placed.contains(name));
+        if let Some((name, placed)) = &mut self.last_placement {
+            if name.schema != table.schema || name.table != table.name {
+                name.schema.clone_from(&table.schema);
+                name.table.clone_from(&table.name);
+                *placed = lookup(name);
+            }
+            return *placed;
+        }
+        let name = table.table_ref();
+        let placed = lookup(&name);
+        self.last_placement = Some((name, placed));
+        placed
     }
 
     fn from_commit(&self) -> Result<ValidTime> {
@@ -231,15 +243,19 @@ impl Lowering<'_> {
 
     fn note_placement(&mut self, name: &TableName) {
         self.defined_placed.insert(name.table_ref());
+        self.last_placement = None;
     }
 
     fn define_storage(
         mut batch: TypedBatch, name: &TableName, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>, placed: bool,
     ) -> TypedBatch {
         let table = name.table_ref();
-        batch = batch.other(EngineOp::Table(TableOp::TypedStorage { table: table.clone(), columns: system_schema() }));
-        if let Some(visibility) = visibility {
-            batch = batch.other(EngineOp::Table(TableOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Visibility(visibility.clone()) })));
+        let declaration = visibility.map(|visibility| CatalogEffect::Declare {
+            table: table.clone(), change: Declaration::Visibility(visibility.clone()),
+        });
+        batch = batch.other(EngineOp::Table(TableOp::TypedStorage { table, columns: system_schema() }));
+        if let Some(effect) = declaration {
+            batch = batch.other(EngineOp::Table(TableOp::Catalog(effect)));
         }
         for kind in Index::ALL {
             batch = batch.other(EngineOp::Table(TableOp::TypedStorage { table: kind.of(name), columns: index_schema(placed) }));
@@ -270,7 +286,7 @@ impl Lowering<'_> {
     }
 
     fn lower_delete(
-        &self, batch: TypedBatch, table: &TableName, key: &[u8], valid: &adapter::DeleteValidTime,
+        &mut self, batch: TypedBatch, table: &TableName, key: &[u8], valid: &adapter::DeleteValidTime,
         units: &BTreeSet<Vec<u8>>,
     ) -> Result<TypedBatch> {
         let is_placed = self.is_placed(table);
@@ -292,7 +308,7 @@ impl Lowering<'_> {
     }
 
     fn lower_expiries(
-        &self, mut batch: TypedBatch, table: &TableName, key: &[u8], expiries: &BTreeSet<i64>,
+        &mut self, mut batch: TypedBatch, table: &TableName, key: &[u8], expiries: &BTreeSet<i64>,
     ) -> TypedBatch {
         let is_placed = self.is_placed(table);
         for entry in rtdb_query::sections::seek::expiry_ends(table, key, expiries) {
@@ -317,14 +333,15 @@ pub(super) fn erase_posted(
 
 /// The operations of a finished batch, one for each step, in order.
 pub(super) fn lowered(batch: TypedBatch) -> Result<Lowered> {
-    batch.into_steps().into_iter().map(|step| match step {
+    let ops = batch.into_steps().into_iter().map(|step| match step {
         index::Step::Row(row, edit, note) => {
             let (table, key) = row.into_parts();
-            Ok(row_op_owned(table, key, edit, note.placed))
+            row_op_owned(table, key, edit, note.placed)
         }
         index::Step::Entry(entry, note) => entry_op(entry, note),
-        index::Step::Other(op) => Ok(engine_op(op)),
-    }).collect::<Result<Vec<_>>>().map(Lowered)
+        index::Step::Other(op) => engine_op(op),
+    }).collect();
+    Ok(Lowered(ops))
 }
 
 fn row_op_owned(table: TableName, key: Vec<u8>, edit: RowEdit, is_placed: bool) -> LoweredOp {
@@ -368,16 +385,16 @@ fn engine_op(op: EngineOp) -> LoweredOp {
 /// The write of one index entry. An entry of a placed table names the place of its row.
 fn entry_put(index: TableRef, key: Vec<u8>, row: Vec<u8>, place: Vec<u8>, placed: bool) -> LoweredOp {
     let mut cells = StructFields::with_capacity(step::posting_width(placed));
-    cells.insert(index::ROW_CELL.to_owned(), Value::Binary(row));
     if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }
+    cells.insert(index::ROW_CELL.to_owned(), Value::Binary(row));
     LoweredOp::Put { table: index, id: EntityId::Binary(key), valid: None, cells }
 }
 
-fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> Result<LoweredOp> {
+fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> LoweredOp {
     let Placing { placed } = note;
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: Vec<u8>, place: Vec<u8>| PlacedEntity { id: EntityId::Binary(id), locality: EntityId::Binary(place) };
-    let put_entry = |index, key, row, place| Ok(entry_put(index, key, row, place, placed));
+    let put_entry = |index, key, row, place| Ok::<_, std::convert::Infallible>(entry_put(index, key, row, place, placed));
     let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
         LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(key, place)] })
     } else {
@@ -392,7 +409,7 @@ fn entry_op(entry: rtdb_query::sections::seek::Entry, note: Placing) -> Result<L
             table: index, ids: vec![EntityId::Binary(key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
         })
     };
-    entry.lower(put_entry, erase, end)
+    entry.lower(put_entry, erase, end).unwrap_or_else(|never| match never {})
 }
 
 fn refusal_removal(valid: &adapter::DeleteValidTime) -> Change {
@@ -423,47 +440,67 @@ pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec
     if !writes.iter().all(settles_a_refusal) { return Err(invalid_record()); }
     let parents = bound::bounds_table().table;
     let valid = Interval::new(cut.system_time, Timestamp::MAX)?;
-    let accounts = refusal_accounts(writes, &parents)?;
+    let mut accounts = refusal_accounts(writes, &parents)?;
     let blocks = bound::bound_blocks_table().table;
-    let mut keys = BTreeSet::new();
-    writes.iter().map(|write| refusal_effect(write, &parents, &blocks, &accounts, &mut keys, &cut, valid)).collect()
+    let mut effects = Vec::with_capacity(writes.len());
+    for write in writes {
+        effects.push(refusal_effect(write, &parents, &blocks, &mut accounts, &cut, valid)?);
+    }
+    Ok(effects)
 }
 
 fn refusal_effect(
-    write: &adapter::Write, parents: &TableName, blocks: &TableName, accounts: &Accounts,
-    keys: &mut BTreeSet<(TableName, Vec<u8>)>, cut: &Cut, valid: Interval,
+    write: &adapter::Write, parents: &TableName, blocks: &TableName, accounts: &mut Accounts, cut: &Cut, valid: Interval,
 ) -> Result<Effect> {
     match write {
         adapter::Write::Put { table, row } => {
-            let id = refusal_put_key(table, row, parents, blocks, accounts, keys)?;
-            refusal_put(table, row, &id, cut, valid)
+            if table != parents { check_block(row, table == blocks, accounts)?; }
+            if !step::permanent(row.valid == typed::ValidTime::ALWAYS, row.expires.is_some(), row.units.len()) {
+                return Err(invalid_record());
+            }
+            refusal_put(table, row, cut, valid)
         }
         adapter::Write::Delete { table, key, valid: ends, units } =>
-            refusal_delete(table, key, ends, step::delete_block(table == blocks, units.len()), accounts, keys, valid),
+            refusal_delete(table, key, ends, step::delete_block(table == blocks, units.len()), accounts, valid),
         _ => Err(invalid_record()),
     }
 }
 
-type Accounts = BTreeMap<bound::BoundId, bound::ledger::BoundRow>;
+/// A parent is unique by bound ID. Its block keys are the ordered owner followed by that same ID.
+#[derive(Default)]
+struct Accounts {
+    parents: BTreeMap<bound::BoundId, bound::ledger::BoundRow>,
+    changed: BTreeSet<(bound::BoundId, u64)>,
+}
+
+impl Accounts {
+    fn register_parent(&mut self, row: &typed::Row) -> Result<()> {
+        // read_parent validates the declared bound against its full key and the row's stored bound ID.
+        let parent = bound::read_parent(row).ok_or_else(invalid_record)?;
+        let id = bound::block_bound(row).ok_or_else(invalid_record)?;
+        let addressed = step::parent_key(row.key.prefix == bound::BOUND_PLACE, row.key.suffix.as_slice() == id);
+        let balanced = step::balanced(parent.mode == bound::ledger::Mode::Exact, parent.accounts().map(|a| a.conserved()));
+        if !step::admit_parent(addressed, balanced, self.parents.contains_key(&id)) { return Err(invalid_record()); }
+        self.parents.insert(id, parent);
+        Ok(())
+    }
+
+    fn take_block(&mut self, place: &[u8], suffix: &[u8]) -> Option<(bound::BoundId, u64, u64)> {
+        let owner = account_owner(place)?;
+        let id = bound::BoundId::try_from(suffix).ok()?;
+        let grant = self.parents.get(&id)?.granted(owner);
+        self.changed.insert((id, owner)).then_some((id, owner, grant))
+    }
+}
 
 fn refusal_accounts(writes: &[adapter::Write], parents: &TableName) -> Result<Accounts> {
-    let mut accounts = BTreeMap::new();
+    let mut accounts = Accounts::default();
     for write in writes {
         if let adapter::Write::Put { table, row } = write && table == parents {
-            register_parent(&mut accounts, row)?;
+            accounts.register_parent(row)?;
         }
     }
     Ok(accounts)
-}
-
-fn register_parent(accounts: &mut Accounts, row: &typed::Row) -> Result<()> {
-    let key = bound::read_parent_key(row).ok_or_else(invalid_record)?;
-    let parent = bound::read_parent(row).ok_or_else(invalid_record)?;
-    let addressed = step::parent_key(row.key() == key.parent_key(), bound::block_bound(row) == Some(key.id()));
-    let balanced = step::balanced(parent.mode == bound::ledger::Mode::Exact, parent.accounts().map(|a| a.conserved()));
-    if !step::admit_parent(addressed, balanced, accounts.contains_key(&key.id())) { return Err(invalid_record()); }
-    accounts.insert(key.id(), parent);
-    Ok(())
 }
 
 fn account_owner(place: &[u8]) -> Option<u64> {
@@ -471,15 +508,8 @@ fn account_owner(place: &[u8]) -> Option<u64> {
     step::legal_owner(owner).then_some(owner)
 }
 
-fn account(key: &[u8], accounts: &Accounts) -> Option<(bound::BoundId, u64, u64)> {
-    let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
-    let owner = account_owner(&place)?;
-    let id = bound::BoundId::try_from(id).ok()?;
-    Some((id, owner, accounts.get(&id)?.granted(owner)))
-}
-
-fn check_block(row: &typed::Row, id: &[u8], block_table: bool, accounts: &Accounts) -> Result<()> {
-    let (bound_id, owner, granted) = account(id, accounts).ok_or_else(invalid_record)?;
+fn check_block(row: &typed::Row, block_table: bool, accounts: &mut Accounts) -> Result<()> {
+    let (bound_id, owner, granted) = accounts.take_block(&row.key.prefix, &row.key.suffix).ok_or_else(invalid_record)?;
     let block = bound::read_block(row).ok_or_else(invalid_record)?;
     if !step::block_key(block_table, bound::block_bound(row) == Some(bound_id), bound::block_owner(row), owner)
         || !step::closed(block.headroom, block.lease_until)
@@ -490,36 +520,20 @@ fn check_block(row: &typed::Row, id: &[u8], block_table: bool, accounts: &Accoun
     Ok(())
 }
 
-fn refusal_put_key(
-    table: &TableName, row: &typed::Row, parents: &TableName, blocks: &TableName,
-    accounts: &Accounts, keys: &mut BTreeSet<(TableName, Vec<u8>)>,
-) -> Result<Vec<u8>> {
-    let id = row.key();
-    if table != parents { check_block(row, &id, table == blocks, accounts)?; }
-    if !step::permanent(row.valid == typed::ValidTime::ALWAYS, row.expires.is_some(), row.units.len())
-        || !keys.insert((table.clone(), id.clone()))
-    {
-        return Err(invalid_record());
-    }
-    Ok(id)
-}
-
-fn refusal_put(table: &TableName, row: &typed::Row, id: &[u8], cut: &Cut, valid: rtdb_value::time::Interval) -> Result<Effect> {
+fn refusal_put(table: &TableName, row: &typed::Row, cut: &Cut, valid: Interval) -> Result<Effect> {
     let mut cells = cells::cells(row)?;
-    cells.insert("_id".to_owned(), entity_id(id).as_value());
+    cells.insert("_id".to_owned(), Value::Binary(row.key()));
     cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
     Ok(Effect::Put { table: table.table_ref(), valid, cells })
 }
 
 fn refusal_delete(
     table: &TableName, key: &[u8], ends: &adapter::DeleteValidTime, bare_block: bool,
-    accounts: &Accounts, keys: &mut BTreeSet<(TableName, Vec<u8>)>, valid: rtdb_value::time::Interval,
+    accounts: &mut Accounts, valid: Interval,
 ) -> Result<Effect> {
-    let zero = step::zero_grant(account(key, accounts).map(|(_, _, granted)| granted));
-    if !step::removable_block(bare_block, zero) || !keys.insert((table.clone(), key.to_vec()))
-    {
-        return Err(invalid_record());
-    }
+    let grant = rtdb_storage_encoding::index_key::split_ordered_component_cow(key)
+        .and_then(|(place, suffix)| accounts.take_block(&place, suffix)).map(|(_, _, granted)| granted);
+    if !step::removable_block(bare_block, step::zero_grant(grant)) { return Err(invalid_record()); }
     let valid = refusal_interval(ends, valid)?;
     Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid, units: BTreeSet::new() })
 }
@@ -545,4 +559,76 @@ fn index_schema(placed: bool) -> StructFields<LogicalType> {
         schema.insert(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary));
     }
     schema
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_is_reused_until_the_name_or_its_declaration_changes() {
+        let calls = std::cell::Cell::new(0);
+        let placed = |table: &TableRef| {
+            calls.set(calls.get() + 1);
+            table.schema == "other" || table.table == "placed"
+        };
+        let mut lowering = Lowering {
+            placed: &placed, defined_placed: BTreeSet::new(), last_placement: None, commit_time: Timestamp(10),
+        };
+        let table = TableName::new("app", "stock").unwrap();
+        assert!(!lowering.is_placed(&table));
+        assert!(!lowering.is_placed(&table.clone()));
+        assert_eq!(calls.get(), 1);
+        assert!(lowering.is_placed(&TableName::new("other", "stock").unwrap()));
+        assert!(!lowering.is_placed(&table));
+        assert!(lowering.is_placed(&TableName::new("app", "placed").unwrap()));
+        assert!(!lowering.is_placed(&table));
+        lowering.note_placement(&table);
+        assert!(lowering.is_placed(&table));
+    }
+
+    #[test]
+    fn posting_payloads_transfer_into_ordered_cells_with_space_for_identity_and_basis() {
+        for placed in [false, true] {
+            let (key, row, place) = (vec![1, 0, 3], vec![1, 2], vec![1]);
+            let (key_ptr, row_ptr, place_ptr) = (key.as_ptr(), row.as_ptr(), place.as_ptr());
+            let entry = rtdb_query::sections::seek::Entry::Put { index: TableRef::new("app", "stock$changes"), key, row, place };
+            let LoweredOp::Put { id: EntityId::Binary(key), mut cells, .. } = entry_op(entry, Placing { placed }) else { panic!() };
+            assert_eq!(key.as_ptr(), key_ptr);
+            assert!(matches!(cells.get(index::ROW_CELL), Some(Value::Binary(row)) if row.as_ptr() == row_ptr));
+            assert_eq!(cells.contains_key(typed::KEY_PREFIX), placed);
+            if placed {
+                assert!(matches!(cells.get(typed::KEY_PREFIX), Some(Value::Binary(place)) if place.as_ptr() == place_ptr));
+            }
+            assert!(cells.keys().is_sorted());
+            let capacity = cells.capacity();
+            cells.insert("_id".into(), Value::Binary(key));
+            cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(vec![9]));
+            assert_eq!(cells.capacity(), capacity);
+        }
+    }
+
+    #[test]
+    fn a_refusal_can_settle_each_parent_and_owner_only_once() {
+        use bound::ledger::{BlockRow, BoundRow, Mode};
+        let group = bound::BoundKey {
+            table: TableName::new("app", "stock").unwrap(), index: "total".into(), scope: vec![0, 1],
+        }.begun(3);
+        let exact = BoundRow { mode: Mode::Exact, free: 0, blocks: [(1, 2)].into(), ..BoundRow::new(2) };
+        let parent: adapter::Write = bound::parent_row(&group, &exact).unwrap().into();
+        let block = BlockRow { spent: 2, headroom: 0, lease_until: i64::MIN, lent_under: 2 };
+        let put: adapter::Write = bound::block_row(&group, 1, &block).unwrap().into();
+        let end = |owner| adapter::Write::Delete {
+            table: bound::bound_blocks_table().table, key: group.block_key(owner),
+            valid: adapter::DeleteValidTime::All, units: BTreeSet::new(),
+        };
+        let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
+        let effects = reclaim_effects(&[put.clone(), end(0), parent.clone(), end(2)], cut).unwrap();
+        let Some(Effect::Put { cells, .. }) = effects.first() else { panic!() };
+        assert_eq!(cells.get("_id"), Some(&Value::Binary(group.block_key(1))));
+        assert!(reclaim_effects(&[parent.clone(), parent.clone()], cut).is_err());
+        assert!(reclaim_effects(&[parent.clone(), put.clone(), put], cut).is_err());
+        assert!(reclaim_effects(&[parent.clone(), end(0), end(0)], cut).is_err());
+        assert!(reclaim_effects(&[parent, end(1)], cut).is_err());
+    }
 }
