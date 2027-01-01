@@ -16,6 +16,20 @@ use rtdb_value::error::{
 };
 use rtdb_value::timestamp::Timestamp;
 
+/// An explicit message, even an empty one, takes precedence over the diagnostic code.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match message {
+        Some(text) => out == text,
+        None => out == code,
+    },
+))]
+pub(super) fn message_or_code<'a>(message: Option<&'a str>, code: &'a str) -> &'a str {
+    match message {
+        Some(text) => text,
+        None => code,
+    }
+}
+
 /// Decoding separates a public detail from an ordinary kind and from fields carried by the envelope.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Decoded {

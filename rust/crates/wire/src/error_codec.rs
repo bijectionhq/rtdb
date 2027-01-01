@@ -63,7 +63,7 @@ fn native_remedy(wire: &WireRemedy) -> Option<NativeRemedy> {
 }
 
 pub(crate) fn message(native: &Anomaly) -> &str {
-    native.message.as_deref().unwrap_or_else(|| native.diagnostic_code())
+    table::message_or_code(native.message.as_deref(), native.diagnostic_code())
 }
 
 pub fn encode_anomaly(native: &Anomaly) -> Error {
@@ -228,6 +228,18 @@ mod tests {
     use super::*;
     use crate::error::v1::OutcomeEffect as WireEffect;
     use rtdb_value::error::OutcomeEffect as NativeEffect;
+
+    #[test]
+    fn only_a_missing_message_falls_back_to_the_diagnostic_code() {
+        let mut native = Anomaly::erased(vec![3; 64]);
+        for text in [Some(String::new()), Some(String::from("detail")), None] {
+            native.message = text;
+            let expected = native.message.as_deref().unwrap_or_else(|| native.diagnostic_code());
+            assert_eq!(encode_anomaly(&native).message, expected);
+            #[cfg(feature = "grpc")]
+            assert_eq!(encode_owned(native.clone()).message, expected);
+        }
+    }
 
     #[test]
     fn a_decoded_detail_transfers_its_message_without_changing_diagnostics() {

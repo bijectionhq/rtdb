@@ -41332,15 +41332,20 @@ rust/crates/wire/src/basis.rs	read_time	shell	reads an instant; basis_step::read
 rust/crates/wire/src/basis.rs	supported	shell	refuses a second for which basis_step::is_supported does not stand
 rust/crates/wire/src/basis.rs	write_time	shell	puts an instant on the wire; basis_step::written_nanos gives its nanoseconds
 rust/crates/wire/src/error_codec.rs	attach_diagnostics	shell	attaches optional prost diagnostic fields after rejected_root, admits_calibration_bound and native_duration check their inputs
-rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	attaches the decoded prior-use effect, remedy and diagnostics to the selected code
-rust/crates/wire/src/error_codec.rs	decode_error_bytes	shell	one prost decoding into decode_anomaly
+rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	Copies the prost message into decode_with_message.
+rust/crates/wire/src/error_codec.rs	decode_error_bytes	shell	Decodes a contiguous or fragmented prost buffer and hands the error to decode_owned.
+rust/crates/wire/src/error_codec.rs	decode_owned	shell	Moves the prost message into decode_with_message while borrowing the remaining fields.
+rust/crates/wire/src/error_codec.rs	decode_with_message	shell	Attaches the generated unknown-kind flag or table::marks_prior_use_unknown decision, busy code, native remedy and diagnostics to decoded_code.
 rust/crates/wire/src/error_codec.rs	decoded_code	shell	materializes the code and payload selected by table::decode_step
-rust/crates/wire/src/error_codec.rs	encode_anomaly	shell	packs verified table::kind_form, table::effect_number, and wire_remedy into prost Error
+rust/crates/wire/src/error_codec.rs	encode_anomaly	shell	Copies the borrowed message into encode_with_message.
 rust/crates/wire/src/error_codec.rs	encode_error_bytes	shell	one prost encoding of what encode_anomaly gives
+rust/crates/wire/src/error_codec.rs	encode_owned	shell	Moves the owned message or copies the diagnostic code into encode_with_message.
+rust/crates/wire/src/error_codec.rs	encode_with_message	shell	Packs table::kind_form, table::effect_number, wire_remedy and the supplied text into the prost error.
 rust/crates/wire/src/error_codec.rs	foreign_end	shell	constructs the termination kind from foreign_step::classify
 rust/crates/wire/src/error_codec.rs	foreign_kind	shell	names the kind of each case of verified foreign_step::classify
 rust/crates/wire/src/error_codec.rs	foreign_request	shell	constructs the request kind from foreign_step::classify
 rust/crates/wire/src/error_codec.rs	key_state	shell	Maps native retry refusals and the key conflict detail to their wire KeyState.
+rust/crates/wire/src/error_codec.rs	message	shell	Borrows the anomaly fields for table::message_or_code.
 rust/crates/wire/src/error_codec.rs	native_duration	shell	passes prost Duration fields to verified table::duration_from_wire
 rust/crates/wire/src/error_codec.rs	native_remedy	shell	passes prost Remedy fields to verified table::optional_exact32 and table::remedy_told
 rust/crates/wire/src/error_codec.rs	proto_duration	shell	passes Duration parts to verified table::duration_to_wire
@@ -41395,8 +41400,11 @@ rust/crates/wire/src/plain.rs	anomaly	shell	code_of decides; encodes an anomaly 
 rust/crates/wire/src/plain.rs	anomaly_with_details	shell	puts the given details in place of those of anomaly
 rust/crates/wire/src/plain.rs	cancelled	shell	names the code Cancelled and hands the text to new
 rust/crates/wire/src/plain.rs	data_loss	shell	names the code DataLoss and hands the text to new
+rust/crates/wire/src/plain.rs	decode_status_anomaly	shell	Clones the stored Arc payload for a refusal and returns no anomaly for plain text.
+rust/crates/wire/src/plain.rs	fmt	shell	Writes the borrowed status message to the formatter.
 rust/crates/wire/src/plain.rs	internal	shell	names the code Internal and hands the text to new
 rust/crates/wire/src/plain.rs	invalid_argument	shell	names the code InvalidArgument and hands the text to new
+rust/crates/wire/src/plain.rs	message	shell	Borrows stored text or delegates the shared refusal to error_codec::message.
 rust/crates/wire/src/plain.rs	new	shell	a status without details
 rust/crates/wire/src/plain.rs	unavailable	shell	names the code Unavailable and hands the text to new
 rust/crates/wire/src/plain.rs	unimplemented	shell	names the code Unimplemented and hands the text to new

@@ -240519,6 +240519,7 @@
         "rtdb_wire::error_codec::table::kind_form": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::limit_number": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::limit_of": "rust/crates/wire/src/error_codec/table.rs",
+        "rtdb_wire::error_codec::table::message_or_code": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::marks_prior_use_unknown": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::optional_exact32": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::overload_number": "rust/crates/wire/src/error_codec/table.rs",
@@ -241096,6 +241097,13 @@
           "find": "LimitKind::RecordSize => 16,",
           "replace": "LimitKind::RecordSize => 17,",
           "defect": "Send the limit of a record as the limit of a series."
+        },
+        "wire_discards_explicit_message": {
+          "function": "rtdb_wire::error_codec::table::message_or_code",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Some(text) => text,",
+          "replace": "Some(text) => code,",
+          "defect": "Replaces an explicit error message with the diagnostic code."
         },
         "an_effect_already_in_doubt_is_not_marked": {
           "function": "rtdb_wire::error_codec::table::marks_prior_use_unknown",
