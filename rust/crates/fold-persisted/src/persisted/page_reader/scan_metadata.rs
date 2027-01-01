@@ -1,0 +1,83 @@
+//! A query can share the physical index, never the reader's budget or the interpretation of a row.
+
+use super::*;
+use rtdb_unit_store::decoded_page::{ResidentScanMetadata, ScanPublication};
+
+/// Read a rooted query index. An inspection or an erase still opens the object itself.
+pub async fn read_query_metadata(
+    storage: &Arc<BufferPool>, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+) -> Result<OpenedTrieMetadata> {
+    let key = trie.metadata_key();
+    let Some((object, length)) = trie.metadata_object().zip(trie.metadata_file_size) else {
+        return read_metadata(storage, key, Some(trie), memory).await;
+    };
+    let limit = storage.budget().decoded_cache().max_bytes();
+    let size = usize::try_from(length).unwrap_or(usize::MAX);
+    if !reader_step::keyed_metadata_cacheable(limit, size) {
+        return read_metadata(storage, key, Some(trie), memory).await;
+    }
+    let publication = ScanPublication {
+        object, length, index: trie.run_index, rows: trie.metadata.as_ref().and_then(|metadata| metadata.row_count),
+    };
+    // A different decoded form from the byte-keyed reader. The fingerprint is only a lookup hint.
+    let fp = metadata_cache_fingerprint(&object.sha256, length) ^ 0x0d0d_0d0d_0d0d_0d0d;
+    if let Some(hit) = storage.get_decoded::<ResidentScanMetadata>(&key, 0, fp, |entry| {
+        entry.publication == publication && entry.lease.admits(storage, &key)
+    }) {
+        let opened = reopen(key, &hit, memory)?;
+        storage.record_decoded_hit();
+        return Ok(opened);
+    }
+    let bytes = storage.get_sealed_exact_or(&key, &object, size, memory).await
+        .map_err(|error| metadata_told(storage.object_store(), &key, error.into()))?;
+    let lease = bytes.decoded_lease().cloned();
+    let opened = decode(&key, trie, bytes, memory)
+        .map_err(|error| metadata_told(storage.object_store(), &key, error))?;
+    if let Some(lease) = lease
+        && opened.point.as_ref().is_none_or(|point| !Arc::ptr_eq(point.directory.reservation(), &point.reservation))
+    {
+        let file_bytes = opened._reservation.bytes();
+        let point_bytes = opened.point.as_ref().map_or(0, |point| point.reservation.bytes());
+        let stored = reader_step::metadata_charge_bytes(file_bytes, size, point_bytes);
+        let charge = stored.saturating_add(std::mem::size_of::<ResidentScanMetadata>());
+        if charge <= limit {
+            lease.publish(storage, &key, || {
+                let entry = Arc::new(ResidentScanMetadata {
+                    publication, lease: lease.clone(), file: Arc::clone(&opened.file), file_bytes,
+                    point: opened.point.as_ref().map(|point| Arc::clone(&point.directory)),
+                });
+                storage.insert_decoded(key.clone(), 0, fp, entry, charge);
+            });
+        }
+    }
+    Ok(opened)
+}
+
+fn decode(
+    key: &ObjectKey, trie: &CatalogTrie, bytes: CacheLease, memory: &Arc<MemoryBudget>,
+) -> Result<OpenedTrieMetadata> {
+    let length = bytes.as_slice().len() as u64;
+    // The decoder always charges this reader for the directory. As with the point cache,
+    // give the retained directory its own reservation so it cannot pin the first reader.
+    let opened = MetadataFile::read_with_directory_cache(
+        Cursor::new(bytes), trie.run_index.as_ref().map(|index| (index, length)), memory,
+        |bound| MemoryBudget::new(bound).reserve(bound).ok(),
+    )?;
+    require_every_row(&opened.file, Some(trie))?;
+    Ok(OpenedTrieMetadata {
+        key: key.clone(), length, file: Arc::new(opened.file), point: opened.point, _reservation: opened.reservation,
+    })
+}
+
+fn reopen(key: ObjectKey, entry: &ResidentScanMetadata, memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
+    let point = match &entry.point {
+        Some(directory) => Some(OpenedPointDirectory {
+            directory: Arc::clone(directory), reservation: memory.reserve(directory.reservation().bytes())?,
+        }),
+        None => None,
+    };
+    Ok(OpenedTrieMetadata {
+        key, length: entry.publication.length, file: Arc::clone(&entry.file), point,
+        _reservation: memory.reserve(entry.file_bytes)?,
+    })
+}

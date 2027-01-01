@@ -39,7 +39,7 @@ pub use page_reader::{
     AdmittedPage, CachedLayout, DataProjection, ErasedPages, HeldVersions, OpenedLayout, OpenedTrieMetadata, PageReader,
     PrefetchConfig, RoutedPages, UnreadRow, ZoneMapPruningStats, DEFAULT_PREFETCH_LOOKAHEAD_PAGES,
     DEFAULT_PREFETCH_MAX_IN_FLIGHT_BYTES, data_told, emptied_versions_of, erased_pages_of, first_refused_row,
-    held_versions_of, metadata_told, point_cancelled, read_metadata, read_point_directory,
+    held_versions_of, metadata_told, point_cancelled, read_metadata, read_point_directory, read_query_metadata,
     resident_trie_leases, route_pages, trie_events_in, unique_batch_memory_size,
     visit_full_trie_events,
 };

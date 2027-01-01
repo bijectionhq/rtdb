@@ -65,6 +65,24 @@ pub struct ResidentKeyedMetadata {
     pub charge_bytes: usize,
 }
 
+/// The publication and the catalog assertions checked before a query uses a trie index.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ScanPublication {
+    pub object: rtdb_blob::ExpectedObject,
+    pub length: u64,
+    pub index: Option<rtdb_format::run_index::RunIndexRef>,
+    pub rows: Option<i64>,
+}
+
+/// A rooted file with complete row coverage, independent of any query's read grant.
+pub struct ResidentScanMetadata {
+    pub publication: ScanPublication,
+    pub lease: DecodedLease,
+    pub file: Arc<MetadataFile>,
+    pub point: Option<Arc<PointDirectory>>,
+    pub file_bytes: usize,
+}
+
 /// A verified block of the IIDs of a file.
 pub struct ResidentMembershipBlock {
     pub keys: Arc<[[u8; 16]]>,

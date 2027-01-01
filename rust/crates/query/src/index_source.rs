@@ -11,7 +11,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_columnar::IidView;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{metadata::MetadataNode, trie::TemporalSummary};
-use rtdb_fold_persisted::persisted::{AdmittedPage, PageReader, RoutedPages, read_metadata, read_point_directory, route_pages};
+use rtdb_fold_persisted::persisted::{AdmittedPage, PageReader, RoutedPages, read_point_directory, read_query_metadata, route_pages};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointSettling, PointVisitor, ScanSource, SoughtPage, share_a_row, visit_buffered_pages};
@@ -173,7 +173,7 @@ async fn row_file(storage: &Arc<BufferPool>, read: &PointRowRead<'_>) -> Result<
     match read_point_directory(storage, &metadata_key, Some(trie), memory).await? {
         Some((point, charge)) => file.with_point_directory(&point, charge),
         None => {
-            let metadata = read_metadata(storage, metadata_key, Some(trie), memory).await?;
+            let metadata = read_query_metadata(storage, trie, memory).await?;
             let require_directory = trie.metadata_file_size.is_some() && !file.is_parquet_data(memory).await?;
             file.with_metadata(&metadata, require_directory, memory)
         }
@@ -243,7 +243,7 @@ impl ScanSource for IndexScanSource {
         &self, _: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
         admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
     ) -> Result<OpenedRange> {
-        let metadata = read_metadata(&self.storage, trie.metadata_key(), Some(trie), memory).await?;
+        let metadata = read_query_metadata(&self.storage, trie, memory).await?;
         // The scan admits the full file descriptor.
         admit(std::mem::size_of::<PageReader>())?;
         let mut file = PageReader::for_trie(&self.storage, trie)?;
@@ -259,7 +259,7 @@ impl ScanSource for IndexScanSource {
 async fn newest_first(
     storage: &Arc<BufferPool>, trie: &CatalogTrie, memory: &Arc<MemoryBudget>, rows: &PointSettling, pages: &mut Vec<SoughtPage>,
 ) -> Result<()> {
-    let (metadata, _point, _charge) = read_metadata(storage, trie.metadata_key(), Some(trie), memory).await?.into_parts();
+    let (metadata, _point, _charge) = read_query_metadata(storage, trie, memory).await?.into_parts();
     let _scratch = memory.reserve(index_source_step::scratch_bytes(pages.len()))?;
     // One data page can have several leaves, and each of them must rule it out.
     let mut times = pages.iter().map(|page| (page.page, None)).collect::<BTreeMap<usize, Option<(bool, Option<i64>)>>>();

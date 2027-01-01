@@ -351,6 +351,9 @@ A missing manifest key under live coverage is a fault, while release of the last
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
 For an exact set of entity IDs, the point reader locates live rows once per segment and settles each ID independently before opening the surviving row sources.
 On a persisted page it takes the same projection, publication, lease and memory checks as a scan.
+A query can reuse a rooted trie index while the lease that opened the sealed metadata remains live in the same buffer pool.
+The reader matches the publication, index prefix and recorded row count and pays again for the decoded file and its directory.
+An inspection or erase that needs the full index opens the stored object directly.
 A verified ordered IID column lets it seek every version of the requested IDs directly.
 Other encodings and unordered pages still visit every IID.
 The decoded page cache pays for the header column up front and fills it only when a read gathers the page.

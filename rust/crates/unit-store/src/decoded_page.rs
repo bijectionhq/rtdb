@@ -27,7 +27,7 @@ mod arrow;
 #[cfg(feature = "arrow")]
 pub use arrow::{
     CachedEventPage, CachedHeaders, PutBounds, ResidentHistoryDirectory, ResidentHistoryPage, ResidentKeyedMetadata,
-    ResidentMembershipBlock, ResidentPage, ResidentPointDirectory,
+    ResidentMembershipBlock, ResidentPage, ResidentPointDirectory, ResidentScanMetadata, ScanPublication,
 };
 
 /// A run of an index, decoded whole.
@@ -84,6 +84,8 @@ decoded_pages! {
     Events(ResidentPage),
     #[cfg(feature = "arrow")]
     Metadata(ResidentKeyedMetadata),
+    #[cfg(feature = "arrow")]
+    ScanMetadata(ResidentScanMetadata),
     #[cfg(feature = "arrow")]
     Membership(ResidentMembershipBlock),
     #[cfg(feature = "arrow")]

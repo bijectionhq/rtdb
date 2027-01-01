@@ -652,8 +652,8 @@ use super::*;
         assert_eq!(PageReader::page_decodes(&storage), 1, "5 identical scans must decode only once");
         assert_eq!(data_reads.load(Ordering::SeqCst), reads_after_first, "scans 2..=5 must not hit object storage");
         let stats = storage.budget().decoded_cache_stats();
-        assert_eq!(stats.misses, 1);
-        assert_eq!(stats.hits, 4);
+        assert_eq!(stats.misses, 2, "one rooted index and one data page");
+        assert_eq!(stats.hits, 8, "four repeats of both units");
         assert!(stats.resident_bytes > 0);
         assert_eq!(memory.used_bytes(), 0, "query memory must be completely released after scans");
 
@@ -702,7 +702,7 @@ use super::*;
             assert!(!cells.contains_key("payload"), "projected scan must not collide with full cache entry");
         }
         assert_eq!(PageReader::page_decodes(&storage), 2);
-        assert_eq!(storage.budget().decoded_cache_stats().entry_count, 2);
+        assert_eq!(storage.budget().decoded_cache_stats().entry_count, 3);
 
         {
             let file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
@@ -747,10 +747,11 @@ use super::*;
         // Invalidation purges the full, point and narrow scan entries.
         let purged = PageReader::invalidate_decoded_unit(&storage, &trie.data_key());
         assert_eq!(purged, 3);
+        assert_eq!(PageReader::invalidate_decoded_unit(&storage, &trie.metadata_key()), 1);
         let after_erase = storage.budget().decoded_cache_stats();
         assert_eq!(after_erase.resident_bytes, 0);
         assert_eq!(after_erase.entry_count, 0);
-        assert_eq!(after_erase.erasure_invalidations, 3);
+        assert_eq!(after_erase.erasure_invalidations, 4);
         assert_eq!(storage.retained_bytes(), 0);
 
         // A subsequent scan must miss and re-decode because no erased rows survive in the hot cache.
@@ -765,6 +766,7 @@ use super::*;
         let file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
         let wire = file.read_page(0, &memory).await.unwrap();
         let late = wire.decoded_lease().unwrap();
+        assert_eq!(PageReader::invalidate_decoded_unit(&storage, &trie.metadata_key()), 1);
         units.writer().puncture_object(&data_key, stored_data.sealed.unwrap().seal).await.unwrap();
         assert_eq!(storage.budget().decoded_cache_stats().entry_count, 0);
         late.publish(&storage, &data_key, || panic!("a revoked lease admitted a late fill"));
@@ -1264,6 +1266,47 @@ use super::*;
             ..Default::default()
         };
         (pool, memory, descriptor)
+    }
+
+    #[tokio::test]
+    async fn query_metadata_hits_still_require_the_publication_coverage_pool_and_reader_grant() {
+        let (pool, memory, descriptor) = sealed_parquet_fixture().await;
+        let (pool, io) = pool.observe_io();
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        let first = read_query_metadata(&pool, &trie, &memory).await.unwrap();
+        let bound = memory.used_bytes();
+        assert!(bound > 0);
+        assert_eq!(io.transfers(), 1);
+        let second = MemoryBudget::new(bound);
+        let warm = read_query_metadata(&pool, &trie, &second).await.unwrap();
+        assert!(Arc::ptr_eq(&first.file, &warm.file));
+        drop(first);
+        assert_eq!(memory.used_bytes(), 0);
+        assert_eq!(second.used_bytes(), bound);
+        drop(warm);
+        assert_eq!(second.used_bytes(), 0);
+        assert!(read_query_metadata(&pool, &trie, &MemoryBudget::new(bound - 1)).await.is_err());
+        assert_eq!(io.transfers(), 1);
+
+        let other = Arc::new(BufferPool::with_budget(rtdb_unit_store::memory::writer(), Arc::clone(pool.budget())));
+        assert!(read_query_metadata(&other, &trie, &memory).await.is_err());
+        let mut wrong = trie.clone();
+        wrong.metadata_file.expected.as_mut().unwrap().sha256[0] ^= 1;
+        assert!(read_query_metadata(&pool, &wrong, &memory).await.is_err());
+        let mut wrong = trie.clone();
+        wrong.metadata.get_or_insert_default().row_count = Some(3);
+        assert!(read_query_metadata(&pool, &wrong, &memory).await.is_err());
+        let mut wrong = trie.clone();
+        wrong.run_index = Some(rtdb_format::run_index::RunIndexRef { prefix_length: 12 });
+        assert!(read_query_metadata(&pool, &wrong, &memory).await.is_err());
+        assert_eq!(memory.used_bytes(), 0);
+        assert_eq!(pool.budget().invalidate_decoded_unit(&trie.metadata_key()), 1);
+        let prior = io.transfers();
+        read_query_metadata(&pool, &trie, &memory).await.unwrap();
+        assert_eq!(io.transfers(), prior + 1);
+        read_metadata(&pool, trie.metadata_key(), Some(&trie), &memory).await.unwrap();
+        assert_eq!(io.transfers(), prior + 2, "inspection reads through the query cache");
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]

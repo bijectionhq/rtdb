@@ -1355,24 +1355,27 @@ impl UnitStore {
     /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
     /// With its length known, the peer's copy is fetched in ranges by [`Self::prefetch_sealed`], whatever its
     /// size; without it, in one request of at most [`rtdb_read_tiers::peer_cache::MAX_PEER_RANGE_BYTES`].
-    async fn read_sealed(
+    pub(crate) async fn read_sealed(
         &self,
         key: &ObjectKey,
         expected: &ExpectedObject,
-    ) -> Result<Bytes> {
+    ) -> Result<(Bytes, Option<RangeLease>)> {
         if !sealed_family(key)? {
             let ctx = self.read_ctx.current();
-            return self.inner.read_object(key, ObjectRead::Sealed(expected), &ctx).await;
+            return self.inner.read_object(key, ObjectRead::Sealed(expected), &ctx).await.map(|bytes| (bytes, None));
         }
         if PageView::parse(key)?.is_some() {
             return Err(Error::Unsupported("A page view has no sealed representation".into()));
         }
         let expected = &ExpectedObject { sha256: self.stored_digest(key, expected)?, ..*expected };
-        if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Sealed(&expected.sha256))) {
-            return Ok(plaintext);
+        if let Some(cache) = self.plaintext.as_ref().filter(|_| is_unit(key))
+            && let Some((bytes, lease)) = cache.get_leased(key, Some(ExpectedDigest::Sealed(&expected.sha256)), self.lineage)
+        {
+            return Ok((bytes, Some(lease)));
         }
         let leased = self.open_expecting_sealed(key, expected).await?;
-        Ok(self.remember(key, leased))
+        let lease = leased.lease.clone();
+        Ok((self.remember(key, leased), Some(lease)))
     }
 
     async fn read_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
@@ -1448,7 +1451,7 @@ impl UnitStore {
             match read {
                 ObjectRead::Whole => self.read_whole(key).await,
                 ObjectRead::Expecting(expected) => self.read_expecting(key, expected).await,
-                ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await,
+                ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await.map(|(bytes, _)| bytes),
                 ObjectRead::Fresh | ObjectRead::FreshExact(_) => self.read_uncached(key, read).await,
                 ObjectRead::Range(range) => self.read_range(key, range).await,
             }

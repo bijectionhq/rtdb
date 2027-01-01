@@ -1,9 +1,9 @@
 use crate::unit_store::UnitStore;
-use rtdb_store::ObjectRead;
+use rtdb_keys::keyrings::RangeLease;
 use rtdb_unit_contract::{error::Error, key::ObjectKey, error::Result};
 use rtdb_blob::read_reservation::{ReadReservation, RetainedBytes, reserve_read};
 use crate::object_store::{ScanRange, ScanRead};
-use futures::{StreamExt, stream::BoxStream};
+use futures::{FutureExt, StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bijection_effects::Monotonic;
 use std::ops::Range;
@@ -30,6 +30,22 @@ impl AsRef<[u8]> for CacheLease {
 }
 
 impl DecodedLease {
+    fn opened(
+        lease: RangeLease, budget: &Arc<CacheBudget>, generation: u64, pool: PoolId, unit: &ObjectKey,
+    ) -> Self {
+        let weak = Arc::downgrade(budget);
+        let key = unit.clone();
+        Self {
+            lease, generation, pool, unit: unit.clone(),
+            budget: weak.clone() as std::sync::Weak<dyn std::any::Any + Send + Sync>,
+            evict: Arc::new(move || {
+                if let Some(budget) = weak.upgrade() {
+                    budget.invalidate_decoded_unit(&key);
+                }
+            }),
+        }
+    }
+
     pub fn admits(&self, pool: &BufferPool, key: &ObjectKey) -> bool {
         let budget = Arc::downgrade(&pool.budget);
         let expected: std::sync::Weak<dyn std::any::Any + Send + Sync> = budget;
@@ -432,19 +448,7 @@ impl BufferPool {
             result.map(|(bytes, lease)| {
                 let len = bytes.len();
                 if let Some(io) = &io { io.transferred(len); }
-                let decoded = lease.map(|lease| {
-                    let weak = Arc::downgrade(&budget);
-                    let key = unit.clone();
-                    DecodedLease {
-                        lease, generation, pool, unit: unit.clone(),
-                        budget: weak.clone() as std::sync::Weak<dyn std::any::Any + Send + Sync>,
-                        evict: Arc::new(move || {
-                            if let Some(budget) = weak.upgrade() {
-                                budget.invalidate_decoded_unit(&key);
-                            }
-                        }),
-                    }
-                });
+                let decoded = lease.map(|lease| DecodedLease::opened(lease, &budget, generation, pool, &unit));
                 CacheLease { allocation: Arc::new(bytes), range: 0..len, decoded }
             })
         }).boxed())
@@ -477,10 +481,13 @@ impl BufferPool {
         self.budget.missed();
         let ctx = reservation.read_context(&self.read_ctx.current());
         let store = self.store.with_read_context(&ctx);
-        let bytes = store.read_object(key, ObjectRead::Sealed(expected)).await?;
+        let generation = self.budget.fill_generation();
+        // Keep the tiered read behind the same boxed I/O boundary as UnitStore::read_object.
+        let (bytes, lease) = store.read_sealed(key, expected).boxed().await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
         if let Some(io) = &self.io { io.transferred(length); }
-        Ok(CacheLease::new(allocation))
+        let decoded = lease.map(|lease| DecodedLease::opened(lease, &self.budget, generation, self.id, key));
+        Ok(CacheLease { allocation, range: 0..length, decoded })
     }
 
     fn reserve_exact_read(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<ReadReservation> {

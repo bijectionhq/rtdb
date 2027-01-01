@@ -302,7 +302,7 @@ impl State {
                 None
             }
             Held::Withheld => None,
-            Held::Serves => Some(Hit::Resident(entry.plaintext.clone())),
+            Held::Serves => Some(Hit::Resident(entry.plaintext.clone(), entry.evidence.lease.clone())),
         })
     }
 
@@ -325,7 +325,7 @@ impl State {
 
 /// What a reader found under a key.
 enum Hit {
-    Resident(Bytes),
+    Resident(Bytes, RangeLease),
     /// The spilled entry, and the revocation that stood when it was found.
     Spilled(Arc<Spilled>, Arc<()>),
 }
@@ -399,12 +399,22 @@ impl PlaintextCache {
     pub(super) fn get(
         &self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>, lineage: Option<LineageId>,
     ) -> Option<Bytes> {
+        self.get_leased(key, expected, lineage).map(|(bytes, _)| bytes)
+    }
+
+    /// A decoder retaining the result must publish under the very lease that admitted these bytes.
+    pub(super) fn get_leased(
+        &self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>, lineage: Option<LineageId>,
+    ) -> Option<(Bytes, RangeLease)> {
         if rtdb_buggify::buggify!("cache.plaintext.bypass_hit", 120_000) {
             return None;
         }
         match self.find(key, expected.as_ref(), lineage)? {
-            Hit::Resident(plaintext) => matches_plaintext(&plaintext, expected.as_ref()).then_some(plaintext),
-            Hit::Spilled(spilled, revocation) => self.read_spilled(key, expected.as_ref(), lineage, spilled, &revocation),
+            Hit::Resident(plaintext, lease) => matches_plaintext(&plaintext, expected.as_ref()).then_some((plaintext, lease)),
+            Hit::Spilled(spilled, revocation) => {
+                let lease = spilled.evidence.lease.clone();
+                self.read_spilled(key, expected.as_ref(), lineage, spilled, &revocation).map(|bytes| (bytes, lease))
+            }
         }
     }
 

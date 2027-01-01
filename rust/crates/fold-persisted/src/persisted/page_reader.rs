@@ -7,6 +7,8 @@ use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageS
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_step;
+mod scan_metadata;
+pub use scan_metadata::read_query_metadata;
 use reader_step::ProjectionKind;
 use arrow_buffer::Buffer;
 use bytes::Bytes;
@@ -1829,12 +1831,10 @@ pub async fn route_pages(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
     _slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<RoutedPages> {
-    let routed = find_routes(storage, memory, check_cancelled, trie, admits).await?.for_reader().ok_or_else(|| no_root(storage, trie))?;
-    if let Some(full) = &routed._full {
-        require_every_row(&full.file, Some(trie)).map_err(|error| metadata_told(storage.object_store(), &full.key, error))?;
-    }
-    Ok(routed)
+    find_routes(storage, memory, check_cancelled, trie, Routing::Read, admits).await?.for_reader().ok_or_else(|| no_root(storage, trie))
 }
+
+enum Routing { Read, Erase }
 
 /// The refusal of a page index without a root, told to an operator at its first time.
 fn no_root(storage: &BufferPool, trie: &CatalogTrie) -> Anomaly {
@@ -1844,11 +1844,11 @@ fn no_root(storage: &BufferPool, trie: &CatalogTrie) -> Anomaly {
 /// As [`route_pages`], with an index that has no root as its own case. It is the only one that is [`Routes::Unknown`] here.
 async fn find_routes(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
-    trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
+    trie: &CatalogTrie, routing: Routing, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<Routes<RoutedPages>> {
     storage.record_file_route();
     let metadata_key = trie.metadata_key();
-    let Some((file, compact, full)) = open_route_sources(storage, &metadata_key, trie, memory).await? else {
+    let Some((file, compact, full)) = open_route_sources(storage, &metadata_key, trie, routing, memory).await? else {
         return Ok(Routes::Unknown);
     };
     let point = route_point_dir(compact.as_ref(), full.as_ref());
@@ -1862,14 +1862,20 @@ async fn find_routes(
 type RouteSources = (PageReader, Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>, Option<OpenedTrieMetadata>);
 
 async fn open_route_sources(
-    storage: &Arc<BufferPool>, metadata_key: &ObjectKey, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+    storage: &Arc<BufferPool>, metadata_key: &ObjectKey, trie: &CatalogTrie, routing: Routing, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<RouteSources>> {
     let mut file = PageReader::for_trie(storage, trie)?;
     let compact = read_point_directory(storage, metadata_key, Some(trie), memory).await?;
     let full = match &compact {
         Some((point, charge)) => { file = file.with_point_directory(point, Arc::clone(charge))?; None }
         None => {
-            let OpenedIndex::Rooted(metadata) = read_index(storage, metadata_key, trie, memory).await? else { return Ok(None); };
+            let metadata = match routing {
+                Routing::Read => read_query_metadata(storage, trie, memory).await?,
+                Routing::Erase => match read_index(storage, metadata_key, trie, memory).await? {
+                    OpenedIndex::Rooted(metadata) => metadata,
+                    OpenedIndex::Unrooted(..) => return Ok(None),
+                },
+            };
             let required = reader_step::requires_page_directory(trie.metadata_file_size.is_some(), file.is_parquet_data(memory).await?);
             file = file.with_metadata(&metadata, required, memory)?;
             Some(metadata)
@@ -1997,7 +2003,7 @@ async fn route_erased_index(
     trie: &CatalogTrie, iids: &BTreeMap<Iid, u64>, reader: PageReader,
 ) -> Result<(PageReader, Routes<Vec<usize>>)> {
     let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
-    match find_routes(storage, memory, check, trie, |lo, hi| lo <= hi && iids.range(lo..=hi).next().is_some()).await {
+    match find_routes(storage, memory, check, trie, Routing::Erase, |lo, hi| lo <= hi && iids.range(lo..=hi).next().is_some()).await {
         Ok(Routes::To(RoutedPages { file, pages, .. })) => Ok((file, Routes::To(pages.into_keys().collect()))),
         Ok(Routes::Unknown) => Ok((every_page_of(reader, trie, memory).await?, Routes::Unknown)),
         Err(error) => Err(error),
