@@ -449,6 +449,15 @@ fn in_cell(time: i64, boundary: Timestamp, width: i64, next: &mut Option<i64>) -
 
 struct Level { depth: usize, current: usize, children: [Option<usize>; 4] }
 
+/// Levels are consecutive, and every split or turn leaves the last row in their current buckets.
+/// Skip the partition prefix and count the equal big-endian pairs of bits within the open path.
+fn left_level(spine: &[Level], previous: Iid, next: Iid) -> Option<usize> {
+    let start = spine.first()?.depth;
+    let changed = u128::from_be_bytes(previous.0) ^ u128::from_be_bytes(next.0);
+    let common = (changed << (2 * start)).leading_zeros() as usize / 2;
+    (common < spine.len()).then_some(common)
+}
+
 /// Puts `node` under `bucket` of an IID branch.
 fn place(children: &mut [Option<usize>; 4], bucket: usize, node: usize) -> Result<()> {
     *children.get_mut(bucket).ok_or_else(|| crate::invalid("An IID branch has four buckets"))? = Some(node);
@@ -584,7 +593,7 @@ impl StreamingTrie {
 
     /// Closes what a row of `iid` cannot join.
     fn turn_to(&mut self, iid: Iid, output: &mut FinalWriter<'_>) -> Result<()> {
-        let left = self.spine.iter().position(|level| usize::from(bucket(iid, level.depth)) != level.current);
+        let left = self.rows.last().and_then(|row| left_level(&self.spine, row.iid, iid));
         let other = self.rows.first().map(|row| row.iid != iid);
         match layout_step::turn(left, matches!(self.open, Open::Entity(_)), other) {
             Turn::Leave(index) => self.leave(index, iid, output),
@@ -900,6 +909,24 @@ impl Cell {
 #[cfg(test)]
 mod recency_cell_tests {
     use super::*;
+
+    #[test]
+    fn the_first_changed_open_bucket_agrees_with_walking_every_level() {
+        let previous = Iid([0x1b; 16]);
+        let change = |bits: u128| Iid((u128::from_be_bytes(previous.0) ^ bits).to_be_bytes());
+        for start in 0..=64 {
+            let levels: Vec<_> = (start..64).map(|depth| Level {
+                depth, current: usize::from(bucket(previous, depth)), children: [None; 4],
+            }).collect();
+            for length in 0..=levels.len() {
+                let spine = &levels[..length];
+                for next in (0..128).map(|bit| change(1u128 << bit)).chain([previous, change(u128::MAX), change((1 << 127) | 1)]) {
+                    let walked = spine.iter().position(|level| usize::from(bucket(next, level.depth)) != level.current);
+                    assert_eq!(left_level(spine, previous, next), walked);
+                }
+            }
+        }
+    }
 
     #[test]
     fn raw_recency_selection_agrees_with_rounding_each_time_at_signed_boundaries() -> Result<()> {
