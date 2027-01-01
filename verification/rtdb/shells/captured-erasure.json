@@ -161,7 +161,7 @@
         "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {
-        "SQL fetches masked attachments and uses the shared operation before temporal resolution": "unit_mask_columns\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\)[\\s\\S]*?columns\\.push\\(column\\.to_owned\\(\\)\\);[\\s\\S]*?let operation = masked_event_op\\(erasures, table, header, \\|\\| \\{[\\s\\S]*?erasure_units_of\\(table, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\s*\\}\\)\\?;\\s*Ok\\(operation\\.map\\(\\|op\\| \\{\\s*header\\.op = self\\.visibility\\.project_operation\\(op\\);\\s*header\\s*\\}\\)\\)[\\s\\S]*?let Some\\(header\\) = self\\.visible_head\\(rows, ordinal, head\\.header, cap, admitted\\)\\? else \\{ continue; \\};[\\s\\S]*?self\\.dispatch_masked_head\\([\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
+        "SQL fetches masked attachments and uses the shared operation before temporal resolution": "let masks = unit_mask_columns\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\);\\s*let names = \\|\\| self\\.visibility\\.put_column_names\\(scan, masks\\);[\\s\\S]*?columns\\.extend\\(names\\(\\)\\.map\\(str::to_owned\\)\\);[\\s\\S]*?let columns = self\\.decode_columns\\(\\)\\?;[\\s\\S]*?let operation = masked_event_op\\(erasures, table, header, \\|\\| \\{[\\s\\S]*?erasure_units_of\\(table, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\s*\\}\\)\\?;\\s*Ok\\(operation\\.map\\(\\|op\\| \\{\\s*header\\.op = self\\.visibility\\.project_operation\\(op\\);\\s*header\\s*\\}\\)\\)[\\s\\S]*?let Some\\(header\\) = self\\.visible_head\\(rows, ordinal, head\\.header, cap, admitted\\)\\? else \\{ continue; \\};[\\s\\S]*?self\\.dispatch_masked_head\\([\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
       }
     },
     {
@@ -182,7 +182,8 @@
         "rust/crates/query-scan/src/visibility.rs"
       ],
       "require": {
-        "SQL preserves redaction coverage under a restricted row scope": "fn project_operation\\(&self, op: EventOp\\) -> EventOp \\{\\s*project_read_op\\(op, self\\.visibility\\.row_access\\(\\)\\)"
+        "SQL preserves redaction coverage under a restricted row scope": "fn project_operation\\(&self, op: EventOp\\) -> EventOp \\{\\s*project_read_op\\(op, self\\.visibility\\.row_access\\(\\)\\)",
+        "SQL projection appends missing masked attachment columns": "fn put_column_names<'a>\\(&'a self, scan: &'a Scan, masks: &'a \\[&'a str\\]\\)[\\s\\S]*?let required = self\\.required_columns\\(\\)\\.filter\\(move \\|name\\| !masks\\.contains\\(name\\)\\)\\.chain\\(masks\\.iter\\(\\)\\.copied\\(\\)\\);\\s*projected\\.chain\\(required\\.filter\\(move \\|name\\| \\{\\s*visibility_step::append_column\\(scan\\.columns\\.iter\\(\\)\\.any\\(\\|field\\| visibility_step::same_column\\(&field\\.name, name\\)\\)\\)\\s*\\}\\)\\)"
       }
     },
     {

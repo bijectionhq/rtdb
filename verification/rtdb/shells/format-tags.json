@@ -59,7 +59,7 @@
         "rust/crates/erase-ledger/src/closed_units.rs"
       ],
       "require": {
-        "a page of closed units is decoded only behind its tag": "match format_tag::body\\(PAGE, &bytes\\)\\.map\\(\\|body\\| body\\.as_chunks::<32>\\(\\)\\)",
+        "a page of closed units is decoded only behind its tag": "if !pages::complete_page\\(format_tag::body\\(PAGE, &bytes\\)\\) \\{\\s*return Err\\(corrupt\\([^;]*\\)\\);\\s*\\}\\s*bytes::Buf::advance\\(&mut bytes, PAGE\\.len\\(\\)\\);\\s*Ok\\(Self\\(bytes\\)\\)[\\s\\S]*?ClosedUnitPage::decode\\(&key, bytes\\)",
         "a filter of closed units is decoded only behind its tag": "format_tag::body\\(FILTER, &bytes\\)\\.and_then\\(\\|body\\| read_filter\\(body\\)\\.ok\\(\\)\\)"
       }
     },
