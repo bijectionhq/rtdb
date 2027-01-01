@@ -103,23 +103,24 @@ fn patches_fields(input: &ProgramNode) -> bool {
         if dispatch.evaluation_policy().access == OperandAccess::PatchFields)
 }
 
-/// A struct column whose children are its fields as they lie, and the types of its fields. `None` for any other input.
-fn struct_record(input: &BatchValue) -> Option<(&StructArray, StructFields<LogicalType>)> {
-    let BatchValue::Array(vector) = input else { return None };
-    let record = vector.column.array().as_any().downcast_ref::<StructArray>()?;
-    if !nested_step::reads_children(record.null_count()) { return None; }
-    let LogicalType::Struct(fields) = vector.logical.unencoded() else { return None };
-    Some((record, fields))
-}
-
 /// The field `name` of a struct column whose children are its fields as they lie. `None` for any other input.
 fn struct_child(input: &BatchValue, name: &str) -> Result<Option<BatchValue>> {
-    let Some((record, fields)) = struct_record(input) else { return Ok(None) };
+    let BatchValue::Array(vector) = input else { return Ok(None) };
+    let Some(record) = vector.column.array().as_any().downcast_ref::<StructArray>() else { return Ok(None) };
+    if !nested_step::reads_children(record.null_count()) { return Ok(None); }
+    let declared = match &vector.logical {
+        LogicalType::Struct(fields) => fields.get(name).map(LogicalType::unencoded),
+        other @ (LogicalType::RunEndEncoded { .. } | LogicalType::Union(_)) => {
+            let LogicalType::Struct(mut fields) = other.unencoded() else { return Ok(None) };
+            fields.swap_remove(name)
+        }
+        _ => return Ok(None),
+    };
     let Some((position, field)) = record.fields().find(name) else {
         return Ok(Some(BatchValue::Scalar(Value::Null)));
     };
     let physical = rtdb_columnar::from_field(field)?;
-    let logical = fields.get(name).map_or(physical, Clone::clone);
+    let logical = declared.unwrap_or(physical);
     let column = ChargedColumn::shared(Arc::clone(record.column(position)));
     Ok(Some(BatchValue::Array(Vector { column, field: field.clone(), logical })))
 }
@@ -189,28 +190,22 @@ fn struct_column(
     len: usize,
     ctx: &EvalContext<'_>,
 ) -> Result<BatchValue> {
-    let logical = LogicalType::Struct(
-        children
-            .iter()
-            .map(|(name, child)| (name.clone(), child.logical.clone()))
-            .collect(),
-    );
+    let mut types = StructFields::with_capacity(children.len());
+    let mut arrays = Vec::with_capacity(children.len());
+    for (name, child) in children {
+        types.insert(name, child.logical);
+        arrays.push(child.column.into_array());
+    }
+    let logical = LogicalType::Struct(types);
     let field = rtdb_columnar::to_field("value", &logical)?;
     let DataType::Struct(fields) = field.data_type() else {
         return Err(outside_type("A struct has no struct field"));
     };
-    let array = StructArray::try_new_with_length(
-        Fields::clone(fields),
-        children
-            .into_iter()
-            .map(|(_, child)| child.column.into_array())
-            .collect(),
-        None,
-        len,
-    )
-    .map_err(rtdb_columnar::arrow_error)?;
+    let array = StructArray::try_new_with_length(Fields::clone(fields), arrays, None, len)
+        .map_err(rtdb_columnar::arrow_error)?;
     let _metadata = ctx.budget.reserve(field.size())?;
-    Vector::new(ChargedColumn::shared(Arc::new(array)), logical).map(BatchValue::Array)
+    let column = ChargedColumn::shared(Arc::new(array));
+    Ok(BatchValue::Array(Vector { column, field: Arc::new(field), logical }))
 }
 
 impl ProgramRun<'_> {
@@ -340,4 +335,59 @@ fn list_storage(vector: &Vector, kind: ListKind) -> Option<ListVector<'_>> {
         _ => return None,
     };
     Some(array)
+}
+
+#[cfg(test)]
+#[test]
+fn projected_fields_validate_the_physical_extension_even_with_a_logical_type() {
+    let field = Field::new("x", DataType::Int64, false)
+        .with_metadata([(rtdb_storage_encoding::extension::EXTENSION_NAME_KEY, "unknown.extension")]);
+    let values: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![7]));
+    let record = StructArray::try_new_with_length(Fields::from(vec![field]), vec![values], None, 1).unwrap();
+    let logical = LogicalType::Struct([("x".to_owned(), LogicalType::Scalar(ScalarType::I64))].into());
+    let input = BatchValue::Array(Vector::new(ChargedColumn::shared(Arc::new(record)), logical).unwrap());
+    let Err(error) = struct_child(&input, "x") else { panic!() };
+    assert_eq!(error.code, rtdb_columnar::errors::UNKNOWN_ARROW_EXTENSION);
+}
+
+#[cfg(test)]
+#[test]
+fn struct_output_moves_names_and_lends_only_visible_child_arrays() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    let effects = DeterministicEffects::new(Seed(36), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = crate::tests::test_ctx(&effects, &budget, &scope, &[]);
+    let key = "z".repeat(128);
+    let original = key.as_ptr();
+    let numbers: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![11, 17]));
+    let column = ChargedColumn::shared(Arc::clone(&numbers));
+    let text = ChargedColumn::shared(Arc::new(arrow_array::StringArray::from(vec!["first", "last"])));
+    let children = StructFields::from([
+        (key, Vector::new(column, LogicalType::Scalar(ScalarType::I64)).unwrap()),
+        ("a".to_owned(), Vector::new(text, LogicalType::Scalar(ScalarType::Utf8)).unwrap()),
+    ]);
+    let input = struct_column(children, 2, &ctx).unwrap();
+    let BatchValue::Array(vector) = &input else { panic!() };
+    let LogicalType::Struct(fields) = &vector.logical else { panic!() };
+    let (name, _) = fields.first_key_value().unwrap();
+    assert_eq!(name.as_ptr(), original);
+    let record = vector.column.array().as_any().downcast_ref::<StructArray>().unwrap();
+    assert_eq!(record.fields().find(name).unwrap().0, 0);
+    let Some(BatchValue::Array(child)) = struct_child(&input, name).unwrap() else { panic!() };
+    assert!(Arc::ptr_eq(child.column.array(), &numbers));
+    assert_eq!(child.read(1).unwrap(), Value::I64(17));
+    assert!(matches!(struct_child(&input, "absent").unwrap(), Some(BatchValue::Scalar(Value::Null))));
+
+    let masked = StructArray::try_new_with_length(
+        record.fields().clone(), record.columns().to_vec(), Some(arrow_buffer::NullBuffer::from(vec![false, true])), 2,
+    ).unwrap();
+    let nullable = Vector::new(ChargedColumn::shared(Arc::new(masked)), vector.logical.clone().maybe()).unwrap();
+    let input = BatchValue::Array(nullable);
+    assert!(struct_child(&input, name).unwrap().is_none());
+    let ty = LogicalType::Scalar(ScalarType::I64).maybe();
+    let child = ProgramRun::project_field(&input, name, &ty, 2, &ctx).unwrap();
+    assert_eq!(child.read(0).unwrap(), Value::Null);
+    assert_eq!(child.read(1).unwrap(), Value::I64(17));
 }
