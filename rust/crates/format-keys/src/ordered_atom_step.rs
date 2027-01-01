@@ -41,9 +41,10 @@ pub(super) fn primary_component(atom: AtomRef<'_>) -> Option<AtomRef<'_>> {
     out is None <==> bytes@.len() == 0,
     out matches Some(text) ==> encode_utf8(text@) == hex::hex(bytes@) && text@.len() == 2 * bytes@.len(),
 ))]
-pub(super) fn primary_text(bytes: &[u8]) -> Option<String> {
+pub(super) fn primary_text(bytes: &[u8], buffer: String) -> Option<String> {
     if bytes.is_empty() { return None; }
-    let mut text = String::new();
+    let mut text = buffer;
+    text.clear();
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(text@ =~= Seq::<char>::empty());

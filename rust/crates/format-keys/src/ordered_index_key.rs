@@ -44,7 +44,8 @@ pub fn primary_key(columns: &[String], cells: &rtdb_storage_encoding::ordered::S
             .ok_or_else(|| format_error(format!("Primary key column {column} requires a non-null ordered value")))?;
         KeyCodec::encode_atom(atom, &mut key);
     }
-    atom::primary_text(&key).map(rtdb_storage_encoding::id::EntityId::String)
+    let text = String::with_capacity(rtdb_storage_encoding::ordered_hex::fixed::text_len(&key));
+    atom::primary_text(&key, text).map(rtdb_storage_encoding::id::EntityId::String)
         .ok_or_else(|| format_error("A primary key cannot be empty"))
 }
 
@@ -160,7 +161,22 @@ pub fn family(logical: &LogicalType) -> Option<Family> {
 pub struct KeyCodec;
 
 impl KeyCodec {
-    pub fn encode_atom(atom: AtomRef<'_>, out: &mut Vec<u8>) { append_scalar(atom.scalar(), out); }
+    pub fn encode_atom(atom: AtomRef<'_>, out: &mut Vec<u8>) {
+        // Include the tag and any terminator. Let the writer grow for embedded
+        // zero escapes without scanning variable-width inputs twice.
+        let room = match atom {
+            AtomRef::Unordered | AtomRef::Null => 1,
+            AtomRef::Bool(_) => 2,
+            AtomRef::Day(_) | AtomRef::InstantMicros(_) | AtomRef::FloatOrder(_) => 9,
+            AtomRef::Integer(_) => 17,
+            AtomRef::Decimal128(..) => 19,
+            AtomRef::Text(s) => s.len() + 3,
+            AtomRef::Binary(b) => b.len() + 3,
+            AtomRef::Uuid(id) => id.len() + 3,
+        };
+        out.reserve(room);
+        append_scalar(atom.scalar(), out);
+    }
 
     pub fn decode_atom(input: &mut &[u8]) -> Result<Atom> {
         let malformed = || format_error("Malformed ordered-index key atom");
@@ -194,7 +210,29 @@ mod tests {
             assert!(primary_key(&["a".into(), column.into()], &cells).is_err());
         }
         assert_eq!(atom::primary_component(AtomRef::Unordered), None);
-        assert_eq!(atom::primary_text(&[0, 0x0a, 0xff]).as_deref(), Some("000aff"));
+        assert_eq!(atom::primary_text(&[0, 0x0a, 0xff], "stale".into()).as_deref(), Some("000aff"));
+    }
+
+    #[test]
+    fn composite_primary_keys_use_the_shared_scalar_bytes_and_reserved_text() {
+        let binary = vec![0, 1, 0, 255];
+        let text = "é".repeat(4096);
+        let mut bytes = Vec::new();
+        for field in [AtomRef::Integer(-17), AtomRef::Text(&text), AtomRef::Binary(&binary), AtomRef::Uuid([0; 16])] {
+            append_scalar(field.scalar(), &mut bytes);
+        }
+        let cells = [
+            ("n".into(), Value::I64(-17)), ("s".into(), Value::Utf8(text)),
+            ("b".into(), Value::Binary(binary)), ("u".into(), Value::Uuid([0; 16])),
+        ].into();
+        let columns = ["n", "s", "b", "u"].map(str::to_owned);
+        let mut buffer = String::with_capacity(2 * bytes.len());
+        buffer.push_str("old");
+        let start = buffer.as_ptr();
+        let key = atom::primary_text(&bytes, buffer).unwrap();
+        assert_eq!(key.as_ptr(), start);
+        assert_eq!(key, rtdb_storage_encoding::ordered_hex::hex_bytes(&bytes));
+        assert_eq!(primary_key(&columns, &cells).unwrap(), rtdb_storage_encoding::id::EntityId::String(key));
     }
 
     fn encode(atom: &Atom) -> Vec<u8> {
