@@ -82,6 +82,12 @@ impl<'a> KeyColumn<'a> {
         Self::from_flat(array, logical)
     }
 
+    pub(crate) fn bind_source(source: Option<&'a StoredVector>) -> Option<(Option<KeyKind>, Self)> {
+        let Some((array, field, logical, _)) = source else { return Some((None, Self::Nulls)) };
+        let (array, logical) = flat_layout(array.as_ref(), field, logical.as_ref(), array.len())?;
+        Self::from_flat(array, logical)
+    }
+
     pub(crate) fn from_flat(array: &'a dyn Array, logical: Option<&LogicalType>) -> Option<(Option<KeyKind>, Self)> {
         let column = ColumnKind::of(array.data_type())?;
         let Some(kind) = binding::physical(column)? else { return Some((None, Self::Nulls)); };
@@ -140,6 +146,14 @@ impl<T: Copy> KeyView<'_, T> {
                 (columns[source], offset)
             }
         }
+    }
+}
+
+impl<'a> KeyView<'a, KeyColumn<'a>> {
+    #[inline]
+    pub(crate) fn cell(self, row: usize) -> KeyCell<'a> {
+        let (reader, offset) = self.at(row);
+        reader.cell(offset)
     }
 }
 

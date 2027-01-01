@@ -19,7 +19,7 @@ use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_plan::Schema;
 use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit}};
 
-use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, KeyView, Place, SourceReaders, flat_layout};
+use super::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, KeyView, Place, SourceReaders};
 use super::group_order::{Numbers, Refused};
 use super::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use super::BatchShape;
@@ -217,14 +217,6 @@ impl KeyStore {
 }
 
 type GroupColumn<'a> = KeyView<'a, KeyColumn<'a>>;
-
-impl<'a> GroupColumn<'a> {
-    #[inline]
-    fn cell(self, row: usize) -> KeyCell<'a> {
-        let (reader, offset) = self.at(row);
-        reader.cell(offset)
-    }
-}
 
 /// The key of a row over several columns. A NULL cell is a part like any other.
 #[derive(Clone, Copy)]
@@ -582,11 +574,7 @@ impl GroupTable {
         let Some(mut sources) = SourceReaders::for_keys(batch, positions, KeyColumn::Nulls, memory) else { return Ok(false) };
         if !sources.bind(batch, positions, bound, work,
             |i, column| Self::bind(*self.kinds.get(i)?, KeyColumn::bind(column, rows)?),
-            |i, source| {
-                let Some((array, field, logical, _)) = source else { return Some(KeyColumn::Nulls) };
-                let (array, logical) = flat_layout(array.as_ref(), field, logical.as_ref(), array.len())?;
-                Self::bind(*self.kinds.get(i)?, KeyColumn::from_flat(array, logical)?)
-            },
+            |i, source| Self::bind(*self.kinds.get(i)?, KeyColumn::bind_source(source)?),
         )? { return Ok(false); }
         match (&mut self.groups, &*bound) {
             (KeyGroups::Integers(groups), [column]) => admit_integers_batch(groups, column, rows, memory, work, admit)?,
