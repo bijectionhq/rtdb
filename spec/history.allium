@@ -1488,6 +1488,8 @@ rule RaiseFloor {
 }
 
 -- A head checkpoint splits register sections by family, moving named families to the paged schema image and keeping all others on the top page.
+-- When a paged register entry changes, an identical slice at the same slot keeps its page reference.
+-- The delta writes only the replacement slices and retires only pages the next image no longer names.
 -- Each page preserves its relative order.
 -- Only two empty register lists mean no head was recorded.
 -- Writing a head requires top-page registers, and reading schema registers without top-page registers refuses the corrupt image.

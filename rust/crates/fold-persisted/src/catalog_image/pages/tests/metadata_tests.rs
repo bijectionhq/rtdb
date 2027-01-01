@@ -43,7 +43,7 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     first.root.census.write(&|_| true, &mut pages);
     assert_eq!(pages.len(), 17, "one branch and sixteen leaves of 256 rows each");
     let root = written(&first, &empty, &store).await;
-    let reopened = BoundedCatalog::install(root, store.clone(), keys, cache, &crate::BaseHead).await?;
+    let reopened = BoundedCatalog::install(root, store.clone(), keys.clone(), cache, &crate::BaseHead).await?;
     assert!(first.section_sizes().on(RootPage::Registers) > 0);
     assert_eq!(reopened.section_sizes(), first.section_sizes(), "an opener counts what the writer counted");
     let mut meta = reopened.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap();
@@ -55,11 +55,28 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     let (mut removed, mut added) = (Default::default(), Default::default());
     reopened.root.census.changes(&next.root.census, &mut removed, &mut added);
     assert_eq!((removed.len(), added.len()), (2, 2), "only the branch and the changed leaf are replaced");
+    let (before, after) = (&reopened.root.head, &next.root.head);
+    assert_eq!(before.pages.len(), after.pages.len());
+    let mut rewritten = 0;
+    for (slot, (old, new)) in before.pages.iter().zip(after.pages.iter()).enumerate() {
+        let same = head::page(&before.bytes, slot).unwrap() == head::page(&after.bytes, slot).unwrap();
+        assert_eq!(old == new, same, "register slot {slot}");
+        rewritten += usize::from(!same);
+    }
+    assert!(rewritten > 0 && rewritten < before.pages.len());
+    assert_eq!(delta.pages.len(), added.len() + rewritten + 1, "the top page is written last");
     assert!(delta.pages.len() < 8);
     assert_eq!(delta.life_edges()?.len(), delta.pages.len());
     let changes = reopened.changes_to(&next).await?;
-    assert!(changes.retired_pages.len() < 8);
-    assert_eq!(next.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap().census_aggregate().table(Iid::MIN).live_keys, 4095);
+    assert_eq!(changes.retired_pages.len(), removed.len() + rewritten);
+    assert_eq!(changes.added_pages.len(), added.len() + rewritten);
+
+    for (key, bytes) in delta.objects()? { put_unit(&store, &key, bytes).await; }
+    let cache = PageCache::new(MemoryBudget::new(0));
+    let installed = BoundedCatalog::install(delta.root().unwrap(), store, keys, cache, &crate::BaseHead).await?;
+    let restored = installed.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap();
+    assert_eq!(restored.census_aggregate(), meta.census_aggregate());
+    assert_eq!(restored.census_aggregate().table(Iid::MIN).live_keys, 4095);
     Ok(())
 }
 

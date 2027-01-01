@@ -267,8 +267,16 @@ impl RootImage {
         if *self.head.bytes == bytes { return Ok(()); }
         let count = head::count(bytes.len());
         let mut pages = Vec::with_capacity(count);
-        for slot in 0..count {
-            pages.push(self.name_bytes(&register_page(&bytes, slot)?)?);
+        for (slot, part) in bytes.chunks(head::WIDTH).take(count).enumerate() {
+            // The frame length and payload are both fixed by the slice at this slot.
+            let held = self.head.pages.get(slot).copied().filter(|_| {
+                let (start, end) = root_w39_step::slice_of(slot, self.head.bytes.len(), head::WIDTH);
+                self.head.bytes.get(start..end) == Some(part)
+            });
+            pages.push(match held {
+                Some(page) => page,
+                None => self.name_bytes(&register_page(&bytes, slot)?)?,
+            });
         }
         self.head = HeadImage { bytes: Arc::new(bytes), pages: pages.into() };
         Ok(())
