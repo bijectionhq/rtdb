@@ -5,6 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 
 
 #[path = "archive_step.rs"]
@@ -214,7 +215,7 @@ impl Epoch {
 /// cut. Retirement can leave the first checkpoint's predecessor unavailable.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "Vec<Epoch>")]
-pub struct ArchiveIndex(Vec<Epoch>);
+pub struct ArchiveIndex(VecDeque<Epoch>);
 
 impl TryFrom<Vec<Epoch>> for ArchiveIndex {
     type Error = Refusal;
@@ -228,7 +229,7 @@ impl TryFrom<Vec<Epoch>> for ArchiveIndex {
             last = Some(epoch);
         }
         last.ok_or(Refusal::Corrupt)?;
-        Ok(Self(epochs))
+        Ok(Self(epochs.into()))
     }
 }
 
@@ -252,11 +253,11 @@ impl ArchiveIndex {
             first_timestamp_us: point.timestamp_us,
             object_digest,
         };
-        Self(vec![Epoch {
+        Self(VecDeque::from([Epoch {
             previous: None,
             base,
             segments: Vec::new(),
-        }])
+        }]))
     }
 
     pub fn entries(&self) -> impl Iterator<Item = &IndexEntry> {
@@ -266,11 +267,11 @@ impl ArchiveIndex {
     }
 
     pub fn tip(&self) -> Result<IndexEntry, Refusal> {
-        self.0.last().map(Epoch::tip).ok_or(Refusal::Corrupt)
+        self.0.back().map(Epoch::tip).ok_or(Refusal::Corrupt)
     }
 
     pub fn append(&mut self, segment: IndexEntry) -> Result<(), Refusal> {
-        let epoch = self.0.last_mut().ok_or(Refusal::Corrupt)?;
+        let epoch = self.0.back_mut().ok_or(Refusal::Corrupt)?;
         if !Epoch::follows(epoch.tip(), segment) {
             return Err(Refusal::InvalidHistory);
         }
@@ -280,7 +281,7 @@ impl ArchiveIndex {
 
     pub fn checkpoint_tip(&self) -> Result<IndexEntry, Refusal> {
         self.0
-            .last()
+            .back()
             .and_then(|epoch| epoch.segments.last())
             .copied()
             .ok_or(Refusal::InvalidHistory)
@@ -295,7 +296,7 @@ impl ArchiveIndex {
             first_timestamp_us: prior.point.timestamp_us,
             object_digest,
         };
-        self.0.push(Epoch {
+        self.0.push_back(Epoch {
             previous: Some(prior.object_digest),
             base,
             segments: Vec::new(),
@@ -311,11 +312,12 @@ impl ArchiveIndex {
         if pins.any(|point| archive_step::is_pinned(point.commit_seq, base_seq)) {
             return Err(Refusal::Pinned);
         }
+        // A checkpoint repeats the tip of a nonempty epoch, so base sequences strictly increase.
+        // Draining a deque prefix leaves the retained epochs in place.
         let at = self
             .0
-            .iter()
-            .position(|epoch| epoch.base.point.commit_seq == base_seq)
-            .ok_or(Refusal::InvalidHistory)?;
+            .binary_search_by_key(&base_seq, |epoch| epoch.base.point.commit_seq)
+            .map_err(|_| Refusal::InvalidHistory)?;
         self.0.drain(..at);
         Ok(())
     }
@@ -346,6 +348,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rolling_retirement_preserves_tied_cuts_partial_segments_and_pins() -> Result<(), Box<dyn std::error::Error>> {
+        let mut index = ArchiveIndex::start(0, 0, [0; 32]);
+        for i in 1_u8..=24 {
+            let time = u64::from(i / 2);
+            let segment = IndexEntry {
+                point: ArchivePoint { timestamp_us: time, commit_seq: 2 * u64::from(i), cut_digest: [i; 32] },
+                first_timestamp_us: time,
+                object_digest: [i + 32; 32],
+            };
+            index.append(segment)?;
+            index.checkpoint(segment, [i + 64; 32])?;
+            if i >= 4 {
+                let oldest = index.entries().next().ok_or(Refusal::Corrupt)?.point;
+                let next = oldest.commit_seq + 2;
+                assert_eq!(index.retire_before(next + 1, [&oldest].into_iter()), Err(Refusal::Pinned));
+                assert_eq!(index.retire_before(next + 1, std::iter::empty()), Err(Refusal::InvalidHistory));
+                assert_eq!(index.retire_before(next, [&oldest].into_iter()), Err(Refusal::Pinned));
+                assert_eq!(index.entries().next().map(|e| e.point), Some(oldest));
+                let kept = index.select(RestoreTarget::CommitSeq(next))?.base;
+                index.retire_before(next, [&kept.point].into_iter())?;
+                assert_eq!(index.entries().next(), Some(&kept));
+                assert_eq!(index.select(RestoreTarget::CommitSeq(next - 1)).err(), Some(Refusal::OutsideArchive));
+            }
+        }
+        let bytes = serde_json::to_vec(&index)?;
+        assert_eq!(bytes, serde_json::to_vec(&index.0.iter().collect::<Vec<_>>())?);
+        let reopened: ArchiveIndex = serde_json::from_slice(&bytes)?;
+        assert!(index.entries().eq(reopened.entries()));
+        assert_eq!(reopened.select(RestoreTarget::TimestampUs(11))?.base.point.commit_seq, 46);
+        let inside = reopened.select(RestoreTarget::CommitSeq(45))?;
+        assert_eq!(inside.base.point.commit_seq, 44);
+        assert!(inside.complete.is_empty());
+        assert_eq!(inside.partial.map(|entry| entry.point.commit_seq), Some(46));
+        Ok(())
+    }
+
+    #[test]
     fn decoding_rejects_empty_unordered_and_unlinked_epochs() -> Result<(), Box<dyn std::error::Error>> {
         let mut index = ArchiveIndex::start(4, 20, [1; 32]);
         let entry = IndexEntry {
@@ -363,11 +402,11 @@ mod tests {
         assert_eq!(serde_json::from_slice::<ArchiveIndex>(&bytes)?.tip()?, base);
         assert!(serde_json::from_str::<ArchiveIndex>("[]").is_err());
         let mut unlinked = index.clone();
-        unlinked.0.last_mut().ok_or(Refusal::Corrupt)?.previous = None;
+        unlinked.0.back_mut().ok_or(Refusal::Corrupt)?.previous = None;
         assert!(serde_json::from_slice::<ArchiveIndex>(&serde_json::to_vec(&unlinked)?).is_err());
         index
             .0
-            .first_mut()
+            .front_mut()
             .ok_or(Refusal::Corrupt)?
             .segments
             .first_mut()
