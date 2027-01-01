@@ -3,7 +3,7 @@
 #[path = "memory_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_step;
-use memory_step::{Completion, ForkRequest, Stage};
+use memory_step::{Completion, ConditionalRead, ForkRequest, Stage};
 
 use std::{collections::BTreeMap, ops::Range, sync::Arc, time::Duration};
 
@@ -291,10 +291,11 @@ impl BlobStore for MemoryBlobStore {
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
         if let Some(lease) = ctx.lease() { lease.check()?; }
         let state = self.state.read();
-        Ok(match state.versions.get(key) {
-            None => TaggedObject::Missing,
-            Some(version) if &version.meta.tag == known => TaggedObject::Unchanged,
-            Some(version) => TaggedObject::Changed(version.bytes.clone(), version.meta.tag.clone()),
+        let entry = state.versions.get(key).map(|version| (&version.meta.tag == known, version));
+        Ok(match memory_step::conditional_read(entry) {
+            ConditionalRead::Missing => TaggedObject::Missing,
+            ConditionalRead::Unchanged => TaggedObject::Unchanged,
+            ConditionalRead::Changed(version) => TaggedObject::Changed(version.bytes.clone(), version.meta.tag.clone()),
         })
     }
 

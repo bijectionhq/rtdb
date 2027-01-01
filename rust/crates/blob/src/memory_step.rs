@@ -44,6 +44,27 @@ pub(super) fn readable(start: u64, end: u64, size: u64) -> bool {
     start <= end && end <= size
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum ConditionalRead<T> {
+    Missing,
+    Unchanged,
+    Changed(T),
+}
+
+/// Return the observed version only when its tag differs from the caller's.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Missing <==> entry is None,
+    out is Unchanged <==> (entry matches Some((same, _)) && same),
+    out matches ConditionalRead::Changed(version) ==> entry == Some((false, version)),
+))]
+pub(super) fn conditional_read<T>(entry: Option<(bool, T)>) -> ConditionalRead<T> {
+    match entry {
+        None => ConditionalRead::Missing,
+        Some((true, _)) => ConditionalRead::Unchanged,
+        Some((false, version)) => ConditionalRead::Changed(version),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (until matches Some(deadline) && now < deadline),
     out matches Some(deadline) ==> until == Some(deadline),

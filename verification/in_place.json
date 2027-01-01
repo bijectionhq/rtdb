@@ -16230,7 +16230,8 @@
         "rtdb_blob::publish::publish_step::next_resend": "rust/crates/blob/src/publish_step.rs",
         "rtdb_blob::read_back::settled_by_head": "rust/crates/blob/src/read_back.rs",
         "rtdb_blob::read_lease::lease_step::joined_deadline": "rust/crates/blob/src/read_lease/lease_step.rs",
-        "rtdb_blob::upload::upload_step::staged_receipt": "rust/crates/blob/src/upload/upload_step.rs"
+        "rtdb_blob::upload::upload_step::staged_receipt": "rust/crates/blob/src/upload/upload_step.rs",
+        "rtdb_blob::memory::memory_step::conditional_read": "rust/crates/blob/src/memory_step.rs"
       },
       "controls": {
         "listing_rejects_string_equality": {
@@ -17762,6 +17763,13 @@
           "find": "{ turn.pause_ms * 4 } else { u64::MAX }",
           "replace": "{ turn.pause_ms } else { u64::MAX }",
           "defect": "Send again without a longer pause."
+        },
+        "blob_hides_changed_version": {
+          "function": "rtdb_blob::memory::memory_step::conditional_read",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "Some((false, version)) => ConditionalRead::Changed(version),",
+          "replace": "Some((false, _)) => ConditionalRead::Unchanged,",
+          "defect": "Report a different tag as unchanged."
         }
       },
       "left_out": {
