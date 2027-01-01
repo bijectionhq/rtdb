@@ -13,7 +13,7 @@ use {rtdb_storage_encoding::{
     calendar::{CalendarDate, CivilDate, DateUnit},
     decimal_text::DecimalValue,
     id::{EntityId, Keyword, TableRef},
-    list_value::ListValue,
+    list_value::{ListValue, ListView},
     logical::TimeUnit,
     ordered::StructFields,
     period_relation::Period,
@@ -191,8 +191,26 @@ pub fn fields_of(cells: Option<proto::Fields>) -> Result<StructFields<Value>> {
     )
 }
 
-fn values(values: impl IntoIterator<Item = impl std::ops::Deref<Target = Value>>) -> proto::Values {
-    proto::Values { values: values.into_iter().map(|value| value_of(&*value)).collect() }
+fn values(items: ListView<'_>) -> proto::Values {
+    proto::Values { values: items.iter().map(list_value_message).collect() }
+}
+
+/// Packed lists lend their column but produce owned scalar payloads when read.
+fn list_value_message(item: std::borrow::Cow<'_, Value>) -> proto::Value {
+    use std::borrow::Cow::Owned;
+    use proto::value::Kind;
+    let kind = match item {
+        Owned(Value::Binary(bytes)) => Kind::Binary(bytes),
+        Owned(Value::FixedSizeBinary(bytes)) => Kind::FixedSizeBinary(bytes),
+        Owned(Value::Utf8(text)) => Kind::Utf8(text),
+        Owned(Value::Keyword(name)) => Kind::Keyword(name.into()),
+        Owned(Value::Decimal(decimal)) => Kind::Decimal(decimal_message(decimal)),
+        Owned(Value::Timestamp { value, unit, timezone, .. }) => Kind::Timestamp(proto::TimestampValue {
+            value: Some(value), unit: Some(time_unit(unit)), timezone,
+        }),
+        other => return value_of(&other),
+    };
+    proto::Value { kind: Some(kind) }
 }
 
 fn values_of(values: Option<proto::Values>) -> Result<Vec<Value>> {
@@ -219,7 +237,7 @@ macro_rules! value_fields {
             Utf8(v) => (v.clone(), v),
             Binary(v) => (v.clone(), v),
             FixedSizeBinary(v) => (v.clone(), v),
-            Decimal(v) => (decimal_message(v), decimal_of(v)?),
+            Decimal(v) => (decimal_message(v.clone()), decimal_of(v)?),
             Date(v) => (date_message(v), date_of(v)?),
             DateDay(v) => (*v, v),
             DateMilli(v) => (*v, v),
@@ -230,9 +248,9 @@ macro_rules! value_fields {
             Oid(v) => (*v, v),
             RegClass(v) => (*v, v),
             RegProc(v) => (*v, v),
-            List(v) => (values(v.iter()), ListValue::from(values_of(Some(v))?)),
-            Set(v) => (values(v.iter()), values_of(Some(v))?),
-            FixedSizeList(v) => (values(v.iter()), ListValue::from(values_of(Some(v))?)),
+            List(v) => (values(v.view()), ListValue::from(values_of(Some(v))?)),
+            Set(v) => (values(ListView::Values(v)), values_of(Some(v))?),
+            FixedSizeList(v) => (values(v.view()), ListValue::from(values_of(Some(v))?)),
             TimestampTzRange(v) => (proto::TimestampTzRange { lower: Some(v.lower()), upper: Some(v.upper()) }, period_of(v)?),
             Struct(v) => (fields(v), fields_of(Some(v))?),
         )
@@ -261,9 +279,9 @@ macro_rules! decode_fields {
     };
 }
 
-fn decimal_message(decimal: &DecimalValue) -> proto::DecimalValue {
+fn decimal_message(decimal: DecimalValue) -> proto::DecimalValue {
     proto::DecimalValue {
-        unscaled: Some(decimal.unscaled.clone()), precision: Some(decimal.precision), scale: Some(decimal.scale),
+        unscaled: Some(decimal.unscaled), precision: Some(decimal.precision), scale: Some(decimal.scale),
         bit_width: Some(u32::from(decimal.bit_width)),
     }
 }
@@ -310,7 +328,7 @@ pub fn value_of(value: &Value) -> proto::Value {
 pub fn nests_within(value: &Value, room: nesting::Room) -> bool {
     use family_step::Shape;
     match value {
-        Value::List(items) | Value::FixedSizeList(items) => each_nests(items.iter(), Shape::Items, room),
+        Value::List(items) | Value::FixedSizeList(items) => list_nests(items.view(), room),
         Value::Set(items) => each_nests(items, Shape::Items, room),
         Value::Map { entries, .. } => each_nests(entries.iter().flat_map(|(key, value)| [key, value]), Shape::Entries, room),
         Value::Struct(cells) => each_nests(cells.values(), Shape::Entries, room),
@@ -322,6 +340,18 @@ pub fn nests_within(value: &Value, room: nesting::Room) -> bool {
         | Value::FixedSizeBinary(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::IntervalYearMonth(_)
         | Value::Keyword(_) | Value::Uuid(_) | Value::Uri(_) | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) => true,
     }
+}
+
+/// A packed scalar needs at most one inner message (for example a decimal or a null).
+/// At the depth boundary, only the actual elements can decide whether that last level is needed.
+fn list_nests(items: ListView<'_>, room: nesting::Room) -> bool {
+    use family_step::{Shape, levels};
+    let Some(room) = room.below(levels(Shape::Items)) else { return false };
+    let packed = match items {
+        ListView::F32(_) | ListView::F64(_) | ListView::Union(_) | ListView::Numeric(_) | ListView::Scalars(_) => true,
+        ListView::Values(_) | ListView::TimeBins(_) => false,
+    };
+    (packed && room.below(levels(Shape::Leaf)).is_some()) || items.iter().all(|value| nests_within(&value, room))
 }
 
 /// Whether each of `values` nests within what a message of `shape` leaves of `room`.
@@ -400,6 +430,45 @@ pub fn timestamp_of(time: Option<i64>, name: &str) -> Result<Timestamp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_scalar_payloads_move_into_the_message_and_keep_the_same_tags() {
+        use std::borrow::Cow;
+        let bytes = vec![1, 0, 3];
+        let address = bytes.as_ptr();
+        let binary = list_value_message(Cow::Owned(Value::Binary(bytes)));
+        let Some(proto::value::Kind::Binary(bytes)) = binary.kind else { panic!("expected binary") };
+        assert_eq!(bytes.as_ptr(), address);
+        for item in [
+            Value::Binary(bytes), Value::FixedSizeBinary(vec![4; 4]), Value::Utf8("text".into()),
+            Value::Keyword(Keyword::from_name(":name")), Value::instant(-1, TimeUnit::Nanosecond, "UTC"),
+            Value::Decimal(DecimalValue { unscaled: vec![0xfd; 16], precision: 22, scale: -1, bit_width: 128 }),
+            Value::I64(5), Value::Null,
+        ] {
+            let expected = value_of(&item);
+            assert_eq!(list_value_message(Cow::Borrowed(&item)), expected);
+            assert_eq!(list_value_message(Cow::Owned(item)), expected);
+        }
+    }
+
+    #[test]
+    fn the_last_level_distinguishes_packed_numbers_and_bytes_from_nulls_and_nested_rows() {
+        use arrow_array::Float32Array;
+        let last = nesting::Room::at(nesting::DEEPEST - 2).unwrap();
+        let units = ListValue::from_binary_slices([b"x".as_slice(), b"y", b"z"].into_iter());
+        let present = ListValue::from_f32(Float32Array::from(vec![1.0, -0.0]));
+        let nullable = ListValue::from_f32(Float32Array::from(vec![Some(-0.0), None]));
+        let nested = ListValue::from(vec![Value::Struct(StructFields::from([("v".into(), Value::I64(1))]))]);
+        let bins = ListValue::time_bins(0, 10_000, 1, 0).unwrap();
+        for (items, fits) in [(units, true), (present, true), (nullable, false), (nested, false), (bins, false)] {
+            assert_eq!(list_nests(items.view(), last), fits);
+            for level in nesting::DEEPEST - 8..=nesting::DEEPEST {
+                let room = nesting::Room::at(level).unwrap();
+                let expected = each_nests(items.iter(), family_step::Shape::Items, room);
+                assert_eq!(list_nests(items.view(), room), expected);
+            }
+        }
+    }
 
     /// The samples of each kind. A kind without a case, or a case without a sample, does not compile, and each sample must
     /// be of its case's kind.
