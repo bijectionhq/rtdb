@@ -16923,6 +16923,16 @@ rust/crates/format/src/batch.rs	push_leg_tags	shell	LegCounts::place decides eac
 rust/crates/format/src/batch.rs	slab_column	shell	puts an array over the slab and the shared owners of the slab together
 rust/crates/format/src/batch.rs	static_empty_null_array	shell	keeps one shared empty null array
 rust/crates/format/src/batch.rs	template_op_parts	shell	reads the operation union of an earlier schema and the document fields of its put leg, or nothing
+rust/crates/format/src/batch.rs	allocate_with_extra	shell	Projects coordinate widths into slab_row_bytes and allocates the Arrow buffer at slab_step::capacity.
+rust/crates/format/src/batch.rs	append_slab_retry_horizons	shell	Wraps packed value and optional validity spans as an Arrow Int64 column with shared slab owners and appends the retry field.
+rust/crates/format/src/batch.rs	estimate_slab_put_bytes	shell	Traverses encoded cells by logical type for byte and item counts. Uses capacity, bitmap_bytes and with_offsets for sizing and grown for the payload cap.
+rust/crates/format/src/batch.rs	is_plain_positioned_put	shell	Reads Arrow union legs for plain_put_union and passes the positioned layout to template_schema_matches and its keeps_schema check.
+rust/crates/format/src/batch.rs	owned_event_batch_sharing_with_reserved_charge	shell	Forwards the caller's reserved charge and matching schema to the funded builder without settlement and retains that schema's reservation.
+rust/crates/format/src/batch.rs	shared_timestamp_column	shell	Builds a funded one-row Arrow UTC array from the supplied timestamp.
+rust/crates/format/src/batch.rs	static_empty_null_data	shell	Caches and clones Arrow's empty Null array data through OnceLock.
+rust/crates/format/src/batch.rs	static_max_timestamp_column	shell	Caches and clones the shared Arrow column for Timestamp::MAX through OnceLock.
+rust/crates/format/src/batch.rs	static_min_timestamp_column	shell	Caches and clones the shared Arrow column for Timestamp::MIN through OnceLock.
+rust/crates/format/src/batch.rs	try_pack_retry_horizons	shell	slab_step::admits budgets long slots and a validity map before writing timestamps and any null bits from the supplied slice or events.
 rust/crates/format/src/batch.rs	template_schema_matches	shell	batch_step::keeps_schema decides; lists the columns that the page writes and counts the leading ones of the template with the same names
 rust/crates/format/src/batch/columns.rs	add_copy_bound	shell	maps the common spill_column_cell_bound refusal to the event allocation error
 rust/crates/format/src/batch/columns.rs	align_source	shell	reserves scratch for the selected cells before copying them into relayout_source

@@ -890,28 +890,15 @@ impl EventSchema {
     /// (`_iid`, `_system_from`, `_valid_from`, `_valid_to`, `op(delete,erase,put)`, `_event_position` non-null)
     /// with empty schema metadata so a pre-validated Put batch is guaranteed to reuse it with zero schema allocations.
     pub fn is_plain_positioned_put(&self, with_retry_horizon: bool) -> bool {
-        if !self.schema.metadata().is_empty() {
-            return false;
-        }
-        let fields = self.schema.fields();
-        let expected_len = if with_retry_horizon { 7 } else { 6 };
-        if fields.len() != expected_len {
-            return false;
-        }
-        let names_ok = fields[0].name() == "_iid"
-            && fields[1].name() == "_system_from"
-            && fields[2].name() == "_valid_from"
-            && fields[3].name() == "_valid_to"
-            && fields[4].name() == "op"
-            && fields[5].name() == EVENT_POSITION_FIELD
-            && !fields[5].is_nullable()
-            && (!with_retry_horizon || fields[6].name() == RETRY_HORIZON_FIELD);
-        if !names_ok {
-            return false;
-        }
-        self.operations.len() == 3
-            && self.operations.iter().any(|(_, f)| f.name() == "put")
-            && !self.operations.iter().any(|(_, f)| f.name() == "redacted")
+        let operations = slab_step::plain_put_union(
+            self.operations.len(),
+            self.operations.iter().any(|(_, f)| f.name() == "put"),
+            self.operations.iter().any(|(_, f)| f.name() == "redacted"),
+        );
+        template_schema_matches(
+            &self.schema, operations, false, false, false, false,
+            Some(EventPositionLayout::Positioned), false, with_retry_horizon,
+        )
     }
 
     fn of(put: &Arc<StructFields<LogicalType>>, schema: &SchemaRef, reservation: Arc<MemoryReservation>) -> Option<Self> {
@@ -1108,9 +1095,7 @@ impl EventSlab {
         budget: usize,
     ) -> Option<(SlabSpan, Option<SlabSpan>)> {
         let rows = events.len();
-        let bitmap_bytes = rows.div_ceil(8);
-        let needed = rows.checked_mul(8)?.checked_add(bitmap_bytes)?.checked_add(8)?;
-        if self.len().checked_add(needed)? > budget {
+        if !slab_step::admits(self.len(), Slots::Longs(rows), 0, Some(rows), budget) {
             return None;
         }
         let mut any_null = false;
@@ -1125,8 +1110,8 @@ impl EventSlab {
             })),
         };
         let nulls = any_null.then(|| match retry_horizons {
-            Some(horizons) => self.push_bitmap(rows, |row| horizons[row].is_some()),
-            None => self.push_bitmap(rows, |row| events[row].retry_horizon().is_some()),
+            Some(horizons) => self.push_bitmap(rows, |row| horizons.get(row).is_some_and(Option::is_some)),
+            None => self.push_bitmap(rows, |row| events.get(row).is_some_and(|event| event.retry_horizon().is_some())),
         });
         Some((values, nulls))
     }
@@ -1224,7 +1209,7 @@ impl SlabLayout {
         let origin_width = if self.origins { EventOrigin::WIDTH as usize } else { 0 };
         let position_width = if self.positions { EventPosition::WIDTH as usize } else { 0 };
         let width = batch_step::slab_row_bytes(general, recency, self.commits, origin_width, position_width);
-        EventSlab::with_capacity(rows.saturating_mul(width).saturating_add(extra))
+        EventSlab::with_capacity(slab_step::capacity(rows, width, extra))
     }
 }
 
@@ -1244,7 +1229,7 @@ fn estimate_slab_put_bytes<E: EncodedEvent>(documents: &[&E], fields: &StructFie
                         data = data.saturating_add(b.len());
                     }
                 }
-                rows.saturating_add(1).saturating_mul(4).saturating_add(data).saturating_add(8)
+                slab_step::with_offsets(rows, data)
             }
             LogicalType::Scalar(ScalarType::Utf8) => {
                 let mut data = 0usize;
@@ -1254,14 +1239,14 @@ fn estimate_slab_put_bytes<E: EncodedEvent>(documents: &[&E], fields: &StructFie
                         data = data.saturating_add(s.len());
                     }
                 }
-                rows.saturating_add(1).saturating_mul(4).saturating_add(data).saturating_add(8)
+                slab_step::with_offsets(rows, data)
             }
             LogicalType::Scalar(ScalarType::FixedSizeBinary(w)) => {
-                rows.saturating_mul(usize::try_from(*w).unwrap_or(0)).saturating_add(4)
+                slab_step::capacity(rows, usize::try_from(*w).unwrap_or(0), 4)
             }
-            LogicalType::Scalar(ScalarType::Bool) => rows.div_ceil(8).saturating_add(4),
+            LogicalType::Scalar(ScalarType::Bool) => slab_step::bitmap_bytes(rows).saturating_add(4),
             LogicalType::Scalar(ScalarType::I64 | ScalarType::F64 | ScalarType::Timestamp { .. }) => {
-                rows.saturating_mul(8).saturating_add(12)
+                slab_step::capacity(rows, 8, 12)
             }
             LogicalType::List { .. } => {
                 let mut data = 0usize;
@@ -1276,15 +1261,14 @@ fn estimate_slab_put_bytes<E: EncodedEvent>(documents: &[&E], fields: &StructFie
                         }
                     }
                 }
-                rows.saturating_add(1).saturating_mul(4)
-                    .saturating_add(items.saturating_add(1).saturating_mul(4))
-                    .saturating_add(data)
-                    .saturating_add(16)
+                slab_step::with_offsets(rows, slab_step::with_offsets(items, data))
             }
-            _ => 0,
+            LogicalType::Nothing | LogicalType::Struct(_) | LogicalType::Maybe(_) | LogicalType::Union(_)
+            | LogicalType::RunEndEncoded { .. } | LogicalType::Scalar(_) => 0,
         };
-        total = total.saturating_add(col_bytes);
-        if total >= PAYLOAD_LIMIT { return PAYLOAD_LIMIT; }
+        let Some(next) = slab_step::grown(total, col_bytes, PAYLOAD_LIMIT) else { return PAYLOAD_LIMIT };
+        if next == PAYLOAD_LIMIT { return next; }
+        total = next;
     }
     total
 }
@@ -1293,20 +1277,12 @@ type SlabSpan = (usize, usize);
 
 fn static_min_timestamp_column() -> FundedColumn {
     static COL: OnceLock<FundedColumn> = OnceLock::new();
-    COL.get_or_init(|| {
-        let array = TimestampMicrosecondArray::from(vec![Timestamp::MIN.0])
-            .with_timezone_opt(Some(static_utc_timezone()));
-        FundedColumn::from_funded_copies(Arc::new(array), [])
-    }).clone()
+    COL.get_or_init(|| shared_timestamp_column(Timestamp::MIN)).clone()
 }
 
 fn static_max_timestamp_column() -> FundedColumn {
     static COL: OnceLock<FundedColumn> = OnceLock::new();
-    COL.get_or_init(|| {
-        let array = TimestampMicrosecondArray::from(vec![Timestamp::MAX.0])
-            .with_timezone_opt(Some(static_utc_timezone()));
-        FundedColumn::from_funded_copies(Arc::new(array), [])
-    }).clone()
+    COL.get_or_init(|| shared_timestamp_column(Timestamp::MAX)).clone()
 }
 
 fn static_empty_null_data() -> ArrayData {

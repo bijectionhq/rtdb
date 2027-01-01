@@ -108,9 +108,50 @@ pub(super) fn admits(held: usize, slots: Slots, payload: usize, null_rows: Optio
     nulls <= budget - with_payload
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> legs == 3 && put && !redacted,
+))]
+pub(super) fn plain_put_union(legs: usize, put: bool, redacted: bool) -> bool {
+    legs == 3 && put && !redacted
+}
+
+/// Reserve fixed-width cells and the additional bytes for variable data or alignment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if rows * width + extra <= usize::MAX { rows * width + extra } else { usize::MAX as int },
+))]
+pub(super) fn capacity(rows: usize, width: usize, extra: usize) -> usize {
+    rows.saturating_mul(width).saturating_add(extra)
+}
+
+/// Each offset vector includes a leading zero and an eight-byte alignment allowance.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if 4 * rows + 12 + data <= usize::MAX { 4 * rows + 12 + data } else { usize::MAX as int },
+))]
+pub(super) fn with_offsets(rows: usize, data: usize) -> usize {
+    capacity(rows, 4, data.saturating_add(12))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_put_excludes_redactions_and_extra_legs() {
+        assert!(plain_put_union(3, true, false));
+        assert!(!plain_put_union(3, false, false));
+        assert!(!plain_put_union(3, true, true));
+        assert!(!plain_put_union(4, true, false));
+    }
+
+    #[test]
+    fn slab_estimates_include_both_list_offset_vectors_and_saturate() {
+        assert_eq!(with_offsets(2, with_offsets(3, 5)), 49);
+        assert_eq!(capacity(2, 8, 12), 28);
+        assert_eq!(capacity(usize::MAX, 2, 0), usize::MAX);
+        assert_eq!(with_offsets(1, usize::MAX), usize::MAX);
+        assert!(admits(1, Slots::Longs(9), 0, Some(9), 83));
+        assert!(!admits(1, Slots::Longs(9), 0, Some(9), 82));
+    }
 
     #[test]
     fn a_column_is_admitted_up_to_the_last_byte_of_the_budget() {

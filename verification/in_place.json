@@ -82713,6 +82713,9 @@
         "rust/crates/format/src/trie/insert_step.rs": 2
       },
       "required": {
+        "rtdb_format::batch::slab_step::capacity": "rust/crates/format/src/batch/slab_step.rs",
+        "rtdb_format::batch::slab_step::plain_put_union": "rust/crates/format/src/batch/slab_step.rs",
+        "rtdb_format::batch::slab_step::with_offsets": "rust/crates/format/src/batch/slab_step.rs",
         "rtdb_format::batch::slab_step::bitmap_bytes": "rust/crates/format/src/batch/slab_step.rs",
         "rtdb_format::batch::slab_step::byte_rows": "rust/crates/format/src/batch/slab_step.rs",
         "rtdb_format::batch::slab_step::with_bit": "rust/crates/format/src/batch/slab_step.rs",
@@ -83921,6 +83924,27 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "fmt_slab_capacity": {
+          "function": "rtdb_format::batch::slab_step::capacity",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "rows.saturating_mul(width).saturating_add(extra)",
+          "replace": "rows.saturating_mul(width)",
+          "defect": "Omit the extra bytes from the slab allocation."
+        },
+        "fmt_slab_plain_put_union": {
+          "function": "rtdb_format::batch::slab_step::plain_put_union",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "    legs == 3 && put && !redacted",
+          "replace": "    legs == 3 && put",
+          "defect": "Allow a redacted union to reuse a plain Put schema."
+        },
+        "fmt_slab_with_offsets": {
+          "function": "rtdb_format::batch::slab_step::with_offsets",
+          "file": "rust/crates/format/src/batch/slab_step.rs",
+          "find": "capacity(rows, 4, data.saturating_add(12))",
+          "replace": "capacity(rows, 4, data.saturating_add(8))",
+          "defect": "Drop the leading offset from the estimate."
+        },
         "fmt_slab_bitmap_bytes_0": {
           "function": "rtdb_format::batch::slab_step::bitmap_bytes",
           "file": "rust/crates/format/src/batch/slab_step.rs",
