@@ -3782,8 +3782,17 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
 
     // A restore to the activation takes the calibration back and keeps its receipt.
     pipeline.restore_to(activated.system_time).await.unwrap();
-    let marker = pipeline.applied_head().await.unwrap().meta.last_restore_marker();
+    let restored = pipeline.applied_head().await.unwrap();
+    let marker = restored.meta.last_restore_marker();
     assert!(marker.is_some());
+    let held = rtdb_fold_persisted::persisted::read_with_limit(&restored, &buffers, &keys, restored.cut(), 1 << 20).await.unwrap();
+    let routers = committed_routers(
+        &held.catalog_rows(&lifecycle).unwrap(), &held.catalog_rows(&models).unwrap(), restored.snapshot(),
+    ).unwrap();
+    assert_eq!(routers.len(), 1);
+    assert_eq!(routers[0].activation(), Some(activated.basis.version()));
+    assert!(routers[0].calibration.is_none());
+    assert!(routers[0].calibrated_in.is_none());
     assert!(pipeline.commit_router_calibration(epoch, LedgerMark::empty(), publish.clone()).await.is_err(), "the old key is spent");
     let stale = RouterCalibrationCommit { units: BTreeSet::from([[4; 32]]), ..publish.clone() };
     assert!(pipeline.commit_router_calibration(epoch, LedgerMark::empty(), stale).await.is_err(), "it was measured before the restore");

@@ -69,7 +69,7 @@ pub fn generation_transition(generation: &RouterGeneration) -> Option<Version> {
 /// The scope whose readers a model row reroutes: its calibration sets how many cells an approximate read opens, and no
 /// lifecycle row records it. A model staged without one serves no reader before its generation is activated.
 pub fn calibrated_scope(cells: &StructFields<Value>) -> Result<Option<RouterScope>> {
-    if cells.get("calibration").is_none() { return Ok(None); }
+    if cells.get("calibration").is_none_or(Value::is_null) { return Ok(None); }
     model_id(cells).map(|id| Some(id.scope))
 }
 
@@ -153,7 +153,7 @@ pub fn decode_model(cells: &StructFields<Value>) -> Result<RouterModel> {
 
 pub fn decode_calibration(cells: &StructFields<Value>, model: &RouterModel) -> Result<Option<RouterCalibration>> {
     match cells.get("calibration") {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(Value::Binary(bytes)) => RouterCalibration::decode(bytes, model.leaves()).map(Some).map_err(|_| invalid_record()),
         Some(_) => Err(invalid_record()),
     }
@@ -162,7 +162,7 @@ pub fn decode_calibration(cells: &StructFields<Value>, model: &RouterModel) -> R
 /// The database whose owner measured the calibration a model row carries, `None` where the row names none.
 pub fn decode_calibrated_in(cells: &StructFields<Value>) -> Result<Option<[u8; 16]>> {
     match cells.get("calibrated_in") {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(Value::Binary(bytes)) => <[u8; 16]>::try_from(bytes.as_slice()).map(Some).map_err(|_| invalid_record()),
         Some(_) => Err(invalid_record()),
     }
@@ -259,5 +259,33 @@ impl ModelRows<'_> {
         let scope = &generation.id().scope;
         let key = SectionKey { table: scope.table.clone(), identity: router_section_identity(*model_iid), generation: scope.table_generation };
         Ok(Some(CommittedRouter { generation, model, calibration, calibrated_in, lifecycle_time, key }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_uncalibrated_model_keeps_its_meaning_in_a_page_with_calibration_columns() {
+        let points: Vec<_> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+        let inputs: Vec<_> = points.iter().map(|point| point.as_slice()).collect();
+        let model = RouterModel::train(2, &inputs).unwrap().unwrap();
+        let mut cells = StructFields::new();
+        for with_columns in [false, true] {
+            if with_columns {
+                cells.insert("calibration".into(), Value::Null);
+                cells.insert("calibrated_in".into(), Value::Null);
+            }
+            assert!(calibrated_scope(&cells).unwrap().is_none());
+            assert!(decode_calibration(&cells, &model).unwrap().is_none());
+            assert!(decode_calibrated_in(&cells).unwrap().is_none());
+        }
+        for damaged in [Value::I64(0), Value::Binary(vec![1])] {
+            cells.insert("calibration".into(), damaged.clone());
+            cells.insert("calibrated_in".into(), damaged);
+            assert!(decode_calibration(&cells, &model).is_err());
+            assert!(decode_calibrated_in(&cells).is_err());
+        }
     }
 }
