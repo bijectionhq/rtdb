@@ -100,12 +100,7 @@ fn byte_type(kind: Bytes) -> DataType {
 
 #[cfg(feature = "arrow")]
 pub(super) fn arrow_struct_fields(fields: &[FieldType]) -> Fields {
-    Fields::from(
-        fields
-            .iter()
-            .map(|f| arrow_field(&f.name, &f.ty, f.nullable))
-            .collect::<Vec<_>>(),
-    )
+    fields.iter().map(|f| arrow_field(&f.name, &f.ty, f.nullable)).collect()
 }
 
 /// The Arrow `Field` (including `rtdb.typed` metadata for `Id`, `Point` and `Geometry`) for one declared column.
@@ -120,36 +115,71 @@ pub fn arrow_field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
     }
 }
 
+#[cfg(feature = "arrow")]
+pub(super) fn arrow_header() -> [Field; 5] {
+    let timestamp = arrow_timestamp_type();
+    [
+        Field::new(ID, DataType::Binary, false),
+        Field::new(UNITS, DataType::List(Arc::new(Field::new("item", DataType::Binary, false))), false),
+        Field::new(VALID_FROM, timestamp.clone(), true),
+        Field::new(VALID_TO, timestamp.clone(), true),
+        Field::new(EXPIRES, timestamp, true),
+    ]
+}
+
+#[cfg(feature = "arrow")]
+pub(super) fn origin_fields() -> [Field; 2] {
+    [
+        Field::new(ARROW_ORIGIN, DataType::UInt64, false),
+        Field::new(ARROW_ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true),
+    ]
+}
+
+#[cfg(feature = "arrow")]
+pub(super) fn system_from_field() -> Field {
+    Field::new(ARROW_SYSTEM_FROM, arrow_timestamp_type(), true)
+}
+
+#[cfg(feature = "arrow")]
+fn read_fields(def: &TableDef) -> impl Iterator<Item = Field> + '_ {
+    let declared = def.columns.iter().map(|column| arrow_field(&column.name, &column.ty, true));
+    arrow_header().into_iter().chain(declared).chain(origin_fields())
+}
+
 /// Canonical `rtdb.v1.tables` `Answer.Rows.arrow_ipc` schema for `def`.
 #[cfg(feature = "arrow")]
 pub fn arrow_read_schema(def: &TableDef) -> Arc<Schema> {
-    let mut fields = Vec::with_capacity(5 + def.columns.len() + 2);
-    fields.push(Field::new(ID, DataType::Binary, false));
-    fields.push(Field::new(
-        UNITS,
-        DataType::List(Arc::new(Field::new("item", DataType::Binary, false))),
-        false,
-    ));
-    fields.push(Field::new(VALID_FROM, arrow_timestamp_type(), true));
-    fields.push(Field::new(VALID_TO, arrow_timestamp_type(), true));
-    fields.push(Field::new(EXPIRES, arrow_timestamp_type(), true));
-    for column in &def.columns {
-        fields.push(arrow_field(&column.name, &column.ty, true));
-    }
-    fields.push(Field::new(ARROW_ORIGIN, DataType::UInt64, false));
-    fields.push(Field::new(ARROW_ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
-    Arc::new(Schema::new(fields))
+    Arc::new(Schema::new(read_fields(def).collect::<Fields>()))
 }
 
 /// Canonical `rtdb.v1.tables` `Answer.Rows.arrow_ipc` schema for `def` with `_system_from` appended
 /// when `PrimaryRows.include_system_from` is true.
 #[cfg(feature = "arrow")]
 pub fn arrow_read_schema_with_system_from(def: &TableDef) -> Arc<Schema> {
-    let base = arrow_read_schema(def);
-    let mut fields = Vec::with_capacity(base.fields().len() + 1);
-    fields.extend(base.fields().iter().map(|f| f.as_ref().clone()));
-    fields.push(Field::new(ARROW_SYSTEM_FROM, arrow_timestamp_type(), true));
-    Arc::new(Schema::new(fields))
+    Arc::new(Schema::new(read_fields(def).chain([system_from_field()]).collect::<Fields>()))
+}
+
+#[cfg(all(test, feature = "arrow"))]
+#[test]
+fn primary_schemas_share_the_typed_layout_through_the_last_origin() {
+    use rtdb_schema::model::{ColumnDef, TableName};
+
+    let def = TableDef {
+        table: TableName::new("app", "layout").unwrap(),
+        columns: vec![ColumnDef {
+            name: "links".into(), ty: ColumnType::List(Box::new(ColumnType::Id)), nullable: false, backfill: None,
+        }],
+        valid_mode: false.into(), expires: false, indexes: Vec::new(), primary_key: vec![ID.into()], partition_by: None,
+    };
+    let plain = arrow_read_schema(&def);
+    let timed = arrow_read_schema_with_system_from(&def);
+    assert_eq!(plain.fields().len(), 8);
+    assert_eq!(timed.fields().len(), 9);
+    assert!(timed.fields().iter().take(8).eq(plain.fields().iter()));
+    assert_eq!(plain.field(5), &arrow_field("links", &def.columns[0].ty, true));
+    assert_eq!(plain.field(6).name(), ARROW_ORIGIN);
+    assert_eq!(plain.field(7).name(), ARROW_ORIGIN_DATABASE);
+    assert_eq!(timed.field(8), &Field::new(ARROW_SYSTEM_FROM, arrow_timestamp_type(), true));
 }
 
 #[cfg(test)]

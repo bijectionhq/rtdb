@@ -18,21 +18,13 @@ use arrow_schema::{DataType, Field, Schema};
 
 use super::column_layout::{Bytes, Complex, Layout, Primitive, layout};
 use super::{
-    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, AdapterOrigin, AdapterRow, arrow_answer::SCORE, arrow_field,
-    primary::{arrow_point_fields, arrow_struct_fields, arrow_timestamp_type},
+    AdapterOrigin, AdapterRow, arrow_answer::SCORE, arrow_field,
+    primary::{arrow_header, arrow_point_fields, arrow_struct_fields, origin_fields, system_from_field},
 };
-use rtdb_schema::model::{ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
+use rtdb_schema::model::{ColumnDef, ColumnType, F32, F64, FieldType, Row, TableDef, ValidTime, Value};
 
 /// The columns that every stream of typed rows begins with.
-pub fn system_fields() -> Vec<Field> {
-    vec![
-        Field::new(ID, DataType::Binary, false),
-        Field::new(UNITS, DataType::List(Arc::new(Field::new("item", DataType::Binary, false))), false),
-        Field::new(VALID_FROM, arrow_timestamp_type(), true),
-        Field::new(VALID_TO, arrow_timestamp_type(), true),
-        Field::new(EXPIRES, arrow_timestamp_type(), true),
-    ]
-}
+pub fn system_fields() -> Vec<Field> { arrow_header().into() }
 
 /// What a read attaches to each answered row.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -289,8 +281,11 @@ pub fn built<'d, 'r>(
     declared: impl Iterator<Item = &'d ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
     valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>,
 ) -> Result<RecordBatch, &'static str> {
-    let mut fields = system_fields();
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + declared.size_hint().0 + 3);
+    let header = arrow_header();
+    let width = header.len() + declared.size_hint().0 + 3;
+    let mut fields = Vec::with_capacity(width);
+    fields.extend(header);
+    let mut columns: Vec<ArrayRef> = Vec::with_capacity(width);
     columns.push(Arc::new(rows.clone().map(|row| Some(row.key())).collect::<BinaryArray>()));
     columns.push(unit_lists(rows.clone()));
     columns.push(timestamps(valid_from));
@@ -331,7 +326,7 @@ fn append_extras(extras: ReadExtras<'_>, fields: &mut Vec<Field>, columns: &mut 
     match extras {
         ReadExtras::Rows(_) => {}
         ReadExtras::RowsWithSystemFrom(times) => {
-            fields.push(Field::new(ARROW_SYSTEM_FROM, arrow_timestamp_type(), true));
+            fields.push(system_from_field());
             columns.push(timestamps(times.iter().map(|extra| extra.system_from)));
         }
         ReadExtras::Ranked(hits) => {
@@ -343,9 +338,8 @@ fn append_extras(extras: ReadExtras<'_>, fields: &mut Vec<Field>, columns: &mut 
 }
 
 fn append_origins(extras: &[ReadExtra], fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>) -> Result<(), &'static str> {
-    fields.push(Field::new(ARROW_ORIGIN, DataType::UInt64, false));
+    fields.extend(origin_fields());
     columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
-    fields.push(Field::new(ARROW_ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
     columns.push(Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(
         extras.iter().map(|extra| extra.origin_database), 16,
     ).map_err(|_| "an origin database is not sixteen bytes")?));
