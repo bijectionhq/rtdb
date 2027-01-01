@@ -13,7 +13,7 @@ use rtdb_storage_encoding::logical::LogicalType;
 use {rtdb_value::error::Result, rtdb_storage_encoding::value::Value};
 
 use crate::operators::apply::{ApplyReuse, BatchApply, BatchApplyPlan, BatchFilteredUnnest, BatchFilteredUnnestPlan, BoundDependent};
-use crate::operators::{BatchInput, BatchProject, BatchShape, OperatorTemplate, Predicates, Projections, StackedFilters};
+use crate::operators::{BatchInput, BatchProject, BatchShape, OperatorTemplate, Predicates, ProjectionTemplate, Projections, StackedFilters};
 use crate::operators::batch_join::{BatchJoin, ProbeInput, Residual};
 use crate::operators::expressions::{BatchExpressions, BatchFilter, retain_batch_state};
 use crate::operators::join_key::JoinLayout;
@@ -274,12 +274,12 @@ fn projects_distance(mut relation: &Relation) -> bool {
 
 async fn open_projection(runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>) -> Opened {
     let template = runtime.operators().template(|| operator_template(&runtime))?;
-    let OperatorTemplate::Project { positions, expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
+    let OperatorTemplate::Project(projection) = template.as_ref() else { return Err(template_mismatch()); };
     let Some(batches) = open_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
-    let batches: BoxBatchCursor = match positions {
-        Some(positions) => Box::new(BatchProject::shared(batches, Arc::clone(positions), Arc::clone(&execution.context.memory))
+    let batches: BoxBatchCursor = match projection {
+        ProjectionTemplate::Positions(positions) => Box::new(BatchProject::shared(batches, Arc::clone(positions), Arc::clone(&execution.context.memory))
             .preserving_remaining(!positions.is_empty())),
-        None => Box::new(BatchExpressions::admitted(batches, projections, execution.expressions())
+        ProjectionTemplate::Expressions(projections) => Box::new(BatchExpressions::admitted(batches, projections, execution.expressions())
             .observing(execution.operator_observation())
             .preserving_remaining(projects_distance(runtime.relation()))),
     };
@@ -910,11 +910,7 @@ fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
             OperatorTemplate::Filter { single, stacked: stacked_filters(predicate, input, schema)? }
         }
         Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
-            let child = runtime.child(0)?;
-            let positions = expressions.iter().map(|named| child.schema().position(named.expr.direct_column_id()?))
-                .collect::<Option<Arc<[usize]>>>();
-            let projections = Projections::new(Arc::new(child.schema().clone()), expressions.iter().map(|named| named.expr.clone()).collect())?;
-            OperatorTemplate::Project { positions, expressions: projections }
+            OperatorTemplate::Project(ProjectionTemplate::bind(runtime.child(0)?.schema(), expressions)?)
         }
         Op::Extend { expressions, .. } => {
             let child = runtime.child(0)?;
@@ -1183,7 +1179,8 @@ mod template_tests {
         assert_eq!(emitted.len(), fresh.len());
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
             OperatorTemplate::Filter { stacked: Some(ref stacked), .. } if stacked.bounds.len() == 1)));
-        assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(), OperatorTemplate::Project { positions: Some(_), .. })));
+        assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
+            OperatorTemplate::Project(ProjectionTemplate::Positions(positions)) if positions.as_ref() == [1, 0])));
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(), OperatorTemplate::Extend { .. })));
         for (node, fresh) in emitted.iter().zip(&fresh) {
             let template = node.operators().template(|| operator_template(node)).unwrap();

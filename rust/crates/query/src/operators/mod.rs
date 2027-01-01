@@ -13,7 +13,7 @@ mod row_batch_policy;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_chains;
 
-pub use compiled::{CompiledQuery, OperatorTemplate, Operators, Predicates, Projections, StackedFilters};
+pub use compiled::{CompiledQuery, OperatorTemplate, Operators, Predicates, ProjectionTemplate, Projections, StackedFilters};
 pub use row_batch_policy::RowBatchPolicy;
 pub use runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 

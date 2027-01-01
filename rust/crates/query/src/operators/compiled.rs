@@ -83,11 +83,30 @@ pub enum OperatorTemplate {
     Scan { filter: Option<Predicates> },
     /// A filter over its input, and the filters directly beneath it that one operator applies along with it where nothing observes them apart.
     Filter { single: Predicates, stacked: Option<StackedFilters> },
-    /// A projection: the input positions it selects where it only selects columns, otherwise its expressions.
-    Project { positions: Option<Arc<[usize]>>, expressions: Projections },
+    Project(ProjectionTemplate),
     /// The input's columns followed by the extending expressions.
     Extend { expressions: Projections },
     Other,
+}
+
+/// A positional projection needs only its ordered input slots. A computed one binds the whole expression list.
+#[derive(Debug, PartialEq)]
+pub enum ProjectionTemplate {
+    Positions(Arc<[usize]>),
+    Expressions(Projections),
+}
+
+impl ProjectionTemplate {
+    pub(crate) fn bind(schema: &Schema, expressions: &[rtdb_plan::NamedExpr]) -> Result<Self> {
+        let positions = expressions.iter().enumerate().map(|(index, named)| {
+            let id = named.expr.direct_column_id()?;
+            if schema.fields().get(index).is_some_and(|field| field.id == id) { Some(index) }
+            else { schema.position(id) }
+        }).collect::<Option<Arc<[usize]>>>();
+        if let Some(positions) = positions { return Ok(Self::Positions(positions)); }
+        let expressions = expressions.iter().map(|named| named.expr.clone()).collect();
+        Projections::new(Arc::new(schema.clone()), expressions).map(Self::Expressions)
+    }
 }
 
 /// Predicates over a fixed input schema, with each stage's bound `rtdb_eval::Program`.
@@ -167,6 +186,30 @@ mod tests {
         let field = Field { id: ColumnId(0), name: "a".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty.clone() };
         let parameter = Expr::Parameter { index: 0, data_type: ty };
         Arc::new(Relation::new(Schema::new(vec![field]).unwrap(), RelationNode::Values { rows: vec![vec![parameter]] }).unwrap())
+    }
+
+    #[test]
+    fn positional_templates_need_no_programs_and_missing_columns_still_fail_to_bind() {
+        let field = |id| Field {
+            id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: L::Scalar(ScalarType::I64),
+        };
+        let schema = Schema::new(vec![field(42), field(9), field(55)]).unwrap();
+        let copy = |id, from| rtdb_plan::NamedExpr { field: field(id), expr: field(from).expression() };
+        for (columns, slots) in [
+            (vec![], vec![]),
+            (vec![copy(0, 42), copy(1, 9), copy(2, 55)], vec![0, 1, 2]),
+            (vec![copy(0, 55), copy(1, 42), copy(2, 55), copy(3, 42)], vec![2, 0, 2, 0]),
+        ] {
+            assert_eq!(ProjectionTemplate::bind(&schema, &columns).unwrap(), ProjectionTemplate::Positions(slots.into()));
+        }
+        let literal = rtdb_plan::NamedExpr { field: field(1), expr: Expr::Literal(rtdb_storage_encoding::value::Value::I64(1)) };
+        let template = ProjectionTemplate::bind(&schema, &[copy(0, 42), literal]).unwrap();
+        let ProjectionTemplate::Expressions(projections) = template else { panic!() };
+        assert_eq!(projections.programs.len(), 2);
+        let missing = copy(0, 0);
+        let error = rtdb_eval::Program::bind_builtin(&missing.expr, &schema).unwrap_err();
+        assert_eq!(ProjectionTemplate::bind(&schema, &[missing]).unwrap_err(), error);
     }
 
     #[test]
