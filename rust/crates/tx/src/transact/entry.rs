@@ -19,7 +19,7 @@ use rtdb_series::instant::Edit;
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_contract::scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationRow, WrittenAt, ScopedHoldCommand};
 use rtdb_fold_persisted::{
-    history::{Addresses, DbHead, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
+    history::{Addresses, DbHead, HoldChange, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section, SectionFamily};
@@ -249,6 +249,16 @@ impl Metadata {
 }
 
 impl HoldStep {
+    fn matches_edit(&self, edit: &ScopedHoldEdit) -> bool {
+        self.observed_at == edit.observed_at && self.floor == edit.floor && match (&self.command, &edit.change) {
+            (ScopedHoldCommand::Retain(hold), HoldChange::Retain { request, .. }) => hold == request,
+            (ScopedHoldCommand::Release { id, owner }, HoldChange::Release { id: other, owner: issuer }) =>
+                id == other && owner == issuer,
+            (ScopedHoldCommand::Retain(_), HoldChange::Release { .. })
+            | (ScopedHoldCommand::Release { .. }, HoldChange::Retain { .. }) => false,
+        }
+    }
+
     fn message(&self) -> proto::HoldStep {
         let command = match &self.command {
             ScopedHoldCommand::Retain(hold) => proto::hold_step::Command::Retain(kept_fields::hold_retain_message(RetainRow {
@@ -297,9 +307,8 @@ impl HoldStep {
 
 /// `value` as its owner frames it: its family, its schema identity and its bytes.
 pub(super) fn owner_section<S: Schema>(value: &S) -> Result<proto::OwnerSection> {
-    let framed = Framed::encode(value)?;
     Ok(proto::OwnerSection {
-        family: Some(framed.family().to_owned()), schema: Some(framed.schema().0.to_vec()), body: Some(framed.bytes().to_vec()),
+        family: Some(S::NAME.to_owned()), schema: Some(S::ID.0.to_vec()), body: Some(value.encode()?),
     })
 }
 
@@ -380,17 +389,31 @@ impl MetadataSections {
     /// The history floor the definitions were decided over, if the transaction sets any.
     pub(crate) fn floor(&self) -> Option<Timestamp> { self.definitions.as_ref().map(|definitions| definitions.floor) }
 
-    /// The metadata these sections carry. A restore's rewind and a fork child's inheritance are their own entries'
-    /// sections, never a transaction's, and are refused.
-    fn metadata(&self) -> Result<Metadata> {
-        Ok(Metadata {
-            defines: self.definitions.iter().flat_map(|definitions| definitions.defines.iter().cloned()).collect(),
+    /// The history floor of a definition and the keyed publication address belong to the staged sections alone.
+    fn agrees_with_metadata(&self, metadata: &Metadata) -> bool {
+        let Metadata { defines, hold, staging, set_globals, instant_series, owner_counter_edit } = metadata;
+        let stored = self.definitions.as_ref().map_or(&[][..], |section| section.defines.as_slice());
+        stored == defines.as_slice()
+            && match (hold, &self.hold) {
+                (Some(step), Some(edit)) => step.matches_edit(edit),
+                (None, None) => true,
+                (Some(_), None) | (None, Some(_)) => false,
+            }
+            && &self.staging == staging
+            && &self.set_globals == set_globals
+            && &self.instant_series == instant_series
+            && &self.owner_counter_edit == owner_counter_edit
+    }
+
+    fn metadata(&self) -> Metadata {
+        Metadata {
+            defines: self.definitions.as_ref().map(|section| section.defines.clone()).unwrap_or_default(),
             hold: self.hold.as_ref().map(|edit| HoldStep { command: edit.command(), observed_at: edit.observed_at, floor: edit.floor }),
             staging: self.staging.clone(),
             set_globals: self.set_globals.clone(),
             instant_series: self.instant_series.clone(),
             owner_counter_edit: self.owner_counter_edit.clone(),
-        })
+        }
     }
 
     fn encode_primary_sections(&self, sections: &mut Vec<Section>) -> Result<()> {
@@ -409,13 +432,19 @@ impl MetadataSections {
     }
 
     fn encode(&self) -> Result<Vec<Section>> {
-        let mut sections = Vec::new();
+        let owners = [
+            self.definitions.is_some(), self.hold.is_some(), self.staging.is_some(), self.instant_series.is_some(),
+            self.set_globals.is_some(), self.owner_counter_edit.is_some(), self.text_erase.is_some(),
+            self.text_writes.is_some(), self.row_addresses.is_some(),
+        ].into_iter().filter(|present| *present).count();
+        // The batch follows these sections, preceded by its decision binding when present.
+        let mut sections = Vec::with_capacity(owners + 2);
         self.encode_primary_sections(&mut sections)?;
         self.encode_aux_sections(&mut sections)?;
         Ok(sections)
     }
 
-    fn from_entry(entry: &Entry, derived: &Metadata) -> Result<Self> {
+    fn from_entry(entry: &Entry) -> Result<Self> {
         Ok(Self {
             definitions: entry.decode_section()?,
             hold: entry.decode_section()?,
@@ -521,7 +550,7 @@ impl ResolvedTransact {
     /// Finalizes the staged root after the selected effects have named the units they close.
     /// Returns the metadata sections of the settled record, which [`Self::settled_entry`] encodes.
     pub(crate) fn settle_erased_staging(&mut self, entry: &Entry, edit: StagingRootEdit) -> Result<MetadataSections> {
-        let mut metadata = MetadataSections::from_entry(entry, &self.metadata)?;
+        let mut metadata = MetadataSections::from_entry(entry)?;
         metadata.staging = Some(edit.clone());
         self.metadata.settle_staging(edit);
         if let Some(bytes) = &mut self.adapter_frame {
@@ -622,7 +651,7 @@ fn puts_marker(effect: &Effect) -> bool {
 
 pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections) -> Result<Entry> {
     tx.check_owner_sections()?;
-    if sections.metadata()? != tx.metadata {
+    if !sections.agrees_with_metadata(&tx.metadata) {
         return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
     }
     let mut entry = sections.encode()?;
@@ -633,7 +662,7 @@ pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections
     entry.push(Framed::encode(&batch)?);
     let entry = Entry::new(entry)?;
     // An opening takes the metadata from these sections. A plain batch carries none, and each lookup finds nothing.
-    let mut read = MetadataSections::from_entry(&entry, &tx.metadata)?;
+    let mut read = MetadataSections::from_entry(&entry)?;
     read.routed = sections.routed;
     if read != *sections {
         return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must read back as they were written"));
@@ -671,8 +700,8 @@ impl EntryBatch {
         if tx.metadata.has_stored_edits() {
             return Err(invalid_record());
         }
-        let sections = MetadataSections::from_entry(entry, &tx.metadata)?;
-        tx.metadata = sections.metadata()?;
+        let sections = MetadataSections::from_entry(entry)?;
+        tx.metadata = sections.metadata();
         if let Some(frame) = tx.submit_frame()? {
             frame.check_metadata_digest(tx.metadata.submit_digest()?)?;
         }
@@ -746,6 +775,64 @@ fn open_trust_batch(entry: &Entry, batch: &TxBatch) -> Result<TrustRevocations> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowed_metadata_checks_keep_definition_order_and_the_full_hold_request() {
+        use rtdb_fold_contract::scoped_hold::PublicationAddress;
+        use rtdb_storage_encoding::{coord::Cut, id::{EntityId, Iid}};
+
+        let request = HoldRequest {
+            id: [1; 16], owner: [2; 32], basis: Cut::new([3; 16], 4), valid_at: Timestamp(5),
+            expires_at: ExpiresAt(Timestamp(20)), publication_written: WrittenAt(Cut::new([3; 16], 2)),
+            publication: PublicationRow { table: TableRef::new("app", "docs"), id: EntityId::Binary(vec![4, 5]) },
+        };
+        let mut sections = MetadataSections {
+            definitions: Some(TableDefinitions {
+                floor: Timestamp(7),
+                defines: vec![
+                    (TableRef::new("app", "b"), BranchTable::default()),
+                    (TableRef::new("app", "a"), BranchTable::default()),
+                ],
+            }),
+            hold: Some(ScopedHoldEdit {
+                observed_at: Timestamp(8), floor: HoldFloor(Timestamp(1)),
+                change: HoldChange::Retain { request, address: PublicationAddress { table: 5, iid: Iid([6; 16]) } },
+            }),
+            set_globals: Some(SetGlobals([(b"global".to_vec(), [9; 32])].into())),
+            ..Default::default()
+        };
+        let metadata = sections.metadata();
+        let encoded = sections.encode().unwrap();
+        assert!(encoded.capacity() >= encoded.len() + 2);
+        assert_eq!(encoded.len(), 3);
+        let carried = owner_section(sections.set_globals.as_ref().unwrap()).unwrap();
+        assert_eq!(carried.family.as_deref(), Some(encoded[2].family()));
+        assert_eq!(carried.schema.as_deref(), Some(encoded[2].schema().0.as_slice()));
+        assert_eq!(carried.body.as_deref(), Some(encoded[2].bytes()));
+        assert_eq!(owner_section_of::<SetGlobals>(carried).unwrap(), *metadata.globals().unwrap());
+        assert!(sections.agrees_with_metadata(&metadata));
+        sections.definitions.as_mut().unwrap().floor = Timestamp(9);
+        let Some(ScopedHoldEdit { change: HoldChange::Retain { address, .. }, .. }) = &mut sections.hold else {
+            panic!()
+        };
+        address.table += 1;
+        assert!(sections.agrees_with_metadata(&metadata));
+        sections.definitions.as_mut().unwrap().defines.reverse();
+        assert!(!sections.agrees_with_metadata(&metadata));
+        sections.definitions.as_mut().unwrap().defines.reverse();
+        sections.hold.as_mut().unwrap().floor = HoldFloor(Timestamp(0));
+        assert!(!sections.agrees_with_metadata(&metadata));
+        sections.hold.as_mut().unwrap().change = HoldChange::Release { id: [1; 16], owner: [2; 32] };
+        sections.hold.as_mut().unwrap().floor = HoldFloor(Timestamp(1));
+        assert!(!sections.agrees_with_metadata(&metadata));
+        let release = sections.metadata();
+        assert!(sections.agrees_with_metadata(&release));
+        sections.set_globals = None;
+        assert!(!sections.agrees_with_metadata(&release));
+        sections.hold.as_mut().unwrap().change = HoldChange::Release { id: [1; 16], owner: [8; 32] };
+        assert!(!release.hold.as_ref().unwrap().matches_edit(sections.hold.as_ref().unwrap()));
+        assert!(MetadataSections::default().agrees_with_metadata(&Metadata::default()));
+    }
 
     #[test]
     fn empty_sections_need_no_owner_and_routed_records_never_qualify_as_plain() {
