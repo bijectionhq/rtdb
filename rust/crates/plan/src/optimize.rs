@@ -536,11 +536,15 @@ impl<T: JoinTree> JoinInput<T> {
     }
 
     /// `statistics` is present where the run is ordered by estimates, and gives the join key's distinct values.
-    fn join(self, other: Self, kind: JoinKind, condition: Option<Expr>, statistics: &mut Option<&mut dyn TableStatistics>) -> Result<Self> {
+    fn join(
+        self, other: Self, kind: JoinKind, condition: Option<Expr>, scored_rows: Option<u64>,
+        statistics: &mut Option<&mut dyn TableStatistics>,
+    ) -> Result<Self> {
         let estimate = statistics.is_some();
         let (left, right) = (self.plan.logical(), other.plan.logical());
         let direct = condition.as_ref().filter(|expr| estimate && direct_equijoin(expr, left.schema(), right.schema()));
         let rows = match statistics {
+            Some(_) if direct.is_some() && scored_rows.is_some() => scored_rows,
             Some(source) => estimate_join(left, right, direct, (self.rows, other.rows), &mut **source)?,
             None => None,
         };
@@ -580,7 +584,7 @@ fn flatten<T: JoinTree>(relation: &T, leaves: &mut Vec<T>, conditions: &mut Vec<
     })
 }
 
-/// Greedily joins connected inputs in stable rank order, then crosses the disconnected groups.
+/// Start with the smallest known input, extend each connected group, then cross the disconnected groups.
 fn reorder_by<T: JoinTree>(relation: T, mut statistics: Option<&mut dyn TableStatistics>) -> Result<T> {
     let (mut leaves, mut conditions) = (Vec::new(), Vec::new());
     flatten(&relation, &mut leaves, &mut conditions);
@@ -625,20 +629,70 @@ fn connected_groups<T: JoinTree>(
     Ok(groups)
 }
 
+struct JoinConnection {
+    index: usize,
+    implied: Option<Expr>,
+    rows: Option<u64>,
+}
+
+/// Count the next input and the intermediate it produces.
+/// The current input costs the same for every choice and rank order resolves ties.
 fn connection<T: JoinTree>(
     plan: &JoinInput<T>, planned: &BTreeSet<ColumnId>, remaining: &std::collections::VecDeque<JoinInput<T>>,
-    conditions: &[Condition], classes: Option<&EqualityClasses>,
-) -> Option<(usize, Option<Expr>)> {
-    let mut implied = classes.map(|classes| classes.connections(plan.plan.logical().schema()));
-    remaining.iter().enumerate().find_map(|(index, candidate)| {
-        let candidate = candidate.plan.logical().schema();
-        if conditions.iter().any(|(columns, _)| connects(planned, candidate, columns)) {
-            return Some((index, None));
+    conditions: &[Condition], classes: Option<&EqualityClasses>, statistics: &mut Option<&mut dyn TableStatistics>,
+) -> Result<Option<JoinConnection>> {
+    let left = plan.plan.logical();
+    let mut infer = classes.map(|classes| classes.connections(left.schema()));
+    let mut best = None;
+    let mut least = u128::MAX;
+    for (index, candidate) in remaining.iter().enumerate() {
+        // The ranked suffix can no longer win even if it produces no rows.
+        if best.is_some() && candidate.rows.is_none_or(|rows| u128::from(rows) >= least) { break; }
+        let right = candidate.plan.logical();
+        let mut keys = conditions.iter().filter(|(columns, _)| connects(planned, right.schema(), columns))
+            .map(|(_, expr)| expr).peekable();
+        let implied = if keys.peek().is_none() {
+            let Some(key) = infer.as_mut().and_then(|connect| connect(right.schema())) else { continue; };
+            Some(key)
+        } else { None };
+        let mut choice = JoinConnection { index, implied, rows: None };
+        let (Some(source), Some(input), Some(rows)) = (statistics.as_deref_mut(), plan.rows, candidate.rows) else {
+            return Ok(Some(choice));
+        };
+        if remaining.len() == 1 { return Ok(Some(choice)); }
+        let pairs = match &choice.implied {
+            Some(key) => estimate_join(left, right, Some(key), (Some(input), Some(rows)), source)?,
+            None => connection_rows(left, right, (input, rows), keys, source)?,
+        };
+        let Some(pairs) = pairs else {
+            if best.is_none() { return Ok(Some(choice)); }
+            continue;
+        };
+        let work = u128::from(rows) + u128::from(pairs);
+        if work < least {
+            least = work;
+            choice.rows = Some(pairs);
+            best = Some(choice);
         }
-        let connect = implied.as_mut()?;
-        let equality = connect(candidate)?;
-        Some((index, Some(equality)))
-    })
+    }
+    Ok(best)
+}
+
+/// Evaluate the borrowed equalities before constructing the winning conjunction.
+fn connection_rows<'a>(
+    left: &Relation, right: &Relation, rows: (u64, u64), mut keys: impl Iterator<Item = &'a Expr>,
+    statistics: &mut dyn TableStatistics,
+) -> Result<Option<u64>> {
+    let Some(first) = keys.next().filter(|expr| direct_join_columns(expr).is_some()) else { return Ok(None); };
+    let Some(second) = keys.next() else {
+        return estimate_join(left, right, Some(first), (Some(rows.0), Some(rows.1)), statistics);
+    };
+    let mut distinct = join_distinct(left, right, first, statistics)?;
+    for key in std::iter::once(second).chain(keys) {
+        if direct_join_columns(key).is_none() { return Ok(None); }
+        distinct = join_cardinality(distinct, join_distinct(left, right, key, statistics)?);
+    }
+    Ok(joined_rows(Some(rows.0), Some(rows.1), true, distinct))
 }
 
 fn connects(planned: &BTreeSet<ColumnId>, candidate: &Schema, columns: &BTreeSet<ColumnId>) -> bool {
@@ -654,7 +708,7 @@ fn cross_groups<T: JoinTree>(
 ) -> Result<T> {
     let mut groups = groups.into_iter();
     let crossed = match groups.next() {
-        Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, statistics))?),
+        Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, None, statistics))?),
         None => None,
     };
     let condition = conditions.into_iter().map(|(_, condition)| condition).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
@@ -1066,6 +1120,28 @@ mod tests {
     }
 
     #[test]
+    fn a_selective_connection_avoids_a_large_intermediate_and_equal_costs_keep_rank_order() {
+        let [a, b, c] = [0, 1, 2].map(field);
+        for key in [&a, &b] {
+            let first = equijoin(named_scan("a", &a), named_scan("b", &b), &a, &b);
+            let join = equijoin(first, named_scan("c", &c), key, &c);
+            for (b_distinct, second, output) in [(1, c.id, 100), (50, b.id, 200)] {
+                let mut stats = Sketched {
+                    rows: BTreeMap::from([("a", 100), ("b", 100), ("c", 200)]),
+                    distinct: BTreeMap::from([("a", 1), ("b", b_distinct), ("c", 200)]),
+                };
+                let planned = prepare_with_statistics(Arc::clone(&join), &mut stats).unwrap();
+                let top = physical_join(&planned);
+                assert_eq!(planned.schema(), join.schema());
+                assert_eq!(top.children()[0].schema().ids(), BTreeSet::from([a.id, second]));
+                let evidence = join_evidence(top).unwrap();
+                let left = if evidence.build_left { evidence.build_rows } else { evidence.probe_rows };
+                assert_eq!(left, Some(output));
+            }
+        }
+    }
+
+    #[test]
     fn exact_equalities_push_a_parameter_through_inner_joins_only() {
         let [a, b, c] = [0, 1, 2].map(field);
         let selected = |field: &Field| Expr::binary(BinaryOp::Eq, field.expression(),
@@ -1143,6 +1219,7 @@ mod tests {
         let left = base_scan(vec![a, b]);
         let right = base_scan(vec![c, d]);
         for keys in [vec![first.clone(), second.clone()], vec![second.clone(), first, second]] {
+            assert_eq!(connection_rows(&left, &right, (100, 100), keys.iter(), &mut Counts).unwrap(), Some(200));
             let join = Relation::join(Arc::clone(&left), Arc::clone(&right), JoinKind::Inner, Some(conjunction(keys))).unwrap();
             assert_eq!(estimated_rows(&join, &mut Counts).unwrap(), Some(200));
         }
@@ -1778,13 +1855,13 @@ fn connect_group<T: JoinTree>(
 ) -> Result<JoinInput<T>> {
     let mut planned = plan.plan.logical().schema().ids();
     loop {
-        let Some((index, implied)) = connection(&plan, &planned, remaining, conditions, classes) else { break; };
-        let Some(candidate) = remaining.remove(index) else { break; };
+        let Some(chosen) = connection(&plan, &planned, remaining, conditions, classes, statistics)? else { break; };
+        let Some(candidate) = remaining.remove(chosen.index) else { break; };
         planned.extend(candidate.plan.logical().schema().fields().iter().map(|field| field.id));
         let (used, kept): (Vec<_>, Vec<_>) = std::mem::take(conditions).into_iter().partition(|(columns, _)| step::consume_condition(columns.is_empty(), columns.is_subset(&planned)));
         *conditions = kept;
-        let condition = implied.into_iter().chain(used.into_iter().map(|(_, condition)| condition)).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
-        plan = plan.join(candidate, JoinKind::Inner, condition, statistics)?;
+        let condition = chosen.implied.into_iter().chain(used.into_iter().map(|(_, condition)| condition)).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
+        plan = plan.join(candidate, JoinKind::Inner, condition, chosen.rows, statistics)?;
     }
     Ok(plan)
 }
@@ -1794,8 +1871,8 @@ fn finish_groups<T: JoinTree>(
 ) -> Result<T> {
     use step::JoinFinish;
     Ok(match step::finish_join(crossed, condition) {
-        JoinFinish::Inner(left, test) => left.join(last, JoinKind::Inner, Some(test), statistics)?.plan,
-        JoinFinish::Cross(left) => left.join(last, JoinKind::Cross, None, statistics)?.plan,
+        JoinFinish::Inner(left, test) => left.join(last, JoinKind::Inner, Some(test), None, statistics)?.plan,
+        JoinFinish::Cross(left) => left.join(last, JoinKind::Cross, None, None, statistics)?.plan,
         JoinFinish::Filter(test) => T::build(Arc::clone(last.plan.logical()).filter(test)?, vec![last.plan], None),
         JoinFinish::Done => last.plan,
     })

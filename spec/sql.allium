@@ -78,6 +78,8 @@
 -- For a join implemented by Apply, EXPLAIN preserves the written condition, omits hash join evidence and shows the driving input before the dependent scan.
 -- An inner equijoin estimates a bounded input after a known offset and then a known fetch.
 -- For a compound equality it can use the largest available distinct count of a key component, including when another component has no sketch.
+-- Among connected equijoins with known input sizes it can prefer the candidate with the fewest estimated input and output rows combined.
+-- Equal costs keep the stable input ranking.
 -- These estimates choose an order and build side and never remove a row.
 -- A parameterized fetch requests bounded order, but a parameter in either the offset or fetch leaves the posting count unknown.
 -- A bounded sort may request ordered candidates through a filter, but a filter removes permission to stop at a posting count.
